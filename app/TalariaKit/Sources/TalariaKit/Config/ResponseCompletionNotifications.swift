@@ -206,10 +206,8 @@ private extension UNAuthorizationStatus {
 
 
 extension Notification.Name {
-    /// Posted when a Talaria notification naming a session arrives while the app
-    /// is in the foreground. The Chats list refreshes on it, so a run that just
-    /// finished elsewhere appears as soon as the phone is told about it rather
-    /// than waiting out the polling interval.
+    /// Posted when a Talaria notification naming a session arrives. The Chats
+    /// list refreshes on it without waiting for its polling interval.
     public static let talariaSessionNotificationArrived = Notification.Name(
         "dev.kil.talaria.sessionNotificationArrived"
     )

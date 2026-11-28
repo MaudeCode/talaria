@@ -1,3 +1,4 @@
+import UIKit
 import UserNotifications
 import XCTest
 @testable import Talaria
@@ -259,6 +260,122 @@ final class NotificationAnswerTests: XCTestCase {
     // MARK: - Foreground presentation and taps (TAL-872, TAL-2224)
 
     private static let serverURL = URL(string: "https://example.test")!
+
+    func testRemoteNotificationCompletesWithoutDataForAnUnrelatedPush() {
+        let delegate: UIApplicationDelegate = TalariaAppDelegate()
+        let results = LockedTestValue<[UIBackgroundFetchResult]>([])
+
+        delegate.application?(.shared, didReceiveRemoteNotification: ["aps": ["content-available": 1]]) {
+            results.value.append($0)
+        }
+
+        XCTAssertEqual(results.value, [.noData], "iOS gets one completion for an ignored background notification")
+    }
+
+    func testSessionStartIgnoresInvalidPayloadsAndIneligibleRelayCredentials() throws {
+        let payload = try sessionStartPayload()
+        let publisher = try XCTUnwrap(payload["publisherId"] as? String)
+        let credentials = sessionStartCredentials(publisher: publisher)
+        let pairedDelegate: UIApplicationDelegate = TalariaAppDelegate(relayCredentials: { credentials })
+        let results = LockedTestValue<[UIBackgroundFetchResult]>([])
+        let invalidFields: [[AnyHashable: Any]] = [
+            ["event": "response_completed"],
+            ["aps": ["content-available": 0]],
+            ["aps": ["content-available": true]],
+            ["aps": ["content-available": "1"]],
+            ["aps": ["content-available": 1, "alert": "Visible"]],
+            ["aps": ["content-available": 1, "sound": "default"]],
+            ["aps": ["content-available": 1, "badge": 1]],
+            ["sessionId": " "],
+            ["sessionId": 123],
+            ["publisherId": "not-a-publisher"],
+            ["publisherId": "https://unpaired.example"],
+        ]
+        for fields in invalidFields {
+            pairedDelegate.application?(.shared, didReceiveRemoteNotification: payload.merging(fields) { _, new in new }) {
+                results.value.append($0)
+            }
+        }
+        let invalidCredentials = [
+            nil,
+            sessionStartCredentials(publisher: publisher, expiresAt: .distantPast),
+            sessionStartCredentials(publisher: publisher, pendingRevocation: true),
+        ]
+        for credentials in invalidCredentials {
+            let delegate: UIApplicationDelegate = TalariaAppDelegate(relayCredentials: { credentials })
+            delegate.application?(.shared, didReceiveRemoteNotification: payload) {
+                results.value.append($0)
+            }
+        }
+
+        XCTAssertEqual(results.value, Array(repeating: .noData, count: invalidFields.count + invalidCredentials.count))
+    }
+
+    func testSessionStartRefreshesBackgroundedChatsBeforeCompleting() async throws {
+        let fixture = try FixtureApp(for: self)
+        let server = UITestFixtureEnvironment.serverURL
+        var payload = try sessionStartPayload()
+        payload["publisherId"] = server.absoluteString
+        let sessionID = try XCTUnwrap(payload["sessionId"] as? String)
+        let requests = LockedTestValue(0)
+        let results = LockedTestValue<[UIBackgroundFetchResult]>([])
+
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockURLProtocol.self]
+        configuration.httpAdditionalHeaders = [MockURLProtocol.scopeHeader: MockURLProtocol.register { request in
+            let url = try XCTUnwrap(request.url)
+            var sessions: [[String: String]] = [["session_id": "initial-session", "title": "Initial chat"]]
+            if url.path == "/api/sessions" {
+                requests.value += 1
+                if requests.value > 1 {
+                    XCTAssertTrue(results.value.isEmpty, "iOS must still be waiting while Chats fetches its new rows")
+                    sessions.append(["session_id": sessionID, "title": "Just started"])
+                }
+            }
+            let response = try XCTUnwrap(HTTPURLResponse(
+                url: url, statusCode: url.path == "/api/sessions" ? 200 : 404, httpVersion: nil, headerFields: nil
+            ))
+            return (response, try JSONSerialization.data(withJSONObject: ["sessions": sessions]))
+        }]
+        let session = URLSession(configuration: configuration)
+        addTeardownBlock { session.invalidateAndCancel() }
+        let list = SessionListViewModel(server: server, client: APIClient(baseURL: server, session: session))
+        _ = try hostWindow(fixture.sessionList(scenePhase: .background, viewModel: list), size: HostedSize.phone)
+        let initiallyLoaded = await awaitCondition { list.sessions.count == 1 && !list.hasCacheWorkInFlight }
+        XCTAssertTrue(initiallyLoaded, "The backgrounded Chats list must finish its initial load before the push")
+        XCTAssertEqual(requests.value, 1)
+
+        let credentials = sessionStartCredentials(publisher: server.absoluteString)
+        let delegate: UIApplicationDelegate = TalariaAppDelegate(relayCredentials: { credentials })
+        if delegate.responds(to: #selector(UIApplicationDelegate.application(_:didReceiveRemoteNotification:fetchCompletionHandler:))) {
+            let finished = expectation(description: "iOS background notification completion")
+            delegate.application?(.shared, didReceiveRemoteNotification: payload) {
+                results.value.append($0)
+                finished.fulfill()
+            }
+            await fulfillment(of: [finished], timeout: 10)
+        }
+
+        XCTAssertEqual(results.value, [.newData])
+        XCTAssertEqual(requests.value, 2, "One push starts one list refresh")
+        XCTAssertTrue(list.sessions.contains { $0.sessionId == sessionID })
+    }
+
+    private func sessionStartPayload() throws -> [AnyHashable: Any] {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let data = try Data(contentsOf: root.appendingPathComponent("contracts/fixtures/relay-session-started-push.json"))
+        let fixture = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        return try XCTUnwrap(fixture["payload"] as? [AnyHashable: Any])
+    }
+
+    private func sessionStartCredentials(
+        publisher: String, expiresAt: Date = .distantFuture, pendingRevocation: Bool = false
+    ) -> TalariaRelayCredentials {
+        TalariaRelayCredentials(
+            baseURL: Self.serverURL, deviceID: "test-device", userID: "test-user", appleUserID: "test-apple-user",
+            sessionToken: "test-token", expiresAt: expiresAt, pendingRevocation: pendingRevocation, pairedPublisherIDs: [publisher]
+        )
+    }
 
     /// TAL-872: a chat on screen leaves quota alerts and other chats' notifications as they were.
     func testOnlyQuotaAlertsStayInNotificationCenterWhileForegrounded() throws {

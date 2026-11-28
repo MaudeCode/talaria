@@ -614,8 +614,8 @@ struct SessionListView: View {
             }
             .onReceive(
                 NotificationCenter.default.publisher(for: .talariaSessionNotificationArrived)
-            ) { _ in
-                refreshForSessionNotification()
+            ) { notification in
+                refreshForSessionNotification(notification.object as? SessionStartRefresh)
             }
             .onChange(of: navigationState.destination) { oldValue, newValue in
                 SessionListReturnRefresh.run(
@@ -2237,7 +2237,15 @@ struct SessionListView: View {
     /// Unlike the return refresh this is not width-specific: the notification can
     /// arrive whatever the user is looking at, and the list behind them should be
     /// current when they get back to it.
-    private func refreshForSessionNotification() {
+    private func refreshForSessionNotification(_ sessionStart: SessionStartRefresh?) {
+        if let sessionStart {
+            guard TalariaRelayClient.originURL(server)?.absoluteString == sessionStart.publisherID,
+                  authManager.pendingReauthentication == nil else { return }
+            sessionStart.addWindowRefresh {
+                await sessionStart.reload(viewModel, in: modelContext, animation: sessionReloadAnimation)
+            }
+            return
+        }
         guard didCompleteInitialLoad else { return }
         immediateRefreshID = UUID()
     }
@@ -2283,18 +2291,16 @@ struct SessionListView: View {
         SessionListMotion.sessionMutationAnimation(reduceMotion: reduceMotion)
     }
 
+    private var sessionReloadAnimation: Animation? {
+        // Animate rows moving into an existing list. The first population has nothing to move.
+        viewModel.sessions.isEmpty ? nil : sessionActionAnimation
+    }
+
     private func loadSessions(includingActiveProfile: Bool = false) async {
         async let badgeRefresh: Void = AppIconBadge.shared.refresh()
         await SessionListLoad.refresh(
             loadRows: {
-                // Rows carry `sessionRowTransition`, but it only plays when the array is
-                // replaced inside an animation. The first population has nothing to move,
-                // so it stays unanimated and later refreshes slide a new row into its
-                // sorted place instead of popping it in.
-                let animation = viewModel.sessions.isEmpty
-                    ? nil
-                    : sessionActionAnimation
-                await viewModel.load(modelContext: modelContext, animation: animation)
+                await viewModel.load(modelContext: modelContext, animation: sessionReloadAnimation)
                 guard !Task.isCancelled else { return }
                 handleLastError()
             },

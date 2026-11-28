@@ -134,7 +134,7 @@ public final class SessionListViewModel {
     /// pull-to-refresh, the return refresh, the active-row monitor and the
     /// reloads below that follow a mutation — so exactly one owner serves them
     /// and no caller is left waiting on a reload nobody will run.
-    private let refreshQueue = SessionListRefreshQueue()
+    private let refreshQueue = SessionListRefreshQueue<Bool>()
 #if DEBUG
     /// Calls that await the server and then may write the cache, from entry until they return (TAL-1097).
     @ObservationIgnored private var cacheWorkCount = 0
@@ -142,7 +142,7 @@ public final class SessionListViewModel {
     /// The profile reload gets its own queue for the same reason: a trigger
     /// arriving mid-request is coalesced into a follow-up instead of being
     /// dropped, since the request in flight may predate the change it reacts to.
-    private let profileRefreshQueue = SessionListRefreshQueue()
+    private let profileRefreshQueue = SessionListRefreshQueue<Void>()
     private var projectsGeneration = 0
     private var activeProfileGeneration = 0
     private var openGeneration = 0
@@ -474,16 +474,13 @@ public final class SessionListViewModel {
     @discardableResult
     public func load(
         modelContext: ModelContext? = nil,
-        animation: Animation? = nil
+        animation: Animation? = nil,
+        waitForResult: Bool = false
     ) async -> Bool {
-        // A coalesced caller reports success for the same reason a superseded
-        // one does below: a newer reload is authoritative for the list, and it
-        // covers the request this caller just recorded.
-        var didApply = true
-        await refreshQueue.run {
-            didApply = await self.performLoad(modelContext: modelContext, animation: animation)
-        }
-        return didApply
+        // A coalesced caller that can return immediately leaves its request to the newer reload.
+        await refreshQueue.run(waitForResult: waitForResult) {
+            await self.performLoad(modelContext: modelContext, animation: animation)
+        } ?? true
     }
 
     private func performLoad(

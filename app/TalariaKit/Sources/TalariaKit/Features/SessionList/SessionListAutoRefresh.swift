@@ -161,31 +161,44 @@ extension SessionListAutoRefresh {
 ///   a caller therefore cannot abandon a reload part-way or strand the request
 ///   of a caller it replaced.
 @MainActor
-final class SessionListRefreshQueue {
+final class SessionListRefreshQueue<Result: Sendable> {
     private var requestedGeneration = 0
     private var servedGeneration = 0
     private var isServing = false
+    private var waiters: [(generation: Int, continuation: CheckedContinuation<Result, Never>)] = []
 
     /// Records a reload request, then serves it and anything else outstanding
-    /// unless another caller is already serving.
-    func run(_ refresh: @escaping @MainActor () async -> Void) async {
+    /// unless another caller is already serving. A caller completing a system
+    /// callback can wait for the reload that covers its own request.
+    @discardableResult
+    func run(waitForResult: Bool = false, _ refresh: @escaping @MainActor () async -> Result) async -> Result? {
         requestedGeneration += 1
 
-        guard !isServing else { return }
+        if isServing {
+            guard waitForResult else { return nil }
+            let generation = requestedGeneration
+            return await withCheckedContinuation { continuation in
+                waiters.append((generation, continuation))
+            }
+        }
 
         isServing = true
         defer { isServing = false }
+        var lastResult: Result?
 
         while servedGeneration < requestedGeneration {
             // Read before the reload starts: a request arriving while it runs
             // belongs to the next turn of this loop, not to a reload that was
             // already in flight without it.
             let serving = requestedGeneration
-            await Task { @MainActor in
-                await refresh()
-                servedGeneration = serving
-            }.value
+            let result = await Task { @MainActor in await refresh() }.value
+            servedGeneration = serving
+            lastResult = result
+            let completed = waiters.prefix { $0.generation <= serving }
+            waiters.removeFirst(completed.count)
+            for waiter in completed { waiter.continuation.resume(returning: result) }
         }
+        return lastResult
     }
 }
 

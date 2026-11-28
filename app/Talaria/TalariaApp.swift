@@ -1,5 +1,6 @@
 import AuthenticationServices
 import BackgroundTasks
+import CoreFoundation
 import CoreSpotlight
 import SwiftUI
 import SwiftData
@@ -8,6 +9,16 @@ import UserNotifications
 import TalariaKit
 
 final class TalariaAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
+    private let relayCredentials: @MainActor () -> TalariaRelayCredentials?
+
+    override convenience init() {
+        self.init(relayCredentials: { TalariaRelayConfigurationStore.load() })
+    }
+
+    init(relayCredentials: @escaping @MainActor () -> TalariaRelayCredentials?) {
+        self.relayCredentials = relayCredentials
+    }
+
     func application(
         _ application: UIApplication,
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
@@ -42,10 +53,34 @@ final class TalariaAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificat
         }
     }
 
+    func application(
+        _ application: UIApplication,
+        didReceiveRemoteNotification userInfo: [AnyHashable: Any],
+        fetchCompletionHandler completionHandler: @escaping @Sendable (UIBackgroundFetchResult) -> Void
+    ) {
+        guard let refresh = SessionStartRefresh(userInfo: userInfo, relayCredentials: relayCredentials) else {
+            return completionHandler(.noData)
+        }
+        let operation = Task { await refresh.run() }
+        // Leave room in UIKit's 30-second allowance even if a queued network request is slow.
+        let deadline = Task {
+            do { try await Task.sleep(for: .seconds(20)) } catch { return }
+            operation.cancel()
+            completionHandler(.failed)
+        }
+        Task {
+            let result = await operation.value
+            guard !operation.isCancelled else { return }
+            deadline.cancel()
+            completionHandler(result)
+        }
+    }
+
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter,
         willPresent notification: UNNotification
     ) async -> UNNotificationPresentationOptions {
+        if SessionStartRefresh.isSessionStart(userInfo: notification.request.content.userInfo) { return [] }
         // The banner is the phone learning that a session finished, which is
         // sooner than the next polling tick would find out. Let the list adopt it
         // now so the row does not lag the notification the user just read.
@@ -121,6 +156,65 @@ final class TalariaAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificat
         await answer.respond()
         completion()
         if task != .invalid { UIApplication.shared.endBackgroundTask(task) }
+    }
+}
+
+@MainActor
+final class SessionStartRefresh {
+    static var refreshWithoutWindow: ((SessionStartRefresh) async -> UIBackgroundFetchResult)?
+
+    let publisherID: String
+    private let sessionID: String
+    private var windowRefreshes: [@MainActor @Sendable () async -> UIBackgroundFetchResult] = []
+
+    nonisolated static func isSessionStart(userInfo: [AnyHashable: Any]) -> Bool {
+        userInfo["event"] as? String == "session_started"
+    }
+
+    init?(userInfo: [AnyHashable: Any], relayCredentials: () -> TalariaRelayCredentials?) {
+        guard Self.isSessionStart(userInfo: userInfo),
+              let aps = userInfo["aps"] as? [String: Any],
+              let contentAvailable = aps["content-available"] as? NSNumber,
+              CFGetTypeID(contentAvailable) != CFBooleanGetTypeID(), contentAvailable.doubleValue == 1,
+              aps["alert"] == nil, aps["sound"] == nil, aps["badge"] == nil,
+              SessionNotificationRefresh.namesASession(userInfo: userInfo),
+              let sessionID = userInfo[SessionNotificationRefresh.sessionIDKey] as? String,
+              let publisherID = userInfo[SessionNotificationRefresh.publisherIDKey] as? String,
+              TalariaRelayClient.originIdentifier(publisherID) == publisherID,
+              let server = URL(string: publisherID),
+              TalariaRelayConfigurationStore.connectionState(for: server, credentials: relayCredentials()) == .connected
+        else { return nil }
+        self.publisherID = publisherID
+        self.sessionID = sessionID
+    }
+
+    func addWindowRefresh(_ refresh: @escaping @MainActor @Sendable () async -> UIBackgroundFetchResult) {
+        windowRefreshes.append(refresh)
+    }
+
+    func run() async -> UIBackgroundFetchResult {
+        // Mounted Chats lists offer their reload synchronously. A background launch may have no window.
+        NotificationCenter.default.post(name: .talariaSessionNotificationArrived, object: self)
+        let refreshes = windowRefreshes
+        windowRefreshes.removeAll()
+        guard !refreshes.isEmpty else { return await Self.refreshWithoutWindow?(self) ?? .noData }
+
+        return await withTaskGroup(of: UIBackgroundFetchResult.self) { group in
+            for refresh in refreshes { group.addTask { await refresh() } }
+            var outcome = UIBackgroundFetchResult.noData
+            for await result in group {
+                if result == .newData || (result == .failed && outcome == .noData) { outcome = result }
+            }
+            return outcome
+        }
+    }
+
+    func reload(_ list: SessionListViewModel, in modelContext: ModelContext, animation: Animation? = nil) async
+        -> UIBackgroundFetchResult {
+        let previous = list.sessions.first { $0.sessionId == sessionID }
+        guard await list.load(modelContext: modelContext, animation: animation, waitForResult: true) else { return .failed }
+        let current = list.sessions.first { $0.sessionId == sessionID }
+        return current != previous ? .newData : .noData
     }
 }
 
@@ -308,10 +402,19 @@ struct TalariaApp: App {
             )
         }
         #if DEBUG
-        _authManager = State(initialValue: fixture?.authManager ?? liveAuthManager())
+        let authManager = fixture?.authManager ?? liveAuthManager()
         #else
-        _authManager = State(initialValue: liveAuthManager())
+        let authManager = liveAuthManager()
         #endif
+        _authManager = State(initialValue: authManager)
+        SessionStartRefresh.refreshWithoutWindow = { refresh in
+            guard authManager.pendingReauthentication == nil, case .loggedIn(let server) = authManager.state,
+                  TalariaRelayClient.originURL(server)?.absoluteString == refresh.publisherID else { return .noData }
+            let list = SessionListViewModel(server: server, responseCache: .app(server: server))
+            let context = cacheContainer.mainContext
+            list.paintCachedStateIfEmpty(modelContext: context)
+            return await refresh.reload(list, in: context)
+        }
         // A fixture launch starts from synthetic state, so it never offers this device's update.
         #if DEBUG
         _whatsNew = State(initialValue: WhatsNewPresenter(pending: usesUITestFixture ? nil : WhatsNewAnnouncement.pending()))
