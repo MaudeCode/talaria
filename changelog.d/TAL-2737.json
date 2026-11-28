@@ -1,0 +1,10 @@
+{
+  "entries": [
+    {
+      "category": "Security",
+      "summary": "Web configuration errors and debug logs no longer disclose lines from malformed YAML files.",
+      "highlight": false,
+      "components": ["web"]
+    }
+  ]
+}

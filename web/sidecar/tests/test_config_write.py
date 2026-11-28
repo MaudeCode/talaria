@@ -372,16 +372,58 @@ def test_config_set_refuses_managed_leaf(hermes_home: pathlib.Path, tmp_path: pa
 
 
 @requires_agent
-def test_config_get_distinguishes_unavailable_managed_policy(hermes_home: pathlib.Path, tmp_path: pathlib.Path) -> None:
-    managed = tmp_path / "managed"
-    managed.mkdir()
-    (managed / "config.yaml").write_text("talaria: [unclosed\n")
-    (hermes_home / "config.yaml").write_text("talaria:\n  agent_approvals: true\n")
-    with contextlib.closing(SidecarProcess(hermes_home, env={"HERMES_MANAGED_DIR": str(managed)})) as sidecar:
-        sidecar.result("runtime.handshake", {"rpc_version": SIDECAR_RPC_VERSION})
-        result = sidecar.result("config.get", {"profile_home": str(hermes_home)})
-    assert result["config"] == {"talaria": {"agent_approvals": True}}
-    assert result["managed"] is None
+def test_config_get_distinguishes_unavailable_managed_policy(hermes_home: pathlib.Path) -> None:
+    agent_script(hermes_home, r'''
+import io, logging, os
+from pathlib import Path
+from talaria_sidecar.errors import RpcError
+from talaria_sidecar.methods import Registry, config
+
+home = Path(os.environ["HERMES_HOME"])
+managed = home / "managed"
+managed.mkdir()
+os.environ["HERMES_MANAGED_DIR"] = str(managed)
+marker = "synthetic-managed-yaml-marker"
+(managed / "config.yaml").write_text(f"talaria: {{@{marker}: true}}\n")
+path = home / "config.yaml"
+original = b"talaria:\n  agent_approvals: true\n"
+path.write_bytes(original)
+registry = Registry(None)
+config.register(registry)
+params = {"profile_home": str(home)}
+logs = io.StringIO()
+config.log.setLevel(logging.DEBUG)
+config.log.addHandler(logging.StreamHandler(logs))
+
+result = registry.methods["config.get"](None, params)
+assert result["config"] == {"talaria": {"agent_approvals": True}}
+assert result["managed"] is None
+try:
+    registry.methods["config.set"](None, {**params, "config": {"talaria": {"agent_approvals": False}}})
+except RpcError as error:
+    assert error.data["condition"] == "config_policy_unavailable", error.to_json()
+else:
+    raise AssertionError("config.set accepted an unverifiable administrator policy")
+assert path.read_bytes() == original
+debug = logs.getvalue()
+assert "Managed config unavailable" in debug, debug
+assert marker not in debug, debug
+assert "Traceback" not in debug, debug
+''')
+
+
+@requires_agent
+def test_config_set_refuses_malformed_yaml(handshaken: SidecarProcess, hermes_home: pathlib.Path) -> None:
+    path = hermes_home / "config.yaml"
+    marker = "synthetic-save-yaml-marker"
+    original = f"model: {{@{marker}: true}}\n".encode()
+    path.write_bytes(original)
+
+    response, _ = handshaken.call("config.set", {"profile_home": str(hermes_home), "config": {"model": "updated"}})
+
+    assert path.read_bytes() == original
+    assert marker not in json.dumps(response), response
+    assert response.get("error", {}).get("data", {}).get("condition") == "config_invalid", response
 
 
 # TAL-2304: a config.set that enters a credential keeps it in the profile's .env under the Agent's own name.
