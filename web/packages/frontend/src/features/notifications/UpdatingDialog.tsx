@@ -19,6 +19,7 @@ const STEP_ICON: Record<StepState, [typeof Circle, string]> = {
 export function StatusIcon({ notification }: { notification: UpdateNotification }) {
   if (notification.severity === 'critical' || notification.phase === 'failed' || notification.phase === 'unknown') return <CircleAlert className="size-5 text-error" aria-hidden="true" />
   if (notification.phase === 'succeeded') return <CheckCircle2 className="size-5 text-success" aria-hidden="true" />
+  if (notification.kind === 'cron_completion' && notification.phase === 'cancelled') return <Circle className="size-5 text-muted" aria-hidden="true" />
   if (notification.severity === 'warning' || notification.phase === 'blocked' || notification.phase === 'awaiting_confirmation' || notification.phase === 'waiting_for_idle') return <Clock3 className="size-5 text-warning" aria-hidden="true" />
   return <LoaderCircle className={cn('size-5 text-accent-text', notification.active && 'animate-spin')} aria-hidden="true" />
 }

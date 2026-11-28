@@ -1,4 +1,4 @@
-import { UpdateNotificationPhaseSchema, UpdateStepSchema, AgentUpdateOperationSchema, AgentUpdateRecoverySchema, type UpdateNotification, type AgentUpdateOperation, type AgentRecoveryState } from '@maudecode/talaria-web-contracts'
+import { UpdateNotificationPhaseSchema, UpdateNotificationDestinationSchema, UpdateStepSchema, AgentUpdateOperationSchema, AgentUpdateRecoverySchema, type UpdateNotification, type UpdateNotificationDestination, type CronCompletionNotice, type CronHistoryDestination, type AgentUpdateOperation, type AgentRecoveryState } from '@maudecode/talaria-web-contracts'
 import { createHash, randomUUID } from 'node:crypto'
 import { readDocument } from '../sessions/storage/document.js'
 import type { DocumentBackend } from '../sessions/storage/backend.js'
@@ -24,7 +24,16 @@ export type UpdateNotificationTarget = 'webui' | 'agent'
 /** `verifying`: the gateway restarted; the server is checking that the new gateway process and the Agent runtime answer (TAL-1138). */
 export type UpdateNotificationPhase = (typeof UpdateNotificationPhaseSchema.options)[number]
 /** `tab` names one open Talaria Web tab; rows stamped with a tab are visible only to that tab. `rootProfile`: `profile` names the root profile, which profile notices store as `default`. */
-export interface UpdateNotificationScope { owner: string; profile: string; serverOwner?: boolean; tab?: string | null; rootProfile?: boolean }
+export interface UpdateNotificationScope { owner: string; profile: string; serverOwner?: boolean; tab?: string | null; rootProfile?: boolean; cronJobs?: ReadonlyMap<string, boolean> }
+
+export interface CronCompletionCandidate {
+  destination: CronHistoryDestination
+  title: string
+  completed_at: number
+  outcome: CronCompletionNotice['outcome']
+}
+
+export const cronNotificationJobKey = (profile: string, jobId: string): string => JSON.stringify([profile, jobId])
 
 interface StoredUpdateNotification {
   /** Agent startup identity and full-text digest stay internal, including after dismissal. */
@@ -74,7 +83,6 @@ interface StoredUpdateNotification {
 
 interface UpdateWatcher { tab: string; at: string }
 export interface UpdateNotificationAction { id: string; label: string; style: 'default' | 'primary' | 'destructive'; acknowledges: boolean }
-export interface UpdateNotificationDestination { key: string; label: string }
 export interface VerifiedUpdateIdentity { revision: string | null; version: string | null }
 
 export type UpdateStep = UpdateNotification['steps'][number]
@@ -89,6 +97,7 @@ export type PublicUpdateNotification = Omit<StoredUpdateNotification, 'notice_ke
   steps: UpdateStep[]
   presents_dialog: boolean
   dialog_close: UpdateDialogClose
+  show_toast?: boolean
 }
 export interface FrontendBuildState { current_build: string | null; loaded_build: string | null; refresh_required: boolean; notification_id: string | null }
 /** `tab_update` is the update operation the requesting tab most recently started or rejoined, even once dismissed; automatic updates never set it. */
@@ -583,6 +592,14 @@ export class UpdateNotificationStore {
   }
 
   private async createRow(scope: UpdateNotificationScope, input: CreateUpdateNotificationInput, notice: Pick<StoredUpdateNotification, 'notice_key' | 'notice_text_hash' | 'relay_notice'> = {}): Promise<StoredUpdateNotification> {
+    const row = this.newRow(scope, input, notice)
+    if (!this.hasProtectedCapacity(row)) throw new Error('Update notification protected capacity reached')
+    this.rows.push(row)
+    await this.save()
+    return row
+  }
+
+  private newRow(scope: UpdateNotificationScope, input: CreateUpdateNotificationInput, notice: Pick<StoredUpdateNotification, 'notice_key' | 'notice_text_hash' | 'relay_notice'> = {}): StoredUpdateNotification {
     const kind = safeToken(input.kind, '')
     const phase = safeToken(input.phase, '')
     const title = safeText(input.title, '', 160)
@@ -591,7 +608,7 @@ export class UpdateNotificationStore {
     if (!kind || !phase || !title || !message) throw new Error('Invalid update notification')
     if (input.requiresAcknowledgement && !actions.some((action) => action.acknowledges)) throw new Error('Required acknowledgement needs an acknowledging action')
     const stamp = this.now().toISOString()
-    const row: StoredUpdateNotification = {
+    return {
       id: randomUUID(), owner: scope.owner.slice(0, 256), profile: scope.profile.slice(0, 64), visibility: input.visibility ?? 'profile',
       ...notice, kind, target: input.target ?? null, phase, severity: input.severity ?? 'info',
       persistent: input.requiresAcknowledgement === true || input.persistent === true,
@@ -602,10 +619,51 @@ export class UpdateNotificationStore {
       performed_action_ids: [], dismissed_at: null, expected_identity: null, tab_id: null, watchers: [],
       web_restart_boot: null, gateway_tasks: null, gateway_baseline: null, failed_step: null,
     }
-    if (!this.hasProtectedCapacity(row)) throw new Error('Update notification protected capacity reached')
-    this.rows.push(row)
-    await this.save()
-    return row
+  }
+
+  /** A read or dismissed execution keeps its receipt until the inbox's ordinary retention drops it. */
+  async reconcileCronCompletions(scope: UpdateNotificationScope, candidates: readonly CronCompletionCandidate[]): Promise<void> {
+    const peers = this.rows.filter((row) => row.kind === 'cron_completion' && row.owner === scope.owner && row.profile === scope.profile)
+    const existing = new Set(peers.map((row) => row.notice_key))
+    const additions = candidates.flatMap(({ destination, title, completed_at, outcome }) => {
+      const key = JSON.stringify([destination.profile, destination.job_id, destination.execution_id])
+      if (existing.has(key)) return []
+      existing.add(key)
+      const row = this.newRow(scope, {
+        kind: 'cron_completion', phase: outcome, destination, title,
+        severity: outcome === 'failed' ? 'warning' : 'info',
+        message: outcome === 'failed' ? 'Scheduled run failed.' : outcome === 'cancelled' ? 'Scheduled run stopped.' : 'Scheduled run completed.',
+      }, { notice_key: key })
+      row.created_at = row.updated_at = new Date(completed_at * 1000).toISOString()
+      return [row]
+    })
+    if (additions.length) {
+      const retained = this.retained([...this.rows, ...additions])
+      if (retained.some((row) => !this.rows.includes(row))) {
+        await this.save(retained)
+        return
+      }
+    }
+    // A concurrent poll can see the new rows while their document write is still queued.
+    await this.writes.catch(() => this.save())
+  }
+
+  isCronCompletion(id: string): boolean {
+    return this.rows.some((row) => row.id === id && row.kind === 'cron_completion')
+  }
+
+  cronCompletions(scope: UpdateNotificationScope): Map<string, CronCompletionNotice[]> {
+    const byJob = new Map<string, CronCompletionNotice[]>()
+    for (const row of this.visibleRows(scope).visible) {
+      const destination = row.destination
+      if (row.kind !== 'cron_completion' || !destination || !('execution_id' in destination)) continue
+      if (row.phase !== 'succeeded' && row.phase !== 'failed' && row.phase !== 'cancelled') continue
+      const key = cronNotificationJobKey(destination.profile, destination.job_id)
+      const completions = byJob.get(key) ?? []
+      completions.push({ execution_id: destination.execution_id, completed_at: Date.parse(row.created_at) / 1000, outcome: row.phase, notification_id: row.id, unread: row.read_at === null })
+      byJob.set(key, completions)
+    }
+    return byJob
   }
 
   activeUpdate(scope: UpdateNotificationScope, target: UpdateNotificationTarget): PublicUpdateNotification | null {
@@ -697,15 +755,24 @@ export class UpdateNotificationStore {
   }
 
   /** `stale`: the requesting tab runs an older frontend build than the server serves (`syncTabBuild`'s comparison). */
-  async list(scope: UpdateNotificationScope, stale = false): Promise<UpdateNotificationList> {
-    await this.pruneClosedTabs()
+  private visibleRows(scope: UpdateNotificationScope): { scoped: StoredUpdateNotification[]; visible: StoredUpdateNotification[] } {
     const scoped = this.rows.filter((row) => this.isVisible(row, scope) && row.dismissed_at === null)
-    const ordered = scoped.sort((a, b) => b.updated_at.localeCompare(a.updated_at))
+    const ordered = scoped.sort(recentFirst)
     const protectedRows = ordered.filter(isProtected)
     const visible = [...protectedRows, ...ordered.filter((row) => !isProtected(row)).slice(0, Math.max(0, PER_SCOPE_LIMIT - protectedRows.length))]
-      .sort((a, b) => b.updated_at.localeCompare(a.updated_at))
+      .sort(recentFirst)
+    return { scoped, visible }
+  }
+
+  async list(scope: UpdateNotificationScope, stale = false): Promise<UpdateNotificationList> {
+    await this.pruneClosedTabs()
+    const { scoped, visible } = this.visibleRows(scope)
     const tab = scope.tab && TAB_ID.test(scope.tab) ? scope.tab : null
-    const notifications = visible.map((row) => this.publish(row, tab, stale))
+    const notifications = visible.map((row) => {
+      const notice = this.publish(row, tab, stale)
+      const key = cronNoticeJobKey(row)
+      return key === null ? notice : { ...notice, show_toast: scope.cronJobs?.get(key) === true }
+    })
     const clearableCount = scoped.filter(isDismissible).length
     const joinedAt = (row: StoredUpdateNotification) => row.watchers.find((watcher) => watcher.tab === tab)?.at ?? ''
     const tabUpdate = tab ? this.rows.filter((row) => row.kind === 'update' && joinedAt(row) !== '' && this.isVisible(row, scope))
@@ -864,7 +931,10 @@ export class UpdateNotificationStore {
     if (row.tab_id !== null) return row.tab_id === scope.tab && row.owner === scope.owner && row.profile === scope.profile
     if (row.visibility === 'server') return scope.serverOwner === true && (row.owner === scope.owner || row.owner === '*')
     if (row.owner === '*') return scope.serverOwner === true && (row.profile === scope.profile || (row.profile === 'default' && scope.rootProfile === true))
-    return row.owner === scope.owner && row.profile === scope.profile
+    if (row.owner !== scope.owner || row.profile !== scope.profile) return false
+    if (row.kind !== 'cron_completion') return true
+    const key = cronNoticeJobKey(row)
+    return key !== null && scope.cronJobs?.has(key) === true
   }
 
   private hasProtectedCapacity(row: StoredUpdateNotification): boolean {
@@ -938,9 +1008,9 @@ export class UpdateNotificationStore {
   }
 
   /** Tab refresh notices are bounded by `hasProtectedCapacity` and kept apart, so they never evict or block other notifications. */
-  private async save(): Promise<void> {
-    const tabNotices = this.rows.filter(isTabNotice)
-    const sorted = this.rows.filter((row) => !isTabNotice(row)).sort((a, b) => b.updated_at.localeCompare(a.updated_at))
+  private retained(rows: StoredUpdateNotification[]): StoredUpdateNotification[] {
+    const tabNotices = rows.filter(isTabNotice)
+    const sorted = rows.filter((row) => !isTabNotice(row)).sort(recentFirst)
     const protectedRows = sorted.filter(isProtected)
     if (protectedRows.length > GLOBAL_LIMIT) throw new Error('Update notification protected capacity exceeded')
     const kept: StoredUpdateNotification[] = [...protectedRows]
@@ -957,7 +1027,11 @@ export class UpdateNotificationStore {
       counts.set(key, count + 1)
       kept.push(row)
     }
-    this.rows = [...kept.reverse(), ...tabNotices]
+    return [...kept.reverse(), ...tabNotices]
+  }
+
+  private async save(retained = this.retained(this.rows)): Promise<void> {
+    this.rows = retained
     // TAL-1138 fields are written only once set, so records that never use them keep their stored bytes. A check in
     // progress is stored as `restarting`, which the current Stable release counts as active and reconciles on startup.
     const rows = structuredClone(this.rows).map(({ web_restart_boot, gateway_tasks, gateway_baseline, failed_step, ...row }) => ({
@@ -993,8 +1067,14 @@ const safeDestination = (value: unknown): UpdateNotificationDestination | null =
   const destination = value as Partial<UpdateNotificationDestination>
   const key = typeof destination.key === 'string' && /^[a-z0-9][a-z0-9_.-]{0,63}$/.test(destination.key) ? destination.key : ''
   const label = safeText(destination.label, '', 80)
-  return key && label ? { key, label } : null
+  if (!key || !label) return null
+  return UpdateNotificationDestinationSchema.safeParse({ ...destination, key, label }).data ?? null
 }
+const recentFirst = (a: StoredUpdateNotification, b: StoredUpdateNotification): number => b.updated_at.localeCompare(a.updated_at)
+  || Number(b.kind === 'cron_completion') - Number(a.kind === 'cron_completion')
+  || (a.kind === 'cron_completion' ? (b.notice_key ?? '').localeCompare(a.notice_key ?? '') : 0)
+const cronNoticeJobKey = (row: StoredUpdateNotification): string | null => row.kind === 'cron_completion' && row.destination && 'execution_id' in row.destination
+  ? cronNotificationJobKey(row.destination.profile, row.destination.job_id) : null
 const isTabNotice = (row: StoredUpdateNotification): boolean => row.tab_id !== null
 /** A waiting gateway restart carries its Restart now action, so it stays until the restart runs. */
 const isWaitingGatewayRestart = (row: StoredUpdateNotification): boolean => row.kind === 'update' && row.phase === 'waiting_for_idle'

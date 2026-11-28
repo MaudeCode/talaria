@@ -1,4 +1,4 @@
-import { expect, test } from './fixtures'
+import { CRONS_LIST_URL, expect, test } from './fixtures'
 
 test.use({ serviceWorkers: 'block', video: 'on' })
 
@@ -7,7 +7,7 @@ test('blueprint fills the existing task editor', async ({ page }, testInfo) => {
     { name: 'topic', type: 'text', label: 'Topic', default: null, options: [], optional: false, strict: true, help: '' },
     { name: 'time', type: 'time', label: 'Time', default: '09:00', options: [], optional: false, strict: true, help: '' },
   ] }
-  await page.route('**/api/crons', (route) => route.fulfill({ json: { jobs: [], active_profile: 'default', all_profiles: false, other_profile_count: 0, unwritable_stores: [] } }))
+  await page.route(CRONS_LIST_URL, (route) => route.fulfill({ json: { jobs: [], active_profile: 'default', all_profiles: false, other_profile_count: 0, unwritable_stores: [] } }))
   await page.route('**/api/crons/status', (route) => route.fulfill({ json: { running: {} } }))
   await page.route('**/api/cron/blueprints', (route) => route.fulfill({ json: { blueprints: [blueprint] } }))
   await page.route('**/api/cron/blueprints/fill', (route) => route.fulfill({ json: { draft: { name: 'Team brief', prompt: 'Summarize team releases.', schedule: '30 8 * * *', deliver: 'local', skills: ['summary'] } } }))

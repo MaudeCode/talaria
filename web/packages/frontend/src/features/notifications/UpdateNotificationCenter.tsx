@@ -1,6 +1,6 @@
 import { Dialog as BaseDialog } from '@base-ui/react/dialog'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Bell, Trash2, X } from 'lucide-react'
+import { Bell, History, Trash2, X } from 'lucide-react'
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import * as api from '../../api/endpoints'
@@ -16,6 +16,9 @@ import { dismissToast, removeToast, showRichToast, showToast, type ToastAction }
 import { StatusIcon, UpdatingDialog, type UpdateDialogTarget } from './UpdatingDialog'
 import { ServerStoppedOverlay } from '../notices/ServerStoppedOverlay'
 import { useResourceEffects, useResourceMutation, withEffects } from '../sessions/useResourceMutation'
+import { IconButton } from '../../ui/Button'
+import { RowContextMenu } from '../../ui/Menu'
+import { noticeKey, noticeReadKey, notificationReadKeys, useMarkNotificationRead } from './notificationRead'
 
 /** Server action that asks this tab to load the build the server now serves; the server clears the notice only after verifying it. */
 const RELOAD_ACTION = 'reload'
@@ -67,6 +70,7 @@ export function UpdateNotificationProvider({ children }: { children: ReactNode }
   const primed = useRef(false)
   const observedPhases = useRef(new Map<string, string>())
   const observedScope = useRef<string | null>(null)
+  const observedCompletions = useRef('')
   const visiblePersistent = useRef(new Set<string>())
   const visibleServerToasts = useRef(new Set<string>())
   const persistentVersions = useRef(new Map<string, string>())
@@ -145,9 +149,9 @@ export function UpdateNotificationProvider({ children }: { children: ReactNode }
   }, [notifications.data])
   // Dismiss, Clear all and read show at once; rows the server keeps come back with its answer.
   const effects = useResourceEffects()
-  const dismiss = useResourceMutation({ resource: (id: string) => `notification:${id}`, queryKey: keys.updateNotifications, effect: () => ({ remove: true }), mutationFn: api.dismissUpdateNotification, onError: (error) => showToast(`Couldn't dismiss the notification: ${error instanceof Error ? error.message : String(error)}`, 5_000, 'error') })
+  const dismiss = useResourceMutation({ resource: noticeKey, queryKey: [], readKeys: () => notificationReadKeys, effect: () => ({ remove: true }), mutationFn: api.dismissUpdateNotification, onError: (error) => showToast(`Couldn't dismiss the notification: ${error instanceof Error ? error.message : String(error)}`, 5_000, 'error') })
   const clear = useResourceMutation({
-    resource: (ids: string[]) => ids.map((id) => `notification:${id}`), queryKey: keys.updateNotifications, effect: () => ({ remove: true }),
+    resource: (ids: string[]) => ids.map(noticeKey), queryKey: [], readKeys: () => notificationReadKeys, effect: () => ({ remove: true }),
     mutationFn: () => api.clearUpdateNotifications(),
     onSuccess: (result) => {
       qc.setQueryData(keys.updateNotifications, result)
@@ -169,9 +173,9 @@ export function UpdateNotificationProvider({ children }: { children: ReactNode }
     },
     onError: (error) => showToast(`Couldn't complete that notification action: ${error instanceof Error ? error.message : String(error)}`, 5_000, 'error'),
   })
-  const read = useResourceMutation({ resource: (id: string) => `notification-read:${id}`, queryKey: keys.updateNotifications, effect: () => ({ fields: { unread: false } }), mutationFn: api.readUpdateNotification, onError: (error) => showToast(`Couldn't mark the notification read: ${error instanceof Error ? error.message : String(error)}`, 5_000, 'error') })
+  const read = useMarkNotificationRead()
   const serverRows = notifications.data?.notifications ?? []
-  const rows = withEffects(withEffects(serverRows, (row) => `notification-read:${row.id}`, effects), (row) => `notification:${row.id}`, effects)
+  const rows = withEffects(withEffects(serverRows, (row) => noticeReadKey(row.id), effects), (row) => noticeKey(row.id), effects)
   // The badge drops each unread row the user just read or removed.
   const readNow = serverRows.filter((row) => row.unread && !rows.some((shown) => shown.id === row.id && shown.unread)).length
   const unread = Math.max(0, (notifications.data?.unread_count ?? 0) - readNow)
@@ -179,20 +183,32 @@ export function UpdateNotificationProvider({ children }: { children: ReactNode }
   const readMutate = read.mutate
   const markRead = (row: UpdateNotification) => { if (row.unread) readMutate(row.id) }
   const openDestination = (row: UpdateNotification) => {
-    if (row.destination?.key !== 'settings.system') return
-    setOpen(false)
-    void navigate({ to: '/settings/$section', params: { section: 'system' } })
+    const destination = row.destination
+    if (destination?.key === 'settings.system') {
+      setOpen(false)
+      void navigate({ to: '/settings/$section', params: { section: 'system' } })
+    } else if (destination && 'execution_id' in destination) {
+      setOpen(false)
+      void navigate({ to: '/tasks', search: { job: destination.job_id, job_store: destination.profile, execution: destination.execution_id } })
+    }
   }
   const interact = (row: UpdateNotification, options: { navigate?: boolean; closeToast?: boolean } = {}) => {
     if (options.closeToast) dismissToast(`server-${row.id}`)
     if (options.navigate) openDestination(row)
-    markRead(row)
+    if (row.kind !== 'cron_completion') markRead(row)
   }
   const performMutation = action.mutateAsync
   const performAction = (row: UpdateNotification, actionId: string) => performMutation({ id: row.id, actionId }).then(() => undefined)
 
   useEffect(() => {
     if (!notifications.data) return
+    const completionSnapshot = notifications.data.notifications
+      .filter((row) => row.kind === 'cron_completion')
+      .map((row) => `${row.id}:${row.unread}`).join(',')
+    if (observedCompletions.current !== completionSnapshot) {
+      observedCompletions.current = completionSnapshot
+      void qc.invalidateQueries({ queryKey: keys.crons.lists })
+    }
     if (observedScope.current !== notifications.data.scope_id) {
       for (const toastId of visibleServerToasts.current) removeToast(toastId)
       primed.current = false
@@ -203,7 +219,7 @@ export function UpdateNotificationProvider({ children }: { children: ReactNode }
       if (observedScope.current !== null) { setTracking(null); setFollowing(null) }
       observedScope.current = notifications.data.scope_id
     }
-    const destinationActions = (row: UpdateNotification): ToastAction[] => row.destination?.key === 'settings.system' ? [{
+    const destinationActions = (row: UpdateNotification): ToastAction[] => row.destination && (row.destination.key === 'settings.system' || 'execution_id' in row.destination) ? [{
       id: 'open-destination', label: row.destination.label, style: 'default',
       onSelect: () => interact(row, { navigate: true, closeToast: !row.requires_interaction }),
     }] : []
@@ -213,7 +229,7 @@ export function UpdateNotificationProvider({ children }: { children: ReactNode }
       const toastId = `server-${row.id}`
       const priorPhase = observedPhases.current.get(row.id)
       const requiresInteraction = row.requires_interaction
-      if (row.id === shownRowId && !requiresInteraction) {
+      if ((row.id === shownRowId && !requiresInteraction) || (row.kind === 'cron_completion' && (!row.unread || row.show_toast !== true) && visibleServerToasts.current.has(toastId))) {
         removeToast(toastId)
         visibleServerToasts.current.delete(toastId)
       }
@@ -230,7 +246,7 @@ export function UpdateNotificationProvider({ children }: { children: ReactNode }
           visibleServerToasts.current.add(toastId)
           persistentVersions.current.set(toastId, row.updated_at)
         }
-      } else if (primed.current && row.id !== shownRowId && (priorPhase === undefined || ((row.kind === 'update' || row.kind === 'agent_recovery') && priorPhase !== row.phase))) {
+      } else if (primed.current && row.id !== shownRowId && (row.kind !== 'cron_completion' || (row.unread && row.show_toast === true)) && (priorPhase === undefined || ((row.kind === 'update' || row.kind === 'agent_recovery') && priorPhase !== row.phase))) {
         showRichToast({
           id: toastId,
           revision: row.updated_at,
@@ -241,7 +257,7 @@ export function UpdateNotificationProvider({ children }: { children: ReactNode }
           dismissible: true,
           actions: [...row.actions.map((item) => ({ ...item, onSelect: () => performAction(row, item.id) })), ...destinationActions(row)],
           onDismiss: () => interact(row),
-          onBodySelect: () => interact(row, { navigate: row.destination?.key === 'settings.system', closeToast: true }),
+          onBodySelect: () => interact(row, { navigate: row.destination !== null, closeToast: true }),
           bodyLabel: `${row.title}. ${row.message}`,
         })
         visibleServerToasts.current.add(toastId)
@@ -261,7 +277,7 @@ export function UpdateNotificationProvider({ children }: { children: ReactNode }
   const show = () => {
     setOpen(true)
     void qc.invalidateQueries({ queryKey: keys.updateNotifications })
-    for (const row of rows) if (row.unread) markRead(row)
+    for (const row of rows) if (row.unread && row.kind !== 'cron_completion') markRead(row)
   }
 
   // The read endpoint is the dialog's connection probe: a failing or paused poll, or a lost apply not yet answered by a later read.
@@ -300,20 +316,23 @@ export function UpdateNotificationProvider({ children }: { children: ReactNode }
                   : <ul className="flex flex-col gap-1">{rows.map((row) => {
                     const requiresAction = row.requires_interaction
                     const actionPending = action.isPending && action.variables?.id === row.id
-                    return <li key={row.id} className={cn('group flex gap-3 rounded-xl px-3 py-3', row.unread && 'bg-accent-bg', requiresAction && 'ring-1 ring-error/35')}>
+                    const history = row.destination?.key === 'tasks.history' ? { label: row.destination.label, run: () => interact(row, { navigate: true }) } : null
+                    const remove = row.can_dismiss ? { label: m.dismiss(), run: () => dismiss.mutate(row.id), danger: true } : null
+                    return <RowContextMenu key={row.id} label={row.title} actions={history ? (remove ? [history, remove] : [history]) : []} trigger={<li className={cn('group flex gap-3 rounded-xl px-3 py-3', row.unread && 'bg-accent-bg', requiresAction && 'ring-1 ring-error/35')}>
                       <div className="mt-0.5 shrink-0"><StatusIcon notification={row} /></div>
                       <div className="min-w-0 flex-1">
                         <div className="flex items-start gap-2"><p className="flex-1 text-sm font-semibold text-text">{row.title}</p>{row.unread && <span className="mt-1 size-2 shrink-0 rounded-full bg-accent" aria-label="Unread" />}</div>
                         <p className="mt-1 text-sm leading-5 text-muted">{row.message}</p>
                         {row.detail && <p className="mt-1 whitespace-pre-line break-words text-xs leading-5 text-muted">{row.detail}</p>}
-                        {(row.actions.length > 0 || row.destination?.key === 'settings.system') && <div className="mt-3 flex flex-wrap gap-2">
+                        {(row.actions.length > 0 || row.destination?.key === 'settings.system' || history) && <div className="mt-3 flex flex-wrap gap-2">
                           {row.actions.map((item) => <button key={item.id} type="button" disabled={actionPending} className={cn('inline-flex min-w-24 items-center justify-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-[transform,background,color,opacity] active:scale-[.97] disabled:cursor-wait disabled:opacity-75', item.style === 'primary' ? 'border-accent bg-accent text-accent-fg' : item.style === 'destructive' ? 'border-error bg-error text-white' : 'border-border text-text hover:bg-hover')} onClick={() => action.mutate({ id: row.id, actionId: item.id })}>{item.label}</button>)}
                           {row.destination?.key === 'settings.system' && <button type="button" className="rounded-lg border border-border px-3 py-1.5 text-xs font-semibold text-text transition-transform active:scale-[.97] hover:bg-hover" onClick={() => { interact(row, { navigate: true }) }}>{row.destination.label}</button>}
+                          {history && <IconButton variant="ghost" label={history.label} onClick={history.run}><History aria-hidden="true" /></IconButton>}
                         </div>}
                         <time className="mt-2 block text-[11px] text-muted" dateTime={row.updated_at}>{formatTimestamp(row.updated_at)}</time>
                       </div>
-                      {row.can_dismiss && <button type="button" className="flex size-9 shrink-0 items-center justify-center rounded-lg border-0 bg-transparent text-muted opacity-70 hover:bg-hover hover:text-error group-hover:opacity-100" aria-label={m.dismiss()} onClick={() => dismiss.mutate(row.id)}><Trash2 size={16} aria-hidden="true" /></button>}
-                    </li>
+                      {remove && <button type="button" className="flex size-9 shrink-0 items-center justify-center rounded-lg border-0 bg-transparent text-muted opacity-70 hover:bg-hover hover:text-error group-hover:opacity-100" aria-label={remove.label} onClick={remove.run}><Trash2 size={16} aria-hidden="true" /></button>}
+                    </li>} />
                   })}</ul>}
           </div>
         </BaseDialog.Popup>

@@ -8401,6 +8401,41 @@
           "additionalProperties": {}
         }
       },
+      "completions": {
+        "maxItems": 50,
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "execution_id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "job_id": {
+              "type": "string"
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "completed",
+                "failed",
+                "cancelled"
+              ]
+            },
+            "finished_at": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "execution_id",
+            "job_id",
+            "status",
+            "finished_at"
+          ],
+          "additionalProperties": false
+        }
+      },
       "wrap_response_supported": {
         "type": "boolean"
       },

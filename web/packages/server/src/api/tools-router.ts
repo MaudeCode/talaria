@@ -46,7 +46,8 @@ import { isWebChannel, normalizeWebChannel, updatesCheckView, type WebChannel } 
 import { pyBool } from '../settings.js'
 import { filterAsync, str } from '../util.js'
 import { redactString } from '../redact.js'
-import { isGatewayRestartNow, updateNotificationOwner, type UpdateNotificationScope } from '../tools/update-notifications.js'
+import { isGatewayRestartNow, updateNotificationOwner } from '../tools/update-notifications.js'
+import { updateNotificationScope } from './notification-scope.js'
 
 const os = implement(toolsContract).$context<ApiContext>().use(requestSessionIdGuard)
 
@@ -363,16 +364,9 @@ async function replayScope(ctx: RequestContext): Promise<{ owner: string; profil
 }
 const replayRedact = (ctx: RequestContext) => (text: string): string => redactString(text, ctx.deps.sessions.deps.redactEnabled())
 
-async function updateNotificationScope(ctx: RequestContext, tab?: string): Promise<UpdateNotificationScope> {
-  const session = await ensureTrustedAuthSession(ctx)
-  const profile = activeProfileName(ctx)
-  return {
-    owner: updateNotificationOwner(session),
-    profile,
-    serverOwner: await sessionCanManageServer(ctx, session),
-    tab: tab ?? null,
-    rootProfile: ctx.deps.isRootProfile(profile),
-  }
+async function inboxScope(ctx: RequestContext, tab: string | undefined, includeCron: boolean) {
+  const scope = await updateNotificationScope(ctx, tab)
+  return includeCron ? ctx.deps.crons.reconcileCompletions(scope) : scope
 }
 
 async function applyWithNotification(
@@ -1135,22 +1129,22 @@ export const toolsRouter = os.router({
   },
   updateNotifications: {
     list: os.updateNotifications.list.handler(({ input, context: { ctx } }) => run(async () => {
-      const scope = await updateNotificationScope(ctx, input.tab_id)
+      const scope = await inboxScope(ctx, input.tab_id, input.cron_completions === '1')
       const frontendBuild = (await ctx.deps.updateNotifications.syncTabBuild(scope, input.loaded_build ?? null, ctx.deps.spa.buildId()))
       return { ...(await ctx.deps.updateNotifications.list(scope, frontendBuild.refresh_required)), frontend_build: frontendBuild } as never
     })),
     read: os.updateNotifications.read.handler(({ input, context: { ctx } }) => run(async () => {
-      const notification = (await ctx.deps.updateNotifications.read(await updateNotificationScope(ctx, input.tab_id), input.id))
+      const notification = (await ctx.deps.updateNotifications.read(await inboxScope(ctx, input.tab_id, ctx.deps.updateNotifications.isCronCompletion(input.id)), input.id))
       if (!notification) throw new HttpError(404, 'Update notification not found')
       return notification as never
     })),
     dismiss: os.updateNotifications.dismiss.handler(({ input, context: { ctx } }) => run(async () => {
-      const result = (await ctx.deps.updateNotifications.dismiss(await updateNotificationScope(ctx, input.tab_id), input.id))
+      const result = (await ctx.deps.updateNotifications.dismiss(await inboxScope(ctx, input.tab_id, ctx.deps.updateNotifications.isCronCompletion(input.id)), input.id))
       if (result === 'acknowledgement_required') throw new HttpError(409, 'This notification requires acknowledgement before it can be dismissed')
       return { ok: true as const }
     })),
     clear: os.updateNotifications.clear.handler(({ input, context: { ctx } }) => run(async () => {
-      const scope = await updateNotificationScope(ctx, input.tab_id)
+      const scope = await inboxScope(ctx, input.tab_id, input.cron_completions === '1')
       const frontendBuild = (await ctx.deps.updateNotifications.syncTabBuild(scope, input.loaded_build ?? null, ctx.deps.spa.buildId()))
       return { ...(await ctx.deps.updateNotifications.clear(scope, frontendBuild.refresh_required)), frontend_build: frontendBuild } as never
     })),

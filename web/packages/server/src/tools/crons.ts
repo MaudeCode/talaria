@@ -10,6 +10,7 @@ import { stateDbSessionReadAsync } from '../sessions/state-db.js'
 import { stripToolCallXml } from '../sessions/merge.js'
 import type { ProfileReach } from '../sessions/list.js'
 import { str } from '../util.js'
+import { cronNotificationJobKey, type CronCompletionCandidate, type UpdateNotificationScope, type UpdateNotificationStore } from './update-notifications.js'
 
 export interface CronDeps {
   sidecar: () => SidecarLike | null
@@ -34,6 +35,7 @@ export interface CronDeps {
   /** Python `_RUNNING_CRON_JOBS`: job id → start time, read by the session list's `cron_running` stamp. */
   runningJobs?: Map<string, number>
   updateInProgress?: () => boolean
+  notifications?: UpdateNotificationStore
 }
 
 const JOB_ID_RE = /^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,63}$/
@@ -44,7 +46,8 @@ const ROOM_DELIVERY_RE = /^room:\s*([A-Za-z0-9][A-Za-z0-9._:-]*)(?:@([A-Za-z0-9_
  */
 const OWNER_FIELDS = ['script', 'no_agent']
 const PASSTHROUGH_FIELDS = ['script', 'no_agent', 'context_from', 'reasoning_effort', 'timezone', 'catch_up', 'grace_minutes', 'wrap_response']
-interface StoredJob { home: string; profile: string; job: Dict; managed: boolean }
+type CompletionRows = NonNullable<SidecarResult<'cron.list'>['completions']>
+interface StoredJob { home: string; profile: string; job: Dict; managed: boolean; completions?: CompletionRows }
 /** What a probing list collects from each store: failing writes (TAL-810). */
 interface StoreProbe { unwritable: CronStoreHealth[] }
 const isContextSource = (job: Dict): boolean => job.recovery_only !== true
@@ -406,8 +409,8 @@ export class CronService {
     }
     const listed = await Promise.all(stores.map(async (store) => {
       try {
-        const { jobs } = await this.listStore(store.home, probe !== undefined)
-        return { ...store, jobs, probed: probe ? await this.probes.get(store.home)?.listed : undefined }
+        const { jobs, completions } = await this.listStore(store.home, probe !== undefined)
+        return { ...store, jobs, completions, probed: probe ? await this.probes.get(store.home)?.listed : undefined }
       } catch (error) { if (store.local) throw error; return null }
     }))
     const rows: StoredJob[] = []
@@ -415,9 +418,16 @@ export class CronService {
       if (!store) continue
       const health = store.probed?.store_health
       if (probe && health) probe.unwritable.push({ profile: store.profile, store: health.store, error: health.error, fix: health.fix, since: completedAtSeconds(health.since) })
+      const completions = new Map<string, CompletionRows>()
+      for (const completion of store.completions ?? []) {
+        const matches = completions.get(completion.job_id) ?? []
+        matches.push(completion)
+        completions.set(completion.job_id, matches)
+      }
       for (const job of store.jobs) {
         const creator = str(job.owner_profile).trim()
-        rows.push({ home: store.home, profile: store.profile, job, managed: store.local || Boolean(creator && this.deps.profilesMatch(creator, active)) })
+        const runs = completions.get(str(job.id))
+        rows.push({ home: store.home, profile: store.profile, job, managed: store.local || Boolean(creator && this.deps.profilesMatch(creator, active)), ...(runs ? { completions: runs } : {}) })
       }
     }
     return rows
@@ -475,12 +485,12 @@ export class CronService {
     if (refs.some((ref) => !ids.has(str(ref)))) throw new HttpFailure(400, 'Context jobs must belong to the execution profile')
   }
 
-  private async resolveStore(home: string, ref: string): Promise<StoredJob> {
+  private async resolveStore(home: string, ref: string, profile?: string): Promise<StoredJob> {
     const active = await this.profileForHome(home)
     const allRows = await this.storedJobs(active)
-    const rows = allRows.filter((row) => row.managed)
+    const rows = allRows.filter((row) => row.managed && (!profile || this.deps.profilesMatch(row.profile, profile)))
     const exact = rows.filter((row) => row.job.id === ref)
-    const matches = exact.length ? exact : rows.filter((row) => row.job.name === ref)
+    const matches = exact.length || profile ? exact : rows.filter((row) => row.job.name === ref)
     if (!matches.length) throw new HttpFailure(404, 'Job not found')
     if (matches.length !== 1) throw new HttpFailure(409, 'Ambiguous cron job reference')
     const match = matches[0]!
@@ -493,7 +503,8 @@ export class CronService {
    * listing the others. An id a cloned profile also holds then means the active store's copy here; `resolveStore` keeps
    * refusing it for the writes that cannot be undone.
    */
-  private async resolveActiveFirst(home: string, ref: string): Promise<StoredJob> {
+  private async resolveActiveFirst(home: string, ref: string, profile?: string): Promise<StoredJob> {
+    if (profile) return this.resolveStore(home, ref, profile)
     const active = await this.profileForHome(home)
     const exact = (await this.listStore(home)).jobs.filter((job) => job.id === ref)
     return exact.length === 1 ? { home, profile: active, job: exact[0]!, managed: true } : this.resolveStore(home, ref)
@@ -529,7 +540,7 @@ export class CronService {
   }
 
   /** Python `/api/crons`: the active profile's rows plus foreign rows (hidden unless `all_profiles`). */
-  async list(active: string, reach: ProfileReach): Promise<Dict> {
+  async list(active: string, reach: ProfileReach, scope?: UpdateNotificationScope): Promise<Dict> {
     const pickerHome = this.deps.profileHome(active)
     const probe: StoreProbe = { unwritable: [] }
     const all = reach === 'all'
@@ -539,9 +550,50 @@ export class CronService {
     const managed = rows.filter((row) => row.managed)
     const others = rows.filter((row) => !row.managed)
     const shown = all ? [...managed, ...others] : managed
+    const notificationScope = scope && await this.reconcileCompletions(scope, rows)
+    const completions = notificationScope && this.deps.notifications?.cronCompletions(notificationScope)
+    const jobs = await this.views(shown, pickerHome)
+    if (completions) for (const job of jobs) {
+      const notices = completions.get(cronNotificationJobKey(str(job.owner_profile), str(job.id))) ?? []
+      job.completion_notifications = notices
+      job.latest_completion = notices[0] ?? null
+      job.has_unread_completion = notices.some((notice) => notice.unread)
+    }
     // TAL-810: a failing store is reported for the active profile and for every store whose jobs this list shows.
     const shownStores = new Set([active, ...shown.map((row) => row.profile)])
-    return { jobs: (await this.views(shown, pickerHome)).sort(compareListedJobs), ordered: true, all_profiles: all, active_profile: active, other_profile_count: reach === 'counted' ? others.length : 0, unwritable_stores: probe.unwritable.filter((store) => shownStores.has(store.profile)), wrap_response_supported: (await this.listStore(pickerHome)).wrap_response_supported === true }
+    return { jobs: jobs.sort(compareListedJobs), ordered: true, all_profiles: all, active_profile: active, other_profile_count: reach === 'counted' ? others.length : 0, unwritable_stores: probe.unwritable.filter((store) => shownStores.has(store.profile)), wrap_response_supported: (await this.listStore(pickerHome)).wrap_response_supported === true }
+  }
+
+  /** Both Tasks and the inbox reconcile the same store listing. No session, output-file or display timestamp is an execution ID. */
+  async reconcileCompletions(scope: UpdateNotificationScope, rows?: StoredJob[]): Promise<UpdateNotificationScope> {
+    const cronJobs = new Map<string, boolean>()
+    const result = { ...scope, cronJobs }
+    if (!this.deps.notifications) return result
+    if (!rows) {
+      try { rows = await this.storedJobs(scope.profile) } catch (error) {
+        // A missing/failed Agent listing cannot authorize its notices, and cannot break the rest of the inbox.
+        this.deps.log(`[cron] could not reconcile completion notices: ${str((error as Error).message)}`)
+        return result
+      }
+    }
+    const candidates: CronCompletionCandidate[] = []
+    for (const { profile, job, managed, completions } of rows) {
+      const jobId = str(job.id)
+      const key = cronNotificationJobKey(profile, jobId)
+      if (!managed || job.recovery_only === true || !validJobId(jobId)) continue
+      cronJobs.set(key, job.toast_notifications !== false)
+      for (const completion of completions ?? []) {
+        const completedAt = completedAtSeconds(completion.finished_at)
+        const outcome = completionOutcome(completion.status)
+        if (completedAt === null || !Number.isFinite(new Date(completedAt * 1000).valueOf()) || outcome === 'unknown') continue
+        candidates.push({
+          destination: { key: 'tasks.history', label: 'Open task history', job_id: jobId, profile, execution_id: completion.execution_id },
+          title: str(job.name).trim() || jobId, completed_at: completedAt, outcome,
+        })
+      }
+    }
+    await this.deps.notifications.reconcileCronCompletions(result, candidates)
+    return result
   }
 
   /**
@@ -655,9 +707,9 @@ export class CronService {
     }
   }
 
-  private async simple(method: 'cron.pause' | 'cron.resume' | 'cron.delete' | 'cron.cancel', home: string, jobId: string, extra: Dict = {}): Promise<Dict> {
+  private async simple(method: 'cron.pause' | 'cron.resume' | 'cron.delete' | 'cron.cancel', home: string, jobId: string, extra: Dict = {}, profile?: string): Promise<Dict> {
     if (!jobId) throw new HttpFailure(400, method === 'cron.delete' ? 'Missing required field(s): job_id' : 'job_id required')
-    const store = method === 'cron.pause' || method === 'cron.resume' ? await this.resolveActiveFirst(home, jobId) : await this.resolveStore(home, jobId)
+    const store = method === 'cron.pause' || method === 'cron.resume' ? await this.resolveActiveFirst(home, jobId, profile) : await this.resolveStore(home, jobId)
     if (method === 'cron.resume') {
       this.requireExecutionStore(store)
       await this.requireRoomDeliveryAuthority(store.job)
@@ -675,8 +727,8 @@ export class CronService {
     }
   }
 
-  pause(home: string, jobId: string, reason: string | null): Promise<Dict> { return this.simple('cron.pause', home, jobId, { reason }) }
-  resume(home: string, jobId: string): Promise<Dict> { return this.simple('cron.resume', home, jobId) }
+  pause(home: string, jobId: string, reason: string | null, profile?: string): Promise<Dict> { return this.simple('cron.pause', home, jobId, { reason }, profile) }
+  resume(home: string, jobId: string, profile?: string): Promise<Dict> { return this.simple('cron.resume', home, jobId, {}, profile) }
   delete(home: string, jobId: string): Promise<Dict> { return this.simple('cron.delete', home, jobId) }
   /** TAL-1819: reaches any live run of a managed job, whoever started it: the Agent's marker is per attempt, in the job's store. */
   cancel(home: string, jobId: string): Promise<Dict> { return this.simple('cron.cancel', home, jobId, { reason: 'Stopped from Talaria' }) }
@@ -738,7 +790,7 @@ export class CronService {
     return sidecar.call('cron.status', jobId ? { job_id: jobId } : {})
   }
 
-  async history(home: string, jobId: string, offset: string | undefined, limit: string | undefined): Promise<Dict> {
+  async history(home: string, jobId: string, offset: string | undefined, limit: string | undefined, profile?: string): Promise<Dict> {
     if (!jobId) throw new HttpFailure(400, 'job_id required')
     if (!validJobId(jobId)) throw new HttpFailure(400, 'invalid job_id')
     // Python `int()`: a blank query value is absent (parse_qs drops it); "5abc" / "1.5" are rejected.
@@ -746,15 +798,15 @@ export class CronService {
     const o = pyInt(offset, 0)
     const l = pyInt(limit, 50)
     if (!Number.isFinite(o) || !Number.isFinite(l)) throw new HttpFailure(400, 'offset and limit must be integers')
-    home = (await this.resolveActiveFirst(home, jobId)).home
+    home = (await this.resolveActiveFirst(home, jobId, profile)).home
     return this.sidecar().call('cron.history', { profile_home: home, job_id: jobId, offset: Math.max(0, o), limit: Math.max(1, Math.min(500, l)) })
   }
 
-  async runDetail(home: string, jobId: string, filename: string): Promise<Dict> {
+  async runDetail(home: string, jobId: string, filename: string, profile?: string): Promise<Dict> {
     if (!jobId || !filename) throw new HttpFailure(400, 'job_id and filename required')
     if (!validJobId(jobId)) throw new HttpFailure(400, 'invalid job_id')
     if (filename.includes('/') || filename.includes('\\') || filename === '..') throw new HttpFailure(400, 'invalid filename')
-    home = (await this.resolveActiveFirst(home, jobId)).home
+    home = (await this.resolveActiveFirst(home, jobId, profile)).home
     try {
       const detail = await this.sidecar().call('cron.run_detail', { profile_home: home, job_id: jobId, filename })
       // Leaked tool-call XML is removed from the run's text, as from a transcript reply (TAL-302); the response is

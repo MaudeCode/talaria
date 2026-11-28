@@ -153,6 +153,18 @@ repeat state as a limit plus a completed count, so the form does not offer it on
 edit — changing the limit of a running job is a `hermes cron` operation.
 Duplicating a job does carry its limit over.
 
+## Completion notifications
+
+An unread completion marks its scheduled task and counts toward the
+Notifications badge. Open the notice to jump to the named execution in
+the task's Runs section. Use **Mark run read** on that execution to clear
+its unread state. The action leaves other executions unread.
+
+Runs lists the notification's execution separately from saved output files.
+Hermes can reuse an output filename for two executions in the same second,
+so a notice opens the execution in Runs without selecting an output file.
+Turning off a task's **Completion toasts** keeps its inbox and unread marker.
+
 ## Clearing a value
 
 On edit, emptying a field clears it: an empty script path or monitor source

@@ -1,5 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import type { CronHistoryDestination } from '@maudecode/talaria-web-contracts'
+import type { SidecarResult } from '@maudecode/talaria-web-contracts/sidecar'
 import { bootTestServer } from '../../server/dist/test/harness.js'
 import { FakeSidecar } from '../../server/dist/sidecar/fake.js'
 import { groupFixture } from '../../server/dist/test/group-fixture.js'
@@ -8,6 +10,10 @@ import { writeEnvFile } from '../../server/dist/test/env-file.js'
 
 /** The seeded chat with tool calls and thinking; `/session/<id>` opens its transcript. */
 export const DEMO_SESSION_ID = '20261108_120000_demo'
+export const DEMO_CRON_COMPLETIONS = JSON.parse(readFileSync(join(import.meta.dirname, '../../../../contracts/fixtures/cron-completion-notifications.json'), 'utf8')) as {
+  executions: NonNullable<SidecarResult<'cron.list'>['completions']>
+  destination: CronHistoryDestination
+}
 
 const DAY = 86_400
 const toolCall = (id: string, name: string, args: object) => ({ id, type: 'function', function: { name, arguments: JSON.stringify(args) } })
@@ -66,7 +72,8 @@ export async function bootDemoServer() {
 
 async function seed(server: Awaited<ReturnType<typeof discussionServer>>['server'], sidecar: FakeSidecar, discussion: ReturnType<typeof groupFixture>): Promise<string> {
   sidecar.respond('cron.list', () => ({
-    jobs: [job('digest', 'Morning digest', {}), job('backup', 'Weekly backup', { enabled: false, state: 'paused' }), job('audit', 'Dependency audit', { last_status: 'error', last_error: 'Synthetic failure: registry unreachable' })] as never[],
+    jobs: [job('digest', 'Morning digest', { last_run_at: DEMO_CRON_COMPLETIONS.executions[0]!.finished_at }), job('backup', 'Weekly backup', { enabled: false, state: 'paused' }), job('audit', 'Dependency audit', { last_status: 'error', last_error: 'Synthetic failure: registry unreachable' })] as never[],
+    completions: DEMO_CRON_COMPLETIONS.executions,
   }))
   // A config.yaml with a default model and two synthetic provider keys gives the model picker a catalog to show.
   writeFileSync(join(server.state, 'config.yaml'), '# demo\n')

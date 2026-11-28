@@ -1,4 +1,4 @@
-import { expect, test } from './fixtures'
+import { CRONS_LIST_URL, expect, test } from './fixtures'
 
 test.use({ serviceWorkers: 'block' })
 
@@ -7,7 +7,7 @@ test('held task actions show their result at once and roll a refusal back', asyn
   let jobs = [job]
   let finish!: (result: object) => void
   let writes = 0
-  await page.route('**/api/crons', (route) => route.fulfill({ json: { jobs, active_profile: 'default', all_profiles: false, other_profile_count: 0 } }))
+  await page.route(CRONS_LIST_URL, (route) => route.fulfill({ json: { jobs, active_profile: 'default', all_profiles: false, other_profile_count: 0 } }))
   await page.route('**/api/crons/status', (route) => route.fulfill({ json: { running: {} } }))
   await page.route('**/api/crons/history?*', (route) => route.fulfill({ json: { runs: [], total: 0, offset: 0 } }))
   await page.route('**/api/models', (route) => route.fulfill({ json: { groups: [] } }))

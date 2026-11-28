@@ -17,6 +17,7 @@ import { TerminalNotRunning } from '../tools/terminal.js'
 import { sessionTerminal, startSessionTerminal, terminalSlice, TerminalRefused } from '../tools/agent-terminal.js'
 import { onboardingGateAllows } from './settings-router.js'
 import { requestProfileReach } from './sessions-router.js'
+import { updateNotificationScope } from './notification-scope.js'
 import { sanitizeError } from '../workspace/media.js'
 import { containsQuery, str } from '../util.js'
 
@@ -105,10 +106,13 @@ export const automationRouter = os.router({
     blueprints: os.crons.blueprints.handler(({ context: { ctx } }) => run(() => ctx.deps.crons.blueprints(home(ctx)))),
     blueprintFill: os.crons.blueprintFill.handler(({ input, context: { ctx } }) => run(() => ctx.deps.crons.blueprintFill(home(ctx), input))),
     contextSources: os.crons.contextSources.handler(({ input, context: { ctx } }) => run(async () => ctx.deps.crons.contextSources(home(ctx), input, await executionProfileScope(ctx)))),
-    list: os.crons.list.handler(({ input, context: { ctx } }) => run(async () => ctx.deps.crons.list(activeProfileName(ctx), await requestProfileReach(ctx, input.all_profiles)) as Promise<never>)),
-    history: os.crons.history.handler(({ input, context: { ctx } }) => run(() => ctx.deps.crons.history(home(ctx), str(input.job_id), input.offset, input.limit))),
+    list: os.crons.list.handler(({ input, context: { ctx } }) => run(async () => {
+      const scope = await updateNotificationScope(ctx, input.tab_id)
+      return ctx.deps.crons.list(scope.profile, await requestProfileReach(ctx, input.all_profiles), scope)
+    })),
+    history: os.crons.history.handler(({ input, context: { ctx } }) => run(() => ctx.deps.crons.history(home(ctx), str(input.job_id), input.offset, input.limit, input.job_store))),
     output: os.crons.output.handler(({ input, context: { ctx } }) => run(() => ctx.deps.crons.output(home(ctx), str(input.job_id), input.limit))),
-    run: os.crons.run.handler(({ input, context: { ctx } }) => run(() => ctx.deps.crons.runDetail(home(ctx), str(input.job_id), str(input.filename)))),
+    run: os.crons.run.handler(({ input, context: { ctx } }) => run(() => ctx.deps.crons.runDetail(home(ctx), str(input.job_id), str(input.filename), input.job_store))),
     status: os.crons.status.handler(({ input, context: { ctx } }) => run(() => ctx.deps.crons.status(str(input.job_id)))),
     recent: os.crons.recent.handler(({ input, context: { ctx } }) => run(() => ctx.deps.crons.recent(home(ctx), input.since))),
     scripts: os.crons.scripts.handler(({ context: { ctx } }) => run(() => listCronScripts(home(ctx)))),
@@ -118,8 +122,8 @@ export const automationRouter = os.router({
     delete: os.crons.delete.handler(({ input, context: { ctx } }) => run(() => ctx.deps.crons.delete(home(ctx), str(input.job_id)) as Promise<never>)),
     runNow: os.crons.runNow.handler(({ input, context: { ctx } }) => run(() => ctx.deps.crons.runNow(home(ctx), str(input.job_id)) as Promise<never>)),
     cancel: os.crons.cancel.handler(({ input, context: { ctx } }) => run(() => ctx.deps.crons.cancel(home(ctx), str(input.job_id)) as Promise<never>)),
-    pause: os.crons.pause.handler(({ input, context: { ctx } }) => run(() => ctx.deps.crons.pause(home(ctx), str(input.job_id), input.reason ?? null) as Promise<never>)),
-    resume: os.crons.resume.handler(({ input, context: { ctx } }) => run(() => ctx.deps.crons.resume(home(ctx), str(input.job_id)) as Promise<never>)),
+    pause: os.crons.pause.handler(({ input, context: { ctx } }) => run(() => ctx.deps.crons.pause(home(ctx), str(input.job_id), input.reason ?? null, input.job_store) as Promise<never>)),
+    resume: os.crons.resume.handler(({ input, context: { ctx } }) => run(() => ctx.deps.crons.resume(home(ctx), str(input.job_id), input.job_store) as Promise<never>)),
   },
   kanban: {
     inspection: os.kanban.inspection.handler(({ input, context: { ctx } }) => run(async () => ctx.deps.kanban.inspection(home(ctx), input, activeProfileName(ctx), await executionProfileScope(ctx)) as Promise<never>)),

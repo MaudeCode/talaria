@@ -154446,7 +154446,7 @@
     "/api/update-notifications": {
       "get": {
         "operationId": "updateNotifications.list",
-        "summary": "Server-owned update operation history for the authenticated owner and active profile. A Web tab passes its tab_id and loaded_build so the server compares that build and keeps its tab-scoped refresh notice.",
+        "summary": "Server-owned notification history for the authenticated owner and active profile. A Web tab passes its tab_id and loaded_build so the server compares that build and keeps its tab-scoped refresh notice. Clients with task history support opt in to per-execution completion notices.",
         "tags": [
           "tools"
         ],
@@ -154467,6 +154467,15 @@
             "schema": {
               "type": "string",
               "pattern": "^[a-f0-9]{64}$"
+            },
+            "allowEmptyValue": true,
+            "allowReserved": true
+          },
+          {
+            "name": "cron_completions",
+            "in": "query",
+            "schema": {
+              "const": "1"
             },
             "allowEmptyValue": true,
             "allowReserved": true
@@ -154640,23 +154649,62 @@
                           "destination": {
                             "anyOf": [
                               {
-                                "type": "object",
-                                "properties": {
-                                  "key": {
-                                    "type": "string",
-                                    "minLength": 1,
-                                    "maxLength": 64,
-                                    "pattern": "^[a-z0-9][a-z0-9_.-]*$"
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "key": {
+                                        "const": "tasks.history"
+                                      },
+                                      "label": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 80
+                                      },
+                                      "job_id": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 64
+                                      },
+                                      "profile": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 64
+                                      },
+                                      "execution_id": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 128
+                                      }
+                                    },
+                                    "required": [
+                                      "key",
+                                      "label",
+                                      "job_id",
+                                      "profile",
+                                      "execution_id"
+                                    ]
                                   },
-                                  "label": {
-                                    "type": "string",
-                                    "minLength": 1,
-                                    "maxLength": 80
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "key": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 64,
+                                        "pattern": "^(?!tasks\\.history$)[a-z0-9][a-z0-9_.-]*$"
+                                      },
+                                      "label": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 80
+                                      }
+                                    },
+                                    "required": [
+                                      "key",
+                                      "label"
+                                    ]
                                   }
-                                },
-                                "required": [
-                                  "key",
-                                  "label"
                                 ]
                               },
                               {
@@ -154847,6 +154895,9 @@
                               "runtime_revision",
                               "outcome"
                             ]
+                          },
+                          "show_toast": {
+                            "type": "boolean"
                           },
                           "unread": {
                             "type": "boolean"
@@ -155051,23 +155102,62 @@
                             "destination": {
                               "anyOf": [
                                 {
-                                  "type": "object",
-                                  "properties": {
-                                    "key": {
-                                      "type": "string",
-                                      "minLength": 1,
-                                      "maxLength": 64,
-                                      "pattern": "^[a-z0-9][a-z0-9_.-]*$"
+                                  "anyOf": [
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "key": {
+                                          "const": "tasks.history"
+                                        },
+                                        "label": {
+                                          "type": "string",
+                                          "minLength": 1,
+                                          "maxLength": 80
+                                        },
+                                        "job_id": {
+                                          "type": "string",
+                                          "minLength": 1,
+                                          "maxLength": 64
+                                        },
+                                        "profile": {
+                                          "type": "string",
+                                          "minLength": 1,
+                                          "maxLength": 64
+                                        },
+                                        "execution_id": {
+                                          "type": "string",
+                                          "minLength": 1,
+                                          "maxLength": 128
+                                        }
+                                      },
+                                      "required": [
+                                        "key",
+                                        "label",
+                                        "job_id",
+                                        "profile",
+                                        "execution_id"
+                                      ]
                                     },
-                                    "label": {
-                                      "type": "string",
-                                      "minLength": 1,
-                                      "maxLength": 80
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "key": {
+                                          "type": "string",
+                                          "minLength": 1,
+                                          "maxLength": 64,
+                                          "pattern": "^(?!tasks\\.history$)[a-z0-9][a-z0-9_.-]*$"
+                                        },
+                                        "label": {
+                                          "type": "string",
+                                          "minLength": 1,
+                                          "maxLength": 80
+                                        }
+                                      },
+                                      "required": [
+                                        "key",
+                                        "label"
+                                      ]
                                     }
-                                  },
-                                  "required": [
-                                    "key",
-                                    "label"
                                   ]
                                 },
                                 {
@@ -155258,6 +155348,9 @@
                                 "runtime_revision",
                                 "outcome"
                               ]
+                            },
+                            "show_toast": {
+                              "type": "boolean"
                             },
                             "unread": {
                               "type": "boolean"
@@ -155550,23 +155643,62 @@
                     "destination": {
                       "anyOf": [
                         {
-                          "type": "object",
-                          "properties": {
-                            "key": {
-                              "type": "string",
-                              "minLength": 1,
-                              "maxLength": 64,
-                              "pattern": "^[a-z0-9][a-z0-9_.-]*$"
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "key": {
+                                  "const": "tasks.history"
+                                },
+                                "label": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 80
+                                },
+                                "job_id": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 64
+                                },
+                                "profile": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 64
+                                },
+                                "execution_id": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 128
+                                }
+                              },
+                              "required": [
+                                "key",
+                                "label",
+                                "job_id",
+                                "profile",
+                                "execution_id"
+                              ]
                             },
-                            "label": {
-                              "type": "string",
-                              "minLength": 1,
-                              "maxLength": 80
+                            {
+                              "type": "object",
+                              "properties": {
+                                "key": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 64,
+                                  "pattern": "^(?!tasks\\.history$)[a-z0-9][a-z0-9_.-]*$"
+                                },
+                                "label": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 80
+                                }
+                              },
+                              "required": [
+                                "key",
+                                "label"
+                              ]
                             }
-                          },
-                          "required": [
-                            "key",
-                            "label"
                           ]
                         },
                         {
@@ -155758,6 +155890,9 @@
                         "outcome"
                       ]
                     },
+                    "show_toast": {
+                      "type": "boolean"
+                    },
                     "unread": {
                       "type": "boolean"
                     },
@@ -155942,6 +156077,9 @@
                   "loaded_build": {
                     "type": "string",
                     "pattern": "^[a-f0-9]{64}$"
+                  },
+                  "cron_completions": {
+                    "const": "1"
                   }
                 },
                 "required": [
@@ -156119,23 +156257,62 @@
                           "destination": {
                             "anyOf": [
                               {
-                                "type": "object",
-                                "properties": {
-                                  "key": {
-                                    "type": "string",
-                                    "minLength": 1,
-                                    "maxLength": 64,
-                                    "pattern": "^[a-z0-9][a-z0-9_.-]*$"
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "key": {
+                                        "const": "tasks.history"
+                                      },
+                                      "label": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 80
+                                      },
+                                      "job_id": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 64
+                                      },
+                                      "profile": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 64
+                                      },
+                                      "execution_id": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 128
+                                      }
+                                    },
+                                    "required": [
+                                      "key",
+                                      "label",
+                                      "job_id",
+                                      "profile",
+                                      "execution_id"
+                                    ]
                                   },
-                                  "label": {
-                                    "type": "string",
-                                    "minLength": 1,
-                                    "maxLength": 80
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "key": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 64,
+                                        "pattern": "^(?!tasks\\.history$)[a-z0-9][a-z0-9_.-]*$"
+                                      },
+                                      "label": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 80
+                                      }
+                                    },
+                                    "required": [
+                                      "key",
+                                      "label"
+                                    ]
                                   }
-                                },
-                                "required": [
-                                  "key",
-                                  "label"
                                 ]
                               },
                               {
@@ -156326,6 +156503,9 @@
                               "runtime_revision",
                               "outcome"
                             ]
+                          },
+                          "show_toast": {
+                            "type": "boolean"
                           },
                           "unread": {
                             "type": "boolean"
@@ -156530,23 +156710,62 @@
                             "destination": {
                               "anyOf": [
                                 {
-                                  "type": "object",
-                                  "properties": {
-                                    "key": {
-                                      "type": "string",
-                                      "minLength": 1,
-                                      "maxLength": 64,
-                                      "pattern": "^[a-z0-9][a-z0-9_.-]*$"
+                                  "anyOf": [
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "key": {
+                                          "const": "tasks.history"
+                                        },
+                                        "label": {
+                                          "type": "string",
+                                          "minLength": 1,
+                                          "maxLength": 80
+                                        },
+                                        "job_id": {
+                                          "type": "string",
+                                          "minLength": 1,
+                                          "maxLength": 64
+                                        },
+                                        "profile": {
+                                          "type": "string",
+                                          "minLength": 1,
+                                          "maxLength": 64
+                                        },
+                                        "execution_id": {
+                                          "type": "string",
+                                          "minLength": 1,
+                                          "maxLength": 128
+                                        }
+                                      },
+                                      "required": [
+                                        "key",
+                                        "label",
+                                        "job_id",
+                                        "profile",
+                                        "execution_id"
+                                      ]
                                     },
-                                    "label": {
-                                      "type": "string",
-                                      "minLength": 1,
-                                      "maxLength": 80
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "key": {
+                                          "type": "string",
+                                          "minLength": 1,
+                                          "maxLength": 64,
+                                          "pattern": "^(?!tasks\\.history$)[a-z0-9][a-z0-9_.-]*$"
+                                        },
+                                        "label": {
+                                          "type": "string",
+                                          "minLength": 1,
+                                          "maxLength": 80
+                                        }
+                                      },
+                                      "required": [
+                                        "key",
+                                        "label"
+                                      ]
                                     }
-                                  },
-                                  "required": [
-                                    "key",
-                                    "label"
                                   ]
                                 },
                                 {
@@ -156737,6 +156956,9 @@
                                 "runtime_revision",
                                 "outcome"
                               ]
+                            },
+                            "show_toast": {
+                              "type": "boolean"
                             },
                             "unread": {
                               "type": "boolean"
@@ -157025,23 +157247,62 @@
                     "destination": {
                       "anyOf": [
                         {
-                          "type": "object",
-                          "properties": {
-                            "key": {
-                              "type": "string",
-                              "minLength": 1,
-                              "maxLength": 64,
-                              "pattern": "^[a-z0-9][a-z0-9_.-]*$"
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "key": {
+                                  "const": "tasks.history"
+                                },
+                                "label": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 80
+                                },
+                                "job_id": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 64
+                                },
+                                "profile": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 64
+                                },
+                                "execution_id": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 128
+                                }
+                              },
+                              "required": [
+                                "key",
+                                "label",
+                                "job_id",
+                                "profile",
+                                "execution_id"
+                              ]
                             },
-                            "label": {
-                              "type": "string",
-                              "minLength": 1,
-                              "maxLength": 80
+                            {
+                              "type": "object",
+                              "properties": {
+                                "key": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 64,
+                                  "pattern": "^(?!tasks\\.history$)[a-z0-9][a-z0-9_.-]*$"
+                                },
+                                "label": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 80
+                                }
+                              },
+                              "required": [
+                                "key",
+                                "label"
+                              ]
                             }
-                          },
-                          "required": [
-                            "key",
-                            "label"
                           ]
                         },
                         {
@@ -157232,6 +157493,9 @@
                         "runtime_revision",
                         "outcome"
                       ]
+                    },
+                    "show_toast": {
+                      "type": "boolean"
                     },
                     "unread": {
                       "type": "boolean"
@@ -157493,23 +157757,62 @@
                     "destination": {
                       "anyOf": [
                         {
-                          "type": "object",
-                          "properties": {
-                            "key": {
-                              "type": "string",
-                              "minLength": 1,
-                              "maxLength": 64,
-                              "pattern": "^[a-z0-9][a-z0-9_.-]*$"
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "key": {
+                                  "const": "tasks.history"
+                                },
+                                "label": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 80
+                                },
+                                "job_id": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 64
+                                },
+                                "profile": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 64
+                                },
+                                "execution_id": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 128
+                                }
+                              },
+                              "required": [
+                                "key",
+                                "label",
+                                "job_id",
+                                "profile",
+                                "execution_id"
+                              ]
                             },
-                            "label": {
-                              "type": "string",
-                              "minLength": 1,
-                              "maxLength": 80
+                            {
+                              "type": "object",
+                              "properties": {
+                                "key": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 64,
+                                  "pattern": "^(?!tasks\\.history$)[a-z0-9][a-z0-9_.-]*$"
+                                },
+                                "label": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 80
+                                }
+                              },
+                              "required": [
+                                "key",
+                                "label"
+                              ]
                             }
-                          },
-                          "required": [
-                            "key",
-                            "label"
                           ]
                         },
                         {
@@ -157700,6 +158003,9 @@
                         "runtime_revision",
                         "outcome"
                       ]
+                    },
+                    "show_toast": {
+                      "type": "boolean"
                     },
                     "unread": {
                       "type": "boolean"
@@ -161140,6 +161446,16 @@
             },
             "allowEmptyValue": true,
             "allowReserved": true
+          },
+          {
+            "name": "tab_id",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{8,64}$"
+            },
+            "allowEmptyValue": true,
+            "allowReserved": true
           }
         ],
         "responses": {
@@ -161545,6 +161861,89 @@
                             ],
                             "type": "string"
                           },
+                          "completion_notifications": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "execution_id": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 128
+                                },
+                                "completed_at": {
+                                  "type": "number"
+                                },
+                                "outcome": {
+                                  "enum": [
+                                    "succeeded",
+                                    "failed",
+                                    "cancelled"
+                                  ],
+                                  "type": "string"
+                                },
+                                "notification_id": {
+                                  "type": "string",
+                                  "format": "uuid"
+                                },
+                                "unread": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "required": [
+                                "execution_id",
+                                "completed_at",
+                                "outcome",
+                                "notification_id",
+                                "unread"
+                              ]
+                            }
+                          },
+                          "latest_completion": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "execution_id": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 128
+                                  },
+                                  "completed_at": {
+                                    "type": "number"
+                                  },
+                                  "outcome": {
+                                    "enum": [
+                                      "succeeded",
+                                      "failed",
+                                      "cancelled"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  "notification_id": {
+                                    "type": "string",
+                                    "format": "uuid"
+                                  },
+                                  "unread": {
+                                    "type": "boolean"
+                                  }
+                                },
+                                "required": [
+                                  "execution_id",
+                                  "completed_at",
+                                  "outcome",
+                                  "notification_id",
+                                  "unread"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "has_unread_completion": {
+                            "type": "boolean"
+                          },
                           "can_run_now": {
                             "type": "boolean"
                           },
@@ -161750,6 +162149,17 @@
             "allowReserved": true
           },
           {
+            "name": "job_store",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "allowEmptyValue": true,
+            "allowReserved": true
+          },
+          {
             "name": "offset",
             "in": "query",
             "schema": {
@@ -161938,6 +162348,17 @@
             "in": "query",
             "schema": {
               "type": "string"
+            },
+            "allowEmptyValue": true,
+            "allowReserved": true
+          },
+          {
+            "name": "job_store",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
             },
             "allowEmptyValue": true,
             "allowReserved": true
@@ -162466,6 +162887,89 @@
                             "unknown"
                           ],
                           "type": "string"
+                        },
+                        "completion_notifications": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "execution_id": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 128
+                              },
+                              "completed_at": {
+                                "type": "number"
+                              },
+                              "outcome": {
+                                "enum": [
+                                  "succeeded",
+                                  "failed",
+                                  "cancelled"
+                                ],
+                                "type": "string"
+                              },
+                              "notification_id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "unread": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "execution_id",
+                              "completed_at",
+                              "outcome",
+                              "notification_id",
+                              "unread"
+                            ]
+                          }
+                        },
+                        "latest_completion": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "execution_id": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 128
+                                },
+                                "completed_at": {
+                                  "type": "number"
+                                },
+                                "outcome": {
+                                  "enum": [
+                                    "succeeded",
+                                    "failed",
+                                    "cancelled"
+                                  ],
+                                  "type": "string"
+                                },
+                                "notification_id": {
+                                  "type": "string",
+                                  "format": "uuid"
+                                },
+                                "unread": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "required": [
+                                "execution_id",
+                                "completed_at",
+                                "outcome",
+                                "notification_id",
+                                "unread"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "has_unread_completion": {
+                          "type": "boolean"
                         },
                         "can_run_now": {
                           "type": "boolean"
@@ -163322,6 +163826,89 @@
                           ],
                           "type": "string"
                         },
+                        "completion_notifications": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "execution_id": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 128
+                              },
+                              "completed_at": {
+                                "type": "number"
+                              },
+                              "outcome": {
+                                "enum": [
+                                  "succeeded",
+                                  "failed",
+                                  "cancelled"
+                                ],
+                                "type": "string"
+                              },
+                              "notification_id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "unread": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "execution_id",
+                              "completed_at",
+                              "outcome",
+                              "notification_id",
+                              "unread"
+                            ]
+                          }
+                        },
+                        "latest_completion": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "execution_id": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 128
+                                },
+                                "completed_at": {
+                                  "type": "number"
+                                },
+                                "outcome": {
+                                  "enum": [
+                                    "succeeded",
+                                    "failed",
+                                    "cancelled"
+                                  ],
+                                  "type": "string"
+                                },
+                                "notification_id": {
+                                  "type": "string",
+                                  "format": "uuid"
+                                },
+                                "unread": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "required": [
+                                "execution_id",
+                                "completed_at",
+                                "outcome",
+                                "notification_id",
+                                "unread"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "has_unread_completion": {
+                          "type": "boolean"
+                        },
                         "can_run_now": {
                           "type": "boolean"
                         },
@@ -163915,6 +164502,89 @@
                           ],
                           "type": "string"
                         },
+                        "completion_notifications": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "execution_id": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 128
+                              },
+                              "completed_at": {
+                                "type": "number"
+                              },
+                              "outcome": {
+                                "enum": [
+                                  "succeeded",
+                                  "failed",
+                                  "cancelled"
+                                ],
+                                "type": "string"
+                              },
+                              "notification_id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "unread": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "execution_id",
+                              "completed_at",
+                              "outcome",
+                              "notification_id",
+                              "unread"
+                            ]
+                          }
+                        },
+                        "latest_completion": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "execution_id": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 128
+                                },
+                                "completed_at": {
+                                  "type": "number"
+                                },
+                                "outcome": {
+                                  "enum": [
+                                    "succeeded",
+                                    "failed",
+                                    "cancelled"
+                                  ],
+                                  "type": "string"
+                                },
+                                "notification_id": {
+                                  "type": "string",
+                                  "format": "uuid"
+                                },
+                                "unread": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "required": [
+                                "execution_id",
+                                "completed_at",
+                                "outcome",
+                                "notification_id",
+                                "unread"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "has_unread_completion": {
+                          "type": "boolean"
+                        },
                         "can_run_now": {
                           "type": "boolean"
                         },
@@ -164478,6 +165148,89 @@
                             "unknown"
                           ],
                           "type": "string"
+                        },
+                        "completion_notifications": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "execution_id": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 128
+                              },
+                              "completed_at": {
+                                "type": "number"
+                              },
+                              "outcome": {
+                                "enum": [
+                                  "succeeded",
+                                  "failed",
+                                  "cancelled"
+                                ],
+                                "type": "string"
+                              },
+                              "notification_id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "unread": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "execution_id",
+                              "completed_at",
+                              "outcome",
+                              "notification_id",
+                              "unread"
+                            ]
+                          }
+                        },
+                        "latest_completion": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "execution_id": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 128
+                                },
+                                "completed_at": {
+                                  "type": "number"
+                                },
+                                "outcome": {
+                                  "enum": [
+                                    "succeeded",
+                                    "failed",
+                                    "cancelled"
+                                  ],
+                                  "type": "string"
+                                },
+                                "notification_id": {
+                                  "type": "string",
+                                  "format": "uuid"
+                                },
+                                "unread": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "required": [
+                                "execution_id",
+                                "completed_at",
+                                "outcome",
+                                "notification_id",
+                                "unread"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "has_unread_completion": {
+                          "type": "boolean"
                         },
                         "can_run_now": {
                           "type": "boolean"
@@ -165044,6 +165797,89 @@
                           ],
                           "type": "string"
                         },
+                        "completion_notifications": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "execution_id": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 128
+                              },
+                              "completed_at": {
+                                "type": "number"
+                              },
+                              "outcome": {
+                                "enum": [
+                                  "succeeded",
+                                  "failed",
+                                  "cancelled"
+                                ],
+                                "type": "string"
+                              },
+                              "notification_id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "unread": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "execution_id",
+                              "completed_at",
+                              "outcome",
+                              "notification_id",
+                              "unread"
+                            ]
+                          }
+                        },
+                        "latest_completion": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "execution_id": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 128
+                                },
+                                "completed_at": {
+                                  "type": "number"
+                                },
+                                "outcome": {
+                                  "enum": [
+                                    "succeeded",
+                                    "failed",
+                                    "cancelled"
+                                  ],
+                                  "type": "string"
+                                },
+                                "notification_id": {
+                                  "type": "string",
+                                  "format": "uuid"
+                                },
+                                "unread": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "required": [
+                                "execution_id",
+                                "completed_at",
+                                "outcome",
+                                "notification_id",
+                                "unread"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "has_unread_completion": {
+                          "type": "boolean"
+                        },
                         "can_run_now": {
                           "type": "boolean"
                         },
@@ -165198,6 +166034,11 @@
                 "properties": {
                   "job_id": {
                     "type": "string"
+                  },
+                  "job_store": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
                   },
                   "reason": {
                     "anyOf": [
@@ -165618,6 +166459,89 @@
                           ],
                           "type": "string"
                         },
+                        "completion_notifications": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "execution_id": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 128
+                              },
+                              "completed_at": {
+                                "type": "number"
+                              },
+                              "outcome": {
+                                "enum": [
+                                  "succeeded",
+                                  "failed",
+                                  "cancelled"
+                                ],
+                                "type": "string"
+                              },
+                              "notification_id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "unread": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "execution_id",
+                              "completed_at",
+                              "outcome",
+                              "notification_id",
+                              "unread"
+                            ]
+                          }
+                        },
+                        "latest_completion": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "execution_id": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 128
+                                },
+                                "completed_at": {
+                                  "type": "number"
+                                },
+                                "outcome": {
+                                  "enum": [
+                                    "succeeded",
+                                    "failed",
+                                    "cancelled"
+                                  ],
+                                  "type": "string"
+                                },
+                                "notification_id": {
+                                  "type": "string",
+                                  "format": "uuid"
+                                },
+                                "unread": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "required": [
+                                "execution_id",
+                                "completed_at",
+                                "outcome",
+                                "notification_id",
+                                "unread"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "has_unread_completion": {
+                          "type": "boolean"
+                        },
                         "can_run_now": {
                           "type": "boolean"
                         },
@@ -165772,6 +166696,11 @@
                 "properties": {
                   "job_id": {
                     "type": "string"
+                  },
+                  "job_store": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
                   }
                 }
               }
@@ -166181,6 +167110,89 @@
                             "unknown"
                           ],
                           "type": "string"
+                        },
+                        "completion_notifications": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "execution_id": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 128
+                              },
+                              "completed_at": {
+                                "type": "number"
+                              },
+                              "outcome": {
+                                "enum": [
+                                  "succeeded",
+                                  "failed",
+                                  "cancelled"
+                                ],
+                                "type": "string"
+                              },
+                              "notification_id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "unread": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "execution_id",
+                              "completed_at",
+                              "outcome",
+                              "notification_id",
+                              "unread"
+                            ]
+                          }
+                        },
+                        "latest_completion": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "execution_id": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 128
+                                },
+                                "completed_at": {
+                                  "type": "number"
+                                },
+                                "outcome": {
+                                  "enum": [
+                                    "succeeded",
+                                    "failed",
+                                    "cancelled"
+                                  ],
+                                  "type": "string"
+                                },
+                                "notification_id": {
+                                  "type": "string",
+                                  "format": "uuid"
+                                },
+                                "unread": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "required": [
+                                "execution_id",
+                                "completed_at",
+                                "outcome",
+                                "notification_id",
+                                "unread"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "has_unread_completion": {
+                          "type": "boolean"
                         },
                         "can_run_now": {
                           "type": "boolean"

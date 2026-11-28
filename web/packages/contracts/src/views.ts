@@ -1971,10 +1971,27 @@ export const UpdateNotificationActionSchema = z.object({
   style: z.enum(['default', 'primary', 'destructive']),
   acknowledges: z.boolean(),
 })
-export const UpdateNotificationDestinationSchema = z.object({
-  key: z.string().min(1).max(64).regex(/^[a-z0-9][a-z0-9_.-]*$/),
-  label: z.string().min(1).max(80),
+export const CronCompletionNoticeSchema = z.object({
+  execution_id: z.string().min(1).max(128),
+  completed_at: z.number(),
+  outcome: z.enum(['succeeded', 'failed', 'cancelled']),
+  notification_id: z.uuid(),
+  unread: z.boolean(),
 })
+export type CronCompletionNotice = z.infer<typeof CronCompletionNoticeSchema>
+export const CronHistoryDestinationSchema = z.object({
+  key: z.literal('tasks.history'),
+  label: z.string().min(1).max(80),
+  job_id: z.string().min(1).max(64),
+  profile: z.string().min(1).max(64),
+  execution_id: CronCompletionNoticeSchema.shape.execution_id,
+})
+export type CronHistoryDestination = z.infer<typeof CronHistoryDestinationSchema>
+export const UpdateNotificationDestinationSchema = z.union([CronHistoryDestinationSchema, z.object({
+  key: z.string().min(1).max(64).regex(/^(?!tasks\.history$)[a-z0-9][a-z0-9_.-]*$/),
+  label: z.string().min(1).max(80),
+})])
+export type UpdateNotificationDestination = z.infer<typeof UpdateNotificationDestinationSchema>
 /** TAL-1138: one step of an update as its Updating dialog lists it; the server derives every label and state. */
 export const UpdateStepSchema = z.object({
   id: z.enum(['install', 'web_restart', 'ready', 'gateway_wait', 'gateway_restart', 'agent_ready', 'recovery']),
@@ -2008,6 +2025,8 @@ export const UpdateNotificationSchema = z.object({
   /** The apply's own explanation of a failed or blocked attempt, or of a success that needs attention (an Agent update that kept local edits in the git stash), line breaks kept; null otherwise. */
   detail: z.string().max(2000).nullable(),
   recovery: AgentUpdateRecoverySchema.optional(),
+  /** Whether this completion may interrupt the reader with a toast. Its inbox and task markers still show. */
+  show_toast: z.boolean().optional(),
   unread: z.boolean(),
   active: z.boolean(),
   requires_interaction: z.boolean(),
@@ -2232,6 +2251,10 @@ export const CronJobViewSchema = z.looseObject({
   attention_hint: z.enum(['croniter_missing']).nullable(),
   /** Server-derived (TAL-1819): a live run this client may stop, whoever started it; a stop on its way until that run ends; and how the latest run ended. */
   can_stop: z.boolean(), stopping: z.boolean(), last_outcome: CronRunOutcomeSchema,
+  /** The visible execution notices for this task, newest first, in the same owner/profile scope as the notification badge. */
+  completion_notifications: z.array(CronCompletionNoticeSchema).optional(),
+  latest_completion: CronCompletionNoticeSchema.nullable().optional(),
+  has_unread_completion: z.boolean().optional(),
   /** Server-derived (TAL-2642): whether Run now may start this task, and else why: a paused, turned-off or finished task is refused, never resumed. */
   can_run_now: z.boolean(), run_now_refusal: CronRunNowRefusalSchema.nullable(),
   /** Server-normalized (TAL-810): the job's latest failed run, kept after later successes; `at` is epoch seconds, null when unparseable. */

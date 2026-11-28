@@ -3,7 +3,7 @@ import { oc } from '@orpc/contract'
 import { z } from 'zod'
 import { TerminalIdSchema, TerminalViewSliceSchema } from '../terminal.js'
 import { PromptQueueRunSchema, PromptQueueCardsSchema, PromptQueueActionSchema } from '../prompt-queue.js'
-import { CronsSchema, CronContextSourcesSchema, CronRecentSchema, CronScriptsSchema, CronHistorySchema, CronRunSchema, CronStatusSchema, CronMutationSchema, KanbanInspectionSchema, KanbanBoardsViewSchema, KanbanBoardViewSchema, KanbanStatsViewSchema, KanbanTaskPolicyShape, ExtensionStatusSchema, ExtensionRegistrySchema } from '../views.js'
+import { CronsSchema, CronContextSourcesSchema, CronRecentSchema, CronScriptsSchema, CronHistorySchema, CronRunSchema, CronStatusSchema, CronMutationSchema, TabIdSchema, KanbanInspectionSchema, KanbanBoardsViewSchema, KanbanBoardViewSchema, KanbanStatsViewSchema, KanbanTaskPolicyShape, ExtensionStatusSchema, ExtensionRegistrySchema } from '../views.js'
 import { CronBlueprintsSchema, CronBlueprintFillInputSchema, CronBlueprintFillSchema, KanbanAssigneeSchema, KanbanBoardMetaSchema, KanbanEventSchema, KanbanRunStartShape, KanbanTaskLinksShape, KanbanTaskSchema } from '../sidecar-shared.js'
 
 /** Crons, kanban, extensions, and the embedded terminal. */
@@ -14,6 +14,7 @@ const tags = ['automation']
 const Ok = z.object({ ok: z.literal(true) })
 
 const JobId = z.object({ job_id: z.string().optional() })
+const JobHistoryId = JobId.extend({ job_store: z.string().min(1).max(64).optional() })
 /** TAL-2297: the fields a task create or update may carry, values checked by the server and the Agent. Anything else, such as the scheduler's run bookkeeping (`fire_claim`, `manual_run_prompt`), is refused. */
 const cronFields = (keys: readonly string[]) => z.strictObject(Object.fromEntries(keys.map((key) => [key, Json.optional()])))
 const CRON_FIELDS = ['name', 'prompt', 'schedule', 'deliver', 'skills', 'model', 'provider', 'profile', 'toast_notifications', 'monitor', 'continuity', 'script', 'no_agent', 'context_from', 'reasoning_effort', 'timezone', 'catch_up', 'grace_minutes', 'wrap_response'] as const
@@ -46,10 +47,10 @@ export const automationContract = {
     blueprints: oc.route({ method: 'GET', path: '/api/cron/blueprints', tags }).output(CronBlueprintsSchema),
     blueprintFill: oc.route({ method: 'POST', path: '/api/cron/blueprints/fill', tags }).input(CronBlueprintFillInputSchema).output(CronBlueprintFillSchema),
     contextSources: oc.route({ method: 'POST', path: '/api/crons/context-sources', tags, summary: 'Read eligible context sources for the editor execution store.' }).input(z.object({ profile: z.string().optional(), editing_job_id: z.string().optional(), exclude_job_id: z.string().optional(), selected_refs: z.array(z.string()).optional() })).output(CronContextSourcesSchema),
-    list: oc.route({ method: 'GET', path: '/api/crons', tags }).input(z.object({ all_profiles: z.string().optional() })).output(CronsSchema),
-    history: oc.route({ method: 'GET', path: '/api/crons/history', tags }).input(JobId.extend({ offset: z.string().optional(), limit: z.string().optional() })).output(CronHistorySchema),
+    list: oc.route({ method: 'GET', path: '/api/crons', tags }).input(z.object({ all_profiles: z.string().optional(), tab_id: TabIdSchema.optional() })).output(CronsSchema),
+    history: oc.route({ method: 'GET', path: '/api/crons/history', tags }).input(JobHistoryId.extend({ offset: z.string().optional(), limit: z.string().optional() })).output(CronHistorySchema),
     output: oc.route({ method: 'GET', path: '/api/crons/output', tags }).input(JobId.extend({ limit: z.string().optional() })).output(Loose),
-    run: oc.route({ method: 'GET', path: '/api/crons/run', tags }).input(JobId.extend({ filename: z.string().optional() })).output(CronRunSchema),
+    run: oc.route({ method: 'GET', path: '/api/crons/run', tags }).input(JobHistoryId.extend({ filename: z.string().optional() })).output(CronRunSchema),
     status: oc.route({ method: 'GET', path: '/api/crons/status', tags }).input(JobId).output(CronStatusSchema),
     recent: oc.route({ method: 'GET', path: '/api/crons/recent', tags, summary: "Each active-profile job's latest completion after `since` (Unix seconds), newest first. Not a run archive." }).input(z.object({ since: z.string().optional() })).output(CronRecentSchema),
     scripts: oc.route({ method: 'GET', path: '/api/crons/scripts', tags, summary: "The active profile's runnable job scripts, read-only." }).output(CronScriptsSchema),
@@ -59,8 +60,8 @@ export const automationContract = {
     delete: oc.route({ method: 'POST', path: '/api/crons/delete', tags }).input(JobId).output(CronMutationSchema),
     runNow: oc.route({ method: 'POST', path: '/api/crons/run', tags, summary: 'Start a manual run in the sidecar; answers immediately with `status: running` (or `already_running`).' }).input(JobId).output(CronMutationSchema),
     cancel: oc.route({ method: 'POST', path: '/api/crons/cancel', tags, summary: "Ask a task's live run to stop, whoever started it. Answers `status: stopping` (or `not_running`); the run books `cancelled` once it winds down and its schedule is untouched." }).input(JobId).output(CronMutationSchema),
-    pause: oc.route({ method: 'POST', path: '/api/crons/pause', tags }).input(JobId.extend({ reason: z.string().nullable().optional() })).output(CronMutationSchema),
-    resume: oc.route({ method: 'POST', path: '/api/crons/resume', tags }).input(JobId).output(CronMutationSchema),
+    pause: oc.route({ method: 'POST', path: '/api/crons/pause', tags }).input(JobHistoryId.extend({ reason: z.string().nullable().optional() })).output(CronMutationSchema),
+    resume: oc.route({ method: 'POST', path: '/api/crons/resume', tags }).input(JobHistoryId).output(CronMutationSchema),
   },
   kanban: {
     inspection: oc.route({ method: 'GET', path: '/api/kanban/inspection', tags }).input(z.object({ board: z.string().optional(), search: z.string().optional(), assignee: z.string().optional(), tenant: z.string().optional(), only_mine: z.string().optional(), include_archived: z.string().optional(), running_only: z.string().optional() })).output(KanbanInspectionSchema),

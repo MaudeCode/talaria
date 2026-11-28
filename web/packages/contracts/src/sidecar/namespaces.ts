@@ -385,7 +385,7 @@ export const CRON_METHODS = {
   'cron.blueprints': { params: ProfileHomeParams, result: CronBlueprintsSchema },
   'cron.blueprint_fill': { params: CronBlueprintFillInputSchema.extend({ profile_home: z.string().optional() }), result: CronBlueprintFillSchema },
   /** `probe_store` adds the store's write probe (TAL-810): null when writes land. */
-  'cron.list': { params: ProfileHomeParams.extend({ probe_store: z.boolean().optional() }), result: z.object({ jobs: z.array(CronJobSchema), wrap_response_supported: z.boolean().optional(), store_health: z.object({ store: z.string(), error: z.string(), since: z.string(), fix: z.string() }).nullable().optional() }) },
+  'cron.list': { params: ProfileHomeParams.extend({ probe_store: z.boolean().optional() }), result: z.object({ jobs: z.array(CronJobSchema), completions: z.array(z.object({ execution_id: z.string().min(1).max(128), job_id: z.string(), status: z.enum(['completed', 'failed', 'cancelled']), finished_at: z.string() })).max(50).optional(), wrap_response_supported: z.boolean().optional(), store_health: z.object({ store: z.string(), error: z.string(), since: z.string(), fix: z.string() }).nullable().optional() }) },
   'cron.get': { params: CronJob, result: z.object({ job: CronJobSchema.nullable() }) },
   'cron.create': { params: ProfileHomeParams.extend({ job: Loose, execution_home: z.string().nullable().optional() }), result: JobEnvelope },
   'cron.update': { params: CronJob.extend({ updates: Loose }), result: JobEnvelope },

@@ -255,6 +255,9 @@ export async function expectPromptReachable(page: Page, card: Locator, controls:
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
 }
 
+/** The task list's URL may carry a tab or profile query. Its child routes own their own fixtures. */
+export const CRONS_LIST_URL = (url: URL): boolean => url.pathname === '/api/crons'
+
 /** `/api/models` with or without its search (TAL-2481), never `/api/models/<route>`. */
 export const MODELS_URL = /\/api\/models(\?.*)?$/
 

@@ -310,6 +310,7 @@ describe('cross-profile cron routes', () => {
   let sidecar: FakeSidecar
   let configs: Map<string, Json>
   let cronJobs: Map<string, Json[]>
+  const completions = new Map<string, Json[]>()
   let workHome = ''
   beforeAll(async () => {
     sidecar = new FakeSidecar()
@@ -318,7 +319,7 @@ describe('cross-profile cron routes', () => {
     sidecar.respond('profiles.list', () => ({ profiles: [row('default', { is_default: true, path: s.state }), row('work', { path: join(s.state, 'profiles', 'work') }), row('research', { path: join(s.state, 'profiles', 'research') }), row('hidden', { visible: false, path: join(s.state, 'profiles', 'hidden') })] as never[] }))
     sidecar.respond('config.get', (params) => ({ path: join(params.profile_home, 'config.yaml'), exists: true, config: configs.get(params.profile_home) ?? {} }))
     sidecar.respond('config.set', (params) => { configs.set(params.profile_home, params.config); mkdirSync(params.profile_home, { recursive: true }); writeFileSync(join(params.profile_home, 'config.yaml'), `# ${String(Math.random())}\n`); return { ok: true as const, path: join(params.profile_home, 'config.yaml') } })
-    sidecar.respond('cron.list', (params) => ({ jobs: (cronJobs.get(params.profile_home) ?? []) as never[] }))
+    sidecar.respond('cron.list', (params) => ({ jobs: (cronJobs.get(params.profile_home) ?? []) as never[], completions: (completions.get(params.profile_home) ?? []) as never[] }))
     sidecar.respond('cron.create', (params) => { const job = { id: `job-${String(cronJobs.size + 1)}`, name: null, profile: null, toast_notifications: true, monitor: '', continuity: false, ...(params.job as Json) }; cronJobs.set(params.profile_home, [...(cronJobs.get(params.profile_home) ?? []), job]); return { job: job } })
     sidecar.respond('cron.update', (params) => { for (const jobs of cronJobs.values()) { const job = jobs.find((j) => j.id === params.job_id); if (job) { Object.assign(job, params.updates); return { job: job as never } } } throw new Error('missing') })
     s = await bootTestServer({ sidecar, now: cronClock.now })
@@ -327,6 +328,62 @@ describe('cross-profile cron routes', () => {
     for (const p of ['work', 'research', 'hidden']) { mkdirSync(join(s.state, 'profiles', p), { recursive: true }); writeFileSync(join(s.state, 'profiles', p, 'config.yaml'), '# seed\n') }
   })
   afterAll(() => s.close())
+
+  it('keeps the newer execution unread when the older one is acknowledged', async () => {
+    cronJobs.clear()
+    completions.clear()
+    const base = { id: 'digest', name: 'Digest', profile: null, toast_notifications: true, monitor: '', continuity: false }
+    cronJobs.set(s.state, [base, { ...base, id: 'silent', toast_notifications: false }])
+    const foreignHome = join(s.state, 'profiles', 'research')
+    cronJobs.set(foreignHome, [base])
+    const finished_at = new Date(cronClock.now() * 1000).toISOString()
+    const attempt = { execution_id: 'a', job_id: base.id, status: 'completed', finished_at }
+    completions.set(s.state, [attempt, { ...attempt, execution_id: 's', job_id: 'silent' }, { ...attempt, execution_id: 'x', job_id: 'missing' }])
+    completions.set(foreignHome, [{ ...attempt, execution_id: 'f' }])
+
+    const poll = async () => await json(await s.get('/api/update-notifications?cron_completions=1'))
+    const a = await poll()
+    expect(a).toMatchObject({ unread_count: 2, notifications: [
+      { kind: 'cron_completion', show_toast: false, destination: { key: 'tasks.history', job_id: 'silent', profile: 'default', execution_id: 's' } },
+      { kind: 'cron_completion', show_toast: true, destination: { key: 'tasks.history', job_id: base.id, profile: 'default', execution_id: 'a' } },
+    ] })
+    expect(await json(await s.get('/api/update-notifications'))).toMatchObject({ unread_count: 0, notifications: [] })
+    const [, first] = a.notifications as Json[]
+    completions.set(s.state, [{ ...attempt, execution_id: 'b', status: 'failed' }, attempt, attempt])
+    cronClock.skip()
+    const [, ack] = await Promise.all([poll(), post(s, `/api/update-notifications/${String(first!.id)}/read`, { read: true })])
+    expect(ack.status).toBe(200)
+    expect(await poll()).toMatchObject({ unread_count: 2, notifications: [
+      { unread: true, show_toast: false, destination: { execution_id: 's' } },
+      { unread: true, phase: 'failed', destination: { execution_id: 'b' } },
+      { unread: false, destination: { execution_id: 'a' } },
+    ] })
+    const list = await json(await s.get('/api/crons?all_profiles=1'))
+    const listed = (list.jobs as Json[]).filter((job) => job.id === base.id)
+    expect(listed.find((job) => job.owner_profile === 'default')).toMatchObject({ has_unread_completion: true, latest_completion: { execution_id: 'b', unread: true } })
+    expect(listed.find((job) => job.owner_profile === 'research')).toMatchObject({ has_unread_completion: false })
+    // A late read contains only A. The persisted receipts remain authoritative for both executions.
+    completions.set(s.state, [attempt])
+    cronClock.skip()
+    await s.deps.updateNotifications.initialize()
+    const reloaded = await poll()
+    expect(reloaded).toMatchObject({ unread_count: 2, notifications: [
+      { unread: true, destination: { execution_id: 's' } },
+      { unread: true, destination: { execution_id: 'b' } },
+      { id: first!.id, unread: false, destination: { execution_id: 'a' } },
+    ] })
+    const [, second] = reloaded.notifications as Json[]
+    expect((await post(s, `/api/update-notifications/${String(second!.id)}/dismiss`, { dismiss: true })).status).toBe(200)
+    completions.set(s.state, [attempt, { ...attempt, execution_id: 'b', status: 'failed' }])
+    cronClock.skip()
+    await s.deps.updateNotifications.initialize()
+    expect(await poll()).toMatchObject({ unread_count: 1, notifications: [{ destination: { execution_id: 's' } }, { destination: { execution_id: 'a' } }] })
+
+    cronJobs.delete(s.state)
+    cronClock.skip()
+    expect(await poll()).toMatchObject({ unread_count: 0, notifications: [] })
+    completions.clear()
+  })
 
   it('foreign cron jobs are hidden by default and counted; all_profiles shows them read-only', async () => {
     cronJobs.clear()

@@ -1,0 +1,23 @@
+{
+  "executions": [
+    {
+      "execution_id": "digest-run-b",
+      "job_id": "digest",
+      "status": "failed",
+      "finished_at": "2026-11-10T12:00:00+00:00"
+    },
+    {
+      "execution_id": "digest-run-a",
+      "job_id": "digest",
+      "status": "completed",
+      "finished_at": "2026-11-10T12:00:00+00:00"
+    }
+  ],
+  "destination": {
+    "key": "tasks.history",
+    "label": "Open task history",
+    "job_id": "digest",
+    "profile": "default",
+    "execution_id": "digest-run-a"
+  }
+}
