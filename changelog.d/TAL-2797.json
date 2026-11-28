@@ -1,0 +1,3 @@
+{
+  "skip": "Test-only repair of a hosted test that advanced its clock before the timer it ends was waiting."
+}

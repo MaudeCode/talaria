@@ -502,7 +502,7 @@ final class LiveActivityTests: XCTestCase {
         let fixture = try ApprovalAnswerFixture(responses: ["s1": (200, #"{"ok":false}"#)], in: self)
 
         async let deny = RespondToApprovalIntent(publisherID: ApprovalAnswerFixture.publisher, sessionID: "s1", approvalHeadID: "head-s1", answer: .deny).perform()
-        await fixture.clock.advance(by: DeferredDenial.window)
+        await fixture.advancePastTheDenyWindow(in: self)
         _ = try await deny
 
         let error = "The server did not accept that response. The request is still waiting."
@@ -540,7 +540,7 @@ final class LiveActivityTests: XCTestCase {
         }
 
         XCTAssertEqual(fixture.requests.value, [], "Nothing is sent while Denied shows")
-        await fixture.clock.advance(by: DeferredDenial.window)
+        await fixture.advancePastTheDenyWindow(in: self)
         _ = try await deny
         XCTAssertEqual(fixture.requests.value, [["session_id": "s1", "choice": "deny", "approval_id": "approval-s1"]])
         XCTAssertEqual(fixture.run.status, .thinking)
@@ -557,8 +557,9 @@ final class LiveActivityTests: XCTestCase {
         async let deny = RespondToApprovalIntent(publisherID: ApprovalAnswerFixture.publisher, sessionID: "s1", approvalHeadID: "head-s1", answer: .deny).perform()
         let denying = await awaitCondition(timeout: 5) { fixture.run.isDenying == true }
         XCTAssertTrue(denying)
+        await fixture.awaitDenyWindow(in: self)
         _ = try await UndoDenialIntent(publisherID: ApprovalAnswerFixture.publisher, sessionID: "s1").perform()
-        await fixture.clock.advance(by: DeferredDenial.window)
+        await fixture.advancePastTheDenyWindow(in: self)
         _ = try await deny
 
         XCTAssertEqual(fixture.requests.value, [])
@@ -658,6 +659,20 @@ final class ApprovalAnswerFixture {
     private let held = DispatchSemaphore(value: 0)
 
     func releaseHeldRespond() { held.signal() }
+
+    /// Waits until Deny's Undo window timer waits on the clock. A Deny first reads the pending approval, so advancing
+    /// before then moves time past a deadline the timer has yet to set, and it never fires; an Undo before then
+    /// cancels the window before it starts (TAL-2797).
+    func awaitDenyWindow(in test: XCTestCase, file: StaticString = #filePath, line: UInt = #line) async {
+        let waiting = await test.awaitCondition { self.clock.sleeperCount > 0 }
+        XCTAssertTrue(waiting, "The Deny's window never started", file: file, line: line)
+    }
+
+    /// Ends Deny's Undo window once its timer waits on the clock.
+    func advancePastTheDenyWindow(in test: XCTestCase, file: StaticString = #filePath, line: UInt = #line) async {
+        await awaitDenyWindow(in: test, file: file, line: line)
+        await clock.advance(by: DeferredDenial.window)
+    }
 
     /// `readsLag` serves each activity's state from before its latest update, as ActivityKit can; `suspendsWrites`
     /// suspends each per-run write, as ActivityKit's `update` does, so another answer can run in between.
