@@ -882,7 +882,8 @@ struct ChatView: View {
                 handleScenePhaseChange(scenePhase)
             }
             // A banner's Allow, Deny or Reply answered this chat's prompt outside it (TAL-1469).
-            .onReceive(NotificationCenter.default.publisher(for: .talariaSessionNotificationArrived)) { _ in
+            .onReceive(NotificationCenter.default.publisher(for: .talariaSessionNotificationArrived)) { notification in
+                guard !(notification.object is SessionStartRefresh) else { return }
                 Task { await viewModel.refreshPendingPrompts() }
             }
             .onChange(of: viewModel.activeStreamID) { endedStreamID, _ in

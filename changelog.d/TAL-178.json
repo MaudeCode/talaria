@@ -1,0 +1,10 @@
+{
+  "entries": [
+    {
+      "category": "Changed",
+      "summary": "Chats refresh sooner when a new chat starts on a server connected through Relay.",
+      "highlight": false,
+      "announce": false
+    }
+  ]
+}

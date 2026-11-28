@@ -307,7 +307,7 @@ final class SessionListAutoRefreshTests: XCTestCase {
     /// A trigger arriving mid-reload is not discarded: the reload in flight may
     /// predate the change it is reacting to, so one follow-up runs after it.
     func testRequestsArrivingDuringAReloadCoalesceIntoOneFollowUp() async {
-        let queue = SessionListRefreshQueue()
+        let queue = SessionListRefreshQueue<Void>()
         var refreshCount = 0
 
         await queue.run {
@@ -322,7 +322,7 @@ final class SessionListAutoRefreshTests: XCTestCase {
     }
 
     func testFollowUpIsNotRepeatedByTheNextRequest() async {
-        let queue = SessionListRefreshQueue()
+        let queue = SessionListRefreshQueue<Void>()
         var refreshCount = 0
 
         await queue.run {
@@ -341,7 +341,7 @@ final class SessionListAutoRefreshTests: XCTestCase {
     /// not abandon the reload it started, because the request it was serving
     /// would then have no owner left to finish it.
     func testCancellationDoesNotAbandonAReloadPartWay() async {
-        let queue = SessionListRefreshQueue()
+        let queue = SessionListRefreshQueue<Void>()
         var completedReloads = 0
 
         let caller = Task {
@@ -363,7 +363,7 @@ final class SessionListAutoRefreshTests: XCTestCase {
     /// already serving has to drain it — including after its own task is
     /// cancelled, which is exactly what replacing it does.
     func testServingCallerDrainsATurnedAwayRequestDespiteCancellation() async {
-        let queue = SessionListRefreshQueue()
+        let queue = SessionListRefreshQueue<Void>()
         var refreshCount = 0
 
         let owner = Task {
