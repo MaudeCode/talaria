@@ -271,6 +271,19 @@
         "pattern": "^    \\}$"
       },
       "message": "test-audit leak: never release a held fixture run in a test's last lines; the app applies what it sends after the test returns, into the next test. Leave it held for teardown's fixture reset to end (docs/testing.md)"
+    },
+    "clock-advance-unwaited": {
+      "paths": [
+        "app/"
+      ],
+      "patterns": [
+        "\\.advance\\(by:"
+      ],
+      "nearby": {
+        "lines": 2,
+        "pattern": "^\\s*async let "
+      },
+      "message": "test-audit clock: wait until the timer under test waits on the manual clock (sleeperCount, or the state it publishes once waiting) before advancing it (docs/testing.md)"
     }
   }
 }
