@@ -237,6 +237,15 @@
       ],
       "message": "test-audit heavy: read a hosted window's pixels with committedWindowImage(_:scale:) or windowPixels(_:at:), which draw the committed frame; a drawing after screen updates makes the simulator's render server snapshot the window again and keep it (docs/testing.md)"
     },
+    "fake-cron-list-path": {
+      "paths": [
+        "web/packages/frontend/e2e/"
+      ],
+      "patterns": [
+        "\\broute\\(\\s*['\"]\\*\\*/api/crons['\"]"
+      ],
+      "message": "test-audit fake: match the cron list by pathname with CRONS_LIST_URL; its requests can carry query parameters (docs/testing.md)"
+    },
     "cross-package-import": {
       "paths": [
         "web/packages/frontend/src/"

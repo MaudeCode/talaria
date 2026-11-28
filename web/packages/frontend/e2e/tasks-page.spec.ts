@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { expect, longPress, test } from './fixtures'
+import { CRONS_LIST_URL, expect, longPress, test } from './fixtures'
 
 test.use({ serviceWorkers: 'block' })
 
@@ -11,7 +11,7 @@ const jobs = [
 const run = { filename: '2026-10-17_09-00-00.md', size: 1200, modified: 1_792_000_000 }
 
 async function routeTasks(page: Page, rows: object[]) {
-  await page.route('**/api/crons', (route) => route.fulfill({ json: { jobs: rows, active_profile: 'default', all_profiles: false, other_profile_count: 0, unwritable_stores: [] } }))
+  await page.route(CRONS_LIST_URL, (route) => route.fulfill({ json: { jobs: rows, active_profile: 'default', all_profiles: false, other_profile_count: 0, unwritable_stores: [] } }))
   await page.route('**/api/crons/status', (route) => route.fulfill({ json: { running: {} } }))
   await page.route('**/api/crons/history?*', (route) => route.fulfill({ json: { runs: [run], total: 1, offset: 0 } }))
   await page.route('**/api/crons/run?*', (route) => route.fulfill({ json: { content: 'Synthetic run output', snippet: 'Synthetic', response: 'Synthetic run output', usage: {} } }))
@@ -77,7 +77,7 @@ test('Stop shows only on a stoppable live run, shows stopping at once and settle
   let answer: () => void = () => undefined
   const answered = new Promise<void>((resolve) => { answer = resolve })
   await routeTasks(page, jobs)
-  await page.route('**/api/crons', (route) => route.fulfill({ json: { jobs: [row, jobs[0]!, { ...jobs[0]!, id: 'other', name: 'Not stoppable', running: true, shown_state: 'running', can_stop: false, stopping: false }], active_profile: 'default', all_profiles: false, other_profile_count: 0, unwritable_stores: [] } }))
+  await page.route(CRONS_LIST_URL, (route) => route.fulfill({ json: { jobs: [row, jobs[0]!, { ...jobs[0]!, id: 'other', name: 'Not stoppable', running: true, shown_state: 'running', can_stop: false, stopping: false }], active_profile: 'default', all_profiles: false, other_profile_count: 0, unwritable_stores: [] } }))
   await page.route('**/api/crons/cancel', async (route) => { await answered; await route.fulfill({ json: { ok: true, job_id: 'live', status: 'stopping' } }) })
   await page.goto('/tasks?job=other')
   const detail = page.getByTestId('cron-detail')
