@@ -1,0 +1,11 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Background updates keep standalone silence markers out of chat, even when the reply is formatted or cut short.",
+      "highlight": false,
+      "components": ["web"],
+      "announce": false
+    }
+  ]
+}
