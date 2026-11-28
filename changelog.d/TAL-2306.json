@@ -1,0 +1,15 @@
+{
+  "entries": [
+    {
+      "category": "Added",
+      "summary": "Share the main profile's credentials when creating a profile and see what was shared along with any setup warnings.",
+      "highlight": false,
+      "components": ["app"],
+      "announcement": {
+        "title": "Share credentials with new profiles",
+        "description": "Start a new profile with the main profile's API keys and account logins.",
+        "icon": "settings"
+      }
+    }
+  ]
+}

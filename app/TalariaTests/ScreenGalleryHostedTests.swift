@@ -978,3 +978,223 @@ final class ScreenGalleryHostedTests: XCTestCase {
         }
     }
 }
+@MainActor
+final class ProfileCreationHostedTests: XCTestCase {
+    func testCreateProfileLayoutOnPhoneLight() async throws { try await captureCreationLayout("phone-light") }
+    func testCreateProfileLayoutOnPhoneDark() async throws { try await captureCreationLayout("phone-dark") }
+    func testCreateProfileLayoutWithLargeText() async throws { try await captureCreationLayout("phone-ax5") }
+    func testCreateProfileLayoutOnDuoOuter() async throws { try await captureCreationLayout("duo-outer") }
+    func testCreateProfileLayoutOnDuoInner() async throws { try await captureCreationLayout("duo-inner") }
+
+    func testSupportedServerKeepsInheritanceOffUntilSelected() async throws {
+        let requests = LockedTestValue<[[String: Bool]]>([])
+        let window = try await openCreation(capability: true, requests: requests)
+        defer { attachFailureScreenshot(window, name: "new-profile-before-inheritance") }
+        let choice = try await inheritanceSwitch(in: window)
+        XCTAssertFalse(choice.isOn)
+        try await submit(in: window)
+        try await requireProfile("heir", in: window)
+        XCTAssertEqual(requests.value, [["clone_config": false]])
+    }
+
+    func testOlderServerHidesInheritanceAndStillSendsCloneChoice() async throws {
+        let requests = LockedTestValue<[[String: Bool]]>([])
+        let window = try await openCreation(capability: nil, requests: requests)
+        XCTAssertTrue(elements(named: "Share main profile credentials", in: window).isEmpty)
+        attachHostedScreenshot(window, name: "new-profile-older-server")
+        let clone = try XCTUnwrap(window.firstView(ofType: UISwitch.self))
+        clone.setOn(true, animated: false)
+        clone.sendActions(for: .valueChanged)
+        try await submit(in: window)
+        try await requireProfile("heir", in: window)
+        XCTAssertEqual(requests.value, [["clone_config": true]])
+    }
+
+    func testSelectedInheritanceSendsOptInAndShowsTheSharedReceipt() async throws {
+        let fixture = try profileCreateFixture()
+        let receipt = try XCTUnwrap(fixture["response"] as? [String: Any])
+        let warnings = try XCTUnwrap(receipt["warnings"] as? [String])
+        let requests = LockedTestValue<[[String: Bool]]>([])
+        let window = try await openCreation(capability: true, requests: requests, receipt: receipt)
+        let choice = try await inheritanceSwitch(in: window)
+        choice.setOn(true, animated: false)
+        choice.sendActions(for: .valueChanged)
+        try await submit(in: window)
+        _ = try await requireElement(in: window, label: "Profile Created")
+        _ = try await requireElement(in: window, label: "API keys")
+        _ = try await requireElement(in: window, label: "Account logins")
+        for warning in warnings { _ = try await requireElement(in: window, label: warning) }
+        let optIn = try XCTUnwrap((fixture["request"] as? [String: Any])?["inherit_credentials"] as? Bool)
+        XCTAssertEqual(requests.value, [["clone_config": false, "inherit_credentials": optIn]])
+    }
+
+    func testWarningsSurviveAProfileListRefreshFailure() async throws {
+        let receipt = try XCTUnwrap(profileCreateFixture()["response"] as? [String: Any])
+        let warnings = try XCTUnwrap(receipt["warnings"] as? [String])
+        let warning = try XCTUnwrap(warnings.first)
+        let requests = LockedTestValue<[[String: Bool]]>([])
+        let failedRefresh = LockedTestValue(false)
+        let window = try await openCreation(capability: true, requests: requests, receipt: ["warnings": warnings],
+                                            failedRefresh: failedRefresh)
+        try await submit(in: window)
+        let refreshFailed = await awaitCondition { failedRefresh.value }
+        XCTAssertTrue(refreshFailed)
+        _ = try await requireElement(in: window, label: "Profile Created")
+        _ = try await requireElement(in: window, label: warning)
+        let done = try XCTUnwrap(HostedAccessibility.toolbarAction("Done", in: window))
+        XCTAssertTrue(HostedAccessibility.activate(done))
+        try await requireProfile("heir", in: window)
+        XCTAssertEqual(requests.value.count, 1)
+    }
+
+    func testLostCreateReplyFindsTheProfileWithoutPostingAgain() async throws {
+        let requests = LockedTestValue<[[String: Bool]]>([])
+        let window = try await openCreation(capability: true, requests: requests, loseReply: true)
+        try await submit(in: window)
+        _ = try await requireElement(in: window, label: "Profile Exists")
+        XCTAssertNil(HostedAccessibility.toolbarAction("Create", in: window))
+        let done = try XCTUnwrap(HostedAccessibility.toolbarAction("Done", in: window))
+        XCTAssertTrue(HostedAccessibility.activate(done))
+        try await requireProfile("heir", in: window)
+        XCTAssertEqual(requests.value.count, 1)
+    }
+
+    private func openCreation(
+        capability: Bool?,
+        requests: LockedTestValue<[[String: Bool]]>,
+        receipt: [String: Any] = [:],
+        loseReply: Bool = false,
+        failedRefresh: LockedTestValue<Bool>? = nil,
+        variant: HostedVariant? = nil
+    ) async throws -> UIWindow {
+        let server = try XCTUnwrap(URL(string: "https://profile-create-\(UUID().uuidString.lowercased()).example.test"))
+        let host = try XCTUnwrap(server.host)
+        let created = ["name": "heir"]
+        let response = try JSONSerialization.data(withJSONObject: receipt.merging(["ok": true, "profile": created]) { _, value in value })
+        DeferredMockURLProtocol.setOnRequest({ load in
+            switch (load.request.httpMethod, load.request.url?.path) {
+            case ("GET", "/api/profiles"):
+                if let failedRefresh, !requests.value.isEmpty {
+                    failedRefresh.value = true
+                    load.complete(withJSON: #"{"error":"profile list unavailable"}"#, statusCode: 503)
+                    return
+                }
+                var rows = [["name": "default"]]
+                if !requests.value.isEmpty { rows.append(created) }
+                var body: [String: Any] = ["active": "default", "profiles": rows]
+                if let capability { body["inherit_credentials_available"] = capability }
+                if let data = try? JSONSerialization.data(withJSONObject: body) {
+                    load.complete(withJSON: String(decoding: data, as: UTF8.self))
+                } else {
+                    load.fail(with: URLError(.cannotDecodeContentData))
+                }
+            case ("GET", "/api/models"):
+                load.complete(withJSON: #"{"models":[]}"#)
+            case ("POST", "/api/profile/create"):
+                do {
+                    let body = try apiTestJSONBody(from: load.request)
+                    XCTAssertEqual(body["name"] as? String, "heir")
+                    requests.value.append(body.compactMapValues { $0 as? Bool })
+                    if loseReply {
+                        load.fail(with: URLError(.networkConnectionLost))
+                    } else {
+                        load.complete(withJSON: String(decoding: response, as: UTF8.self))
+                    }
+                } catch {
+                    load.fail(with: error)
+                }
+            default:
+                load.complete(withJSON: #"{"error":"not_found"}"#, statusCode: 404)
+            }
+        }, forHost: host)
+        let previousHook = UITestURLSessionHook.configure
+        UITestURLSessionHook.configure = { $0.protocolClasses = [DeferredMockURLProtocol.self] }
+        addTeardownBlock { @MainActor in
+            HostedScene.dismantleWindows()
+            UITestURLSessionHook.configure = previousHook
+            DeferredMockURLProtocol.setOnRequest(nil, forHost: host)
+            ActiveServerProfile.record(nil, for: server)
+        }
+        let window = try hostWindow(NavigationStack {
+            DefaultProfilePickerView(server: server, currentDefaultProfileName: nil, onSave: { _ in })
+        }, size: variant?.size ?? HostedSize.phone) { traits in
+            if let variant {
+                traits.userInterfaceStyle = variant.style
+                traits.preferredContentSizeCategory = variant.textSize
+            }
+        }
+        try await requireProfile("default", in: window)
+        let newProfile = try await requireElement(in: window, label: "New Profile")
+        XCTAssertTrue(HostedAccessibility.activate(newProfile))
+        _ = try await requireElement(in: window, label: "Clone config from active profile")
+        return window
+    }
+
+    private func inheritanceSwitch(in window: UIWindow) async throws -> UISwitch {
+        let row = try await requireElement(in: window, "The supported server's inheritance switch is missing") {
+            $0.accessibilityLabel?.contains("Share main profile credentials") == true
+        }
+        return try XCTUnwrap(window.firstView(ofType: UISwitch.self) { $0.accessibilityFrame.intersects(row.accessibilityFrame) })
+    }
+
+    private func profileCreateFixture() throws -> [String: Any] {
+        try XCTUnwrap(JSONSerialization.jsonObject(with: sharedContractFixture("profile-create")) as? [String: Any])
+    }
+
+    private func captureCreationLayout(_ name: String) async throws {
+        let variant = try XCTUnwrap(HostedVariant.gallery.first { $0.name == name })
+        let receipt = try XCTUnwrap(profileCreateFixture()["response"] as? [String: Any])
+        let window = try await openCreation(capability: true, requests: LockedTestValue([]),
+                                            receipt: receipt, variant: variant)
+        try enterProfileName(in: window)
+        let label: (NSObject) -> Bool = {
+            $0.accessibilityLabel?.contains("Share main profile credentials") == true
+        }
+        let option = try await (name == "phone-ax5"
+            ? requireElementScrolling(in: window, "Inheritance must be reachable in the creation form", where: label)
+            : requireElement(in: window, "Inheritance must be visible in the creation form", where: label))
+        XCTAssertGreaterThan(option.accessibilityFrame.width, 0)
+        XCTAssertLessThanOrEqual(option.accessibilityFrame.width, window.bounds.width)
+        if keepsHostedScreenshots && name == "phone-ax5" {
+            let form = try XCTUnwrap(window.rootViewController?.presentedViewController?.view.firstView(ofType: UIScrollView.self) {
+                $0.bounds.height > 300
+            })
+            let optionFrame = form.convert(option.accessibilityFrame, from: window.screen.coordinateSpace)
+            form.scrollRectToVisible(optionFrame.insetBy(dx: 0, dy: -16), animated: false)
+        }
+        attachHostedScreenshot(window, name: "new-profile-\(name)")
+        let choice = try await inheritanceSwitch(in: window)
+        choice.setOn(true, animated: false)
+        choice.sendActions(for: .valueChanged)
+        try await pressCreate(in: window)
+        _ = try await requireElement(in: window, label: "Profile Created")
+        let firstItem = try await requireElement(in: window, label: "API keys", "The receipt must open at its first item")
+        let firstFrame = window.convert(firstItem.accessibilityFrame, from: window.screen.coordinateSpace)
+        XCTAssertTrue(window.bounds.contains(firstFrame), "The first receipt item must be visible")
+        attachHostedScreenshot(window, name: "profile-create-receipt-\(name)")
+    }
+
+    private func requireProfile(_ name: String, in window: UIWindow) async throws {
+        _ = try await requireElement(in: window) {
+            HostedAccessibility.identifier(of: $0) == "settings-profile-row-\(name)"
+        }
+    }
+
+    private func submit(in window: UIWindow) async throws {
+        try enterProfileName(in: window)
+        try await pressCreate(in: window)
+    }
+
+    private func enterProfileName(in window: UIWindow) throws {
+        let field = try XCTUnwrap(window.firstView(ofType: UITextField.self) { $0.placeholder == "Profile name" })
+        field.text = "heir"
+        field.sendActions(for: .editingChanged)
+    }
+
+    private func pressCreate(in window: UIWindow) async throws {
+        let button = try await requireElement(in: window) {
+            $0.accessibilityLabel == "Create" && !$0.accessibilityTraits.contains(.notEnabled)
+        }
+        XCTAssertTrue(HostedAccessibility.activate(button))
+    }
+}

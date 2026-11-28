@@ -188,7 +188,8 @@ extension APIClient {
         defaultModel: String? = nil,
         modelProvider: String? = nil,
         baseUrl: String? = nil,
-        apiKey: String? = nil
+        apiKey: String? = nil,
+        inheritCredentials: Bool = false
     ) async throws -> ProfileMutationResponse {
         try await send(
             endpoint: .createProfile,
@@ -199,7 +200,8 @@ extension APIClient {
                 defaultModel: defaultModel,
                 modelProvider: modelProvider,
                 baseUrl: baseUrl,
-                apiKey: apiKey
+                apiKey: apiKey,
+                inheritCredentials: inheritCredentials ? true : nil
             )
         )
     }
@@ -416,6 +418,7 @@ private struct ProfileCreateRequest: Encodable {
     let modelProvider: String?
     let baseUrl: String?
     let apiKey: String?
+    let inheritCredentials: Bool?
 }
 
 private struct UpdateTargetRequest: Encodable {
