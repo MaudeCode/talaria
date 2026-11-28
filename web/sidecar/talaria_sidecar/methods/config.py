@@ -18,6 +18,7 @@ import logging
 import os
 import re
 import tempfile
+from contextlib import contextmanager
 from pathlib import Path
 
 from ..errors import InvalidParams, RpcError
@@ -51,15 +52,22 @@ def config_path_param(params: dict) -> Path:
     return path
 
 
+@contextmanager
+def _config_yaml_errors():
+    """Keep YAML diagnostics from quoting credential-bearing source lines."""
+    try:
+        yield
+    except RpcError:
+        raise
+    except Exception:  # noqa: BLE001
+        raise RpcError("config.yaml is not valid YAML", condition="config_invalid") from None
+
+
 def read_config(path: Path) -> dict:
     if not path.exists():
         return {"path": str(path), "exists": False, "config": {}}
-    try:
+    with _config_yaml_errors():
         data = yaml_parser().safe_load(path.read_text(encoding="utf-8"))
-    except RpcError:
-        raise
-    except Exception as exc:  # noqa: BLE001
-        raise RpcError(f"config.yaml is not valid YAML: {exc}", condition="config_invalid") from exc
     if data is not None and not isinstance(data, dict):
         raise RpcError("config.yaml must contain a mapping", condition="config_invalid")
     return {"path": str(path), "exists": True, "config": data if data is not None else {}}
@@ -110,7 +118,8 @@ def _split_config_aliases(text: str, desired: dict) -> str:
     if roundtrip is None:
         return text
     parser = roundtrip()
-    document = parser.load(text)
+    with _config_yaml_errors():
+        document = parser.load(text)
     seen = {}
     changed = False
 
@@ -367,8 +376,8 @@ def write_config(path: Path, config: dict, *, profile_home: Path | None = None) 
     target = _write_target(path)
     try:
         managed = managed_config()
-    except Exception as exc:  # noqa: BLE001
-        raise RpcError("Cannot verify administrator config policy", condition="config_policy_unavailable") from exc
+    except Exception:  # noqa: BLE001
+        raise RpcError("Cannot verify administrator config policy", condition="config_policy_unavailable") from None
     config = copy.deepcopy(config)
     if managed:
         _preserve_managed_leaves(config, read_config(target)["config"], managed)
@@ -543,7 +552,7 @@ def register(registry) -> None:
         try:
             managed = managed_config()
         except Exception:  # noqa: BLE001 - raw config remains readable even on a broken Agent
-            log.debug("Managed config unavailable", exc_info=True)
+            log.debug("Managed config unavailable")
             managed = None
         return {**result, "resolved": resolved_config(profile_home_param(params), result["config"]), "managed": managed}
 

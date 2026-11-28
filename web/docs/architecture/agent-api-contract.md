@@ -622,6 +622,10 @@ or invalid staged value fails with `config_invalid` and leaves the original file
 The import-failure fallback uses the same value check. Target permissions and symlink
 retarget protection apply to both paths.
 
+Profile YAML parse failures in reads and comment-preserving saves return `config_invalid`
+with a fixed message. Debug logs for unreadable managed config omit the parser's message
+and traceback. The managed-policy read still returns `managed: null`, and writes refuse it.
+
 ## state.db message content encoding
 
 The server projects `state.db` read-only (`packages/server/src/sessions/state-db.ts`)

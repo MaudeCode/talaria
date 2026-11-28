@@ -496,9 +496,11 @@ def test_config_reads_survive_agent_import_failure(tmp_path, hermes_home) -> Non
         assert proc.result("config.get", {"profile_home": str(hermes_home)})["config"] == {"webui_oidc": {"issuer": "https://repaired.example"}}
         message, _ = proc.call("runtime.ensure_current")
         assert message["error"]["data"]["condition"] == "agent_incompatible"
-        config.write_text("webui_oidc: [\n")
+        marker = "synthetic-profile-yaml-marker"
+        config.write_text(f"webui_oidc: {{@{marker}: true}}\n")
         message, _ = proc.call("config.get", {"profile_home": str(hermes_home)})
         assert message["error"]["data"]["condition"] == "config_invalid"
+        assert marker not in json.dumps(message["error"])
         config.write_text("- not-a-mapping\n")
         message, _ = proc.call("config.get", {"profile_home": str(hermes_home)})
         assert message["error"]["data"]["condition"] == "config_invalid"
