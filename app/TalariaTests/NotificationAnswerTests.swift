@@ -45,7 +45,7 @@ final class NotificationAnswerTests: XCTestCase {
         let url = TalariaDeepLink.sessionURL(sessionID: "s1", publisherID: ApprovalAnswerFixture.publisher)
         async let tap: Void = TalariaAppDelegate.completeTap(opening: url, answering: deny, with: { opened.append($0) }) {}
         // The session's Live Activity shows "Denied · Undo" for the window, so no Undo banner is posted.
-        await fixture.clock.advance(by: DeferredDenial.window)
+        await fixture.advancePastTheDenyWindow(in: self)
         await tap
 
         XCTAssertEqual(fixture.requests.value, [["session_id": "s1", "choice": "deny", "approval_id": "approval-s1"]])
@@ -72,9 +72,10 @@ final class NotificationAnswerTests: XCTestCase {
         let category = try XCTUnwrap(PendingActionNotificationCategory.all.first { $0.identifier == banner.content.categoryIdentifier })
         XCTAssertEqual(category.actions.map(\.identifier), ["undo"])
 
+        await fixture.awaitDenyWindow(in: self)
         let undo = try XCTUnwrap(NotificationAnswer(actionIdentifier: "undo", userText: nil, userInfo: banner.content.userInfo))
         await undo.respond()
-        await fixture.clock.advance(by: DeferredDenial.window)
+        await fixture.advancePastTheDenyWindow(in: self)
         try await deny
 
         XCTAssertEqual(fixture.requests.value, [], "The undone denial is never sent")
@@ -96,7 +97,7 @@ final class NotificationAnswerTests: XCTestCase {
         let shown = await awaitCondition(timeout: 5) { !posted.value.isEmpty }
         XCTAssertTrue(shown, "Without a visible Undo on the activity, the banner offers it")
         XCTAssertEqual(posted.value.first?.content.title, "Denied · Undo")
-        await fixture.clock.advance(by: DeferredDenial.window)
+        await fixture.advancePastTheDenyWindow(in: self)
         try await deny
 
         XCTAssertEqual(fixture.requests.value, [["session_id": "s3", "choice": "deny", "approval_id": "approval-s3"]])
