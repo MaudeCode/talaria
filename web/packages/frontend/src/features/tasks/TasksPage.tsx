@@ -24,7 +24,7 @@ import { ConfirmDialog } from '../../ui/Dialog'
 import { Row as ListRow, RowList } from '../../ui/List'
 import { TabStrip } from '../../ui/TabStrip'
 import type { TasksTab } from '../../contracts/url'
-import { ContextMenu, MenuItem } from '../../ui/Menu'
+import { ContextMenu, MenuItem, RowContextMenu } from '../../ui/Menu'
 import { EmptyState, ErrorState, LoadingState, epochMs, formatBytes, formatDate } from '../../ui/States'
 import { resetTime } from '../../i18n/units'
 import { showToast } from '../toast/toast'
@@ -507,14 +507,18 @@ function RunHistory({ jobId: id, isScript, jobStore, notices, execution }: { job
       {!!notices?.length && <RowList>{notices.map((notice) => {
         const selected = notice.execution_id === execution
         const status = statusLabel(notice.outcome === 'succeeded' ? 'completed' : notice.outcome)
-        return <ListRow compact key={notice.execution_id} ref={selected ? highlighted : undefined} aria-current={selected ? 'true' : undefined} data-execution-id={notice.execution_id} className={cn('items-center px-3', selected && 'bg-accent-bg')}>
-          <span className="flex min-w-0 flex-1 items-center gap-2 text-xs" title={notice.execution_id}>
-            <span className={status.tone}>{status.label}</span>
-            <time className="text-muted" dateTime={new Date(notice.completed_at * 1000).toISOString()}>{formatDate(notice.completed_at)}</time>
-            {notice.unread && <UnreadCompletion />}
-          </span>
-          {notice.unread && <IconButton variant="ghost" label={m.cron_mark_run_read()} onClick={() => markRead.mutate(notice.notification_id)}><Check aria-hidden="true" /></IconButton>}
-        </ListRow>
+        const timestamp = formatDate(notice.completed_at)
+        const read = { label: m.cron_mark_run_read(), run: () => markRead.mutate(notice.notification_id) }
+        return <RowContextMenu key={notice.execution_id} label={`${status.label} ${timestamp}`} actions={notice.unread ? [read] : []} trigger={
+          <ListRow compact ref={selected ? highlighted : undefined} aria-current={selected ? 'true' : undefined} data-execution-id={notice.execution_id} className={cn('items-center px-3', selected && 'bg-accent-bg')}>
+            <span className="flex min-w-0 flex-1 items-center gap-2 text-xs" title={notice.execution_id}>
+              <span className={status.tone}>{status.label}</span>
+              <time className="text-muted" dateTime={new Date(notice.completed_at * 1000).toISOString()}>{timestamp}</time>
+              {notice.unread && <UnreadCompletion />}
+            </span>
+            {notice.unread && <IconButton variant="ghost" label={read.label} onClick={read.run}><Check aria-hidden="true" /></IconButton>}
+          </ListRow>
+        } />
       })}</RowList>}
       {history.isPending && <LoadingState />}
       {history.isError && !history.data && <ErrorState error={history.error} onRetry={() => { void history.refetch() }} />}

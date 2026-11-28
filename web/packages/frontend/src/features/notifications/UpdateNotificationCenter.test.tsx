@@ -95,7 +95,12 @@ it('opens the named scheduled execution without acknowledging its notification',
   })]
   await renderProvider()
   await userEvent.click(screen.getByRole('button', { name: 'Notifications' }))
-  await userEvent.click(await screen.findByRole('button', { name: 'Open task history' }))
+  const dialog = screen.getByRole('dialog', { name: 'Notifications' })
+  expect(await within(dialog).findByRole('button', { name: 'Open task history' })).toBeVisible()
+  await userEvent.pointer({ keys: '[MouseRight]', target: within(dialog).getByRole('listitem') })
+  const menu = await screen.findByRole('menu', { name: 'Digest' })
+  expect(within(menu).getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Open task history', 'Dismiss'])
+  await userEvent.click(within(menu).getByRole('menuitem', { name: 'Open task history' }))
   expect(navigate).toHaveBeenCalledWith({ to: '/tasks', search: { job: 'digest', job_store: 'work', execution: 'run-a' } })
   expect(api.readUpdateNotification).not.toHaveBeenCalled()
 })

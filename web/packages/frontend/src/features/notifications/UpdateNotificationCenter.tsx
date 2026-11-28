@@ -17,6 +17,7 @@ import { StatusIcon, UpdatingDialog, type UpdateDialogTarget } from './UpdatingD
 import { ServerStoppedOverlay } from '../notices/ServerStoppedOverlay'
 import { useResourceEffects, useResourceMutation, withEffects } from '../sessions/useResourceMutation'
 import { IconButton } from '../../ui/Button'
+import { RowContextMenu } from '../../ui/Menu'
 import { noticeKey, noticeReadKey, notificationReadKeys, useMarkNotificationRead } from './notificationRead'
 
 /** Server action that asks this tab to load the build the server now serves; the server clears the notice only after verifying it. */
@@ -315,21 +316,23 @@ export function UpdateNotificationProvider({ children }: { children: ReactNode }
                   : <ul className="flex flex-col gap-1">{rows.map((row) => {
                     const requiresAction = row.requires_interaction
                     const actionPending = action.isPending && action.variables?.id === row.id
-                    return <li key={row.id} className={cn('group flex gap-3 rounded-xl px-3 py-3', row.unread && 'bg-accent-bg', requiresAction && 'ring-1 ring-error/35')}>
+                    const history = row.destination?.key === 'tasks.history' ? { label: row.destination.label, run: () => interact(row, { navigate: true }) } : null
+                    const remove = row.can_dismiss ? { label: m.dismiss(), run: () => dismiss.mutate(row.id), danger: true } : null
+                    return <RowContextMenu key={row.id} label={row.title} actions={history ? (remove ? [history, remove] : [history]) : []} trigger={<li className={cn('group flex gap-3 rounded-xl px-3 py-3', row.unread && 'bg-accent-bg', requiresAction && 'ring-1 ring-error/35')}>
                       <div className="mt-0.5 shrink-0"><StatusIcon notification={row} /></div>
                       <div className="min-w-0 flex-1">
                         <div className="flex items-start gap-2"><p className="flex-1 text-sm font-semibold text-text">{row.title}</p>{row.unread && <span className="mt-1 size-2 shrink-0 rounded-full bg-accent" aria-label="Unread" />}</div>
                         <p className="mt-1 text-sm leading-5 text-muted">{row.message}</p>
                         {row.detail && <p className="mt-1 whitespace-pre-line break-words text-xs leading-5 text-muted">{row.detail}</p>}
-                        {(row.actions.length > 0 || row.destination?.key === 'settings.system' || row.destination?.key === 'tasks.history') && <div className="mt-3 flex flex-wrap gap-2">
+                        {(row.actions.length > 0 || row.destination?.key === 'settings.system' || history) && <div className="mt-3 flex flex-wrap gap-2">
                           {row.actions.map((item) => <button key={item.id} type="button" disabled={actionPending} className={cn('inline-flex min-w-24 items-center justify-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-[transform,background,color,opacity] active:scale-[.97] disabled:cursor-wait disabled:opacity-75', item.style === 'primary' ? 'border-accent bg-accent text-accent-fg' : item.style === 'destructive' ? 'border-error bg-error text-white' : 'border-border text-text hover:bg-hover')} onClick={() => action.mutate({ id: row.id, actionId: item.id })}>{item.label}</button>)}
                           {row.destination?.key === 'settings.system' && <button type="button" className="rounded-lg border border-border px-3 py-1.5 text-xs font-semibold text-text transition-transform active:scale-[.97] hover:bg-hover" onClick={() => { interact(row, { navigate: true }) }}>{row.destination.label}</button>}
-                          {row.destination?.key === 'tasks.history' && <IconButton variant="ghost" label={row.destination.label} onClick={() => { interact(row, { navigate: true }) }}><History aria-hidden="true" /></IconButton>}
+                          {history && <IconButton variant="ghost" label={history.label} onClick={history.run}><History aria-hidden="true" /></IconButton>}
                         </div>}
                         <time className="mt-2 block text-[11px] text-muted" dateTime={row.updated_at}>{formatTimestamp(row.updated_at)}</time>
                       </div>
-                      {row.can_dismiss && <button type="button" className="flex size-9 shrink-0 items-center justify-center rounded-lg border-0 bg-transparent text-muted opacity-70 hover:bg-hover hover:text-error group-hover:opacity-100" aria-label={m.dismiss()} onClick={() => dismiss.mutate(row.id)}><Trash2 size={16} aria-hidden="true" /></button>}
-                    </li>
+                      {remove && <button type="button" className="flex size-9 shrink-0 items-center justify-center rounded-lg border-0 bg-transparent text-muted opacity-70 hover:bg-hover hover:text-error group-hover:opacity-100" aria-label={remove.label} onClick={remove.run}><Trash2 size={16} aria-hidden="true" /></button>}
+                    </li>} />
                   })}</ul>}
           </div>
         </BaseDialog.Popup>

@@ -1,8 +1,8 @@
 import { mkdirSync } from 'node:fs'
 import { SettingsSectionSchema } from '@maudecode/talaria-web-contracts'
 import { ChatPageSchema, ToolsTabSchema } from '../src/contracts/url'
-import type { Page, TestInfo } from '@playwright/test'
-import { DUO_VIEWPORTS, expect, expectNoOverflow, settle, test } from './fixtures'
+import type { Locator, Page, TestInfo } from '@playwright/test'
+import { DUO_VIEWPORTS, expect, expectNoOverflow, longPress, settle, test } from './fixtures'
 import { bootDemoServer, DEMO_CRON_COMPLETIONS, DEMO_SESSION_ID } from './demo-server'
 
 test.use({ serviceWorkers: 'block' })
@@ -112,16 +112,35 @@ test('a task notification opens its execution and reads only that run', async ({
   const { server } = await bootDemoServer()
   const { check } = tour(page, info, 'dark')
   const { destination, executions } = DEMO_CRON_COMPLETIONS
+  const openMenu = async (target: Locator) => {
+    await target.scrollIntoViewIfNeeded()
+    if (info.project.name === 'mobile') await longPress(page, target)
+    else await target.click({ button: 'right' })
+  }
+  const captureMenu = async (name: string, target: Locator, label: string, reopenPage?: () => Promise<void>) => {
+    const menu = page.getByRole('menu')
+    await check(name, false, undefined, async () => {
+      await page.reload()
+      await reopenPage?.()
+      await openMenu(target)
+      await expect(menu.getByRole('menuitem', { name: label })).toBeInViewport({ ratio: 1 })
+      await expect(menu).toHaveCSS('opacity', '1')
+    })
+  }
   try {
     await page.goto(`${server.base}/tasks`)
     await expect(page.getByRole('button', { name: /Morning digest.*Unread completion/ })).toBeVisible()
     await check('tasks-unread', false)
-    await page.getByRole('button', { name: 'Notifications', exact: true }).filter({ visible: true }).first().click()
+    const openInbox = () => page.getByRole('button', { name: 'Notifications', exact: true }).filter({ visible: true }).first().click()
+    await openInbox()
     const inbox = page.getByRole('dialog', { name: 'Notifications' })
     const notice = inbox.getByRole('listitem').filter({ hasText: 'Scheduled run completed.' })
     await expect(notice).toHaveCount(1)
     await check('tasks-inbox', false)
-    await notice.getByRole('button', { name: destination.label }).click()
+    if (process.env.TOUR_SHOTS) {
+      await captureMenu('tasks-inbox-menu', notice, destination.label, openInbox)
+      await page.getByRole('menuitem', { name: destination.label }).click()
+    } else await notice.getByRole('button', { name: destination.label }).click()
     const current = page.locator(`[data-execution-id="${destination.execution_id}"]`)
     const newer = page.locator(`[data-execution-id="${executions[0]!.execution_id}"]`)
     await expect(current).toHaveAttribute('aria-current', 'true')
@@ -130,8 +149,13 @@ test('a task notification opens its execution and reads only that run', async ({
       await page.reload()
       await expect(current.getByRole('button', { name: 'Mark run read' })).toBeInViewport({ ratio: 1 })
     })
+    await openMenu(current)
+    const menu = page.getByRole('menu')
+    const markRead = menu.getByRole('menuitem', { name: 'Mark run read' })
+    await expect(markRead).toBeVisible()
+    await captureMenu('tasks-history-menu', current, 'Mark run read')
     const read = page.waitForResponse((response) => response.request().method() === 'POST' && response.url().endsWith('/read'))
-    await current.getByRole('button', { name: 'Mark run read' }).click()
+    await markRead.click()
     expect((await read).ok()).toBe(true)
     await expect(current.getByRole('button', { name: 'Mark run read' })).toHaveCount(0)
     await expect(newer.getByRole('button', { name: 'Mark run read' })).toBeVisible()
