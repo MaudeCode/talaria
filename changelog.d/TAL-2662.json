@@ -1,0 +1,15 @@
+{
+  "entries": [
+    {
+      "category": "Added",
+      "summary": "See unread scheduled task completions and mark individual runs read from their history.",
+      "highlight": false,
+      "components": ["web"],
+      "announcement": {
+        "title": "Unread task runs",
+        "description": "Open a scheduled run from Notifications and mark it read in Tasks.",
+        "icon": "automation"
+      }
+    }
+  ]
+}

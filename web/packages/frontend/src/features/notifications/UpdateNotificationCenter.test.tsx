@@ -12,7 +12,8 @@ vi.mock('../../api/endpoints', () => ({
   dismissUpdateNotification: vi.fn(),
   clearUpdateNotifications: vi.fn(),
 }))
-vi.mock('@tanstack/react-router', () => ({ useNavigate: () => vi.fn() }))
+const { navigate } = vi.hoisted(() => ({ navigate: vi.fn() }))
+vi.mock('@tanstack/react-router', () => ({ useNavigate: () => navigate }))
 vi.mock('../toast/toast', () => ({ dismissToast: vi.fn(), removeToast: vi.fn(), showRichToast: vi.fn(), showToast: vi.fn() }))
 vi.mock('../notices/ServerStoppedOverlay', () => ({ ServerStoppedOverlay: () => null }))
 import * as api from '../../api/endpoints'
@@ -55,7 +56,7 @@ let qc: QueryClient
 /** Mounts the provider and waits for its first read, so each `serve` is a fresh read. */
 function mountProvider() {
   qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
-  return render(<QueryClientProvider client={qc}><UpdateNotificationProvider><UpdateButton target="webui" /><UpdateButton target="agent" /></UpdateNotificationProvider></QueryClientProvider>)
+  return render(<QueryClientProvider client={qc}><UpdateNotificationProvider><UpdateButton target="webui" /><UpdateButton target="agent" /><UpdateNotificationCenterButton placement="titlebar" /></UpdateNotificationProvider></QueryClientProvider>)
 }
 async function renderProvider() {
   const view = mountProvider()
@@ -76,6 +77,8 @@ const stepTexts = (name: string) => within(screen.getByRole('dialog', { name: `U
 
 const reload = vi.fn()
 beforeEach(() => {
+  navigate.mockClear()
+  vi.mocked(api.readUpdateNotification).mockClear()
   server.rows = []
   server.tabUpdate = null
   vi.mocked(api.fetchUpdateNotifications).mockReset().mockImplementation(() => Promise.resolve(list()))
@@ -84,6 +87,18 @@ beforeEach(() => {
   reload.mockReset()
 })
 afterEach(() => { vi.unstubAllGlobals() })
+
+it('opens the named scheduled execution without acknowledging its notification', async () => {
+  server.rows = [record({
+    kind: 'cron_completion', target: null, phase: 'succeeded', title: 'Digest', presents_dialog: false,
+    destination: { key: 'tasks.history', label: 'Open task history', job_id: 'digest', profile: 'work', execution_id: 'run-a' },
+  })]
+  await renderProvider()
+  await userEvent.click(screen.getByRole('button', { name: 'Notifications' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Open task history' }))
+  expect(navigate).toHaveBeenCalledWith({ to: '/tasks', search: { job: 'digest', job_store: 'work', execution: 'run-a' } })
+  expect(api.readUpdateNotification).not.toHaveBeenCalled()
+})
 
 describe('UpdateNotificationProvider Updating dialog (TAL-1138)', () => {
   it('runs a Web update in one dialog that cannot be closed until Reload', async () => {
@@ -225,10 +240,10 @@ describe('notification writes show their result at once (TAL-1179)', () => {
   it('clears the badge on open, before the reads answer', async () => {
     vi.mocked(api.readUpdateNotification).mockReturnValue(new Promise(() => undefined))
     const button = await open([finished('a', 'First'), finished('b', 'Second')])
-    expect(await screen.findByLabelText('2 unread update notifications')).toBeInTheDocument()
+    expect(await screen.findByLabelText('2 unread notifications')).toBeInTheDocument()
     await userEvent.click(button)
     expect(api.readUpdateNotification).toHaveBeenCalledTimes(2)
-    expect(screen.queryByLabelText(/unread update notifications/)).toBeNull()
+    expect(screen.queryByLabelText(/unread notifications/)).toBeNull()
   })
 
   it('dismisses a row at once and brings it back when refused', async () => {

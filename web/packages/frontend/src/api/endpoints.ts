@@ -301,7 +301,7 @@ export const fetchMemory = (workspace?: string) => orpc().memory.get(workspace ?
 /** `section` names the file: `memory`, `user`, or `soul`; `revision` is its `*_revision` the edit started from (TAL-784). */
 export const writeMemory = (body: { section: 'memory' | 'user' | 'soul'; content: string; revision: string; profile?: string | undefined }) => orpc().memory.write(body)
 export const fetchCronContextSources = (input: { profile?: string; editing_job_id?: string; exclude_job_id?: string; selected_refs?: string[] }) => orpc().crons.contextSources(input)
-export const fetchCrons = (allProfiles = false) => orpc().crons.list(allProfiles ? { all_profiles: '1' } : {})
+export const fetchCrons = (allProfiles = false) => orpc().crons.list({ ...(allProfiles ? { all_profiles: '1' } : {}), tab_id: tabId })
 export const cronAction = (action: 'create' | 'update' | 'delete' | 'run' | 'stop' | 'pause' | 'resume', body: Record<string, unknown>) => {
   const c = orpc().crons
   if (action === 'create') return c.create(body)
@@ -312,8 +312,8 @@ export const cronAction = (action: 'create' | 'update' | 'delete' | 'run' | 'sto
   if (action === 'pause') return c.pause(body)
   return c.resume(body)
 }
-export const fetchCronHistory = (job_id: string, limit = 50) => orpc().crons.history({ job_id, limit: String(limit) })
-export const fetchCronRun = (job_id: string, filename: string) => orpc().crons.run({ job_id, filename })
+export const fetchCronHistory = (job_id: string, limit = 50, job_store?: string) => orpc().crons.history({ job_id, limit: String(limit), job_store })
+export const fetchCronRun = (job_id: string, filename: string, job_store?: string) => orpc().crons.run({ job_id, filename, job_store })
 export const fetchCronBlueprints = () => orpc().crons.blueprints()
 export const fillCronBlueprint = (input: { key: string; values: Record<string, string> }) => orpc().crons.blueprintFill(input)
 export const fetchCronDeliveryOptions = () => orpc().crons.deliveryOptions()
@@ -387,10 +387,10 @@ export const applyUpdates = (action: 'apply' | 'force' | 'clear_lock', channel?:
 /** The installed Web release's What's New and the server's decision for this tab's loaded build and stored token (TAL-1616). */
 export const fetchWhatsNew = (observed: string | null) => orpc().whatsNew({ ...(loadedBuild ? { loaded_build: loadedBuild } : {}), ...(observed ? { observed } : {}) })
 /** Every call names this tab so the server can show and resolve its tab-scoped refresh notice. */
-export const fetchUpdateNotifications = () => orpc().updateNotifications.list({ tab_id: tabId, loaded_build: loadedBuild })
+export const fetchUpdateNotifications = () => orpc().updateNotifications.list({ tab_id: tabId, loaded_build: loadedBuild, cron_completions: '1' })
 export const readUpdateNotification = (id: string) => orpc().updateNotifications.read({ id, read: true, tab_id: tabId })
 export const dismissUpdateNotification = (id: string) => orpc().updateNotifications.dismiss({ id, dismiss: true, tab_id: tabId })
-export const clearUpdateNotifications = () => orpc().updateNotifications.clear({ clear: true, tab_id: tabId, loaded_build: loadedBuild })
+export const clearUpdateNotifications = () => orpc().updateNotifications.clear({ clear: true, tab_id: tabId, loaded_build: loadedBuild, cron_completions: '1' })
 export const cancelUpdateNotification = (id: string) => orpc().updateNotifications.cancel({ id, cancel: true })
 export const performUpdateNotificationAction = (id: string, action_id: string) => orpc().updateNotifications.action({ id, action_id, perform: true, tab_id: tabId })
 export const updatePlugin = (key: string, accept_caution = false, consent_token?: string) => orpc().pluginUpdate({ key, accept_caution, ...(consent_token ? { consent_token } : {}) }, { signal: new AbortController().signal })

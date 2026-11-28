@@ -12,12 +12,14 @@ from __future__ import annotations
 import contextlib
 import heapq
 import importlib
+import json
 import logging
 import multiprocessing
 import queue
 import os
 import re
 import signal
+import sqlite3
 import threading
 import time
 from datetime import datetime
@@ -275,6 +277,28 @@ def _stoppable(home: Path, live: dict[str, dict]) -> dict[str, dict]:
     from cron.cancellation import cancel_requested
     with scoped_home(home, read_only=True):
         return {job_id: {"id": record["id"], "stopping": cancel_requested(record["id"])} for job_id, record in live.items()}
+
+
+def _recent_completions(home: Path, listed: list[dict]) -> list[dict]:
+    """Read the Agent ledger without creating or migrating it as a polling side effect."""
+    path = home / "cron" / "executions.db"
+    ids = [job["id"] for job in listed if job.get("id") and not job.get("recovery_only")]
+    if not ids or not path.is_file():
+        return []
+    try:
+        with contextlib.closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=0.2)) as db:
+            db.row_factory = sqlite3.Row
+            return [dict(row) for row in db.execute(
+                """SELECT id AS execution_id, job_id, status, finished_at FROM executions
+                   WHERE job_id IN (SELECT value FROM json_each(?))
+                     AND started_at IS NOT NULL AND finished_at IS NOT NULL
+                     AND status IN ('completed', 'failed', 'cancelled')
+                   ORDER BY julianday(finished_at) DESC, finished_at DESC, id DESC LIMIT 50""",
+                (json.dumps(ids),),
+            )]
+    except sqlite3.Error:
+        log.debug("Cron completion ledger unavailable in %s", home, exc_info=True)
+        return []
 
 
 def _claim_fire(store_home: Path, job: dict) -> dict | bool:
@@ -820,6 +844,7 @@ def register(registry) -> None:
             job["running_elsewhere"] = jid in live
             # Replaces the Agent's own field, which it read under the sidecar's home rather than this store's.
             job["live_execution"] = stoppable.get(jid)
+        result["completions"] = _recent_completions(home, listed)
         return result
 
     @registry.method("cron.get")

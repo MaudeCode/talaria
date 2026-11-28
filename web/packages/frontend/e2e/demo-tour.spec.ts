@@ -3,7 +3,7 @@ import { SettingsSectionSchema } from '@maudecode/talaria-web-contracts'
 import { ChatPageSchema, ToolsTabSchema } from '../src/contracts/url'
 import type { Page, TestInfo } from '@playwright/test'
 import { DUO_VIEWPORTS, expect, expectNoOverflow, settle, test } from './fixtures'
-import { bootDemoServer, DEMO_SESSION_ID } from './demo-server'
+import { bootDemoServer, DEMO_CRON_COMPLETIONS, DEMO_SESSION_ID } from './demo-server'
 
 test.use({ serviceWorkers: 'block' })
 
@@ -34,11 +34,12 @@ function tour(page: Page, info: TestInfo, theme: Theme) {
   return {
     desktop: info.project.name === 'desktop',
     /** Checks the page as it stands: the theme took, then the Duo viewports and screenshots. */
-    check: async (name: string, full = true, pane?: Parameters<typeof expectNoOverflow>[3]) => {
+    check: async (name: string, full = true, pane?: Parameters<typeof expectNoOverflow>[3], prepareShot?: () => Promise<void>) => {
       const html = expect(page.locator('html'), `${name} renders in the ${theme} theme`)
       await (theme === 'dark' ? html : html.not).toHaveClass(/\bdark\b/)
       const save = async (file: string) => {
         if (!shots) return
+        await prepareShot?.()
         if (full) await fullHeightShot(page, `${shots}/${file}.png`)
         else await page.screenshot({ path: `${shots}/${file}.png` })
       }
@@ -105,6 +106,37 @@ async function dataPages(page: Page, info: TestInfo, theme: Theme) {
 
 test('the demo server shows seeded data on every data page', async ({ page }, info) => {
   await dataPages(page, info, 'dark')
+})
+
+test('a task notification opens its execution and reads only that run', async ({ page }, info) => {
+  const { server } = await bootDemoServer()
+  const { check } = tour(page, info, 'dark')
+  const { destination, executions } = DEMO_CRON_COMPLETIONS
+  try {
+    await page.goto(`${server.base}/tasks`)
+    await expect(page.getByRole('button', { name: /Morning digest.*Unread completion/ })).toBeVisible()
+    await check('tasks-unread', false)
+    await page.getByRole('button', { name: 'Notifications', exact: true }).filter({ visible: true }).first().click()
+    const inbox = page.getByRole('dialog', { name: 'Notifications' })
+    const notice = inbox.getByRole('listitem').filter({ hasText: 'Scheduled run completed.' })
+    await expect(notice).toHaveCount(1)
+    await check('tasks-inbox', false)
+    await notice.getByRole('button', { name: destination.label }).click()
+    const current = page.locator(`[data-execution-id="${destination.execution_id}"]`)
+    const newer = page.locator(`[data-execution-id="${executions[0]!.execution_id}"]`)
+    await expect(current).toHaveAttribute('aria-current', 'true')
+    await expect(current.getByRole('button', { name: 'Mark run read' })).toBeInViewport({ ratio: 1 })
+    await check('tasks-history', false, undefined, async () => {
+      await page.reload()
+      await expect(current.getByRole('button', { name: 'Mark run read' })).toBeInViewport({ ratio: 1 })
+    })
+    const read = page.waitForResponse((response) => response.request().method() === 'POST' && response.url().endsWith('/read'))
+    await current.getByRole('button', { name: 'Mark run read' }).click()
+    expect((await read).ok()).toBe(true)
+    await expect(current.getByRole('button', { name: 'Mark run read' })).toHaveCount(0)
+    await expect(newer.getByRole('button', { name: 'Mark run read' })).toBeVisible()
+    await expect(page.getByLabel('1 unread notifications').filter({ visible: true }).first()).toBeVisible()
+  } finally { await page.goto('about:blank').catch(() => undefined); await server.close() }
 })
 
 // The light passes repeat the dark passes' checks, so they run only to save the light screenshots. Picking the light

@@ -6,6 +6,7 @@ import builtins
 import contextlib
 import io
 import os
+import sqlite3
 import types
 
 import pytest
@@ -118,3 +119,31 @@ def test_output_returns_only_the_newest_runs_and_skips_other_files(methods, run_
     outputs = methods["cron.output"](None, params(tmp_path, limit=2))["outputs"]
 
     assert [(row["filename"], row["content"]) for row in outputs] == [("new.md", "new"), ("middle.md", "middle")]
+
+
+def test_list_reports_bounded_terminal_execution_ids_from_the_task_store(methods, monkeypatch, tmp_path) -> None:
+    jobs = types.SimpleNamespace(
+        use_cron_store=lambda home: contextlib.nullcontext(),
+        _jobs_lock=contextlib.nullcontext,
+        list_jobs=lambda **params: [{"id": JOB}],
+    )
+    monkeypatch.setattr(cron, "_jobs", lambda: jobs)
+    monkeypatch.setattr(cron, "job_for_api", dict)
+    monkeypatch.setattr(cron, "_live_executions", lambda home, ids: {})
+    monkeypatch.setattr(cron, "_stoppable", lambda home, live: {})
+    path = tmp_path / "cron" / "executions.db"
+    stamp = "2026-11-10T12:00:00+00:00"
+    with contextlib.closing(sqlite3.connect(path)) as db, db:
+        db.execute("CREATE TABLE executions(id TEXT PRIMARY KEY, job_id TEXT, status TEXT, started_at TEXT, finished_at TEXT)")
+        db.executemany("INSERT INTO executions VALUES (?, ?, ?, ?, ?)", [
+            *((f"run-{i:02}", JOB, "completed", stamp, stamp) for i in range(52)),
+            ("not-started", JOB, "failed", None, stamp),
+            ("still-running", JOB, "running", stamp, None),
+            ("deleted-job-run", "deleted", "failed", stamp, stamp),
+        ])
+
+    result = methods["cron.list"](None, params(tmp_path))
+
+    assert [(row["execution_id"], row["finished_at"]) for row in result.get("completions", [])] == [
+        (f"run-{i:02}", stamp) for i in range(51, 1, -1)
+    ]

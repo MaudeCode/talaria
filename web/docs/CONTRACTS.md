@@ -195,6 +195,17 @@ routes to read room choices or resolved names, create or edit a room-delivering
 task, resume it, or run it manually. This includes mixed/list targets, failure
 delivery and room origins. Ordinary non-room tasks retain their existing access.
 
+Task completion notices use terminal execution IDs from the job's physical
+Agent store. `GET /api/crons` projects the same visible notices as the owner's
+inbox, with an unread marker and the latest retained execution. Clients that
+support the `tasks.history` destination request `cron_completions=1` when
+listing or clearing notifications. The destination carries the task ID, store
+profile and execution ID. A read targets the notification UUID. Opening the
+inbox, the task or its saved output leaves the completion unread. The history
+and run file routes take an optional `job_store` to resolve the task in that
+store under the same managed-task policy. Hermes output filenames have only
+second precision and carry no execution ID.
+
 A PR that intentionally changes an existing contract includes a
 `Contract Change` section in its body with the previous contract, the new
 contract, the affected docs and tests, and the compatibility or migration

@@ -1181,6 +1181,7 @@ export async function createDeps(opts: CreateDepsOptions): Promise<AppDeps> {
     crons: new CronService({
       sidecar: () => sidecar,
       now,
+      notifications: updateNotifications,
       profileHome,
       profileNames: async () => (await profiles.list('default')).map((r) => ({ name: String(r.name), visible: r.visible !== false })),
       profilesMatch,

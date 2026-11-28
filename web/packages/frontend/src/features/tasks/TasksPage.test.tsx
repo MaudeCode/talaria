@@ -126,6 +126,32 @@ describe('TasksPage', () => {
     expect(document.documentElement.dataset.workspacePanel).toBe('open')
   })
 
+  it('renders the job marker from the server without changing the selected output on refresh', async () => {
+    const completion = { execution_id: 'run-a', notification_id: '00000000-0000-4000-8000-000000000111', completed_at: 1_789_600_000, outcome: 'succeeded' as const, unread: true }
+    const digest = { ...full, latest_completion: completion, has_unread_completion: true, completion_notifications: [completion] }
+    renderPage([digest, feed])
+    const listRow = await screen.findByRole('button', { name: /Digest.*Unread completion/ })
+    await userEvent.click(listRow)
+    const history = await screen.findByRole('region', { name: /^runs$/i })
+    const output = within(history).getByTitle(runs[1]!.filename)
+    await userEvent.click(output)
+    await screen.findByTestId('cron-run-output')
+    const next = { ...completion, execution_id: 'run-b', notification_id: '00000000-0000-4000-8000-000000000222' }
+    act(() => {
+      qc.setQueryData(keys.crons.list(false), cronList([{ ...digest, latest_completion: next, completion_notifications: [next, completion] }, feed]))
+    })
+    await waitFor(() => { expect(within(history).getAllByRole('button', { name: 'Mark run read' })).toHaveLength(2) })
+    expect(within(history).getByTitle(runs[1]!.filename)).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByTestId('cron-run-output')).toHaveTextContent('Not markdown')
+
+    await userEvent.click(screen.getByRole('button', { name: /^Edit$/ }))
+    const name = within(await screen.findByRole('form', { name: /edit job/i })).getByLabelText('Name', { exact: true })
+    fireEvent.change(name, { target: { value: 'Unfinished draft' } })
+    vi.mocked(api.fetchCrons).mockResolvedValueOnce(cronList([{ ...digest, name: 'Refreshed digest', latest_completion: next, completion_notifications: [next] }, feed]))
+    await act(async () => { await qc.refetchQueries({ queryKey: keys.crons.list(false) }) })
+    expect(screen.getByLabelText('Name', { exact: true })).toHaveValue('Unfinished draft')
+  })
+
   it('keeps independent pause/resume writes over stale polls', async () => {
     const pause = deferred<Awaited<ReturnType<typeof api.cronAction>>>()
     const resume = deferred<Awaited<ReturnType<typeof api.cronAction>>>()

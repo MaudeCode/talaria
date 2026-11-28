@@ -6,7 +6,7 @@
 import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { useMutation, useMutationState, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query'
 import { useNavigate, useSearch } from '@tanstack/react-router'
-import { Copy, ListOrdered, Pause, Play, Plus, RefreshCw, Square, Trash2, type LucideIcon } from 'lucide-react'
+import { Check, Copy, ListOrdered, Pause, Play, Plus, RefreshCw, Square, Trash2, type LucideIcon } from 'lucide-react'
 import { copyWithToast } from '../../lib/clipboard'
 import { m } from '../../paraglide/messages.js'
 import * as api from '../../api/endpoints'
@@ -16,7 +16,8 @@ import { HubPage } from '../../shell/AppShell'
 import { PanelHeadButton } from '../../shell/PanelHead'
 import { useMediaQuery } from '../../shell/useShellState'
 import { useLocale } from '../../i18n/useLocale'
-import { BackButton, Button } from '../../ui/Button'
+import { BackButton, Button, IconButton } from '../../ui/Button'
+import { Dot } from '../../ui/Badge'
 import { HelpTip } from '../../ui/Field'
 import { RightPanel } from '../../shell/RightPanel'
 import { ConfirmDialog } from '../../ui/Dialog'
@@ -33,10 +34,11 @@ import { contextFromList, cronResource, jobId, lastRunAt, nextRunAt, runningIds,
 import { Markdown } from '../chat/render/Markdown'
 import { runNowRefusal, statusLabel } from './automationStatus'
 import { usePromptQueues, queueSelection } from './PromptQueue'
-import type { PromptQueueRun } from '@maudecode/talaria-web-contracts'
+import type { CronCompletionNotice, PromptQueueRun } from '@maudecode/talaria-web-contracts'
 import { JobForm, type EditorMode } from './JobForm'
 import { useResourceEffects, useResourceMutation, withCreated, withEffects, type ResourceEffect } from '../sessions/useResourceMutation'
 import { getStreamContext, useStreamContext } from '../../stream/connection'
+import { noticeKey, noticeReadKey, useMarkNotificationRead } from '../notifications/notificationRead'
 
 type CronAction = Parameters<typeof api.cronAction>[0]
 type CronWrite = Exclude<CronAction, 'run'>
@@ -50,7 +52,7 @@ function cronEffect(action: CronWrite): ResourceEffect {
     ? { derived_state: 'paused', shown_state: 'paused', resumable: true, can_run_now: false, run_now_refusal: 'paused' }
     : { derived_state: 'active', shown_state: 'active', resumable: false, needs_attention: false, paused_reason: null, can_run_now: true, run_now_refusal: null } }
 }
-interface Editor { mode: EditorMode; job: CronJob | null }
+interface Editor { mode: EditorMode; job: CronJob | null; execution: string | undefined }
 /** One entry of a job's action list, which its detail toolbar and its row's right-click and long-press menu both render. `unavailable` is the server's reason it cannot run. */
 interface JobAction { label: string; run: () => void; Icon?: LucideIcon; busy?: boolean; danger?: boolean; unavailable?: string | null }
 
@@ -59,15 +61,15 @@ export { statusLabel } from './automationStatus'
 
 export function TasksRoute() {
   useLocale()
-  const { job, tab } = useSearch({ from: '/_app/tasks' })
+  const { job, tab, job_store, execution } = useSearch({ from: '/_app/tasks' })
   const navigate = useNavigate()
-  return useTasksWorkbench(job ?? null, (id) => { void navigate({ to: '/tasks', search: id ? { job: id } : {} }) }, tab ?? 'jobs', (next) => { void navigate({ to: '/tasks', search: next === 'jobs' ? {} : { tab: next }, replace: true }) })
+  return useTasksWorkbench(job ?? null, (id) => { void navigate({ to: '/tasks', search: id ? { job: id } : {} }) }, tab ?? 'jobs', (next) => { void navigate({ to: '/tasks', search: next === 'jobs' ? {} : { tab: next }, replace: true }) }, job_store, execution)
 }
 
 const TABS = [{ id: 'jobs', label: () => m.tasks_tab_jobs() }, { id: 'scripts', label: () => m.tasks_tab_scripts() }] as const
 
 /** The list and its details over one query set; `selectedId` and `tab` are owned by the caller (the URL in the app, state in tests). */
-export function useTasksWorkbench(selectedId: string | null, onSelect: (id: string | null) => void, tab: TasksTab, onTab: (tab: TasksTab) => void): ReactNode {
+export function useTasksWorkbench(selectedId: string | null, onSelect: (id: string | null) => void, tab: TasksTab, onTab: (tab: TasksTab) => void, jobStore?: string, execution?: string): ReactNode {
   const qc = useQueryClient()
   const context = useStreamContext()
   const selection = useRef(selectedId)
@@ -93,7 +95,10 @@ export function useTasksWorkbench(selectedId: string | null, onSelect: (id: stri
     // History/output are independent reads and must not block action reconciliation.
     readKeys: () => [keys.crons.list(false), keys.crons.list(true), keys.crons.status],
     effect: ({ action }) => cronEffect(action),
-    mutationFn: ({ action, job }) => api.cronAction(action, { job_id: jobId(job) }),
+    mutationFn: ({ action, job }) => api.cronAction(action, {
+      job_id: jobId(job),
+      ...(jobStore && (action === 'pause' || action === 'resume') ? { job_store: jobStore } : {}),
+    }),
     onSuccess: (res, vars) => showToast(vars.action === 'stop' ? (res.status === 'not_running' ? m.cron_job_not_running() : m.cron_job_stopping()) : vars.action === 'pause' ? m.cron_job_paused() : vars.action === 'resume' ? m.cron_job_resumed() : m.cron_job_deleted()),
     onError: (e) => showErrorToast(e),
   })
@@ -109,7 +114,12 @@ export function useTasksWorkbench(selectedId: string | null, onSelect: (id: stri
     onSuccess: (_res, vars) => { if (vars.context === getStreamContext()) { showToast(m.cron_job_triggered()); void invalidate() } },
     onError: (e, vars) => { if (vars.context === getStreamContext()) showErrorToast(e) },
   })
-  const jobs = withCreated(withEffects(crons.data?.jobs ?? [], cronResource, effects), 'cron', effects)
+  const jobs = withCreated(withEffects(crons.data?.jobs ?? [], cronResource, effects), 'cron', effects).map((job) => {
+    const notices = job.completion_notifications
+    if (!notices?.some((row) => effects[noticeReadKey(row.notification_id)] ?? effects[noticeKey(row.notification_id)])) return job
+    const shown = withEffects(withEffects(notices, (row) => noticeReadKey(row.notification_id), effects), (row) => noticeKey(row.notification_id), effects)
+    return { ...job, completion_notifications: shown, has_unread_completion: shown.some((row) => row.unread) }
+  })
   const unwritable = crons.data?.unwritable_stores ?? []
   const running = runningIds(status.data)
   // A run that just finished has written its output file and updated last_run/last_status:
@@ -120,15 +130,16 @@ export function useTasksWorkbench(selectedId: string | null, onSelect: (id: stri
     wasRunning.current = running
     if (finished) void qc.invalidateQueries({ queryKey: keys.crons.all })
   }, [running, qc])
-  const selected = selectedId ? jobs.find((j) => jobId(j) === selectedId) ?? null : null
+  const selected = selectedId ? jobs.find((j) => jobId(j) === selectedId && (!jobStore || j.owner_profile === jobStore)) ?? null : null
   // A new last_run_at on the selected job means a run wrote its output: refetch that job's history.
   const lastRun = selected ? lastRunAt(selected) : null
-  const seenRun = useRef({ id: selectedId, lastRun })
+  const latestExecution = selected?.latest_completion?.execution_id
+  const seenRun = useRef({ id: selectedId, lastRun, latestExecution })
   useEffect(() => {
-    const changed = seenRun.current.id === selectedId && seenRun.current.lastRun !== lastRun
-    seenRun.current = { id: selectedId, lastRun }
+    const changed = seenRun.current.id === selectedId && (seenRun.current.lastRun !== lastRun || seenRun.current.latestExecution !== latestExecution)
+    seenRun.current = { id: selectedId, lastRun, latestExecution }
     if (changed && selectedId) void qc.invalidateQueries({ queryKey: keys.crons.history(selectedId) })
-  }, [selectedId, lastRun, qc])
+  }, [selectedId, lastRun, latestExecution, qc])
   const run = (act: CronAction, job: CronJob) => {
     if (job.read_only) return
     if (act === 'run') { if (!starting.has(cronResource(job))) runNow.mutate({ job, context }); return }
@@ -136,7 +147,7 @@ export function useTasksWorkbench(selectedId: string | null, onSelect: (id: stri
     action.mutate({ action: act, job, context })
   }
   const select = (id: string | null) => { selection.current = id; setEditor(null); onSelect(id) }
-  const startEditor = (mode: EditorMode, job: CronJob | null) => { setEditor({ mode, job }) }
+  const startEditor = (mode: EditorMode, job: CronJob | null) => { setEditor({ mode, job, execution }) }
   const jobActions = (job: CronJob): JobAction[] => {
     if (job.read_only) return []
     const actions: JobAction[] = [{ label: m.cron_run_now(), Icon: Play, busy: starting.has(cronResource(job)), unavailable: runNowRefusal(job), run: () => run('run', job) }]
@@ -157,7 +168,7 @@ export function useTasksWorkbench(selectedId: string | null, onSelect: (id: stri
   let main: ReactNode
   if (queues.body) {
     main = queues.body
-  } else if (editor) {
+  } else if (editor && editor.execution === execution) {
     main = (
       <JobForm
         mode={editor.mode}
@@ -193,7 +204,7 @@ export function useTasksWorkbench(selectedId: string | null, onSelect: (id: stri
     )
   } else if (crons.isPending) {
     main = <HubPage title={m.tab_tasks()} actions={back}><LoadingState /></HubPage>
-  } else if (crons.isError) {
+  } else if (crons.isError && !crons.data) {
     main = <HubPage title={m.tab_tasks()} actions={back}><ErrorState error={crons.error} onRetry={() => { void crons.refetch() }} /></HubPage>
   } else if (!selected) {
     main = <HubPage title={m.tab_tasks()} actions={back}><EmptyState>{m.cron_task_not_found()}</EmptyState></HubPage>
@@ -202,6 +213,8 @@ export function useTasksWorkbench(selectedId: string | null, onSelect: (id: stri
       <TaskDetail
         job={selected}
         jobs={jobs}
+        jobStore={jobStore}
+        execution={execution}
         starting={starting.has(cronResource(selected))}
         unwritable={unwritable}
         back={back}
@@ -238,7 +251,7 @@ function TaskList({ tab, onTab, scripts, queues, onNewQueue, jobs, pending, erro
   // Paused jobs are folded away so they do not drown the live ones (legacy #4026).
   const live = rows.filter((r) => r.state !== 'paused' && r.state !== 'off')
   const parked = rows.filter((r) => r.state === 'paused' || r.state === 'off')
-  const item = ({ job, id, state }: typeof rows[number]) => <AutomationListItem key={id} id={id} title={job.name || m.untitled()} state={state} status={statusLabel(state)} onSelect={onSelect} disabled={id.includes(':new:')} readOnly={job.read_only} schedule={job.schedule_display} next={nextRunAt(job)} last={lastRunAt(job)} actions={jobActions(job)} />
+  const item = ({ job, id, state }: typeof rows[number]) => <AutomationListItem key={cronResource(job)} id={id} title={job.name || m.untitled()} state={state} status={statusLabel(state)} onSelect={onSelect} disabled={id.includes(':new:')} readOnly={job.read_only} unread={job.has_unread_completion ?? false} schedule={job.schedule_display} next={nextRunAt(job)} last={lastRunAt(job)} actions={jobActions(job)} />
   return (
     <HubPage title={m.tab_tasks()} actions={
       <>
@@ -302,7 +315,7 @@ function ScriptList({ query }: { query: UseQueryResult<Awaited<ReturnType<typeof
 }
 
 /** One automation row for scheduled jobs and explicit prompt runs. */
-function AutomationListItem({ id, title, state, status, onSelect, disabled = false, readOnly = false, schedule, next = null, last = null, actions = [] }: { id: string; title: string; state: string; status: { label: string; tone: string }; onSelect: (id: string) => void; disabled?: boolean; readOnly?: boolean | undefined; schedule?: string; next?: string | number | null; last?: string | number | null; actions?: JobAction[] }) {
+function AutomationListItem({ id, title, state, status, onSelect, disabled = false, readOnly = false, unread = false, schedule, next = null, last = null, actions = [] }: { id: string; title: string; state: string; status: { label: string; tone: string }; onSelect: (id: string) => void; disabled?: boolean; readOnly?: boolean | undefined; unread?: boolean; schedule?: string; next?: string | number | null; last?: string | number | null; actions?: JobAction[] }) {
   const locale = useLocale()
   // Each part shows only when the server sent it; the exact time sits in `title`.
   const parts = [
@@ -312,7 +325,7 @@ function AutomationListItem({ id, title, state, status, onSelect, disabled = fal
   // -my-4 stretches the button over the row's padding so the whole row is the target.
   const row = (
     <button type="button" disabled={disabled} onClick={() => onSelect(id)} data-job-id={id} data-state={state} className={cn('-my-4 flex w-full flex-col gap-1.5 border-0 bg-transparent py-4 text-left text-text hover:bg-hover', readOnly && 'opacity-75')}>
-      <span className="flex w-full min-w-0 items-baseline gap-2"><span className="min-w-0 flex-1 truncate text-sm font-semibold">{title}</span><span className={cn('shrink-0 text-xs', status.tone)}>{status.label}</span></span>
+      <span className="flex w-full min-w-0 items-baseline gap-2"><span className="min-w-0 flex-1 truncate text-sm font-semibold">{title}</span>{unread && <UnreadCompletion />}<span className={cn('shrink-0 text-xs', status.tone)}>{status.label}</span></span>
       {parts.length > 0 && <span className="w-full truncate text-xs text-muted" data-job-runs>{parts.map((part, i) => <Fragment key={i}>{i > 0 && ' · '}{part}</Fragment>)}</span>}
     </button>
   )
@@ -357,9 +370,15 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
 
 const DL = 'grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1.5 text-[13px]'
 
-function TaskDetail({ job, jobs, starting, unwritable, back, jobActions, onAction }: {
+function UnreadCompletion() {
+  return <><Dot state="changed" className="self-center" arrive /><span className="sr-only">{m.cron_unread_completion()}</span></>
+}
+
+function TaskDetail({ job, jobs, starting, unwritable, back, jobActions, onAction, jobStore, execution }: {
   job: CronJob; jobs: CronJob[]; unwritable: CronStoreHealth[]; back: ReactNode; jobActions: (job: CronJob) => JobAction[]; onAction: (action: CronAction) => void
   starting: boolean
+  jobStore?: string | undefined
+  execution?: string | undefined
 }) {
   const id = jobId(job)
   const refusalId = useId()
@@ -453,41 +472,62 @@ function TaskDetail({ job, jobs, starting, unwritable, back, jobActions, onActio
             ? <code className="text-[13px]">{job.script || '—'}</code>
             : <pre className="max-h-64 overflow-auto whitespace-pre-wrap font-sans text-[13px] text-text">{job.prompt || '—'}</pre>}
         </section>
-        {!readOnly && <RunHistory key={id} jobId={id} isScript={isScript} />}
+        {!readOnly && <RunHistory key={cronResource(job)} jobId={id} isScript={isScript} jobStore={jobStore} notices={job.completion_notifications} execution={execution} />}
       </div>
     </HubPage>
   )
 }
 
-function RunHistory({ jobId: id, isScript }: { jobId: string; isScript: boolean }) {
-  const history = useQuery({ queryKey: keys.crons.history(id), queryFn: () => api.fetchCronHistory(id), staleTime: 15_000 })
-  const [picked, setPicked] = useState<string | null>(null)
+function RunHistory({ jobId: id, isScript, jobStore, notices, execution }: { jobId: string; isScript: boolean; jobStore?: string | undefined; notices?: CronCompletionNotice[] | undefined; execution?: string | undefined }) {
+  const history = useQuery({ queryKey: keys.crons.history(id, jobStore), queryFn: () => jobStore ? api.fetchCronHistory(id, 50, jobStore) : api.fetchCronHistory(id), staleTime: 15_000 })
+  const markRead = useMarkNotificationRead()
+  const highlighted = useRef<HTMLLIElement>(null)
+  const historySection = useRef<HTMLElement>(null)
+  useEffect(() => {
+    if (execution) (highlighted.current ?? historySection.current)?.scrollIntoView?.({ block: 'nearest' })
+  }, [execution])
+  type Output = NonNullable<typeof history.data>['runs'][number]
+  const [picked, setPicked] = useState<Output | null>(null)
   // The panel starts collapsed on every task; picking a run opens it.
   const [open, setOpen] = useState(false)
   // The layout row only has a right panel from 901px up; below that the run opens under the table.
   const hasRightPanel = useMediaQuery('(min-width: 901px)')
   const title = m.cron_runs_title()
-  if (history.isPending) return <LoadingState />
-  if (history.isError) return <ErrorState error={history.error} onRetry={() => { void history.refetch() }} />
-  const runs = history.data.runs
-  const total = history.data.total ?? runs.length
-  const current = runs.find((r) => r.filename === picked) ?? runs[0] ?? null
-  const pick = (filename: string) => {
-    if (open && filename === current?.filename) { setOpen(false); return }
-    setPicked(filename); setOpen(true)
+  const runs = history.data?.runs ?? []
+  const total = history.data?.total ?? runs.length
+  const current = picked ?? runs[0] ?? null
+  const outputCount = runs.length > 0 ? ` (${total > runs.length ? m.cron_runs_showing({ total, shown: runs.length }) : String(total)})` : ''
+  const pick = (run: Output) => {
+    if (open && run.filename === current?.filename) { setOpen(false); return }
+    setPicked(run); setOpen(true)
   }
   return (
-    <section aria-label={title}>
-      <h2 className="mb-2 text-xs font-medium text-muted">{title} {runs.length > 0 && `(${total > runs.length ? m.cron_runs_showing({ total, shown: runs.length }) : String(total)})`}</h2>
-      {runs.length === 0 && <div className="text-[13px] text-muted">{m.cron_no_runs_yet()}</div>}
+    <section ref={historySection} aria-label={title}>
+      <h2 className="mb-2 text-xs font-medium text-muted">{title}{!notices?.length && outputCount}</h2>
+      {!!notices?.length && <RowList>{notices.map((notice) => {
+        const selected = notice.execution_id === execution
+        const status = statusLabel(notice.outcome === 'succeeded' ? 'completed' : notice.outcome)
+        return <ListRow compact key={notice.execution_id} ref={selected ? highlighted : undefined} aria-current={selected ? 'true' : undefined} data-execution-id={notice.execution_id} className={cn('items-center px-3', selected && 'bg-accent-bg')}>
+          <span className="flex min-w-0 flex-1 items-center gap-2 text-xs" title={notice.execution_id}>
+            <span className={status.tone}>{status.label}</span>
+            <time className="text-muted" dateTime={new Date(notice.completed_at * 1000).toISOString()}>{formatDate(notice.completed_at)}</time>
+            {notice.unread && <UnreadCompletion />}
+          </span>
+          {notice.unread && <IconButton variant="ghost" label={m.cron_mark_run_read()} onClick={() => markRead.mutate(notice.notification_id)}><Check aria-hidden="true" /></IconButton>}
+        </ListRow>
+      })}</RowList>}
+      {history.isPending && <LoadingState />}
+      {history.isError && !history.data && <ErrorState error={history.error} onRetry={() => { void history.refetch() }} />}
+      {history.data && runs.length === 0 && <div className="text-[13px] text-muted">{notices?.length ? m.cron_no_saved_output() : m.cron_no_runs_yet()}</div>}
       {runs.length > 0 && (
         <table className="w-full border-collapse text-[13px]">
+          {!!notices?.length && <caption className="mt-3 px-3 text-left text-xs text-muted">{m.cron_saved_output()}{outputCount}</caption>}
           <tbody>
             {runs.map((run) => {
               const active = open && run.filename === current?.filename
               return (
-                <tr key={run.filename} className={cn('cursor-pointer border-b border-border-subtle last:border-b-0 hover:bg-hover', active && 'bg-(--menu-active-bg) text-(--menu-active-fg)')} onClick={() => pick(run.filename)}>
-                  <td className="px-3 py-2"><button type="button" className="text-left" aria-pressed={active} title={run.filename} onClick={(e) => { e.stopPropagation(); pick(run.filename) }}>{formatDate(run.modified)}</button></td>
+                <tr key={run.filename} className={cn('cursor-pointer border-b border-border-subtle last:border-b-0 hover:bg-hover', active && 'bg-(--menu-active-bg) text-(--menu-active-fg)')} onClick={() => pick(run)}>
+                  <td className="px-3 py-2"><button type="button" className="text-left" aria-pressed={active} title={run.filename} onClick={(e) => { e.stopPropagation(); pick(run) }}>{formatDate(run.modified)}</button></td>
                   <td className="px-3 py-2 text-xs text-muted">{isScript ? '' : usageStrip(run.usage)}</td>
                   <td className="px-3 py-2 text-right text-xs text-muted">{formatBytes(run.size)}</td>
                 </tr>
@@ -498,17 +538,17 @@ function RunHistory({ jobId: id, isScript }: { jobId: string; isScript: boolean 
       )}
       {current && (hasRightPanel
         ? (
-          <RightPanel open={open} onToggle={() => setOpen((o) => !o)} onClose={() => setOpen(false)} label={title} panelId="cron-run" title={title} subtitle={formatDate(current.modified)}>
-            <div className="min-h-0 flex-1 overflow-auto p-3 text-[13px]"><RunBody key={current.filename} jobId={id} filename={current.filename} isScript={isScript} /></div>
+          <RightPanel open={open} onToggle={() => pick(current)} onClose={() => setOpen(false)} label={title} panelId="cron-run" title={title} subtitle={formatDate(current.modified)}>
+            <div className="min-h-0 flex-1 overflow-auto p-3 text-[13px]"><RunBody key={current.filename} jobId={id} filename={current.filename} isScript={isScript} jobStore={jobStore} /></div>
           </RightPanel>
         )
-        : open && <div className="mt-3"><RunBody key={current.filename} jobId={id} filename={current.filename} isScript={isScript} /></div>)}
+        : open && <div className="mt-3"><RunBody key={current.filename} jobId={id} filename={current.filename} isScript={isScript} jobStore={jobStore} /></div>)}
     </section>
   )
 }
 
-function RunBody({ jobId: id, filename, isScript }: { jobId: string; filename: string; isScript: boolean }) {
-  const run = useQuery({ queryKey: keys.crons.run(id, filename), queryFn: () => api.fetchCronRun(id, filename), staleTime: Infinity })
+function RunBody({ jobId: id, filename, isScript, jobStore }: { jobId: string; filename: string; isScript: boolean; jobStore?: string | undefined }) {
+  const run = useQuery({ queryKey: keys.crons.run(id, filename, jobStore), queryFn: () => jobStore ? api.fetchCronRun(id, filename, jobStore) : api.fetchCronRun(id, filename), staleTime: Infinity })
   if (run.isPending) return <LoadingState />
   if (run.isError || run.data.error) return <div className="text-xs text-error" role="alert">{m.cron_run_load_failed()} {run.isError ? (run.error instanceof Error ? run.error.message : String(run.error)) : run.data.error}</div>
   const body = run.data.response ?? ''
