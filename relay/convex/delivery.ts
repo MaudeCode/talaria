@@ -4,6 +4,7 @@ import { retainedStates } from "./completions";
 import { grantsForProfile } from "./publishers";
 import { sha256 } from "./lib/crypto";
 import { isPublisherStateVisible, publisherForGrant, visiblePublisherStates } from "./lib/publisherVisibility";
+import { grantAllowsSession, grantForScope, scopedState, sessionScopes } from "./lib/publisherScopes";
 import { activityPhase, isCurrentActivityState, isTerminalPhase } from "./lib/model";
 import { internal } from "./_generated/api";
 import type { DataModel, Doc, Id } from "./_generated/dataModel";
@@ -90,6 +91,7 @@ function semanticAggregateFingerprint(
 
 function asSessionState(state: DataModel["sessionStates"]["document"]): SessionState {
   return {
+    scopeId: state.scopeId,
     deleted: state.deleted,
     publisherId: state.publisherId,
     publisherLabel: state.publisherLabel,
@@ -137,6 +139,14 @@ async function currentStates(ctx: MutationCtx, userId: string, now: number): Pro
   return [...sessions, ...retained];
 }
 
+async function visibleToDevice(
+  ctx: MutationCtx, device: Doc<"devices">, states: SessionState[], excluded: Set<string>, activity?: Doc<"liveActivities">,
+) {
+  const allowsScope = await sessionScopes(ctx, device.userId, states);
+  return states.filter((state) => !excluded.has(state.publisherId) && allowsScope(state, device.sessionId)
+    && (state.scopeId === undefined || !activity || activity.relaySessionId === device.sessionId));
+}
+
 async function excludedPublisherIds(
   ctx: MutationCtx,
   userId: string,
@@ -149,15 +159,6 @@ async function excludedPublisherIds(
     )
     .take(MAX_STATE_ROWS);
   return new Set(exclusions.map((item) => item.publisherId));
-}
-
-function statesForDevice(
-  states: SessionState[],
-  exclusionsByDevice: Map<string, Set<string>>,
-  deviceId: string,
-): SessionState[] {
-  const excluded = exclusionsByDevice.get(deviceId);
-  return excluded ? states.filter((state) => !excluded.has(state.publisherId)) : states;
 }
 
 function pendingJobs(
@@ -212,6 +213,7 @@ async function enqueueJob(
     sourceServerNoticeId?: string;
     sourcePublisherOwnerUserId?: string;
     sourceProfileId?: string;
+    sourceScopeId?: string;
     kind: Infer<typeof deliveryJobKindValidator>;
     request: ApnsRequest;
     aggregate?: ActivityAggregate;
@@ -245,6 +247,7 @@ async function enqueueJob(
     sourceServerNoticeId: input.sourceServerNoticeId,
     sourcePublisherOwnerUserId: input.sourcePublisherOwnerUserId,
     sourceProfileId: input.sourceProfileId,
+    sourceScopeId: input.sourceScopeId,
     kind: input.kind,
     expectedToken: input.request.token,
     stateFingerprint: input.stateFingerprint,
@@ -350,14 +353,16 @@ export const enqueueSessionStarted = internalMutation({
   handler: async (ctx, args) => {
     const now = Date.now();
     const grants = await grantsForProfile(ctx, args.publisherOwnerUserId, args.publisherId, args.profileId);
-    for (const userId of new Set(grants.map((grant) => grant.userId))) {
+    for (const grant of grants) {
+      const { userId } = grant;
       const devices = await ctx.db
         .query("devices")
         .withIndex("by_user_id_and_updated_at", (query) => query.eq("userId", userId))
         .order("desc")
         .take(100);
       for (const device of devices) {
-        if (!receivesPushes(device, now) || (await excludedPublisherIds(ctx, userId, device.deviceId)).has(args.publisherId)) continue;
+        if (!receivesPushes(device, now) || !grantAllowsSession(grant, device.sessionId)
+          || (await excludedPublisherIds(ctx, userId, device.deviceId)).has(args.publisherId)) continue;
         const stateFingerprint = `background:started:${JSON.stringify([args.publisherId, args.profileId, args.eventId])}:${device.deviceId}`;
         const existing = await ctx.db
           .query("deliveryJobs")
@@ -374,6 +379,7 @@ export const enqueueSessionStarted = internalMutation({
           sourceSessionId: args.sessionId,
           sourcePublisherOwnerUserId: args.publisherOwnerUserId,
           sourceProfileId: args.profileId,
+          sourceScopeId: grant.scopeId,
           request: makeSessionStartedPush({
             token: device.pushToken,
             bundleId: device.bundleId,
@@ -403,7 +409,8 @@ export const enqueueServerNotice = internalMutation({
   handler: async (ctx, args) => {
     const now = Date.now();
     const grants = await grantsForProfile(ctx, args.publisherOwnerUserId, args.publisherId, args.profileId);
-    if (!grants.some((grant) => grant.userId === args.publisherOwnerUserId)) return null;
+    const grant = grants.find((entry) => entry.userId === args.publisherOwnerUserId);
+    if (!grant) return null;
     const userId = args.publisherOwnerUserId;
     const target = args.noticeId.startsWith("update_available:webui:") ? "webui"
       : args.noticeId.startsWith("update_available:agent:") ? "agent" : null;
@@ -414,7 +421,7 @@ export const enqueueServerNotice = internalMutation({
       .order("desc")
       .take(100);
     for (const device of devices) {
-      if (!receivesNotifications(device, now) || !serverNoticeAllowed(device.preferences, true)) continue;
+      if (!receivesNotifications(device, now) || !grantAllowsSession(grant, device.sessionId) || !serverNoticeAllowed(device.preferences, true)) continue;
       if ((await excludedPublisherIds(ctx, userId, device.deviceId)).has(args.publisherId)) continue;
       const receipt = target === null ? null : await ctx.db.query("serverNoticeReceipts")
         .withIndex("by_user_id_and_publisher_id_and_device_id_and_target", (query) =>
@@ -434,6 +441,7 @@ export const enqueueServerNotice = internalMutation({
         deviceId: device.deviceId,
         kind: "notification",
         sourcePublisherId: args.publisherId,
+        sourceScopeId: grant.scopeId,
         sourceServerNoticeId: args.noticeId,
         request: makeNotification({
           token: device.pushToken,
@@ -476,8 +484,8 @@ export const recompute = internalMutation({
   returns: v.null(),
   handler: async (ctx, args) => {
     const now = Date.now();
-    const states = await currentStates(ctx, args.userId, now);
-    const [activities, devices, exclusions] = await Promise.all([
+    const [states, activities, devices, exclusions] = await Promise.all([
+      currentStates(ctx, args.userId, now),
       ctx.db
         .query("liveActivities")
         .withIndex("by_user_id_and_mode_and_ended_at", (query) =>
@@ -537,16 +545,20 @@ export const recompute = internalMutation({
       );
       return state ? [{ ...transition, state }] : [];
     });
+    const allowsScope = await sessionScopes(ctx, args.userId, [...states, ...changed.map(({ state }) => state)]);
+    const allowsState = (device: Doc<"devices">, state: SessionState) =>
+      !exclusionsByDevice.get(device.deviceId)?.has(state.publisherId) && allowsScope(state, device.sessionId);
+    const statesForDevice = (device: Doc<"devices">) => states.filter((state) => allowsState(device, state));
     // The alerts a device's preferences and publisher subscriptions allow for this run's transitions.
     const alertsFor = (device: Doc<"devices">) => changed.flatMap(({ state, previousPhase, previousApprovalHeadId, previousDecisionReviewId, previousInputHeadId }) => {
-      if (exclusionsByDevice.get(device.deviceId)?.has(state.publisherId)) return [];
+      if (!allowsState(device, state)) return [];
       const alert = alertForTransition(previousPhase ?? null, state, device.preferences, previousApprovalHeadId, previousDecisionReviewId, previousInputHeadId);
       return alert ? [{ alert, state }] : [];
     });
     // TAL-1970: agent notices a device's publisher subscriptions allow; each is its own notification, never a Live
     // Activity alert, so it neither replaces nor is replaced by the transition's phase alert.
     const noticesFor = (device: Doc<"devices">) => changed.flatMap(({ state, previousAgentNotifyIds }) =>
-      exclusionsByDevice.get(device.deviceId)?.has(state.publisherId)
+      !allowsState(device, state)
         ? []
         : agentNotifyAlerts(state, previousAgentNotifyIds).map((alert) => ({ alert, state })));
     const changedState = changed[0]?.state ?? null;
@@ -554,7 +566,7 @@ export const recompute = internalMutation({
 
     const activeAggregateDevices = new Set(activities.map((activity) => activity.deviceId));
     for (const device of devices) {
-      const deviceStates = statesForDevice(states, exclusionsByDevice, device.deviceId);
+      const deviceStates = statesForDevice(device);
       const aggregate = makeAggregate(deviceStates, now, true);
       if (aggregate === null || aggregate.activeCount === 0) {
         if (device.pushToStartDeferredAt !== undefined) {
@@ -573,7 +585,7 @@ export const recompute = internalMutation({
       // checks so a disabled device or a stale in-flight start cannot leak or strand it. It holds while the suppressed
       // state is still visible, and otherwise until an eligible phase transition, an activity, or idle work releases
       // it, so heartbeats, retention, and idle recomputes cannot alert for the suppressed event.
-      const visibleChanges = changed.filter(({ state }) => !exclusionsByDevice.get(device.deviceId)?.has(state.publisherId));
+      const visibleChanges = changed.filter(({ state }) => allowsState(device, state));
       const ineligibleChange = visibleChanges.some(({ state }) => state.alertEligible === false);
       const eligibleTransition = visibleChanges.some(({ state, previousPhase, previousApprovalHeadId, previousDecisionReviewId, previousInputHeadId }) =>
         (previousPhase === undefined || isAttentionTransition(previousPhase, previousApprovalHeadId, state, previousInputHeadId)
@@ -599,9 +611,9 @@ export const recompute = internalMutation({
         continue;
       }
       if ((device.pushToStartIssuedAt ?? 0) > now - PUSH_TO_START_LEASE_MS) continue;
-      const transitionAlert = alertsFor(device)[0]?.alert ?? null;
-      const startAlert = activityAlertForDevice(transitionAlert, device, now);
-      if (!transitionAlert && deferred) continue;
+      const transition = alertsFor(device)[0];
+      const startAlert = activityAlertForDevice(transition?.alert ?? null, device, now);
+      if (!transition && deferred) continue;
       const request = makeLiveActivityStart({
         token: device.pushToStartToken,
         bundleId: device.bundleId,
@@ -614,6 +626,9 @@ export const recompute = internalMutation({
         userId: args.userId,
         deviceId: device.deviceId,
         kind: "live_activity_start",
+        sourcePublisherId: transition?.state.scopeId ? transition.state.publisherId : undefined,
+        sourceSessionId: transition?.state.scopeId ? transition.state.sessionId : undefined,
+        sourceScopeId: transition?.state.scopeId,
         request,
         aggregate,
         stateFingerprint: `start:${device.pushToStartToken}:${aggregateFingerprint(aggregate)}`,
@@ -635,7 +650,9 @@ export const recompute = internalMutation({
       ) {
         continue;
       }
-      const deviceStates = statesForDevice(states, exclusionsByDevice, activity.deviceId);
+      const allowsActivityState = (state: SessionState) =>
+        allowsState(device, state) && (state.scopeId === undefined || activity.relaySessionId === device.sessionId);
+      const deviceStates = states.filter(allowsActivityState);
       const activityStates = activity.mode === "all_running"
         ? deviceStates
         : deviceStates.filter(
@@ -645,11 +662,11 @@ export const recompute = internalMutation({
           );
       const nextAggregate = makeAggregate(activityStates, now, true);
       const activityChanged = changed.filter(
-        ({ state }) => !exclusionsByDevice.get(activity.deviceId)?.has(state.publisherId),
+        ({ state }) => allowsActivityState(state),
       );
-      const alerted = alertsFor(device).find(({ state }) =>
-        activity.mode === "all_running"
-          || (activity.publisherId === state.publisherId && activity.sessionId === state.sessionId),
+      const alerted = alertsFor(device).find(({ state }) => allowsActivityState(state) &&
+        (activity.mode === "all_running"
+          || (activity.publisherId === state.publisherId && activity.sessionId === state.sessionId)),
       );
       const alert = activityAlertForDevice(alerted?.alert ?? null, device, now);
       // Source the job from the alerting state so claiming can revalidate that alert's eligibility.
@@ -698,6 +715,7 @@ export const recompute = internalMutation({
           kind: "live_activity_end",
           sourcePublisherId: activityChangedState?.publisherId,
           sourceSessionId: activityChangedState?.sessionId,
+          sourceScopeId: activityChangedState?.scopeId,
           request: activity.attributesType === "AgentRunActivityAttributes" ? nativeSessionRequest(request) : request,
           aggregate: terminalAggregate ?? activity.lastAggregate,
           stateFingerprint: `end:${aggregateFingerprint(terminalAggregate)}`,
@@ -744,6 +762,7 @@ export const recompute = internalMutation({
         kind: "live_activity_update",
         sourcePublisherId: activityChangedState?.publisherId,
         sourceSessionId: activityChangedState?.sessionId,
+        sourceScopeId: activityChangedState?.scopeId,
         request: activity.attributesType === "AgentRunActivityAttributes" ? nativeSessionRequest(request) : request,
         aggregate: nextAggregate,
         stateFingerprint: aggregateFingerprint(nextAggregate),
@@ -762,6 +781,7 @@ export const recompute = internalMutation({
               kind: "notification",
               sourcePublisherId: noticeState.publisherId,
               sourceSessionId: noticeState.sessionId,
+              sourceScopeId: noticeState.scopeId,
               sourceAgentNotifyId: alert.agentNotifyId,
               request: makeNotification({
                 token: device.pushToken,
@@ -802,6 +822,7 @@ export const recompute = internalMutation({
               kind: "notification",
               sourcePublisherId: notificationState.publisherId,
               sourceSessionId: notificationState.sessionId,
+              sourceScopeId: notificationState.scopeId,
               sourceApprovalHeadId: approvalHeadId,
               sourceInputHeadId: inputHeadId,
               sourceDecisionReviewId: decisionReviewId,
@@ -825,7 +846,7 @@ export const recompute = internalMutation({
     }
     for (const device of devices) {
       if (!receivesNotifications(device, now)) continue;
-      const visible = statesForDevice(states, exclusionsByDevice, device.deviceId);
+      const visible = statesForDevice(device);
       await enqueueBadgeIfChanged(ctx, device, countWaitingSessions(visible, now), now);
     }
     return null;
@@ -890,7 +911,7 @@ export const claimJob = internalMutation({
       }
       const states = await currentStates(ctx, job.userId, args.now);
       const excluded = await excludedPublisherIds(ctx, job.userId, job.deviceId);
-      const deviceStates = states.filter((state) => !excluded.has(state.publisherId));
+      const deviceStates = await visibleToDevice(ctx, device, states, excluded, activity);
       const activityStates = activity.mode === "all_running"
         ? deviceStates
         : deviceStates.filter(
@@ -913,15 +934,15 @@ export const claimJob = internalMutation({
       const payload = JSON.parse(job.request.payloadJson) as { aps: Record<string, unknown> };
       if (payload.aps.alert !== undefined) {
         // Deliver current state silently when its alert policy changed after enqueue.
-        const source = job.sourcePublisherId && job.sourceSessionId ? await ctx.db
-          .query("sessionStates")
-          .withIndex("by_version_and_user_id_and_publisher_id_and_session_id", (query) =>
-            query.eq("version", 2).eq("userId", job.userId)
-              .eq("publisherId", job.sourcePublisherId!).eq("sessionId", job.sourceSessionId!),
-          )
-          .unique() : null;
-        const sourceVisible = !source || (!source.deleted
-          && (await visiblePublisherStates(ctx, job.userId, [source])).length > 0);
+        const source = job.sourcePublisherId && job.sourceSessionId ? await scopedState(ctx, job.userId, {
+          publisherId: job.sourcePublisherId, scopeId: job.sourceScopeId, sessionId: job.sourceSessionId,
+        }) : null;
+        const visibleSource = source && !source.deleted ? await visiblePublisherStates(ctx, job.userId, [source]) : [];
+        const legacyGrant = !source && job.sourceScopeId === undefined && job.sourcePublisherId
+          ? await grantForScope(ctx, job.userId, { publisherId: job.sourcePublisherId }) : null;
+        const sourceVisible = source
+          ? visibleSource.length > 0 && (source.scopeId === undefined || (await visibleToDevice(ctx, device, visibleSource, excluded, activity)).length > 0)
+          : job.sourceScopeId === undefined && legacyGrant?.retiredAt === undefined;
         if (!device.preferences.liveActivitiesEnabled || !sourceVisible
           || (source && !alertForState(source, device.preferences))) {
           const { alert: _alert, sound: _sound, ...aps } = payload.aps;
@@ -963,10 +984,15 @@ export const claimJob = internalMutation({
             )
             .first(),
         ]);
-        const deviceStates = states.filter((state) => !excluded.has(state.publisherId));
+        const deviceStates = await visibleToDevice(ctx, device, states, excluded);
         const fingerprint = `start:${job.expectedToken}:${aggregateFingerprint(makeAggregate(deviceStates, args.now, true))}`;
+        const sourceGrant = job.sourcePublisherId ? await grantForScope(ctx, job.userId, {
+          publisherId: job.sourcePublisherId, scopeId: job.sourceScopeId,
+        }) : null;
+        const sourceHidden = job.sourcePublisherId &&
+          (excluded.has(job.sourcePublisherId) || !sourceGrant || !grantAllowsSession(sourceGrant, device.sessionId));
         // A deferral recorded after this start was queued means its fallback alert is no longer wanted.
-        if (activeActivity || fingerprint !== job.stateFingerprint || device.pushToStartDeferredAt !== undefined) {
+        if (activeActivity || sourceHidden || fingerprint !== job.stateFingerprint || device.pushToStartDeferredAt !== undefined) {
           await ctx.db.patch(job._id, { status: "stale", updatedAt: args.now });
           if (device.pushToStartToken === job.expectedToken) {
             await ctx.db.patch(device._id, { pushToStartIssuedAt: undefined, updatedAt: args.now });
@@ -975,32 +1001,19 @@ export const claimJob = internalMutation({
           return { status: "stale" as const };
         }
       }
-      if (job.sourcePublisherId && job.sourceSessionId) {
+      if (job.sourcePublisherId && job.sourceSessionId && job.kind !== "live_activity_start") {
         if (excluded.has(job.sourcePublisherId)) {
           await ctx.db.patch(job._id, { status: "stale", updatedAt: args.now });
           return { status: "stale" as const };
         }
+        const scope = { publisherId: job.sourcePublisherId, scopeId: job.sourceScopeId };
         const [grant, state] = await Promise.all([
-          ctx.db
-            .query("publisherGrants")
-            .withIndex("by_user_id_and_publisher_id", (query) =>
-              query.eq("userId", job.userId).eq("publisherId", job.sourcePublisherId!),
-            )
-            .unique(),
-          ctx.db
-            .query("sessionStates")
-            .withIndex("by_version_and_user_id_and_publisher_id_and_session_id", (query) =>
-              query
-                .eq("version", 2)
-                .eq("userId", job.userId)
-                .eq("publisherId", job.sourcePublisherId!)
-                .eq("sessionId", job.sourceSessionId!),
-            )
-            .unique(),
+          grantForScope(ctx, job.userId, scope),
+          scopedState(ctx, job.userId, { ...scope, sessionId: job.sourceSessionId }),
         ]);
         const publisher = grant ? await publisherForGrant(ctx, grant) : null;
         if (
-          !grant ||
+          !grant || !grantAllowsSession(grant, device.sessionId) ||
           !isPublisherStateVisible(publisher, job.createdAt) ||
           // TAL-232: a session-started push needs only the enrollment it came from; the session may not have published
           // state yet.
@@ -1024,15 +1037,10 @@ export const claimJob = internalMutation({
       }
       // TAL-2665: a server notice reaches the device only while it opts in and its user still owns the publisher.
       if (job.sourcePublisherId && job.sourceServerNoticeId !== undefined) {
-        const grant = await ctx.db
-          .query("publisherGrants")
-          .withIndex("by_user_id_and_publisher_id", (query) =>
-            query.eq("userId", job.userId).eq("publisherId", job.sourcePublisherId!),
-          )
-          .unique();
+        const grant = await grantForScope(ctx, job.userId, { publisherId: job.sourcePublisherId, scopeId: job.sourceScopeId });
         const publisher = grant ? await publisherForGrant(ctx, grant) : null;
         if (
-          !grant ||
+          !grant || !grantAllowsSession(grant, device.sessionId) ||
           excluded.has(job.sourcePublisherId) ||
           !isPublisherStateVisible(publisher, job.createdAt) ||
           !serverNoticeAllowed(device.preferences, grant.publisherOwnerUserId === job.userId)
@@ -1048,7 +1056,7 @@ export const claimJob = internalMutation({
         }
         // Re-read the device's total before each attempt. A queued alert or retry might outlive the snapshot it came from.
         const states = await currentVisibleSessions(ctx, job.userId, args.now);
-        const visible = excluded.size === MAX_STATE_ROWS ? [] : states.filter((state) => !excluded.has(state.publisherId));
+        const visible = excluded.size === MAX_STATE_ROWS ? [] : await visibleToDevice(ctx, device, states, excluded);
         const badge = countWaitingSessions(visible, args.now);
         const payload = JSON.parse(request.payloadJson) as Record<string, unknown>;
         request = { ...request, payloadJson: JSON.stringify(withBadge(payload, badge)) };

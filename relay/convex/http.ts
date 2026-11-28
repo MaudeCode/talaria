@@ -545,6 +545,7 @@ http.route({
     const expiresAt = now + 10 * 60 * 1_000;
     const result = await ctx.runMutation(internal.pairing.createPublisherInvitation, {
       userId: auth.userId,
+      relaySessionId: auth.sessionId,
       publisherId,
       tokenHash: await sha256(token),
       expiresAt,
@@ -555,9 +556,18 @@ http.route({
   }),
 });
 
-http.route({
-  path: "/v1/pairings/publisher/redeem",
-  method: "POST",
+function pairingScopes(request: Request, body: Record<string, unknown>, profileId: string) {
+  if (body.deviceScoped === undefined && body.ownerProfileId === undefined) {
+    return new URL(request.url).pathname.endsWith("/redeem-device") ? null : {};
+  }
+  if (body.deviceScoped !== true) return null;
+  if (body.ownerProfileId === undefined) return { deviceScoped: true as const };
+  const ownerProfileId = stringField(body, "ownerProfileId", 128);
+  return ownerProfileId && ownerProfileId !== profileId ? { deviceScoped: true as const, ownerProfileId } : null;
+}
+
+const redeemPublisher = {
+  method: "POST" as const,
   handler: httpAction(async (ctx, request) => {
     const rawBody = await request.text();
     if (rawBody.length > maximumBodyCharacters) return json(413, { error: "body_too_large" });
@@ -577,6 +587,8 @@ http.route({
     if (!invitation || !publisherId || !profileId || !label || !publicKey) {
       return json(400, { error: "invalid_pairing" });
     }
+    const scopes = pairingScopes(request, body, profileId);
+    if (!scopes) return json(400, { error: "invalid_pairing" });
     try {
       if (base64UrlToBytes(publicKey).byteLength !== 32) {
         return json(400, { error: "invalid_public_key" });
@@ -593,6 +605,7 @@ http.route({
       receivedAt: auth.receivedAt,
     } : undefined;
     const result = await ctx.runMutation(internal.pairing.redeemPublisherInvitation, {
+      ...scopes,
       tokenHash: await sha256(invitation),
       publisherId,
       profileId,
@@ -604,11 +617,12 @@ http.route({
     });
     return result.ok ? json(201, result) : json(400, { error: result.reason });
   }),
-});
+};
+http.route({ path: "/v1/pairings/publisher/redeem", ...redeemPublisher });
+http.route({ path: "/v1/pairings/publisher/redeem-device", ...redeemPublisher });
 
-http.route({
-  path: "/v1/pairings/profile/redeem",
-  method: "POST",
+const redeemProfile = {
+  method: "POST" as const,
   handler: httpAction(async (ctx, request) => {
     const rawBody = await request.text();
     if (rawBody.length > maximumBodyCharacters) return json(413, { error: "body_too_large" });
@@ -624,9 +638,12 @@ http.route({
     const publisherId = canonicalHttpOrigin(stringField(body, "publisherId", 191) ?? "");
     const profileId = stringField(body, "profileId", 128);
     if (!invitation || !publisherId || !profileId) return json(400, { error: "invalid_pairing" });
+    const scopes = pairingScopes(request, body, profileId);
+    if (!scopes) return json(400, { error: "invalid_pairing" });
     const auth = await authenticatePublisher(ctx, request, rawBody, publisherId);
     if (!auth) return json(401, { error: "unauthorized" });
     const result = await ctx.runMutation(internal.pairing.redeemProfileInvitation, {
+      ...scopes,
       tokenHash: await sha256(invitation),
       publisherOwnerUserId: auth.publisherOwnerUserId,
       publisherKeyId: auth.keyId,
@@ -636,7 +653,9 @@ http.route({
     });
     return result.ok ? json(201, result) : json(400, { error: result.reason });
   }),
-});
+};
+http.route({ path: "/v1/pairings/profile/redeem", ...redeemProfile });
+http.route({ path: "/v1/pairings/profile/redeem-device", ...redeemProfile });
 
 const serverNoticeKeys = ["body", "deepLink", "kind", "noticeId", "profileId", "publisherId", "title", "version"];
 
@@ -815,6 +834,7 @@ http.route({
     const publishers = await ctx.runQuery(internal.subscriptions.listForDevice, {
       userId: auth.userId,
       deviceId,
+      relaySessionId: auth.sessionId,
     });
     return publishers ? json(200, { publishers }) : json(404, { error: "not_found" });
   }),
@@ -841,6 +861,7 @@ http.route({
       const result = await ctx.runMutation(internal.subscriptions.setForDevice, {
         userId: auth.userId,
         deviceId,
+        relaySessionId: auth.sessionId,
         publisherId,
         subscribed,
         now: Date.now(),
@@ -919,6 +940,7 @@ http.route({
       const result = await ctx.runMutation(internal.devices.registerActivity, {
         userId: auth.userId,
         deviceId,
+        relaySessionId: auth.sessionId,
         activityId,
         mode: mode as ActivityMode,
         publisherId,
@@ -1000,6 +1022,7 @@ http.route({
     const result = await ctx.runMutation(internal.subscriptions.revokePublisher, {
       userId: auth.userId,
       publisherId,
+      relaySessionId: auth.sessionId,
       now: Date.now(),
     });
     return mutationResponse(result, 404, "publisher_not_enrolled");
@@ -1031,7 +1054,7 @@ http.route({
     const deviceId = request.headers.get("x-talaria-device-id")?.trim();
     if (!auth || !deviceId) return json(401, { error: "unauthorized" });
     const result = await ctx.runQuery(internal.completions.list, {
-      userId: auth.userId, deviceId,
+      userId: auth.userId, deviceId, relaySessionId: auth.sessionId,
       paginationOpts: { numItems: 100, cursor: new URL(request.url).searchParams.get("cursor") },
     });
     return result ? json(200, result) : json(403, { error: "unauthorized" });
@@ -1052,7 +1075,7 @@ http.route({
       return json(400, { error: "invalid_completion_ids" });
     }
     const result = await ctx.runMutation(internal.completions.acknowledge, {
-      userId: auth.userId, deviceId, ids: body.ids as string[],
+      userId: auth.userId, deviceId, relaySessionId: auth.sessionId, ids: body.ids as string[],
     });
     return mutationResponse(result, 403, "unauthorized");
   }),
@@ -1079,6 +1102,8 @@ http.route({
     if (mode === "all_running") {
       const states = await ctx.runQuery(internal.publishers.listCurrentStates, {
         userId: auth.userId,
+        relaySessionId: auth.sessionId,
+        deviceId,
         now,
       });
       const visible = states.filter((state) => !excluded.has(state.publisherId));
@@ -1092,7 +1117,7 @@ http.route({
       const sessionId = url.searchParams.get("sessionId");
       if (!publisherId || !sessionId) return json(400, { error: "session_required" });
       if (excluded.has(publisherId)) return json(200, { aggregate: null });
-      const states = await ctx.runQuery(internal.publishers.listCurrentStates, { userId: auth.userId, now });
+      const states = await ctx.runQuery(internal.publishers.listCurrentStates, { userId: auth.userId, relaySessionId: auth.sessionId, deviceId, now });
       return json(200, { aggregate: makeAggregate(states.filter((state) =>
         state.publisherId === publisherId && state.sessionId === sessionId), now, true) });
     }

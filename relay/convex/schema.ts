@@ -40,6 +40,7 @@ export default defineSchema({
     createdAt: v.number(),
   })
     .index("by_token_hash", ["tokenHash"])
+    .index("by_user_id_and_session_id", ["userId", "sessionId"])
     .index("by_expires_at", ["expiresAt"]),
 
   appleIdentityTokens: defineTable({
@@ -68,6 +69,7 @@ export default defineSchema({
 
   publisherInvitations: defineTable({
     userId: v.string(),
+    relaySessionId: v.optional(v.string()),
     publisherId: v.optional(v.string()),
     tokenHash: v.string(),
     expiresAt: v.number(),
@@ -127,11 +129,16 @@ export default defineSchema({
     publisherOwnerUserId: v.string(),
     publisherId: v.string(),
     profileId: v.string(),
+    scopeId: v.optional(v.string()),
+    relaySessionIds: v.optional(v.array(v.string())),
+    retiredAt: v.optional(v.number()),
     createdAt: v.number(),
     updatedAt: v.number(),
   })
     .index("by_user_id_and_publisher_id", ["userId", "publisherId"])
-    .index("by_publisher_owner_user_id_and_publisher_id_and_profile_id", ["publisherOwnerUserId", "publisherId", "profileId"]),
+    .index("by_user_id_and_publisher_id_and_scope_id", ["userId", "publisherId", "scopeId"])
+    .index("by_publisher_owner_user_id_and_publisher_id_and_profile_id", ["publisherOwnerUserId", "publisherId", "profileId"])
+    .index("by_publisher_profile_and_retirement", ["publisherOwnerUserId", "publisherId", "profileId", "retiredAt"]),
 
   devices: defineTable({
     userId: v.string(),
@@ -172,6 +179,7 @@ export default defineSchema({
     version: v.optional(v.number()),
     userId: v.string(),
     profileId: v.optional(v.string()),
+    scopeId: v.optional(v.string()),
     deleted: v.boolean(),
     publisherId: v.string(),
     publisherLabel: v.string(),
@@ -212,6 +220,7 @@ export default defineSchema({
   })
     .index("by_user_id_and_publisher_id_and_session_id", ["userId", "publisherId", "sessionId"])
     .index("by_version_and_user_id_and_publisher_id_and_session_id", ["version", "userId", "publisherId", "sessionId"])
+    .index("by_version_user_publisher_scope_session", ["version", "userId", "publisherId", "scopeId", "sessionId"])
     .index("by_user_id_and_expires_at", ["userId", "expiresAt"])
     .index("by_version_and_user_id_and_expires_at", ["version", "userId", "expiresAt"])
     .index("by_activity_expires_at", ["activityExpiresAt"])
@@ -247,6 +256,7 @@ export default defineSchema({
   liveActivities: defineTable({
     userId: v.string(),
     deviceId: v.string(),
+    relaySessionId: v.optional(v.string()),
     activityId: v.string(),
     mode: activityModeValidator,
     publisherId: v.optional(v.string()),
@@ -287,6 +297,7 @@ export default defineSchema({
     // TAL-232: the enrollment a session-started push came from; re-enrolling the publisher elsewhere drops the push.
     sourcePublisherOwnerUserId: v.optional(v.string()),
     sourceProfileId: v.optional(v.string()),
+    sourceScopeId: v.optional(v.string()),
     kind: deliveryJobKindValidator,
     expectedToken: v.string(),
     stateFingerprint: v.string(),

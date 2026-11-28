@@ -2,15 +2,72 @@ import { v } from "convex/values";
 
 import { internal } from "./_generated/api";
 import { internalMutation, internalQuery } from "./_generated/server";
+import type { MutationCtx } from "./_generated/server";
+import type { Doc } from "./_generated/dataModel";
+import { grantForScope, removeGrantSession, scopedStates } from "./lib/publisherScopes";
 import { authorizePublisherMutation, publisherKeyRevokedAt } from "./publishers";
 
 /** Per Relay user, so one account cannot mint unbounded feedback budgets or registrations. */
 const maxActivePublishers = 10;
 const maxOpenInvitations = 5;
+const scopeArgs = { deviceScoped: v.optional(v.literal(true)), ownerProfileId: v.optional(v.string()) };
+
+async function liveSession(ctx: MutationCtx, userId: string, sessionId: string, now: number) {
+  const session = await ctx.db.query("userSessions")
+    .withIndex("by_user_id_and_session_id", (q) => q.eq("userId", userId).eq("sessionId", sessionId)).unique();
+  return session !== null && session.revokedAt === undefined && session.expiresAt > now;
+}
+
+async function prepareDeviceEnrollment(
+  ctx: MutationCtx, invitation: Doc<"publisherInvitations">, publisherOwnerUserId: string,
+  { publisherId, profileId, ownerProfileId, now }: { publisherId: string; profileId: string; ownerProfileId?: string; now: number },
+  legacyGrant: Doc<"publisherGrants"> | null,
+) {
+  const { userId, relaySessionId } = invitation;
+  if (!relaySessionId || !await liveSession(ctx, userId, relaySessionId, now)) return null;
+  const scopes = new Set([profileId, ...(ownerProfileId ? [ownerProfileId] : [])]);
+  const grants = await ctx.db.query("publisherGrants")
+    .withIndex("by_user_id_and_publisher_id_and_scope_id", (q) =>
+      q.eq("userId", userId).eq("publisherId", publisherId).gt("scopeId", undefined)).take(501);
+  const membersByScope = new Map<string, string[]>();
+  for (const grant of grants) {
+    if (!grant.scopeId || !scopes.has(grant.scopeId)) continue;
+    if (grant.publisherOwnerUserId !== publisherOwnerUserId) return null;
+    let members = (grant.relaySessionIds ?? []).filter((id) => id !== relaySessionId);
+    if (members.length >= 100) {
+      const active = await Promise.all(members.map((id) => liveSession(ctx, userId, id, now)));
+      members = members.filter((_, index) => active[index]);
+      if (members.length >= 100) return null;
+    }
+    membersByScope.set(grant.scopeId, members);
+  }
+  if (grants.length + scopes.size - membersByScope.size > 500) return null;
+  return async () => {
+    // Keep the retired grant as a fence for already stored states and queued delivery.
+    if (legacyGrant && legacyGrant.retiredAt === undefined) {
+      await ctx.db.patch(legacyGrant._id, { retiredAt: now, updatedAt: now });
+    }
+    for (const grant of grants) {
+      const members = membersByScope.get(grant.scopeId!);
+      if (members) {
+        await ctx.db.patch(grant._id, { relaySessionIds: [...members, relaySessionId], updatedAt: now });
+        scopes.delete(grant.scopeId!);
+      } else await removeGrantSession(ctx, grant, relaySessionId, now);
+    }
+    for (const scopeId of scopes) {
+      await ctx.db.insert("publisherGrants", {
+        userId, publisherOwnerUserId, publisherId, profileId: scopeId, scopeId, relaySessionIds: [relaySessionId],
+        createdAt: now, updatedAt: now,
+      });
+    }
+    await ctx.scheduler.runAfter(0, internal.delivery.recompute, { userId });
+  };
+}
 
 export const createPublisherInvitation = internalMutation({
   args: {
     userId: v.string(),
+    relaySessionId: v.optional(v.string()),
     publisherId: v.string(),
     tokenHash: v.string(),
     expiresAt: v.number(),
@@ -33,6 +90,7 @@ export const createPublisherInvitation = internalMutation({
     if (open.length >= maxOpenInvitations) return { ok: false as const, reason: "too_many_invitations" as const };
     await ctx.db.insert("publisherInvitations", {
       userId: args.userId,
+      relaySessionId: args.relaySessionId,
       publisherId: args.publisherId,
       tokenHash: args.tokenHash,
       expiresAt: args.expiresAt,
@@ -44,6 +102,7 @@ export const createPublisherInvitation = internalMutation({
 
 export const redeemPublisherInvitation = internalMutation({
   args: {
+    ...scopeArgs,
     tokenHash: v.string(),
     publisherId: v.string(),
     profileId: v.string(),
@@ -69,6 +128,7 @@ export const redeemPublisherInvitation = internalMutation({
       profileId: v.string(),
       profileIdPreserved: v.boolean(),
       keyId: v.string(),
+      ...scopeArgs,
     }),
   ),
   handler: async (ctx, args) => {
@@ -95,10 +155,7 @@ export const redeemPublisherInvitation = internalMutation({
         .withIndex("by_version_and_owner_user_id_and_publisher_id", (query) =>
           query.eq("version", 2).eq("ownerUserId", invitation.userId).eq("publisherId", args.publisherId),
         ).unique(),
-      ctx.db.query("publisherGrants")
-        .withIndex("by_user_id_and_publisher_id", (query) =>
-          query.eq("userId", invitation.userId).eq("publisherId", args.publisherId),
-        ).unique(),
+      grantForScope(ctx, invitation.userId, args),
     ]);
     if (publisher?.keysRevokedAt !== undefined && invitation.createdAt <= publisher.keysRevokedAt) {
       return { ok: false as const, reason: "invalid_invitation" };
@@ -120,12 +177,11 @@ export const redeemPublisherInvitation = internalMutation({
     if (currentKey && args.authorization?.publisherOwnerUserId !== invitation.userId) {
       return { ok: false as const, reason: "publisher_already_registered" };
     }
-    const preservesGrant = ownerGrant?.publisherOwnerUserId === invitation.userId;
+    const enrollDevice = args.deviceScoped ? await prepareDeviceEnrollment(ctx, invitation, invitation.userId, args, ownerGrant) : null;
+    if (args.deviceScoped && !enrollDevice) return { ok: false as const, reason: "invalid_device_enrollment" };
+    const preservesGrant = !args.deviceScoped && ownerGrant?.retiredAt === undefined && ownerGrant?.publisherOwnerUserId === invitation.userId;
     const profileId = preservesGrant ? ownerGrant.profileId : args.profileId;
-    const states = preservesGrant ? [] : await ctx.db.query("sessionStates")
-      .withIndex("by_version_and_user_id_and_publisher_id_and_session_id", (query) =>
-        query.eq("version", 2).eq("userId", invitation.userId).eq("publisherId", args.publisherId),
-      ).take(501);
+    const states = preservesGrant || args.deviceScoped ? [] : await scopedStates(ctx, invitation.userId, args).take(501);
     if (states.length > 500) return { ok: false as const, reason: "too_many_states" };
     if (currentKey && args.authorization) {
       const authorized = await authorizePublisherMutation(ctx, {
@@ -157,15 +213,17 @@ export const redeemPublisherInvitation = internalMutation({
       publicKey: args.publicKey,
       createdAt: args.now,
     });
-    if (!preservesGrant) {
+    if (enrollDevice) await enrollDevice();
+    else if (!preservesGrant) {
       for (const state of states) await ctx.db.delete(state._id);
-      if (ownerGrant) {
+      if (ownerGrant && ownerGrant.retiredAt === undefined) {
         await ctx.db.patch(ownerGrant._id, {
           publisherOwnerUserId: invitation.userId,
           profileId,
           updatedAt: args.now,
         });
       } else {
+        if (ownerGrant) await ctx.db.delete(ownerGrant._id);
         await ctx.db.insert("publisherGrants", {
           userId: invitation.userId,
           publisherOwnerUserId: invitation.userId,
@@ -185,12 +243,15 @@ export const redeemPublisherInvitation = internalMutation({
       profileId,
       profileIdPreserved: preservesGrant,
       keyId: args.keyId,
+      deviceScoped: args.deviceScoped,
+      ownerProfileId: args.ownerProfileId,
     };
   },
 });
 
 export const redeemProfileInvitation = internalMutation({
   args: {
+    ...scopeArgs,
     tokenHash: v.string(),
     publisherOwnerUserId: v.string(),
     publisherKeyId: v.optional(v.string()),
@@ -206,6 +267,7 @@ export const redeemProfileInvitation = internalMutation({
       userId: v.string(),
       publisherId: v.string(),
       profileId: v.string(),
+      ...scopeArgs,
     }),
   ),
   handler: async (ctx, args) => {
@@ -230,12 +292,7 @@ export const redeemProfileInvitation = internalMutation({
           query.eq("version", 2).eq("ownerUserId", args.publisherOwnerUserId).eq("publisherId", args.publisherId),
         )
         .unique(),
-      ctx.db
-        .query("publisherGrants")
-        .withIndex("by_user_id_and_publisher_id", (query) =>
-          query.eq("userId", invitation.userId).eq("publisherId", args.publisherId),
-        )
-        .unique(),
+      grantForScope(ctx, invitation.userId, args),
     ]);
     if (!user || user.disabledAt !== undefined) return { ok: false as const, reason: "unauthorized" };
     if (!publisher?.enabled) return { ok: false as const, reason: "publisher_not_registered" };
@@ -250,17 +307,16 @@ export const redeemProfileInvitation = internalMutation({
       }
     }
 
-    if (grant) {
+    if (args.deviceScoped) {
+      const enrollDevice = await prepareDeviceEnrollment(ctx, invitation, args.publisherOwnerUserId, args, grant);
+      if (!enrollDevice) return { ok: false as const, reason: "invalid_device_enrollment" };
+      await enrollDevice();
+    } else if (grant && grant.retiredAt === undefined) {
       if (
         grant.publisherOwnerUserId !== args.publisherOwnerUserId
         || grant.profileId !== args.profileId
       ) {
-        const states = await ctx.db
-          .query("sessionStates")
-          .withIndex("by_version_and_user_id_and_publisher_id_and_session_id", (query) =>
-            query.eq("version", 2).eq("userId", invitation.userId).eq("publisherId", args.publisherId),
-          )
-          .take(501);
+        const states = await scopedStates(ctx, invitation.userId, args).take(501);
         if (states.length > 500) throw new Error("too_many_states");
         for (const state of states) await ctx.db.delete(state._id);
       }
@@ -270,14 +326,10 @@ export const redeemProfileInvitation = internalMutation({
         updatedAt: args.now,
       });
     } else {
-      const states = await ctx.db
-        .query("sessionStates")
-        .withIndex("by_version_and_user_id_and_publisher_id_and_session_id", (query) =>
-          query.eq("version", 2).eq("userId", invitation.userId).eq("publisherId", args.publisherId),
-        )
-        .take(501);
+      const states = await scopedStates(ctx, invitation.userId, args).take(501);
       if (states.length > 500) return { ok: false as const, reason: "too_many_states" };
       for (const state of states) await ctx.db.delete(state._id);
+      if (grant) await ctx.db.delete(grant._id);
       await ctx.db.insert("publisherGrants", {
         userId: invitation.userId,
         publisherOwnerUserId: args.publisherOwnerUserId,
@@ -288,13 +340,15 @@ export const redeemProfileInvitation = internalMutation({
       });
     }
     await ctx.db.patch(invitation._id, { consumedAt: args.now });
-    await ctx.scheduler.runAfter(0, internal.delivery.recompute, { userId: invitation.userId });
+    if (!args.deviceScoped) await ctx.scheduler.runAfter(0, internal.delivery.recompute, { userId: invitation.userId });
     return {
       ok: true as const,
       protocolVersion: 2 as const,
       userId: invitation.userId,
       publisherId: args.publisherId,
       profileId: args.profileId,
+      deviceScoped: args.deviceScoped,
+      ownerProfileId: args.ownerProfileId,
     };
   },
 });

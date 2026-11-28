@@ -5,6 +5,7 @@ import { internal } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
 import { internalMutation, internalQuery, type MutationCtx } from "./_generated/server";
 import { visiblePublisherStates } from "./lib/publisherVisibility";
+import { deviceRelaySession, scopedState, scopedStates, sessionScopes } from "./lib/publisherScopes";
 import { activityPhase, isCurrentActivityState, isTerminalPhase, type SessionPhase } from "./lib/model";
 import {
   sessionStateContentValidator,
@@ -138,6 +139,7 @@ async function backfillCompletion(ctx: MutationCtx, grant: Doc<"publisherGrants"
 
 function exposedState(state: Doc<"sessionStates">) {
   return {
+    scopeId: state.scopeId,
     deleted: state.deleted,
     publisherId: state.publisherId,
     publisherLabel: state.publisherLabel,
@@ -244,18 +246,15 @@ export async function grantsForProfile(
   profileId: string,
 ) {
   return await ctx.db.query("publisherGrants")
-    .withIndex("by_publisher_owner_user_id_and_publisher_id_and_profile_id", (query) =>
+    .withIndex("by_publisher_profile_and_retirement", (query) =>
       query.eq("publisherOwnerUserId", publisherOwnerUserId)
-        .eq("publisherId", publisherId).eq("profileId", profileId),
+        .eq("publisherId", publisherId).eq("profileId", profileId).eq("retiredAt", undefined),
     ).take(500);
 }
 
 /** Share the revoke path's bound; the indexed read and all writes share one transaction. */
 async function statesForAdmission(ctx: MutationCtx, grant: Doc<"publisherGrants">, sessionIds: readonly string[]) {
-  const states = await ctx.db.query("sessionStates")
-    .withIndex("by_version_and_user_id_and_publisher_id_and_session_id", (query) =>
-      query.eq("version", 2).eq("userId", grant.userId).eq("publisherId", grant.publisherId),
-    ).take(501);
+  const states = await scopedStates(ctx, grant.userId, grant).take(501);
   const existing = new Set(states.map((state) => state.sessionId));
   if (states.length + sessionIds.filter((id) => !existing.has(id)).length > 500) {
     throw new Error("too_many_states");
@@ -285,11 +284,7 @@ export const acceptState = internalMutation({
       args.publisherId,
       args.profileId,
     )) {
-      const existing = await ctx.db.query("sessionStates")
-        .withIndex("by_version_and_user_id_and_publisher_id_and_session_id", (query) =>
-          query.eq("version", 2).eq("userId", grant.userId)
-            .eq("publisherId", args.publisherId).eq("sessionId", args.sessionId),
-        ).unique();
+      const existing = await scopedState(ctx, grant.userId, { ...grant, sessionId: args.sessionId });
       if (existing?.eventId === args.eventId) {
         if (await backfillCompletion(ctx, grant, existing)) {
           await ctx.scheduler.runAfter(0, internal.delivery.recompute, { userId: grant.userId });
@@ -310,6 +305,7 @@ export const acceptState = internalMutation({
             version: 2,
             userId: grant.userId,
             profileId: args.profileId,
+            scopeId: grant.scopeId,
             publisherId: args.publisherId,
             publisherLabel: authorization.label,
             eventId: args.eventId,
@@ -327,6 +323,7 @@ export const acceptState = internalMutation({
             version: 2,
             userId: grant.userId,
             profileId: args.profileId,
+            scopeId: grant.scopeId,
             publisherId: args.publisherId,
             publisherLabel: authorization.label,
             sessionId: args.sessionId,
@@ -411,6 +408,7 @@ export const acceptSnapshot = internalMutation({
           version: 2,
           userId: grant.userId,
           profileId: args.profileId,
+          scopeId: grant.scopeId,
           publisherId: args.publisherId,
           publisherLabel: authorization.label,
           ...state,
@@ -520,16 +518,20 @@ export const acceptServerNotice = internalMutation({
 });
 
 export const listCurrentStates = internalQuery({
-  args: { userId: v.string(), now: v.number() },
+  args: { userId: v.string(), now: v.number(), deviceId: v.optional(v.string()), relaySessionId: v.optional(v.string()) },
   returns: v.array(storedSessionStateValidator),
   handler: async (ctx, args) => {
     const states = await ctx.db.query("sessionStates")
       .withIndex("by_version_and_user_id_and_expires_at", (query) =>
         query.eq("version", 2).eq("userId", args.userId).gt("expiresAt", args.now),
       ).take(500);
-    return [
-      ...(await visiblePublisherStates(ctx, args.userId, states.filter(isCurrentActivityState))).map(exposedState),
-      ...(await retainedStates(ctx, args.userId)).map((state) => ({ ...state, deleted: false, receivedAt: state.updatedAt })),
-    ];
+    const [visible, retained, sessionId] = await Promise.all([
+      visiblePublisherStates(ctx, args.userId, states.filter(isCurrentActivityState)),
+      retainedStates(ctx, args.userId),
+      deviceRelaySession(ctx, args.userId, args.deviceId, args.relaySessionId),
+    ]);
+    const candidates = [...visible.map(exposedState), ...retained.map((state) => ({ ...state, deleted: false, receivedAt: state.updatedAt }))];
+    const allows = await sessionScopes(ctx, args.userId, candidates);
+    return candidates.filter((state) => allows(state, sessionId));
   },
 });

@@ -401,7 +401,7 @@ export async function createDeps(opts: CreateDepsOptions): Promise<AppDeps> {
     delegationRunning: async (sid, profile, childIds) => background.delegationRunning(sid, profile, childIds),
     backgroundPending: async (sid) => (await completions.pendingDelegations(sid)),
     journal,
-    clearRelayCompletions: async (sid, profile) => { (await notifications.clearDeleted(sid, profile)) },
+    clearRelayCompletions: async (sid, profile, owner) => { (await notifications.clearDeleted(sid, profile, owner)) },
     store,
     cliSessions: async (profile, o) => (await cliSessions.read(profile, o)),
     claudeCode: new ClaudeCodeSessionSource(() => claudeCodeProjectsDir(env, home)),
@@ -593,7 +593,7 @@ export async function createDeps(opts: CreateDepsOptions): Promise<AppDeps> {
   // eslint-disable-next-line prefer-const -- assigned after the turn runner exists
   let completions: CompletionDrain
   const presence = new PresenceLeases(now)
-  const activity = new ActivityStates({ registry, pending, store, background, activitySummary: (session) => sessions.activitySummary(session), presence, profilesMatch, decisionReview: (sid) => decisions.latestRef(sid), redactEnabled: sessions.deps.redactEnabled,
+  const activity = new ActivityStates({ registry, pending, store, background, activitySummary: (session) => sessions.activitySummary(session), presence, profilesMatch, personIsolation: () => personIsolationEnabled(env), decisionReview: (sid) => decisions.latestRef(sid), redactEnabled: sessions.deps.redactEnabled,
     // TAL-2336: absent or unreadable keeps call details on, the setting's default.
     callDetails: () => { try { const value = settings.peekValue('activity_call_details'); return value === undefined || value === null || pyBool(value) } catch { return true } }, now })
   const relay = new RelayService({

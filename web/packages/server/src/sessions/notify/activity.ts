@@ -36,6 +36,7 @@ export interface ActivityDeps {
   pending: PendingPrompts
   store: SessionStore
   presence: PresenceLeases
+  personIsolation?: () => boolean
   background?: BackgroundActivity
   activitySummary?: (session: Session) => ReturnType<SessionPrefixIndex['activitySummary']>
   profilesMatch: (row: string | null | undefined, active: string | null | undefined) => boolean
@@ -143,8 +144,10 @@ export class ActivityStates {
   /** Whether a session of profile `row` shows under the `active` profile, as the rows decide it. */
   profileMatches(row: string | null | undefined, active: string): boolean { return this.deps.profilesMatch(row, active) }
 
-  /** Whether a Talaria tab attached to the profile mutes alerts now (the rows' `alertEligible`). */
-  muted(profile: string): boolean { return this.deps.presence.has(profile) }
+  /** Whether a Talaria tab in this session's audience mutes alerts now. */
+  muted(profile: string, personId: string | null = null): boolean {
+    return this.deps.presence.has(profile, this.deps.personIsolation?.() ? personId : undefined)
+  }
 
   /**
    * TAL-1970: count an agent notice against the session's limits. A refusal records nothing and says how many seconds
@@ -253,13 +256,15 @@ export class ActivityStates {
       bySession.set(sid, { session_id: sid, stream_id: latest?.turnId ?? '', started_at: latest?.timestamp ?? 0, phase: 'settled', workspace: session.workspace, model: session.model, provider: session.model_provider, ephemeral: false,
         ...(relay_phase ? { relay_phase, terminal_at: Number(latest?.timestamp) || session.updated_at } : {}) })
     }
-    const alertEligible = !this.deps.presence.has(profile)
+    const scoped = this.deps.personIsolation?.() === true
+    const profileAlertEligible = !scoped && !this.deps.presence.has(profile)
     const states: ActivityState[] = []
     for (const [sid, run] of bySession) {
       if (run.activity_parent_session_id) continue
       let session
       try { session = (await this.deps.store.get(sid, { metadataOnly: true })) } catch { incomplete = true; continue }
       if (!this.deps.profilesMatch(session.profile, profile)) continue
+      const alertEligible = scoped ? !this.deps.presence.has(profile, session.owner_person_id) : profileAlertEligible
       let phase = run.relay_phase ?? 'running'
       const approval = this.deps.pending.approvalPending(sid).pending
       if (!(TERMINAL_PHASES as readonly string[]).includes(phase) && approval) phase = 'waiting_for_approval'

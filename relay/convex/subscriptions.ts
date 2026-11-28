@@ -2,6 +2,8 @@ import { v } from "convex/values";
 
 import { internal } from "./_generated/api";
 import { internalMutation, internalQuery } from "./_generated/server";
+import { grantAllowsSession, removeGrantSession, scopedStates } from "./lib/publisherScopes";
+import { publisherForGrant } from "./lib/publisherVisibility";
 
 const MAX_PUBLISHERS = 500;
 
@@ -13,7 +15,7 @@ const subscriptionValidator = v.object({
 });
 
 export const listForDevice = internalQuery({
-  args: { userId: v.string(), deviceId: v.string() },
+  args: { userId: v.string(), deviceId: v.string(), relaySessionId: v.optional(v.string()) },
   returns: v.union(
     v.null(),
     v.array(subscriptionValidator),
@@ -43,13 +45,9 @@ export const listForDevice = internalQuery({
         ).take(MAX_PUBLISHERS),
     ]);
     const excluded = new Set(exclusions.map((item) => item.publisherId));
-    const publishers = await Promise.all(grants.map((grant) =>
-      ctx.db.query("publishers")
-        .withIndex("by_version_and_owner_user_id_and_publisher_id", (query) =>
-          query.eq("version", 2).eq("ownerUserId", grant.publisherOwnerUserId)
-            .eq("publisherId", grant.publisherId),
-        ).unique(),
-    ));
+    const sessionId = device.sessionId === args.relaySessionId ? args.relaySessionId : undefined;
+    const publishers = await Promise.all(grants.filter((grant) => grantAllowsSession(grant, sessionId))
+      .map((grant) => publisherForGrant(ctx, grant)));
     const subscriptions = new Map<string, { publisherId: string; label: string; subscribed: boolean; canRevokeKeys: boolean }>(publishers.flatMap((publisher) => publisher?.enabled ? [[publisher.publisherId, {
       publisherId: publisher.publisherId,
       label: publisher.label,
@@ -96,30 +94,21 @@ export const setForDevice = internalMutation({
     userId: v.string(),
     deviceId: v.string(),
     publisherId: v.string(),
+    relaySessionId: v.optional(v.string()),
     subscribed: v.boolean(),
     now: v.number(),
   },
   returns: v.object({ ok: v.boolean(), reason: v.optional(v.string()) }),
   handler: async (ctx, args) => {
-    const grant = await ctx.db
-      .query("publisherGrants")
-      .withIndex("by_user_id_and_publisher_id", (query) =>
-        query.eq("userId", args.userId).eq("publisherId", args.publisherId),
-      )
-      .unique();
-    if (!grant) return { ok: false, reason: "publisher_not_enrolled" };
-    const [device, publisher, exclusion] = await Promise.all([
+    const [device, grants, exclusion] = await Promise.all([
       ctx.db
         .query("devices")
         .withIndex("by_user_id_and_device_id", (query) =>
           query.eq("userId", args.userId).eq("deviceId", args.deviceId),
         )
         .unique(),
-      ctx.db.query("publishers")
-        .withIndex("by_version_and_owner_user_id_and_publisher_id", (query) =>
-          query.eq("version", 2).eq("ownerUserId", grant.publisherOwnerUserId)
-            .eq("publisherId", args.publisherId),
-        ).unique(),
+      ctx.db.query("publisherGrants").withIndex("by_user_id_and_publisher_id", (q) =>
+        q.eq("userId", args.userId).eq("publisherId", args.publisherId)).take(MAX_PUBLISHERS),
       ctx.db
         .query("devicePublisherExclusions")
         .withIndex("by_user_id_and_device_id_and_publisher_id", (query) =>
@@ -130,9 +119,15 @@ export const setForDevice = internalMutation({
         )
         .unique(),
     ]);
+    if (!grants.length) return { ok: false, reason: "publisher_not_enrolled" };
     if (!device) return { ok: false, reason: "device_not_registered" };
     if (device.revokedAt !== undefined) return { ok: false, reason: "device_revoked" };
-    if (!publisher?.enabled) return { ok: false, reason: "publisher_disabled" };
+    const sessionId = device.sessionId === args.relaySessionId ? args.relaySessionId : undefined;
+    const eligible = grants.filter((grant) => grantAllowsSession(grant, sessionId));
+    if (!eligible.length) return { ok: false, reason: "publisher_not_enrolled" };
+    if (!(await Promise.all(eligible.map((grant) => publisherForGrant(ctx, grant)))).some((publisher) => publisher?.enabled)) {
+      return { ok: false, reason: "publisher_disabled" };
+    }
     if (args.subscribed) {
       if (exclusion) await ctx.db.delete(exclusion._id);
     } else if (!exclusion) {
@@ -149,22 +144,26 @@ export const setForDevice = internalMutation({
 });
 
 export const revokePublisher = internalMutation({
-  args: { userId: v.string(), publisherId: v.string(), now: v.number() },
+  args: { userId: v.string(), publisherId: v.string(), relaySessionId: v.optional(v.string()), now: v.number() },
   returns: v.object({ ok: v.boolean(), reason: v.optional(v.string()) }),
   handler: async (ctx, args) => {
-    const grant = await ctx.db
+    const grants = await ctx.db
       .query("publisherGrants")
       .withIndex("by_user_id_and_publisher_id", (query) =>
         query.eq("userId", args.userId).eq("publisherId", args.publisherId),
       )
-      .unique();
-    if (!grant) return { ok: false };
+      .take(MAX_PUBLISHERS + 1);
+    if (grants.length > MAX_PUBLISHERS) return { ok: false, reason: "too_many_scopes" };
+    const scoped = grants.filter((grant) => grant.scopeId !== undefined && grantAllowsSession(grant, args.relaySessionId));
+    if (scoped.length && args.relaySessionId) {
+      for (const grant of scoped) await removeGrantSession(ctx, grant, args.relaySessionId, args.now);
+      await ctx.scheduler.runAfter(0, internal.delivery.recompute, { userId: args.userId });
+      return { ok: true };
+    }
+    const grant = grants.find((row) => row.scopeId === undefined);
+    if (!grant || grant.retiredAt !== undefined) return { ok: false };
     const [states, exclusions] = await Promise.all([
-      ctx.db.query("sessionStates")
-        .withIndex("by_version_and_user_id_and_publisher_id_and_session_id", (query) =>
-          query.eq("version", 2).eq("userId", args.userId).eq("publisherId", args.publisherId),
-        )
-        .take(MAX_PUBLISHERS + 1),
+      scopedStates(ctx, args.userId, grant).take(MAX_PUBLISHERS + 1),
       ctx.db.query("devicePublisherExclusions")
         .withIndex("by_user_id_and_publisher_id_and_device_id", (query) =>
           query.eq("userId", args.userId).eq("publisherId", args.publisherId),

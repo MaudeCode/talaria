@@ -4,6 +4,7 @@ import { internal } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
 import { internalMutation, type MutationCtx } from "./_generated/server";
 import { enqueueDisplacedActivityEnd, enqueueTestNotification } from "./delivery";
+import { grantAllowsSession } from "./lib/publisherScopes";
 import type { ActivityMode } from "./lib/model";
 import {
   activityModeValidator,
@@ -189,6 +190,7 @@ export const registerActivity = internalMutation({
   args: {
     userId: v.string(),
     deviceId: v.string(),
+    relaySessionId: v.optional(v.string()),
     activityId: v.string(),
     mode: activityModeValidator,
     publisherId: v.optional(v.string()),
@@ -210,17 +212,18 @@ export const registerActivity = internalMutation({
       return { ok: false, reason: "session_required" };
     }
     if (args.mode === "per_session") {
-      const [grant, exclusion] = await Promise.all([
+      const [grants, exclusion] = await Promise.all([
         ctx.db.query("publisherGrants")
           .withIndex("by_user_id_and_publisher_id", (query) =>
             query.eq("userId", args.userId).eq("publisherId", args.publisherId!),
-          ).unique(),
+          ).take(500),
         ctx.db.query("devicePublisherExclusions")
           .withIndex("by_user_id_and_device_id_and_publisher_id", (query) =>
             query.eq("userId", args.userId).eq("deviceId", args.deviceId).eq("publisherId", args.publisherId!),
           ).unique(),
       ]);
-      if (!grant) return { ok: false, reason: "publisher_not_enrolled" };
+      const sessionId = device.sessionId === args.relaySessionId ? args.relaySessionId : undefined;
+      if (!grants.some((grant) => grantAllowsSession(grant, sessionId))) return { ok: false, reason: "publisher_not_enrolled" };
       if (exclusion) return { ok: false, reason: "publisher_unsubscribed" };
     }
 
@@ -281,6 +284,7 @@ export const registerActivity = internalMutation({
     const value = {
       userId: args.userId,
       deviceId: args.deviceId,
+      relaySessionId: args.relaySessionId,
       activityId: args.activityId,
       mode: args.mode,
       publisherId: args.mode === "per_session" ? args.publisherId : undefined,

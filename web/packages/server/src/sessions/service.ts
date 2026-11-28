@@ -238,7 +238,7 @@ export interface SessionServiceDeps {
   /** Startup-resolved attachment root, never re-resolved by public sharing. */
   shareAttachmentRoot: string
   /** A deleted session can never be viewed, so its finished runs are cleared from the relay. */
-  clearRelayCompletions?: (sid: string, profile: string | null) => Promise<void>
+  clearRelayCompletions?: (sid: string, profile: string | null, owner: string | null) => Promise<void>
   /** Run journals are removed with their session (Python `delete_run_journal`). */
   journal?: RunJournal
   hermesHome: string
@@ -3543,7 +3543,7 @@ export class SessionService {
             const session = (await this.store.get(id, { metadataOnly: true }))
             if (!Object.keys(retained).length) Object.assign(retained, worktreeRetainedPayload(session))
             await this.revokeOwnedShare(session)
-            await this.deps.clearRelayCompletions?.(id, session.profile)
+            await this.deps.clearRelayCompletions?.(id, session.profile, session.owner_person_id)
           } catch (error) { if (!(error instanceof SessionNotFound)) throw error }
           const finalize = id === sid && !(await this.store.wasDeleted(id))
           try { if (!(await this.store.delete(id))) throw new HttpFailure(500, 'Failed to delete session data') }

@@ -58,11 +58,13 @@ export function fakeRelay(): FakeRelay {
       const body = JSON.parse(typeof init?.body === 'string' ? init.body : '{}') as Json
       const call = { method: init?.method ?? 'GET', url, body, headers }
       relay.calls.push(call)
-      if (url.endsWith('/v1/pairings/publisher/redeem')) {
+      const device = url.endsWith('/redeem-device')
+      const scopes = device ? { deviceScoped: true, ownerProfileId: body.ownerProfileId } : {}
+      if (/\/v1\/pairings\/publisher\/redeem(?:-device)?$/.test(url)) {
         relay.publicKey = Buffer.from(String(body.publicKey), 'base64url')
-        return Promise.resolve(Response.json({ protocolVersion: 2, keyId: 'key-1', publisherId: body.publisherId, profileId: body.profileId, profileIdPreserved: false }))
+        return Promise.resolve(Response.json({ protocolVersion: 2, keyId: 'key-1', publisherId: body.publisherId, profileId: body.profileId, profileIdPreserved: false, ...scopes }))
       }
-      if (url.endsWith('/v1/pairings/profile/redeem')) return Promise.resolve(Response.json({ protocolVersion: 2, publisherId: body.publisherId, profileId: body.profileId }))
+      if (/\/v1\/pairings\/profile\/redeem(?:-device)?$/.test(url)) return Promise.resolve(Response.json({ protocolVersion: 2, publisherId: body.publisherId, profileId: body.profileId, ...scopes }))
       if (call.method === 'PUT' && url.endsWith('/viewed')) return Promise.resolve(new Response(relay.viewedStatus === 200 ? '{}' : 'nope', { status: relay.viewedStatus }))
       if (call.method === 'PUT') {
         const status = relay.failOnly && !url.includes(relay.failOnly) ? 200 : relay.snapshotStatus

@@ -8,7 +8,7 @@ import { internal } from "../convex/_generated/api";
 import { bytesToBase64Url, sha256 } from "../convex/lib/crypto";
 import { defaultNotificationPreferences } from "../convex/lib/model";
 import schema from "../convex/schema";
-import { runScheduledRecomputes } from "./relayFixture";
+import { runScheduledRecomputes, snapshotState } from "./relayFixture";
 
 const modules = import.meta.glob("../convex/**/*.ts");
 const fixture = (name: string) => readFileSync(new URL(`../../contracts/fixtures/${name}.json`, import.meta.url), "utf8");
@@ -52,26 +52,139 @@ async function relayWithPublisher() {
     });
   });
   let nonces = 0;
-  const signedPut = async (path: string, body: string) => {
+  const signedRequest = async (method: "PUT" | "POST", path: string, body: string) => {
     const timestamp = String(now / 1000);
     const nonce = `contract-nonce-${String(nonces++)}`;
-    const signed = ["PUT", path, timestamp, nonce, await sha256(body)].join("\n");
+    const signed = [method, path, timestamp, nonce, await sha256(body)].join("\n");
     const signature = bytesToBase64Url(new Uint8Array(await webcrypto.subtle.sign(
       "Ed25519", keys.privateKey, new TextEncoder().encode(signed),
     )));
     return await backend.fetch(path, {
-      method: "PUT", body,
+      method, body,
       headers: {
         "content-type": "application/json", "x-talaria-key-id": "contract-key",
         "x-talaria-timestamp": timestamp, "x-talaria-nonce": nonce, "x-talaria-signature": signature,
       },
     });
   };
-  return { backend, signedPut };
+  return { backend, signedRequest, signedPut: (path: string, body: string) => signedRequest("PUT", path, body) };
 }
 
 const publisherPath = (profileId: string, rest: string) =>
   `/v1/publishers/${encodeURIComponent("https://contract.example")}/profiles/${profileId}/${rest}`;
+
+async function relayWithIsolatedDevices({ legacyCompletion = false } = {}) {
+  const { backend, signedRequest, signedPut } = await relayWithPublisher();
+  const { deviceEnrollment } = JSON.parse(fixture("relay-pairing"));
+  const installs = [
+    { deviceId: "contract-device", token: "contract-session-token", sessionId: "contract-auth", scope: deviceEnrollment.profileId as string, title: "First device's chat" },
+    { deviceId: "second-device", token: "second-session-token", sessionId: "other-auth", scope: "prf_person_two", title: "Second device's chat" },
+  ];
+  const headers = (install: (typeof installs)[number]) => ({
+    authorization: `Bearer ${install.token}`, "x-talaria-device-id": install.deviceId, "content-type": "application/json",
+  });
+  await backend.run(async (ctx) => {
+    await ctx.db.insert("userSessions", {
+      userId: "contract-user", sessionId: "other-auth", tokenHash: await sha256("second-session-token"),
+      expiresAt: now + 60_000, createdAt: now,
+    });
+    for (const [index, install] of installs.entries()) {
+      const details = {
+        sessionId: install.sessionId, sessionExpiresAt: now + 60_000, bundleId: "dev.kil.talaria",
+        apsEnvironment: "sandbox" as const, pushToken: String(index).repeat(64), pushToStartToken: String(index + 2).repeat(64),
+        preferences: defaultNotificationPreferences,
+      };
+      const device = await ctx.db.query("devices")
+        .withIndex("by_user_id_and_device_id", (query) => query.eq("userId", "contract-user").eq("deviceId", install.deviceId)).unique();
+      if (device) await ctx.db.patch(device._id, details);
+      else await ctx.db.insert("devices", {
+        ...details, userId: "contract-user", deviceId: install.deviceId, label: install.deviceId,
+        createdAt: now, updatedAt: now,
+      });
+    }
+  });
+  const publish = async (scope: string, title: string, phase: "running" | "completed" = "running") => {
+    const snapshot = { snapshotId: scope, states: [{ ...snapshotState(scope, 1, phase), title }] };
+    expect((await signedPut(publisherPath(scope, "snapshot"), JSON.stringify(snapshot))).status).toBe(200);
+  };
+  const completions = async (install: (typeof installs)[number]) => {
+    const response = await backend.fetch("/v1/activity-completions", { headers: headers(install) });
+    expect(response.status).toBe(200);
+    const result = await response.json();
+    return result.completions.map((record: { row: { title: string } }) => record.row.title);
+  };
+  if (legacyCompletion) {
+    await publish("prf_default", "Old shared completion", "completed");
+    expect(await completions(installs[1]!)).toEqual(["Old shared completion"]);
+  }
+  for (const [index, install] of installs.entries()) {
+    const invitation = await backend.fetch("/v1/pairings/publisher", {
+      method: "POST", headers: headers(install), body: JSON.stringify({ publisherId: "https://contract.example" }),
+    });
+    expect(invitation.status).toBe(201);
+    const { invitation: token } = await invitation.json();
+    const result = await signedRequest("POST", "/v1/pairings/profile/redeem", JSON.stringify({
+      invitation: token, publisherId: "https://contract.example",
+      ...(index === 0 ? deviceEnrollment : { profileId: install.scope, deviceScoped: deviceEnrollment.deviceScoped }),
+    }));
+    expect(result.status).toBe(201);
+  }
+  return { backend, signedPut, installs, headers, publish, completions, ownerScope: deviceEnrollment.ownerProfileId as string };
+}
+
+it("retires the legacy completion grant when enrolling an isolated device", async () => {
+  const { backend, installs, headers, publish, completions } = await relayWithIsolatedDevices({ legacyCompletion: true });
+  const person = installs[1]!;
+  await publish(person.scope, person.title, "completed");
+  expect(await completions(person)).toEqual([person.title]);
+  const snapshot = await backend.fetch("/v1/activity-snapshot?mode=all_running", { headers: headers(person) });
+  expect(snapshot.status).toBe(200);
+  const result = await snapshot.json();
+  expect(result.aggregate?.rows.map((row: { title: string }) => row.title)).toEqual([person.title]);
+});
+
+it("serves each enrolled Relay sign-in only the snapshot for its own scope", async () => {
+  const { backend, installs, headers, publish, ownerScope } = await relayWithIsolatedDevices();
+  for (const install of installs) await publish(install.scope, install.title);
+  await publish(ownerScope, "Unowned chat");
+  for (const [index, install] of installs.entries()) {
+    const result = await backend.fetch("/v1/activity-snapshot?mode=all_running", { headers: headers(install) });
+    expect(result.status).toBe(200);
+    const body = await result.json();
+    expect(body.aggregate?.rows.map((row: { title: string }) => row.title).sort())
+      .toEqual(index === 0 ? [install.title, "Unowned chat"] : [install.title]);
+  }
+});
+
+it("claims each device's scoped Live Activity start with its own chat title", async () => {
+  const { backend, installs, publish } = await relayWithIsolatedDevices();
+  for (const install of installs) await publish(install.scope, install.title);
+  await runScheduledRecomputes(backend);
+  const starts = await backend.run(async (ctx) => (await ctx.db.query("deliveryJobs").collect())
+    .filter((job) => job.kind === "live_activity_start"));
+  expect(starts.map((job) => job.deviceId).sort()).toEqual(installs.map((install) => install.deviceId));
+  for (const job of starts) {
+    const result = await backend.mutation(internal.delivery.claimJob, { jobId: job._id, now });
+    expect(result.status).toBe("ready");
+    if (result.status !== "ready") throw new Error("Expected a Live Activity push");
+    const payload = JSON.parse(result.request.payloadJson);
+    expect(payload.aps["content-state"].rows.map((row: { title: string }) => row.title))
+      .toEqual([installs.find((install) => install.deviceId === job.deviceId)?.title]);
+  }
+});
+
+it("claims a scoped session-started push only for its enrolled device", async () => {
+  const { backend, installs, signedPut } = await relayWithIsolatedDevices();
+  const second = installs[1]!;
+  const event = { ...JSON.parse(fixture("publisher-session-started")), profileId: second.scope };
+  expect((await signedPut(publisherPath(second.scope, `sessions/${event.sessionId}/started`), JSON.stringify(event))).status).toBe(200);
+  await runScheduledRecomputes(backend);
+  const pushes = await backend.run(async (ctx) => (await ctx.db.query("deliveryJobs").collect())
+    .filter((job) => job.kind === "background"));
+  expect(pushes.map((job) => job.deviceId)).toEqual([second.deviceId]);
+  await expect(backend.mutation(internal.delivery.claimJob, { jobId: pushes[0]!._id, now }))
+    .resolves.toMatchObject({ status: "ready", request: { pushType: "background" } });
+});
 
 // TAL-874, TAL-1422, TAL-2336: fields an older Web publisher does not send; Relay copies each onto the App's row only when
 // sent. Every supported Web sends the run's start (TAL-868, TAL-1666).

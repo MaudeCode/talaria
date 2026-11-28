@@ -88,6 +88,22 @@ After registration, any authenticated Hermes profile can enroll. Hermes resolves
 
 The request uses publisher authentication below. One relay user receives one profile grant for a publisher. Re-enrollment may replace that user's old profile grant without rotating or replacing the server key.
 
+When Web enables person isolation, it uses `POST /v1/pairings/publisher/redeem-device` or
+`POST /v1/pairings/profile/redeem-device`. Their bodies add `deviceScoped: true`. Web resolves
+the person and owner permission from its authenticated session and sets `profileId` to the
+matching opaque scope. An owner who also has a person scope gets an additional
+`ownerProfileId` for unowned chats. Relay echoes both fields so Web can confirm the scope
+before publishing. The person ID, name, and email stay on Web.
+
+Relay binds the grant to the signed-in Relay session that created the invitation.
+Devices on the same Relay account may use different person scopes. Re-enrolling replaces
+the scopes for that sign-in only. Another Relay sign-in requires its own pairing. Devices
+that paired before isolation was enabled must pair again to receive isolated activity;
+Web stops publishing to the old shared profile scope while isolation is on.
+The first isolated enrollment on a Relay account retires its shared grant to that
+publisher, including its retained completions and queued activity. If Web later disables
+isolation, pair again to establish a fresh shared grant.
+
 ## Publisher authentication
 
 Publisher requests include:

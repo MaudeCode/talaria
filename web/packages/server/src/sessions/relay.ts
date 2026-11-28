@@ -9,6 +9,7 @@ import { filterAsync } from '../util.js'
  * session-started event (contracts/fixtures/publisher-session-started.json).
  */
 import { readCapped } from '../http/capped.js'
+import { personMaySee, type PersonAccess } from '../auth/person.js'
 import { createHash, createPrivateKey, generateKeyPairSync, randomUUID, sign as cryptoSign, type KeyObject } from 'node:crypto'
 import { readFileSync, statSync } from 'node:fs'
 import { z } from 'zod'
@@ -23,7 +24,7 @@ import type { Session } from './session.js'
 import type { SessionPrefixIndex } from './prefix-index.js'
 import type { SessionStore } from './store.js'
 import { str } from '../util.js'
-import { ActivityStates, activityRowFields, hasSessionData, TERMINAL_PHASES, type AgentNotice } from './notify/activity.js'
+import { ActivityStates, activityRowFields, hasSessionData, TERMINAL_PHASES, type ActivityState, type AgentNotice } from './notify/activity.js'
 import type { NotificationChannel, ServerNotice } from './notify/channel.js'
 import type { UpdateNotificationStore } from '../tools/update-notifications.js'
 import { completionNotification, type OwnerCompletionRun } from './notify/alerts.js'
@@ -63,7 +64,13 @@ const FeedbackAdmissionSchema = z.union([
 export type FeedbackAdmission = z.infer<typeof FeedbackAdmissionSchema>
 const FeedbackAcceptedSchema = z.object({ reportId: z.string().min(1).max(256), attachments: z.array(FeedbackAdmissionSchema).max(FEEDBACK_ATTACHMENT_LIMITS.maxAttachments).optional() })
 
-export interface RelayProfile { identity: string; profile_id: string }
+export interface RelayProfile {
+  identity: string
+  profile_id: string
+  owner_scope?: string
+  person_scopes?: Record<string, string>
+}
+interface PublicationScope extends RelayProfile { access?: PersonAccess }
 export interface RelayConfig { url: string; publisher_id: string; key_id: string; private_key_path: string; private_key_document?: string; profiles: Record<string, RelayProfile> }
 
 /** Python `RelayConfig._validated_origin`: a bare origin with no path, query, credentials, or fragment. */
@@ -92,7 +99,12 @@ export async function loadRelayConfig(documents: DocumentBackend): Promise<Relay
   for (const [name, profile] of Object.entries(profiles as Record<string, unknown>)) {
     const p = profile as Record<string, unknown> | null
     if (!name || !p || typeof p !== 'object' || typeof p.identity !== 'string' || !p.identity || typeof p.profile_id !== 'string' || !p.profile_id) throw new Error('saved relay profiles are invalid')
-    normalized[name] = { identity: p.identity, profile_id: p.profile_id }
+    const owner_scope = z.string().min(1).optional().parse(p.owner_scope)
+    const person_scopes = z.record(z.string(), z.string().min(1)).optional().parse(p.person_scopes)
+    normalized[name] = {
+      identity: p.identity, profile_id: p.profile_id,
+      ...(owner_scope ? { owner_scope } : {}), ...(person_scopes ? { person_scopes } : {}),
+    }
   }
   return { url: validatedOrigin(str(v.url)), publisher_id: validatedOrigin(str(v.publisher_id)), key_id: str(v.key_id), private_key_path: str(v.private_key_path), ...(typeof v.private_key_document === 'string' ? { private_key_document: v.private_key_document } : {}), profiles: normalized }
 }
@@ -104,17 +116,28 @@ export async function saveRelayConfig(documents: DocumentBackend, config: RelayC
 }
 
 function sortedProfiles(profiles: Record<string, RelayProfile>): Record<string, RelayProfile> {
-  return Object.fromEntries(Object.keys(profiles).sort().map((k) => [k, { identity: profiles[k]!.identity, profile_id: profiles[k]!.profile_id }]))
+  return Object.fromEntries(Object.keys(profiles).sort().map((k) => [k, profiles[k]!]))
+}
+
+function publicationScopes(config: RelayConfig, isolated: boolean): [string, PublicationScope][] {
+  return Object.entries(config.profiles).flatMap(([profile, cfg]): [string, PublicationScope][] => {
+    if (!isolated) return [[profile, cfg]]
+    const scopes: [string, PublicationScope][] = Object.entries(cfg.person_scopes ?? {}).map(([personId, profile_id]) =>
+      [profile, { identity: cfg.identity, profile_id, access: { personId, serverOwner: false } }])
+    if (cfg.owner_scope) scopes.push([profile, { identity: cfg.identity, profile_id: cfg.owner_scope, access: { personId: null, serverOwner: true } }])
+    return scopes
+  })
 }
 
 // The started ledger records announcements; deletions need a separate, non-expiring delivery outbox.
 const DeletedViewSchema = z.object({
   id: z.string().min(1), sessionId: z.string().min(1), profile: z.string().min(1),
   through: z.number().int().nonnegative(), identity: z.string().nullable(),
+  personId: z.string().nullable().optional(),
   scope: z.object({ url: z.string(), publisherId: z.string(), profileId: z.string() }).nullable(),
 })
 type DeletedView = z.infer<typeof DeletedViewSchema>
-interface QueuedView { profile: string | null; through: number; deleted?: DeletedView }
+interface QueuedView { profile: string | null; through: number; personId: string | null | undefined; deleted?: DeletedView }
 const DeletedViewsSchema = z.object({ version: z.literal(1), views: z.array(DeletedViewSchema) })
 
 function parseDeletedViews(raw: unknown): DeletedView[] { return raw === undefined ? [] : DeletedViewsSchema.parse(raw).views }
@@ -157,7 +180,7 @@ function signedHeaders(key: KeyObject, keyId: string, method: string, path: stri
 // ── presence leases ───────────────────────────────────────────────────────
 
 /**
- * Profile-scoped browser activity leases; a fresh active lease mutes alerts for that profile.
+ * Browser activity leases mute alerts within the profile and its person scope, when present.
  * Each tab's entry also fences its sequence number for PRESENCE_FENCE_SECONDS past lease expiry,
  * so a delayed lower sequence stays rejected. At most PRESENCE_MAX_LEASES tabs are kept; the least
  * recently updated tab is evicted first, which drops its fence too.
@@ -180,14 +203,19 @@ export class PresenceLeases {
   renew(profile: string, tabId: string, seq = 1): void { this.apply(profile, tabId, seq, true) }
   revoke(profile: string, tabId: string, seq = 1): void { this.apply(profile, tabId, seq, false) }
 
-  has(profile: string): boolean {
+  private scope(profile: string, personId?: string | null): string {
+    return personId === undefined ? profile : JSON.stringify([profile, personId])
+  }
+
+  has(profile: string, personId?: string | null): boolean {
     const now = this.now()
-    for (const [key, entry] of this.leases) if (entry.active && entry.expires > now && key.startsWith(`${profile}\n`)) return true
+    const prefix = `${this.scope(profile, personId)}\n`
+    for (const [key, entry] of this.leases) if (entry.active && entry.expires > now && key.startsWith(prefix)) return true
     return false
   }
 
   /** Python `update_presence`. */
-  update(body: unknown, profile: string): { ok: true; lease_seconds: number } {
+  update(body: unknown, profile: string, access?: PersonAccess): { ok: true; lease_seconds: number } {
     if (!body || typeof body !== 'object' || Array.isArray(body)) throw new RelayPairingError('Invalid presence request', 400)
     const { tab_id: tabId, active, seq } = body as Record<string, unknown>
     if (typeof tabId !== 'string' || !PRESENCE_TAB_RE.test(tabId) || typeof active !== 'boolean' || typeof seq !== 'number' || !Number.isInteger(seq) || seq < 0 || seq > 2 ** 53) {
@@ -195,8 +223,11 @@ export class PresenceLeases {
     }
     const name = profile.trim()
     if (!name) throw new RelayPairingError('Hermes profile is unavailable', 403)
-    if (active) this.renew(name, tabId, seq)
-    else this.revoke(name, tabId, seq)
+    const scopes = !access ? [name] : [
+      ...(access.personId ? [this.scope(name, access.personId)] : []),
+      ...(access.serverOwner ? [this.scope(name, null)] : []),
+    ]
+    for (const scope of scopes) this.apply(scope, tabId, seq, active)
     return { ok: true, lease_seconds: active ? PRESENCE_LEASE_SECONDS : 0 }
   }
 }
@@ -220,10 +251,7 @@ export interface RelayPublisherDeps {
   /** Shared with the other notification channels; a standalone publisher tracks its own. */
   activity?: ActivityStates
   updateNotices?: Pick<UpdateNotificationStore, 'hasPendingRelayNotices' | 'deliverRelayNotices'>
-  /**
-   * TAL-48: person isolation is on. Relay enrollment is per profile, not per person, so a person's session is never
-   * published to the profile's devices; only unowned sessions are.
-   */
+  /** Publish only through device-scoped grants when person isolation is on. */
   personIsolation?: () => boolean
   /** The person an Agent session in `profile` belongs to (`SessionService.foreignOwnerOf`): recorded, continued or delegated. */
   agentSessionOwner?: (sid: string, profile: string) => Promise<string | null>
@@ -244,7 +272,7 @@ export class RelayPublisher {
   private lastRevision = 0
   private readonly activity: ActivityStates
   /** TAL-1722: profiles whose last snapshot held live activity, whose relay lease idle ticks refresh; all of them until the first. */
-  private readonly liveProfiles: Set<string>
+  private readonly liveScopes: Set<string>
   /** TAL-1722: each profile's `state.db` identity when its sessions were last read. */
   private readonly agentStamps = new Map<string, string>()
   private readonly disabledProfiles = new Set<string>()
@@ -268,12 +296,16 @@ export class RelayPublisher {
 
   constructor(readonly config: RelayConfig, private readonly deps: RelayPublisherDeps) {
     this.activity = deps.activity ?? new ActivityStates(deps)
-    this.liveProfiles = new Set(Object.keys(config.profiles))
+    this.liveScopes = new Set(this.scopes().map(([, cfg]) => cfg.profile_id))
+  }
+
+  private scopes(): [string, PublicationScope][] {
+    return publicationScopes(this.config, this.deps.personIsolation?.() === true)
   }
 
   async initialize(): Promise<void> {
     this.key = await loadKey(this.deps.documents, this.config)
-    try { await this.mutateStarted((ledger) => { this.trackProfiles(ledger) }) } catch { /* the first pass retries */ }
+    try { await this.mutateStarted((ledger) => { this.trackScopes(ledger) }) } catch { /* the first pass retries */ }
     try { this.lastRevision = Number.parseInt(str((await this.deps.documents.get('relay', 'revision'))?.value), 10) || 0 } catch { this.lastRevision = 0 }
   }
 
@@ -315,8 +347,8 @@ export class RelayPublisher {
   }
 
   /** Queue a viewed acknowledgement; the loop sends it after the snapshot carrying the session's terminal state. */
-  markViewed(sid: string, profile: string | null): void {
-    this.views.set(sid, { profile, through: Math.floor(this.deps.now() * 1000) })
+  markViewed(sid: string, profile: string | null, personId?: string | null): void {
+    this.views.set(sid, { profile, personId, through: Math.floor(this.deps.now() * 1000) })
     this.changed()
   }
 
@@ -325,7 +357,7 @@ export class RelayPublisher {
     const views = await mutateDeletedViews(this.deps.documents, async (views) => {
       for (const view of views) {
         if (view.scope) continue
-        const cfg = this.config.profiles[view.profile]
+        const cfg = this.scopes().find(([profile, scope]) => profile === view.profile && scope.access?.personId === view.personId)?.[1]
         if (!cfg || (view.identity !== null && cfg.identity !== view.identity) || !await this.publishes(view.profile, cfg)) continue
         view.identity = cfg.identity
         view.scope = { url: this.config.url, publisherId: this.config.publisher_id, profileId: cfg.profile_id }
@@ -340,8 +372,8 @@ export class RelayPublisher {
     for (const [sid, view] of ready) {
       if (view.deleted && (await hasSessionData(this.deps.store, sid))) continue
       let accepted = false
-      for (const [profile, cfg] of Object.entries(this.config.profiles)) {
-        if (!this.deps.profilesMatch(view.profile, profile) || !(await this.publishes(profile, cfg))) continue
+      for (const [profile, cfg] of this.scopes()) {
+        if (!this.deps.profilesMatch(view.profile, profile) || cfg.access?.personId !== view.personId || !(await this.publishes(profile, cfg))) continue
         if (view.deleted && (view.deleted.identity !== cfg.identity || view.deleted.scope?.url !== this.config.url || view.deleted.scope.publisherId !== this.config.publisher_id || view.deleted.scope.profileId !== cfg.profile_id)) continue
         const path = `/v1/publishers/${encodeURIComponent(this.config.publisher_id)}/profiles/${encodeURIComponent(cfg.profile_id)}/sessions/${encodeURIComponent(sid)}/viewed`
         try {
@@ -387,7 +419,7 @@ export class RelayPublisher {
 
   /** Whether a profile's `state.db` changed since its sessions were last read; an unknown identity counts as changed. */
   private agentSessionsMoved(): boolean {
-    return Object.keys(this.config.profiles).some((profile) => {
+    return this.scopes().some(([profile]) => {
       const stamp = this.deps.agentSessionsStamp?.(profile) ?? null
       return stamp === null || stamp !== this.agentStamps.get(profile)
     })
@@ -408,10 +440,10 @@ export class RelayPublisher {
       try {
         // TAL-1722: a tick with no change republishes only to refresh live activity's lease or deliver queued views, and
         // rereads the session lists only after an Agent wrote state.db, since every Web change arrives as a change.
-        const snapshot = !idle || this.liveProfiles.size > 0 || this.views.size > 0 || (await loadDeletedViews(this.deps.documents)).length > 0
+        const snapshot = !idle || this.liveScopes.size > 0 || this.views.size > 0 || (await loadDeletedViews(this.deps.documents)).length > 0
         const started = !idle || this.agentSessionsMoved()
         if (snapshot) {
-          const ready: (readonly [string, QueuedView])[] = [...this.views, ...(await this.pendingDeleted()).map((view) => [view.sessionId, { profile: view.profile, through: view.through, deleted: view }] as const)]
+          const ready: (readonly [string, QueuedView])[] = [...this.views, ...(await this.pendingDeleted()).map((view) => [view.sessionId, { profile: view.profile, personId: view.personId, through: view.through, deleted: view }] as const)]
           await this.publishSnapshot(true, change)
           await this.flushViews(ready)
         }
@@ -435,35 +467,25 @@ export class RelayPublisher {
     }
   }
 
-  /**
-   * TAL-48: the Agent rows a profile's relay scope may announce: under isolation only those no person owns, resolving a
-   * person through what the session continues or was delegated by, as every other session path does.
-   */
-  private async publishedAgentRows(profile: string, rows: Record<string, unknown>[]): Promise<Record<string, unknown>[]> {
-    if (!this.deps.personIsolation?.()) return rows
-    const recorded = await this.deps.store.foreignOwners()
-    return filterAsync(rows, async (row) => {
-      const sid = str(row._lineage_root_id || row.id)
-      const owner = this.deps.agentSessionOwner ? await this.deps.agentSessionOwner(sid, profile) : recorded.get(sid) ?? null
-      return this.publishesOwner(owner)
-    })
-  }
-
-  /** A session reaches the profile's relay scope unless it belongs to a person under isolation. */
-  private publishesOwner(owner: unknown): boolean {
-    return !(this.deps.personIsolation?.() && owner)
-  }
-
   /** TAL-1970: a session of `profile` owned by `owner` is published to an enrolled relay profile. */
   async reaches(profile: string | null, owner: string | null): Promise<boolean> {
-    if (!this.publishesOwner(owner)) return false
-    for (const [name, cfg] of Object.entries(this.config.profiles)) if (this.deps.profilesMatch(profile, name) && await this.publishes(name, cfg)) return true
+    for (const [name, cfg] of this.scopes()) {
+      if (this.deps.profilesMatch(profile, name) && personMaySee(cfg.access, owner) && await this.publishes(name, cfg)) return true
+    }
     return false
   }
 
   /** Python `build_states`: the shared activity rows, numbered with this relay's revisions. */
-  async buildStates(profile: string, change?: number): Promise<RelayState[]> {
-    const states: RelayState[] = (await this.activity.states(profile, () => { this.changed() }, change)).filter((row) => this.publishesOwner(row.ownerPersonId)).map((row) => {
+  async buildStates(profile: string, change?: number, access?: PersonAccess): Promise<RelayState[]> {
+    return this.scopeStates(await this.readActivity(profile, change), access)
+  }
+
+  private readActivity(profile: string, change?: number): Promise<ActivityState[]> {
+    return this.activity.states(profile, () => { this.changed() }, change)
+  }
+
+  private async scopeStates(rows: ActivityState[], access?: PersonAccess): Promise<RelayState[]> {
+    const states: RelayState[] = rows.filter((row) => personMaySee(access, row.ownerPersonId)).map((row) => {
       const state: RelayState = { eventId: 'snapshot:0:' + row.sessionId, revision: 0, ...activityRowFields(row) }
       if (this.alertEligibilitySupported && !row.alertEligible) state.alertEligible = false
       return state
@@ -480,14 +502,21 @@ export class RelayPublisher {
 
   async publishSnapshot(isolatePermanent = false, change?: number): Promise<void> {
     let retryable: RelayHttpError | null = null
-    for (const [profile, cfg] of Object.entries(this.config.profiles)) {
-      if (!(await this.publishes(profile, cfg))) { this.liveProfiles.delete(profile); continue }
+    const rowsByProfile = new Map<string, ActivityState[]>()
+    for (const [profile, cfg] of this.scopes()) {
+      if (!(await this.publishes(profile, cfg))) { this.liveScopes.delete(cfg.profile_id); continue }
       try {
-        await this.publishProfileSnapshot(profile, cfg.profile_id, change)
+        let rows = rowsByProfile.get(profile)
+        if (!rows) {
+          rows = await this.readActivity(profile, change)
+          rowsByProfile.set(profile, rows)
+        }
+        await this.publishProfileSnapshot(profile, cfg, rows)
       } catch (error) {
         if (!(error instanceof RelayHttpError) || !isolatePermanent) throw error
         if (error.retryable) { retryable ??= error; continue }
         this.disabledProfiles.add(cfg.profile_id)
+        this.liveScopes.delete(cfg.profile_id)
         this.deps.log(`[relay] Talaria relay disabled profile after permanent HTTP ${String(error.status)}`)
       }
     }
@@ -505,10 +534,10 @@ export class RelayPublisher {
 
   /** Validation publish for one newly enrolled profile (Python `publish_profile`). */
   async publishProfile(profileId: string, expectedIdentity: string): Promise<void> {
-    for (const [profile, cfg] of Object.entries(this.config.profiles)) {
+    for (const [profile, cfg] of this.scopes()) {
       if (cfg.profile_id !== profileId) continue
       if (cfg.identity !== expectedIdentity || (await profileIdentity(this.deps, profile)) !== expectedIdentity) throw new RelayPairingError('Hermes profile changed during relay enrollment', 409)
-      await this.publishProfileSnapshot(profile, profileId)
+      await this.publishProfileSnapshot(profile, cfg, await this.readActivity(profile))
       return
     }
     throw new RelayPairingError('Talaria Relay profile enrollment is unavailable', 502)
@@ -544,47 +573,51 @@ export class RelayPublisher {
     }, { replaceInvalid: true }))
   }
 
-  /** Give each enrolled profile without a ledger entry a floor of now; true when the ledger changed. */
-  private trackProfiles(ledger: StartedLedger): boolean {
+  /** Give each enrolled scope without a ledger entry a floor of now. */
+  private trackScopes(ledger: StartedLedger): void {
     const nowMs = Math.floor(this.deps.now() * 1000)
-    let changed = false
-    for (const cfg of Object.values(this.config.profiles)) {
+    for (const [, cfg] of this.scopes()) {
       if (ledger.has(cfg.profile_id)) continue
       ledger.set(cfg.profile_id, { floor: nowMs, sessions: new Map() })
-      changed = true
     }
-    return changed
   }
 
   /** Record every messageful Web or Agent session that started in an enrolled profile since tracking began. */
   private async observeStarted(): Promise<StartedLedger> {
     // Agent rows come from the listing worker first, so the ledger's load-to-save stays synchronous.
-    const agentRows = new Map<string, Record<string, unknown>[]>()
-    for (const [profile, cfg] of Object.entries(this.config.profiles)) {
+    const scopes = await filterAsync(this.scopes(), ([profile, cfg]) => this.publishes(profile, cfg))
+    const agentRows = new Map<string, { sid: unknown; started: unknown; owner: unknown }[]>()
+    const isolated = this.deps.personIsolation?.() === true
+    for (const profile of new Set(scopes.map(([name]) => name))) {
       // Taken before the read, so a write during it moves the stamp again; a failed read keeps none, so the next tick retries.
       const stamp = this.deps.agentSessionsStamp?.(profile) ?? null
       this.agentStamps.delete(profile)
       const remember = (): void => { if (stamp !== null) this.agentStamps.set(profile, stamp) }
-      if (!(await this.publishes(profile, cfg))) { remember(); continue }
-      try { agentRows.set(profile, await this.publishedAgentRows(profile, await this.deps.agentSessions(profile))); remember() } catch { agentRows.set(profile, []) }
+      try {
+        const recorded = isolated && !this.deps.agentSessionOwner ? await this.deps.store.foreignOwners() : undefined
+        const rows = await this.deps.agentSessions(profile)
+        agentRows.set(profile, await Promise.all(rows.map(async (row) => {
+          const sid = row._lineage_root_id || row.id
+          const owner = isolated ? (this.deps.agentSessionOwner ? await this.deps.agentSessionOwner(str(sid), profile) : recorded?.get(str(sid))) : null
+          return { sid, started: row.started_at, owner }
+        })))
+        remember()
+      } catch { /* A failed read keeps its stamp unset so a later pass retries. */ }
     }
     let index: Record<string, unknown>[] = []
     try { index = await this.deps.store.readIndexEntries() } catch { /* no resident index */ }
-    const eligible = new Set<string>()
-    for (const [profile, cfg] of Object.entries(this.config.profiles)) if (await this.publishes(profile, cfg)) eligible.add(profile)
     return (await this.mutateStarted((ledger) => {
     const nowMs = Math.floor(this.deps.now() * 1000)
-    this.trackProfiles(ledger)
-    for (const [profile, cfg] of Object.entries(this.config.profiles)) {
-      if (!eligible.has(profile)) continue
+    this.trackScopes(ledger)
+    for (const [profile, cfg] of scopes) {
       const entry = ledger.get(cfg.profile_id)!
       const floor = Math.max(entry.floor, nowMs - STARTED_WINDOW_MS)
       for (const [sid, e] of entry.sessions) if (e.startedAt < floor) { entry.sessions.delete(sid) }
       // A compressed Agent chat keeps its lineage root's id and start, so later segments are not new sessions.
       const agent = agentRows.get(profile) ?? []
       const seen = [
-        ...index.filter((row) => Number(row.message_count) > 0 && this.deps.profilesMatch(row.profile as string | null | undefined, profile) && this.publishesOwner(row.owner_person_id)).map((row) => [row.session_id, row.created_at]),
-        ...agent.map((row) => [row._lineage_root_id || row.id, row.started_at]),
+        ...index.filter((row) => Number(row.message_count) > 0 && this.deps.profilesMatch(row.profile as string | null | undefined, profile) && personMaySee(cfg.access, row.owner_person_id)).map((row) => [row.session_id, row.created_at]),
+        ...agent.filter((row) => personMaySee(cfg.access, row.owner)).map((row) => [row.sid, row.started]),
       ]
       for (const [rawSid, created] of seen) {
         const sid = str(rawSid).trim()
@@ -600,7 +633,7 @@ export class RelayPublisher {
   /** Announce each newly observed session once, oldest first, to the relay scope of the profile that owns it. */
   async publishStarted(): Promise<void> {
     const ledger = await this.observeStarted()
-    for (const [profile, cfg] of Object.entries(this.config.profiles)) {
+    for (const [profile, cfg] of this.scopes()) {
       if (!(await this.publishes(profile, cfg))) continue
       const unsent = [...(ledger.get(cfg.profile_id)?.sessions ?? [])].filter(([, e]) => !e.sent).sort((a, b) => a[1].startedAt - b[1].startedAt)
       for (const [sid, e] of unsent) {
@@ -626,7 +659,11 @@ export class RelayPublisher {
   }
 
   serverNoticeDestinations(): string[] {
-    return [...new Set(Object.values(this.config.profiles).map((cfg) => this.serverNoticeDestination(cfg)))]
+    return [...new Set(this.noticeScopes().map(([, cfg]) => this.serverNoticeDestination(cfg)))]
+  }
+
+  private noticeScopes(): [string, PublicationScope][] {
+    return this.scopes().filter(([, cfg]) => cfg.access?.serverOwner !== false)
   }
 
   serverNoticesChanged(): void {
@@ -647,7 +684,7 @@ export class RelayPublisher {
   /** True settles this destination on acknowledgement or permanent removal or rejection. */
   async serverNotice(notice: ServerNotice, destination: string, isCurrent: () => boolean): Promise<boolean> {
     if (this.stopped) return false
-    const enrollment = Object.entries(this.config.profiles).find(([, cfg]) => this.serverNoticeDestination(cfg) === destination)
+    const enrollment = this.noticeScopes().find(([, cfg]) => this.serverNoticeDestination(cfg) === destination)
     if (!enrollment) return true
     const [profile, cfg] = enrollment
     try {
@@ -663,14 +700,14 @@ export class RelayPublisher {
     }
   }
 
-  private async publishProfileSnapshot(profile: string, profileId: string, change?: number): Promise<void> {
-    const states = (await this.buildStates(profile, change))
+  private async publishProfileSnapshot(profile: string, config: PublicationScope, rows: ActivityState[]): Promise<void> {
+    const profileId = config.profile_id
+    const states = await this.scopeStates(rows, config.access)
     // Relay leases by the session's activity, which a finished turn keeps running while its background work runs; a
     // session left out because it could not be read may be live too, so the next tick reads it again.
-    if (this.activity.incomplete(profile) || states.some((state) => !(TERMINAL_PHASES as readonly string[]).includes(state.activityPhase ?? state.phase))) this.liveProfiles.add(profile)
-    else this.liveProfiles.delete(profile)
-    const config = this.config.profiles[profile]
-    if (config?.profile_id !== profileId || !await this.publishes(profile, config)) return
+    if (this.activity.incomplete(profile) || states.some((state) => !(TERMINAL_PHASES as readonly string[]).includes(state.activityPhase ?? state.phase))) this.liveScopes.add(profileId)
+    else this.liveScopes.delete(profileId)
+    if (!await this.publishes(profile, config)) return
     try {
       await this.putSnapshot(profileId, states)
     } catch (error) {
@@ -766,13 +803,18 @@ export class RelayService implements NotificationChannel {
   /** A viewed session clears its finished runs on the relay; without a publisher there is nothing to clear. */
   async markViewed(sid: string): Promise<void> {
     const publisher = this.publisher ?? this.candidate
-    publisher?.markViewed(sid, (await this.deps.store.get(sid, { metadataOnly: true })).profile)
+    if (!publisher) return
+    const session = await this.deps.store.get(sid, { metadataOnly: true })
+    publisher.markViewed(sid, session.profile, this.deps.personIsolation?.() ? session.owner_person_id : undefined)
   }
 
   /** Persist before reporting successful deletion, even when publication is unavailable. */
-  async clearDeleted(sid: string, profile: string | null): Promise<void> {
+  async clearDeleted(sid: string, profile: string | null, owner?: string | null): Promise<void> {
     const publisher = this.publisher ?? this.candidate
     const name = this.deps.canonicalProfile(profile ?? 'default')
+    const isolated = this.deps.personIsolation?.() === true
+    if (isolated && owner === undefined) return
+    const personId = isolated ? owner : undefined
     const key = JSON.stringify([name, sid])
     const live = (await hasSessionData(this.deps.store, sid))
     if (!live && this.clearedDeleted.has(key)) return
@@ -786,13 +828,14 @@ export class RelayService implements NotificationChannel {
       if (!config) {
         try { config = (await loadRelayConfig(this.deps.documents)) } catch { /* preserve unconfigured cleanup */ }
       }
-      const cfg = config?.profiles[name]
+      const cfg = config ? publicationScopes(config, isolated).find(([profile, scope]) => profile === name && scope.access?.personId === personId)?.[1] : undefined
       let identity = cfg?.identity ?? null
       if (identity === null) {
         try { identity = (await profileIdentity(this.deps, name)) } catch { /* bind when this profile becomes available */ }
       }
       views.push({
         id: randomUUID(), sessionId: sid, profile: name, through: Math.floor(this.deps.now() * 1000), identity,
+        ...(personId !== undefined ? { personId } : {}),
         scope: config && cfg ? { url: config.url, publisherId: config.publisher_id, profileId: cfg.profile_id } : null,
       })
     }
@@ -825,15 +868,17 @@ export class RelayService implements NotificationChannel {
   }
 
   /** Python `configure_talaria_relay_publisher`: validate with a real snapshot before swapping publishers. */
-  private async configure(config: RelayConfig, validate: { profileId: string; identity: string } | null): Promise<void> {
+  private async configure(config: RelayConfig, validate: { profileId: string; identity: string; ownerProfileId: string | undefined } | null): Promise<void> {
     const candidate = new RelayPublisher(config, this.deps)
     await candidate.initialize()
     const previous = this.publisher
     this.candidate = candidate
     if (previous) candidate.inherit(previous)
     try {
-      if (validate) await candidate.publishProfile(validate.profileId, validate.identity)
-      else await candidate.publishSnapshot()
+      if (validate) {
+        await candidate.publishProfile(validate.profileId, validate.identity)
+        if (validate.ownerProfileId) await candidate.publishProfile(validate.ownerProfileId, validate.identity)
+      } else await candidate.publishSnapshot()
     } catch (error) {
       if (this.candidate === candidate) this.candidate = null
       throw new RelayPairingError(error instanceof RelayPairingError ? error.message : 'Could not publish the initial Talaria Relay snapshot', error instanceof RelayPairingError ? error.status : 502)
@@ -844,8 +889,8 @@ export class RelayService implements NotificationChannel {
   }
 
   /** Python `pair_talaria_relay`, serialised so concurrent enrollments preserve both mappings. */
-  pair(body: unknown, profile: string, operator: boolean): Promise<{ ok: true; publisher_id: string }> {
-    const run = this.pairing.then(() => this.pairUnlocked(body, profile, operator))
+  pair(body: unknown, profile: string, operator: boolean, personId: string | null = null): Promise<{ ok: true; publisher_id: string }> {
+    const run = this.pairing.then(() => this.pairUnlocked(body, profile, operator, personId))
     this.pairing = run.catch(() => undefined)
     return run
   }
@@ -913,7 +958,7 @@ export class RelayService implements NotificationChannel {
     return 'unknown'
   }
 
-  private async pairUnlocked(body: unknown, rawProfile: string, operator: boolean): Promise<{ ok: true; publisher_id: string }> {
+  private async pairUnlocked(body: unknown, rawProfile: string, operator: boolean, personId: string | null): Promise<{ ok: true; publisher_id: string }> {
     if (!body || typeof body !== 'object' || Array.isArray(body)) throw new RelayPairingError('Invalid pairing request', 400)
     const b = body as Record<string, unknown>
     const label = b.label || 'Talaria Web'
@@ -944,15 +989,30 @@ export class RelayService implements NotificationChannel {
     if (existing && (existing.url !== relayUrl || existing.publisher_id !== publisherId)) {
       throw new RelayPairingError('This Hermes server is registered to a different relay', 409)
     }
+    const isolated = this.deps.personIsolation?.() === true
+    if (isolated && !personId && !operator) throw new RelayPairingError('Sign in with a person identity to enroll in Talaria Relay', 403)
+    const newScopeId = () => `prf_${randomUUID().replace(/-/g, '')}`
+    const known = existing?.profiles[canonical]
+    const base: RelayProfile = known?.identity === identity ? known : { identity, profile_id: newScopeId() }
+    const ownerScope = isolated && operator ? base.owner_scope ?? newScopeId() : undefined
+    const personScope = isolated && personId ? base.person_scopes?.[personId] ?? newScopeId() : undefined
+    const isolatedScope = personScope ?? ownerScope
+    const ownerProfileId = personScope ? ownerScope : undefined
+    const scopeFields = isolated ? { deviceScoped: true, ...(ownerProfileId ? { ownerProfileId } : {}) } : {}
+    const acceptsScope = (payload: Record<string, unknown>) => !isolated ||
+      (payload.deviceScoped === true && payload.ownerProfileId === ownerProfileId && payload.profileId === isolatedScope)
+    const enrolled = (relayProfileId: string): RelayProfile => isolated ? {
+      ...base, ...(ownerScope ? { owner_scope: ownerScope } : {}),
+      ...(personId && personScope ? { person_scopes: { ...base.person_scopes, [personId]: personScope } } : {}),
+    } : { ...base, profile_id: relayProfileId }
     const key = existing ? await loadKey(this.deps.documents, existing).catch((error: unknown) => {
       if (!operator) throw error
       return undefined
     }) : undefined
     if (existing && key) {
-      const known = existing.profiles[canonical]
-      const profileId = known?.identity === identity ? known.profile_id : `prf_${randomUUID().replace(/-/g, '')}`
-      const requestBody = JSON.stringify({ invitation, publisherId, profileId })
-      const path = '/v1/pairings/profile/redeem'
+      const profileId = isolatedScope ?? base.profile_id
+      const requestBody = JSON.stringify({ invitation, publisherId, profileId, ...scopeFields })
+      const path = isolated ? '/v1/pairings/profile/redeem-device' : '/v1/pairings/profile/redeem'
       const rejectedEnrollment = new RelayPairingError('Talaria Relay rejected the profile enrollment (HTTP 401)', 409)
       const payload = await this.relayPost(
         existing.url + path, requestBody, signedHeaders(key, existing.key_id, 'POST', path, requestBody, this.deps.now),
@@ -962,26 +1022,26 @@ export class RelayService implements NotificationChannel {
         throw error
       })
       if (payload) {
-        if (payload.protocolVersion !== 2 || payload.publisherId !== publisherId || payload.profileId !== profileId) throw new RelayPairingError('Talaria Relay returned an invalid response', 502)
-        const config: RelayConfig = { ...existing, profiles: { ...existing.profiles, [canonical]: { identity, profile_id: profileId } } }
+        if (payload.protocolVersion !== 2 || payload.publisherId !== publisherId || payload.profileId !== profileId || !acceptsScope(payload)) throw new RelayPairingError('Talaria Relay returned an invalid response', 502)
+        const config: RelayConfig = { ...existing, profiles: { ...existing.profiles, [canonical]: enrolled(profileId) } }
         await saveRelayConfig(this.deps.documents, config)
-        await this.configure(config, { profileId, identity })
+        await this.configure(config, { profileId, identity, ownerProfileId })
         return { ok: true, publisher_id: publisherId }
       }
     }
     if (!operator) throw new RelayPairingError('An owner must register this Hermes server with Talaria Relay before profile enrollment', 409)
     const { privateKey, publicKey } = generateKeyPairSync('ed25519')
-    const profileId = `prf_${randomUUID().replace(/-/g, '')}`
+    const profileId = isolatedScope ?? newScopeId()
     const publicRaw = Buffer.from((publicKey.export({ format: 'jwk' }) as { x: string }).x, 'base64url')
-    const path = '/v1/pairings/publisher/redeem'
-    const requestBody = JSON.stringify({ invitation, publisherId, profileId, label, publicKey: b64u(publicRaw) })
+    const path = isolated ? '/v1/pairings/publisher/redeem-device' : '/v1/pairings/publisher/redeem'
+    const requestBody = JSON.stringify({ invitation, publisherId, profileId, label, publicKey: b64u(publicRaw), ...scopeFields })
     const headers = existing && key ? signedHeaders(key, existing.key_id, 'POST', path, requestBody, this.deps.now) : { 'Content-Type': 'application/json' }
     const payload = await this.relayPost(relayUrl + path, requestBody, headers, 'Talaria Relay rejected server registration')
     const keyId = payload.keyId
     const pairedPublisher = payload.publisherId
     const pairedProfile = payload.profileId
     const preserved = payload.profileIdPreserved
-    if (payload.protocolVersion !== 2 || typeof keyId !== 'string' || !keyId || typeof pairedPublisher !== 'string' || typeof pairedProfile !== 'string' || !pairedProfile || typeof preserved !== 'boolean' || (pairedProfile !== profileId && !preserved)) {
+    if (payload.protocolVersion !== 2 || typeof keyId !== 'string' || !keyId || typeof pairedPublisher !== 'string' || typeof pairedProfile !== 'string' || !pairedProfile || typeof preserved !== 'boolean' || (pairedProfile !== profileId && !preserved) || !acceptsScope(payload)) {
       throw new RelayPairingError('Talaria Relay returned an invalid response', 502)
     }
     let finalPublisher: string
@@ -989,9 +1049,9 @@ export class RelayService implements NotificationChannel {
     if (finalPublisher !== publisherId) throw new RelayPairingError('Talaria Relay returned an invalid response', 502)
     const keyDocument = createHash('sha256').update(keyId, 'utf8').digest('hex').slice(0, 16)
     await updateDocument(this.deps.documents, 'relay-keys', keyDocument, () => ({ value: privateKey.export({ type: 'pkcs8', format: 'pem' }).toString(), result: undefined }))
-    const config: RelayConfig = { url: relayUrl, publisher_id: finalPublisher, key_id: keyId, private_key_path: '', private_key_document: keyDocument, profiles: { ...existing?.profiles, [canonical]: { identity, profile_id: pairedProfile } } }
+    const config: RelayConfig = { url: relayUrl, publisher_id: finalPublisher, key_id: keyId, private_key_path: '', private_key_document: keyDocument, profiles: { ...existing?.profiles, [canonical]: enrolled(pairedProfile) } }
     await saveRelayConfig(this.deps.documents, config)
-    await this.configure(config, { profileId: pairedProfile, identity })
+    await this.configure(config, { profileId: pairedProfile, identity, ownerProfileId })
     return { ok: true, publisher_id: finalPublisher }
   }
 }
