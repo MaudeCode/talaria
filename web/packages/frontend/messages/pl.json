@@ -154,6 +154,7 @@
 	"clear_conversation_message": "Wyczyścić wszystkie wiadomości? Tej operacji nie można cofnąć.",
 	"clear_conversation_title": "Wyczyść konwersację",
 	"clear_failed": "Czyszczenie nie powiodło się: ",
+	"clipboard_image_unavailable": "Nie udało się wkleić obrazu. Skopiuj go ponownie.",
 	"close_menu": "Zamknij menu",
 	"cmd_background": "Uruchom zapytanie w tle",
 	"cmd_background_usage": "/background <zapytanie> — uruchom w tle bez blokowania",

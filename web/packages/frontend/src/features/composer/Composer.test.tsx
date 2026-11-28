@@ -1552,6 +1552,64 @@ describe('Composer', () => {
     expect(api.startChat).not.toHaveBeenCalled()
   })
 
+  describe('clipboard attachments', () => {
+    beforeEach(() => { vi.mocked(showToast).mockClear() })
+
+    const paste = (files: (File | null)[], text = '') => fireEvent.paste(screen.getByRole('textbox'), {
+      clipboardData: {
+        items: files.map((file) => ({ kind: 'file', type: file?.type ?? 'image/png', getAsFile: () => file })),
+        getData: (type: string) => type === 'text/plain' ? text : '',
+      },
+    })
+    const emptyImage = () => new File([], 'empty.png', { type: 'image/png' })
+
+    it.each(['empty', 'unavailable'] as const)('rejects an %s clipboard image with an error and no attachment', (kind) => {
+      vi.mocked(api.uploadFile).mockResolvedValue({ filename: 'empty.png', path: '/synthetic/empty.png', size: 0, mime: 'image/png' })
+      renderComposer(writable)
+
+      paste([kind === 'empty' ? emptyImage() : null])
+
+      expect(api.uploadFile).not.toHaveBeenCalled()
+      expect(screen.queryByRole('list', { name: 'Attachments' })).not.toBeInTheDocument()
+      expect(showToast).toHaveBeenCalledWith("Couldn't paste an image. Copy it again.", expect.any(Number), 'error')
+    })
+
+    it('does not create a chat for an empty clipboard image', () => {
+      const ensureSession = vi.fn(() => Promise.resolve(writable))
+      renderComposer(null, null, noop, undefined, ensureSession)
+
+      paste([emptyImage()])
+
+      expect(ensureSession).not.toHaveBeenCalled()
+      expect(screen.queryByRole('list', { name: 'Attachments' })).not.toBeInTheDocument()
+    })
+
+    it('keeps a valid clipboard image and accompanying native text paste', async () => {
+      const image = new File(['image'], 'photo.png', { type: 'image/png' })
+      vi.mocked(api.uploadFile).mockResolvedValue({ filename: image.name, path: '/synthetic/photo.png', size: image.size, mime: image.type })
+      renderComposer(writable)
+
+      expect(paste([emptyImage(), image], 'caption')).toBe(true)
+
+      expect(vi.mocked(api.uploadFile).mock.calls).toEqual([['s1', image]])
+      expect(await screen.findByRole('button', { name: 'Remove photo.png' })).toBeVisible()
+      expect(screen.queryByRole('button', { name: 'Remove empty.png' })).not.toBeInTheDocument()
+      expect(showToast).not.toHaveBeenCalled()
+    })
+
+    it('keeps a non-image clipboard file when the image is unavailable', async () => {
+      const file = new File(['text'], 'notes.txt', { type: 'text/plain' })
+      vi.mocked(api.uploadFile).mockResolvedValue({ filename: file.name, path: '/synthetic/notes.txt', size: file.size, mime: file.type })
+      renderComposer(writable)
+
+      paste([null, file])
+
+      expect(showToast).toHaveBeenCalledWith("Couldn't paste an image. Copy it again.", expect.any(Number), 'error')
+      expect(vi.mocked(api.uploadFile).mock.calls).toEqual([['s1', file]])
+      expect(await screen.findByRole('button', { name: 'Remove notes.txt' })).toBeVisible()
+    })
+  })
+
   describe('a long paste back in the composer (TAL-1915)', () => {
     const LONG = 'long paste '.repeat(800)
     const pasteLong = () => fireEvent.paste(screen.getByRole('textbox'), { clipboardData: { items: [], getData: () => LONG } })

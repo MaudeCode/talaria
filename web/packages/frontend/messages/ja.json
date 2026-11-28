@@ -128,6 +128,7 @@
 	"clear_conversation_message": "すべてのメッセージをクリアしますか? この操作は取り消せません。",
 	"clear_conversation_title": "会話をクリア",
 	"clear_failed": "クリア失敗: ",
+	"clipboard_image_unavailable": "画像を貼り付けられませんでした。もう一度コピーしてください。",
 	"close_menu": "メニューを閉じる",
 	"cmd_background": "プロンプトをバックグラウンド実行",
 	"cmd_background_usage": "/background <プロンプト> — ブロックせずに並列実行",

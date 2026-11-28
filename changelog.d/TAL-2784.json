@@ -1,0 +1,11 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Web chats and feedback reject empty clipboard images and tell you to copy the image again.",
+      "highlight": false,
+      "components": ["web"],
+      "announce": false
+    }
+  ]
+}

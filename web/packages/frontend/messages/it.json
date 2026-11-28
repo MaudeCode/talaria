@@ -154,6 +154,7 @@
 	"clear_conversation_message": "Cancellare tutti i messaggi? Questa azione non può essere annullata.",
 	"clear_conversation_title": "Cancella conversazione",
 	"clear_failed": "Cancellazione fallita: ",
+	"clipboard_image_unavailable": "Impossibile incollare l’immagine. Copiala di nuovo.",
 	"close_menu": "Chiudi menu",
 	"cmd_background": "Esegui un prompt in background",
 	"cmd_background_usage": "/background <prompt> — esegui in parallelo senza bloccare",

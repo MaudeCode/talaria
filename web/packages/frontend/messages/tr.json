@@ -141,6 +141,7 @@
 	"clear_conversation_message": "Tüm mesajlar silinsin mi? Bu geri alınamaz.",
 	"clear_conversation_title": "Görüşmeyi temizle",
 	"clear_failed": "Temizleme başarısız oldu:",
+	"clipboard_image_unavailable": "Görsel yapıştırılamadı. Yeniden kopyalayın.",
 	"close_menu": "Menüyü kapat",
 	"cmd_background": "Arka planda bir istem çalıştır",
 	"cmd_background_usage": "/background <istem> — engellemeden paralel olarak çalıştır",

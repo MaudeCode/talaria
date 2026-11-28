@@ -143,6 +143,7 @@
 	"clear_conversation_message": "Clear all messages? This cannot be undone.",
 	"clear_conversation_title": "Clear conversation",
 	"clear_failed": "Clear failed: ",
+	"clipboard_image_unavailable": "No se pudo pegar la imagen. Vuelve a copiarla.",
 	"close_menu": "Cerrar menú",
 	"cmd_background": "Ejecutar un prompt en segundo plano",
 	"cmd_background_usage": "/background <prompt> — ejecutar en paralelo sin bloquear el chat",

@@ -141,6 +141,7 @@
 	"clear_conversation_message": "Vymazat všechny zprávy? Toto nelze vrátit zpět.",
 	"clear_conversation_title": "Vymazat konverzaci",
 	"clear_failed": "Vymazání selhalo: ",
+	"clipboard_image_unavailable": "Obrázek se nepodařilo vložit. Zkopírujte ho znovu.",
 	"close_menu": "Zavřít nabídku",
 	"cmd_background": "Spustit výzvu na pozadí",
 	"cmd_background_usage": "/background <prompt> — běh paralelně bez blokování",

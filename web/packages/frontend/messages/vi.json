@@ -128,6 +128,7 @@
 	"clear_conversation_message": "Xóa toàn bộ tin nhắn? Hành động này không thể hoàn tác.",
 	"clear_conversation_title": "Xóa cuộc trò chuyện",
 	"clear_failed": "Xóa thất bại: ",
+	"clipboard_image_unavailable": "Không thể dán ảnh. Hãy sao chép lại ảnh.",
 	"close_menu": "Đóng menu",
 	"cmd_background": "Chạy prompt nền",
 	"cmd_background_usage": "/background <prompt> — chạy song song không chặn",

@@ -141,6 +141,7 @@
 	"clear_conversation_message": "Clear all messages? This cannot be undone.",
 	"clear_conversation_title": "Clear conversation",
 	"clear_failed": "Clear failed: ",
+	"clipboard_image_unavailable": "이미지를 붙여넣을 수 없습니다. 다시 복사하세요.",
 	"close_menu": "메뉴 닫기",
 	"cmd_background": "백그라운드에서 프롬프트 실행",
 	"cmd_background_usage": "/background <프롬프트> — 차단하지 않고 병렬 실행",
