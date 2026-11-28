@@ -49,21 +49,25 @@ public struct PersonalitySetResponse: Decodable, Equatable, Sendable {
 }
 
 public struct ProfilesResponse: Decodable, Equatable, Sendable {
-    public let profiles: [ProfileSummary]?
-    public let active: String?
+    public internal(set) var profiles: [ProfileSummary]?
+    public internal(set) var active: String?
     public let singleProfileMode: Bool?
+    public let inheritCredentialsAvailable: Bool?
 
-    public init(profiles: [ProfileSummary]?, active: String?, singleProfileMode: Bool? = nil) {
+    public init(profiles: [ProfileSummary]?, active: String?, singleProfileMode: Bool? = nil, inheritCredentialsAvailable: Bool? = nil) {
         self.profiles = profiles
         self.active = active
         self.singleProfileMode = singleProfileMode
+        self.inheritCredentialsAvailable = inheritCredentialsAvailable
     }
 }
 
 public struct ProfileMutationResponse: Decodable, Equatable, Sendable {
-    let ok: Bool?
+    public let ok: Bool?
     public let profile: ProfileSummary?
     public let error: String?
+    public let warnings: [String]?
+    public let inherited: [String]?
 }
 
 /// Mirrors the upstream profile-name rule (`^[a-z0-9][a-z0-9_-]{0,63}$`) so the

@@ -52,6 +52,7 @@ public final class ProfilesSettingsModel {
         return confirmed.active
     }
     public var isSingleProfileMode: Bool { confirmed.singleProfileMode == true }
+    public var canInheritCredentials: Bool { confirmed.inheritCredentialsAvailable == true }
 
     public func canDelete(_ profile: ProfileSummary) -> Bool {
         !isSingleProfileMode && profile.name != nil && profile.isDefault == false
@@ -79,8 +80,7 @@ public final class ProfilesSettingsModel {
 
     public func appendCreated(_ profile: ProfileSummary) {
         guard !(confirmed.profiles ?? []).contains(where: { $0.name == profile.name }) else { return }
-        confirmed = ProfilesResponse(profiles: (confirmed.profiles ?? []) + [profile], active: confirmed.active,
-                                     singleProfileMode: confirmed.singleProfileMode)
+        confirmed.profiles = (confirmed.profiles ?? []) + [profile]
     }
 
     @discardableResult
@@ -130,15 +130,13 @@ public final class ProfilesSettingsModel {
                     if response.ok == false || response.error != nil {
                         throw APIError.http(statusCode: 400, body: response.error)
                     }
-                    confirmed = ProfilesResponse(profiles: confirmed.profiles?.filter { $0.name != name }, active: confirmed.active,
-                                                 singleProfileMode: confirmed.singleProfileMode)
+                    confirmed.profiles?.removeAll { $0.name == name }
                 case let .use(name):
                     let response = try await client.switchProfile(name: name)
                     if let error = response.error { throw APIError.http(statusCode: 400, body: error) }
                     switched = response
-                    confirmed = ProfilesResponse(profiles: response.profiles ?? confirmed.profiles,
-                                                 active: response.active ?? name,
-                                                 singleProfileMode: confirmed.singleProfileMode)
+                    confirmed.profiles = response.profiles ?? confirmed.profiles
+                    confirmed.active = response.active ?? name
                     // Only the list owns presentation fields such as name_differs.
                     confirmed = (try? await client.profiles()) ?? confirmed
                 }
@@ -167,6 +165,6 @@ public final class ProfilesSettingsModel {
     private func replace(_ row: ProfileSummary) {
         var rows = confirmed.profiles ?? []
         if let index = rows.firstIndex(where: { $0.name == row.name }) { rows[index] = row }
-        confirmed = ProfilesResponse(profiles: rows, active: confirmed.active, singleProfileMode: confirmed.singleProfileMode)
+        confirmed.profiles = rows
     }
 }

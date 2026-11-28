@@ -27,6 +27,7 @@ struct DefaultProfilePickerView: View {
     }
 
     var body: some View {
+        let canInheritCredentials = model.canInheritCredentials
         SettingsPage(title: String(localized: "Profiles"), indexPage: .category(.profiles)) {
             SettingsPickerSearchField(text: $searchText, prompt: "Search profiles", clearLabel: "Clear profile search")
             if let error = model.errorMessage { SettingsErrorFootnote(SettingsErrorText(error)) }
@@ -74,7 +75,7 @@ struct DefaultProfilePickerView: View {
         .refreshesLive(showsStatus: !model.profiles.isEmpty) { await model.load() }
         .ownsReads(reads)
         .sheet(isPresented: $showsCreateProfile) {
-            CreateProfileSheet(server: server) { profile in
+            CreateProfileSheet(server: server, canInheritCredentials: canInheritCredentials) { profile in
                 if let profile { model.appendCreated(profile) }
                 reads.start { await model.load() }
             }
