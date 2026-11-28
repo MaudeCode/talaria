@@ -27,6 +27,7 @@ import { dirSignature, FileExistsError, FileRevisionConflict, listDirPage, makeA
 import { randomUUID } from 'node:crypto'
 import { pyOsError, pyRepr, storageFull, str } from '../util.js'
 import { activeProfileName, ensureTrustedAuthSession, requestCanManageServer, sessionCanManageServer } from '../auth/gate.js'
+import { personIdentity, personIsolationEnabled } from '../auth/person.js'
 import { RelayPairingError } from '../sessions/relay.js'
 import { loginHash, WebPushRequestError, type WebPushRequester } from '../sessions/notify/web-push.js'
 import { activitySummary } from '../sessions/notify/activity.js'
@@ -721,15 +722,23 @@ export const sessionsRouter: Router<typeof sessionsContract & typeof workspacesC
       const bound = str(session?.bound_profile).trim() || null
       // Owner permission authorizes publisher registration; it never widens which profile's data the caller reaches.
       const operator = await sessionCanManageServer(ctx, session)
-      return relayCall(() => ctx.deps.relay.pair(input, bound ?? ctx.deps.activeProfile(), operator))
+      return relayCall(() => ctx.deps.relay.pair(input, bound ?? ctx.deps.activeProfile(), operator, personIdentity(session)?.id))
     }),
     presence: os.talaria.presence.handler(async ({ input, context }) => {
       const { ctx } = context
-      return relayCall(async () => ctx.deps.relay.presence.update(input, (await notificationRequester(ctx)).profile))
+      return relayCall(async () => {
+        const session = await ensureTrustedAuthSession(ctx)
+        const access = personIsolationEnabled(ctx.deps.config.env) ? {
+          personId: personIdentity(session)?.id ?? null, serverOwner: await sessionCanManageServer(ctx, session),
+        } : undefined
+        return ctx.deps.relay.presence.update(input, requesterProfile(ctx, session), access)
+      })
     }),
     viewed: os.talaria.viewed.handler(({ input, context: { ctx } }) => run(async () => {
-      await ctx.deps.notifications.markViewed(input.session_id.trim())
-      await ctx.deps.sessions.markViewed(input.session_id.trim(), requesterProfile(ctx, await ensureTrustedAuthSession(ctx)))
+      const sid = input.session_id.trim()
+      if (personIsolationEnabled(ctx.deps.config.env)) await guardVisibility(ctx, sid)
+      await ctx.deps.notifications.markViewed(sid)
+      await ctx.deps.sessions.markViewed(sid, requesterProfile(ctx, await ensureTrustedAuthSession(ctx)))
       return { ok: true as const }
     })),
   },

@@ -18,6 +18,7 @@ export type TurnOrigin = "user" | "background";
 
 export interface SessionState {
   completionId?: string;
+  scopeId?: string;
   deleted?: boolean;
   publisherId: string;
   publisherLabel: string;

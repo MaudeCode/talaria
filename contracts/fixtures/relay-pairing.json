@@ -2,6 +2,11 @@
   "createInvitation": {
     "publisherId": "https://hermes.example"
   },
+  "deviceEnrollment": {
+    "deviceScoped": true,
+    "profileId": "prf_person_one",
+    "ownerProfileId": "prf_server_owners"
+  },
   "invalidInvitation": {
     "error": "invalid_invitation"
   },

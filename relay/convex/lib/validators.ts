@@ -129,6 +129,7 @@ export const sessionStateInputValidator = v.object({
 
 export const storedSessionStateValidator = v.object({
   completionId: v.optional(v.string()),
+  scopeId: v.optional(v.string()),
   deleted: v.boolean(),
   publisherId: v.string(),
   publisherLabel: v.string(),

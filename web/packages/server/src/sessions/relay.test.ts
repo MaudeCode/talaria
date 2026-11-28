@@ -1386,3 +1386,67 @@ describe('session-started events under person isolation (TAL-48)', () => {
     }
   })
 })
+
+it('publishes the authenticated people and unowned chats to separate Relay scopes', async () => {
+  const issuer = 'https://identity.invalid'
+  const server = await bootTestServer({
+    env: {
+      TALARIA_WEB_PERSON_ISOLATION: '1', TALARIA_WEB_OIDC_ISSUER: issuer, TALARIA_WEB_OIDC_CLIENT_ID: 'synthetic-client',
+      TALARIA_WEB_OIDC_ALLOW_CLAIM: 'email_verified', TALARIA_WEB_OIDC_ALLOW_VALUES: 'true',
+      TALARIA_WEB_OIDC_OWNER_CLAIM: 'groups', TALARIA_WEB_OIDC_OWNER_VALUES: 'admins',
+    },
+    deps: (deps) => { deps.oidc.sessionBindingIsCurrent = () => Promise.resolve(true) },
+  })
+  const relay = fakeRelay()
+  server.deps.fetch = relay.fetch
+  const start = vi.spyOn(RelayPublisher.prototype, 'start').mockResolvedValue()
+  const signIn = (subject: string, owner: boolean) => {
+    const cookie = server.deps.auth.createSession({ authType: 'oidc', username: subject, oidcBinding: { issuer, subject, owner } })
+    const headers = { cookie: `${server.deps.auth.cookieName()}=${cookie}`, origin: server.base, 'X-Hermes-CSRF-Token': server.deps.auth.csrfTokenForSession(cookie)!, 'content-type': 'application/json' }
+    return (path: string, body: unknown) => server.get(path, { method: 'POST', headers, body: JSON.stringify(body) })
+  }
+  try {
+    const alice = signIn('alice', true)
+    const bob = signIn('bob', false)
+    for (const [client, invitation] of [[alice, 'apple-phone-one'], [bob, 'apple-phone-two']] as const) {
+      expect((await client('/api/talaria/relay/pair', {
+        relay_url: RELAY, publisher_id: 'https://pub.example', publisher_invitation: invitation,
+        ...(client === bob ? { person_id: 'client-supplied-value' } : {}),
+      })).status).toBe(200)
+    }
+    const chat = async (client: ReturnType<typeof signIn>, title: string) => {
+      const response = await client('/api/session/new', { title })
+      expect(response.status).toBe(200)
+      return String(((await json(response)).session as Json).session_id)
+    }
+    const unowned = await server.deps.sessionStore.newSession({ profile: 'default' })
+    const ids = [await chat(alice, 'Alice chat'), await chat(bob, 'Bob chat'), unowned.session_id]
+    for (const [index, sid] of ids.entries()) {
+      const session = sid === unowned.session_id ? unowned : await server.deps.sessionStore.get(sid)
+      session.messages = [{ role: 'user', content: 'hello' }]
+      await server.deps.sessionStore.save(session)
+      const streamId = `isolated-stream-${index}`
+      server.deps.registry.registerActiveRun({
+        stream_id: streamId, session_id: sid, started_at: 1, phase: 'running', workspace: server.state,
+        model: null, provider: null, ephemeral: false,
+      })
+    }
+    const publisher = server.deps.relay.current()!
+    const before = relay.snapshots().length
+    await publisher.publishSnapshot()
+    const redemptions = relay.calls.filter((call) => /\/redeem(?:-device)?$/.test(call.url))
+    const [first, second] = redemptions
+    const scopes = [first?.body.profileId, second?.body.profileId, first?.body.ownerProfileId]
+    const snapshotScope = (call: Captured) => decodeURIComponent(new URL(call.url).pathname.split('/').at(-2)!)
+    expect(new Map(relay.snapshots().slice(before).map((call) => [snapshotScope(call), (call.body.states as Json[]).map((row) => row.sessionId)])))
+      .toEqual(new Map(ids.map((id, index) => [scopes[index], [id]])))
+    await publisher.publishStarted()
+    const scopesBySession = new Map(relay.calls.filter((call) => call.url.endsWith('/started')).map((call) => [call.body.sessionId, call.body.profileId]))
+    expect(ids.map((id) => scopesBySession.get(id))).toEqual(scopes)
+    expect(new Set(scopesBySession.values()).size).toBe(3)
+  } finally {
+    start.mockRestore()
+    server.deps.relay.stop()
+    await server.close()
+  }
+})

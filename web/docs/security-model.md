@@ -529,6 +529,14 @@ publisher's keys with `DELETE /v1/publisher-keys`, which invalidates older
 keys, invitations and published state (`relay/convex/subscriptions.ts`
 `revokePublisherKeys`).
 
+With Web person isolation enabled, Web derives the enrollment audience from
+the authenticated person and server-owner authority. A stable random scope
+identifies each person within a profile. A separate scope admits unowned chats
+for owners. Relay checks the invitation's originating sign-in when redeeming,
+and checks the device's membership when reading activity, queuing pushes and
+claiming them for delivery. Enrollment carries opaque scope IDs only.
+See the [device enrollment contract](../../relay/docs/http-api.md#server-registration-and-profile-enrollment).
+
 **Abuse limits.**
 
 - Apple sign-in costs 30 attempts per client address per minute before any

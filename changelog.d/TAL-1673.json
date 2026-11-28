@@ -1,0 +1,11 @@
+{
+  "entries": [
+    {
+      "category": "Added",
+      "summary": "Paired devices receive their own chat notifications and Live Activities on shared servers with person isolation.",
+      "highlight": false,
+      "announce": false,
+      "components": ["web", "relay"]
+    }
+  ]
+}

@@ -22,7 +22,7 @@ export interface NotificationChannel {
   changed(change?: number): void
   noteTerminal?(streamId: string, phase: string): void
   markViewed?(sid: string): Promise<void>
-  clearDeleted?(sid: string, profile: string | null): Promise<void>
+  clearDeleted?(sid: string, profile: string | null, owner?: string | null): Promise<void>
   /** TAL-1970: whether an agent notice about a session in `profile` owned by `owner` reaches any device through this channel. */
   noticeReach?(profile: string | null, owner: string | null): Promise<boolean>
   /** TAL-2665: alert each server owner's opted-in subscription or device once per notice id; never throws. */
@@ -73,7 +73,7 @@ export class NotificationHub {
     // Rows exist only for sessions with a live or recently finished run; a notice no row shows reaches no channel.
     const row = await this.activity.noticeRow(session.session_id)
     const url = `/session/${encodeURIComponent(row ?? session.session_id)}`
-    const muted = level === 'info' && this.activity.muted(session.profile ?? 'default')
+    const muted = level === 'info' && this.activity.muted(session.profile ?? 'default', session.owner_person_id)
     const noted = this.activity.noteAgentNotice(row ?? session.session_id, { title, body, level }, muted || !row)
     if ('retryAfter' in noted) return { status: 'rate_limited', notice_id: null, level, url, channels: {}, retry_after_seconds: noted.retryAfter }
     const channels: ServerNotifyResult['channels'] = {}
@@ -91,5 +91,5 @@ export class NotificationHub {
   }
 
   async markViewed(sid: string): Promise<void> { for (const channel of this.channels) await channel.markViewed?.(sid) }
-  async clearDeleted(sid: string, profile: string | null): Promise<void> { for (const channel of this.channels) await channel.clearDeleted?.(sid, profile) }
+  async clearDeleted(sid: string, profile: string | null, owner?: string | null): Promise<void> { for (const channel of this.channels) await channel.clearDeleted?.(sid, profile, owner) }
 }
