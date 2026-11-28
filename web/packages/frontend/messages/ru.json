@@ -160,6 +160,7 @@
 	"clear_conversation_message": "Очистить все сообщения? Это действие нельзя отменить.",
 	"clear_conversation_title": "Очистить беседу",
 	"clear_failed": "Не удалось очистить: ",
+	"clipboard_image_unavailable": "Не удалось вставить изображение. Скопируйте его ещё раз.",
 	"close_menu": "Закрыть меню",
 	"cmd_background": "Запустить промпт в фоне",
 	"cmd_background_usage": "/background <промпт> — запустить параллельно, не блокируя чат",

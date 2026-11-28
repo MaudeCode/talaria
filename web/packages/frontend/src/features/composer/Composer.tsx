@@ -12,6 +12,7 @@ import { cn } from '../../ui/cn'
 import { showToast } from '../toast/toast'
 import { showErrorToast } from '../toast/errorToast'
 import { appUrl } from '../../lib/appRoot'
+import { readClipboardFiles } from '../../lib/clipboard'
 import { AttachmentTray, pastedText, type PendingFile } from './Attachments'
 import { AttachControl } from './AttachControl'
 import { CommandPaletteList, useCommandPalette } from './CommandPalette'
@@ -789,7 +790,8 @@ export function Composer(input: ComposerProps | RoomComposerProps) {
     // A clarification answer is text only: pasted files and long text stay out of the parked message.
     if (clarify) return
     // Real files attach; string items (rich-text HTML and the like) never do. Accompanying plain text pastes natively.
-    const pastedFiles = Array.from(e.clipboardData.items).filter((i) => i.kind === 'file').map((i) => i.getAsFile()).filter((f): f is File => !!f)
+    const { files: pastedFiles, imageUnavailable } = readClipboardFiles(e.clipboardData)
+    if (attachmentsSupported && imageUnavailable) showToast(m.clipboard_image_unavailable(), 4000, 'error')
     const pasted = e.clipboardData.getData('text/plain')
     if (attachmentsSupported && !attachmentKinds && settings?.large_text_paste_as_attachment !== false && pasted.length > 8000) {
       e.preventDefault()

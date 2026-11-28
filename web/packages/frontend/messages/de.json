@@ -130,6 +130,7 @@
 	"clear_conversation_message": "Alle Nachrichten werden gelöscht.",
 	"clear_conversation_title": "Konversation löschen",
 	"clear_failed": "Löschen fehlgeschlagen.",
+	"clipboard_image_unavailable": "Das Bild konnte nicht eingefügt werden. Kopiere es erneut.",
 	"close_menu": "Menü schließen",
 	"cmd_branch": "Fork this conversation into a new session",
 	"cmd_branch_usage": "/branch [name] — fork conversation (optionally with a name)",

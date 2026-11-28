@@ -1,6 +1,26 @@
 import { showToast } from '../features/toast/toast'
 import { m } from '../paraglide/messages.js'
 
+/** Clipboard items can advertise an image without supplying any bytes. */
+export function readClipboardFiles(clipboard: DataTransfer): { files: File[]; imageUnavailable: boolean } {
+  const files: File[] = []
+  let hasImage = false
+  let hasMissingImage = false
+  for (const item of Array.from(clipboard.items)) {
+    if (item.kind !== 'file') continue
+    const file = item.getAsFile()
+    const image = item.type.startsWith('image/') || file?.type.startsWith('image/')
+    if (image && (!file || file.size === 0)) {
+      hasMissingImage = true
+      continue
+    }
+    if (!file) continue
+    files.push(file)
+    if (image) hasImage = true
+  }
+  return { files, imageUnavailable: hasMissingImage && !hasImage }
+}
+
 /** Hidden-textarea copy, the only route on plain-HTTP origins, where the Clipboard API does not exist. */
 function copyFromTextarea(text: string): boolean {
   const focused = document.activeElement

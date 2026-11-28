@@ -128,6 +128,7 @@
 	"clear_conversation_message": "清除所有訊息？此操作無法復原。",
 	"clear_conversation_title": "清除對話",
 	"clear_failed": "清除失敗：",
+	"clipboard_image_unavailable": "無法貼上圖片。請重新複製。",
 	"close_menu": "關閉選單",
 	"cmd_background": "在背景執行提示詞",
 	"cmd_background_usage": "/background <prompt> — 平行執行，不阻塞目前工作",

@@ -217,6 +217,7 @@
 	"clear_conversation_message": "Clear all messages? This cannot be undone.",
 	"clear_conversation_title": "Clear conversation",
 	"clear_failed": "Clear failed: ",
+	"clipboard_image_unavailable": "Couldn't paste an image. Copy it again.",
 	"close": "Close",
 	"close_menu": "Close menu",
 	"cmd_background": "Run a prompt in background",

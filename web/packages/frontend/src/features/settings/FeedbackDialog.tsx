@@ -8,6 +8,7 @@ import * as api from '../../api/endpoints'
 import { keys } from '../../api/queryKeys'
 import { isApiError } from '../../contracts/common'
 import { FEEDBACK_DRAFT_KEY as DRAFT_KEY, FeedbackDraftSchema, FeedbackDraftsSchema } from '../../contracts/persisted'
+import { readClipboardFiles } from '../../lib/clipboard'
 import { randomUuid } from '../../lib/randomHex'
 import { isImeEnter } from '../../lib/isImeEnter'
 import { readPersistedJson, removePersisted, writePersistedJson } from '../../lib/persisted'
@@ -146,17 +147,20 @@ function stage(key: string, source: File, limits: FeedbackLimits | null, compres
 }
 
 /** Pick, paste or drop: within the server's count, video and type limits, each new file becomes a compressing chip. */
-function addFiles(incoming: Iterable<File>, limits: FeedbackLimits): void {
+function addFiles(incoming: Iterable<File>, limits: FeedbackLimits, pasteNotice: string | null = null): void {
   const { draft } = current()
   const known = new Set(draft.files.map((f) => sources.get(f.key)))
   const picked = Array.from(incoming).filter((file, i, all) => !known.has(sourceKey(file)) && all.findIndex((f) => sourceKey(f) === sourceKey(file)) === i)
-  if (!picked.length) return
+  if (!picked.length) {
+    if (pasteNotice) update({ notice: pasteNotice })
+    return
+  }
   const unsupported = picked.find((f) => !(f.type.startsWith('image/') || (limits.videoAllowed && isVideo(f))))
   const files = picked.filter((f) => f !== unsupported && (f.type.startsWith('image/') || (limits.videoAllowed && isVideo(f))))
   if (draft.files.length + files.length > limits.maxCount) { update({ notice: m.feedback_attachment_limit({ n: limits.maxCount }) }); return }
   if (files.filter(isVideo).length > remainingVideoSlots(draft.files, limits)) { update({ notice: m.feedback_video_limit({ n: limits.maxVideoCount }) }); return }
   const chips = files.map((file): PendingFile => ({ key: randomUuid(), file, status: 'compressing' }))
-  edit({ files: [...draft.files, ...chips] }, unsupported ? m.feedback_attachment_unsupported({ name: unsupported.name }) : null)
+  edit({ files: [...draft.files, ...chips] }, unsupported ? m.feedback_attachment_unsupported({ name: unsupported.name }) : pasteNotice)
   for (const chip of chips) { sources.set(chip.key, sourceKey(chip.file)); stage(chip.key, chip.file, limits, true) }
 }
 
@@ -300,10 +304,10 @@ export function FeedbackDialog() {
   const accept = limits?.acceptedTypes.filter((type) => videoAllowed || !isVideoType(type)).join(',')
   const ready = /\S/.test(draft.body) && !draft.files.some((f) => f.status === 'error')
   const onPaste = (e: ClipboardEvent<HTMLFormElement>) => {
-    const files = Array.from(e.clipboardData.items).filter((i) => i.kind === 'file').map((i) => i.getAsFile()).filter((f): f is File => !!f)
-    if (!limits || !files.length) return
-    if (!e.clipboardData.getData('text/plain')) e.preventDefault()
-    addFiles(files, limits)
+    if (!limits) return
+    const { files, imageUnavailable } = readClipboardFiles(e.clipboardData)
+    if (files.length && !e.clipboardData.getData('text/plain')) e.preventDefault()
+    addFiles(files, limits, imageUnavailable ? m.clipboard_image_unavailable() : null)
   }
   const onDrop = (e: DragEvent<HTMLFormElement>) => { if (!limits || !e.dataTransfer.files.length) return; e.preventDefault(); addFiles(e.dataTransfer.files, limits) }
   return (

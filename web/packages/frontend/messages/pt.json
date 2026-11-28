@@ -136,6 +136,7 @@
 	"clear_conversation_message": "Limpar todas mensagens? Isso não pode ser desfeito.",
 	"clear_conversation_title": "Limpar conversa",
 	"clear_failed": "Falha ao limpar: ",
+	"clipboard_image_unavailable": "Não foi possível colar a imagem. Copie-a novamente.",
 	"close_menu": "Fechar menu",
 	"cmd_background": "Rodar prompt em background",
 	"cmd_background_usage": "/background <prompt> — rodar em paralelo",

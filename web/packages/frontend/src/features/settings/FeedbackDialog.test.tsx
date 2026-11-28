@@ -265,6 +265,22 @@ it('keeps a report written while another is in flight when the first is refused'
 })
 
 // TAL-1596: attachments, bounded by the server's feedback.options.
+it('reports an empty clipboard image inline without compressing or staging it', async () => {
+  const { upload, compressImage } = await setup()
+  open()
+  await attach()
+  const image = new File([], 'empty.png', { type: 'image/png' })
+
+  fireEvent.paste(details(), {
+    clipboardData: { items: [{ kind: 'file', type: image.type, getAsFile: () => image }], getData: () => '' },
+  })
+
+  expect(compressImage).not.toHaveBeenCalled()
+  expect(upload).not.toHaveBeenCalled()
+  expect(screen.queryByRole('list', { name: 'Attachments' })).not.toBeInTheDocument()
+  expect(screen.getByRole('alert')).toHaveTextContent("Couldn't paste an image. Copy it again.")
+})
+
 it('offers Attach with the accept list from feedback.options', async () => {
   await setup()
   open()

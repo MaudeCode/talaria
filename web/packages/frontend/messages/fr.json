@@ -154,6 +154,7 @@
 	"clear_conversation_message": "Effacer tous les messages ? Cette action ne peut pas être annulée.",
 	"clear_conversation_title": "Effacer la conversation",
 	"clear_failed": "Échec de l'effacement : ",
+	"clipboard_image_unavailable": "Impossible de coller l’image. Copiez-la à nouveau.",
 	"close_menu": "Fermer le menu",
 	"cmd_background": "Exécuter une requête en arrière-plan",
 	"cmd_background_usage": "/background <requête> — exécuter en parallèle sans bloquer",
