@@ -131,12 +131,14 @@ export default defineSchema({
     profileId: v.string(),
     scopeId: v.optional(v.string()),
     relaySessionIds: v.optional(v.array(v.string())),
+    retiredAt: v.optional(v.number()),
     createdAt: v.number(),
     updatedAt: v.number(),
   })
     .index("by_user_id_and_publisher_id", ["userId", "publisherId"])
     .index("by_user_id_and_publisher_id_and_scope_id", ["userId", "publisherId", "scopeId"])
-    .index("by_publisher_owner_user_id_and_publisher_id_and_profile_id", ["publisherOwnerUserId", "publisherId", "profileId"]),
+    .index("by_publisher_owner_user_id_and_publisher_id_and_profile_id", ["publisherOwnerUserId", "publisherId", "profileId"])
+    .index("by_publisher_profile_and_retirement", ["publisherOwnerUserId", "publisherId", "profileId", "retiredAt"]),
 
   devices: defineTable({
     userId: v.string(),

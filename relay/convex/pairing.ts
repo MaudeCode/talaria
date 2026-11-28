@@ -21,6 +21,7 @@ async function liveSession(ctx: MutationCtx, userId: string, sessionId: string, 
 async function prepareDeviceEnrollment(
   ctx: MutationCtx, invitation: Doc<"publisherInvitations">, publisherOwnerUserId: string,
   { publisherId, profileId, ownerProfileId, now }: { publisherId: string; profileId: string; ownerProfileId?: string; now: number },
+  legacyGrant: Doc<"publisherGrants"> | null,
 ) {
   const { userId, relaySessionId } = invitation;
   if (!relaySessionId || !await liveSession(ctx, userId, relaySessionId, now)) return null;
@@ -42,6 +43,10 @@ async function prepareDeviceEnrollment(
   }
   if (grants.length + scopes.size - membersByScope.size > 500) return null;
   return async () => {
+    // Keep the retired grant as a fence for already stored states and queued delivery.
+    if (legacyGrant && legacyGrant.retiredAt === undefined) {
+      await ctx.db.patch(legacyGrant._id, { retiredAt: now, updatedAt: now });
+    }
     for (const grant of grants) {
       const members = membersByScope.get(grant.scopeId!);
       if (members) {
@@ -172,9 +177,9 @@ export const redeemPublisherInvitation = internalMutation({
     if (currentKey && args.authorization?.publisherOwnerUserId !== invitation.userId) {
       return { ok: false as const, reason: "publisher_already_registered" };
     }
-    const enrollDevice = args.deviceScoped ? await prepareDeviceEnrollment(ctx, invitation, invitation.userId, args) : null;
+    const enrollDevice = args.deviceScoped ? await prepareDeviceEnrollment(ctx, invitation, invitation.userId, args, ownerGrant) : null;
     if (args.deviceScoped && !enrollDevice) return { ok: false as const, reason: "invalid_device_enrollment" };
-    const preservesGrant = !args.deviceScoped && ownerGrant?.publisherOwnerUserId === invitation.userId;
+    const preservesGrant = !args.deviceScoped && ownerGrant?.retiredAt === undefined && ownerGrant?.publisherOwnerUserId === invitation.userId;
     const profileId = preservesGrant ? ownerGrant.profileId : args.profileId;
     const states = preservesGrant || args.deviceScoped ? [] : await scopedStates(ctx, invitation.userId, args).take(501);
     if (states.length > 500) return { ok: false as const, reason: "too_many_states" };
@@ -211,13 +216,14 @@ export const redeemPublisherInvitation = internalMutation({
     if (enrollDevice) await enrollDevice();
     else if (!preservesGrant) {
       for (const state of states) await ctx.db.delete(state._id);
-      if (ownerGrant) {
+      if (ownerGrant && ownerGrant.retiredAt === undefined) {
         await ctx.db.patch(ownerGrant._id, {
           publisherOwnerUserId: invitation.userId,
           profileId,
           updatedAt: args.now,
         });
       } else {
+        if (ownerGrant) await ctx.db.delete(ownerGrant._id);
         await ctx.db.insert("publisherGrants", {
           userId: invitation.userId,
           publisherOwnerUserId: invitation.userId,
@@ -302,10 +308,10 @@ export const redeemProfileInvitation = internalMutation({
     }
 
     if (args.deviceScoped) {
-      const enrollDevice = await prepareDeviceEnrollment(ctx, invitation, args.publisherOwnerUserId, args);
+      const enrollDevice = await prepareDeviceEnrollment(ctx, invitation, args.publisherOwnerUserId, args, grant);
       if (!enrollDevice) return { ok: false as const, reason: "invalid_device_enrollment" };
       await enrollDevice();
-    } else if (grant) {
+    } else if (grant && grant.retiredAt === undefined) {
       if (
         grant.publisherOwnerUserId !== args.publisherOwnerUserId
         || grant.profileId !== args.profileId
@@ -323,6 +329,7 @@ export const redeemProfileInvitation = internalMutation({
       const states = await scopedStates(ctx, invitation.userId, args).take(501);
       if (states.length > 500) return { ok: false as const, reason: "too_many_states" };
       for (const state of states) await ctx.db.delete(state._id);
+      if (grant) await ctx.db.delete(grant._id);
       await ctx.db.insert("publisherGrants", {
         userId: invitation.userId,
         publisherOwnerUserId: args.publisherOwnerUserId,

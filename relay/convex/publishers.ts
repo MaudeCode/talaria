@@ -246,9 +246,9 @@ export async function grantsForProfile(
   profileId: string,
 ) {
   return await ctx.db.query("publisherGrants")
-    .withIndex("by_publisher_owner_user_id_and_publisher_id_and_profile_id", (query) =>
+    .withIndex("by_publisher_profile_and_retirement", (query) =>
       query.eq("publisherOwnerUserId", publisherOwnerUserId)
-        .eq("publisherId", publisherId).eq("profileId", profileId),
+        .eq("publisherId", publisherId).eq("profileId", profileId).eq("retiredAt", undefined),
     ).take(500);
 }
 

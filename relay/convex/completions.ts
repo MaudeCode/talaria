@@ -37,7 +37,7 @@ export async function recordCompletion(
 }
 
 export function grantMatches(grant: Doc<"publisherGrants">, row: Doc<"completions">): boolean {
-  return grant.userId === row.userId && grant.profileId === row.profileId
+  return grant.retiredAt === undefined && grant.userId === row.userId && grant.profileId === row.profileId
     && grant.publisherId === row.row.publisherId && grant.publisherOwnerUserId === row.publisherOwnerUserId;
 }
 

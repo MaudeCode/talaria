@@ -938,9 +938,11 @@ export const claimJob = internalMutation({
           publisherId: job.sourcePublisherId, scopeId: job.sourceScopeId, sessionId: job.sourceSessionId,
         }) : null;
         const visibleSource = source && !source.deleted ? await visiblePublisherStates(ctx, job.userId, [source]) : [];
+        const legacyGrant = !source && job.sourceScopeId === undefined && job.sourcePublisherId
+          ? await grantForScope(ctx, job.userId, { publisherId: job.sourcePublisherId }) : null;
         const sourceVisible = source
           ? visibleSource.length > 0 && (source.scopeId === undefined || (await visibleToDevice(ctx, device, visibleSource, excluded, activity)).length > 0)
-          : job.sourceScopeId === undefined;
+          : job.sourceScopeId === undefined && legacyGrant?.retiredAt === undefined;
         if (!device.preferences.liveActivitiesEnabled || !sourceVisible
           || (source && !alertForState(source, device.preferences))) {
           const { alert: _alert, sound: _sound, ...aps } = payload.aps;

@@ -13,7 +13,8 @@ export function grantForScope(ctx: ReadCtx, userId: string, { publisherId, scope
 }
 
 export function grantAllowsSession(grant: Grant, sessionId: string | undefined): boolean {
-  return grant.scopeId === undefined || (sessionId !== undefined && grant.relaySessionIds?.includes(sessionId) === true);
+  return grant.retiredAt === undefined &&
+    (grant.scopeId === undefined || (sessionId !== undefined && grant.relaySessionIds?.includes(sessionId) === true));
 }
 
 export async function sessionScopes(ctx: ReadCtx, userId: string, states: readonly Scope[]) {

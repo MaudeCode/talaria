@@ -100,6 +100,9 @@ Devices on the same Relay account may use different person scopes. Re-enrolling 
 the scopes for that sign-in only. Another Relay sign-in requires its own pairing. Devices
 that paired before isolation was enabled must pair again to receive isolated activity;
 Web stops publishing to the old shared profile scope while isolation is on.
+The first isolated enrollment on a Relay account retires its shared grant to that
+publisher, including its retained completions and queued activity. If Web later disables
+isolation, pair again to establish a fresh shared grant.
 
 ## Publisher authentication
 

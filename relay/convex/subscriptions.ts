@@ -161,7 +161,7 @@ export const revokePublisher = internalMutation({
       return { ok: true };
     }
     const grant = grants.find((row) => row.scopeId === undefined);
-    if (!grant) return { ok: false };
+    if (!grant || grant.retiredAt !== undefined) return { ok: false };
     const [states, exclusions] = await Promise.all([
       scopedStates(ctx, args.userId, grant).take(MAX_PUBLISHERS + 1),
       ctx.db.query("devicePublisherExclusions")

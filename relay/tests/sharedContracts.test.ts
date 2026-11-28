@@ -73,7 +73,7 @@ async function relayWithPublisher() {
 const publisherPath = (profileId: string, rest: string) =>
   `/v1/publishers/${encodeURIComponent("https://contract.example")}/profiles/${profileId}/${rest}`;
 
-async function relayWithIsolatedDevices() {
+async function relayWithIsolatedDevices({ legacyCompletion = false } = {}) {
   const { backend, signedRequest, signedPut } = await relayWithPublisher();
   const { deviceEnrollment } = JSON.parse(fixture("relay-pairing"));
   const installs = [
@@ -103,6 +103,20 @@ async function relayWithIsolatedDevices() {
       });
     }
   });
+  const publish = async (scope: string, title: string, phase: "running" | "completed" = "running") => {
+    const snapshot = { snapshotId: scope, states: [{ ...snapshotState(scope, 1, phase), title }] };
+    expect((await signedPut(publisherPath(scope, "snapshot"), JSON.stringify(snapshot))).status).toBe(200);
+  };
+  const completions = async (install: (typeof installs)[number]) => {
+    const response = await backend.fetch("/v1/activity-completions", { headers: headers(install) });
+    expect(response.status).toBe(200);
+    const result = await response.json();
+    return result.completions.map((record: { row: { title: string } }) => record.row.title);
+  };
+  if (legacyCompletion) {
+    await publish("prf_default", "Old shared completion", "completed");
+    expect(await completions(installs[1]!)).toEqual(["Old shared completion"]);
+  }
   for (const [index, install] of installs.entries()) {
     const invitation = await backend.fetch("/v1/pairings/publisher", {
       method: "POST", headers: headers(install), body: JSON.stringify({ publisherId: "https://contract.example" }),
@@ -115,12 +129,19 @@ async function relayWithIsolatedDevices() {
     }));
     expect(result.status).toBe(201);
   }
-  const publish = async (scope: string, title: string) => {
-    const snapshot = { snapshotId: scope, states: [{ ...snapshotState(scope, 1, "running"), title }] };
-    expect((await signedPut(publisherPath(scope, "snapshot"), JSON.stringify(snapshot))).status).toBe(200);
-  };
-  return { backend, signedPut, installs, headers, publish, ownerScope: deviceEnrollment.ownerProfileId as string };
+  return { backend, signedPut, installs, headers, publish, completions, ownerScope: deviceEnrollment.ownerProfileId as string };
 }
+
+it("retires the legacy completion grant when enrolling an isolated device", async () => {
+  const { backend, installs, headers, publish, completions } = await relayWithIsolatedDevices({ legacyCompletion: true });
+  const person = installs[1]!;
+  await publish(person.scope, person.title, "completed");
+  expect(await completions(person)).toEqual([person.title]);
+  const snapshot = await backend.fetch("/v1/activity-snapshot?mode=all_running", { headers: headers(person) });
+  expect(snapshot.status).toBe(200);
+  const result = await snapshot.json();
+  expect(result.aggregate?.rows.map((row: { title: string }) => row.title)).toEqual([person.title]);
+});
 
 it("serves each enrolled Relay sign-in only the snapshot for its own scope", async () => {
   const { backend, installs, headers, publish, ownerScope } = await relayWithIsolatedDevices();

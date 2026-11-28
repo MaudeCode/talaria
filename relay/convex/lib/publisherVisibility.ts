@@ -2,7 +2,8 @@ import type { Doc } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
 import { grantForScope } from "./publisherScopes";
 
-export function publisherForGrant(ctx: QueryCtx, grant: Doc<"publisherGrants">) {
+export async function publisherForGrant(ctx: QueryCtx, grant: Doc<"publisherGrants">) {
+  if (grant.retiredAt !== undefined) return null;
   return ctx.db.query("publishers")
     .withIndex("by_version_and_owner_user_id_and_publisher_id", (query) =>
       query.eq("version", 2).eq("ownerUserId", grant.publisherOwnerUserId).eq("publisherId", grant.publisherId),
@@ -18,12 +19,14 @@ export async function visiblePublisherStates<T extends { publisherId: string; re
 ): Promise<T[]> {
   const key = ({ publisherId, scopeId }: T) => JSON.stringify([publisherId, scopeId]);
   const scopes = new Map(states.map((state) => [key(state), state]));
-  const publishers = new Map(await Promise.all([...scopes].map(async ([id, scope]) => {
+  const audiences = new Map(await Promise.all([...scopes].map(async ([id, scope]) => {
     const grant = await grantForScope(ctx, userId, scope);
-    return [id, grant ? await publisherForGrant(ctx, grant) : null] as const;
+    return [id, { retired: grant?.retiredAt !== undefined, publisher: grant ? await publisherForGrant(ctx, grant) : null }] as const;
   })));
   return states.filter((state) => {
-    const publisher = publishers.get(key(state)) ?? null;
+    const audience = audiences.get(key(state));
+    if (audience?.retired) return false;
+    const publisher = audience?.publisher ?? null;
     return (state.scopeId === undefined || publisher !== null) && isPublisherStateVisible(publisher, state.receivedAt);
   });
 }
