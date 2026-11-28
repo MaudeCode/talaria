@@ -880,21 +880,28 @@ describe('background wakeups carry their update metadata (TAL-371)', () => {
     return ((await json(await s.get(`/api/session?session_id=${sid}&messages=1`))).session as Json).messages as Json[]
   }
 
-  it('marks the reply to a background update, and a silence marker as a silent reply (TAL-460)', async () => {
-    const replies = ['The backup finished; nothing to do.', '[SILENT]', ' no reply. ']
-    for (const reply of replies) {
-      const sid = await newSid()
-      sidecar.respond('chat.start', (params) => ({ ...completed(reply), messages: [{ role: 'user', content: str(params.user_message) }, { role: 'assistant', content: reply }] }))
-      await s.deps.completions.processOne({ process_id: `proc_${String(replies.indexOf(reply))}`, session_id: 'p', type: 'completion', command: 'backup', exit_code: 0, output: 'ok', origin_ui_session_id: sid, consumed: false })
-      const answer = (await settled(sid)).findLast((m) => m.role === 'assistant')
-      expect(answer?._background_reply, reply).toBe(true)
-      if (reply === replies[0]) expect(answer, reply).not.toHaveProperty('_background_silent')
-      else expect(answer?._background_silent, reply).toBe(true)
-      // TAL-600: the server, not the client, hides a silent reply; the update's own row always shows.
-      expect(answer?._display, reply).toBe(reply === replies[0] ? 'row' : 'hidden')
-      expect((await wakeupRow(sid))?._display, reply).toBe('row')
-      expect(((await wakeupRow(sid))?._background_update as Json)?.review_state, 'terminal parent review').toBe('reviewed')
-    }
+  it.each([
+    { name: 'prose', reply: 'The backup finished; nothing to do.', display: 'row' },
+    { name: 'bare marker', reply: '[SILENT]', display: 'hidden' },
+    { name: 'punctuated marker', reply: ' no reply. ', display: 'hidden' },
+    { name: 'inline code marker', reply: '``[SILENT]``', display: 'hidden' },
+    { name: 'language-tagged fence', reply: '```text\n[SILENT]\n```', display: 'hidden' },
+    { name: 'truncated bracket marker', reply: '[SIL', display: 'hidden' },
+    { name: 'unclosed bracket marker', reply: '[SILENT', display: 'hidden' },
+    { name: 'closed bracket label', reply: '[SIL]', display: 'row' },
+    { name: 'code with additional content', reply: '```text\n[SILENT]\n//\n```', display: 'row' },
+  ])('marks the reply to a background update ($name, TAL-460)', async ({ reply, display }) => {
+    const sid = await newSid()
+    sidecar.respond('chat.start', (params) => ({ ...completed(reply), messages: [{ role: 'user', content: str(params.user_message) }, { role: 'assistant', content: reply }] }))
+    await s.deps.completions.processOne({ process_id: `proc_${sid}`, session_id: 'p', type: 'completion', command: 'backup', exit_code: 0, output: 'ok', origin_ui_session_id: sid, consumed: false })
+    const answer = (await settled(sid)).findLast((m) => m.role === 'assistant')
+    expect(answer?._background_reply, reply).toBe(true)
+    // TAL-600: the server, not the client, hides a silent reply; the update's own row always shows.
+    expect(answer?._display, reply).toBe(display)
+    expect(answer?._background_silent, reply).toBe(display === 'hidden' ? true : undefined)
+    const update = await wakeupRow(sid)
+    expect(update?._display, reply).toBe('row')
+    expect((update?._background_update as Json)?.review_state, 'terminal parent review').toBe('reviewed')
   })
 
   it('projects parent review from active admission through silent settlement, replay, paging and reload (TAL-1022)', async () => {
@@ -939,33 +946,37 @@ describe('background wakeups carry their update metadata (TAL-371)', () => {
     expect(answer).not.toHaveProperty('_background_silent')
   })
 
-  it('tells only background turns how to stay silent, and never streams a silence marker', async () => {
-    const prompts: Record<string, string> = {}
-    const streamed = async (sid: string, start: () => Promise<string>, chunks: string[]): Promise<string> => {
-      let release!: () => void
-      const gate = new Promise<void>((resolve) => { release = resolve })
-      sidecar.respond('chat.start', async (params, emit) => {
-        prompts[sid] = str(params.ephemeral_system_prompt)
-        for (const text of chunks) emit({ event: 'token', data: { text } })
-        await gate
-        return { ...completed(chunks.join('')), messages: [{ role: 'user', content: str(params.user_message) }, { role: 'assistant', content: chunks.join('') }] }
-      })
-      const streamId = await start().finally(release)
-      const frames = await s.sse(`/api/chat/stream?stream_id=${streamId}&replay=1`, (f) => f.event === 'stream_end')
-      return frames.filter((f) => f.event === 'token').map((f) => str((f.data as Json).text)).join('')
-    }
-    const background = (sid: string, id: string) => async (): Promise<string> => {
-      await s.deps.completions.processOne({ process_id: id, session_id: id, type: 'completion', command: 'sync', exit_code: 0, output: 'ok', origin_ui_session_id: sid, consumed: false })
+  it.each([
+    { name: 'bare marker', chunks: [' [SIL', 'ENT', ']'], visible: '', background: true },
+    { name: 'inline code marker', chunks: [' ', '`', '[SILENT]', '`'], visible: '', background: true },
+    { name: 'language-tagged fence', chunks: ['``', '`te', 'xt\n', '[ SIL', 'ENT ]', '\n`', '``'], visible: '', background: true },
+    { name: 'truncated bracket marker', chunks: ['[', 'SI', 'L'], visible: '', background: true },
+    { name: 'marker followed by prose', chunks: ['[SIL', 'ENT] is not all: ', 'the sync failed'], visible: '[SILENT] is not all: the sync failed', background: true },
+    { name: 'code with additional content', chunks: ['```text\n', '[SILENT]', '\n//', '\n```'], visible: '```text\n[SILENT]\n//\n```', background: true },
+    { name: 'user reply', chunks: ['[SIL', 'ENT]'], visible: '[SILENT]', background: false },
+  ])('streams background and user replies with the right silence policy ($name)', async ({ chunks, visible, background }) => {
+    const sid = await newSid()
+    let prompt = ''
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    const reply = chunks.join('')
+    sidecar.respond('chat.start', async (params, emit) => {
+      prompt = str(params.ephemeral_system_prompt)
+      for (const text of chunks) emit({ event: 'token', data: { text } })
+      await gate
+      return { ...completed(reply), messages: [{ role: 'user', content: str(params.user_message) }, { role: 'assistant', content: reply }] }
+    })
+    const startBackground = async (): Promise<string> => {
+      await s.deps.completions.processOne({ process_id: `proc_${sid}`, session_id: 'p', type: 'completion', command: 'sync', exit_code: 0, output: 'ok', origin_ui_session_id: sid, consumed: false })
       return await vi.waitFor(async () => { const stream = str((await s.deps.sessionStore.get(sid)).active_stream_id); expect(stream).not.toBe(''); return stream })
     }
-    const silentSid = await newSid()
-    expect(await streamed(silentSid, background(silentSid, 'proc_silent'), [' [SIL', 'ENT', ']'])).toBe('')
-    expect(prompts[silentSid]).toContain('This turn was started by a background result, not by the user. If it needs nothing from the user, reply exactly [SILENT]. Otherwise tell the user what matters.')
-    const spokenSid = await newSid()
-    expect(await streamed(spokenSid, background(spokenSid, 'proc_spoken'), ['[SIL', 'ENT] is not all: ', 'the sync failed'])).toBe('[SILENT] is not all: the sync failed')
-    const userSid = await newSid()
-    expect(await streamed(userSid, async () => str((await json(await post(s, '/api/chat/start', { session_id: userSid, message: 'hi' }))).stream_id), ['[SIL', 'ENT]'])).toBe('[SILENT]')
-    expect(prompts[userSid]).not.toContain('started by a background result')
+    const startUser = async (): Promise<string> => str((await json(await post(s, '/api/chat/start', { session_id: sid, message: 'hi' }))).stream_id)
+    const streamId = await (background ? startBackground() : startUser()).finally(release)
+    const frames = await s.sse(`/api/chat/stream?stream_id=${streamId}&replay=1`, (f) => f.event === 'stream_end')
+    expect(frames.at(-1)?.event).toBe('stream_end')
+    expect(frames.filter((f) => f.event === 'token').map((f) => str((f.data as Json).text)).join('')).toBe(visible)
+    if (background) expect(prompt).toContain('This turn was started by a background result, not by the user. If it needs nothing from the user, reply exactly [SILENT]. Otherwise tell the user what matters.')
+    else expect(prompt).not.toContain('started by a background result')
   })
 })
 

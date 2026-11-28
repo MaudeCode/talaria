@@ -21,8 +21,9 @@ const RECORD_KEY = 'background_updates'
 const RECORD_LIMIT = 200
 const SUMMARY_LIMIT = 200
 const LABEL_LIMIT = 120
-/** Hermes `LIVE_GATEWAY_SILENT_MARKERS`: a whole reply that is exactly one of these means "nothing to say". */
-const SILENT_MARKERS = new Set(['[SILENT]', 'SILENT', 'NO_REPLY', 'NO REPLY'])
+/** Hermes live gateway silence markers, including the bracketed form of SILENT. */
+const SILENT_MARKER = 'SILENT'
+const BARE_SILENT_MARKERS = [SILENT_MARKER, 'NO_REPLY', 'NO REPLY']
 const SILENT_MAX_LENGTH = 64
 const BACKGROUND_SOURCE = 'process_wakeup'
 /** Prompts the server sends on its own: background wakeups and TAL-1990's continuation after an Update anyway. */
@@ -44,23 +45,52 @@ export function turnOrigin(source: string | null | undefined): TurnOrigin {
   return source === BACKGROUND_SOURCE ? 'background' : 'user'
 }
 
-/** Hermes `_canonical_silence_candidates`: the reply as written and without edge punctuation (brackets stay), upper-cased. */
-function silenceCandidates(text: string): string[] {
-  const canonical = (t: string): string => t.trim().toUpperCase().split(/\s+/).join(' ')
-  const stripped = text.replace(/^(?:(?![[\]])\p{P})+/u, '').replace(/(?:(?![[\]])\p{P})+$/u, '').trim()
-  return [canonical(text), canonical(stripped)]
+function matchesSilenceContent(text: string, streaming: boolean): boolean {
+  const candidate = text.trim().toUpperCase().replace(/\s+/g, ' ')
+  // Only an open bracket can be a truncated marker. Short, closed labels such as [SIL] stay visible.
+  const bracket = /^\[\s*([A-Z]*)\s*(\]?)$/.exec(candidate)
+  if (bracket) {
+    const letters = bracket[1] ?? ''
+    return bracket[2] ? letters === SILENT_MARKER : SILENT_MARKER.startsWith(letters)
+  }
+  return BARE_SILENT_MARKERS.some((marker) => streaming ? marker.startsWith(candidate) : marker === candidate)
 }
 
-/** Hermes `is_intentional_silence_response`: the whole reply is exactly a silence marker. */
+function matchesSilentReply(raw: string, streaming: boolean): boolean {
+  const text = raw.trim()
+  if (!text) return streaming && raw.length <= SILENT_MAX_LENGTH
+  if (text.length > SILENT_MAX_LENGTH) return false
+
+  const fence = /^(`{3,})[^`\r\n]*(?:(?:\r\n?|\n)([\s\S]*))?$/.exec(text)
+  if (fence) {
+    const [, opening = '', body = ''] = fence
+    const closing = /(?:\r\n?|\n) {0,3}(`+)$/.exec(body)
+    if (!closing) return streaming && matchesSilenceContent(body, true)
+    // The closing run can be split across chunks. The body must already be a complete marker.
+    const closed = (closing[1]?.length ?? 0) >= opening.length
+    return (closed || streaming) && matchesSilenceContent(body.slice(0, closing.index), false)
+  }
+
+  const inline = /^(`+)([^`]*)(`*)$/.exec(text)
+  if (inline) {
+    const [, opening = '', body = '', closing = ''] = inline
+    if (closing.length === opening.length) return matchesSilenceContent(body, false)
+    return streaming && closing.length < opening.length && matchesSilenceContent(body, closing.length === 0)
+  }
+
+  // Ordinary replies retain the existing edge-punctuation tolerance. Punctuation inside a fence is code.
+  const stripped = text.replace(/^(?:(?![[\]])\p{P})+/u, '').replace(/(?:(?![[\]])\p{P})+$/u, '')
+  return matchesSilenceContent(text, streaming) || matchesSilenceContent(stripped, streaming)
+}
+
+/** A settled background reply is silent only when its entire content is a marker. */
 export function isSilentReply(text: string): boolean {
-  const t = text.trim()
-  return Boolean(t) && t.length <= SILENT_MAX_LENGTH && silenceCandidates(t).some((c) => SILENT_MARKERS.has(c))
+  return matchesSilentReply(text, false)
 }
 
-/** Hermes's streaming counterpart: text so far that could still become a silence marker is held back. */
+/** Hold streamed text while it can still settle as a silent reply. */
 export function mayBecomeSilentReply(text: string): boolean {
-  const t = text.trim()
-  return Boolean(t) && t.length <= SILENT_MAX_LENGTH && silenceCandidates(t).some((c) => Boolean(c) && [...SILENT_MARKERS].some((m) => m.startsWith(c)))
+  return matchesSilentReply(text, true)
 }
 
 function label(text: unknown): string {
@@ -235,7 +265,7 @@ export function withBackgroundUpdates<T>(messages: T[], session: Session, contex
     const review = parentReview(session, turns.get(reviewTurn) ?? context.reviewRows?.(reviewTurn) ?? [], reviewTurn, Boolean(delegationId && context.pendingDelegations?.has(delegationId)), context)
     return { ...m, _background_update: { ...update, review_state: review, lines: update.lines.map((line) => ({ ...line, review_state: line.status === 'failed' ? 'failed' : line.status === 'notice' ? 'unknown' : review })) } }
   })
-  // A turn is silent when its last assistant text is exactly a silence marker; a running turn has no final text yet.
+  // A turn is silent when its last assistant text is a standalone silence marker; a running turn has no final text yet.
   const silent = new Set<string>()
   const lastText = new Map<string, string>()
   for (const m of stamped) if (isDict(m) && m.role === 'assistant' && backgroundTurns.has(str(m._turn_id)) && messageText(m.content).trim()) lastText.set(str(m._turn_id), messageText(m.content))
