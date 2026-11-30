@@ -293,6 +293,19 @@
         "pattern": "^\\s*async let "
       },
       "message": "test-audit clock: wait until the timer under test waits on the manual clock (sleeperCount, or the state it publishes once waiting) before advancing it (docs/testing.md)"
+    },
+    "heavy-webkit-variant-load": {
+      "paths": [
+        "app/TalariaTests/"
+      ],
+      "patterns": [
+        "!\\w+\\.isLoading\\b"
+      ],
+      "nearby": {
+        "lines": 2,
+        "pattern": "firstSubview\\(of: WKWebView\\.self\\)"
+      },
+      "message": "test-audit heavy: a variant matrix waits for the native web view or its issued navigation; read the document in one test, because each new web view launches its own WebContent process (docs/testing.md)"
     }
   }
 }
