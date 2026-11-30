@@ -293,6 +293,19 @@
         "pattern": "^\\s*async let "
       },
       "message": "test-audit clock: wait until the timer under test waits on the manual clock (sleeperCount, or the state it publishes once waiting) before advancing it (docs/testing.md)"
+    },
+    "heavy-webkit-variant-load": {
+      "paths": [
+        "app/TalariaTests/"
+      ],
+      "patterns": [
+        "!\\w+\\.isLoading\\b"
+      ],
+      "nearby": {
+        "lines": 2,
+        "pattern": "firstSubview\\(of: WKWebView\\.self\\)"
+      },
+      "message": "test-audit heavy: check a hosted web view natively (its frame and requested URL) and wait for its document only in a screenshot run; each new web view launches its own WebContent process, 5 to 25 s on a loaded runner (docs/testing.md)"
     }
   }
 }

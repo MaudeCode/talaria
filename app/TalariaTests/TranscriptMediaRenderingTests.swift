@@ -67,6 +67,9 @@ final class TranscriptMediaRenderingTests: XCTestCase {
         try await assertSVGPreviewFits(variant: "duo-inner")
     }
 
+    /// Each preview's non-persistent web view launches its own WebContent process, 5 to 25 s on a loaded runner against
+    /// the 10 s wait (TAL-2800), so the variants check the native web view and the document it was asked to load; only a
+    /// screenshot run, which keeps the rendered page as evidence, waits for WebKit to draw it.
     private func assertSVGPreviewFits(variant name: String) async throws {
         let fixture = try FixtureApp([UITestFixtureEnvironment.diagramPreviewsArgument], for: self)
         let variant = try XCTUnwrap(HostedVariant.gallery.first { $0.name == name })
@@ -77,13 +80,21 @@ final class TranscriptMediaRenderingTests: XCTestCase {
             $0.preferredContentSizeCategory = variant.textSize
         }
         window.overrideUserInterfaceStyle = variant.style
-        let committed = await awaitCondition {
-            guard let web = window.firstSubview(of: WKWebView.self) else { return false }
-            return web.url?.scheme == "data" && !web.isLoading
+        let mounted = await awaitCondition {
+            guard let web = window.firstSubview(of: WKWebView.self),
+                  let coordinator = web.navigationDelegate as? ShowFrameView.Coordinator else { return false }
+            return coordinator.navigation != nil && web.bounds.width > 0
         }
-        let web = try XCTUnwrap(committed ? window.firstSubview(of: WKWebView.self) : nil,
-                                "The navigation destination committed the SVG document")
+        let web = try XCTUnwrap(mounted ? window.firstSubview(of: WKWebView.self) : nil,
+                                "The navigation destination issued the SVG document's navigation")
+        let coordinator = try XCTUnwrap(web.navigationDelegate as? ShowFrameView.Coordinator)
+        XCTAssertEqual(coordinator.requestedURL, ShowFrameView.svgImageURL(UITestFixtureURLProtocol.previewSVGSource),
+                       "The destination loads the server's rendered SVG")
         XCTAssertFalse(web.configuration.defaultWebpagePreferences.allowsContentJavaScript)
+        XCTAssertEqual(web.bounds.width, variant.size.width, accuracy: 1, "The preview spans the destination's width")
+        guard keepsHostedScreenshots else { return }
+        let committed = await awaitCondition { web.url == coordinator.requestedURL && !web.isLoading }
+        XCTAssertTrue(committed, "The navigation destination committed the SVG document")
         let sizes = try await web.evaluateJavaScript("""
         [document.images[0].naturalWidth, document.images[0].getBoundingClientRect().width, window.innerWidth]
         """)
@@ -92,12 +103,11 @@ final class TranscriptMediaRenderingTests: XCTestCase {
         if numbers.count == 3 {
             XCTAssertGreaterThan(numbers[0], 0, "The SVG decoded into an image")
             XCTAssertEqual(numbers[1], numbers[2], accuracy: 1, "The image fills the destination without horizontal overflow")
+            XCTAssertEqual(numbers[2], web.bounds.width, accuracy: 1, "The document's viewport is the web view's width")
         }
-        if keepsHostedScreenshots {
-            // WebKit can finish loading before its remote layer has painted in the host window.
-            _ = try await web.takeSnapshot(configuration: nil)
-            attachHostedScreenshot(window, name: "chat-svg-preview-\(name)")
-        }
+        // WebKit can finish loading before its remote layer has painted in the host window.
+        _ = try await web.takeSnapshot(configuration: nil)
+        attachHostedScreenshot(window, name: "chat-svg-preview-\(name)")
     }
 
     func testMalformedSVGPreviewPreservesItsSource() async throws {
