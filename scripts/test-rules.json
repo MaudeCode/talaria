@@ -305,7 +305,7 @@
         "lines": 2,
         "pattern": "firstSubview\\(of: WKWebView\\.self\\)"
       },
-      "message": "test-audit heavy: a variant matrix waits for the native web view or its issued navigation; read the document in one test, because each new web view launches its own WebContent process (docs/testing.md)"
+      "message": "test-audit heavy: check a hosted web view natively (its frame and requested URL) and wait for its document only in a screenshot run; each new web view launches its own WebContent process, 5 to 25 s on a loaded runner (docs/testing.md)"
     }
   }
 }
