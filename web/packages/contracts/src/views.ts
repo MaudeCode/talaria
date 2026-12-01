@@ -1262,6 +1262,8 @@ export const SettingsSchema = z.looseObject({
 export type Settings = z.infer<typeof SettingsSchema>
 export const ProfileSchema = z.looseObject({
   name: z.string(), path: z.string().optional(), is_active: z.boolean().optional(), is_default: z.boolean().optional(), model: NullableString.optional(), provider: NullableString.optional(), skill_count: z.number().optional(),
+  model_label: NullableString.optional().describe('TAL-2659: the display name for the configured model. Null when unset. Sent by the profile list.'),
+  provider_label: NullableString.optional().describe('TAL-2659: the display name for the configured provider. Null when unset. Sent by the profile list.'),
   total_skills: z.number().optional(), enabled_skills: z.number().optional(), gateway_running: z.boolean().optional(), has_env: z.boolean().optional(), visible: z.boolean().optional(),
   /** TAL-805: the profile's gateway mode; `gateway_running` is true exactly for `own` and `served`. */
   gateway_mode: GatewayModeSchema.optional(),

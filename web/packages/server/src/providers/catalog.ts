@@ -658,7 +658,8 @@ export function providerLabel(catalog: ModelsCatalog | undefined, provider: stri
 }
 
 export function displayName(pid: string): string {
-  return PROVIDER_DISPLAY[pid] ?? pid.split('-').map((w) => (w ? w[0]!.toUpperCase() + w.slice(1) : w)).join(' ')
+  if (Object.hasOwn(PROVIDER_DISPLAY, pid)) return PROVIDER_DISPLAY[pid]!
+  return pid.split('-').map((w) => (w ? w[0]!.toUpperCase() + w.slice(1) : w)).join(' ')
 }
 
 /** Python `_format_ollama_label`, plus dotted versions (`opus-5-5` → `Opus 5.5`) and ISO snapshot dates. */

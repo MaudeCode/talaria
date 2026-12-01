@@ -13,7 +13,15 @@
     "features": { "dashboard": false, "terminal_remote_backend": false, "extensions": false, "single_profile_mode": false },
     "shell": {
       "settings": { "bot_name": "Hermes", "send_key": "enter", "language": "en", "webui_version": "web-v0.0.0-fixture" },
-      "profiles": { "profiles": [{ "name": "default", "is_default": true, "is_active": true, "uses_default_model": true, "name_differs": false }], "active": "default", "single_profile_mode": false, "summary": { "total": 1, "gateways_running": 0, "active_name": "default" } },
+      "profiles": {
+        "profiles": [
+          { "name": "default", "is_default": true, "is_active": true, "model": "claude-sonnet-4-6", "provider": "anthropic", "model_label": "Claude Sonnet 4.6", "provider_label": "Anthropic", "uses_default_model": false, "name_differs": false },
+          { "name": "scratch", "model_label": null, "provider_label": null, "uses_default_model": true, "name_differs": false }
+        ],
+        "active": "default",
+        "single_profile_mode": false,
+        "summary": { "total": 2, "gateways_running": 0, "active_name": "default" }
+      },
       "workspaces": { "workspaces": [{ "name": "Home", "path": "/synthetic/home", "is_default": true, "exists": true, "display_path": "~", "chat_count": 0 }], "last": "/synthetic/home", "terminal_remote_backend": false },
       "projects": { "projects": [{ "project_id": "a1b2c3d4e5f6", "name": "Synthetic project", "color": null, "profile": "default", "created_at": 1760000000 }], "all_profiles": false, "active_profile": "default", "other_profile_count": 0 }
     }

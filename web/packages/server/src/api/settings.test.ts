@@ -2039,10 +2039,19 @@ describe('settings, profiles, models, providers, reasoning, onboarding', () => {
         { ...row('default', true, true), path: s.state, is_default: true, display_name: 'Writer', model: 'claude-sonnet-4-6', provider: null },
         { ...row('scout', true, false), display_name: 'scout' },
         { ...row('plain', true, false), provider: 'anthropic' },
+        { ...row('custom', true, false), provider: 'constructor' },
       ] }))
       s.deps.profiles.invalidate()
-      const rows = (await json(await s.get('/api/profiles'))).profiles as Json[]
-      expect(rows.map((p) => [p.name, p.uses_default_model, p.name_differs])).toEqual([['default', false, true], ['scout', true, false], ['plain', false, false]])
+      const response = await s.get('/api/profiles')
+      expect(response.status).toBe(200)
+      const rows = (await json(response)).profiles as Json[]
+      expect(rows.map((p) => [p.name, p.uses_default_model, p.name_differs])).toEqual([['default', false, true], ['scout', true, false], ['plain', false, false], ['custom', false, false]])
+      expect(rows.map((p) => [p.name, p.model_label, p.provider_label])).toEqual([
+        ['default', 'Claude Sonnet 4.6', null],
+        ['scout', null, null],
+        ['plain', null, 'Anthropic'],
+        ['custom', null, 'Constructor'],
+      ])
       sidecar.respond('profiles.list', () => ({ profiles: [{ ...row('default', true, true), path: s.state, is_default: true, display_name: 'Writer' }] }))
       s.deps.profiles.invalidate()
       expect((await json(await s.get('/api/profiles'))).summary).toMatchObject({ active_name: 'Writer' })

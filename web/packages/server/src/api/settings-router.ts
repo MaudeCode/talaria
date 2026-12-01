@@ -21,7 +21,7 @@ import { configBoolean, managedAgentApprovals, managedPhoneRedaction, phoneRedac
 import { ProfileError, validateProfileName } from '../profiles/profiles.js'
 import { OnboardingError } from '../onboarding.js'
 import { EnvWriteError } from '../providers/env-file.js'
-import { composerQuota, displayName, providerEnvVar, providerListing, searchedCatalog, stampAuxiliarySelections, type QuotaSourceRow } from '../providers/catalog.js'
+import { composerQuota, displayName, labelForModel, providerEnvVar, providerListing, searchedCatalog, stampAuxiliarySelections, type QuotaSourceRow } from '../providers/catalog.js'
 import { OAUTH_PROVIDERS, SUPPORTED_PROVIDER_SETUPS } from '../providers/tables.js'
 import { displayBotName, KANBAN_PINS_BY_PROFILE_KEY, PINNED_SESSIONS_LIMIT_RANGE, MODEL_FAVORITES_BY_PROFILE_KEY, HIDDEN_MODELS_BY_PROFILE_KEY, QUOTA_THRESHOLDS_BY_PROFILE_KEY, SETTINGS_SPEECH_KEYS, pyBool, sidebarQuotaProjection, composerControlCount, navigationCounts } from '../settings.js'
 import { str } from '../util.js'
@@ -519,12 +519,17 @@ export async function profileList(deps: AppDeps) {
   const summary = { total: visible.length, gateways_running: visible.filter((p) => p.gateway_running === true).length, active_name: str(current?.display_name) || active }
   // TAL-2143: each row's gateway dot (none without `gateway_running`), whether it runs on the default model, and whether
   // its name differs from the display name shown before it.
-  const rows = profiles.map((p) => ({
-    ...p,
-    ...(typeof p.gateway_running === 'boolean' ? { gateway_state: p.gateway_running ? 'ok' : 'idle' } : {}),
-    uses_default_model: !str(p.model) && !str(p.provider),
-    name_differs: !!str(p.display_name) && str(p.display_name) !== str(p.name),
-  }))
+  const rows = profiles.map((p) => {
+    const model = str(p.model).trim(), provider = canonicaliseProviderId(p.provider)
+    return {
+      ...p,
+      ...(typeof p.gateway_running === 'boolean' ? { gateway_state: p.gateway_running ? 'ok' : 'idle' } : {}),
+      model_label: model ? labelForModel(model, []) : null,
+      provider_label: provider ? displayName(provider) : null,
+      uses_default_model: !model && !provider,
+      name_differs: !!str(p.display_name) && str(p.display_name) !== str(p.name),
+    }
+  })
   return { profiles: rows as never[], active, single_profile_mode: deps.isolatedProfileMode(), inherit_credentials_available: deps.profiles.canInheritCredentials(), summary }
 }
 

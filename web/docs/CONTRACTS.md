@@ -176,6 +176,12 @@ Evidence needed before claiming done:
 
 ## Contract changes
 
+`GET /api/profiles` and the bootstrap profile list send `model_label` and
+`provider_label` for the profile's configured selections. Each field is null
+when its selection is unset. The raw `model` and `provider` values remain
+available for matching. Older servers and profile mutation responses can omit
+the labels. See `contracts/fixtures/bootstrap-shell.json` for examples.
+
 Chat Find uses `GET /api/session/find`. Authenticated `GET /health` advertises
 `session_find: true` when the response names rendered assistant text blocks.
 Matches carry the transcript row key and a half-open UTF-16 range. A user
