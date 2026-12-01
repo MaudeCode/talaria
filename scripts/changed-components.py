@@ -422,6 +422,7 @@ def workflow_parts(text):
 WORKFLOW_PARTS = {
     ".github/workflows/ci.yml": CI_PARTS,
     ".github/workflows/web-verify.yml": {
+        ("job", "frontend-e2e-specs"): {"web_frontend"},
         ("job", "sidecar"): {"web_sidecar"},
         ("job", "agent-image"): JOBS["web-agent-image"],
         ("input", "agent_image_base"): JOBS["web-agent-image"],

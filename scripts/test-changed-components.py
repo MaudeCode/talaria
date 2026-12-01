@@ -665,11 +665,14 @@ class RealDiffTests(unittest.TestCase):
         workflow = ".github/workflows/web-verify.yml"
         original = ("on:\n  workflow_call:\n    inputs:\n      server:\n        type: boolean\n"
                     "jobs:\n  server:\n    runs-on: ubuntu-latest\n"
-                    "  sidecar:\n    runs-on: ubuntu-latest\n    env:\n      TALARIA_SIDECAR_WORKERS: '4'\n")
+                    "  sidecar:\n    runs-on: ubuntu-latest\n    env:\n      TALARIA_SIDECAR_WORKERS: '4'\n"
+                    "  frontend-e2e-specs:\n    name: Changed specs\n    runs-on: ubuntu-latest\n")
         self.write(workflow, original)
         base = self.commit("fixture Web workflow")
         cases = [
             ("cap sidecar workers", original.replace("'4'", "'2'"), "web_sidecar"),
+            ("rename the selected browser job", original.replace("name: Changed specs", "name: Selected e2e"),
+             "web_frontend"),
             ("add image check", original.replace("jobs:", "      agent_image_base:\n        type: string\njobs:") +
              "  agent-image:\n    runs-on: ubuntu-latest\n", "web_agent_image"),
         ]

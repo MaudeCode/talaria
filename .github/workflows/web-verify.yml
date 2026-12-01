@@ -389,7 +389,7 @@ jobs:
   # (TAL-2391), under a name of its own.
   frontend-e2e-specs:
     if: inputs.frontend && inputs.browser == 'specs'
-    name: frontend / e2e (changed specs)
+    name: frontend / changed e2e specs
     runs-on: ubuntu-latest
     # At most ten spec files after the same setup as a shard, which runs about thirty.
     timeout-minutes: 15

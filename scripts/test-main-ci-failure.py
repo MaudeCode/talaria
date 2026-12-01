@@ -915,6 +915,17 @@ class PullRequestReportTests(unittest.TestCase):
             self.assertIn(required, body)
         self.assertNotIn("**CI Gate**", body)
 
+    def test_changed_e2e_specs_failure_links_its_spec_and_artifact(self):
+        name = "web / frontend / changed e2e specs"
+        notes = {3: [{"annotation_level": "failure", "path": "web/packages/frontend/e2e/chat.spec.ts", "start_line": 42}]}
+        artifact = {"id": 88, "name": "frontend-e2e-test-results-changed-specs-1"}
+        github = FakePullRun([{"jobs": [pjob(3, name, "failure", "Run ./.github/actions/web-browser"), gate()],
+                               "artifacts": [artifact]}], notes)
+        self.assertEqual(self.watch(github)[0], 1)
+        body = github.body()
+        self.assertIn("`scripts/check-web-browser e2e/chat.spec.ts:42`", body)
+        self.assertIn(f"[{artifact['name']}](https://github.com/{REPO}/actions/runs/{RUN}/artifacts/88)", body)
+
     def test_hosted_mode_build_job_owns_package_failures_beside_a_skipped_package_job(self):
         # Hosted mode runs the package tests inside App build; the standalone package job is listed, skipped.
         polls = [{"jobs": [pjob(1, PACKAGE, "skipped"), pjob(2, "App / App build")],
