@@ -630,9 +630,9 @@ class RealDiffTests(unittest.TestCase):
         # need only the tooling checks, as does a removed job, which only stops running. Path detection's outputs feed
         # every job, so unmapped outputs keep the whole ci.yml route, as do triggers, permissions and unknown jobs.
         original = ("# Header.\nname: CI\non: push\nconcurrency:\n  group: ci\njobs:\n  changes:\n    runs-on: ubuntu-latest\n"
-                    "    outputs:\n      app: x\n    steps:\n      - run: classify\n"
+                    "    outputs:\n      app: x\n      app_hosted_repeat: z\n    steps:\n      - run: classify\n"
                     "  app-tooling:\n    runs-on: macos-latest\n    steps:\n      - run: old-check\n"
-                    "  app:\n    uses: ./.github/workflows/app-tests.yml\n"
+                    "  app:\n    uses: ./.github/workflows/app-tests.yml\n    with:\n      mode: hosted\n"
                     "  report:\n    if: always()\n    steps:\n      - run: watch\n")
         ci = routing.WORKFLOWS["ci.yml"]
         cases = [
@@ -641,8 +641,10 @@ class RealDiffTests(unittest.TestCase):
             ("path detection's steps", ("run: classify", "run: classify --since"), {"tooling"}),
             ("the failure report", ("if: always()", "if: '!cancelled()'"), {"tooling"}),
             ("the App tooling job", ("old-check", "catalog-check"), {"app_tooling", "tooling"}),
-            ("the App job", ("app-tests.yml", "app-tests.yml\n    with: {mode: build}"), {"app", "contracts", "tooling"}),
+            ("the App job", ("uses: ./.github/workflows/app-tests.yml", "uses: ./.github/workflows/other.yml"), {"app", "contracts", "tooling"}),
+            ("App lane selection", ("mode: hosted", "mode: build"), {"tooling"}),
             ("path detection's outputs", ("app: x", "app: y"), ci),
+            ("remove the App hosted repeat output", ("      app_hosted_repeat: z\n", ""), {"tooling"}),
             ("the Agent image outputs", ("      app: x", "      app: x\n      web_agent_image: y\n"
                                           "      web_agent_image_base: z"), {"web_agent_image", "tooling"}),
             ("the Agent image call", ("  report:", "  web-agent-image:\n    uses: ./.github/workflows/web-verify.yml\n"
@@ -660,6 +662,20 @@ class RealDiffTests(unittest.TestCase):
             with self.subTest(name):
                 self.write(workflow, original.replace(old, new, 1))
                 self.assertEqual(self.classify(base, self.commit(name)), expected)
+
+    def test_app_workflow_orchestration_does_not_select_product_suites(self):
+        path = ".github/workflows/app-tests.yml"
+        original = ("jobs:\n  app-build:\n    steps:\n      - run: build\n"
+                    "  package-test:\n    # Old description.\n    steps:\n      - run: package\n"
+                    "  build-started:\n    steps:\n      - run: plan\n"
+                    "  app-test:\n    steps:\n      - run: test\n")
+        self.write(path, original)
+        base = self.commit("fixture App workflow")
+        self.write(path, original.replace("Old description.", "New description.")
+                                 .replace("run: plan", "run: plan-new").replace("run: test", "run: test-new"))
+        self.assertEqual(self.classify(base, self.commit("hosted test orchestration")), {"tooling"})
+        self.write(path, original.replace("run: build", "run: build-new"))
+        self.assertEqual(self.classify(base, self.commit("App build command")), {"app", "contracts", "tooling"})
 
     def test_a_web_workflow_part_change_selects_only_its_suite_and_tooling(self):
         workflow = ".github/workflows/web-verify.yml"
@@ -892,41 +908,26 @@ final class DeltaHostedTests: XCTestCase {
         self.assertIn(("TalariaTests", frozenset({"titleMenu"})), scans)
         self.assertEqual([scan for scan, count in Counter(scans).items() if count > 1], [])
 
-    def test_added_and_changed_test_methods_are_listed_to_repeat(self):
-        # Only a method whose own lines changed repeats (TAL-2402); setup and helpers widen the selection, not the repeats.
-        leaf = "app/TalariaKit/Tests/TalariaKitTests/LeafTests.swift"
-        alpha = "app/TalariaTests/AlphaHostedTests.swift"
-        cases = [
-            ("an edited method", [(leaf, "XCTAssertEqual(value, 2)", "XCTAssertEqual(value, 2, \"two\")")],
-             {"TalariaKitTests": ["TalariaKitTests/LeafTests/testOne"], "TalariaTests": []}),
-            ("an added method", [(alpha, "    func testPlain() {", "    func testAdded() {\n        XCTAssertTrue(true)\n    }\n\n    func testPlain() {")],
-             {"TalariaKitTests": [], "TalariaTests": ["TalariaTests/AlphaHostedTests/testAdded"]}),
-            ("a line removed from a method", [(alpha, "        XCTAssertEqual(SharedFixture.make(), 1)\n", "")],
-             {"TalariaKitTests": [], "TalariaTests": ["TalariaTests/AlphaHostedTests/testFixture"]}),
-            ("class setup", [(leaf, "value = 2", "value = 1 + 1")], {"TalariaKitTests": [], "TalariaTests": []}),
-            ("a helper", [("app/TalariaTests/Hosted.swift", "        1\n", "        0 + 1\n")], {"TalariaKitTests": [], "TalariaTests": []}),
-            ("a method beside a change that runs its target in full",
-             [("app/Talaria/View.swift", "{}", "{ let x = 1 }"), (alpha, "XCTAssertEqual(Hosted.other(), 2)", "XCTAssertEqual(Hosted.other(), 1 + 1)")],
-             {"TalariaKitTests": [], "TalariaTests": ["TalariaTests/AlphaHostedTests/testPlain"]}),
-        ]
-        for name, edits, expected in cases:
-            with self.subTest(name):
-                self.git("reset", "-q", "--hard", self.base)
-                for path, old, new in edits:
-                    self.edit(path, old, new)
-                plan = self.committed()
-                self.assertEqual({target: lane["repeat"] for target, lane in plan["lanes"].items()}, expected)
+    def test_unlabelled_pr_limits_a_full_hosted_lane_to_changed_methods(self):
+        self.edit("app/Talaria/View.swift", "{}", "{ let x = 1 }")
+        self.edit("app/TalariaTests/AlphaHostedTests.swift", "XCTAssertEqual(Hosted.other(), 2)",
+                  "XCTAssertEqual(Hosted.other(), 1 + 1)")
+        head = self.commit("view and hosted test")
+        options = (f"--base={self.base}", f"--head={head}", "--merge-base")
+        full = self.plan(*options)["lanes"]["TalariaTests"]
+        selected = self.plan(*options, "--unlabelled-pr")["lanes"]["TalariaTests"]
+        self.assertEqual((full["mode"], full["identifiers"]), ("full", ["TalariaTests"]))
+        self.assertEqual((selected["mode"], selected["identifiers"]),
+                         ("explicit", ["TalariaTests/AlphaHostedTests/testPlain"]))
 
-    def test_a_main_push_plans_the_same_tests_without_repeats(self):
-        # Its pull request already repeated what it added or changed (TAL-2402); main runs each test once (TAL-2544).
-        self.edit("app/TalariaTests/AlphaHostedTests.swift", "XCTAssertEqual(Hosted.other(), 2)", "XCTAssertEqual(Hosted.other(), 1 + 1)")
-        head = self.commit("change")
-        pull = self.plan(f"--base={self.base}", f"--head={head}", "--merge-base")
-        push = self.plan(f"--base={self.base}", f"--head={head}", "--no-repeat")
-        self.assertEqual(pull["lanes"]["TalariaTests"]["repeat"], ["TalariaTests/AlphaHostedTests/testPlain"])
-        self.assertEqual(self.lanes(push), self.lanes(pull))
-        self.assertEqual({target: lane["repeat"] for target, lane in push["lanes"].items()},
-                         {"TalariaKitTests": [], "TalariaTests": []})
+    def test_unlabelled_pr_keeps_an_explicit_hosted_lane(self):
+        self.edit("app/TalariaTests/Hosted.swift", "        1\n", "        0 + 1\n")
+        head = self.commit("hosted helper")
+        options = (f"--base={self.base}", f"--head={head}", "--merge-base")
+        pull = self.plan(*options, "--unlabelled-pr")
+        ordinary = self.plan(*options)
+        self.assertEqual(pull["lanes"]["TalariaTests"]["mode"], "explicit")
+        self.assertEqual(pull["lanes"], ordinary["lanes"])
 
     def test_local_changes_plan_exactly_as_the_committed_diff(self):
         # Staged, unstaged and untracked changes together: the local dry run and CI's committed diff agree.
@@ -992,8 +993,8 @@ final class DeltaHostedTests: XCTestCase {
         result = subprocess.run([os.sys.executable, str(SCRIPT), f"--base={self.base}", f"--head={head}", "--merge-base",
                                  "--app-plan"], cwd=self.root, env=self.env, text=True, capture_output=True, check=True)
         outputs = dict(line.split("=", 1) for line in result.stdout.splitlines())
-        self.assertEqual((outputs["app"], outputs["app_package"], outputs["app_hosted"], outputs["app_hosted_repeat"]),
-                         ("true", "empty", "full", "false"))
+        self.assertEqual((outputs["app"], outputs["app_package"], outputs["app_hosted"]),
+                         ("true", "empty", "full"))
         self.assertEqual(json.loads(outputs["app_plan"])["lanes"]["TalariaTests"]["mode"], "full")
         self.assertIn("app/Talaria/View.swift: no reviewed rule bounds its consumers.", result.stderr)
 

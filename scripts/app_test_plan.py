@@ -12,8 +12,7 @@ it. Narrowing is structural for test code and reviewed for production code:
 - Production code narrows only through a rule in app/ci/test-ownership.json: its files, every first-order consumer a
   reviewer checked, and the tests that cover them. A rule whose files gained an unlisted reference or a foreign extension,
   or whose tests are gone, is stale and widens.
-- A test method whose own lines changed, added included, is also listed in its lane's `repeat`: pull request CI runs it
-  repeatedly within a time budget to catch a flaky test before it merges (TAL-2402).
+- An unlabelled PR that would select the full hosted target runs its changed hosted methods once.
 - Anything else, and anything the scanner cannot read, runs the affected target in full: the hosted target for the App,
   its extensions, resources and project; both targets for TalariaKit sources, the package manifest and shared CI.
 
@@ -272,7 +271,7 @@ class Universe:
         self.units = [decl for decls in self.files.values() for decl in walk(decls)]
         self.trail = set()
         self.scanned = {}  # Name set -> (tests, trail it added): see reached().
-        self.written = set()  # The test methods whose own lines changed: what a pull request repeats (TAL-2402).
+        self.written = set()  # Hosted methods whose own lines changed.
         self.declared = {decl.name for decl in self.units if decl.parent is None}  # What the tested revision still has.
         self.superclass = {}
         for decl in self.units:
@@ -431,7 +430,7 @@ class Universe:
                     top.name in self.superclass:  # Present at the tested revision, under a base this target lacks.
                 raise Uncertain(f"cannot tell whether {top.name} is a test class: its superclass is outside {self.target}")
             if cls and len(chain) == 2 and is_test_method(deepest):
-                if lines[number - 1].strip() != "}":  # The diff can pair a neighbour's closing brace with an added method's.
+                if self.target == HOSTED and lines[number - 1].strip() != "}":  # The diff can pair a neighbour's closing brace with an added method's.
                     self.written |= self.method(cls, deepest.name)
                 result |= self.method(cls, deepest.name) | self.reached({deepest.name})
             elif cls:
@@ -579,14 +578,17 @@ class Lane:
         self.identifiers |= identifiers
         self.reasons.append(reason)
 
-    def result(self):
-        # `repeat`: the test methods the diff adds or changes, whatever the lane's mode; CI repeats them (TAL-2402).
-        repeat = sorted(self.written)
+    def result(self, unlabelled_pr=False):
         if self.full:
-            return {"mode": "full", "identifiers": [self.target], "reasons": self.reasons, "repeat": repeat}
+            if self.target != HOSTED or not unlabelled_pr:
+                return {"mode": "full", "identifiers": [self.target], "reasons": self.reasons}
+            identifiers = sorted(self.written)
+            reason = "The full hosted lane needs the hosted-tests label. Changed hosted methods run once."
+            return {"mode": "explicit" if identifiers else "empty", "identifiers": identifiers,
+                    "reasons": [*self.reasons, reason]}
         identifiers = collapse(self.identifiers)
         return {"mode": "explicit" if identifiers else "empty", "identifiers": identifiers,
-                "reasons": self.reasons or ["No changed path reaches this target."], "repeat": repeat}
+                "reasons": self.reasons or ["No changed path reaches this target."]}
 
 
 def collapse(identifiers):
@@ -777,7 +779,7 @@ class Planner:
             self.lanes[target].widen(reason)
 
 
-def plan(paths, base, head, tree, suites, path_suites, deleted=frozenset()):
+def plan(paths, base, head, tree, suites, path_suites, deleted=frozenset(), *, unlabelled_pr=False):
     """The App test plan for a diff. `paths` are the changed paths, `base` the compared revision, `head` the other side
     (None: the working tree), `tree` the tested tree, `suites` the selected suites and `path_suites` the router's
     per-path classification."""
@@ -818,12 +820,12 @@ def plan(paths, base, head, tree, suites, path_suites, deleted=frozenset()):
     if "contracts" in suites and not lanes[PACKAGE].full:
         lanes[PACKAGE].add(set(CONTRACT_PROOF), "The contracts suite is selected: the live Web contract proof runs.")
     return {"version": 1, "base": base, "head": head or "working tree",
-            "lanes": {target: lanes[target].result() for target in TARGETS}}
+            "lanes": {target: lanes[target].result(unlabelled_pr) for target in TARGETS}}
 
 
 def full_plan(reason, base=None, head=None):
     return {"version": 1, "base": base, "head": head, "lanes": {
-        target: {"mode": "full", "identifiers": [target], "reasons": [reason], "repeat": []} for target in TARGETS}}
+        target: {"mode": "full", "identifiers": [target], "reasons": [reason]} for target in TARGETS}}
 
 
 def describe(result):
@@ -834,5 +836,4 @@ def describe(result):
         lines.append(f"{target} {lane['mode']}{count}")
         lines += [f"  run {identifier}" for identifier in lane["identifiers"] if lane["mode"] == "explicit"]
         lines += [f"  why {reason}" for reason in lane["reasons"]]
-        lines += [f"  repeat {identifier}" for identifier in lane.get("repeat", [])]
     return "\n".join(lines)

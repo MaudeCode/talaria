@@ -752,14 +752,12 @@ class PublicationTests(unittest.TestCase):
             return str(job.get("runs-on", "")).startswith(("xcode-", "macos-"))
 
         # The called workflows' macOS jobs. app-tests.yml in hosted mode without package tests runs its build beside the
-        # shards it lets run at once; its package-test job needs another mode, a selective hosted lane or the package
-        # tests, and its package-repeat job a pull request's plan (TAL-2402), which a release never passes.
+        # shards it lets run at once; its package-test job needs another mode or a selective hosted lane.
         app_tests, ios_build = workflow("app-tests.yml")["jobs"], workflow("ios-release-build.yml")["jobs"]
         self.assertEqual({name for name, job in app_tests.items() if macos(job)},
-                         {"app-build", "package-test", "package-repeat", "app-test"})
+                         {"app-build", "package-test", "app-test"})
         self.assertEqual(app_tests["package-test"]["if"],
                          "(inputs.mode != 'hosted' || inputs.hosted_lane != 'full') && inputs.package_tests")
-        self.assertEqual(app_tests["package-repeat"]["if"], "fromJSON(inputs.plan || '{}').lanes.TalariaKitTests.repeat[0] != null")
         self.assertEqual(app_tests["app-test"]["strategy"]["max-parallel"], "${{ inputs.shards_at_once }}")
         self.assertEqual({name for name, job in ios_build.items() if macos(job)}, {"build"})
 

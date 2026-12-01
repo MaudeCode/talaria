@@ -78,12 +78,9 @@ ticket's key, in your closing report. Repair every other failure.
    the fix on the hosted runner at your pushed head: repeat the failing test,
    or the group that reproduced it, with `app/scripts/test-ios --remote --sha
    <head> --repeat 20 <identifier>` (the App test diagnostics workflow) and
-   check that its run completed every requested attempt. The pull request's
-   "App repeated tests" shard proves it only when its plan lists the failing
-   test, which happens only when your diff changes that test method
-   (TAL-2402). Outside the App tests, the pull request's run of the same job
-   on the hosted runner is the proof. "Did not reproduce" is never a reason
-   to leave a failure.
+   check that its run completed every requested attempt. Outside the App tests,
+   the pull request's run of the same job on the hosted runner is the proof.
+   "Did not reproduce" is never a reason to leave a failure.
 3. Decide each cause from evidence, never from a green retry: a defect in the
    test, a product defect the test rightly caught, a runner or harness fault,
    or an upstream defect (Agent or dependency). A deterministic product failure
