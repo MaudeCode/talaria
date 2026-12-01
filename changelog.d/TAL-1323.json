@@ -1,0 +1,14 @@
+{
+  "entries": [
+    {
+      "category": "Added",
+      "summary": "Change the reasoning effort in a chat owned by another Agent client, or reset it to the profile default.",
+      "highlight": false,
+      "announcement": {
+        "title": "Effort in Agent-owned chats",
+        "description": "Choose how much the Agent reasons in a chat or return to the profile default.",
+        "icon": "model"
+      }
+    }
+  ]
+}

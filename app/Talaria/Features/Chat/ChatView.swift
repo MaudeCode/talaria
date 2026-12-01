@@ -472,6 +472,7 @@ struct ChatView: View {
             selectedReasoningEffort: viewModel.selectedReasoningEffort,
             supportedReasoningEfforts: viewModel.supportedReasoningEfforts,
             showsReasoningControl: viewModel.showsReasoningEffortControl,
+            isResettingReasoning: viewModel.isResettingOwnerReasoning,
             isUpdatingConfiguration: viewModel.isUpdatingComposerConfiguration,
             pendingAttachments: viewModel.pendingAttachments,
             // An in-flight draft restore counts as an upload in progress: until
@@ -506,10 +507,10 @@ struct ChatView: View {
             onCancel: {
                 Task { await cancelStream() }
             },
-            onSelectModel: { option in
+            onSelectModel: { option, effort in
                 Task {
                     guard viewModel.clarificationPrompt == nil else { return }
-                    let didSelect = await viewModel.selectComposerModel(option)
+                    let didSelect = await viewModel.selectComposerModel(option, reasoningEffort: effort)
                     if didSelect {
                         ChatHaptics.configurationSelected(isEnabled: isHapticsEnabled)
                     }

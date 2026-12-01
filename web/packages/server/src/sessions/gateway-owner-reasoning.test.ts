@@ -8,7 +8,7 @@ import { type TestServer } from '../test/harness.js'
 import { FakeSidecar } from '../sidecar/fake.js'
 
 const shared = JSON.parse(readFileSync(new URL('../../../../../contracts/fixtures/gateway-owner.json', import.meta.url), 'utf8')) as {
-  reasoning: Record<'pinned' | 'clamped' | 'provider_default' | 'deferred' | 'restarting', { info: Record<string, unknown>; attachment: { reasoning_control: Record<string, unknown> } }> & { requests: Record<'set' | 'reset' | 'combined', Record<string, unknown>> }
+  reasoning: Record<'pinned' | 'clamped' | 'unlisted' | 'provider_default' | 'deferred' | 'restarting', { info: Record<string, unknown>; attachment: { reasoning_control: Record<string, unknown> } }> & { requests: Record<'set' | 'reset' | 'combined', Record<string, unknown>> }
 }
 const fixtures = shared.reasoning
 const owned = (info: Record<string, unknown>, extra: Partial<GatewaySnapshot> = {}) => snapshot({ info: { title: 'Native chat', model: 'native-model', provider: 'custom', ...info }, ...extra })
@@ -36,7 +36,7 @@ describe('a canonical owner chat\'s own reasoning level (TAL-1319)', () => {
     sidecar.respond('config.get', () => ({ path, exists: true, config: { agent: { reasoning_effort: 'low' } } }))
   })
 
-  it.each(['pinned', 'clamped', 'provider_default', 'restarting'] as const)('projects the owner\'s %s level and never the profile\'s', async (name) => {
+  it.each(['pinned', 'clamped', 'unlisted', 'provider_default', 'restarting'] as const)('projects the owner\'s %s level and never the profile\'s', async (name) => {
     const { info, attachment } = fixtures[name]
     owner(() => ({ ...attached(owned(info)), restarting: name === 'restarting' }))
     expect(await control()).toEqual(attachment.reasoning_control)

@@ -82,6 +82,7 @@ struct MessageComposerView: View {
     let supportedReasoningEfforts: [String]?
     /// When false the model has no effort control — hide the reasoning menu.
     let showsReasoningControl: Bool
+    let isResettingReasoning: Bool
     let isUpdatingConfiguration: Bool
     let pendingAttachments: [PendingAttachment]
     let isUploadingAttachment: Bool
@@ -102,7 +103,7 @@ struct MessageComposerView: View {
     let onSendAs: (String) -> Void
     let onSendVoiceNote: (Data, String) -> Void
     let onCancel: () -> Void
-    let onSelectModel: (ModelCatalogOption) -> Void
+    let onSelectModel: (ModelCatalogOption, String?) -> Void
     let onModelPickerOpen: () async -> Void
     let requiresModelSwitchConfirmation: Bool
     let onModelPickerPresentationChange: (Bool) -> Void
@@ -112,7 +113,7 @@ struct MessageComposerView: View {
     let onLoadSkillSuggestions: () async -> Void
     let onSelectWorkspace: (String) async -> Void
     let onSelectProfile: (ProfileSummary) -> Void
-    let onSelectReasoningEffort: (String) -> Void
+    let onSelectReasoningEffort: (String?) -> Void
     let onHeightChange: (CGFloat) -> Void
     let onPhotoItemSelected: (PhotosPickerItem) -> Void
     let onFileURLsSelected: ([URL]) -> Void
@@ -494,12 +495,15 @@ struct MessageComposerView: View {
                     client: apiClient, catalog: modelPreferences,
                     selectedModelID: selectedModelID, selectedModelProviderID: selectedModelProviderID,
                     selectedModelOptionID: selectedModelOptionID, recentModelKeys: recentModelKeys,
-                    onSelect: selectModel, keepsSelectionOpen: true,
+                    onSelect: { selectModel($0) }, keepsSelectionOpen: true,
                     showsReasoningControl: showsReasoningControl,
                     selectedReasoningEffort: selectedReasoningEffort, supportedReasoningEfforts: supportedReasoningEfforts,
-                    isEffortDisabled: isConfigurationControlDisabled,
+                    isOwnerChat: ownerAttachment != nil, ownerReasoning: ownerAttachment?.reasoningControl,
+                    isResettingReasoning: isResettingReasoning,
+                    isEffortDisabled: isModelAndWorkspaceControlDisabled,
                     isSelectionDisabled: isUpdatingConfiguration, errorMessage: configurationErrorMessage,
-                    onSelectReasoningEffort: onSelectReasoningEffort
+                    onSelectReasoningEffort: onSelectReasoningEffort,
+                    onSelectModelAndEffort: { selectModel($0, effort: $1) }
                 )
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
@@ -1141,13 +1145,17 @@ struct MessageComposerView: View {
 
     private var modelSummary: String? {
         guard !usesAccessibilityLayout else { return nil }
+        if isResettingReasoning { return String(localized: "Profile Default") }
+        if ownerAttachment != nil, showsReasoningControl, selectedReasoningEffort == nil {
+            return String(localized: "Provider Default")
+        }
         return ReasoningEffortOption.summary(selectedEffort: selectedReasoningEffort,
             supportedEfforts: supportedReasoningEfforts, showsEffort: showsReasoningControl)
     }
 
-    private func selectModel(_ option: ModelCatalogOption) {
+    private func selectModel(_ option: ModelCatalogOption, effort: String? = nil) {
         recentModelKeys = ModelRecentsStore.shared.recordRecent(option)
-        onSelectModel(option)
+        onSelectModel(option, effort)
     }
 
     /// Either reason the composer cannot send: offline cache browsing, or a
@@ -1283,7 +1291,7 @@ struct MessageComposerView: View {
             || sessionStart != nil || ownerAttachment.map { !$0.isAttached || $0.revision == nil || $0.executionGeneration == nil } == true
     }
 
-    /// Only model and workspace have owner mutation paths; the other settings and files stay disabled.
+    /// Profile, toolsets and files have no composer owner control here.
     private var isConfigurationControlDisabled: Bool {
         isModelAndWorkspaceControlDisabled || ownerAttachment != nil
     }

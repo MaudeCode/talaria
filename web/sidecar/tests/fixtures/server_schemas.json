@@ -1333,6 +1333,13 @@
                       },
                       "description": "TAL-2529: the levels a picker offers, as `ReasoningStatus.effort_options`."
                     },
+                    "settable_efforts": {
+                      "description": "Levels this owner lets the client select now. An empty list allows no picks. Older servers omit it.",
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
                     "supports_reasoning_effort": {
                       "type": "boolean"
                     },

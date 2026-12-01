@@ -3243,6 +3243,13 @@
                                     },
                                     "description": "TAL-2529: the levels a picker offers, as `ReasoningStatus.effort_options`."
                                   },
+                                  "settable_efforts": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    },
+                                    "description": "Levels this owner lets the client select now. An empty list allows no picks. Older servers omit it."
+                                  },
                                   "supports_reasoning_effort": {
                                     "type": "boolean"
                                   },
@@ -4505,6 +4512,13 @@
                                     },
                                     "description": "TAL-2529: the levels a picker offers, as `ReasoningStatus.effort_options`."
                                   },
+                                  "settable_efforts": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    },
+                                    "description": "Levels this owner lets the client select now. An empty list allows no picks. Older servers omit it."
+                                  },
                                   "supports_reasoning_effort": {
                                     "type": "boolean"
                                   },
@@ -5585,6 +5599,13 @@
                                       "type": "string"
                                     },
                                     "description": "TAL-2529: the levels a picker offers, as `ReasoningStatus.effort_options`."
+                                  },
+                                  "settable_efforts": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    },
+                                    "description": "Levels this owner lets the client select now. An empty list allows no picks. Older servers omit it."
                                   },
                                   "supports_reasoning_effort": {
                                     "type": "boolean"
@@ -6973,6 +6994,13 @@
                                       "type": "string"
                                     },
                                     "description": "TAL-2529: the levels a picker offers, as `ReasoningStatus.effort_options`."
+                                  },
+                                  "settable_efforts": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    },
+                                    "description": "Levels this owner lets the client select now. An empty list allows no picks. Older servers omit it."
                                   },
                                   "supports_reasoning_effort": {
                                     "type": "boolean"
@@ -13819,6 +13847,13 @@
                                   },
                                   "description": "TAL-2529: the levels a picker offers, as `ReasoningStatus.effort_options`."
                                 },
+                                "settable_efforts": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  },
+                                  "description": "Levels this owner lets the client select now. An empty list allows no picks. Older servers omit it."
+                                },
                                 "supports_reasoning_effort": {
                                   "type": "boolean"
                                 },
@@ -14853,6 +14888,13 @@
                                 "type": "string"
                               },
                               "description": "TAL-2529: the levels a picker offers, as `ReasoningStatus.effort_options`."
+                            },
+                            "settable_efforts": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              },
+                              "description": "Levels this owner lets the client select now. An empty list allows no picks. Older servers omit it."
                             },
                             "supports_reasoning_effort": {
                               "type": "boolean"
@@ -22254,6 +22296,13 @@
                                   },
                                   "description": "TAL-2529: the levels a picker offers, as `ReasoningStatus.effort_options`."
                                 },
+                                "settable_efforts": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  },
+                                  "description": "Levels this owner lets the client select now. An empty list allows no picks. Older servers omit it."
+                                },
                                 "supports_reasoning_effort": {
                                   "type": "boolean"
                                 },
@@ -28905,6 +28954,13 @@
                                   },
                                   "description": "TAL-2529: the levels a picker offers, as `ReasoningStatus.effort_options`."
                                 },
+                                "settable_efforts": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  },
+                                  "description": "Levels this owner lets the client select now. An empty list allows no picks. Older servers omit it."
+                                },
                                 "supports_reasoning_effort": {
                                   "type": "boolean"
                                 },
@@ -30057,6 +30113,13 @@
                                   },
                                   "description": "TAL-2529: the levels a picker offers, as `ReasoningStatus.effort_options`."
                                 },
+                                "settable_efforts": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  },
+                                  "description": "Levels this owner lets the client select now. An empty list allows no picks. Older servers omit it."
+                                },
                                 "supports_reasoning_effort": {
                                   "type": "boolean"
                                 },
@@ -31185,6 +31248,13 @@
                                     "type": "string"
                                   },
                                   "description": "TAL-2529: the levels a picker offers, as `ReasoningStatus.effort_options`."
+                                },
+                                "settable_efforts": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  },
+                                  "description": "Levels this owner lets the client select now. An empty list allows no picks. Older servers omit it."
                                 },
                                 "supports_reasoning_effort": {
                                   "type": "boolean"
@@ -32321,6 +32391,13 @@
                                     "type": "string"
                                   },
                                   "description": "TAL-2529: the levels a picker offers, as `ReasoningStatus.effort_options`."
+                                },
+                                "settable_efforts": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  },
+                                  "description": "Levels this owner lets the client select now. An empty list allows no picks. Older servers omit it."
                                 },
                                 "supports_reasoning_effort": {
                                   "type": "boolean"
@@ -38917,6 +38994,13 @@
                                   },
                                   "description": "TAL-2529: the levels a picker offers, as `ReasoningStatus.effort_options`."
                                 },
+                                "settable_efforts": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  },
+                                  "description": "Levels this owner lets the client select now. An empty list allows no picks. Older servers omit it."
+                                },
                                 "supports_reasoning_effort": {
                                   "type": "boolean"
                                 },
@@ -40096,6 +40180,13 @@
                                         "type": "string"
                                       },
                                       "description": "TAL-2529: the levels a picker offers, as `ReasoningStatus.effort_options`."
+                                    },
+                                    "settable_efforts": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string"
+                                      },
+                                      "description": "Levels this owner lets the client select now. An empty list allows no picks. Older servers omit it."
                                     },
                                     "supports_reasoning_effort": {
                                       "type": "boolean"
@@ -41307,6 +41398,13 @@
                                     "type": "string"
                                   },
                                   "description": "TAL-2529: the levels a picker offers, as `ReasoningStatus.effort_options`."
+                                },
+                                "settable_efforts": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  },
+                                  "description": "Levels this owner lets the client select now. An empty list allows no picks. Older servers omit it."
                                 },
                                 "supports_reasoning_effort": {
                                   "type": "boolean"
@@ -48237,6 +48335,13 @@
                                   },
                                   "description": "TAL-2529: the levels a picker offers, as `ReasoningStatus.effort_options`."
                                 },
+                                "settable_efforts": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  },
+                                  "description": "Levels this owner lets the client select now. An empty list allows no picks. Older servers omit it."
+                                },
                                 "supports_reasoning_effort": {
                                   "type": "boolean"
                                 },
@@ -49602,6 +49707,13 @@
                                   },
                                   "description": "TAL-2529: the levels a picker offers, as `ReasoningStatus.effort_options`."
                                 },
+                                "settable_efforts": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  },
+                                  "description": "Levels this owner lets the client select now. An empty list allows no picks. Older servers omit it."
+                                },
                                 "supports_reasoning_effort": {
                                   "type": "boolean"
                                 },
@@ -50728,6 +50840,13 @@
                                     "type": "string"
                                   },
                                   "description": "TAL-2529: the levels a picker offers, as `ReasoningStatus.effort_options`."
+                                },
+                                "settable_efforts": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  },
+                                  "description": "Levels this owner lets the client select now. An empty list allows no picks. Older servers omit it."
                                 },
                                 "supports_reasoning_effort": {
                                   "type": "boolean"
@@ -58115,6 +58234,13 @@
                                   },
                                   "description": "TAL-2529: the levels a picker offers, as `ReasoningStatus.effort_options`."
                                 },
+                                "settable_efforts": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  },
+                                  "description": "Levels this owner lets the client select now. An empty list allows no picks. Older servers omit it."
+                                },
                                 "supports_reasoning_effort": {
                                   "type": "boolean"
                                 },
@@ -64709,6 +64835,13 @@
                                     "type": "string"
                                   },
                                   "description": "TAL-2529: the levels a picker offers, as `ReasoningStatus.effort_options`."
+                                },
+                                "settable_efforts": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  },
+                                  "description": "Levels this owner lets the client select now. An empty list allows no picks. Older servers omit it."
                                 },
                                 "supports_reasoning_effort": {
                                   "type": "boolean"
@@ -71367,6 +71500,13 @@
                                   },
                                   "description": "TAL-2529: the levels a picker offers, as `ReasoningStatus.effort_options`."
                                 },
+                                "settable_efforts": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  },
+                                  "description": "Levels this owner lets the client select now. An empty list allows no picks. Older servers omit it."
+                                },
                                 "supports_reasoning_effort": {
                                   "type": "boolean"
                                 },
@@ -78022,6 +78162,13 @@
                                   },
                                   "description": "TAL-2529: the levels a picker offers, as `ReasoningStatus.effort_options`."
                                 },
+                                "settable_efforts": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  },
+                                  "description": "Levels this owner lets the client select now. An empty list allows no picks. Older servers omit it."
+                                },
                                 "supports_reasoning_effort": {
                                   "type": "boolean"
                                 },
@@ -83192,6 +83339,13 @@
                                   },
                                   "description": "TAL-2529: the levels a picker offers, as `ReasoningStatus.effort_options`."
                                 },
+                                "settable_efforts": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  },
+                                  "description": "Levels this owner lets the client select now. An empty list allows no picks. Older servers omit it."
+                                },
                                 "supports_reasoning_effort": {
                                   "type": "boolean"
                                 },
@@ -84317,6 +84471,13 @@
                                     "type": "string"
                                   },
                                   "description": "TAL-2529: the levels a picker offers, as `ReasoningStatus.effort_options`."
+                                },
+                                "settable_efforts": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  },
+                                  "description": "Levels this owner lets the client select now. An empty list allows no picks. Older servers omit it."
                                 },
                                 "supports_reasoning_effort": {
                                   "type": "boolean"
@@ -98726,6 +98887,13 @@
                                   },
                                   "description": "TAL-2529: the levels a picker offers, as `ReasoningStatus.effort_options`."
                                 },
+                                "settable_efforts": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  },
+                                  "description": "Levels this owner lets the client select now. An empty list allows no picks. Older servers omit it."
+                                },
                                 "supports_reasoning_effort": {
                                   "type": "boolean"
                                 },
@@ -105496,6 +105664,13 @@
                                   },
                                   "description": "TAL-2529: the levels a picker offers, as `ReasoningStatus.effort_options`."
                                 },
+                                "settable_efforts": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  },
+                                  "description": "Levels this owner lets the client select now. An empty list allows no picks. Older servers omit it."
+                                },
                                 "supports_reasoning_effort": {
                                   "type": "boolean"
                                 },
@@ -106620,6 +106795,13 @@
                                 "type": "string"
                               },
                               "description": "TAL-2529: the levels a picker offers, as `ReasoningStatus.effort_options`."
+                            },
+                            "settable_efforts": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              },
+                              "description": "Levels this owner lets the client select now. An empty list allows no picks. Older servers omit it."
                             },
                             "supports_reasoning_effort": {
                               "type": "boolean"
@@ -112864,6 +113046,13 @@
                                   },
                                   "description": "TAL-2529: the levels a picker offers, as `ReasoningStatus.effort_options`."
                                 },
+                                "settable_efforts": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  },
+                                  "description": "Levels this owner lets the client select now. An empty list allows no picks. Older servers omit it."
+                                },
                                 "supports_reasoning_effort": {
                                   "type": "boolean"
                                 },
@@ -113868,6 +114057,13 @@
                                     "type": "string"
                                   },
                                   "description": "TAL-2529: the levels a picker offers, as `ReasoningStatus.effort_options`."
+                                },
+                                "settable_efforts": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  },
+                                  "description": "Levels this owner lets the client select now. An empty list allows no picks. Older servers omit it."
                                 },
                                 "supports_reasoning_effort": {
                                   "type": "boolean"
@@ -119667,6 +119863,13 @@
                                         "type": "string"
                                       },
                                       "description": "TAL-2529: the levels a picker offers, as `ReasoningStatus.effort_options`."
+                                    },
+                                    "settable_efforts": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string"
+                                      },
+                                      "description": "Levels this owner lets the client select now. An empty list allows no picks. Older servers omit it."
                                     },
                                     "supports_reasoning_effort": {
                                       "type": "boolean"

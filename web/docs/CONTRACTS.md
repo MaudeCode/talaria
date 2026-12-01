@@ -589,8 +589,10 @@ Agent files, and settings responses never expose it.
 
 `owner_attachment.reasoning_control` is one owner chat's own level, read from its owner:
 the effective `reasoning_effort`, `supported_efforts`, the permitted `actions` and any pick
-`deferred` to the end of the running turn. It is absent when the owner reports no level, and
-the chat then offers no picker. Set and reset use the fenced `mutate` owner action with
+`deferred` to the end of the running turn. The picker displays `effort_options`, which can include
+the current level when its route no longer offers it. `settable_efforts` lists individual levels the owner
+allows the client to select now. Older servers omit that field. When the owner reports no level,
+the entire control is absent. Set and reset use the fenced `mutate` owner action with
 `operation: reasoning` and `{effort}`, null for reset, and answer the refreshed session. A
 model and level chosen together are one `model` mutation with `reasoning` in its payload. The
 profile's `/api/reasoning` is never the source or fallback for these chats.

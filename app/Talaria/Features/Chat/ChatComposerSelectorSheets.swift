@@ -16,10 +16,14 @@ struct ComposerModelPickerSheet: View {
     var showsReasoningControl = false
     var selectedReasoningEffort: String? = nil
     var supportedReasoningEfforts: [String]? = nil
+    var isOwnerChat = false
+    var ownerReasoning: OwnerAttachment.ReasoningControl? = nil
+    var isResettingReasoning = false
     var isEffortDisabled = false
     var isSelectionDisabled = false
     var errorMessage: String? = nil
-    var onSelectReasoningEffort: (String) -> Void = { _ in }
+    var onSelectReasoningEffort: (String?) -> Void = { _ in }
+    var onSelectModelAndEffort: (ModelCatalogOption, String) -> Void = { _, _ in }
 
     @Environment(\.dismiss) private var dismiss
 
@@ -37,9 +41,10 @@ struct ComposerModelPickerSheet: View {
                 onSaveCustomOption: { model, provider in
                     guard let option = ComposerCustomModelOption.customOption(modelID: model, providerID: provider ?? "", requiresProviderID: requiresCustomProviderID) else { return false }
                     return select(option)
-                }, customProviderID: selectedModelProviderID ?? "", requiresCustomProviderID: requiresCustomProviderID
+                }, customProviderID: selectedModelProviderID ?? "", requiresCustomProviderID: requiresCustomProviderID,
+                modelEffortAction: modelEffortAction
             ) { _ in
-                if showsReasoningControl {
+                if showsReasoningControl || isOwnerChat {
                     SettingsSection(title: String(localized: "Options")) { effortRow }
                 }
                 if let onClear {
@@ -66,38 +71,65 @@ struct ComposerModelPickerSheet: View {
     }
 
     private var effortTitle: String {
-        ReasoningEffortOption.summary(selectedEffort: selectedReasoningEffort, supportedEfforts: supportedReasoningEfforts, showsEffort: true)
+        if isResettingReasoning { return String(localized: "Profile Default") }
+        if isOwnerChat {
+            guard showsReasoningControl else { return String(localized: "Unavailable") }
+            return selectedReasoningEffort.map(ReasoningEffortOption.title) ?? String(localized: "Provider Default")
+        }
+        return ReasoningEffortOption.summary(selectedEffort: selectedReasoningEffort, supportedEfforts: supportedReasoningEfforts, showsEffort: true)
             ?? String(localized: "Reasoning")
+    }
+
+    private var modelEffortAction: (String, (ModelCatalogOption) -> Void)? {
+        guard !isEffortDisabled, let effort = selectedReasoningEffort, ownerReasoning?.canSet(effort) == true else { return nil }
+        let title = ReasoningEffortOption.title(for: effort)
+        return (String(localized: "Select with \(title) effort"), { onSelectModelAndEffort($0, effort) })
     }
 
     @ViewBuilder
     private var effortRow: some View {
-        let options = ReasoningEffortOption.options(forSupportedEfforts: supportedReasoningEfforts)
-        if options.count == 1 {
+        let options = isOwnerChat && (supportedReasoningEfforts?.isEmpty ?? true)
+            ? [] : ReasoningEffortOption.options(forSupportedEfforts: supportedReasoningEfforts)
+        if !showsReasoningControl || (options.count == 1 && !isOwnerChat) {
             SettingsValueRow(title: String(localized: "Effort"), systemImage: "brain") { Text(effortTitle).foregroundStyle(.secondary) }
+                .disabled(!showsReasoningControl)
                 .accessibilityIdentifier("composer-model-effort")
         } else {
             NavigationLink {
                 SettingsPage(title: String(localized: "Effort")) {
                     if let errorMessage { SettingsErrorFootnote(SettingsErrorText(errorMessage)) }
+                    if let deferred = ownerReasoning?.deferred {
+                        let title = deferred.effort.map(ReasoningEffortOption.title) ?? String(localized: "Profile Default")
+                        SettingsFootnote(String(localized: "Effort after this response: \(title)"))
+                    }
                     SettingsSection(title: String(localized: "Effort")) {
                         ForEach(options) { option in
-                            Button { onSelectReasoningEffort(option.id) } label: {
-                                SettingsItemRow(title: option.title, isSelected: option.id == selectedReasoningEffort)
-                            }
-                            .buttonStyle(.plain)
-                            .disabled(isEffortDisabled)
-                            .accessibilityIdentifier("composer-effort-\(option.id)")
-                            .accessibilityAddTraits(option.id == selectedReasoningEffort ? .isSelected : [])
+                            effortChoice(option.title, effort: option.id,
+                                         selected: option.id == selectedReasoningEffort,
+                                         enabled: ownerReasoning?.canSet(option.id) ?? !isOwnerChat)
+                        }
+                        if ownerReasoning?.canReset == true || isResettingReasoning {
+                            effortChoice(String(localized: "Profile Default"), effort: nil,
+                                         selected: isResettingReasoning, enabled: ownerReasoning?.canReset == true)
                         }
                     }
                 }
             } label: {
                 SettingsAccessoryRow(title: String(localized: "Effort"), value: effortTitle, systemImage: "brain")
             }
-            .disabled(isEffortDisabled)
+            .disabled(isEffortDisabled && !isOwnerChat)
             .accessibilityIdentifier("composer-model-effort")
         }
+    }
+
+    private func effortChoice(_ title: String, effort: String?, selected: Bool, enabled: Bool) -> some View {
+        Button { onSelectReasoningEffort(effort) } label: {
+            SettingsItemRow(title: title, isSelected: selected)
+        }
+        .buttonStyle(.plain)
+        .disabled(isEffortDisabled || !enabled)
+        .accessibilityIdentifier("composer-effort-\(effort ?? "reset")")
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 
