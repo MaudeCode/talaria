@@ -377,8 +377,10 @@ CI_PARTS = {
     ("job", "tooling"): {"tooling"},
     ("job", "app-tooling"): {"app_tooling", "tooling"},
     ("job", "app"): WORKFLOWS["app-tests.yml"],
-    # A diff based before the PR repeat jobs were removed can delete this App-only output.
-    ("output", "changes", "app_hosted_repeat"): WORKFLOWS["app-tests.yml"],
+    # These outputs and inputs choose App lanes. The tooling tests exercise that plan.
+    ("output", "changes", "app_hosted_repeat"): {"tooling"},
+    ("job-input", "app", "mode"): {"tooling"},
+    ("job-input", "app", "hosted_lane"): {"tooling"},
     ("job", "contracts"): {"app", "contracts", "tooling"},
     ("job", "web"): WORKFLOWS["web-verify.yml"],
     ("job", "web-agent-image"): JOBS["web-agent-image"],
@@ -390,12 +392,16 @@ CI_PARTS = {
 
 
 def workflow_parts(text):
-    """A workflow's top-level keys, reusable inputs, jobs and outputs as text. Column-0 comments are left out: YAML has no
-    other column-0 line starting with #, since a block scalar's content is indented."""
+    """A workflow's keys, reusable inputs, jobs, outputs and call arguments as text.
+
+    Omit workflow and job descriptions. Comments inside step scripts remain in their job's text.
+    """
     parts, part, job = {}, None, None
     workflow_call, call_inputs = False, False
     for line in text.splitlines():
-        if line.startswith("#"):
+        if line.startswith("#") or (job and line.startswith("    #")):
+            continue
+        if part and part[0] in ("with", "job-input") and line.startswith("      #"):
             continue
         if line[:1].strip():
             part, job = ("key", line.split(":")[0]), None
@@ -408,14 +414,16 @@ def workflow_parts(text):
             call_inputs = line.strip() == "inputs:"
         elif call_inputs and re.match(r"      [^\s#]", line):
             part = ("input", line.split(":")[0].strip())
-        if (part in (("key", "jobs"), ("job", job), ("outputs", job))
-                or (part and part[0] == "output")) and re.match(r"  [^\s#]", line):
+        if (part in (("key", "jobs"), ("job", job), ("outputs", job), ("with", job))
+                or (part and part[0] in ("output", "job-input"))) and re.match(r"  [^\s#]", line):
             job = line.split(":")[0].strip()
             part = ("job", job)
         elif job and re.match(r"    [^\s#]", line):
-            part = ("outputs" if line.split(":")[0].strip() == "outputs" else "job", job)
-        elif job and part[0] in ("outputs", "output") and re.match(r"      [^\s#]", line):
-            part = ("output", job, line.split(":")[0].strip())
+            key = line.split(":")[0].strip()
+            part = (key if key in ("outputs", "with") else "job", job)
+        elif job and part[0] in ("outputs", "output", "with", "job-input") and re.match(r"      [^\s#]", line):
+            kind = "output" if part[0] in ("outputs", "output") else "job-input"
+            part = (kind, job, line.split(":")[0].strip())
         if part:
             parts.setdefault(part, []).append(line)
     return {part: "\n".join(lines).rstrip() for part, lines in parts.items()}
@@ -423,6 +431,11 @@ def workflow_parts(text):
 
 WORKFLOW_PARTS = {
     ".github/workflows/ci.yml": CI_PARTS,
+    ".github/workflows/app-tests.yml": {
+        # Planner, runner and receipt tests validate hosted orchestration without compiling the product.
+        ("job", "build-started"): {"tooling"},
+        ("job", "app-test"): {"tooling"},
+    },
     ".github/workflows/web-verify.yml": {
         ("job", "sidecar"): {"web_sidecar"},
         ("job", "agent-image"): JOBS["web-agent-image"],
@@ -443,10 +456,14 @@ def workflow_overrides(base, head, paths):
             continue
         # A removed job stops running. A job that needed it changes its own part.
         removed = {part for part in before.keys() - after.keys()
-                   if part[0] in ("job", "outputs") or (part[0] == "output" and ("job", part[1]) not in after)}
+                   if part[0] in ("job", "outputs")
+                   or (part[0] in ("output", "with", "job-input") and ("job", part[1]) not in after)}
         changed = {part for part in before.keys() | after.keys() if before.get(part) != after.get(part)} - removed
-        if changed <= routes.keys():
-            overrides[path] = set().union({"tooling"}, *(routes[part] for part in changed))
+        # Call arguments with no narrower rule use their caller's route.
+        keys = {("job", part[1]) if part[0] in ("with", "job-input") and part not in routes else part
+                for part in changed}
+        if keys <= routes.keys():
+            overrides[path] = set().union({"tooling"}, *(routes[part] for part in keys))
     return overrides
 
 

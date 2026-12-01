@@ -432,6 +432,10 @@ def attempts(path):
     return found
 
 
+def receipts(directory, suffix):
+    return {int(path.name.removeprefix("shard-").removesuffix(suffix)): path for path in Path(directory).glob(f"shard-*{suffix}")}
+
+
 def main(argv):
     command, *values = argv
     if command == "plan":

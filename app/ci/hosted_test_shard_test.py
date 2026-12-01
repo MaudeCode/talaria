@@ -5,6 +5,8 @@ import importlib.machinery
 import importlib.util
 import json
 import random
+import subprocess
+import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -140,6 +142,23 @@ class ReceiptTests(unittest.TestCase):
         {"shard": 1, "target": "TalariaTests", "planned": ["TalariaTests/A", "TalariaTests/B/testOne"], "catch_all": False, "repetitions": 1},
         {"shard": 2, "target": "TalariaTests", "planned": ["TalariaTests/C"], "catch_all": False, "repetitions": 1}]}
     RAN = {1: ["TalariaTests/A/testX", "TalariaTests/A/testY", "TalariaTests/B/testOne"], 2: ["TalariaTests/C/testZ"]}
+
+    def test_gate_and_report_read_the_workflow_receipts(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            plan = output / "plan.json"
+            plan.write_text(json.dumps({**self.PLAN, "shards": [
+                {**entry, "estimate": 10} for entry in self.PLAN["shards"]
+            ]}))
+            for number, identifiers in self.RAN.items():
+                (output / f"shard-{number}.txt").write_text("\n".join(identifiers))
+                (output / f"shard-{number}.time").write_text(str(number * 5))
+            for command, expected in (("check", "partial"), ("report", "Slowest shard: 2, 10 s")):
+                with self.subTest(command):
+                    result = subprocess.run([sys.executable, str(SCRIPT), command, str(plan), directory],
+                                            capture_output=True, text=True)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertIn(expected, result.stdout)
 
     def test_receipts_must_match_the_plan_exactly(self):
         lines = shard.check(self.PLAN, self.RAN)

@@ -632,7 +632,7 @@ class RealDiffTests(unittest.TestCase):
         original = ("# Header.\nname: CI\non: push\nconcurrency:\n  group: ci\njobs:\n  changes:\n    runs-on: ubuntu-latest\n"
                     "    outputs:\n      app: x\n      app_hosted_repeat: z\n    steps:\n      - run: classify\n"
                     "  app-tooling:\n    runs-on: macos-latest\n    steps:\n      - run: old-check\n"
-                    "  app:\n    uses: ./.github/workflows/app-tests.yml\n"
+                    "  app:\n    uses: ./.github/workflows/app-tests.yml\n    with:\n      mode: hosted\n"
                     "  report:\n    if: always()\n    steps:\n      - run: watch\n")
         ci = routing.WORKFLOWS["ci.yml"]
         cases = [
@@ -641,9 +641,10 @@ class RealDiffTests(unittest.TestCase):
             ("path detection's steps", ("run: classify", "run: classify --since"), {"tooling"}),
             ("the failure report", ("if: always()", "if: '!cancelled()'"), {"tooling"}),
             ("the App tooling job", ("old-check", "catalog-check"), {"app_tooling", "tooling"}),
-            ("the App job", ("app-tests.yml", "app-tests.yml\n    with: {mode: build}"), {"app", "contracts", "tooling"}),
+            ("the App job", ("uses: ./.github/workflows/app-tests.yml", "uses: ./.github/workflows/other.yml"), {"app", "contracts", "tooling"}),
+            ("App lane selection", ("mode: hosted", "mode: build"), {"tooling"}),
             ("path detection's outputs", ("app: x", "app: y"), ci),
-            ("remove the App hosted repeat output", ("      app_hosted_repeat: z\n", ""), {"app", "contracts", "tooling"}),
+            ("remove the App hosted repeat output", ("      app_hosted_repeat: z\n", ""), {"tooling"}),
             ("the Agent image outputs", ("      app: x", "      app: x\n      web_agent_image: y\n"
                                           "      web_agent_image_base: z"), {"web_agent_image", "tooling"}),
             ("the Agent image call", ("  report:", "  web-agent-image:\n    uses: ./.github/workflows/web-verify.yml\n"
@@ -661,6 +662,20 @@ class RealDiffTests(unittest.TestCase):
             with self.subTest(name):
                 self.write(workflow, original.replace(old, new, 1))
                 self.assertEqual(self.classify(base, self.commit(name)), expected)
+
+    def test_app_workflow_orchestration_does_not_select_product_suites(self):
+        path = ".github/workflows/app-tests.yml"
+        original = ("jobs:\n  app-build:\n    steps:\n      - run: build\n"
+                    "  package-test:\n    # Old description.\n    steps:\n      - run: package\n"
+                    "  build-started:\n    steps:\n      - run: plan\n"
+                    "  app-test:\n    steps:\n      - run: test\n")
+        self.write(path, original)
+        base = self.commit("fixture App workflow")
+        self.write(path, original.replace("Old description.", "New description.")
+                                 .replace("run: plan", "run: plan-new").replace("run: test", "run: test-new"))
+        self.assertEqual(self.classify(base, self.commit("hosted test orchestration")), {"tooling"})
+        self.write(path, original.replace("run: build", "run: build-new"))
+        self.assertEqual(self.classify(base, self.commit("App build command")), {"app", "contracts", "tooling"})
 
     def test_a_web_workflow_part_change_selects_only_its_suite_and_tooling(self):
         workflow = ".github/workflows/web-verify.yml"
