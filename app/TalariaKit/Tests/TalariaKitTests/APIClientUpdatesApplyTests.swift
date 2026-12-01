@@ -277,6 +277,103 @@ final class APIClientUpdatesApplyTests: APIClientTestCase {
         XCTAssertEqual(model.unreadCount, 1)
     }
 
+    @MainActor
+    func testConfirmedCronReadSurvivesUnavailableRefreshes() async throws {
+        let fixture = try CronReadFixture()
+        let sentRead = LockedTestValue(false)
+        let client = makeClient { request in
+            switch (request.httpMethod, request.url?.path) {
+            case ("GET", "/api/update-notifications"):
+                return sentRead.value ? apiTestJSONResponse("{}", statusCode: 503, for: request)
+                    : apiTestJSONResponse(fixture.unreadInbox, for: request)
+            case ("POST", fixture.readPath):
+                XCTAssertFalse(sentRead.value)
+                sentRead.value = true
+                return apiTestJSONResponse(fixture.readRecord, for: request)
+            default:
+                XCTFail("Unexpected notification request: \(request)")
+                return apiTestJSONResponse("{}", statusCode: 404, for: request)
+            }
+        }
+        let model = UpdateNotificationCenterViewModel(server: client.baseURL, client: client)
+        await model.refresh()
+        try await model.markCronCompletionRead(fixture.notice) {} // The task read retains its old job.
+        XCTAssertTrue(sentRead.value)
+        XCTAssertEqual(model.notifications.first?.unread, false)
+        XCTAssertEqual(model.unreadCount, 0)
+        XCTAssertFalse(model.showsUnreadCompletion(for: fixture.staleJob))
+    }
+
+    @MainActor
+    func testUnconfirmedCronReadWaitsForASuccessfulReadback() async throws {
+        let fixture = try CronReadFixture()
+        let sentRead = LockedTestValue(false)
+        let canRefresh = LockedTestValue(false)
+        let client = makeClient { request in
+            switch (request.httpMethod, request.url?.path) {
+            case ("GET", "/api/update-notifications"):
+                return sentRead.value && !canRefresh.value ? apiTestJSONResponse("{}", statusCode: 503, for: request)
+                    : apiTestJSONResponse(fixture.unreadInbox, for: request)
+            case ("POST", fixture.readPath):
+                XCTAssertFalse(sentRead.value, "Reconciliation must not replay the write")
+                sentRead.value = true
+                throw URLError(.networkConnectionLost)
+            default:
+                XCTFail("Unexpected notification request: \(request)")
+                return apiTestJSONResponse("{}", statusCode: 404, for: request)
+            }
+        }
+        let model = UpdateNotificationCenterViewModel(server: client.baseURL, client: client)
+        await model.refresh()
+        do {
+            try await model.markCronCompletionRead(fixture.notice) {}
+        } catch {
+            XCTAssertFalse(APIError.isDefinitiveWriteFailure(error))
+        }
+        XCTAssertTrue(sentRead.value)
+        XCTAssertEqual(model.unreadCount, 0)
+        XCTAssertFalse(model.showsUnreadCompletion(for: fixture.staleJob))
+
+        canRefresh.value = true
+        await model.refresh()
+        XCTAssertEqual(model.unreadCount, 1)
+        XCTAssertTrue(model.showsUnreadCompletion(for: fixture.staleJob))
+    }
+
+    private struct CronReadFixture {
+        let notice: CronCompletionNotice
+        let staleJob: CronJob
+        let unreadInbox: String
+        let readRecord: String
+        var readPath: String { "/api/update-notifications/\(notice.notificationId)/read" }
+
+        init() throws {
+            let shared = try XCTUnwrap(JSONSerialization.jsonObject(with: sharedContractFixture("cron-completion-notifications")) as? [String: Any])
+            let destination = try XCTUnwrap(shared["destination"] as? [String: String])
+            let id = "00000000-0000-4000-8000-000000001131"
+            let wireNotice: [String: Any] = [
+                "execution_id": try XCTUnwrap(destination["execution_id"]), "completed_at": 1_794_312_000,
+                "outcome": "succeeded", "notification_id": id, "unread": true
+            ]
+            let decoder = APIClient.responseDecoder()
+            notice = try decoder.decode(CronCompletionNotice.self, from: JSONSerialization.data(withJSONObject: wireNotice))
+            staleJob = try decoder.decode(CronJob.self, from: JSONSerialization.data(withJSONObject: [
+                "id": try XCTUnwrap(destination["job_id"]), "has_unread_completion": true, "completion_notifications": [wireNotice]
+            ]))
+            let inbox = try XCTUnwrap(JSONSerialization.jsonObject(with: sharedContractFixture("update-notifications")) as? [String: Any])
+            var row = try XCTUnwrap((inbox["notifications"] as? [[String: Any]])?.first)
+            row["id"] = id
+            row["kind"] = "cron_completion"
+            row["destination"] = destination
+            row["unread"] = true
+            unreadInbox = String(decoding: try JSONSerialization.data(withJSONObject: [
+                "scope_id": "cron-scope", "notifications": [row], "unread_count": 1, "clearable_count": 1, "can_clear": true
+            ]), as: UTF8.self)
+            row["unread"] = false
+            readRecord = String(decoding: try JSONSerialization.data(withJSONObject: row), as: UTF8.self)
+        }
+    }
+
     func testSharedRecoveringNotificationDecodesWithoutEndingTheUpdate() throws {
         let fixture = try sharedContractFixture("update-notifications")
         let decoder = JSONDecoder()

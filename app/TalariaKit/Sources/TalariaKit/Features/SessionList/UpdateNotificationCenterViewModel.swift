@@ -8,10 +8,10 @@ public final class UpdateNotificationCenterViewModel {
     private static let updateTrackingTimeout: Duration = .seconds(600)
     public private(set) var notifications: [UpdateNotificationRecord] = []
     private var serverUnreadCount = 0
-    /// Only our unconfirmed writes are projected over the server's counts and task notices.
-    private var cronReadsInFlight: [String: UUID] = [:]
+    /// Exact receipts bridge the inbox and Tasks when either still has a stale projection.
+    private var cronReads: [String: CronRead] = [:]
     public var unreadCount: Int {
-        max(0, serverUnreadCount - notifications.count { $0.unread && cronReadsInFlight[$0.id] != nil })
+        max(0, serverUnreadCount - notifications.count { $0.unread && cronReads[$0.id] != nil })
     }
     private(set) var clearableCount = 0
     public private(set) var canClear = false
@@ -31,6 +31,12 @@ public final class UpdateNotificationCenterViewModel {
     private var readGeneration = 0
     private var scopeID: String?
     private let now: () -> ContinuousClock.Instant
+
+    private enum CronRead: Equatable {
+        case sending(UUID)
+        case unconfirmed
+        case confirmed
+    }
 
     private struct TrackedUpdate {
         let tabID = UUID().uuidString
@@ -93,7 +99,7 @@ public final class UpdateNotificationCenterViewModel {
         scopeID = nil
         notifications = []
         serverUnreadCount = 0
-        cronReadsInFlight.removeAll()
+        cronReads.removeAll()
         clearableCount = 0
         canClear = false
         trackedUpdate = nil
@@ -188,41 +194,54 @@ public final class UpdateNotificationCenterViewModel {
     }
 
     public func showsUnread(id: String, unread: Bool) -> Bool {
-        unread && cronReadsInFlight[id] == nil
+        unread && cronReads[id] == nil
     }
 
     public func showsUnreadCompletion(for job: CronJob) -> Bool {
         guard job.hasUnreadCompletion == true else { return false }
         guard let notices = job.completionNotifications,
-              notices.contains(where: { $0.unread && cronReadsInFlight[$0.notificationId] != nil }) else { return true }
+              notices.contains(where: { $0.unread && cronReads[$0.notificationId] != nil }) else { return true }
         return notices.contains { showsUnread(id: $0.notificationId, unread: $0.unread) }
     }
 
-    /// Acknowledge the exact notification displayed on the execution row. Reconcile a lost
-    /// response with both server projections before removing the optimistic read.
+    /// Acknowledge the displayed execution. Only a refusal or an authoritative unread
+    /// readback can undo the optimistic read. A failed poll leaves it intact.
     public func markCronCompletionRead(
         _ notice: CronCompletionNotice,
         refreshTasks: @MainActor () async -> Void
     ) async throws {
         let id = notice.notificationId
         guard showsUnread(id: id, unread: notice.unread) else { return }
-        let token = UUID()
-        cronReadsInFlight[id] = token
-        defer { if cronReadsInFlight[id] == token { cronReadsInFlight.removeValue(forKey: id) } }
-        var unconfirmedError: Error?
+        let attempt = CronRead.sending(UUID())
+        cronReads[id] = attempt
+        let result: Result<UpdateNotificationRecord, Error>
         do {
-            _ = try await client.readUpdateNotification(id: id)
+            result = .success(try await client.readUpdateNotification(id: id))
         } catch {
-            if APIError.isDefinitiveWriteFailure(error) || APIError.isCancellation(error) { throw error }
-            unconfirmedError = error
+            result = .failure(error)
         }
-        guard cronReadsInFlight[id] == token else { return }
+        guard cronReads[id] == attempt else { return }
+        if case .failure(let error) = result, APIError.isDefinitiveWriteFailure(error) {
+            cronReads.removeValue(forKey: id)
+            throw error
+        }
+        // A poll that started before this write finished cannot settle its outcome.
+        readGeneration += 1
+        switch result {
+        case .success(let record):
+            cronReads[id] = record.unread ? nil : .confirmed
+            if let index = notifications.firstIndex(where: { $0.id == id }) {
+                if notifications[index].unread && !record.unread { serverUnreadCount = max(0, serverUnreadCount - 1) }
+                notifications[index] = record
+            }
+        case .failure:
+            cronReads[id] = .unconfirmed
+        }
         async let inbox: Bool = refresh()
         await refreshTasks()
         _ = await inbox
-        if let unconfirmedError, cronReadsInFlight[id] == token,
-           notifications.first(where: { $0.id == id })?.unread != false {
-            throw unconfirmedError
+        if case .failure(let error) = result, cronReads[id] == .unconfirmed || notifications.first(where: { $0.id == id })?.unread == true {
+            throw error
         }
     }
 
@@ -291,6 +310,17 @@ public final class UpdateNotificationCenterViewModel {
         scopeID = response.scopeId
         notifications = response.notifications
         serverUnreadCount = response.unreadCount
+        for (id, state) in cronReads {
+            let notice = response.notifications.first { $0.id == id }
+            switch state {
+            case .sending: break
+            case .unconfirmed:
+                if let notice { cronReads[id] = notice.unread ? nil : .confirmed }
+            case .confirmed:
+                // Both projections use the same bounded server window.
+                if notice == nil { cronReads.removeValue(forKey: id) }
+            }
+        }
         clearableCount = response.clearableCount
         canClear = response.canClear
 
