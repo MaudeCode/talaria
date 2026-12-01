@@ -35,7 +35,7 @@ const GATEWAY_MODE_LABEL: Record<GatewayMode, () => string> = {
 type Profile = Profiles['profiles'][number]
 
 /** TAL-2143: the profile's own model and provider, or, as the server reports, that it runs on the default model. */
-const modelLine = (p: Profile): string => p.uses_default_model ? m.profile_uses_default_model() : [p.model, p.provider].filter(Boolean).join(' · ')
+const modelLine = (p: Profile): string => p.uses_default_model ? m.profile_uses_default_model() : [p.model_label, p.provider_label].filter(Boolean).join(' · ')
 
 const gatewayLabel = (p: Profile): string | undefined => p.gateway_mode ? GATEWAY_MODE_LABEL[p.gateway_mode]() : undefined
 
@@ -51,7 +51,7 @@ function announceCreated({ warnings = [], inherited = [] }: { warnings?: string[
   if (warnings.length) showRichToast({ id: 'profile-create-warnings', title: m.profile_created_warnings_title(), text: warnings.join(' · '), ttl: 0, kind: 'warning', dismissible: true, actions: [] })
 }
 
-type NewProfile = Record<string, unknown> & { name: string; default_model?: string | undefined }
+interface NewProfile { body: Record<string, unknown> & { name: string }; modelLabel: string | undefined }
 interface ProfileEdit { name: string; display_name?: string; description?: string }
 type ProfileAction = RowAction & { icon: NonNullable<RowAction['icon']> }
 
@@ -67,11 +67,11 @@ export function ProfilesPage({ name }: { name?: string | undefined } = {}) {
   const [editing, setEditing] = useState<string | null>(null)
   const onError = (e: unknown) => showErrorToast(e)
   const del = useResourceMutation({ resource: (name: string) => `profile:${name}`, queryKey: keys.profiles, effect: () => ({ remove: true }), mutationFn: (name) => api.deleteProfile(name), onSuccess: () => showToast(m.profile_deleted_toast()), onError })
-  // A new profile shows at once by its name; the server fills in the rest on its reread.
+  // Show the name and the selected catalog label at once. The server fills in the rest on reread.
   const create = useResourceMutation({
-    resource: ({ name }: NewProfile) => `profile:new:${name}`, queryKey: keys.profiles, exclusive: true,
-    effect: ({ name, default_model }) => ({ fields: { name, model: default_model } }),
-    mutationFn: (body) => api.createProfile(body), onSuccess: announceCreated, onError,
+    resource: ({ body: { name } }: NewProfile) => `profile:new:${name}`, queryKey: keys.profiles, exclusive: true,
+    effect: ({ body: { name }, modelLabel }) => ({ fields: { name, model_label: modelLabel } }),
+    mutationFn: ({ body }) => api.createProfile(body), onSuccess: announceCreated, onError,
   })
   // TAL-2093: the new name and description show at once; a refused save restores the server's values.
   const update = useResourceMutation({
@@ -213,12 +213,12 @@ function ProfileDetail({ profile: p, isActive, actions }: { profile: Profile; is
           <SettingText label={m.profile_detail_assistant_name()} id="settingsBotName" settingKey="bot_name" fallback="Hermes" maxLength={64} parse={(draft) => draft.trim() || 'Hermes'} />
         </SettingsGroup>
       )}
-      {(p.model || p.provider || isActive) && (
+      {(p.model_label || p.provider_label || isActive) && (
         <SettingsGroup id="profile-model" title={m.profile_detail_model()}>
-          {(p.model || p.provider) && (
+          {(p.model_label || p.provider_label) && (
             <SettingValues>
-              {p.model && <SettingValue label={m.profile_default_model_label()}>{p.model}</SettingValue>}
-              {p.provider && <SettingValue label={m.profile_detail_provider()}>{p.provider}</SettingValue>}
+              {p.model_label && <SettingValue label={m.profile_default_model_label()}>{p.model_label}</SettingValue>}
+              {p.provider_label && <SettingValue label={m.profile_detail_provider()}>{p.provider_label}</SettingValue>}
             </SettingValues>
           )}
           {isActive && <SettingLink label={m.profile_detail_models_link()} onClick={() => { void navigate({ to: '/settings/$section', params: { section: 'models' } }) }} />}
@@ -285,11 +285,17 @@ function CreateProfileDialog({ existing, canInherit, onClose, onSubmit }: { exis
   // TAL-2656: off unless chosen; an Agent that cannot share them offers no switch.
   const [inherit, setInherit] = useState(false)
   const valid = /^[a-z0-9][a-z0-9-]{0,63}$/.test(name.trim())
-  const submit = () => onSubmit({
-    name: name.trim(), clone_from: cloneFrom || undefined, clone_config: !!cloneFrom,
-    default_model: model || undefined, model_provider: catalogEntryById(models.data, model)?.provider_id || undefined,
-    api_key: apiKey || undefined, base_url: baseUrl || undefined, ...(canInherit && inherit ? { inherit_credentials: true } : {}),
-  })
+  const submit = () => {
+    const entry = catalogEntryById(models.data, model)
+    onSubmit({
+      body: {
+        name: name.trim(), clone_from: cloneFrom || undefined, clone_config: !!cloneFrom,
+        default_model: model || undefined, model_provider: entry?.provider_id || undefined,
+        api_key: apiKey || undefined, base_url: baseUrl || undefined, ...(canInherit && inherit ? { inherit_credentials: true } : {}),
+      },
+      modelLabel: entry?.label,
+    })
+  }
   return (
     <Dialog open onOpenChange={(o) => { if (!o) onClose() }} title={m.profile_create()}>
       <form onSubmit={(e) => { e.preventDefault(); if (valid) submit() }} className="flex flex-col gap-1">

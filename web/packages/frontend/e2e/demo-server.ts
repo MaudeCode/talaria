@@ -49,7 +49,10 @@ const DEMO_PLUGINS = [
 export async function discussionServer() {
   const sidecar = new FakeSidecar(), fixture = groupFixture(sidecar)
   const server = await bootTestServer({ sidecar, env: { TALARIA_WEB_SKIP_ONBOARDING: '1' }, deps: (deps) => {
-    deps.profiles.list = () => Promise.resolve([{ name: 'default', is_default: true, display_name: 'Writer' }, { name: 'helper', display_name: 'Reviewer' }])
+    deps.profiles.list = () => Promise.resolve([
+      { name: 'default', is_default: true, display_name: 'Writer', model: 'claude-sonnet-4-6', provider: 'anthropic' },
+      { name: 'helper', display_name: 'Reviewer' },
+    ])
   } })
   return { sidecar, fixture, server }
 }

@@ -13,7 +13,7 @@ vi.mock(import('../../api/endpoints'), async (importOriginal) => ({
     profiles: [
       { name: 'default', is_default: true, display_name: '', description: '', has_avatar: false, canonical_session: null, uses_default_model: true, name_differs: false },
       { name: 'scout', is_default: false, display_name: 'Research lead', description: 'Finds sources.', has_avatar: true, canonical_session: { session_id: 'scout-root', tip_session_id: 'scout-tip' }, uses_default_model: false, name_differs: true,
-        path: '/home/u/.hermes/profiles/scout', model: 'gpt-6-astra', provider: 'openai-codex', enabled_skills: 3, total_skills: 7, gateway_mode: 'parked' as const, has_env: true, pending_writes: 2 },
+        path: '/home/u/.hermes/profiles/scout', model: 'gpt-6-astra', provider: 'openai-codex', model_label: 'GPT 6 Astra', provider_label: 'OpenAI Codex', enabled_skills: 3, total_skills: 7, gateway_mode: 'parked' as const, has_env: true, pending_writes: 2 },
     ],
     active: 'default',
     single_profile_mode: false,
@@ -109,8 +109,8 @@ describe('ProfilesPage', () => {
   it('TAL-2143: shows the server\'s figures and, per profile, its monogram, marks, model line and gateway state', async () => {
     vi.mocked(api.fetchProfiles).mockResolvedValueOnce({
       profiles: [
-        { name: 'default', is_default: true, display_name: 'Writer', model: 'claude-sonnet-4-6', provider: 'anthropic', gateway_mode: 'own', gateway_running: true, gateway_state: 'ok', has_env: false, uses_default_model: false, name_differs: true },
-        { name: 'scratch', gateway_mode: 'stopped', gateway_running: false, gateway_state: 'idle', uses_default_model: true, name_differs: false },
+        { name: 'default', is_default: true, display_name: 'Writer', model: 'claude-sonnet-4-6', provider: 'anthropic', model_label: 'Claude Sonnet 4.6', provider_label: 'Anthropic', gateway_mode: 'own', gateway_running: true, gateway_state: 'ok', has_env: false, uses_default_model: false, name_differs: true },
+        { name: 'scratch', gateway_mode: 'stopped', gateway_running: false, gateway_state: 'idle', model_label: null, provider_label: null, uses_default_model: true, name_differs: false },
       ],
       active: 'default', single_profile_mode: false, summary: { total: 2, gateways_running: 1, active_name: 'Writer' },
     })
@@ -124,7 +124,7 @@ describe('ProfilesPage', () => {
     expect(writer.querySelector('[data-monogram]')).toHaveTextContent('W')
     expect(within(writer).getByText('default')).toBeVisible()
     expect([...writer.querySelectorAll('[data-mark]')].map((mark) => mark.textContent)).toEqual(['Default', 'Active'])
-    expect(within(writer).getByText('claude-sonnet-4-6 · anthropic')).toBeVisible()
+    expect(within(writer).getByText('Claude Sonnet 4.6 · Anthropic')).toBeVisible()
     expect(within(writer).getByText('Gateway running').closest('[data-status]')).toHaveAttribute('data-status', 'ok')
     expect(writer).not.toHaveTextContent(/\(default\)|No configuration/)
     const scratch = document.querySelector<HTMLElement>('[data-profile="scratch"]')!
@@ -165,7 +165,7 @@ describe('ProfilesPage', () => {
     const router = await renderPage()
     await screen.findByText('Research lead')
     expect(document.querySelector('[data-settings-stats]')).toBeNull()
-    await userEvent.click(screen.getByText('gpt-6-astra · openai-codex'))
+    await userEvent.click(screen.getByText('GPT 6 Astra · OpenAI Codex'))
     await vi.waitFor(() => { expect(router.state.location.search).toEqual({ name: 'scout' }) })
   })
 
@@ -195,8 +195,8 @@ describe('profile detail (TAL-2085)', () => {
     const detail = document.querySelector<HTMLElement>('[data-profile-detail="scout"]')!
     expect(within(detail).getByText('Finds sources.')).toBeVisible()
     const value = (group: string, label: string) => within(within(detail).getByRole('region', { name: group })).getByText(label).nextElementSibling?.textContent
-    expect(value('Model', 'Default model')).toBe('gpt-6-astra')
-    expect(value('Model', 'Provider')).toBe('openai-codex')
+    expect(value('Model', 'Default model')).toBe('GPT 6 Astra')
+    expect(value('Model', 'Provider')).toBe('OpenAI Codex')
     expect(value('Agent', 'Gateway')).toBe('Gateway parked')
     expect(value('Agent', 'Skills')).toBe('3 of 7')
     expect(value('Agent', 'API keys')).toBe('Configured')
@@ -291,6 +291,7 @@ describe('profile writes show their result at once (TAL-1179)', () => {
     await userEvent.type(screen.getByRole('textbox', { name: 'Base URL' }), 'http://localhost:11434{Enter}')
     expect(api.createProfile).toHaveBeenLastCalledWith({ name: 'writer', clone_config: false, default_model: '@openai-codex:gpt-6-astra', model_provider: 'openai-codex', api_key: 'sk-test-secret', base_url: 'http://localhost:11434' })
     expect(screen.queryByRole('dialog')).toBeNull()
+    expect(within(screen.getByText('writer').closest('li')!).getByText('GPT-6 Astra')).toBeVisible()
     expect(document.body.innerHTML).not.toContain('sk-test-secret')
     expect(log.mock.calls.flat().join(' ')).not.toContain('sk-test-secret')
     log.mockRestore()

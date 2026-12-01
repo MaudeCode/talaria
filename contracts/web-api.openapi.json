@@ -1046,6 +1046,28 @@
                                   "skill_count": {
                                     "type": "number"
                                   },
+                                  "model_label": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ],
+                                    "description": "TAL-2659: the display name for the configured model. Null when unset. Sent by the profile list."
+                                  },
+                                  "provider_label": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ],
+                                    "description": "TAL-2659: the display name for the configured provider. Null when unset. Sent by the profile list."
+                                  },
                                   "total_skills": {
                                     "type": "number"
                                   },
@@ -124970,6 +124992,28 @@
                           "skill_count": {
                             "type": "number"
                           },
+                          "model_label": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "TAL-2659: the display name for the configured model. Null when unset. Sent by the profile list."
+                          },
+                          "provider_label": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "TAL-2659: the display name for the configured provider. Null when unset. Sent by the profile list."
+                          },
                           "total_skills": {
                             "type": "number"
                           },
@@ -125221,6 +125265,28 @@
                           },
                           "skill_count": {
                             "type": "number"
+                          },
+                          "model_label": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "TAL-2659: the display name for the configured model. Null when unset. Sent by the profile list."
+                          },
+                          "provider_label": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "TAL-2659: the display name for the configured provider. Null when unset. Sent by the profile list."
                           },
                           "total_skills": {
                             "type": "number"
@@ -125498,6 +125564,28 @@
                         "skill_count": {
                           "type": "number"
                         },
+                        "model_label": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "TAL-2659: the display name for the configured model. Null when unset. Sent by the profile list."
+                        },
+                        "provider_label": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "TAL-2659: the display name for the configured provider. Null when unset. Sent by the profile list."
+                        },
                         "total_skills": {
                           "type": "number"
                         },
@@ -125747,6 +125835,28 @@
                         },
                         "skill_count": {
                           "type": "number"
+                        },
+                        "model_label": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "TAL-2659: the display name for the configured model. Null when unset. Sent by the profile list."
+                        },
+                        "provider_label": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "TAL-2659: the display name for the configured provider. Null when unset. Sent by the profile list."
                         },
                         "total_skills": {
                           "type": "number"

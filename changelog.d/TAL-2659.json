@@ -1,0 +1,11 @@
+{
+  "entries": [
+    {
+      "category": "Changed",
+      "summary": "Web Profiles shows readable names for models and providers.",
+      "highlight": false,
+      "components": ["web"],
+      "announce": false
+    }
+  ]
+}
