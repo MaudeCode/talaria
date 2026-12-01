@@ -3,12 +3,14 @@
     "source": "workspace",
     "path": "valuable.txt",
     "preview": "text",
+    "preview_too_large": false,
     "content": "Original"
   },
   "office": {
     "source": "workspace",
     "path": "valuable.docx",
-    "preview": "office",
+    "preview": "document",
+    "preview_too_large": false,
     "office_format": "docx",
     "editable": true,
     "content": "Original"

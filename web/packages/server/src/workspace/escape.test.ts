@@ -59,6 +59,6 @@ describe('EscapeGrants system directories', () => {
     writeFileSync(join(outside, 'plan.docx'), await docx('Goals'))
     const g = grants()
     const { token } = g.authorize(ws, 'sid', null, 'escape')
-    expect(g.read(g.resolve(ws, 'sid', null, token, 'escape/plan.docx'))).toMatchObject({ preview: 'office', content: 'Goals', editable: false, escape_read_only: true })
+    expect(g.read(g.resolve(ws, 'sid', null, token, 'escape/plan.docx'))).toMatchObject({ preview: 'document', content: 'Goals', editable: false, escape_read_only: true })
   })
 })

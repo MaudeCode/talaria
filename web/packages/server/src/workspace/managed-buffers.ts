@@ -59,5 +59,5 @@ export async function managedBuffers(ctx: RequestContext, input: { session_id: s
   }
   if (!value.supported || value.content === undefined) throw new HttpError(404, 'Managed buffer no longer exists')
   // Plain text avoids active HTML/Markdown interpretation of backend-owned buffers.
-  return { source: 'managed' as const, path: input.path, name: selected.name, content: value.content, size: value.size, preview: 'text' as const, read_only: readOnly || value.read_only !== false, write_semantics: value.write_semantics }
+  return { source: 'managed' as const, path: input.path, name: selected.name, content: value.content, size: value.size, preview: 'text' as const, preview_too_large: false, read_only: readOnly || value.read_only !== false, write_semantics: value.write_semantics }
 }

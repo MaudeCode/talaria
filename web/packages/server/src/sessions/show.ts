@@ -89,11 +89,12 @@ function fileFields(sessionId: string, rel: string, preview: FilePreview | null)
   const name = basename(rel)
   const kind = preview?.preview
   const mapped = mimeFor(rel)
+  const hasText = preview?.content !== undefined
   // A file that decoded as text is text, whatever its extension's entry in the raw route's table says.
-  const mime = preview?.mime ?? (mapped === 'application/octet-stream' && kind && kind !== 'binary' ? TEXT_MIME[kind] ?? 'text/plain' : mapped)
+  const mime = preview?.mime ?? (mapped === 'application/octet-stream' && kind && hasText ? TEXT_MIME[kind] ?? 'text/plain' : mapped)
   const mediaKind = kind === 'image' || kind === 'audio' || kind === 'video' || kind === 'pdf' ? kind : mime.startsWith('model/') ? 'file' : null
   if (mediaKind) return { mime, media: { url: rawUrl(sessionId, rel, 'inline'), name, mime, kind: mediaKind }, focus_path: null }
-  return { mime, media: null, focus_path: kind && kind !== 'binary' ? rel : null }
+  return { mime, media: null, focus_path: hasText ? rel : null }
 }
 
 /** An `html` block's frame URL and when its grant expires (seconds), minted per request. */

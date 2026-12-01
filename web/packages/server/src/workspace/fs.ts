@@ -680,14 +680,17 @@ export function readFileContent(workspace: string, rel: string, opts: { statOnly
 }
 
 /** The file's bytes and their revision come from the same anchored descriptor. */
-export function readFileSnapshot(workspace: string, rel: string): { bytes: Buffer; revision: string } {
-  const { raw, stat } = readAnchoredFile(workspace, rel, true)
-  return { bytes: raw, revision: fileRevision(stat, raw) }
+export function readFileSnapshot(workspace: string, rel: string): { bytes: Buffer; revision: string }
+export function readFileSnapshot(workspace: string, rel: string, options: { metadataOnLimit: true }): { bytes: Buffer; revision: string } | { size: number }
+export function readFileSnapshot(workspace: string, rel: string, options?: { metadataOnLimit: true }): { bytes: Buffer; revision: string } | { size: number } {
+  const file = readAnchoredFile(workspace, rel, true, options?.metadataOnLimit ?? false)
+  return 'raw' in file ? { bytes: file.raw, revision: fileRevision(file.stat, file.raw) } : file
 }
 
 function readAnchoredFile(workspace: string, rel: string, read: false): { size: number }
 function readAnchoredFile(workspace: string, rel: string, read: true): { raw: Buffer; stat: Stats }
-function readAnchoredFile(workspace: string, rel: string, read: boolean): { size: number } | { raw: Buffer; stat: Stats } {
+function readAnchoredFile(workspace: string, rel: string, read: true, metadataOnLimit: boolean): { size: number } | { raw: Buffer; stat: Stats }
+function readAnchoredFile(workspace: string, rel: string, read: boolean, metadataOnLimit = false): { size: number } | { raw: Buffer; stat: Stats } {
   const target = safeResolveWs(workspace, rel)
   let st
   try {
@@ -701,9 +704,15 @@ function readAnchoredFile(workspace: string, rel: string, read: boolean): { size
     const fst = fstatSync(fd)
     if (!fst.isFile()) throw new NotFoundError(`Not a file: ${rel}`)
     if (!read) return { size: fst.size }
-    if (fst.size > MAX_FILE_BYTES) throw new FileTooLargeError(`File too large (${fst.size} bytes, max ${MAX_FILE_BYTES})`)
+    if (fst.size > MAX_FILE_BYTES) {
+      if (metadataOnLimit) return { size: fst.size }
+      throw new FileTooLargeError(`File too large (${fst.size} bytes, max ${MAX_FILE_BYTES})`)
+    }
     const raw = readFdUpTo(fd, MAX_FILE_BYTES + 1)
-    if (raw.length > MAX_FILE_BYTES) throw new FileTooLargeError(`File exceeds ${MAX_FILE_BYTES} bytes`)
+    if (raw.length > MAX_FILE_BYTES) {
+      if (metadataOnLimit) return { size: fstatSync(fd).size }
+      throw new FileTooLargeError(`File exceeds ${MAX_FILE_BYTES} bytes`)
+    }
     return { raw, stat: fst }
   } finally {
     closeSync(fd)

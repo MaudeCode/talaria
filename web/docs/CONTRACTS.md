@@ -432,6 +432,21 @@ can change between requests, so refresh to see edits made while browsing.
 The App requests `show_hidden=1` and reads the first page. Managed buffers
 and read-only escape grants use their own listings.
 
+## Workspace file preview kinds
+
+`GET /api/file` classifies legacy and modern Word, Excel and PowerPoint files,
+iWork files, and RTF as `preview: "document"` and returns their MIME type. When
+the server extracts Office text within the existing read and archive limits, it
+also returns `office_format`, `content`, and the editability fields. Web renders
+those fields in the Office viewer and uses the existing binary download view
+for other documents. OOXML packages above the text read limit return file
+metadata without reading the package.
+
+`preview_too_large` is true for PDF, document, audio and video previews above
+26,214,400 bytes and false otherwise. The flag describes the native preview
+size policy. Downloads still use the existing raw file route and its access
+checks.
+
 ## Files HTML preview
 
 `files.read` answers an HTML file with `preview_url`,
