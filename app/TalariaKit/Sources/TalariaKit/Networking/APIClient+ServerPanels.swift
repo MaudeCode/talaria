@@ -76,6 +76,14 @@ extension APIClient {
         try await send(endpoint: .auxiliaryModels, method: "GET")
     }
 
+    public func fallbackCheck() async throws -> FallbackCheckResponse {
+        do {
+            return try await send(endpoint: .fallbackCheck, method: "GET")
+        } catch APIError.http(statusCode: 404, _) {
+            return .unsupported
+        }
+    }
+
     /// Saves one auxiliary task slot (`__reset__` returns every slot to Auto).
     /// `model` is a catalog entry id or a typed id and `provider` the entry's
     /// group `provider_id`; the server splits `@provider:` ids itself. Auto is

@@ -5,6 +5,7 @@ struct ModelsSettingsView: View {
     @Environment(\.settingsScrollAnchor) private var scrollAnchor
     let server: URL
     @State private var model: ModelsSettingsViewModel
+    @State private var fallbackReads = ScreenReads()
 
     init(server: URL) {
         self.server = server
@@ -69,9 +70,57 @@ struct ModelsSettingsView: View {
                 .accessibilityHint("Opens the models used for side tasks such as session titles.")
             }
             if let error = model.errorMessage { SettingsFootnote(error) }
+            fallbackSection
         }
         .task { await model.load() }
-        .refreshesLive(showsStatus: false) { await model.load() }
+        .task { await model.loadFallbackCheck() }
+        .refreshesLive(showsStatus: false) {
+            fallbackReads.start { await model.loadFallbackCheck() }
+            await model.load()
+        }
+        .ownsReads(fallbackReads)
+    }
+
+    private var fallbackSection: some View {
+        let setting = SettingsIndex.modelsFallbackModels
+        return SettingsSection {
+            if let error = model.fallbackError {
+                SettingsErrorFootnote(SettingsErrorText(error))
+            }
+            if let check = model.fallbackCheck {
+                if check.available != true {
+                    SettingsInfoRow(title: String(localized: "Fallback readiness is unavailable on this server."), value: "")
+                        .environment(\.settingsIndexPage, nil)
+                } else if check.entries.isEmpty {
+                    SettingsInfoRow(title: String(localized: "No fallback models configured."), value: "")
+                        .environment(\.settingsIndexPage, nil)
+                } else {
+                    ForEach(check.entries, id: \.position) { entry in
+                        fallbackRow(entry)
+                    }
+                }
+            } else if model.fallbackError == nil {
+                ProgressView()
+                    .accessibilityLabel("Loading fallback models")
+            }
+        } header: {
+            SidebarSectionHeader(setting.title)
+                .indexedSettingsRow(title: setting.title, identifier: setting.id)
+        }
+    }
+
+    private func fallbackRow(_ entry: FallbackCheckResponse.Entry) -> some View {
+        let verdict: (label: String, tone: Color) = switch entry.status {
+        case "ready": (String(localized: "Ready"), .green)
+        case "config": (String(localized: "Check Configuration"), .orange)
+        case "auth": (String(localized: "Needs Credentials"), .orange)
+        default: (String(localized: "Readiness Unknown"), .secondary)
+        }
+        let detail = [entry.providerLabel, entry.error].compactMap { $0 }.joined(separator: "\n")
+        return SettingsStatusRow(
+            title: entry.model, systemImage: "cpu", status: verdict.label, tone: verdict.tone,
+            detail: detail, accessibilityIdentifier: "\(SettingsIndex.modelsFallbackModels.id)-\(entry.position)"
+        )
     }
 
     private var defaultModelLabel: String {

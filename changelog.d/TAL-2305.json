@@ -1,0 +1,15 @@
+{
+  "entries": [
+    {
+      "category": "Added",
+      "summary": "Settings › Models shows whether each fallback model is configured and has usable credentials.",
+      "highlight": false,
+      "components": ["app"],
+      "announcement": {
+        "title": "Check your fallback models",
+        "description": "See which fallback models are configured and ready before starting a chat.",
+        "icon": "model"
+      }
+    }
+  ]
+}

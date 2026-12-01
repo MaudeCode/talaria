@@ -113,6 +113,7 @@ public enum Endpoint: Sendable {
     case commandsExec
     case defaultModel
     case auxiliaryModels
+    case fallbackCheck
     case setModel
     case reasoning(model: String? = nil, provider: String? = nil, sessionID: String? = nil, auxiliaryTask: String? = nil)
     case personalities
@@ -419,6 +420,8 @@ public enum Endpoint: Sendable {
             return "/api/default-model"
         case .auxiliaryModels:
             return "/api/model/auxiliary"
+        case .fallbackCheck:
+            return "/api/model/fallback"
         case .setModel:
             return "/api/model/set"
         case .reasoning:
