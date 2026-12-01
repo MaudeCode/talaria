@@ -45,7 +45,9 @@ if [[ -n "${CI:-}" && "$(uname -s)" == Linux ]]; then
   with_deps=--with-deps
   if [[ -n "$apt_cache" ]] && compgen -G "$apt_cache/*.deb" >/dev/null; then
     echo "Installing Chromium's system packages offline from $apt_cache ($(compgen -G "$apt_cache/*.deb" | wc -l) .debs)"
-    if sudo dpkg -i "$apt_cache"/*.deb >/dev/null; then
+    # The set can upgrade a package the image already has (libasound2-data and libasound2t64): without
+    # --auto-deconfigure, dpkg refuses the first one's Breaks on the installed second and leaves both broken (TAL-2801).
+    if sudo dpkg -i --auto-deconfigure "$apt_cache"/*.deb >/dev/null; then
       with_deps=""
     else
       # A partial dpkg run leaves packages unconfigured; let apt repair them before Playwright's own apt install.
