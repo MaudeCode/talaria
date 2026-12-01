@@ -1,10 +1,11 @@
 /** TAL-2162: the display states Settings › System renders for disk, Web and Agent health, and the Agent figure. */
-import { readFileSync, writeFileSync } from 'node:fs'
+import { readFileSync, statfsSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { FakeSidecar } from '../sidecar/fake.js'
 import { bootTestServer } from '../test/harness.js'
-import { agentDisplay, diskLevel, systemDisplay } from './health.js'
+import { agentDisplay, diskLevel, systemDisplay, systemHealth } from './health.js'
 import { updatesCheckView } from './updates.js'
 
 describe('disk display level', () => {
@@ -49,6 +50,22 @@ describe('health display states', () => {
       const check = (await (await s.get('/api/updates/check')).json()) as { agent: { state: string; figure_tone: unknown } }
       expect(check.agent).toMatchObject({ state: 'off', figure_tone: 'warning' })
     } finally { await s.close() }
+  })
+})
+
+describe('System disk volume', () => {
+  it('measures the state directory\'s volume, never the home directory\'s', async () => {
+    // TAL-2798: in Docker the home sits on the image filesystem and the state on a bind mount; an unreadable home stands in for that other volume.
+    const s = await bootTestServer({ sidecar: new FakeSidecar(), home: join(tmpdir(), `talaria-missing-home-${process.pid}`) })
+    try {
+      const system = (await (await s.get('/api/system/health')).json()) as { status: string; disk: { total_bytes: number } | null }
+      const volume = statfsSync(s.state)
+      expect(system).toMatchObject({ status: 'ok', disk: { total_bytes: volume.blocks * volume.bsize } })
+    } finally { await s.close() }
+  })
+
+  it('a missing state directory leaves disk unavailable with no fallback', () => {
+    expect(systemHealth(join(tmpdir(), `talaria-missing-state-${process.pid}`), {})).toMatchObject({ status: 'partial', disk: null, errors: [{ metric: 'disk', code: 'disk_unavailable' }] })
   })
 })
 

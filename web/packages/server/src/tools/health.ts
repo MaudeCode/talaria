@@ -123,8 +123,8 @@ async function tailLines(handle: FileHandle, size: number, tail: number, signal?
 const checkedAt = (): string => new Date().toISOString().replace(/\.\d{3}Z$/, 'Z')
 const clamp = (v: number): number => Math.max(0, Math.min(100, Math.round(v * 10) / 10))
 
-/** Python `build_system_health_payload` with Node primitives (loadavg-based CPU, statfs on the home volume). */
-export function systemHealth(home: string, runtime: Dict): Dict {
+/** Python `build_system_health_payload` with Node primitives (loadavg-based CPU, statfs on the volume holding Web's state). */
+export function systemHealth(stateDir: string, runtime: Dict): Dict {
   const errors: { metric: string; code: string }[] = []
   let cpu: Dict | null = null
   let memory: Dict | null = null
@@ -138,8 +138,9 @@ export function systemHealth(home: string, runtime: Dict): Dict {
     const used = total - freemem()
     memory = { used_bytes: used, total_bytes: total, percent: clamp((used / total) * 100) }
   } catch { errors.push({ metric: 'memory', code: 'memory_unavailable' }) }
+  // TAL-2798: never the home directory or `/`; in Docker those sit on the image filesystem, not the state's bind mount.
   try {
-    const fs = statfsSync(home)
+    const fs = statfsSync(stateDir)
     const total = fs.blocks * fs.bsize
     const used = total - fs.bavail * fs.bsize
     if (total <= 0) throw new Error('disk_unavailable')
