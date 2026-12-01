@@ -5,10 +5,10 @@ run-name: Release ${{ inputs.tag }}
 # (tag) and a commit (sha): any commit on main after the last release, frozen at preflight whatever merges afterwards.
 # Preflight refuses anything but a dispatch on main under an unused later version, a commit not after the last release,
 # or one whose workflow files differ from main's, and plans the components that changed since the last published
-# release set. It does not wait for main CI (TAL-2396): preflight reports which named suites main CI already passed on
-# the exact commit, the release reuses those and runs every other one itself. The release job builds, gates and publishes Relay, Web, the App and the
-# release-set manifest; its last job creates the changed components' tags and then the root vX.Y.Z tag. A release that
-# fails before then leaves no version tag, so the same version is dispatched again.
+# release set. The release reuses suites that main CI already passed on the exact commit and runs the rest without
+# waiting for CI (TAL-2396). The release job builds, gates and publishes Relay, Web, the App and the release-set
+# manifest. Its last job creates the changed components' tags and then the root vX.Y.Z tag. A release that fails
+# before then leaves no version tag, so the same version is dispatched again.
 # npm's trusted publisher, release-set.yml, publish.py, ios-release-build.yml and recover.py all authorize this file
 # by name: production-cutover.yml@refs/heads/main.
 
@@ -37,18 +37,19 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
-      actions: read # preflight reads main CI's push run on the commit for the checks it already passed
+      actions: read # preflight looks up passed checks on the release commit, including main's daily full CI run
     outputs:
       tag: ${{ steps.check.outputs.tag }}
       sha: ${{ steps.check.outputs.sha }}
       checks: ${{ steps.check.outputs.checks }}
+      runs: ${{ steps.check.outputs.runs }}
       request: ${{ steps.plan.outputs.request }}
       previous: ${{ steps.plan.outputs.previous }}
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
       - id: check
-        uses: MaudeCode/.github/actions/release-preflight@7142f8bc63e5e63cdc7d0c4605f3a283de59624c
+        uses: MaudeCode/.github/actions/release-preflight@1e17ee3001c803227e0a82bd9e9a7ae8d278382f
         with:
           tag: ${{ inputs.tag }}
           sha: ${{ inputs.sha }}
@@ -59,29 +60,8 @@ jobs:
           checks: |
             ci.yml: App / App hosted tests
             ci.yml: web / frontend / checks
-            ci.yml: web / frontend / e2e (1/6)
-            ci.yml: web / frontend / e2e (2/6)
-            ci.yml: web / frontend / e2e (3/6)
-            ci.yml: web / frontend / e2e (4/6)
-            ci.yml: web / frontend / e2e (5/6)
-            ci.yml: web / frontend / e2e (6/6)
-            ci.yml: web / server (json storage, 1/3)
-            ci.yml: web / server (json storage, 2/3)
-            ci.yml: web / server (json storage, 3/3)
-            ci.yml: web / server (json storage, latency)
-            ci.yml: web / server (json storage, checks)
-            ci.yml: web / server (jsonl storage, 1/3)
-            ci.yml: web / server (jsonl storage, 2/3)
-            ci.yml: web / server (jsonl storage, 3/3)
-            ci.yml: web / server (jsonl storage, latency)
-            ci.yml: web / server (sqlite storage, 1/3)
-            ci.yml: web / server (sqlite storage, 2/3)
-            ci.yml: web / server (sqlite storage, 3/3)
-            ci.yml: web / server (sqlite storage, latency)
-            ci.yml: web / server (postgres storage, 1/3)
-            ci.yml: web / server (postgres storage, 2/3)
-            ci.yml: web / server (postgres storage, 3/3)
-            ci.yml: web / server (postgres storage, latency)
+            ci.yml: web / frontend / e2e (*
+            ci.yml: web / server (*
             ci.yml: relay / check
 
       # The workflow revision's release tooling plans the frozen commit, which its full history contains (TAL-2396).
@@ -128,7 +108,7 @@ jobs:
     timeout-minutes: 5
     permissions: { contents: read, statuses: write, pull-requests: read, actions: read }
     steps:
-      - uses: MaudeCode/.github/actions/release-freeze@20b180ba0237e316fcc65d83ed4e8f19ac5e16a7
+      - uses: MaudeCode/.github/actions/release-freeze@1e17ee3001c803227e0a82bd9e9a7ae8d278382f
         with: { mode: start, workflow: production-cutover.yml }
       # A workflow change that merged between preflight's check and the freeze would still break the tags, so compare
       # again now that no other can merge.
@@ -165,6 +145,7 @@ jobs:
       dry_run: false
       release_tag: ${{ needs.preflight.outputs.tag }}
       checks: ${{ needs.preflight.outputs.checks }}
+      runs: ${{ needs.preflight.outputs.runs }}
 
   thaw:
     needs: [preflight, freeze, release]
@@ -173,5 +154,5 @@ jobs:
     timeout-minutes: 5
     permissions: { statuses: write, pull-requests: read, actions: read }
     steps:
-      - uses: MaudeCode/.github/actions/release-freeze@20b180ba0237e316fcc65d83ed4e8f19ac5e16a7
+      - uses: MaudeCode/.github/actions/release-freeze@1e17ee3001c803227e0a82bd9e9a7ae8d278382f
         with: { mode: end, workflow: production-cutover.yml }

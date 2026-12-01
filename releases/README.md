@@ -90,16 +90,17 @@ No release waits for main CI (TAL-2396). Each component a release ships needs
 its own suite to have passed on the exact release source, dry runs included: the
 App's simulator-hosted unit tests (TAL-1550), Web's server suite on every
 storage backend with its frontend checks and Playwright shards, and Relay's
-suite. `production-cutover.yml` names every job of those suites in main CI in
-the shared `release-preflight`'s `checks` input (`ci.yml: <job name>`), and
-preflight reports which of them already succeeded in the newest ci.yml push run
-on the commit. A job that passed counts even when a sibling failed; one that is
-running, skipped or absent does not, and nothing waits for it. Web has no single
-job for its suite, so every server and frontend job is named, and
-`test_publication.py` keeps that list equal to `web-verify.yml`'s matrices; its
-sidecar matrix is left out because the Agent gate runs it against every
-supported Agent release. `prepare` reuses a suite only when every one of its
-named jobs passed (`check_results.py reused`), which skips that suite's release
+suite. `production-cutover.yml` names individual jobs and the Web server and
+full Playwright matrices in the shared `release-preflight` action's `checks`
+input. Each matrix uses a job-name prefix ending in `*`. A prefix must match
+at least one job, and every match must pass. The changed-specs Playwright job
+has its own name. The Agent gate runs the sidecar matrix against every supported
+Agent release. For each check, preflight looks at the newest run that ran it on
+the release commit. A release cut from the commit of main's daily full CI run
+can reuse its checks, as it can from a push run. A skipped or absent job leaves
+preflight looking for another run on the same commit. A failed or running job
+counts as not passed, and the release waits on nothing. `prepare` links the CI
+runs in the release summary when it reuses a suite and skips that suite's release
 job: `app-hosted-tests` (`app-tests.yml` in hosted mode: the App build and four
 TalariaTests shards), `web-tests` (`web-verify.yml` without the sidecar matrix)
 or `relay-tests` (`relay-verify.yml`), each at the selected commit. Otherwise

@@ -649,9 +649,11 @@ class PublicationTests(unittest.TestCase):
         document = workflow("release-set.yml")
         jobs = document["jobs"]
         lookup = next(step for step in jobs["prepare"]["steps"] if step.get("id") == "reuse")
-        self.assertEqual((lookup["run"], lookup["env"]), ('python3 releases/check_results.py reused | tee -a "$GITHUB_OUTPUT"',
-                                                         {"CHECKS": "${{ inputs.checks }}"}))
+        self.assertEqual((lookup["run"], lookup["env"]), ('python3 releases/check_results.py reused >> "$GITHUB_OUTPUT"',
+                                                         {"CHECKS": "${{ inputs.checks }}", "RUNS": "${{ inputs.runs }}",
+                                                          "RELEASE_PLAN": "${{ runner.temp }}/release-plan/plan.json"}))
         self.assertEqual(document["on"]["workflow_call"]["inputs"]["checks"]["default"], "{}")
+        self.assertEqual(document["on"]["workflow_call"]["inputs"]["runs"]["default"], "{}")
         for job, component, output in (("app-hosted-tests", "app", "hosted_tests"), ("web-tests", "web", "web_tests"),
                                         ("relay-tests", "relay", "relay_tests")):
             with self.subTest(suite=job):
@@ -750,14 +752,12 @@ class PublicationTests(unittest.TestCase):
             return str(job.get("runs-on", "")).startswith(("xcode-", "macos-"))
 
         # The called workflows' macOS jobs. app-tests.yml in hosted mode without package tests runs its build beside the
-        # shards it lets run at once; its package-test job needs another mode, a selective hosted lane or the package
-        # tests, and its package-repeat job a pull request's plan (TAL-2402), which a release never passes.
+        # shards it lets run at once; its package-test job needs another mode or a selective hosted lane.
         app_tests, ios_build = workflow("app-tests.yml")["jobs"], workflow("ios-release-build.yml")["jobs"]
         self.assertEqual({name for name, job in app_tests.items() if macos(job)},
-                         {"app-build", "package-test", "package-repeat", "app-test"})
+                         {"app-build", "package-test", "app-test"})
         self.assertEqual(app_tests["package-test"]["if"],
                          "(inputs.mode != 'hosted' || inputs.hosted_lane != 'full') && inputs.package_tests")
-        self.assertEqual(app_tests["package-repeat"]["if"], "fromJSON(inputs.plan || '{}').lanes.TalariaKitTests.repeat[0] != null")
         self.assertEqual(app_tests["app-test"]["strategy"]["max-parallel"], "${{ inputs.shards_at_once }}")
         self.assertEqual({name for name, job in ios_build.items() if macos(job)}, {"build"})
 
@@ -911,39 +911,66 @@ class PublicationTests(unittest.TestCase):
                     check({**unchanged, job: {"result": "success"}}, "build", True)
         # A suite is reused only when release-preflight reported every one of its named jobs passed; a dry run names none.
         hosted, web, relay = "ci.yml: App / App hosted tests", "ci.yml: web / frontend / checks", "ci.yml: relay / check"
-        server = "ci.yml: web / server (json storage, 1/3)"
+        server = "ci.yml: web / server (*"
         self.assertEqual(reused({hosted: True, web: True, server: False, relay: True, "ci.yml: Unrelated": False}),
                          {"hosted_tests": True, "web_tests": False, "relay_tests": True})
         self.assertEqual(reused({}), {"hosted_tests": False, "web_tests": False, "relay_tests": False})
 
-    def test_preflight_names_every_job_of_each_suite_the_release_may_reuse(self):
-        # Web has no single job for its suite, so the release names every server and frontend job; one left out would
-        # let a failure in it pass as reuse. The list must match the workflow's matrices exactly (TAL-2396).
-
-
+    def test_preflight_suite_prefixes_select_only_the_full_web_matrices(self):
         check = workflow("production-cutover.yml")["jobs"]["preflight"]["steps"][0]
         named = check["with"]["checks"].splitlines()
         verify = workflow("web-verify.yml")["jobs"]
         matrix = verify["server"]["strategy"]["matrix"]
         server = {(storage, shard) for storage in matrix["storage"] for shard in matrix["shard"]} - {
             (item["storage"], item["shard"]) for item in matrix["exclude"]}
-        expected = {"ci.yml: App / App hosted tests", "ci.yml: relay / check", "ci.yml: web / frontend / checks",
-                    *(f"ci.yml: web / server ({storage} storage, {shard})" for storage, shard in server),
-                    *(f"ci.yml: web / frontend / e2e ({shard}/6)" for shard in verify["frontend-e2e"]["strategy"]["matrix"]["shard"])}
-        self.assertEqual(len(named), len(set(named)))
-        self.assertEqual(set(named), expected)
-        # The names are the ones ci.yml's runs carry: its job ids, and the called workflows' job names.
-        self.assertEqual((verify["server"]["name"], verify["frontend-checks"]["name"], verify["frontend-e2e"]["name"]),
-                         ("server (${{ matrix.storage }} storage, ${{ matrix.shard }})", "frontend / checks",
-                          "frontend / e2e (${{ matrix.shard }}/6)"))
-        # A pull request's narrower Playwright run carries a name of its own, so it never counts as a full shard (TAL-2391).
-        self.assertNotIn(f"ci.yml: web / {verify['frontend-e2e-specs']['name']}", named)
+        shards = verify["frontend-e2e"]["strategy"]["matrix"]["shard"]
+        server_names = {f"server ({storage} storage, {shard})" for storage, shard in server}
+        browser_names = {f"frontend / e2e ({shard}/6)" for shard in shards}
+        server_template = verify["server"]["name"]
+        browser_template = verify["frontend-e2e"]["name"]
+        # Other jobs' names retain their literal prefixes, including the dynamic sidecar matrix.
+        web_jobs = [job.get("name", key) for key, job in verify.items() if key not in ("server", "frontend-e2e")]
+        web_jobs.extend(server_template.replace("${{ matrix.storage }}", storage).replace("${{ matrix.shard }}", shard)
+                        for storage, shard in server)
+        web_jobs.extend(browser_template.replace("${{ matrix.shard }}", str(shard)) for shard in shards)
+        suites = {"server (*": server_names, "frontend / e2e (*": browser_names}
+        for prefix, expected in suites.items():
+            with self.subTest(prefix=prefix):
+                self.assertCountEqual([job for job in web_jobs if job.startswith(prefix[:-1])], expected)
+
+        self.assertCountEqual(named, ["ci.yml: App / App hosted tests", "ci.yml: relay / check",
+                                      f"ci.yml: web / {verify['frontend-checks']['name']}",
+                                      *(f"ci.yml: web / {prefix}" for prefix in suites)])
         self.assertEqual(set(workflow("relay-verify.yml")["jobs"]), {"check"})
         ci = workflow("ci.yml")["jobs"]
         self.assertEqual({name: ci[name]["uses"] for name in ("web", "relay")},
                          {"web": "./.github/workflows/web-verify.yml", "relay": "./.github/workflows/relay-verify.yml"})
         self.assertEqual(ci["app"]["name"], "App")
         self.assertEqual(workflow("app-tests.yml")["jobs"]["app-test-gate"]["name"], "App hosted tests")
+
+    def test_reuse_summary_links_each_changed_suites_ci_runs(self):
+        app = "ci.yml: App / App hosted tests"
+        server = "ci.yml: web / server (*"
+        browser = "ci.yml: web / frontend / e2e (*"
+        frontend = "ci.yml: web / frontend / checks"
+        relay = "ci.yml: relay / check"
+        push = "https://github.com/MaudeCode/talaria/actions/runs/1"
+        daily = "https://github.com/MaudeCode/talaria/actions/runs/2"
+        with TemporaryDirectory() as directory:
+            plan = Path(directory) / "plan.json"
+            plan.write_text(json.dumps({"changed": {"app": True, "web": True, "relay": False}}))
+            summary = Path(directory) / "summary.md"
+            env = {**os.environ, "CHECKS": json.dumps(dict.fromkeys((app, server, browser, frontend, relay), True)),
+                   "RUNS": json.dumps({app: daily, server: daily, browser: daily, frontend: push, relay: push}),
+                   "GITHUB_STEP_SUMMARY": str(summary), "RELEASE_PLAN": str(plan)}
+            result = subprocess.run([sys.executable, "releases/check_results.py", "reused"],
+                                    cwd=ROOT, env=env, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            actual = summary.read_text() if summary.exists() else ""
+            self.assertIn(f"- App: [CI run]({daily})", actual)
+            self.assertIn(f"- Web: [CI run 1]({daily}), [CI run 2]({push})", actual)
+            self.assertNotIn("Relay:", actual)
+            self.assertEqual(result.stdout.splitlines(), ["hosted_tests=true", "web_tests=true", "relay_tests=true"])
 
     def test_production_requires_trusted_main_dispatch_and_exact_source(self):
         plan = {"dryRun": False, "releaseSet": "a" * 40}

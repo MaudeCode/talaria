@@ -40,7 +40,7 @@ class TestIOSRunnerTest < Minitest::Test
     # One status per shard, so a passing shard never replaces another shard's failure (TAL-1550). A selected run's and
     # a diagnostic's statuses have names of their own, so neither replaces a full run's (TAL-2390), and so do the
     # repeats' (TAL-2402).
-    assert_equal("${{ inputs.diagnostic && format('App test diagnostics {0}', github.run_id) || matrix.repeat && 'App repeated test failures' || matrix.duo && 'App native Duo test failures' || format('{0} {1}', " \
+    assert_equal("${{ inputs.diagnostic && format('App test diagnostics {0}', github.run_id) || matrix.duo && 'App native Duo test failures' || format('{0} {1}', " \
                  "inputs.hosted_lane == 'explicit' && 'App selected hosted test failures' || 'App hosted test failures', matrix.shard) }}",
                  shard["env"]["FAILURE_STATUS"])
     assert_equal("${{ github.token }}", test["env"]["GH_TOKEN"])
@@ -410,7 +410,7 @@ class TestIOSRunnerTest < Minitest::Test
     assert_equal({ "type" => "number", "default" => 4 }, app_tests[true]["workflow_call"]["inputs"]["shards_at_once"])
     # The repeat shard runs a pull request's added and changed tests under its own name (TAL-2402), and so does the
     # native Duo shard (TAL-1456).
-    assert_equal("${{ matrix.repeat && 'App repeated tests' || matrix.duo && 'App native Duo tests' || format('{0} {1}', inputs.hosted_lane == 'explicit' && 'App selected hosted tests' || 'App hosted tests', matrix.shard) }}",
+    assert_equal("${{ matrix.duo && 'App native Duo tests' || format('{0} {1}', inputs.hosted_lane == 'explicit' && 'App selected hosted tests' || 'App hosted tests', matrix.shard) }}",
                  shard["name"])
     # The native Duo shard boots the Duo the pool's selection script finds or creates; without a compatible runtime it
     # records its skip reason as its receipt and runs no simulator step (TAL-1456).
@@ -467,19 +467,15 @@ class TestIOSRunnerTest < Minitest::Test
     # A failing run still reports, and the step still fails.
     assert_includes(test, '-parallel-testing-enabled NO || status=$?')
     assert_match(/exit "\$\{status\}"\n\z/, test)
-    # Main pushes, manual runs and labelled pull requests run the hosted tests; other pull requests only build and run
-    # the package tests (TAL-1896). A labelled pull request whose plan reaches no hosted test only builds, and a pull
-    # request or a main push passes its plan's lanes; a manual run, or a failed classification, runs both targets in full
-    # (TAL-2390, TAL-2544).
-    # Without the label a pull request still runs its explicit hosted identifiers, and repeats the hosted tests it adds
-    # or changes; an unlabelled full hosted target runs only those repeats (TAL-2402).
+    # The router picks the hosted lane before the workflow dispatches App jobs.
+    # An empty hosted lane builds without invoking the simulator jobs.
     app = workflow_jobs("ci.yml").fetch("app")
     assert_equal("./.github/workflows/app-tests.yml", app["uses"])
-    assert_equal("${{ (needs.changes.result != 'success' || needs.changes.outputs.app != 'false') && ((github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'hosted-tests') || needs.changes.outputs.app_hosted == 'explicit' || needs.changes.outputs.app_hosted_repeat == 'true') && needs.changes.outputs.app_hosted != 'empty' && 'hosted' || 'build') || 'contracts' }}",
+    assert_equal("${{ (needs.changes.result != 'success' || needs.changes.outputs.app != 'false') && (needs.changes.outputs.app_hosted != 'empty' && 'hosted' || 'build') || 'contracts' }}",
                  app["with"]["mode"])
     assert_equal(["${{ needs.changes.result != 'success' || needs.changes.outputs.app_package != 'empty' }}",
                   "${{ needs.changes.result == 'success' && needs.changes.outputs.app_package || 'full' }}",
-                  "${{ github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'hosted-tests') && needs.changes.outputs.app_hosted == 'full' && 'empty' || (needs.changes.result == 'success' && needs.changes.outputs.app_hosted || 'full') }}",
+                  "${{ needs.changes.result == 'success' && needs.changes.outputs.app_hosted || 'full' }}",
                   "${{ needs.changes.result == 'success' && needs.changes.outputs.app_plan || '' }}"],
                  app["with"].values_at("package_tests", "package_lane", "hosted_lane", "plan"))
     # Every run keeps the hosted tests' performance budget measurements.
