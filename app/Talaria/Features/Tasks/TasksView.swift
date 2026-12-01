@@ -137,8 +137,8 @@ private extension TasksView {
             ) {
                 ForEach(viewModel.recentCompletions) { completion in
                     if let job = viewModel.job(for: completion) {
-                        SectionSelectionRow(item: .task(id: job.id), selection: $selection) {
-                            CronCompletionRowView(completion: completion)
+                        taskRow(job) {
+                            CronCompletionRowView(completion: completion, job: job)
                         }
                     } else {
                         CronCompletionRowView(completion: completion)
@@ -165,7 +165,7 @@ private extension TasksView {
                     .sidebarRow(isSelected: false)
             }
             ForEach(viewModel.jobs) { job in
-                SectionSelectionRow(item: .task(id: job.id), selection: $selection) {
+                taskRow(job) {
                     CronJobRowView(
                         job: job,
                         isRunning: viewModel.isRunning(job),
@@ -174,6 +174,55 @@ private extension TasksView {
                 }
             }
         }
+    }
+
+    func taskRow<Content: View>(_ job: CronJob, @ViewBuilder content: () -> Content) -> some View {
+        let selected = if case .task(let id, let history) = selection {
+            id == job.id && (history == nil || job.ownerProfile == history?.profile)
+        } else {
+            false
+        }
+        return SectionSelectionRow(
+            isSelected: selected,
+            action: { selection = .task(id: job.id) },
+            icon: { EmptyView() },
+            label: content
+        )
+    }
+}
+
+/// The inbox can name a task before the Tasks list has loaded its current profile.
+struct MissingTaskHistoryView: View {
+    let tasks: TasksViewModel
+    let onAPIError: (Error) -> Void
+    @State private var checked = false
+    @State private var reads = ScreenReads()
+
+    var body: some View {
+        Group {
+            if !checked || tasks.isLoading {
+                ProgressView("Loading tasks...")
+            } else if let error = tasks.errorMessage {
+                ContentUnavailableView {
+                    Label("Could Not Load Tasks", systemImage: "exclamationmark.triangle")
+                } description: {
+                    Text(error)
+                } actions: {
+                    Button("Try Again") { reads.start { await load() } }
+                }
+            } else {
+                ContentUnavailableView("Task Unavailable", systemImage: "calendar.badge.clock")
+            }
+        }
+        .task { await load() }
+        .ownsReads(reads)
+    }
+
+    private func load() async {
+        await tasks.load()
+        guard !Task.isCancelled else { return }
+        checked = true
+        if let error = tasks.lastError { onAPIError(error) }
     }
 }
 
@@ -208,6 +257,8 @@ struct CronStoreHealthBanner: View {
 
 private struct CronCompletionRowView: View {
     let completion: CronRecentCompletion
+    var job: CronJob?
+    @Environment(UpdateNotificationCenterViewModel.self) private var notifications: UpdateNotificationCenterViewModel?
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -215,6 +266,9 @@ private struct CronCompletionRowView: View {
                 Text(completion.displayName)
                     .font(.headline)
                     .lineLimit(2)
+                if let job, notifications?.showsUnreadCompletion(for: job) ?? (job.hasUnreadCompletion == true) {
+                    UnreadIndicator(label: "Unread completion")
+                }
                 Text(completion.completedAt?.formatted(date: .abbreviated, time: .shortened) ?? String(localized: "Not available"))
                     .font(.footnote)
                     .foregroundStyle(.secondary)
@@ -222,16 +276,26 @@ private struct CronCompletionRowView: View {
 
             Spacer(minLength: 8)
 
-            switch completion.outcome {
-            case .succeeded:
-                StatusBadge(text: String(localized: "Completed"), color: .green)
-            case .failed:
-                StatusBadge(text: String(localized: "Failed"), color: .red)
-            case .unknown:
-                StatusBadge(text: String(localized: "Unknown"), color: .secondary)
-            }
+            CronCompletionStatus(outcome: completion.outcome)
         }
         .padding(.vertical, 4)
         .accessibilityElement(children: .combine)
+    }
+}
+
+struct CronCompletionStatus: View {
+    let outcome: CronRecentCompletion.Outcome
+
+    var body: some View {
+        switch outcome {
+        case .succeeded:
+            StatusBadge(text: String(localized: "Completed"), color: .green)
+        case .failed:
+            StatusBadge(text: String(localized: "Failed"), color: .red)
+        case .cancelled:
+            StatusBadge(text: String(localized: "Stopped"), color: .secondary)
+        case .unknown:
+            StatusBadge(text: String(localized: "Unknown"), color: .secondary)
+        }
     }
 }

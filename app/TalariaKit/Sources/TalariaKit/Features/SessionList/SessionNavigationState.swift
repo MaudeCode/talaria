@@ -181,10 +181,15 @@ public struct SessionNavigationState: Equatable, Sendable {
         guard let root = AppSection(utility) else { return }
         rootRevision += 1
         newChatSessionID = nil
-        destination = .utility(utility)
         section = root
+        if case .taskHistory(let history) = utility {
+            destination = .utility(.tasks)
+            selectedItem = .task(id: history.jobID, history: history)
+        } else {
+            destination = .utility(utility)
+            selectedItem = nil
+        }
         selectedSectionSession = nil
-        selectedItem = nil
     }
 
     public mutating func pushSectionSession(_ session: SessionSummary) {

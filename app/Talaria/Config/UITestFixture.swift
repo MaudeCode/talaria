@@ -79,6 +79,7 @@ struct UITestFixtureEnvironment {
     /// Serves Tasks with an unwritable cron store, a recovered job's last failure and a job another process runs (TAL-835).
     nonisolated static let unwritableCronStoreArgument = "--ui-test-unwritable-cron-store"
     nonisolated static let cronResponseWrappingArgument = "--ui-test-cron-response-wrapping"
+    nonisolated static let cronCompletionNotificationsArgument = "--ui-test-cron-completion-notifications"
     /// Lists two running chats and one waiting on an approval ahead of the idle ones, as the server orders them (TAL-1460).
     nonisolated static let runMonitorArgument = "--ui-test-run-monitor"
     /// Reports the hinge partly open to the Chats list, which no simulator pose produces on the Duo's outer display
@@ -586,6 +587,7 @@ final class UITestFixtureURLProtocol: URLProtocol {
         answeredPaths.withLock { $0 = [] }
         targetedDirectoryReads.withLock { $0 = [] }
         cronResponseWrapping.withLock { $0 = false }
+        cronCompletionReads.withLock { $0.removeAll() }
         targetedQuotaReads.withLock { $0 = [] }
         transcriptReads = 0
         isSignedIn.withLock { $0 = false }
@@ -996,6 +998,10 @@ final class UITestFixtureURLProtocol: URLProtocol {
 
     private static func responseData(for request: URLRequest) -> Data {
         guard let url = request.url else { return json([:]) }
+        if ProcessInfo.processInfo.arguments.contains(UITestFixtureEnvironment.cronCompletionNotificationsArgument),
+           let completionResponse = cronCompletionResponse(for: request) {
+            return completionResponse
+        }
         switch url.path {
         case "/v1/devices/fixture-device" where request.httpMethod == "PUT":
             return json(["ok": true])

@@ -326,6 +326,7 @@ public struct UpdateNotificationRecord: Decodable, Equatable, Identifiable, Send
 
     public let id: String
     let kind: String
+    public var isCronCompletion: Bool { kind == "cron_completion" }
     let target: String?
     public let phase: String
     public let severity: String
@@ -369,8 +370,23 @@ public struct UpdateNotificationAction: Decodable, Equatable, Identifiable, Send
 }
 
 public struct UpdateNotificationDestination: Decodable, Equatable, Sendable {
+    public struct TaskHistory: Hashable, Sendable {
+        public let jobID: String
+        public let profile: String
+        public let executionID: String
+    }
+
     public let key: String
     public let label: String
+    private let jobId: String?
+    private let profile: String?
+    private let executionId: String?
+
+    public var taskHistory: TaskHistory? {
+        guard key == "tasks.history", let jobId, !jobId.isEmpty, let profile, !profile.isEmpty,
+              let executionId, !executionId.isEmpty else { return nil }
+        return TaskHistory(jobID: jobId, profile: profile, executionID: executionId)
+    }
 }
 
 public enum UpdateNotificationTimestamp {

@@ -164,15 +164,20 @@ struct UpdateNotificationsSheet: View {
                         ForEach(viewModel.notifications) { notification in
                             UpdateNotificationRow(
                                 notification: notification,
+                                showsUnread: viewModel.showsUnread(id: notification.id, unread: notification.unread),
                                 isPerforming: { viewModel.isPerforming($0, for: notification) },
                                 perform: { action in
                                     Task { await viewModel.perform(action, for: notification); handleError() }
                                 },
                                 openDestination: { destination in
-                                    Task {
-                                        await viewModel.markRead(notification)
-                                        handleError()
+                                    if notification.isCronCompletion {
                                         openDestination(destination)
+                                    } else {
+                                        Task {
+                                            await viewModel.markRead(notification)
+                                            handleError()
+                                            openDestination(destination)
+                                        }
                                     }
                                 }
                             )
@@ -221,6 +226,8 @@ struct UpdateNotificationsSheet: View {
 
 private struct UpdateNotificationRow: View {
     let notification: UpdateNotificationRecord
+    let showsUnread: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let isPerforming: (UpdateNotificationAction) -> Bool
     let perform: (UpdateNotificationAction) -> Void
     let openDestination: (UpdateNotificationDestination) -> Void
@@ -238,11 +245,8 @@ private struct UpdateNotificationRow: View {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(notification.title)
                         .font(.subheadline.weight(.semibold))
-                    if notification.unread {
-                        Circle()
-                            .fill(Color.accentColor)
-                            .frame(width: 7, height: 7)
-                            .accessibilityLabel("Unread")
+                    if showsUnread {
+                        UnreadIndicator(label: "Unread")
                     }
                 }
                 Text(notification.message)
@@ -264,6 +268,16 @@ private struct UpdateNotificationRow: View {
                     Button(destination.label) { openDestination(destination) }
                         .buttonStyle(.bordered)
                         .controlSize(.small)
+                } else if let destination = notification.destination, let history = destination.taskHistory {
+                    Button { openDestination(destination) } label: {
+                        Image(systemName: "clock.arrow.circlepath")
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(destination.label)
+                    .help(destination.label)
+                    .accessibilityIdentifier("task-history-\(history.executionID)")
                 }
                 if let date = Self.timestamp(from: notification.updatedAt) {
                     Text(date, format: .dateTime.month(.abbreviated).day().hour().minute())
@@ -278,7 +292,7 @@ private struct UpdateNotificationRow: View {
     }
 
     private var isActive: Bool {
-        notification.active
+        notification.active && !reduceMotion
     }
 
     private var symbol: String {

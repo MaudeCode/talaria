@@ -5,6 +5,7 @@ struct CronJobRowView: View {
     let job: CronJob
     let isRunning: Bool
     let runningElapsed: Double?
+    @Environment(UpdateNotificationCenterViewModel.self) private var notifications: UpdateNotificationCenterViewModel?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -12,6 +13,9 @@ struct CronJobRowView: View {
                 Text(job.displayName)
                     .font(.headline)
                     .lineLimit(2)
+                if notifications?.showsUnreadCompletion(for: job) ?? (job.hasUnreadCompletion == true) {
+                    UnreadIndicator(label: "Unread completion")
+                }
 
                 Spacer(minLength: 8)
 

@@ -6,6 +6,58 @@ import TalariaKit
 /// The Tasks list and editor render policy and status supplied by the server.
 @MainActor
 final class TasksHostedTests: XCTestCase {
+    func testJobRowShowsTheServersUnreadCompletionMarker() throws {
+        let fixture = try XCTUnwrap(JSONSerialization.jsonObject(with: sharedContractFixture("cron-completion-notifications")) as? [String: Any])
+        let destination = try XCTUnwrap(fixture["destination"] as? [String: String])
+        let jobID = try XCTUnwrap(destination["job_id"])
+        let job = try decode(CronJob.self, """
+        {"id": "\(jobID)", "name": "Digest", "derived_state": "active", "has_unread_completion": true}
+        """)
+        let window = try hostWindow(CronJobRowView(job: job, isRunning: false, runningElapsed: nil))
+        let labels = HostedAccessibility.labels(in: window).joined(separator: "\n")
+        XCTAssertTrue(labels.contains("Unread completion"), labels)
+    }
+
+    func testNotificationOpensTheNamedTaskExecution() async throws {
+        try await assertNotificationOpensNamedExecution(size: HostedSize.phone, screenshot: "cover")
+    }
+
+    func testNotificationOpensTheNamedTaskExecutionOnDuoInner() async throws {
+        try await assertNotificationOpensNamedExecution(size: HostedSize.duoInner, screenshot: "duo-inner")
+    }
+
+    private func assertNotificationOpensNamedExecution(size: CGSize, screenshot: String) async throws {
+        let fixture = try FixtureApp([UITestFixtureEnvironment.cronCompletionNotificationsArgument], for: self)
+        let window = try hostWindow(fixture.sessionList(), size: size)
+        let bellReady = await awaitCondition { HostedAccessibility.toolbarAction("Notifications", in: window) != nil }
+        XCTAssertTrue(bellReady, "The native toolbar did not mount Notifications")
+        let bell = try XCTUnwrap(HostedAccessibility.toolbarAction("Notifications", in: window))
+        XCTAssertTrue(HostedAccessibility.activate(bell))
+        let executionID = UITestFixtureURLProtocol.secondCompletionExecutionID
+        let open = try await requireElement(in: window, "The named execution has no inbox destination") {
+            HostedAccessibility.identifier(of: $0) == "task-history-\(executionID)"
+        }
+        attachHostedScreenshot(window, name: "scheduled-completion-inbox-\(screenshot)")
+        XCTAssertTrue(HostedAccessibility.activate(open))
+
+        let failed = try await requireElement(in: window, label: "Failed")
+        let completed = try await requireElement(in: window, label: "Completed")
+        let read = try await requireElement(in: window, label: "Mark run read")
+        let frame: (NSObject) -> CGRect = { window.convert($0.accessibilityFrame, from: window.screen.coordinateSpace) }
+        let gutter = frame(read).minX - 12
+        let points = [
+            CGPoint(x: gutter, y: frame(failed).midY),
+            CGPoint(x: gutter, y: frame(completed).midY)
+        ]
+        guard points.allSatisfy(window.bounds.contains) else { return XCTFail("The run rows are outside the viewport") }
+        let pixels = windowPixels(window, at: points)
+        guard pixels.allSatisfy({ !$0.isEmpty }) else { return XCTFail("Could not sample the displayed runs") }
+        let brightness = pixels.map { $0.reduce(0) { $0 + Int($1) } }
+        XCTAssertLessThan(brightness[0] + 15, brightness[1], "Only the named failed run should have the accent highlight")
+        XCTAssertTrue(UITestFixtureURLProtocol.cronCompletionReads.withLock { $0.isEmpty })
+        attachHostedScreenshot(window, name: "scheduled-completion-run-history-\(screenshot)")
+    }
+
     func testStoreBannerShowsOnlyForAnUnwritableStore() throws {
         let stores = try decode([CronStoreHealth].self, """
         [{"profile": "work", "store": "/synthetic/work/cron", "error": "No space left on device",
@@ -82,6 +134,29 @@ final class TasksHostedTests: XCTestCase {
             .contains { $0.localizedCaseInsensitiveContains("Send as Written") })
     }
 
+    func testTaskEditorKeepsItsDraftWhenTheJobPollLands() async throws {
+        let fixture = try FixtureApp([UITestFixtureEnvironment.cronCompletionNotificationsArgument], for: self)
+        let advertised = try await fixture.client.crons()
+        let serverJob = try XCTUnwrap(advertised.jobs?.first)
+        let id = try XCTUnwrap(serverJob.jobId)
+        let initial = try decode(CronJob.self, """
+        {"id":"\(id)","name":"Before polling","prompt":"Digest the latest releases.","schedule_input":"0 7 * * *"}
+        """)
+        let model = TaskDetailViewModel(job: initial, runningElapsed: nil, server: fixture.client.baseURL, client: fixture.client)
+        let window = try hostWindow(TaskEditorDuringRefresh(model: model, draft: model.takeEditorDraft()))
+        let field = try XCTUnwrap(window.firstView(ofType: UITextField.self) { $0.text == initial.displayName })
+        field.text = "Draft digest title"
+        field.sendActions(for: .editingChanged)
+        _ = try await requireElement(in: window) {
+            $0.accessibilityLabel == "Save" && !$0.accessibilityTraits.contains(.notEnabled)
+        }
+
+        await model.refreshJob()
+        XCTAssertEqual(model.job.displayName, serverJob.displayName)
+        commitDisplay(of: window)
+        XCTAssertNotNil(window.firstView(ofType: UITextField.self) { $0.text == "Draft digest title" })
+    }
+
     private func tasksList(_ fixture: FixtureApp) -> some View {
         NavigationStack {
             TasksView(
@@ -96,6 +171,19 @@ final class TasksHostedTests: XCTestCase {
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
         return try decoder.decode(type, from: Data(json.utf8))
+    }
+}
+
+private struct TaskEditorDuringRefresh: View {
+    let model: TaskDetailViewModel
+    let draft: CronJobEditorDraft
+
+    var body: some View {
+        CronJobEditorSheet(
+            title: "Edit Task", client: model.client, draft: draft,
+            baselineDraft: CronJobEditorDraft(job: model.job), saveTitle: "Save",
+            isSaving: false, errorMessage: nil, onSave: { _ in false }
+        )
     }
 }
 

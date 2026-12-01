@@ -8,6 +8,7 @@ public enum SessionListUtilityDestination: Hashable, Identifiable, Sendable {
     case providers(String)
     case providerQuotaWidgetSettings
     case tasks
+    case taskHistory(UpdateNotificationDestination.TaskHistory)
     case kanban
     case skills
     case memory

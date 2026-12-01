@@ -216,6 +216,67 @@ final class APIClientUpdatesApplyTests: APIClientTestCase {
         XCTAssertNil(warning.destination)
     }
 
+    @MainActor
+    func testReadingTheObservedCronExecutionKeepsTheNextExecutionUnread() async throws {
+        let fixture = try XCTUnwrap(JSONSerialization.jsonObject(with: sharedContractFixture("cron-completion-notifications")) as? [String: Any])
+        let destination = try XCTUnwrap(fixture["destination"] as? [String: String])
+        let firstExecution = try XCTUnwrap(destination["execution_id"])
+        let executions = try XCTUnwrap(fixture["executions"] as? [[String: String]])
+        let nextExecution = try XCTUnwrap(executions.first { $0["execution_id"] != firstExecution }?["execution_id"])
+        let idA = "00000000-0000-4000-8000-000000001131"
+        let idB = "00000000-0000-4000-8000-000000001132"
+        let inbox = try XCTUnwrap(JSONSerialization.jsonObject(with: sharedContractFixture("update-notifications")) as? [String: Any])
+        let sample = try XCTUnwrap((inbox["notifications"] as? [[String: Any]])?.first)
+        func record(_ id: String, execution: String, unread: Bool) -> [String: Any] {
+            var row = sample
+            row["id"] = id
+            row["kind"] = "cron_completion"
+            row["destination"] = destination.merging(["execution_id": execution]) { _, value in value }
+            row["unread"] = unread
+            return row
+        }
+        func json(_ object: Any) throws -> String {
+            String(decoding: try JSONSerialization.data(withJSONObject: object), as: UTF8.self)
+        }
+        let sentRead = LockedTestValue(false)
+        let client = makeClient { request in
+            switch (request.httpMethod, request.url?.path) {
+            case ("GET", "/api/update-notifications"):
+                let done = sentRead.value
+                let rows = done ? [record(idB, execution: nextExecution, unread: true), record(idA, execution: firstExecution, unread: false)]
+                    : [record(idA, execution: firstExecution, unread: true)]
+                return apiTestJSONResponse(try json([
+                    "scope_id": "cron-scope", "notifications": rows, "unread_count": 1,
+                    "clearable_count": rows.count, "can_clear": true
+                ]), for: request)
+            case ("POST", "/api/update-notifications/\(idA)/read"):
+                XCTAssertEqual(try self.requestJSON(request)["read"] as? Bool, true)
+                XCTAssertFalse(sentRead.value)
+                // B arrives after the reader chose A, while A's acknowledgement is in flight.
+                sentRead.value = true
+                return apiTestJSONResponse(try json(record(idA, execution: firstExecution, unread: false)), for: request)
+            default:
+                XCTFail("Unexpected cron acknowledgement request: \(request)")
+                return apiTestJSONResponse("{}", statusCode: 404, for: request)
+            }
+        }
+        let model = UpdateNotificationCenterViewModel(server: client.baseURL, client: client)
+        await model.refresh()
+        XCTAssertEqual(model.notifications.filter(\.unread).map(\.id), [idA])
+        let notice = try APIClient.responseDecoder().decode(CronCompletionNotice.self, from: Data(try json([
+            "execution_id": firstExecution, "completed_at": 1_794_312_000,
+            "outcome": "succeeded", "notification_id": idA, "unread": true
+        ]).utf8))
+
+        try await model.markCronCompletionRead(notice) {
+            XCTAssertFalse(model.showsUnread(id: idA, unread: true))
+        }
+
+        XCTAssertTrue(sentRead.value)
+        XCTAssertEqual(model.notifications.filter(\.unread).map(\.id), [idB])
+        XCTAssertEqual(model.unreadCount, 1)
+    }
+
     func testSharedRecoveringNotificationDecodesWithoutEndingTheUpdate() throws {
         let fixture = try sharedContractFixture("update-notifications")
         let decoder = JSONDecoder()

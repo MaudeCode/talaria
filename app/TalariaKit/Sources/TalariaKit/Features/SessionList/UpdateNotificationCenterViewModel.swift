@@ -7,7 +7,12 @@ import SwiftUI
 public final class UpdateNotificationCenterViewModel {
     private static let updateTrackingTimeout: Duration = .seconds(600)
     public private(set) var notifications: [UpdateNotificationRecord] = []
-    public private(set) var unreadCount = 0
+    private var serverUnreadCount = 0
+    /// Only our unconfirmed writes are projected over the server's counts and task notices.
+    private var cronReadsInFlight: [String: UUID] = [:]
+    public var unreadCount: Int {
+        max(0, serverUnreadCount - notifications.count { $0.unread && cronReadsInFlight[$0.id] != nil })
+    }
     private(set) var clearableCount = 0
     public private(set) var canClear = false
     public private(set) var isLoading = false
@@ -87,7 +92,8 @@ public final class UpdateNotificationCenterViewModel {
         readGeneration += 1
         scopeID = nil
         notifications = []
-        unreadCount = 0
+        serverUnreadCount = 0
+        cronReadsInFlight.removeAll()
         clearableCount = 0
         canClear = false
         trackedUpdate = nil
@@ -108,7 +114,7 @@ public final class UpdateNotificationCenterViewModel {
         let tabID = trackedUpdate?.tabID
         defer { if generation == readGeneration { expireTracking() } }
         do {
-            let response = try await client.updateNotifications(tabID: tabID)
+            let response = try await client.updateNotifications(tabID: tabID, cronCompletions: true)
             guard generation == readGeneration, profile == ActiveServerProfile.switchCount(for: client.baseURL), !Task.isCancelled else { return true }
             apply(response)
             errorMessage = nil
@@ -119,7 +125,7 @@ public final class UpdateNotificationCenterViewModel {
             if Self.isMissingCapability(error) {
                 supportsNotifications = false
                 notifications = []
-                unreadCount = 0
+                serverUnreadCount = 0
                 clearableCount = 0
                 canClear = false
                 errorMessage = nil
@@ -156,7 +162,7 @@ public final class UpdateNotificationCenterViewModel {
     }
 
     public func markAllRead() async {
-        let unread = notifications.filter(\.unread)
+        let unread = notifications.filter { $0.unread && !$0.isCronCompletion }
         do {
             for notification in unread {
                 _ = try await client.readUpdateNotification(id: notification.id)
@@ -178,6 +184,45 @@ public final class UpdateNotificationCenterViewModel {
             guard !APIError.isCancellation(error) else { return }
             errorMessage = error.localizedDescription
             lastError = error
+        }
+    }
+
+    public func showsUnread(id: String, unread: Bool) -> Bool {
+        unread && cronReadsInFlight[id] == nil
+    }
+
+    public func showsUnreadCompletion(for job: CronJob) -> Bool {
+        guard job.hasUnreadCompletion == true else { return false }
+        guard let notices = job.completionNotifications,
+              notices.contains(where: { $0.unread && cronReadsInFlight[$0.notificationId] != nil }) else { return true }
+        return notices.contains { showsUnread(id: $0.notificationId, unread: $0.unread) }
+    }
+
+    /// Acknowledge the exact notification displayed on the execution row. Reconcile a lost
+    /// response with both server projections before removing the optimistic read.
+    public func markCronCompletionRead(
+        _ notice: CronCompletionNotice,
+        refreshTasks: @MainActor () async -> Void
+    ) async throws {
+        let id = notice.notificationId
+        guard showsUnread(id: id, unread: notice.unread) else { return }
+        let token = UUID()
+        cronReadsInFlight[id] = token
+        defer { if cronReadsInFlight[id] == token { cronReadsInFlight.removeValue(forKey: id) } }
+        var unconfirmedError: Error?
+        do {
+            _ = try await client.readUpdateNotification(id: id)
+        } catch {
+            if APIError.isDefinitiveWriteFailure(error) || APIError.isCancellation(error) { throw error }
+            unconfirmedError = error
+        }
+        guard cronReadsInFlight[id] == token else { return }
+        async let inbox: Bool = refresh()
+        await refreshTasks()
+        _ = await inbox
+        if let unconfirmedError, cronReadsInFlight[id] == token,
+           notifications.first(where: { $0.id == id })?.unread != false {
+            throw unconfirmedError
         }
     }
 
@@ -231,7 +276,7 @@ public final class UpdateNotificationCenterViewModel {
         isClearing = true
         defer { isClearing = false }
         do {
-            apply(try await client.clearUpdateNotifications())
+            apply(try await client.clearUpdateNotifications(cronCompletions: true))
             errorMessage = nil
             lastError = nil
         } catch {
@@ -245,7 +290,7 @@ public final class UpdateNotificationCenterViewModel {
         if let scopeID, scopeID != response.scopeId { resetProfile() }
         scopeID = response.scopeId
         notifications = response.notifications
-        unreadCount = response.unreadCount
+        serverUnreadCount = response.unreadCount
         clearableCount = response.clearableCount
         canClear = response.canClear
 

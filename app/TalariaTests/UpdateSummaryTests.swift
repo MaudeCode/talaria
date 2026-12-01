@@ -251,6 +251,37 @@ final class UpdateSummaryTests: APIClientTestCase {
     }
 
     @MainActor
+    func testScheduledCompletionNotificationOpensItsDestinationWithoutReadingIt() async throws {
+        let fixture = try XCTUnwrap(JSONSerialization.jsonObject(with: sharedContractFixture("cron-completion-notifications")) as? [String: Any])
+        let destination = try XCTUnwrap(fixture["destination"] as? [String: String])
+        let label = try XCTUnwrap(destination["label"])
+        let sample = try UpdatingFixture()
+        var record = try sample.record(phase: "succeeded")
+        record["kind"] = "cron_completion"
+        record["destination"] = destination
+        record["unread"] = true
+        let inbox = try sample.envelope(record)
+        let client = makeClient { request in
+            guard request.httpMethod == "GET", request.url?.path == "/api/update-notifications" else {
+                XCTFail("Opening a scheduled completion must leave it unread: \(request)")
+                return apiTestJSONResponse("{}", statusCode: 404, for: request)
+            }
+            let query = request.url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false)?.queryItems }
+            XCTAssertEqual(query?.first { $0.name == "cron_completions" }?.value, "1")
+            return apiTestJSONResponse(inbox, for: request)
+        }
+        let updates = UpdateNotificationCenterViewModel(server: client.baseURL, client: client)
+        var opened: UpdateNotificationDestination?
+        let window = try hostWindow(UpdateNotificationsSheet(
+            viewModel: updates, onAPIError: { XCTFail("\($0)") }, openDestination: { opened = $0 }
+        ))
+        let action = try await requireElement(in: window, label: label)
+        XCTAssertTrue(HostedAccessibility.activate(action))
+        XCTAssertEqual(opened, updates.notifications.first?.destination)
+        XCTAssertEqual(opened?.key, "tasks.history")
+    }
+
+    @MainActor
     func testNotificationsShowsMultilineFailureDetailBelowItsMessage() async throws {
         let fixture = try FixtureApp([UITestFixtureEnvironment.updateNotificationsArgument], for: self)
         let message = "The synthetic update could not be installed."

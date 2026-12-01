@@ -3,28 +3,51 @@ import TalariaKit
 
 /// Newest-first paged run list under the task's recent output.
 struct TaskRunHistorySection: View {
+    static let anchor = "task-run-history"
+
     let viewModel: TaskDetailViewModel
     let onSelect: (CronRunSummary) -> Void
     let onLoadMore: () -> Void
     let onRetry: () -> Void
+    var highlightedExecutionID: String?
+    var notifications: UpdateNotificationCenterViewModel?
+    let onMarkRead: @MainActor (CronCompletionNotice) async throws -> Void
+    @State private var readError: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline) {
                 Text("Run History")
                     .font(.headline)
-                if let total = viewModel.runsTotal {
+                if let total = viewModel.runsTotal, viewModel.job.completionNotifications?.isEmpty != false {
                     Text("\(total) runs")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
+                }
+            }
+            .id(Self.anchor)
+
+            if let notices = viewModel.job.completionNotifications, !notices.isEmpty {
+                ForEach(notices) { notice in
+                    executionRow(notice)
+                        .id(notice.executionId)
+                }
+                if let readError {
+                    Text(readError)
+                        .font(.footnote)
+                        .foregroundStyle(.red)
+                }
+                if !viewModel.runs.isEmpty {
+                    Text("Saved Output")
+                        .font(.subheadline.weight(.semibold))
                 }
             }
 
             if viewModel.isLoadingRuns && viewModel.runs.isEmpty {
                 ProgressView("Loading history...")
                     .frame(maxWidth: .infinity, alignment: .center)
-            } else if viewModel.runs.isEmpty, viewModel.runsErrorMessage == nil {
-                Text("No runs recorded yet.")
+            } else if viewModel.runs.isEmpty, viewModel.runsErrorMessage == nil, viewModel.isHistorySupported {
+                Text(viewModel.job.completionNotifications?.isEmpty == false ? "No saved output." : "No runs recorded yet.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             }
@@ -75,6 +98,45 @@ struct TaskRunHistorySection: View {
                 .disabled(viewModel.isLoadingRuns)
             }
         }
+    }
+
+    private func executionRow(_ notice: CronCompletionNotice) -> some View {
+        let selected = notice.executionId == highlightedExecutionID
+        let unread = notifications?.showsUnread(id: notice.notificationId, unread: notice.unread) ?? notice.unread
+        return HStack(spacing: 8) {
+            CronCompletionStatus(outcome: notice.outcome)
+            Text(Date(timeIntervalSince1970: notice.completedAt), format: .dateTime.month(.abbreviated).day().hour().minute())
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            if unread { UnreadIndicator(label: "Unread completion") }
+            Spacer(minLength: 4)
+            if unread, notifications != nil {
+                Button {
+                    readError = nil
+                    Task {
+                        do {
+                            try await onMarkRead(notice)
+                        } catch where !APIError.isCancellation(error) {
+                            readError = error.localizedDescription
+                        } catch {}
+                    }
+                } label: {
+                    Image(systemName: "checkmark")
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Mark run read")
+                .help("Mark run read")
+                .accessibilityIdentifier("task-execution-read-\(notice.executionId)")
+            }
+        }
+        .frame(minHeight: 44)
+        .padding(.horizontal, 8)
+        .background(selected ? Color.accentColor.opacity(0.12) : .clear, in: .rect(cornerRadius: 8))
+        .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier("task-execution-\(notice.executionId)")
     }
 }
 
