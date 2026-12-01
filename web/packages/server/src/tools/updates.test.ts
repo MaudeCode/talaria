@@ -3169,6 +3169,20 @@ describe('Agent checkout updates', () => {
     expect(String(result.message)).toContain(`update-ref -d ${ref}`)
   })
 
+  it('a kept stash carries the UTC-stamped name `hermes update` reads to warn about forgotten autostashes (TAL-2799)', async () => {
+    const a = agentInstall()
+    writeFileSync(join(a.agent, 'VERSION'), 'local edit\n')
+    const stamp = () => new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15)
+    const before = stamp()
+    expect(await agentService(a.agent, runGit, []).apply('agent', null, () => true, { confirmedRevision: a.v2 })).toMatchObject({ ok: true, stash_conflict: true })
+    const after = stamp()
+    const [subject, listed] = git(a.agent, 'stash', 'list', '--format=%s%n%gs').split('\n')
+    const name = /hermes-update-autostash-(\d{8}-\d{6})$/.exec(subject!)
+    expect(name).not.toBeNull()
+    expect(name![1]! >= before && name![1]! <= after).toBe(true)
+    expect(listed).toBe(name![0])
+  })
+
   it('an edit made during the merge is never discarded', async () => {
     const a = agentInstall()
     writeFileSync(join(a.agent, 'VERSION'), 'local edit\n')
@@ -3276,7 +3290,7 @@ describe('Agent checkout updates', () => {
   ])('the next apply recovers the changes of an interrupted update that %s', async (_, reverted, later, expected, listed) => {
     const a = agentInstall()
     writeFileSync(join(a.agent, 'README'), 'local note\n')
-    const sha = git(a.agent, 'stash', 'create', 'hermes-update-autostash')
+    const sha = git(a.agent, 'stash', 'create', 'hermes-update-autostash-20260101-000000')
     git(a.agent, 'update-ref', `refs/talaria/autostash/pending/${sha}`, sha) // the server stopped here or later
     if (reverted) git(a.agent, 'checkout', '--', 'README')
     if (later) writeFileSync(join(a.agent, 'README'), later)
@@ -3288,6 +3302,8 @@ describe('Agent checkout updates', () => {
     expect(git(a.agent, 'for-each-ref', '--format=%(refname)', 'refs/talaria/autostash/pending')).toBe('')
     expect(stashes(a.agent)).toHaveLength(listed)
     if (listed) expect(git(a.agent, 'stash', 'show', '-p', `refs/talaria/autostash/${sha}`)).toContain('+local note')
+    // A recovered update lists its changes under the time they were saved, not the time of this run (TAL-2799).
+    if (listed) expect(git(a.agent, 'stash', 'list', '--format=%gs')).toBe('hermes-update-autostash-20260101-000000')
   })
 
   it('cleanly restored changes leave no stash behind and the update restarts', async () => {
