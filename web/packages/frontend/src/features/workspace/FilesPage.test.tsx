@@ -34,7 +34,19 @@ beforeEach(() => {
   vi.clearAllMocks()
   vi.mocked(api.listDir).mockResolvedValue(tree)
   vi.mocked(api.fetchGitInfo).mockResolvedValue({ git: null })
-  vi.mocked(api.readFile).mockImplementation((_sid, path) => Promise.resolve({ content: path === 'a.txt' ? 'Original A' : 'Original B', size: 10, preview: 'text' } as never))
+  vi.mocked(api.readFile).mockImplementation((_sid, path) => Promise.resolve({ content: path === 'a.txt' ? 'Original A' : 'Original B', size: 10, preview: 'text', preview_too_large: false } as never))
+})
+
+it('offers the binary download view for a document without an Office text preview', async () => {
+  vi.mocked(api.listDir).mockResolvedValue({ ...tree, entries: [{ name: 'guide.rtf', path: 'guide.rtf', size: 12, workspace_sort_rank: 2 }] })
+  vi.mocked(api.readFile).mockResolvedValue({ source: 'workspace', size: 12, preview: 'document', preview_too_large: false })
+
+  renderFiles()
+  await userEvent.click(await screen.findByRole('treeitem', { name: row('guide.rtf') }))
+
+  expect(await screen.findByText('Binary file (12 B)')).toBeVisible()
+  expect(screen.getByRole('link', { name: 'Download guide.rtf' })).toBeVisible()
+  expect(screen.queryByRole('textbox', { name: 'Preview' })).not.toBeInTheDocument()
 })
 
 it('appends the server page in order and starts over when opening a directory', async () => {
@@ -62,7 +74,7 @@ it('appends the server page in order and starts over when opening a directory', 
 })
 
 it('opens a transcript file at its line once when the workspace mounts late (TAL-2756)', async () => {
-  vi.mocked(api.readFile).mockResolvedValue({ source: 'workspace', content: 'one\ntwo\nthree', binary: false, size: 13, preview: 'text' })
+  vi.mocked(api.readFile).mockResolvedValue({ source: 'workspace', content: 'one\ntwo\nthree', binary: false, size: 13, preview: 'text', preview_too_large: false })
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const page = (workspace: string | undefined) => (
     <QueryClientProvider client={client}><FilesPage workspace={workspace} sessionId="late-workspace" active /></QueryClientProvider>
@@ -257,7 +269,7 @@ describe('file save keeps the user\'s edits (TAL-1384)', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save' }))
     expect(api.saveFile).toHaveBeenCalledWith('s1', 'a.txt', 'Submitted A', { base_revision: undefined })
     await userEvent.type(editor, ' and newer')
-    vi.mocked(api.readFile).mockResolvedValue({ content: 'Submitted A', size: 11, preview: 'text' } as never)
+    vi.mocked(api.readFile).mockResolvedValue({ content: 'Submitted A', size: 11, preview: 'text', preview_too_large: false } as never)
     await act(async () => { answer({ ok: true }); await Promise.resolve() })
     await waitFor(() => expect(toast).toHaveBeenCalledWith('File saved'))
     expect(editor).toHaveValue('Submitted A and newer')
@@ -266,7 +278,7 @@ describe('file save keeps the user\'s edits (TAL-1384)', () => {
   it('uses the confirmed revision for a draft started after cancelling during a save', async () => {
     const base = 'a'.repeat(64)
     const committed = 'b'.repeat(64)
-    const original = { source: 'workspace' as const, content: 'Original A', size: 10, preview: 'text' as const, revision: base }
+    const original = { source: 'workspace' as const, content: 'Original A', size: 10, preview: 'text' as const, preview_too_large: false, revision: base }
     let saved = original
     vi.mocked(api.readFile).mockImplementation(() => Promise.resolve(saved))
     type Saved = Awaited<ReturnType<typeof api.saveFile>>
@@ -358,7 +370,7 @@ describe('managed source in the existing Files editor (TAL-1367)', () => {
   }
   function managedMocks() {
     vi.mocked(api.listDir).mockImplementation((_sid, _path, _hidden, source) => Promise.resolve(source === 'managed' ? { source: 'managed' as const, entries: [{ name: 'draft.txt', path: 'buffer-one', size: 8 }], write_semantics: 'unconditional' } : tree))
-    vi.mocked(api.readFile).mockResolvedValue({ source: 'managed' as const, content: 'original', name: 'draft.txt', size: 8, preview: 'text', read_only: false, write_semantics: 'unconditional' })
+    vi.mocked(api.readFile).mockResolvedValue({ source: 'managed' as const, content: 'original', name: 'draft.txt', size: 8, preview: 'text', preview_too_large: false, read_only: false, write_semantics: 'unconditional' })
   }
   it.each([409, 503])('retains the draft after a refused or unknown save (%s) and reconciles without replay', async (status) => {
     managedMocks()
@@ -378,7 +390,7 @@ describe('managed source in the existing Files editor (TAL-1367)', () => {
     managedMocks()
     let finish!: (value: Awaited<ReturnType<typeof api.readFile>>) => void
     vi.mocked(api.listDir).mockResolvedValue({ source: 'workspace' as const, entries: [{ name: 'a.txt', path: 'one' }, { name: 'b.txt', path: 'two' }] })
-    vi.mocked(api.readFile).mockImplementation((_sid, path) => path === 'one' ? new Promise((resolve) => { finish = resolve }) : Promise.resolve({ source: 'workspace' as const, content: 'second', size: 6, preview: 'text', read_only: false }))
+    vi.mocked(api.readFile).mockImplementation((_sid, path) => path === 'one' ? new Promise((resolve) => { finish = resolve }) : Promise.resolve({ source: 'workspace' as const, content: 'second', size: 6, preview: 'text', preview_too_large: false, read_only: false }))
     renderFiles()
     await selectManaged()
     await userEvent.click(await screen.findByRole('treeitem', { name: row('a.txt') }))
@@ -387,7 +399,7 @@ describe('managed source in the existing Files editor (TAL-1367)', () => {
     await userEvent.click(await screen.findByRole('treeitem', { name: row('b.txt') }))
     const editor = await screen.findByRole('textbox', { name: 'Preview' })
     await userEvent.type(editor, ' draft')
-    await act(async () => { finish({ source: 'workspace' as const, content: 'late first', size: 10, preview: 'text', read_only: false }); await Promise.resolve() })
+    await act(async () => { finish({ source: 'workspace' as const, content: 'late first', size: 10, preview: 'text', preview_too_large: false, read_only: false }); await Promise.resolve() })
     expect(editor).toHaveValue('second draft')
   })
 })
@@ -435,7 +447,7 @@ describe('unsaved edits survive workspace and file navigation (TAL-1576)', () =>
   const back = () => userEvent.click(screen.getByRole('button', { name: 'Back' }))
   beforeEach(() => {
     vi.mocked(api.readFile).mockImplementation((_sid, path) => new Promise((resolve) => {
-      queueMicrotask(() => resolve({ content: `Original ${path}`, size: 10, preview: 'text' } as never))
+      queueMicrotask(() => resolve({ content: `Original ${path}`, size: 10, preview: 'text', preview_too_large: false } as never))
     }))
   })
 

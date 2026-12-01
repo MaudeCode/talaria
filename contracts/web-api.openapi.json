@@ -1046,6 +1046,28 @@
                                   "skill_count": {
                                     "type": "number"
                                   },
+                                  "model_label": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ],
+                                    "description": "TAL-2659: the display name for the configured model. Null when unset. Sent by the profile list."
+                                  },
+                                  "provider_label": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ],
+                                    "description": "TAL-2659: the display name for the configured provider. Null when unset. Sent by the profile list."
+                                  },
                                   "total_skills": {
                                     "type": "number"
                                   },
@@ -86464,7 +86486,8 @@
                         "audio",
                         "video",
                         "binary",
-                        "office"
+                        "office",
+                        "document"
                       ],
                       "type": "string"
                     },
@@ -86480,6 +86503,10 @@
                     "table_truncated": {
                       "type": "boolean"
                     },
+                    "preview_too_large": {
+                      "type": "boolean",
+                      "description": "PDF, document, audio or video exceeds the 26,214,400-byte native preview limit."
+                    },
                     "preview_url": {
                       "type": "string"
                     },
@@ -86490,15 +86517,15 @@
                         "pptx"
                       ],
                       "type": "string",
-                      "description": "An `office` preview's format (TAL-262)."
+                      "description": "Format of this document's extracted Office text preview (TAL-262)."
                     },
                     "editable": {
                       "type": "boolean",
-                      "description": "An `office` preview's text saves back through `files.officeSave`; only a plain-paragraph `.docx` is editable."
+                      "description": "An Office text preview saves back through `files.officeSave`; only a plain-paragraph `.docx` is editable."
                     },
                     "edit_blocked_reason": {
                       "type": "string",
-                      "description": "Why an `office` preview is not editable, in English; clients show it as sent."
+                      "description": "Why an Office text preview is not editable, in English; clients show it as sent."
                     },
                     "revision": {
                       "type": "string",
@@ -86508,7 +86535,8 @@
                   },
                   "required": [
                     "source",
-                    "preview"
+                    "preview",
+                    "preview_too_large"
                   ],
                   "additionalProperties": {}
                 }
@@ -86780,7 +86808,8 @@
                         "audio",
                         "video",
                         "binary",
-                        "office"
+                        "office",
+                        "document"
                       ],
                       "type": "string"
                     },
@@ -86796,6 +86825,10 @@
                     "table_truncated": {
                       "type": "boolean"
                     },
+                    "preview_too_large": {
+                      "type": "boolean",
+                      "description": "PDF, document, audio or video exceeds the 26,214,400-byte native preview limit."
+                    },
                     "preview_url": {
                       "type": "string"
                     },
@@ -86806,15 +86839,15 @@
                         "pptx"
                       ],
                       "type": "string",
-                      "description": "An `office` preview's format (TAL-262)."
+                      "description": "Format of this document's extracted Office text preview (TAL-262)."
                     },
                     "editable": {
                       "type": "boolean",
-                      "description": "An `office` preview's text saves back through `files.officeSave`; only a plain-paragraph `.docx` is editable."
+                      "description": "An Office text preview saves back through `files.officeSave`; only a plain-paragraph `.docx` is editable."
                     },
                     "edit_blocked_reason": {
                       "type": "string",
-                      "description": "Why an `office` preview is not editable, in English; clients show it as sent."
+                      "description": "Why an Office text preview is not editable, in English; clients show it as sent."
                     },
                     "ok": {
                       "const": true
@@ -86830,6 +86863,7 @@
                     "path",
                     "size",
                     "preview",
+                    "preview_too_large",
                     "ok"
                   ],
                   "additionalProperties": {}
@@ -87652,7 +87686,8 @@
                         "audio",
                         "video",
                         "binary",
-                        "office"
+                        "office",
+                        "document"
                       ],
                       "type": "string"
                     },
@@ -87668,6 +87703,10 @@
                     "table_truncated": {
                       "type": "boolean"
                     },
+                    "preview_too_large": {
+                      "type": "boolean",
+                      "description": "PDF, document, audio or video exceeds the 26,214,400-byte native preview limit."
+                    },
                     "preview_url": {
                       "type": "string"
                     },
@@ -87678,15 +87717,15 @@
                         "pptx"
                       ],
                       "type": "string",
-                      "description": "An `office` preview's format (TAL-262)."
+                      "description": "Format of this document's extracted Office text preview (TAL-262)."
                     },
                     "editable": {
                       "type": "boolean",
-                      "description": "An `office` preview's text saves back through `files.officeSave`; only a plain-paragraph `.docx` is editable."
+                      "description": "An Office text preview saves back through `files.officeSave`; only a plain-paragraph `.docx` is editable."
                     },
                     "edit_blocked_reason": {
                       "type": "string",
-                      "description": "Why an `office` preview is not editable, in English; clients show it as sent."
+                      "description": "Why an Office text preview is not editable, in English; clients show it as sent."
                     },
                     "escape_read_only": {
                       "const": true,
@@ -87696,6 +87735,7 @@
                   "required": [
                     "source",
                     "preview",
+                    "preview_too_large",
                     "escape_read_only"
                   ],
                   "additionalProperties": {}
@@ -124952,6 +124992,28 @@
                           "skill_count": {
                             "type": "number"
                           },
+                          "model_label": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "TAL-2659: the display name for the configured model. Null when unset. Sent by the profile list."
+                          },
+                          "provider_label": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "TAL-2659: the display name for the configured provider. Null when unset. Sent by the profile list."
+                          },
                           "total_skills": {
                             "type": "number"
                           },
@@ -125203,6 +125265,28 @@
                           },
                           "skill_count": {
                             "type": "number"
+                          },
+                          "model_label": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "TAL-2659: the display name for the configured model. Null when unset. Sent by the profile list."
+                          },
+                          "provider_label": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "TAL-2659: the display name for the configured provider. Null when unset. Sent by the profile list."
                           },
                           "total_skills": {
                             "type": "number"
@@ -125480,6 +125564,28 @@
                         "skill_count": {
                           "type": "number"
                         },
+                        "model_label": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "TAL-2659: the display name for the configured model. Null when unset. Sent by the profile list."
+                        },
+                        "provider_label": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "TAL-2659: the display name for the configured provider. Null when unset. Sent by the profile list."
+                        },
                         "total_skills": {
                           "type": "number"
                         },
@@ -125729,6 +125835,28 @@
                         },
                         "skill_count": {
                           "type": "number"
+                        },
+                        "model_label": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "TAL-2659: the display name for the configured model. Null when unset. Sent by the profile list."
+                        },
+                        "provider_label": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "TAL-2659: the display name for the configured provider. Null when unset. Sent by the profile list."
                         },
                         "total_skills": {
                           "type": "number"
@@ -146054,15 +146182,15 @@
                                     "pptx"
                                   ],
                                   "type": "string",
-                                  "description": "An `office` preview's format (TAL-262)."
+                                  "description": "Format of this document's extracted Office text preview (TAL-262)."
                                 },
                                 "editable": {
                                   "type": "boolean",
-                                  "description": "An `office` preview's text saves back through `files.officeSave`; only a plain-paragraph `.docx` is editable."
+                                  "description": "An Office text preview saves back through `files.officeSave`; only a plain-paragraph `.docx` is editable."
                                 },
                                 "edit_blocked_reason": {
                                   "type": "string",
-                                  "description": "Why an `office` preview is not editable, in English; clients show it as sent."
+                                  "description": "Why an Office text preview is not editable, in English; clients show it as sent."
                                 }
                               },
                               "additionalProperties": {}
@@ -146129,15 +146257,15 @@
                                     "pptx"
                                   ],
                                   "type": "string",
-                                  "description": "An `office` preview's format (TAL-262)."
+                                  "description": "Format of this document's extracted Office text preview (TAL-262)."
                                 },
                                 "editable": {
                                   "type": "boolean",
-                                  "description": "An `office` preview's text saves back through `files.officeSave`; only a plain-paragraph `.docx` is editable."
+                                  "description": "An Office text preview saves back through `files.officeSave`; only a plain-paragraph `.docx` is editable."
                                 },
                                 "edit_blocked_reason": {
                                   "type": "string",
-                                  "description": "Why an `office` preview is not editable, in English; clients show it as sent."
+                                  "description": "Why an Office text preview is not editable, in English; clients show it as sent."
                                 }
                               },
                               "additionalProperties": {}
@@ -146204,15 +146332,15 @@
                                     "pptx"
                                   ],
                                   "type": "string",
-                                  "description": "An `office` preview's format (TAL-262)."
+                                  "description": "Format of this document's extracted Office text preview (TAL-262)."
                                 },
                                 "editable": {
                                   "type": "boolean",
-                                  "description": "An `office` preview's text saves back through `files.officeSave`; only a plain-paragraph `.docx` is editable."
+                                  "description": "An Office text preview saves back through `files.officeSave`; only a plain-paragraph `.docx` is editable."
                                 },
                                 "edit_blocked_reason": {
                                   "type": "string",
-                                  "description": "Why an `office` preview is not editable, in English; clients show it as sent."
+                                  "description": "Why an Office text preview is not editable, in English; clients show it as sent."
                                 }
                               },
                               "additionalProperties": {}
@@ -146279,15 +146407,15 @@
                                     "pptx"
                                   ],
                                   "type": "string",
-                                  "description": "An `office` preview's format (TAL-262)."
+                                  "description": "Format of this document's extracted Office text preview (TAL-262)."
                                 },
                                 "editable": {
                                   "type": "boolean",
-                                  "description": "An `office` preview's text saves back through `files.officeSave`; only a plain-paragraph `.docx` is editable."
+                                  "description": "An Office text preview saves back through `files.officeSave`; only a plain-paragraph `.docx` is editable."
                                 },
                                 "edit_blocked_reason": {
                                   "type": "string",
-                                  "description": "Why an `office` preview is not editable, in English; clients show it as sent."
+                                  "description": "Why an Office text preview is not editable, in English; clients show it as sent."
                                 }
                               },
                               "additionalProperties": {}

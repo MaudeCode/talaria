@@ -327,12 +327,14 @@ extension APIClient {
         )
     }
 
-    public func updateNotifications(tabID: String? = nil) async throws -> UpdateNotificationsResponse {
-        try await send(endpoint: .updateNotifications(tabID: tabID), method: "GET")
+    public func updateNotifications(tabID: String? = nil, cronCompletions: Bool = false) async throws -> UpdateNotificationsResponse {
+        try await send(endpoint: .updateNotifications(tabID: tabID, cronCompletions: cronCompletions), method: "GET")
     }
 
-    public func clearUpdateNotifications() async throws -> UpdateNotificationsResponse {
-        try await send(endpoint: .updateNotificationsClear, method: "POST", body: UpdateNotificationsClearRequest(clear: true))
+    public func clearUpdateNotifications(cronCompletions: Bool = false) async throws -> UpdateNotificationsResponse {
+        try await send(endpoint: .updateNotificationsClear, method: "POST", body: UpdateNotificationsClearRequest(
+            clear: true, cronCompletions: cronCompletions ? "1" : nil
+        ))
     }
 
     public func readUpdateNotification(id: String) async throws -> UpdateNotificationRecord {
@@ -402,7 +404,10 @@ private struct ReasoningEffortRequest: Encodable {
 }
 
 private struct UpdateNotificationReadRequest: Encodable { let read: Bool }
-private struct UpdateNotificationsClearRequest: Encodable { let clear: Bool }
+private struct UpdateNotificationsClearRequest: Encodable {
+    let clear: Bool
+    let cronCompletions: String?
+}
 private struct UpdateNotificationDismissRequest: Encodable { let dismiss: Bool }
 private struct UpdateNotificationActionRequest: Encodable { let perform: Bool }
 

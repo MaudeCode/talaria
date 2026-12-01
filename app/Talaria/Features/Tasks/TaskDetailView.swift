@@ -5,6 +5,9 @@ struct TaskDetailView: View {
     let server: URL
     let onAPIError: (Error) -> Void
     let onMutation: (CronJobListMutation) -> Void
+    let historyExecutionID: String?
+    let notifications: UpdateNotificationCenterViewModel?
+    let refreshTaskList: @MainActor () async -> Void
 
     @State private var viewModel: TaskDetailViewModel
     @State private var isPresentingEditTask = false
@@ -21,56 +24,49 @@ struct TaskDetailView: View {
         runningElapsed: Double?,
         isRunning: Bool,
         server: URL,
+        historyExecutionID: String? = nil,
+        notifications: UpdateNotificationCenterViewModel? = nil,
+        refreshTaskList: @escaping @MainActor () async -> Void = {},
         onAPIError: @escaping (Error) -> Void,
         onMutation: @escaping (CronJobListMutation) -> Void = { _ in }
     ) {
         self.server = server
         self.onAPIError = onAPIError
         self.onMutation = onMutation
+        self.historyExecutionID = historyExecutionID
+        self.notifications = notifications
+        self.refreshTaskList = refreshTaskList
         _viewModel = State(initialValue: TaskDetailViewModel(job: job, runningElapsed: runningElapsed, isRunning: isRunning, server: server))
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                headerSection
-                actionStatusSection
-                metadataSection
-
-                if viewModel.isLoading && viewModel.outputs.isEmpty {
-                    ProgressView("Loading output...")
-                        .frame(maxWidth: .infinity, alignment: .center)
-                        .padding(.top, 24)
-                } else if let errorMessage = viewModel.errorMessage, viewModel.outputs.isEmpty {
-                    ContentUnavailableView {
-                        Label("Could Not Load Output", systemImage: "exclamationmark.triangle")
-                    } description: {
-                        Text(errorMessage)
-                    } actions: {
-                        Button("Try Again") {
-                            reads.start { await loadOutput() }
-                        }
-                    }
-                    .padding(.top, 24)
-                } else if viewModel.outputs.isEmpty {
-                    ContentUnavailableView {
-                        Label("No Recent Output", systemImage: "doc.text")
-                    } description: {
-                        Text("This task has not produced any output yet.")
-                    }
-                    .padding(.top, 24)
-                } else {
-                    outputsSection
+        ScrollViewReader { scroll in
+            detailContent
+                .task(id: executionAnchor) {
+                    if let executionAnchor { scroll.scrollTo(executionAnchor, anchor: .top) }
                 }
+        }
+    }
 
-                if viewModel.isHistorySupported {
-                    TaskRunHistorySection(
-                        viewModel: viewModel,
-                        onSelect: { run in reads.start(ReadKey.run) { await viewModel.loadRunDetail(run) } },
-                        onLoadMore: { reads.start(ReadKey.history) { await viewModel.loadRunHistory() } },
-                        onRetry: { reads.start(ReadKey.history) { await viewModel.retryRunHistory() } }
-                    )
-                    .padding(.top, 8)
+    private var executionAnchor: String? {
+        guard let historyExecutionID else { return nil }
+        return viewModel.job.completionNotifications?.contains { $0.executionId == historyExecutionID } == true
+            ? historyExecutionID : TaskRunHistorySection.anchor
+    }
+
+    private var detailContent: some View {
+        ScrollView(.vertical) {
+            VStack(alignment: .leading, spacing: 16) {
+                // An inbox destination names a store. Its history requests can use that
+                // identity, whereas the older recent-output and task actions cannot.
+                if historyExecutionID == nil {
+                    headerSection
+                    actionStatusSection
+                    metadataSection
+                    recentOutput
+                }
+                if viewModel.isHistorySupported || viewModel.job.completionNotifications?.isEmpty == false {
+                    historySection.padding(.top, 8)
                 }
             }
             .padding()
@@ -85,49 +81,55 @@ struct TaskDetailView: View {
         }
         .navigationTitle(viewModel.job.displayName)
         .toolbar {
-            ToolbarItemGroup(placement: .topBarTrailing) {
-                RefreshToolbarButton(isLoading: viewModel.isLoading) {
-                    reads.start { await loadOutput() }
-                }
-
-                Menu {
-                    Button {
-                        Task { await runNow() }
-                    } label: {
-                        Label("Run Now", systemImage: "play.fill")
+            ToolbarItem(placement: .topBarTrailing) {
+                RefreshToolbarButton(isLoading: historyExecutionID == nil ? viewModel.isLoading : viewModel.isLoadingRuns) {
+                    reads.start {
+                        if historyExecutionID == nil { await loadOutput() }
+                        else { await refreshDetail() }
                     }
-                    .disabled(isActionDisabled)
-
-                    if viewModel.job.resumable != nil {
+                }
+            }
+            if historyExecutionID == nil {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
                         Button {
-                            Task { await togglePauseResume() }
+                            Task { await runNow() }
                         } label: {
-                            Label(pauseResumeTitle, systemImage: pauseResumeSystemImage)
+                            Label("Run Now", systemImage: "play.fill")
                         }
                         .disabled(isActionDisabled)
-                    }
 
-                    Button {
-                        editDraft = viewModel.takeEditorDraft()
-                        viewModel.clearActionError()
-                        isPresentingEditTask = true
+                        if viewModel.job.resumable != nil {
+                            Button {
+                                Task { await togglePauseResume() }
+                            } label: {
+                                Label(pauseResumeTitle, systemImage: pauseResumeSystemImage)
+                            }
+                            .disabled(isActionDisabled)
+                        }
+
+                        Button {
+                            editDraft = viewModel.takeEditorDraft()
+                            viewModel.clearActionError()
+                            isPresentingEditTask = true
+                        } label: {
+                            Label("Edit", systemImage: "pencil")
+                        }
+                        .disabled(isActionDisabled)
+
+                        Divider()
+
+                        Button(role: .destructive) {
+                            isConfirmingDelete = true
+                        } label: {
+                            Label("Delete", systemImage: "trash")
+                        }
+                        .disabled(isActionDisabled)
                     } label: {
-                        Label("Edit", systemImage: "pencil")
+                        Label("Task Actions", systemImage: "ellipsis.circle")
                     }
-                    .disabled(isActionDisabled)
-
-                    Divider()
-
-                    Button(role: .destructive) {
-                        isConfirmingDelete = true
-                    } label: {
-                        Label("Delete", systemImage: "trash")
-                    }
-                    .disabled(isActionDisabled)
-                } label: {
-                    Label("Task Actions", systemImage: "ellipsis.circle")
+                    .disabled(viewModel.isMutating)
                 }
-                .disabled(viewModel.isMutating)
             }
         }
         .sheet(isPresented: $isPresentingEditTask) {
@@ -159,19 +161,69 @@ struct TaskDetailView: View {
             Text("This removes the scheduled task from the Hermes server.")
         }
         .task {
-            await loadOutput()
+            if historyExecutionID == nil { await loadOutput() }
+            else { await refreshDetail() }
         }
         .refreshable {
-            await viewModel.refresh()
+            await refreshDetail()
         }
         .refreshesLive(
             on: .cronRun,
             every: viewModel.isRunning ? .seconds(5) : .seconds(30),
             showsStatus: true
         ) {
-            await viewModel.refresh()
+            await refreshDetail()
         }
         .ownsReads(reads)
+    }
+
+    private var historySection: some View {
+        TaskRunHistorySection(
+            viewModel: viewModel,
+            onSelect: { run in reads.start(ReadKey.run) { await viewModel.loadRunDetail(run) } },
+            onLoadMore: { reads.start(ReadKey.history) { await viewModel.loadRunHistory() } },
+            onRetry: { reads.start(ReadKey.history) { await viewModel.retryRunHistory() } },
+            highlightedExecutionID: historyExecutionID,
+            notifications: notifications,
+            onMarkRead: markRunRead
+        )
+    }
+
+    @ViewBuilder
+    private var recentOutput: some View {
+        if viewModel.isLoading && viewModel.outputs.isEmpty {
+            ProgressView("Loading output...")
+                .frame(maxWidth: .infinity, alignment: .center)
+                .padding(.top, 24)
+        } else if let errorMessage = viewModel.errorMessage, viewModel.outputs.isEmpty {
+            ContentUnavailableView {
+                Label("Could Not Load Output", systemImage: "exclamationmark.triangle")
+            } description: {
+                Text(errorMessage)
+            } actions: {
+                Button("Try Again") { reads.start { await loadOutput() } }
+            }
+            .padding(.top, 24)
+        } else if viewModel.outputs.isEmpty {
+            ContentUnavailableView {
+                Label("No Recent Output", systemImage: "doc.text")
+            } description: {
+                Text("This task has not produced any output yet.")
+            }
+            .padding(.top, 24)
+        } else {
+            outputsSection
+        }
+    }
+
+    private func refreshDetail() async {
+        if historyExecutionID == nil {
+            await viewModel.refresh()
+        } else {
+            async let job: Void = viewModel.refreshJob()
+            await viewModel.loadRunHistory(reset: true)
+            await job
+        }
     }
 
     @ViewBuilder
@@ -369,6 +421,20 @@ struct TaskDetailView: View {
 
         if let lastError = viewModel.lastError {
             onAPIError(lastError)
+        }
+    }
+
+    private func markRunRead(_ notice: CronCompletionNotice) async throws {
+        guard let notifications else { return }
+        do {
+            try await notifications.markCronCompletionRead(notice) {
+                async let detail: Void = viewModel.refreshJob()
+                await refreshTaskList()
+                await detail
+            }
+        } catch {
+            onAPIError(error)
+            throw error
         }
     }
 

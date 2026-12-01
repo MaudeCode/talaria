@@ -3455,6 +3455,20 @@
               "skill_count": {
                 "type": "number"
               },
+              "model_label": {
+                "description": "TAL-2659: the display name for the configured model. Null when unset. Sent by the profile list.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "provider_label": {
+                "description": "TAL-2659: the display name for the configured provider. Null when unset. Sent by the profile list.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "total_skills": {
                 "type": "number"
               },

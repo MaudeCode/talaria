@@ -7,33 +7,49 @@ import type { FilePreviewKind } from '@maudecode/talaria-web-contracts'
 import { signAssetGrant, assetGrantValue } from '../auth/crypto.js'
 import { readFileSnapshot, readFileContent, safeResolve, type FileContent } from './fs.js'
 import { officeFormat, previewOffice, type OfficePreview } from './office.js'
-import { AUDIO_VIDEO_PDF_TYPES, INLINE_IMAGE_TYPES, mimeFor } from './media.js'
+import { AUDIO_VIDEO_PDF_TYPES, INLINE_IMAGE_TYPES, isPreviewableDocument, MAX_MEDIA_PREVIEW_BYTES, mimeFor } from './media.js'
 
 /** Rows a CSV preview ships, header included; the rest stay in the editable text. */
 export const CSV_PREVIEW_ROWS = 500
 
 const TEXT_KINDS: Record<string, FilePreviewKind> = { '.md': 'markdown', '.markdown': 'markdown', '.mdown': 'markdown', '.csv': 'csv', '.html': 'html', '.htm': 'html' }
 
-export type FilePreview = FileContent & Partial<Pick<OfficePreview, 'office_format' | 'editable' | 'edit_blocked_reason' | 'truncated'>> & { preview: FilePreviewKind; mime?: string; table?: string[][]; table_truncated?: boolean; preview_url?: string }
+export type FilePreview = FileContent & Partial<Pick<OfficePreview, 'office_format' | 'editable' | 'edit_blocked_reason' | 'truncated'>> & { preview: FilePreviewKind; preview_too_large: boolean; mime?: string; table?: string[][]; table_truncated?: boolean; preview_url?: string }
 
-function mediaKind(mime: string): FilePreviewKind | null {
+type MediaPreviewKind = 'image' | 'pdf' | 'audio' | 'video' | 'document'
+
+function mediaKind(mime: string): MediaPreviewKind | null {
   if (INLINE_IMAGE_TYPES.has(mime) || mime === 'image/svg+xml') return 'image'
   if (mime === 'application/pdf') return 'pdf'
   if (AUDIO_VIDEO_PDF_TYPES.has(mime)) return mime.startsWith('audio/') ? 'audio' : 'video'
+  if (isPreviewableDocument(mime)) return 'document'
   return null
+}
+
+function mediaPreviewFields(preview: MediaPreviewKind, mime: string, size: number) {
+  return { preview, mime, preview_too_large: preview !== 'image' && size > MAX_MEDIA_PREVIEW_BYTES }
+}
+
+/** The read and save routes return the same document preview after bounded Office extraction. */
+export function officeFilePreview(office: OfficePreview) {
+  return { ...office, ...mediaPreviewFields('document', mimeFor(office.path), office.size) }
 }
 
 export function readFilePreview(workspace: string, rel: string, opts: { revision?: boolean } = {}): FilePreview {
   const mime = mimeFor(rel)
   const media = mediaKind(mime)
-  if (media) return { ...readFileContent(workspace, rel, { statOnly: true }), preview: media, mime }
-  // TAL-262: an Office file previews as its text; a hostile or unreadable archive throws `OfficeError`.
-  if (officeFormat(rel)) {
-    const { bytes, revision } = readFileSnapshot(workspace, rel)
-    const office = previewOffice(rel, bytes)
-    return { ...office, preview: 'office', ...(opts.revision && office.editable ? { revision } : {}) }
+  if (media) {
+    // TAL-262 extracts bounded Office text for Web. Larger packages carry metadata without being loaded.
+    const file = media === 'document' && officeFormat(rel)
+      ? readFileSnapshot(workspace, rel, { metadataOnLimit: true })
+      : readFileContent(workspace, rel, { statOnly: true })
+    if ('bytes' in file) {
+      const office = officeFilePreview(previewOffice(rel, file.bytes))
+      return { ...office, ...(opts.revision && office.editable ? { revision: file.revision } : {}) }
+    }
+    return { ...file, path: rel, ...mediaPreviewFields(media, mime, file.size) }
   }
-  const file = readFileContent(workspace, rel, opts)
+  const file = { ...readFileContent(workspace, rel, opts), preview_too_large: false }
   if (file.binary) return { ...file, preview: 'binary' }
   const preview = TEXT_KINDS[extname(rel).toLowerCase()] ?? 'text'
   if (preview !== 'csv') return { ...file, preview }

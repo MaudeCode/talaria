@@ -1,0 +1,11 @@
+{
+  "entries": [
+    {
+      "category": "Added",
+      "summary": "The file API identifies Office, iWork and RTF documents and flags documents, PDFs, audio and video over the preview size limit.",
+      "highlight": false,
+      "components": ["web"],
+      "announce": false
+    }
+  ]
+}

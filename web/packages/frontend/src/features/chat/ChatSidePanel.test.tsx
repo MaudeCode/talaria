@@ -160,7 +160,7 @@ describe('chat side panel (TAL-373)', () => {
     expect(vi.mocked(api.listDir).mock.calls.slice(calls).every(([, dir]) => dir === 'src')).toBe(true)
   })
   it('keeps an unsaved Files draft when the panel closes and reopens or another page is shown, without saving (TAL-1576)', async () => {
-    vi.mocked(api.readFile).mockReset().mockResolvedValue({ source: 'workspace' as const, content: 'original', binary: false, size: 8, preview: 'markdown' })
+    vi.mocked(api.readFile).mockReset().mockResolvedValue({ source: 'workspace' as const, content: 'original', binary: false, size: 8, preview: 'markdown', preview_too_large: false })
     const view = render(<Panel />)
     await userEvent.click(await screen.findByRole('treeitem', { name: /^README\.md,/ }))
     await userEvent.click(await screen.findByRole('button', { name: 'Edit' }))
@@ -173,7 +173,7 @@ describe('chat side panel (TAL-373)', () => {
     expect(api.saveFile).not.toHaveBeenCalled()
   })
   it('shows the file a transcript block opens on Files, in its folder, from another page (TAL-1968)', async () => {
-    vi.mocked(api.readFile).mockReset().mockResolvedValue({ source: 'workspace' as const, content: '# Notes', binary: false, size: 7, preview: 'markdown' })
+    vi.mocked(api.readFile).mockReset().mockResolvedValue({ source: 'workspace' as const, content: '# Notes', binary: false, size: 7, preview: 'markdown', preview_too_large: false })
     vi.mocked(api.fetchBackgroundTasks).mockResolvedValue(tasks([agent({ task_id: 'd1' })]))
     render(<Panel />)
     await waitFor(() => { expect(screen.getByRole('tab', { name: 'Agents' })).toHaveAttribute('aria-selected', 'true') })
@@ -184,14 +184,14 @@ describe('chat side panel (TAL-373)', () => {
     expect(vi.mocked(api.readFile).mock.calls.map(([sid]) => sid)).toEqual(['s1'])
   })
   it('selects the line a read or search result opens the file at (TAL-2323)', async () => {
-    vi.mocked(api.readFile).mockReset().mockResolvedValue({ source: 'workspace' as const, content: 'one\ntwo\nthree', binary: false, size: 13, preview: 'text' })
+    vi.mocked(api.readFile).mockReset().mockResolvedValue({ source: 'workspace' as const, content: 'one\ntwo\nthree', binary: false, size: 13, preview: 'text', preview_too_large: false })
     render(<Panel />)
     act(() => { requestOpenFile({ sessionId: 's1', path: 'src/app.ts', line: 2 }) })
     const preview = await screen.findByRole('textbox', { name: 'Preview' })
     await waitFor(() => { expect([(preview as HTMLTextAreaElement).selectionStart, (preview as HTMLTextAreaElement).selectionEnd]).toEqual([4, 7]) })
   })
   it('shows a rendered file\'s text to select the line a result opens it at (TAL-2323)', async () => {
-    vi.mocked(api.readFile).mockReset().mockResolvedValue({ source: 'workspace' as const, content: '# One\n\nTwo', binary: false, size: 11, preview: 'markdown' })
+    vi.mocked(api.readFile).mockReset().mockResolvedValue({ source: 'workspace' as const, content: '# One\n\nTwo', binary: false, size: 11, preview: 'markdown', preview_too_large: false })
     render(<Panel />)
     act(() => { requestOpenFile({ sessionId: 's1', path: 'docs/notes.md', line: 3 }) })
     const preview = await screen.findByRole('textbox', { name: 'Preview' })
@@ -266,13 +266,13 @@ describe('chat side panel Checkpoints (TAL-571)', () => {
   })
 
   it('drops an unsaved Files draft of a file the restore rewrote', async () => {
-    vi.mocked(api.readFile).mockReset().mockResolvedValue({ source: 'workspace' as const, content: 'agent text', binary: false, size: 10, preview: 'text' })
+    vi.mocked(api.readFile).mockReset().mockResolvedValue({ source: 'workspace' as const, content: 'agent text', binary: false, size: 10, preview: 'text', preview_too_large: false })
     vi.mocked(api.restoreCheckpoint).mockReset().mockResolvedValue(restored())
     render(<Panel />)
     await userEvent.click(await screen.findByRole('treeitem', { name: /^notes\.txt,/ }))
     await userEvent.type(await screen.findByRole('textbox', { name: 'Preview' }), ' plus my edit')
     expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled()
-    vi.mocked(api.readFile).mockResolvedValue({ source: 'workspace' as const, content: 'saved text', binary: false, size: 10, preview: 'text' })
+    vi.mocked(api.readFile).mockResolvedValue({ source: 'workspace' as const, content: 'saved text', binary: false, size: 10, preview: 'text', preview_too_large: false })
     await restore()
     await userEvent.click(screen.getByRole('tab', { name: 'Files' }))
     await waitFor(() => { expect(screen.getByRole('textbox', { name: 'Preview' })).toHaveValue('saved text') })

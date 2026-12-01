@@ -136,7 +136,7 @@ public enum Endpoint: Sendable {
     case agentRestore
     case stageAgentRestore(filename: String)
     case agentRestoreRecovery
-    case updateNotifications(tabID: String? = nil)
+    case updateNotifications(tabID: String? = nil, cronCompletions: Bool = false)
     case updateNotificationsClear
     case updateNotificationRead(id: String)
     case updateNotificationDismiss(id: String)
@@ -152,8 +152,8 @@ public enum Endpoint: Sendable {
     case cronResume
     case cronStatus(jobID: String?)
     case cronOutput(jobID: String, limit: Int?)
-    case cronHistory(jobID: String, offset: Int, limit: Int)
-    case cronRunDetail(jobID: String, filename: String)
+    case cronHistory(jobID: String, offset: Int, limit: Int, jobStore: String? = nil)
+    case cronRunDetail(jobID: String, filename: String, jobStore: String? = nil)
     case cronRecent
     case cronDeliveryOptions
     case cronBlueprints
@@ -618,8 +618,10 @@ public enum Endpoint: Sendable {
 
     var queryItems: [URLQueryItem] {
         switch self {
-        case let .updateNotifications(tabID):
-            return tabID.map { [URLQueryItem(name: "tab_id", value: $0)] } ?? []
+        case let .updateNotifications(tabID, cronCompletions):
+            var query = tabID.map { [URLQueryItem(name: "tab_id", value: $0)] } ?? []
+            if cronCompletions { query.append(URLQueryItem(name: "cron_completions", value: "1")) }
+            return query
         case let .settingsModelPicker(search, provider, favorites, showHidden, live):
             return [URLQueryItem(name: "q", value: search), URLQueryItem(name: "provider", value: provider),
                     URLQueryItem(name: "favorites", value: String(favorites)), URLQueryItem(name: "show_hidden", value: String(showHidden)),
@@ -776,17 +778,21 @@ public enum Endpoint: Sendable {
                 items.append(URLQueryItem(name: "limit", value: "\(limit)"))
             }
             return items
-        case let .cronHistory(jobID, offset, limit):
-            return [
+        case let .cronHistory(jobID, offset, limit, jobStore):
+            var items = [
                 URLQueryItem(name: "job_id", value: jobID),
                 URLQueryItem(name: "offset", value: "\(offset)"),
                 URLQueryItem(name: "limit", value: "\(limit)")
             ]
-        case let .cronRunDetail(jobID, filename):
-            return [
+            if let jobStore { items.append(URLQueryItem(name: "job_store", value: jobStore)) }
+            return items
+        case let .cronRunDetail(jobID, filename, jobStore):
+            var items = [
                 URLQueryItem(name: "job_id", value: jobID),
                 URLQueryItem(name: "filename", value: filename)
             ]
+            if let jobStore { items.append(URLQueryItem(name: "job_store", value: jobStore)) }
+            return items
         case let .kanbanBoard(request):
             return request.queryItems
         case let .kanbanDispatch(request):

@@ -1135,7 +1135,7 @@ describe('projects, workspaces, and files over HTTP', () => {
       expect(res.status).toBe(200)
       return json(res)
     }
-    expect(await read('p.PNG')).toEqual({ source: 'workspace', path: 'p.PNG', size: 500_000, preview: 'image', mime: 'image/png' })
+    expect(await read('p.PNG')).toEqual({ source: 'workspace', path: 'p.PNG', size: 500_000, preview: 'image', mime: 'image/png', preview_too_large: false })
     expect(await read('d.pdf')).toMatchObject({ preview: 'pdf', mime: 'application/pdf' })
     expect(await read('a.mp3')).toMatchObject({ preview: 'audio' })
     expect(await read('v.webm')).toMatchObject({ preview: 'video' })
@@ -1166,11 +1166,11 @@ describe('projects, workspaces, and files over HTTP', () => {
       const res = await s.get(`/api/file?session_id=${sid}&path=${path}`)
       return { status: res.status, body: await json(res) }
     }
-    expect(await read('plan.docx')).toMatchObject({ status: 200, body: { source: 'workspace', preview: 'office', office_format: 'docx', content: 'Goals\nShip it', editable: true } })
+    expect(await read('plan.docx')).toMatchObject({ status: 200, body: { source: 'workspace', preview: 'document', office_format: 'docx', content: 'Goals\nShip it', editable: true } })
     expect((await read('plan.docx')).body.edit_blocked_reason).toBeUndefined()
-    expect(await read('table.docx')).toMatchObject({ status: 200, body: { preview: 'office', editable: false, edit_blocked_reason: 'docx contains unsupported structures' } })
-    expect(await read('budget.xlsx')).toMatchObject({ status: 200, body: { preview: 'office', office_format: 'xlsx', editable: false, edit_blocked_reason: 'xlsx preview is read-only', truncated: true } })
-    expect(await read('deck.pptx')).toMatchObject({ status: 200, body: { preview: 'office', office_format: 'pptx', content: 'Slide 1\nHello', editable: false } })
+    expect(await read('table.docx')).toMatchObject({ status: 200, body: { preview: 'document', editable: false, edit_blocked_reason: 'docx contains unsupported structures' } })
+    expect(await read('budget.xlsx')).toMatchObject({ status: 200, body: { preview: 'document', office_format: 'xlsx', editable: false, edit_blocked_reason: 'xlsx preview is read-only', truncated: true } })
+    expect(await read('deck.pptx')).toMatchObject({ status: 200, body: { preview: 'document', office_format: 'pptx', content: 'Slide 1\nHello', editable: false } })
     expect(await read('bomb.docx')).toEqual({ status: 400, body: { error: 'Office preview exceeds safe archive limits' } })
   })
 
@@ -1211,7 +1211,7 @@ describe('projects, workspaces, and files over HTTP', () => {
     for (const [name, bytes] of Object.entries(files)) expect(readFileSync(join(ws, name)).equals(bytes), name).toBe(true)
 
     const saved = await save('edit.docx', 'After\n\nMore')
-    expect(saved).toMatchObject({ status: 200, body: { ok: true, path: 'edit.docx', preview: 'office', office_format: 'docx', content: 'After\n\nMore', editable: true } })
+    expect(saved).toMatchObject({ status: 200, body: { ok: true, path: 'edit.docx', preview: 'document', office_format: 'docx', content: 'After\n\nMore', editable: true } })
     expect(saved.body.size).toBe(readFileSync(join(ws, 'edit.docx')).length)
     expect((await json(await s.get(`/api/file?session_id=${sid}&path=edit.docx`))).content).toBe('After\n\nMore')
   })

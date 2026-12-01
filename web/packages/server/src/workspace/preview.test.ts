@@ -1,11 +1,47 @@
-import { mkdirSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { bootTestServer, type TestServer } from '../test/harness.js'
-import { previewGrantRoot, previewUrl } from './preview.js'
+import { docx, pptx, xlsx } from '../test/office-fixtures.js'
+import { previewGrantRoot, previewUrl, readFilePreview } from './preview.js'
 
 const PASSWORD = 'preview frame password'
 const PREVIEW_CSP = "sandbox allow-scripts allow-popups; default-src 'self' 'unsafe-inline' data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'"
+
+describe('workspace file preview policy', () => {
+  let workspace: string
+  beforeAll(() => { workspace = realpathSync(mkdtempSync(join(tmpdir(), 'talaria-preview-'))) })
+  afterAll(() => { rmSync(workspace, { recursive: true, force: true }) })
+
+  it('classifies Office, iWork and RTF files as documents while leaving ZIP binary', async () => {
+    const zipBytes = Buffer.from([0x50, 0x4b, 0x03, 0x04, 0])
+    const documents = {
+      docx: await docx('Plan'), xlsx: await xlsx([{ name: 'Budget', rows: [] }]), pptx: await pptx([['Outline']]),
+      doc: zipBytes, xls: zipBytes, ppt: zipBytes, pages: zipBytes, numbers: zipBytes, key: zipBytes, rtf: '{\\rtf1 Plan}',
+    }
+    for (const [ext, bytes] of Object.entries(documents)) {
+      const path = `plan.${ext}`
+      writeFileSync(join(workspace, path), bytes)
+      expect(readFilePreview(workspace, path), path).toMatchObject({ preview: 'document', preview_too_large: false })
+    }
+    writeFileSync(join(workspace, 'plan.zip'), zipBytes)
+    expect(readFilePreview(workspace, 'plan.zip')).toMatchObject({ preview: 'binary', preview_too_large: false })
+  })
+
+  it.each([['pdf', 'pdf'], ['docx', 'document'], ['mp3', 'audio'], ['mp4', 'video'], ['png', 'image']])(
+    'reports the preview size boundary for %s files', (ext, kind) => {
+      const limit = 25 * 1024 * 1024
+      const path = `boundary.${ext}`
+      const target = join(workspace, path)
+      writeFileSync(target, '')
+      for (const size of [limit - 1, limit, limit + 1]) {
+        truncateSync(target, size)
+        expect(readFilePreview(workspace, path)).toMatchObject({ size, preview: kind, preview_too_large: size > limit && kind !== 'image' })
+      }
+    },
+  )
+})
 
 /**
  * TAL-566: an HTML preview's relative assets load from a signed, cookie-free workspace URL.

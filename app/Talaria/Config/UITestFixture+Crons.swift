@@ -5,6 +5,74 @@ import os
 extension UITestFixtureURLProtocol {
     static let cronRunningElsewhereJobID = "fixture-cron-gateway"
     static let cronResponseWrapping = OSAllocatedUnfairLock<Bool?>(initialState: false)
+    static let cronCompletionReads = OSAllocatedUnfairLock<Set<String>>(initialState: [])
+    private static let completionJobID = "fixture-digest"
+    private static let completionStore = "fixture-profile"
+    static let firstCompletionExecutionID = "fixture-digest-execution-a"
+    static let secondCompletionExecutionID = "fixture-digest-execution-b"
+    private static let completionTime = "2026-11-10T12:00:00Z"
+    private static let completionSeconds = 1_794_312_000
+    private static let completionTitle = "Release digest"
+
+    static func cronCompletionResponse(for request: URLRequest) -> Data? {
+        guard let url = request.url else { return nil }
+        let runs = [
+            (secondCompletionExecutionID, "00000000-0000-4000-8000-000000000132", "failed"),
+            (firstCompletionExecutionID, "00000000-0000-4000-8000-000000000131", "succeeded")
+        ]
+        func notification(_ run: (String, String, String), unread: Bool) -> [String: Any] {
+            let (executionID, noticeID, outcome) = run
+            return [
+                "id": noticeID, "kind": "cron_completion", "phase": outcome, "severity": "info",
+                "persistent": false, "requires_acknowledgement": false, "actions": [],
+                "destination": [
+                    "key": "tasks.history", "label": "Open task history", "job_id": completionJobID,
+                    "profile": completionStore, "execution_id": executionID
+                ],
+                "title": completionTitle, "message": outcome == "failed" ? "Scheduled run failed." : "Scheduled run completed.",
+                "created_at": completionTime, "updated_at": completionTime,
+                "unread": unread, "active": false, "requires_interaction": false, "can_dismiss": true
+            ]
+        }
+        let reads = cronCompletionReads.withLock { $0 }
+        let unread = runs.count { !reads.contains($0.1) }
+        switch (request.httpMethod, url.path) {
+        case ("GET", "/api/update-notifications"):
+            let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
+            let optedIn = query?.contains(URLQueryItem(name: "cron_completions", value: "1")) == true
+            return json([
+                "scope_id": "cron-fixture", "notifications": optedIn ? runs.map { notification($0, unread: !reads.contains($0.1)) } : [],
+                "unread_count": optedIn ? unread : 0, "clearable_count": 0, "can_clear": false
+            ])
+        case ("POST", let path) where path.hasSuffix("/read"):
+            guard requestJSON(request)["read"] as? Bool == true,
+                  let run = runs.first(where: { path == "/api/update-notifications/\($0.1)/read" }) else { return nil }
+            cronCompletionReads.withLock { _ = $0.insert(run.1) }
+            return json(notification(run, unread: false))
+        case ("GET", "/api/crons"):
+            var job = cronWrappingJob(id: completionJobID, name: completionTitle, supported: false, wrapping: nil)
+            job["owner_profile"] = completionStore
+            job["has_unread_completion"] = unread > 0
+            job["completion_notifications"] = runs.map { executionID, noticeID, outcome in
+                [
+                    "execution_id": executionID, "notification_id": noticeID, "outcome": outcome,
+                    "completed_at": completionSeconds, "unread": !reads.contains(noticeID)
+                ] as [String: Any]
+            }
+            return json(["jobs": [job], "ordered": true, "active_profile": completionStore])
+        case ("GET", "/api/crons/history"):
+            return json([
+                "runs": [["filename": "fixture-digest.md", "size": 23, "modified": completionSeconds]],
+                "total": 1, "offset": 0
+            ])
+        case ("GET", "/api/crons/run"):
+            return json(["content": "The fixture digest is ready.", "response": "The fixture digest is ready."])
+        case ("GET", let path) where path.hasPrefix("/api/crons/"):
+            return cronResponseData(for: request)
+        default:
+            return nil
+        }
+    }
 
     /// Tasks for `--ui-test-unwritable-cron-store` (TAL-835): an unwritable store, a job another process runs (absent
     /// from the status poll, which sees only this server's runs), and a recovered job that keeps its last failure.
