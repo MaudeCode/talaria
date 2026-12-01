@@ -164,7 +164,7 @@ test('the Files page previews Office files and saves an edited Word document', a
   await expect(page.getByText('File saved')).toBeVisible()
   await back()
   const reread = await page.request.get(`/api/file?session_id=${sid}&path=plan.docx`)
-  expect(await reread.json()).toMatchObject({ preview: 'office', content: 'Goals\nShipped', editable: true })
+  expect(await reread.json()).toMatchObject({ preview: 'document', content: 'Goals\nShipped', editable: true })
   await open('plan.docx')
   await expect(text).toHaveValue('Goals\nShipped')
   await back()

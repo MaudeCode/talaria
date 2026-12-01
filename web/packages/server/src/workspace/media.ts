@@ -15,11 +15,26 @@ import type { Session } from '../sessions/session.js'
 import { TOOL_PRESENTATIONS } from '@maudecode/talaria-web-contracts'
 import { toolName } from '../sessions/tool-display.js'
 
+const DOCUMENT_MIME_MAP = {
+  '.doc': 'application/msword', '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  '.xls': 'application/vnd.ms-excel', '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  '.ppt': 'application/vnd.ms-powerpoint', '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  '.pages': 'application/vnd.apple.pages', '.numbers': 'application/vnd.apple.numbers', '.key': 'application/vnd.apple.keynote',
+  '.rtf': 'application/rtf',
+}
+const DOCUMENT_MIME_TYPES = new Set(Object.values(DOCUMENT_MIME_MAP))
+
+/** Byte limit for a client-side document or media preview, independent of the server's text read limit. */
+export const MAX_MEDIA_PREVIEW_BYTES = 25 * 1024 * 1024
+
+export function isPreviewableDocument(mime: string): boolean {
+  return DOCUMENT_MIME_TYPES.has(mime)
+}
+
 export const MIME_MAP: Record<string, string> = {
   '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.ico': 'image/x-icon', '.bmp': 'image/bmp',
   '.pdf': 'application/pdf', '.json': 'application/json', '.html': 'text/html', '.htm': 'text/html',
-  '.xls': 'application/vnd.ms-excel', '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-  '.doc': 'application/msword', '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  ...DOCUMENT_MIME_MAP,
   '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.m4a': 'audio/mp4', '.aac': 'audio/aac', '.ogg': 'audio/ogg', '.oga': 'audio/ogg', '.opus': 'audio/opus', '.flac': 'audio/flac',
   '.mp4': 'video/mp4', '.mov': 'video/quicktime', '.m4v': 'video/mp4', '.webm': 'video/webm', '.ogv': 'video/ogg',
   '.ts': 'text/plain', '.tsx': 'text/plain',

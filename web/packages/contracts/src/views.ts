@@ -1616,17 +1616,18 @@ const ManagedFileFields = { source: FileSourceSchema.describe('Which store the r
 export const DirListingSchema = z.looseObject({ ...ManagedFileFields, unavailable: z.boolean().optional(), path: z.string().optional(), entries: z.array(FileEntrySchema), signature: z.string().optional(), workspace: z.string().optional(), workspace_recovered: z.boolean().optional(), is_git: z.boolean().optional() })
 /** How a workspace file renders (TAL-566): media streams from `/api/file/raw`; text kinds carry `content`. `office` is a
  * `.docx`, `.xlsx` or `.pptx` file's extracted text (TAL-262). */
-export const FilePreviewKindSchema = z.enum(['text', 'markdown', 'csv', 'html', 'image', 'pdf', 'audio', 'video', 'binary', 'office'])
+export const FilePreviewKindSchema = z.enum(['text', 'markdown', 'csv', 'html', 'image', 'pdf', 'audio', 'video', 'binary', 'office', 'document'])
 export type FilePreviewKind = z.infer<typeof FilePreviewKindSchema>
 /** `table` is a `csv` preview's leading rows (header first); `table_truncated` says the file has more. `preview_url` is an
  * `html` preview's app-relative frame URL, under which the page's relative assets also resolve. */
 export const FileContentSchema = z.looseObject({ ...ManagedFileFields, name: z.string().optional(),
   path: z.string().optional(), content: z.string().optional(), lines: z.number().optional(), size: z.number().optional(), truncated: z.boolean().optional(), binary: z.boolean().optional(), mime: z.string().optional(),
   preview: FilePreviewKindSchema, table: z.array(z.array(z.string())).optional(), table_truncated: z.boolean().optional(),
+  preview_too_large: z.boolean().describe('PDF, document, audio or video exceeds the 26,214,400-byte native preview limit.'),
   preview_url: z.string().optional(),
-  office_format: z.enum(['docx', 'xlsx', 'pptx']).optional().describe('An `office` preview\'s format (TAL-262).'),
-  editable: z.boolean().optional().describe('An `office` preview\'s text saves back through `files.officeSave`; only a plain-paragraph `.docx` is editable.'),
-  edit_blocked_reason: z.string().optional().describe('Why an `office` preview is not editable, in English; clients show it as sent.'),
+  office_format: z.enum(['docx', 'xlsx', 'pptx']).optional().describe('Format of this document\'s extracted Office text preview (TAL-262).'),
+  editable: z.boolean().optional().describe('An Office text preview saves back through `files.officeSave`; only a plain-paragraph `.docx` is editable.'),
+  edit_blocked_reason: z.string().optional().describe('Why an Office text preview is not editable, in English; clients show it as sent.'),
 })
 /** `indicator` is `changes` while there is uncommitted work or upstream commits to pull (TAL-2499). */
 const GitBadgeSchema = z.looseObject({
@@ -1857,7 +1858,7 @@ export type GatewayStatus = z.infer<typeof GatewayStatusSchema>
 export const GatewayActionSchema = z.object({ ok: z.literal(true), action: z.enum(['start', 'stop', 'restart']), message: z.string(), status: GatewayStatusSchema })
 export const DashboardConfigSchema = z.object({ enabled: z.enum(['auto', 'always', 'never']), url: z.string() })
 /** A Project OS Markdown doc as the workspace reader returns it; it is not a file-browser read, so it has no `source` or `preview`. */
-const ProjectOsDocSchema = FileContentSchema.omit({ source: true, preview: true })
+const ProjectOsDocSchema = FileContentSchema.omit({ source: true, preview: true, preview_too_large: true })
 /**
  * Project OS dashboard for a repo found from the last workspace or the `board`'s default workdir (TAL-266). Every field is
  * null or empty when the profile has no local workspace I/O or no repo is found. `onboarding.active` means the docs came

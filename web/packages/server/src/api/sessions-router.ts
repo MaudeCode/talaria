@@ -21,7 +21,7 @@ import { type Session } from '../sessions/session.js'
 import { folderBrowse, isBlockedSystemPath, isDir, REMOTE_WORKSPACE_UNSUPPORTED_CODE, REMOTE_WORKSPACE_UNSUPPORTED_MESSAGE, stripSurroundingQuotes, type WorkspaceEntry } from '../workspace/workspaces.js'
 import { isWithin, resolvePathLikePython } from '../workspace/paths.js'
 import { fileSourceSession, managedBuffers } from '../workspace/managed-buffers.js'
-import { previewUrl, readFilePreview } from '../workspace/preview.js'
+import { officeFilePreview, previewUrl, readFilePreview } from '../workspace/preview.js'
 import { OfficeError, officeFormat, saveDocx } from '../workspace/office.js'
 import { dirSignature, FileExistsError, FileRevisionConflict, listDirPage, makeAnchoredDir, MAX_FILE_BYTES, NotFoundError, openAnchoredCreateFd, readFileSnapshot, replaceAnchoredFile, PathTraversalError, renameAnchored, rmtreeAnchored, safeResolve, serializeEntriesForBrowser, unlinkAnchored, FileTooLargeError } from '../workspace/fs.js'
 import { randomUUID } from 'node:crypto'
@@ -872,7 +872,7 @@ export const sessionsRouter: Router<typeof sessionsContract & typeof workspacesC
           if (input.base_revision !== undefined && base.revision !== input.base_revision) throw new FileRevisionConflict()
           const saved = await saveDocx(base.bytes, input.content)
           const revision = replaceAnchoredFile(root, target, saved.bytes, input.base_revision)
-          return { ...saved.preview, ok: true as const, path: input.path, size: saved.bytes.length, preview: 'office' as const, source: 'workspace' as const, ...(revision ? { revision } : {}) }
+          return { ...officeFilePreview({ ...saved.preview, path: input.path }), ok: true as const, source: 'workspace' as const, ...(revision ? { revision } : {}) }
         })
       } catch (error) {
         throw fileError(error)

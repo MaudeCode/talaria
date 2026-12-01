@@ -307,7 +307,8 @@ function WorkspaceFiles({ workspace, sessionId, source, sourceControl, active, d
   const sizeError = sizeRefused ? WorkspaceTextSizeErrorSchema.safeParse(readError.body).data : undefined
   const kind = sizeError ? undefined : content.data?.preview
   // TAL-262: an Office preview saves only when the server marks it editable; otherwise it shows the server's reason.
-  const office = kind === 'office'
+  const office = kind === 'office' || (kind === 'document' && content.data?.office_format !== undefined)
+  const downloadOnly = kind === 'binary' || (kind === 'document' && !office)
   const officeBlocked = office && content.data?.editable !== true
   const readOnly = !!sizeError || (managed && (content.data?.read_only !== false || content.isError)) || officeBlocked
   const fileName = content.data?.name ?? listed.find((entry) => entry.path === file)?.name ?? file
@@ -360,7 +361,7 @@ function WorkspaceFiles({ workspace, sessionId, source, sourceControl, active, d
           {content.isPending && <LoadingState />}
           {sizeError ? <ErrorState><span className="break-words">{sizeError.error}</span></ErrorState>
             : content.isError && <ErrorState error={content.error} onRetry={() => { void content.refetch() }} />}
-          {kind === 'binary' && <div className="p-3 text-xs text-muted">{m.ws_panel_binary({ size: formatBytes(content.data?.size) })}</div>}
+          {downloadOnly && <div className="p-3 text-xs text-muted">{m.ws_panel_binary({ size: formatBytes(content.data?.size) })}</div>}
           {/* Media and HTML frames mount only while the page is shown, so a hidden page stops playing; the selection stays. */}
           {active && (kind === 'image' || kind === 'pdf' || kind === 'audio' || kind === 'video') && (
             <div className="flex min-h-0 flex-1 flex-col">
@@ -368,7 +369,7 @@ function WorkspaceFiles({ workspace, sessionId, source, sourceControl, active, d
               <div className="border-t border-border-subtle px-2 py-1.5 text-right text-[11px] text-muted">{formatBytes(content.data?.size)}</div>
             </div>
           )}
-          {content.data && (kind === 'text' || office || renderable || draft !== null) && (
+          {content.data && !downloadOnly && (kind === 'text' || office || renderable || draft !== null) && (
             <div className="flex min-h-0 flex-1 flex-col">
               {rendered && kind === 'markdown' && <div className="min-h-0 flex-1 overflow-auto p-3 text-[13px]"><Markdown text={text} /></div>}
               {rendered && kind === 'csv' && <CsvTable rows={content.data.table ?? []} truncated={!!content.data.table_truncated} />}
