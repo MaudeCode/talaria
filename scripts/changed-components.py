@@ -377,6 +377,8 @@ CI_PARTS = {
     ("job", "tooling"): {"tooling"},
     ("job", "app-tooling"): {"app_tooling", "tooling"},
     ("job", "app"): WORKFLOWS["app-tests.yml"],
+    # A diff based before the PR repeat jobs were removed can delete this App-only output.
+    ("output", "changes", "app_hosted_repeat"): WORKFLOWS["app-tests.yml"],
     ("job", "contracts"): {"app", "contracts", "tooling"},
     ("job", "web"): WORKFLOWS["web-verify.yml"],
     ("job", "web-agent-image"): JOBS["web-agent-image"],
@@ -515,9 +517,8 @@ def main():
                         help="Compare the working tree, untracked files included, with its merge-base with --base (default origin/main).")
     parser.add_argument("--app-plan", nargs="?", const="outputs", choices=("outputs", "json", "text"),
                         help="Also plan the App tests (TAL-2390): Actions outputs (default), the plan's JSON or a readable plan.")
-    parser.add_argument("--no-repeat", action="store_true",
-                        help="Leave the App plan's repeats out: a main push runs each test once, as its pull request "
-                             "already repeated the ones it added or changed (TAL-2544).")
+    parser.add_argument("--unlabelled-pr", action="store_true",
+                        help="For a PR without hosted-tests, run edited hosted methods once when the full target was selected.")
     parser.add_argument("--browser-plan", action="store_true",
                         help="Also print the pull request's Playwright plan (TAL-2391): none, the changed specs or full.")
     parser.add_argument("--agent-image-plan", action="store_true",
@@ -566,7 +567,7 @@ def main():
             selected = affected(paths, deleted, workflow_overrides(base, head, paths))
             if args.app_plan and paths:
                 tree = app_test_plan.Tree(None if head is None or args.tested_worktree else head)
-                app_plan = app_test_plan.plan(paths, base, head, tree, selected, path_suites, deleted)
+                app_plan = app_test_plan.plan(paths, base, head, tree, selected, path_suites, deleted, unlabelled_pr=args.unlabelled_pr)
             if args.browser_plan and paths:
                 tree = app_test_plan.Tree(None if head is None or args.tested_worktree else head, web_browser_plan.FRONTEND)
                 browser_plan = web_browser_plan.plan(paths, tree, path_suites)
@@ -577,8 +578,6 @@ def main():
         selected, app_plan, browser_plan = set(SUITES), None, None
     if args.app_plan and app_plan is None:
         app_plan = app_test_plan.full_plan("Every suite runs: no diff, or one that could not be classified.")
-    for lane in (app_plan or {}).get("lanes", {}).values() if args.no_repeat else ():
-        lane["repeat"] = []
     if args.app_plan == "json":
         print(json.dumps(app_plan, indent=2))
         return
@@ -598,8 +597,6 @@ def main():
         print(app_test_plan.describe(app_plan), file=sys.stderr)
         for target, name in ((app_test_plan.PACKAGE, "app_package"), (app_test_plan.HOSTED, "app_hosted")):
             print(f"{name}={app_plan['lanes'][target]['mode']}")
-        # Whether the hosted lane has test methods the diff added or changed: CI repeats them on a simulator (TAL-2402).
-        print(f"app_hosted_repeat={str(bool(app_plan['lanes'][app_test_plan.HOSTED]['repeat'])).lower()}")
         print(f"app_plan={json.dumps(app_plan, separators=(',', ':'))}")
 
 

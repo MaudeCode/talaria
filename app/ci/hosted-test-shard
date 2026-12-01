@@ -20,11 +20,6 @@
                                               validate a focused diagnostic against this checkout and print its App test
                                               plan: one target's classes or methods, repeated 1 to 100 times
   ci/hosted-test-shard attempts RESULTS       print each test case's completed attempts and first failing one
-  ci/hosted-test-shard repeated SHARD RESULTS [STOPPED]
-                                              judge a repeat shard's run: every planned test completed an attempt and
-                                              none failed; STOPPED 1 means its time budget interrupted the last attempt
-  ci/hosted-test-shard package-repeat PLAN    print scripts/test-package's arguments for an App test plan's added and
-                                              changed TalariaKitTests methods, one per line
 
 SHARD is a JSON file holding one entry of a plan's `shards`.
 
@@ -34,21 +29,15 @@ shard. The planner groups identifiers by class, since a class's tests share its 
 the least-loaded shard, estimates each width's finish from the measured timeline in hosted-test-weights.json, and takes
 the fewest shards within 10% of the fastest. A focused run (repetitions) always uses one shard.
 
-A pull request's lane also lists the test methods its diff added or changed (`repeat`, TAL-2402). They get one more shard,
-the repeat shard: it runs them about REPEAT_TARGET times on one simulator beside the lane's shards, stopping at the first
-failure or once its budget of testing is spent after the first complete attempt. It is a detector, not a
-retry: any failing attempt fails it. Its receipts prove nothing for the lane, so the lane's gate leaves it out.
-
 A lane that selects tests only a native iPhone Duo runs (app_test_plan.native_duo, TAL-1456) also gets the native Duo
 shard: those tests on an iPhone Duo at the newest runtime the SDK runs that supports it, beside the lane's iPhone 17
-shards, where they skip. It takes a slot as the repeat shard does, leaves out the known Duo failures with their tickets,
+shards, where they skip. It takes a slot, leaves out the known Duo failures with their tickets,
 and the gate proves it on its own; a runner image without a compatible Duo skips it with the reason.
 """
 
 import functools
 import heapq
 import json
-import math
 import os
 import re
 import sys
@@ -62,19 +51,6 @@ TARGET = app_test_plan.HOSTED
 WEIGHTS = HERE / "hosted-test-weights.json"
 MAX_SHARDS = 4  # Five hosted macOS slots: one build and four simulators.
 WITHIN = 1.10  # The fewest shards predicted to finish within 10% of the fastest width.
-# Repeats of a pull request's added and changed tests (TAL-2402) aim for about ten attempts per test (TAL-2689). The
-# fixed 90 s hosted budget gave the median repeated test one attempt: over the pull request runs of 2026-11-18 to 22,
-# 422 of 507 repeated tests got fewer than ten (TAL-2517), since a selection whose one pass takes over 45 s ran once. The
-# hosted budget is ten passes of the selection, at most 300 s, which leaves the repeat job's ~110 s of simulator overhead
-# well inside the 40-minute step limit (TAL-2544). The package budget of 100 s gives the slowest observed attempt (10 s,
-# 6 attempts in 60 s) ten. Replayed against 64 green pull request runs with repeats, this adds a median 0 s and a p90
-# 210 s to push-to-green, since the repeat job mostly finishes beside the lane's slowest App job.
-REPEAT_ATTEMPTS = 50
-REPEAT_TARGET = 10
-REPEAT_MAX_BUDGET = 300
-PACKAGE_REPEAT_ATTEMPTS = 50
-PACKAGE_REPEAT_BUDGET = 100
-CANCELED = "Testing was canceled"
 # Tests that await the simulator's notification server. Only a shard that runs one waits for the server in
 # preparation (TAL-2352); the catch-all shard always does.
 NOTIFICATION_CLASSES = ("NotificationAnswerTests", "ScreenGalleryHostedTests")
@@ -175,29 +151,22 @@ def needs_notifications(identifiers):
 def plan(lane, repetitions=1, table=None, classes=None, at_once=MAX_SHARDS, reserved=0, native=None):
     """The shard plan for a hosted lane. `table` defaults to hosted-test-weights.json and a full lane's `classes` to the
     checkout's; `at_once` is how many shards the workflow runs at a time (a release runs two). `reserved` counts the
-    run's other macOS jobs beside the build (a package repeat job), which leave the shards fewer of the five slots.
+    run's other macOS jobs beside the build (the package test job), which leave the shards fewer of the five slots.
     `native` maps the lane's identifiers to the native Duo shard's (planned, {left out: ticket}); it defaults to `duo` at
     the checkout."""
     table = table or weights()
     full = lane["mode"] == "full"
-    repeat = sorted(lane.get("repeat") or []) if repetitions == 1 else []
-    empty = lane["mode"] == "empty" or not lane.get("identifiers")
-    if empty and not repeat:
+    if lane["mode"] == "empty" or not lane.get("identifiers"):
         raise ValueError("an empty lane has no shards; the workflow skips the simulators")
-    identifiers = [] if empty else [f"{TARGET}/{cls}" for cls in (classes if classes is not None else discover())] \
-        if full else lane["identifiers"]
-    duo_planned, duo_left_out = (native or duo)(identifiers) if identifiers else ([], {})
+    identifiers = [f"{TARGET}/{cls}" for cls in (classes if classes is not None else discover())] if full else lane["identifiers"]
+    duo_planned, duo_left_out = (native or duo)(identifiers)
     # A focused investigation stays on one runner, using the Duo when its selection needs it.
     focused_duo = repetitions > 1 and bool(duo_planned)
     if repetitions > 1:
         duo_planned = []
-    limit = max(1, MAX_SHARDS - reserved - (1 if repeat else 0) - (1 if duo_planned else 0))
+    limit = max(1, MAX_SHARDS - reserved - (1 if duo_planned else 0))
     if repetitions > 1:
         limit = 1  # A focused investigation repeats its selection on one runner.
-    if empty:
-        return {"target": TARGET, "mode": "empty", "partial": True, "width": 0, "shards": [repeat_shard(repeat, 1, table)],
-                "candidates": [], "fallbacks": [],
-                "startup": {"overlapping_build": 0, "beyond_build": 0}}
     grouped = groups(identifiers, table)
     slots = min(limit, at_once)
     widths = range(1, min(limit, len(grouped)) + 1)
@@ -225,8 +194,6 @@ def plan(lane, repetitions=1, table=None, classes=None, at_once=MAX_SHARDS, rese
         })
     if focused_duo:
         entries[0].update(duo=True, known_failures={})
-    if repeat:
-        entries.append(repeat_shard(repeat, len(entries) + 1, table))
     if duo_planned:
         entries.append(duo_shard(duo_planned, duo_left_out, len(entries) + 1, table))
     timeline = table["timeline"]
@@ -235,20 +202,6 @@ def plan(lane, repetitions=1, table=None, classes=None, at_once=MAX_SHARDS, rese
             "fallbacks": sorted(cls for cls, (_, _, measured) in grouped.items() if not measured),
             "startup": {"overlapping_build": min(timeline["startup"], timeline["artifact"] + timeline["download"]),
                         "beyond_build": max(0, timeline["startup"] - timeline["artifact"] - timeline["download"])}}
-
-
-def repeat_shard(identifiers, number, table):
-    """xcodebuild runs each test's iterations back to back, so the attempts are what one pass of the whole selection fits
-    in the budget: every planned test then gets its first attempt before the budget can stop the run (TAL-2535). The
-    budget is REPEAT_TARGET passes up to REPEAT_MAX_BUDGET, rounded up to whole seconds for TALARIA_TEST_BUDGET."""
-    one_pass = max(sum(seconds for _, seconds, _ in groups(identifiers, table).values()), 0.1)
-    budget = min(REPEAT_MAX_BUDGET, REPEAT_TARGET * one_pass)
-    # Rounded first, so float error in budget / one_pass cannot drop an attempt (1.0 // 0.1 is 9).
-    repetitions = max(1, min(REPEAT_ATTEMPTS, int(round(budget / one_pass, 6))))
-    budget = math.ceil(round(budget, 6))
-    return {"shard": number, "target": TARGET, "planned": identifiers, "catch_all": False, "only": identifiers, "skip": [],
-            "notifications": needs_notifications(identifiers),
-            "estimate": budget, "repetitions": repetitions, "repeat": True, "budget": budget}
 
 
 def duo_shard(identifiers, left_out, number, table):
@@ -268,10 +221,6 @@ def describe(result):
         lines.append(f"- {candidate['width']} shard(s): finish ~{candidate['finish']:.0f} s after the build starts, "
                      f"slowest shard ~{candidate['slowest_load']:.0f} s of tests{chosen}")
     for shard in result["shards"]:
-        if shard.get("repeat"):
-            lines.append(f"- Shard {shard['shard']} repeats {len(shard['planned'])} added or changed test(s): up to "
-                         f"{shard['repetitions']} attempts within {shard['budget']} s, stopping at the first failure")
-            continue
         if shard.get("duo"):
             lines.append(f"- Shard {shard['shard']} runs {len(shard['planned'])} native iPhone Duo identifier(s)"
                          + "".join(f"; leaves out {known} ({ticket})" for known, ticket in shard["known_failures"].items()))
@@ -353,11 +302,10 @@ def swift_filter(result):
 
 def check(result, ran, skipped=None):
     """`ran` maps each shard number to the Target/Class/method cases it ran, and `skipped` a skipped native Duo shard's
-    number to its reason. Returns the summary lines. The repeat shard proves nothing for the lane: its receipt is left
-    out, and `repeated` judges it in its own job. The native Duo shard's tests also ran on the lane's shards, so it is
+    number to its reason. Returns the summary lines. The native Duo shard's tests also ran on the lane's shards, so it is
     proved on its own."""
     result = package_shards(result)
-    expected = {shard["shard"]: shard for shard in result["shards"] if not shard.get("repeat") and not shard.get("duo")}
+    expected = {shard["shard"]: shard for shard in result["shards"] if not shard.get("duo")}
     native = [check_duo(shard, ran.get(shard["shard"]), (skipped or {}).get(shard["shard"]))
               for shard in result["shards"] if shard.get("duo")]
     ran = {number: cases for number, cases in ran.items() if number in expected or
@@ -475,59 +423,13 @@ def focus(repetitions, identifiers, root=HERE.parents[1]):
     return {"version": 1, "focused": True, "repetitions": int(repetitions), "target": target, "lanes": lanes}
 
 
-def canceled(run):
-    """An attempt the run's time budget interrupted: failed with xcodebuild's cancellation as its only failure."""
-    messages = [child.get("name") for child in run.get("children", []) if child.get("nodeType") == "Failure Message"]
-    return run.get("result") == "Failed" and messages == [CANCELED]
-
-
-def attempts(path, stopped=False):
-    """{case: (completed attempts, first failing attempt or None)} from an xcresulttool test-results JSON. `stopped`: a
-    time budget interrupted the run, so a last attempt failed only by that cancellation never completed."""
+def attempts(path):
+    """{case: (completed attempts, first failing attempt or None)} from an xcresulttool test-results JSON."""
     found = {}
     for case, node in test_cases(json.loads(Path(path).read_text())):
         runs = repetitions(node) or [node]
-        if stopped and canceled(runs[-1]):
-            runs = runs[:-1]
         found[case] = (len(runs), next((index for index, run in enumerate(runs, start=1) if run.get("result") == "Failed"), None))
     return found
-
-
-def repeated(shard, results, stopped=False):
-    """A repeat shard's verdict: (passed, summary lines). Every planned test must complete an attempt, none may fail, and
-    nothing unplanned may run."""
-    found = attempts(results, stopped)
-    lines, passed = [], True
-    unplanned = sorted(case for case in found if case not in shard["planned"])
-    if unplanned:
-        passed = False
-        lines.append(f"- Unplanned: {', '.join(unplanned[:5])}")
-    for identifier in shard["planned"]:
-        completed, failing = found.get(identifier, (0, None))
-        if failing:
-            passed = False
-            lines.append(f"- {identifier}: failed at attempt {failing} of {completed}")
-        elif not completed:
-            passed = False
-            lines.append(f"- {identifier}: completed no attempt")
-        else:
-            lines.append(f"- {identifier}: {completed} attempt(s), no failure")
-    budget = "its time budget ran out" if stopped else "it finished its attempts or stopped at a failure"
-    lines.insert(0, f"### Repeated tests ({shard['repetitions']} attempts at most, {shard['budget']} s budget): "
-                    f"{'passed' if passed else 'failed'}; {budget}")
-    return passed, lines
-
-
-def package_repeat(result):
-    """scripts/test-package's arguments for a plan's added and changed TalariaKitTests methods."""
-    identifiers = result["lanes"][app_test_plan.PACKAGE].get("repeat") or []
-    if not identifiers:
-        raise ValueError("the package lane repeats no test")
-    return ["--repeat", str(PACKAGE_REPEAT_ATTEMPTS), "--budget", str(PACKAGE_REPEAT_BUDGET), *identifiers]
-
-
-def receipts(directory, suffix):
-    return {int(path.name.removeprefix("shard-").removesuffix(suffix)): path for path in Path(directory).glob(f"shard-*{suffix}")}
 
 
 def main(argv):
@@ -560,12 +462,6 @@ def main(argv):
     elif command == "attempts":
         for case, (completed, failing) in sorted(attempts(values[0]).items()):
             print(f"- {case}: {completed} attempt(s) completed, " + (f"first failure at attempt {failing}" if failing else "no failure"))
-    elif command == "repeated":
-        passed, lines = repeated(json.loads(Path(values[0]).read_text()), values[1], values[2:3] == ["1"])
-        print("\n".join(lines))
-        sys.exit(0 if passed else 1)
-    elif command == "package-repeat":
-        print("\n".join(package_repeat(json.loads(Path(values[0]).read_text()))))
     elif command == "report":
         result = json.loads(Path(values[0]).read_text())
         times = {number: float(path.read_text()) for number, path in receipts(values[1], ".time").items()}

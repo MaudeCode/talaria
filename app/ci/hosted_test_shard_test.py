@@ -92,15 +92,10 @@ class PlanTests(unittest.TestCase):
         full = shard.plan({"mode": "full", "identifiers": ["TalariaTests"]}, table=TABLE, classes=["Heavy1", "Heavy2"])
         self.assertEqual([shard.prepare_options(entry) for entry in full["shards"]], [["--without-notifications"], []])
 
-    def test_composer_offer_prepares_notifications_in_focused_and_repeat_shards(self):
+    def test_composer_offer_prepares_notifications_in_a_focused_run(self):
         offer = "ChatHostedTests/testNormalComposerSendPresentsTheNotificationOffer"
         selected = shard.plan(lane(offer), table=TABLE)["shards"][0]
         self.assertEqual(shard.prepare_options(selected), [])
-        lane_with_repeat = {**lane("ChatHostedTests/testOfflineComposerStatusHasNoDismissButton"),
-                            "repeat": lane(offer)["identifiers"]}
-        regular, repeat = shard.plan(lane_with_repeat, table=TABLE)["shards"]
-        self.assertEqual(shard.prepare_options(regular), ["--without-notifications"])
-        self.assertEqual(shard.prepare_options(repeat), [])
 
     def test_selection_arguments(self):
         selected = shard.plan(lane("Heavy1/testSlow"), table=TABLE, repetitions=3)["shards"][0]
@@ -194,9 +189,7 @@ class ReceiptTests(unittest.TestCase):
             shard.check(plan, {1: ["TalariaKitTests/D/testX"]})
 
 
-class RepeatTests(unittest.TestCase):
-    """A pull request's added and changed test methods (TAL-2402): one more shard, its own verdict."""
-
+class NativeDuoTests(unittest.TestCase):
     @staticmethod
     def bundle(*cases):
         def case(identifier, runs):
@@ -207,61 +200,12 @@ class RepeatTests(unittest.TestCase):
         return {"testNodes": [{"nodeType": "Test Plan", "children": [{"nodeType": "Unit test bundle", "name": "TalariaTests",
                 "children": [{"nodeType": "Test Suite", "name": "B", "children": [case(*item) for item in cases]}]}]}]}
 
-    def test_repeats_run_in_their_own_shard_within_the_five_slots(self):
-        repeat = ["TalariaTests/Heavy1/testSlow"]
-        four, three = ({**lane(*names), "repeat": repeat} for names in (("Heavy1", "Heavy2", "Heavy3", "Heavy4"),
-                                                                          ("Heavy1", "Heavy2", "Heavy3")))
-        cases = [
-            # Four heavy classes alone take four shards; beside the repeat shard at most three, and two finish as early.
-            ("the lane gives up a shard for the repeats", four, {}, 2),
-            # Three take three alone; a package repeat job beside the build leaves the lane two.
-            ("a package repeat job takes another slot", three, {"reserved": 1}, 2),
-            ("a full lane's unlabelled pull request runs only the repeats", {"mode": "empty", "identifiers": [], "repeat": repeat}, {}, 0),
-        ]
-        for name, selected, options, width in cases:
-            with self.subTest(name):
-                result = shard.plan(selected, table=TABLE, **options)
-                self.assertEqual(result["width"], width)
-                self.assertLessEqual(len(result["shards"]), shard.MAX_SHARDS - options.get("reserved", 0))
-                *lanes, last = result["shards"]
-                self.assertEqual(len(lanes), width)
-                self.assertEqual((last["shard"], last["repeat"], last["planned"]), (width + 1, True, repeat))
-                # Its one 290 s pass fills the 300 s ceiling, so it gets the one attempt that proves it completes.
-                self.assertEqual(shard.selection(last), ["-only-testing:TalariaTests/Heavy1/testSlow"])
-        # A focused diagnostic repeats its own selection; nothing else joins it.
-        focused = shard.plan(four, table=TABLE, repetitions=3)
-        self.assertFalse(any(entry.get("repeat") for entry in focused["shards"]))
-
-    def test_repeat_budget_gives_each_test_ten_attempts_within_the_ceiling(self):
-        # xcodebuild runs each test's iterations back to back, so the attempts are what one pass of the selection fits
-        # in the budget (TAL-2535). A fixed 90 s budget left the median repeated test one attempt; the budget is ten
-        # passes, at most 300 s, in whole seconds for the workflow's TALARIA_TEST_BUDGET (TAL-2689).
-        table = {**TABLE, "classes": {**TABLE["classes"], "Cheap1": 0.3},
-                 "methods": {**TABLE["methods"], "Cheap1/testFast": 0.3, "Light/testLong": 100.0}}
-        cases = [
-            # 10 × 0.3 is 3.0000000000000004 in floating point: still 3 s and ten attempts.
-            ("a sub-second selection gets ten attempts in whole seconds", ["TalariaTests/Cheap1/testFast"], 10, 3),
-            ("a 20 s pass gets ten attempts", ["TalariaTests/Split/testA", "TalariaTests/Split/testB"], 10, 200),
-            ("a 100 s pass gets what the 300 s ceiling holds", ["TalariaTests/Light/testLong"], 3, 300),
-            ("a test longer than the ceiling still gets its one attempt", ["TalariaTests/Heavy1/testSlow"], 1, 300),
-        ]
-        for name, repeat, attempts, budget in cases:
-            with self.subTest(name):
-                last = shard.plan({"mode": "empty", "identifiers": [], "repeat": repeat}, table=table)["shards"][-1]
-                self.assertEqual((last["repetitions"], last["budget"], last["estimate"]), (attempts, budget, budget))
-        with self.subTest("a target above the 50-attempt cap stops at the cap"), \
-                mock.patch.object(shard, "REPEAT_TARGET", 100):
-            last = shard.plan({"mode": "empty", "identifiers": [], "repeat": ["TalariaTests/Cheap1/testFast"]},
-                              table=table)["shards"][-1]
-            self.assertEqual(last["repetitions"], shard.REPEAT_ATTEMPTS)
-
     def test_native_duo_tests_get_their_own_shard_within_the_five_slots(self):
         native = (["TalariaTests/Heavy1/testSlow", "TalariaTests/Split"], {"TalariaTests/Split/testKnown": "TAL-2563"})
         four = lane("Heavy1", "Heavy2", "Heavy3", "Heavy4")
         cases = [
             # Four heavy classes alone take four shards; beside the Duo shard at most three, and two finish as early.
             ("the lane gives up a shard for the Duo", four, {}, 2),
-            ("beside the repeats too", {**four, "repeat": ["TalariaTests/Heavy2/testX"]}, {}, 2),
             ("a lane with no native Duo test adds none", four, {"native": lambda identifiers: ([], {})}, 4),
         ]
         for name, selected, options, width in cases:
@@ -270,7 +214,7 @@ class RepeatTests(unittest.TestCase):
                 self.assertEqual(result["width"], width)
                 self.assertLessEqual(len(result["shards"]), shard.MAX_SHARDS)
                 duo = [entry for entry in result["shards"] if entry.get("duo")]
-                if name.startswith(("the lane", "beside")):
+                if name.startswith("the lane"):
                     self.assertEqual(duo[0]["shard"], len(result["shards"]))
                     self.assertEqual(shard.selection(duo[0]), ["-only-testing:TalariaTests/Heavy1/testSlow",
                                                                "-only-testing:TalariaTests/Split",
@@ -322,43 +266,6 @@ class RepeatTests(unittest.TestCase):
             "com.apple.CoreSimulator.SimRuntime.iOS-27-1, DUO-UDID",
             "- Passed: 1", "- Skipped: 1", "  - TalariaTests/B/testTwo",
             "- Left out: TalariaTests/B/testKnown, a known Duo failure (TAL-2563)"])
-
-    def test_the_lane_gate_leaves_out_the_repeat_receipt(self):
-        result = shard.plan({**lane("Heavy1"), "repeat": ["TalariaTests/Heavy1/testSlow"]}, table=TABLE)
-        lines = shard.check(result, {1: ["TalariaTests/Heavy1/testSlow"], 2: ["TalariaTests/Heavy1/testSlow"] * 40})
-        self.assertIn("across 1 shard(s)", lines[-1])
-
-    def test_any_failing_attempt_fails_the_repeats_but_the_budget_stop_does_not(self):
-        entry = {"planned": ["TalariaTests/B/testOne"], "repetitions": 100, "budget": 120}
-        canceled = ("Failed", shard.CANCELED)
-        cases = [
-            ("the budget interrupted the fourth attempt", [("B/testOne()", [("Passed",)] * 3 + [canceled])], True,
-             True, "3 attempt(s), no failure"),
-            ("a cancellation the budget did not cause", [("B/testOne()", [("Passed",)] * 3 + [canceled])], False,
-             False, "failed at attempt 4 of 4"),
-            ("a real failure stops the attempts", [("B/testOne()", [("Passed",), ("Failed", "XCTAssertEqual failed")])], True,
-             False, "failed at attempt 2 of 2"),
-            ("the budget ran out inside the first attempt", [("B/testOne()", [canceled])], True,
-             False, "completed no attempt"),
-            ("an unplanned test ran", [("B/testOne()", [("Passed",)]), ("B/testTwo()", [("Passed",)])], False,
-             False, "Unplanned: TalariaTests/B/testTwo"),
-        ]
-        with tempfile.TemporaryDirectory() as directory:
-            results = Path(directory) / "results.json"
-            for name, cases_run, stopped, passed, line in cases:
-                with self.subTest(name):
-                    results.write_text(json.dumps(self.bundle(*cases_run)))
-                    verdict, lines = shard.repeated(entry, results, stopped)
-                    self.assertEqual(verdict, passed)
-                    self.assertTrue(any(line in each for each in lines), lines)
-
-    def test_package_repeats_pass_their_methods_attempts_and_budget(self):
-        plan = {"lanes": {"TalariaKitTests": {"repeat": ["TalariaKitTests/D/testX"]}}}
-        self.assertEqual(shard.package_repeat(plan), ["--repeat", str(shard.PACKAGE_REPEAT_ATTEMPTS), "--budget",
-                                                      str(shard.PACKAGE_REPEAT_BUDGET), "TalariaKitTests/D/testX"])
-        with self.assertRaisesRegex(ValueError, "repeats no test"):
-            shard.package_repeat({"lanes": {"TalariaKitTests": {"repeat": []}}})
-
 
 class FocusTests(unittest.TestCase):
     def test_a_focused_request_is_validated_against_the_checkout(self):

@@ -30,10 +30,6 @@
 #       A hosted lane that selects tests only a native iPhone Duo runs also gets the "App native Duo tests" shard
 #       (TAL-1456, ci/hosted-test-shard): those tests on an iPhone Duo at setup-xcode's IOS_SIMULATOR_DUO_OS, beside the
 #       lane's iPhone 17 shards. A runner image without a compatible Duo skips it with its reason in the summary.
-#       Each lane's `repeat` lists the test methods the diff added or changed (TAL-2402). Hosted ones run in one more
-#       shard, "App repeated tests"; TalariaKit ones in their own job from the start, "App repeated package tests". Both
-#       repeat until the first failure or their fixed time budget (ci/hosted-test-shard). hosted_lane empty with a plan
-#       runs only the hosted repeats.
 #     diagnostic: true for a focused diagnostic (app-test-diagnostics.yml): its failing tests post commit statuses under
 #       its own run's name, never a CI shard's. repetitions: its attempts (default 1); more than one runs the hosted
 #       lane on one simulator with -test-iterations and -run-tests-until-failure.
@@ -49,7 +45,7 @@
 # (TAL-413), so it never holds a macOS slot its own build is still queued for. In hosted mode the build job and the four
 # shards fill the five slots: the package tests run in the build job after its upload, so no shard waits on them
 # (TAL-1891). In build and contracts modes they run in their own job (TAL-1896), beside the build if there is one, and
-# so do a selective or repeat-only hosted run's, whose few shards leave slots to spare (TAL-2402).
+# so do a selective hosted run's, whose few shards leave slots to spare (TAL-2402).
 
 name: App tests
 
@@ -174,7 +170,7 @@ jobs:
     # Build mode's and contracts mode's package tests, on their own runner from the start. Hosted mode runs them in
     # app-build. An explicit lane runs here under its own name, so a subset never reports as the full suite.
     name: ${{ inputs.package_lane == 'explicit' && 'App selected package tests' || 'App package tests' }}
-    # A selective or repeat-only hosted run has slots to spare, and its package tests would otherwise wait for the
+    # A selective hosted run has slots to spare, and its package tests would otherwise wait for the
     # build's upload (TAL-2402).
     if: (inputs.mode != 'hosted' || inputs.hosted_lane != 'full') && inputs.package_tests
     runs-on: xcode-27
@@ -197,68 +193,6 @@ jobs:
           contracts: ${{ inputs.contracts }}
           plan: ${{ inputs.package_lane == 'explicit' && inputs.plan || '' }}
           failure_status: ${{ inputs.package_lane == 'explicit' && 'App selected package test failures' || 'App package test failures' }}
-
-  package-repeat:
-    # The TalariaKit test methods a pull request added or changed, repeated on their own runner from the start, beside
-    # the build, until the first failure or the budget (TAL-2402). A detector, not a retry: any failing attempt fails it.
-    name: App repeated package tests
-    if: fromJSON(inputs.plan || '{}').lanes.TalariaKitTests.repeat[0] != null
-    runs-on: xcode-27
-    timeout-minutes: 30
-    permissions:
-      contents: read
-      # Reads this run's job list to wait for the Web contract probe.
-      actions: read
-    env:
-      # The live contract test skips without the probe's fixture, so repeating it waits for that like the package job.
-      LIVE_REPEAT: ${{ inputs.contracts && contains(join(fromJSON(inputs.plan || '{}').lanes.TalariaKitTests.repeat, ' '), '/testLiveUpstreamContractResponsesDecodeWhenSupplied') }}
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ inputs.ref || github.sha }}
-
-      - uses: ./.github/actions/setup-xcode
-
-      - uses: ./.github/actions/setup-bash
-
-      - name: Wait for the Web contract probe
-        if: env.LIVE_REPEAT == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: ci/wait-for-job "Web contract probe" 1500
-
-      - name: Download the probe's live response fixture
-        if: env.LIVE_REPEAT == 'true'
-        uses: actions/download-artifact@v8
-        with:
-          name: contract-fixture
-          path: ${{ runner.temp }}/contract-fixture
-
-      - name: Repeat the added and changed package tests
-        env:
-          PLAN: ${{ inputs.plan }}
-          TALARIA_PACKAGE_RESULTS: ${{ runner.temp }}/package-repeats
-        run: |
-          set -euo pipefail
-          if [[ "${LIVE_REPEAT}" == true ]]; then
-            [[ -s "${RUNNER_TEMP}/contract-fixture/live-responses.json" ]] || { echo "The probe artifact has no live-responses.json" >&2; exit 1; }
-            export TALARIA_LIVE_CONTRACT_RESPONSES="${RUNNER_TEMP}/contract-fixture/live-responses.json"
-          fi
-          printf '%s' "${PLAN}" > "${RUNNER_TEMP}/plan.json"
-          # shellcheck disable=SC2046 # One validated argument per line.
-          scripts/test-package $(ci/hosted-test-shard package-repeat "${RUNNER_TEMP}/plan.json") | tee -a "${GITHUB_STEP_SUMMARY}"
-
-      - name: Hold each test inside the run-time budget
-        run: python3 ../scripts/check-test-durations.py "${RUNNER_TEMP}"/package-repeats/attempt-*.log
-
-      - name: Upload the attempts' logs on failure
-        if: failure()
-        uses: actions/upload-artifact@v7
-        with:
-          name: app-package-repeats
-          path: ${{ runner.temp }}/package-repeats/
-          retention-days: 14
-          if-no-files-found: ignore
 
   build-started:
     # Two suites queued together once filled all five hosted macOS slots with test jobs waiting for builds that never
@@ -310,8 +244,7 @@ jobs:
           PACKAGE_JOB: ${{ inputs.hosted_lane != 'full' && inputs.package_tests }}
         run: |
           set -euo pipefail
-          # The plan's hosted lane at the mode this run gives it, with its repeats (TAL-2402); a package test or repeat job
-          # takes a macOS slot beside the shards.
+          # The package test job takes a macOS slot beside the simulator shards.
           echo '{"mode":"full","identifiers":["TalariaTests"]}' > "${RUNNER_TEMP}/lane.json"
           export RESERVED_SLOTS=0
           [[ "${PACKAGE_JOB}" != true ]] || RESERVED_SLOTS=1
@@ -319,7 +252,6 @@ jobs:
             jq --arg lane "${HOSTED_LANE}" '.lanes.TalariaTests | .mode = $lane
               | if $lane == "full" then .identifiers = ["TalariaTests"] elif $lane == "empty" then .identifiers = [] else . end' \
               <<< "${PLAN}" > "${RUNNER_TEMP}/lane.json"
-            RESERVED_SLOTS=$(( RESERVED_SLOTS + $(jq '[.lanes.TalariaKitTests.repeat // [] | select(length > 0)] | length' <<< "${PLAN}") ))
           fi
           ci/hosted-test-shard plan "${RUNNER_TEMP}/lane.json" \
             2> >(tee -a "${GITHUB_STEP_SUMMARY}" >&2) > "${RUNNER_TEMP}/shards.json"
@@ -333,8 +265,7 @@ jobs:
     # build's upload, prepares the simulator in the background while it waits for and downloads the build, then runs
     # its shard of the hosted unit tests (TalariaTests). "App build started" planned the shards: one to four, balanced
     # from measured times (ci/hosted-test-shard). A full run's last shard also runs any class the planner missed.
-    # The repeat shard (TAL-2402) carries its own name and status, never a lane's.
-    name: ${{ matrix.repeat && 'App repeated tests' || matrix.duo && 'App native Duo tests' || format('{0} {1}', inputs.hosted_lane == 'explicit' && 'App selected hosted tests' || 'App hosted tests', matrix.shard) }}
+    name: ${{ matrix.duo && 'App native Duo tests' || format('{0} {1}', inputs.hosted_lane == 'explicit' && 'App selected hosted tests' || 'App hosted tests', matrix.shard) }}
     needs: build-started
     if: inputs.mode == 'hosted'
     strategy:
@@ -356,7 +287,7 @@ jobs:
     env:
       # One commit status per shard: a passing shard's success must not replace another shard's failure. A selected
       # run's statuses are its own, so they never replace a full run's; a diagnostic posts none.
-      FAILURE_STATUS: ${{ inputs.diagnostic && format('App test diagnostics {0}', github.run_id) || matrix.repeat && 'App repeated test failures' || matrix.duo && 'App native Duo test failures' || format('{0} {1}', inputs.hosted_lane == 'explicit' && 'App selected hosted test failures' || 'App hosted test failures', matrix.shard) }}
+      FAILURE_STATUS: ${{ inputs.diagnostic && format('App test diagnostics {0}', github.run_id) || matrix.duo && 'App native Duo test failures' || format('{0} {1}', inputs.hosted_lane == 'explicit' && 'App selected hosted test failures' || 'App hosted test failures', matrix.shard) }}
       SHARD: ${{ matrix.shard }}
       SHARD_PLAN: ${{ toJSON(matrix) }}
       RESULT_BUNDLE_PATH: TestResults.xcresult
@@ -586,12 +517,6 @@ jobs:
             # shellcheck disable=SC2046 # One-word options, as in "Prepare the simulator".
             scripts/prepare-ui-simulator $(ci/hosted-test-shard prepare-options "${RUNNER_TEMP}/shard.json") "${simulator_id}"
           }
-          # The repeat shard stops at its budget once each planned test completed one attempt (TAL-2402).
-          if [[ "$(jq -r '.repeat // false' "${RUNNER_TEMP}/shard.json")" == true ]]; then
-            TALARIA_TEST_BUDGET=$(jq -r .budget "${RUNNER_TEMP}/shard.json")
-            TALARIA_TEST_BUDGET_AFTER=$(jq '.planned | length' "${RUNNER_TEMP}/shard.json")
-            export TALARIA_TEST_BUDGET TALARIA_TEST_BUDGET_AFTER
-          fi
           status=0
           xctest_launch "${RESULT_BUNDLE_PATH}" "${XCODEBUILD_LOG}" \
             -xctestrun "${xctestrun[0]}" \
@@ -619,19 +544,7 @@ jobs:
             echo '{}' > hosted-cases/results.json
           ci/hosted-test-shard cases hosted-cases/results.json > "hosted-cases/shard-${SHARD}.txt"
           echo "${duration_seconds}" > "hosted-cases/shard-${SHARD}.time"
-          # The repeat shard's verdict: each planned test's attempts, and any failing one fails it; an attempt only the
-          # budget interrupted is not a failure (TAL-2402). A focused diagnostic's attempts: how many completed and the
-          # first that failed (TAL-2390).
-          if [[ -n "${TALARIA_TEST_BUDGET:-}" ]]; then
-            verdict=0
-            ci/hosted-test-shard repeated "${RUNNER_TEMP}/shard.json" hosted-cases/results.json "${xctest_budget_spent}" |
-              tee -a "${GITHUB_STEP_SUMMARY}" || verdict=$?
-            if [[ "${status}" != 70 && "${xctest_budget_spent}" == 1 ]]; then
-              status=${verdict}
-            elif [[ "${status}" == 0 ]]; then
-              status=${verdict}
-            fi
-          elif [[ "$(jq -r '.repetitions // 1' "${RUNNER_TEMP}/shard.json")" != 1 ]]; then
+          if [[ "$(jq -r '.repetitions // 1' "${RUNNER_TEMP}/shard.json")" != 1 ]]; then
             ci/hosted-test-shard attempts hosted-cases/results.json | tee -a "${GITHUB_STEP_SUMMARY}"
           fi
           # The native Duo shard's destination proof: the device and runtime it ran on, and each case's outcome there,

@@ -69,7 +69,6 @@ jobs:
       # empty) and the plan itself. Empty on other runs, which run both targets in full.
       app_package: ${{ steps.filter.outputs.app_package }}
       app_hosted: ${{ steps.filter.outputs.app_hosted }}
-      app_hosted_repeat: ${{ steps.filter.outputs.app_hosted_repeat }}
       app_plan: ${{ steps.filter.outputs.app_plan }}
       # A pull request's Playwright plan: none, specs (web_browser_specs) or full. Empty on other events, which run every
       # shard.
@@ -95,19 +94,19 @@ jobs:
         env:
           PR_BASE_REF: ${{ github.event.pull_request.base.ref }}
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          FULL_HOSTED: ${{ contains(github.event.pull_request.labels.*.name, 'hosted-tests') }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
             # A newer push cancels this run's predecessor, so a push tests every change since the last main run that
             # completed, not only its own; without one, every suite (TAL-2461). The notice records the range for the
-            # failure handoff's repair brief. The App runs only the tests that range reaches, as a pull request does,
-            # once each: the pull requests already repeated the ones they added or changed. The scheduled full run on
+            # failure handoff's repair brief. The App runs the tests that range reaches. The scheduled full run on
             # main runs the rest (TAL-2544).
             base=$(python3 scripts/main-ci-failure.py base) || base=""
             if [[ -n "$base" ]]; then
               echo "::notice title=Tested range::since $base"
-              python3 scripts/changed-components.py --base="$base" --head="$GITHUB_SHA" --app-plan --agent-image-plan --no-repeat --tested-worktree \
+              python3 scripts/changed-components.py --base="$base" --head="$GITHUB_SHA" --app-plan --agent-image-plan --tested-worktree \
                 >> "$GITHUB_OUTPUT" 2> >(tee -a "$GITHUB_STEP_SUMMARY" >&2)
             else
               echo "::notice title=Tested range::every suite"
@@ -122,8 +121,10 @@ jobs:
             # the current base branch, as release-fragment validation also uses.
             # The App test and browser plans read this checkout, the merge commit the jobs test, and explain themselves
             # in the summary.
+            hosted=()
+            if [[ "${FULL_HOSTED}" != true ]]; then hosted+=(--unlabelled-pr); fi
             python3 scripts/changed-components.py --base="refs/remotes/origin/${PR_BASE_REF}" --head="$PR_HEAD" --merge-base \
-              --app-plan --browser-plan --agent-image-plan --tested-worktree >> "$GITHUB_OUTPUT" 2> >(tee -a "$GITHUB_STEP_SUMMARY" >&2)
+              --app-plan --browser-plan --agent-image-plan --tested-worktree "${hosted[@]}" >> "$GITHUB_OUTPUT" 2> >(tee -a "$GITHUB_STEP_SUMMARY" >&2)
           fi
 
   app-tooling:
@@ -164,14 +165,12 @@ jobs:
       statuses: write
     uses: ./.github/workflows/app-tests.yml
     with:
-      # Simulators for a full run, the label, explicit hosted identifiers or hosted repeats (TAL-2402).
-      mode: ${{ (needs.changes.result != 'success' || needs.changes.outputs.app != 'false') && ((github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'hosted-tests') || needs.changes.outputs.app_hosted == 'explicit' || needs.changes.outputs.app_hosted_repeat == 'true') && needs.changes.outputs.app_hosted != 'empty' && 'hosted' || 'build') || 'contracts' }}
+      mode: ${{ (needs.changes.result != 'success' || needs.changes.outputs.app != 'false') && (needs.changes.outputs.app_hosted != 'empty' && 'hosted' || 'build') || 'contracts' }}
       contracts: ${{ needs.changes.result != 'success' || needs.changes.outputs.contracts != 'false' }}
       # The package tests run unless the plan left them out; package_lane says whether all of them.
       package_tests: ${{ needs.changes.result != 'success' || needs.changes.outputs.app_package != 'empty' }}
       package_lane: ${{ needs.changes.result == 'success' && needs.changes.outputs.app_package || 'full' }}
-      # An unlabelled pull request's full hosted target runs only its repeats.
-      hosted_lane: ${{ github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'hosted-tests') && needs.changes.outputs.app_hosted == 'full' && 'empty' || (needs.changes.result == 'success' && needs.changes.outputs.app_hosted || 'full') }}
+      hosted_lane: ${{ needs.changes.result == 'success' && needs.changes.outputs.app_hosted || 'full' }}
       plan: ${{ needs.changes.result == 'success' && needs.changes.outputs.app_plan || '' }}
 
   tooling:
