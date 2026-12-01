@@ -89,6 +89,13 @@ jobs:
       - name: Reject UserDefaults suites that leave a plist behind
         run: python3 ../scripts/check-ephemeral-defaults.py
 
+      # Always runs: a test that starts reading a contract fixture lives in an App, Sidecar, Relay or E2E path, which
+      # does not select the tooling suite (TAL-2804).
+      - name: Reject contract fixture readers the router misses
+        run: >-
+          python3 ../scripts/test-changed-components.py
+          RoutingTests.test_fixture_readers_are_routed RoutingTests.test_server_fixture_readers_are_routed
+
       - name: Validate release fragments
         env:
           CHANGE_BASE: ${{ github.event.before }}

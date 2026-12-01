@@ -31,7 +31,8 @@ SIDECAR_SERVER_INPUTS = ("packages/server/src/sidecar/", "packages/server/src/ru
 # test_server_fixture_readers_are_routed rescans the E2E specs so the list cannot fall behind them.
 E2E_SERVER_FIXTURES = {"canonical-ownership.json", "compaction-carrier.json"}
 # Web and TalariaKit's package tests read every root fixture; Sidecar, the App's hosted tests and Relay read only these
-# (TAL-1674). test_fixture_readers_are_routed rescans the readers so the lists cannot fall behind them. The
+# (TAL-1674). test_fixture_readers_are_routed rescans the readers so the lists cannot fall behind them; Repository
+# Tooling runs it on every change, since the readers' own paths do not select the tooling suite (TAL-2804). The
 # release-note generator and stamp tests share the What's New fixture (TAL-1616).
 FIXTURE_READERS = {
     "web_sidecar": {"bot-deliveries.json", "connectors.json", "kanban-task-age.json", "mcp-cost-policy.json", "mcp-events.json", "native-cron-refusal.json", "plan-allowance.json",
@@ -39,11 +40,11 @@ FIXTURE_READERS = {
     "tooling": {"whats-new.json"},
     "app": {"agent-backup.json", "agent-restore.json", "agent-update-refresh.json", "answered-question.json",
             "connectors.json", "cron-completion-notifications.json", "decision-review.json", "delegation-status.json",
-            "delivered-html-media.json", "execution-modes.json", "fallback-check.json", "model-confirmation.json", "profile-create.json", "proposal.json",
+            "delivered-html-media.json", "execution-modes.json", "fallback-check.json", "gateway-owner.json", "model-confirmation.json", "profile-create.json", "proposal.json",
             "provider-quotas.json", "relay-server-notice-push.json", "relay-session-started-push.json", "running-subagent.json",
             "settings-model-picker.json", "show.json", "terminal-view.json", "tool-approval-and-agents.json",
             "unread-from-message.json", "update-notifications.json", "updates-check.json", "vault-prompts.json",
-            "web-feedback.json", "web-native-work.json", "web-session.json", "web-update-interrupt.json"},
+            "web-feedback.json", "web-native-work.json", "web-reactions.json", "web-session.json", "web-update-interrupt.json"},
     "relay": {"app-registration.json", "feedback-attachment-limits.json", "feedback-report.json",
               "feedback-report-agent.json", "notification-alerts.json", "publisher-server-notice.json", "publisher-session-started.json",
               "publisher-snapshot.json", "relay-approval-alert.json", "relay-pairing.json", "relay-server-notice-push.json",
