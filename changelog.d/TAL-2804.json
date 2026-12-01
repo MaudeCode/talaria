@@ -1,0 +1,1 @@
+{"skip": "CI tooling only. The router sends the reaction and gateway-owner fixtures to the App tests and checks fixture readers on every change."}
