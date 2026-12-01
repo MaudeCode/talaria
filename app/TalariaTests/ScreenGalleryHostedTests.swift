@@ -409,6 +409,60 @@ final class ScreenGalleryHostedTests: XCTestCase {
         attachHostedScreenshot(window, name: "settings-models-thinking-hidden")
     }
 
+    func testFallbackModelsRenderTheServersVerdicts() async throws {
+        let view = try fallbackView("mixed")
+        let entries = try XCTUnwrap(view["entries"] as? [[String: Any]])
+        let states = ["ready": "Ready", "config": "Check Configuration", "auth": "Needs Credentials"]
+        try await renderHostedPage("settings-fallback-models") {
+            NavigationStack { ModelsSettingsView(server: server) }
+        } prepare: { window in
+            _ = try await self.requireElement(in: window) { $0.accessibilityLabel?.contains("fixture-model") == true }
+        } inspect: { window, variant in
+            for entry in entries {
+                let model = try XCTUnwrap(entry["model"] as? String)
+                let provider = try XCTUnwrap(entry["provider_label"] as? String)
+                let status = try XCTUnwrap(states[try XCTUnwrap(entry["status"] as? String)])
+                let position = try XCTUnwrap(entry["position"] as? Int)
+                let row = try await requireElementScrolling(in: window, "Missing fallback model \(model)") {
+                    HostedAccessibility.identifier(of: $0) == "settings-fallback-model-\(position)"
+                }
+                XCTAssertEqual(row.accessibilityLabel, model)
+                XCTAssertEqual(row.accessibilityValue, [status, provider, entry["error"] as? String].compactMap { $0 }.joined(separator: "\n"))
+                if keepsHostedScreenshots, position == 1 {
+                    attachHostedScreenshot(window, name: "settings-fallback-models-top-\(variant.name)")
+                }
+            }
+            if keepsHostedScreenshots {
+                let scroll = try XCTUnwrap(window.firstView(ofType: UICollectionView.self))
+                let bottom = max(-scroll.adjustedContentInset.top, scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height)
+                scroll.setContentOffset(CGPoint(x: 0, y: bottom), animated: false)
+            }
+        }
+    }
+
+    func testMissingFallbackChainShowsTheConfirmedEmptyState() async throws {
+        try await assertFallbackState("none", label: "No fallback models configured.")
+    }
+
+    func testUnavailableFallbackDiagnosticsShowTheCapabilityState() async throws {
+        try await assertFallbackState("unavailable", label: "Fallback readiness is unavailable on this server.")
+    }
+
+    private func assertFallbackState(_ state: String, label: String) async throws {
+        _ = try fallbackView(state)
+        let window = try hostWindow(NavigationStack { ModelsSettingsView(server: server) })
+        _ = try await requireElementScrolling(in: window, "Missing fallback state \(state)") { $0.accessibilityLabel == label }
+        attachHostedScreenshot(window, name: "settings-fallback-models-\(state)")
+    }
+
+    private func fallbackView(_ key: String) throws -> [String: Any] {
+        let fixture = try XCTUnwrap(JSONSerialization.jsonObject(with: sharedContractFixture("fallback-check")) as? [String: [String: Any]])
+        let view = try XCTUnwrap(fixture[key]?["view"] as? [String: Any])
+        let body = try JSONSerialization.data(withJSONObject: view)
+        UITestFixtureURLProtocol.fallbackCheck.withLock { $0 = body }
+        return view
+    }
+
     func testProfilesOpenDetailAndEditFromTheList() async throws {
         try await renderHostedPage("profiles-edit") {
             NavigationStack {

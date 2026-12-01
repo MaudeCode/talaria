@@ -68,6 +68,7 @@ public enum SettingsIndex: String, CaseIterable, Identifiable, Sendable {
     case modelsDefaultReasoning = "settings-models-default-reasoning"
     case modelsShowThinking = "settings-models-show-thinking"
     case modelsAuxiliaryModels = "settings-models-auxiliary-models"
+    case modelsFallbackModels = "settings-fallback-model"
     case modelsMaxTokens = "settings-chat-max-tokens"
     case modelsPrepareCompressionAhead = "settings-chat-compression-ahead"
     case systemRefreshTitlesEvery = "settings-chat-title-refresh"
@@ -210,7 +211,7 @@ public enum SettingsIndex: String, CaseIterable, Identifiable, Sendable {
 
     public func owns(identifier: String) -> Bool {
         if [.profilesList, .serversList, .widgetProfilesSaved].contains(self) { return identifier.hasPrefix(id) }
-        if self == .systemStatus { return identifier == id || identifier.hasPrefix(id + "-") }
+        if [.systemStatus, .modelsFallbackModels].contains(self) { return identifier == id || identifier.hasPrefix(id + "-") }
         return identifier == id
     }
 
@@ -304,6 +305,7 @@ public enum SettingsIndex: String, CaseIterable, Identifiable, Sendable {
         case .modelsDefaultReasoning: .init(category: .models, section: "Models", title: "Default Reasoning", scope: .profile)
         case .modelsShowThinking: .init(category: .models, section: "Models", title: "Show Thinking", scope: .profile)
         case .modelsAuxiliaryModels: .init(category: .models, section: "Models", title: "Auxiliary Models", scope: .profile)
+        case .modelsFallbackModels: .init(category: .models, section: "Fallback Models", title: "Fallback Models", scope: .profile)
         case .modelsMaxTokens: .init(category: .models, section: "Limits", title: "Max Tokens", scope: .profile)
         case .modelsPrepareCompressionAhead: .init(category: .models, section: "Limits", title: "Prepare Compression Ahead", scope: .profile)
         case .systemRefreshTitlesEvery: .init(category: .system, section: "System", title: "Refresh Titles Every", scope: .server)

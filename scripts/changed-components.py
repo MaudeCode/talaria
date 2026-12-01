@@ -39,7 +39,7 @@ FIXTURE_READERS = {
     "tooling": {"whats-new.json"},
     "app": {"agent-backup.json", "agent-restore.json", "agent-update-refresh.json", "answered-question.json",
             "connectors.json", "cron-completion-notifications.json", "decision-review.json", "delegation-status.json",
-            "delivered-html-media.json", "execution-modes.json", "model-confirmation.json", "profile-create.json", "proposal.json",
+            "delivered-html-media.json", "execution-modes.json", "fallback-check.json", "model-confirmation.json", "profile-create.json", "proposal.json",
             "provider-quotas.json", "relay-server-notice-push.json", "relay-session-started-push.json", "running-subagent.json",
             "settings-model-picker.json", "show.json", "terminal-view.json", "tool-approval-and-agents.json",
             "unread-from-message.json", "update-notifications.json", "updates-check.json", "vault-prompts.json",

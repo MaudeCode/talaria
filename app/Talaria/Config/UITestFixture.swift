@@ -580,6 +580,7 @@ final class UITestFixtureURLProtocol: URLProtocol {
         renamedSessions.withLock { $0.removeAll() }
         reasoningDefaults.withLock { $0 = ("medium", true) }
         auxiliarySelections.withLock { $0 = [:] }
+        fallbackCheck.withLock { $0 = nil }
         modelPreferences.withLock { $0 = (["fixture-provider": Set(["fixture-model"])], [:]) }
         serverSettings.withLock { $0 = [:] }
         serverUpdate.withLock { $0 = nil }
@@ -1371,6 +1372,8 @@ final class UITestFixtureURLProtocol: URLProtocol {
             ])
         case "/api/model/auxiliary":
             return json(auxiliaryModelsResponse())
+        case "/api/model/fallback":
+            return fallbackCheck.withLock { $0 } ?? json(["available": true, "entries": []])
         case "/api/model/set":
             let body = requestJSON(request)
             if body["scope"] as? String == "auxiliary", let task = body["task"] as? String {
@@ -1875,6 +1878,8 @@ final class UITestFixtureURLProtocol: URLProtocol {
 
     /// TAL-1761: a hosted test's whole session detail answer (JSON), which it changes to show the server moving on.
     static let sessionDetail = OSAllocatedUnfairLock<Data?>(initialState: nil)
+
+    static let fallbackCheck = OSAllocatedUnfairLock<Data?>(initialState: nil)
 
     /// TAL-1961: a hosted test's page of a scene's earlier rows (JSON), the answer to every `/api/session/anchor-scene` read.
     static let anchorScenePage = OSAllocatedUnfairLock<Data?>(initialState: nil)

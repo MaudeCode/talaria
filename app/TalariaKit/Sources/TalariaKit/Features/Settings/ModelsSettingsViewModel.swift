@@ -8,12 +8,16 @@ public final class ModelsSettingsViewModel {
     public private(set) var defaultModel: String?
     public private(set) var isLoading = false
     public private(set) var errorMessage: String?
+    public private(set) var fallbackCheck: FallbackCheckResponse?
+    public private(set) var fallbackError: String?
 
     private var status: ReasoningStatusResponse?
     private var effortOverride: (id: UUID, value: String)?
     private var thinkingOverride: (id: UUID, value: Bool)?
     private var unresolved: Set<UUID> = []
     private var generation = 0
+    private var fallbackGeneration = 0
+    private var fallbackProfile: Int?
     private var pendingWrites = 0
     @ObservationIgnored private let client: APIClient
     @ObservationIgnored private var writeTask: Task<Void, Never>?
@@ -55,6 +59,28 @@ public final class ModelsSettingsViewModel {
     public func defaultModelChanged(_ model: String) async {
         defaultModel = model
         await load()
+    }
+
+    public func loadFallbackCheck() async {
+        let profile = ActiveServerProfile.switchCount(for: client.baseURL)
+        if fallbackProfile != profile {
+            fallbackCheck = nil
+            fallbackProfile = profile
+        }
+        fallbackError = nil
+        fallbackGeneration += 1
+        let current = fallbackGeneration
+        let isCurrent = {
+            !Task.isCancelled && self.fallbackGeneration == current
+                && ActiveServerProfile.switchCount(for: self.client.baseURL) == profile
+        }
+        do {
+            let response = try await client.fallbackCheck()
+            if isCurrent() { fallbackCheck = response }
+        } catch {
+            guard isCurrent(), !APIError.isCancellation(error) else { return }
+            fallbackError = error.localizedDescription
+        }
     }
 
     @discardableResult
