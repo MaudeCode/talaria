@@ -4,6 +4,75 @@ import XCTest
 @testable import Talaria
 @testable import TalariaKit
 
+@MainActor
+extension TranscriptHostedTests {
+    func testOwnerReactionsOnPhoneLight() async throws { try await ownerReactionGallery("phone-light") }
+    func testOwnerReactionsOnPhoneDark() async throws { try await ownerReactionGallery("phone-dark") }
+    func testOwnerReactionsWithAccessibilityText() async throws { try await ownerReactionGallery("phone-ax5") }
+    func testOwnerReactionsOnDuoOuter() async throws { try await ownerReactionGallery("duo-outer") }
+    func testOwnerReactionsOnDuoInner() async throws { try await ownerReactionGallery("duo-inner") }
+
+    func testOwnerReactionShowsItsPreviewAndRollsBackWhenRefused() async throws {
+        let fixture = try FixtureApp([UITestFixtureEnvironment.refuseHeldOwnerReactionArgument], for: self)
+        let summary = SessionSummary(sessionId: UITestFixtureURLProtocol.sessionID, title: "Build check")
+        let detail = try Self.ownerReactionDetail()
+        UITestFixtureURLProtocol.sessionDetail.withLock { $0 = detail }
+        let model = fixture.chatViewModel(summary)
+        model.noticeClock = ManualTestClock()
+        defer { model.dismissNotice() }
+        await model.loadMessages()
+        let window = try hostWindow(fixture.chat(summary, viewModel: model, loadsInitialMessages: false))
+        let label = "Remove 👍 reaction"
+        let remove = try await requireElement(in: window, label: label)
+        attachHostedScreenshot(window, name: "message-reaction-before")
+        HostedAccessibility.activate(remove)
+        let preview = await awaitNoElement(in: window) { $0.accessibilityLabel == label }
+        XCTAssertTrue(preview, "The reaction was still visible while its write was held")
+        _ = try await requireElement(in: window, label: "🎉")
+        attachHostedScreenshot(window, name: "message-reaction-preview")
+        await releaseHeldRequest(of: fixture)
+        _ = try await requireElement(in: window, "The refusal reason never appeared in the chat notice") {
+            $0.accessibilityLabel?.contains("The owning Agent refused the action") == true && $0.accessibilityValue == "Error"
+        }
+        _ = try await requireElement(in: window, label: label)
+        XCTAssertEqual(UITestFixtureURLProtocol.answeredPaths.withLock { $0.filter { $0 == "/api/chat/owner-action" }.count }, 1)
+        attachHostedScreenshot(window, name: "message-reaction-refused")
+    }
+
+    private func ownerReactionGallery(_ variantName: String) async throws {
+        let fixture = try FixtureApp(for: self)
+        let summary = SessionSummary(sessionId: UITestFixtureURLProtocol.sessionID, title: "Build check")
+        let detail = try Self.ownerReactionDetail()
+        UITestFixtureURLProtocol.sessionDetail.withLock { $0 = detail }
+        let model = fixture.chatViewModel(summary)
+        await model.loadMessages()
+        let variant = try XCTUnwrap(HostedVariant.gallery.first { $0.name == variantName })
+        try await renderHostedPage("message-reactions", variants: [variant]) {
+            fixture.chat(summary, viewModel: model, loadsInitialMessages: false)
+        } inspect: { window, _ in
+            let remove = try await self.requireElement(in: window, label: "Remove 👍 reaction")
+            XCTAssertEqual(remove.accessibilityValue, "1")
+            XCTAssertTrue(remove.accessibilityTraits.contains(.selected))
+            XCTAssertGreaterThanOrEqual(remove.accessibilityFrame.width.rounded(), 44)
+            XCTAssertLessThanOrEqual(remove.accessibilityFrame.width.rounded(), window.bounds.width)
+            let answer = HostedAccessibility.elements(in: window, labelContaining: "The change is ready for review")
+            XCTAssertTrue(answer.flatMap { $0.accessibilityCustomActions ?? [] }.contains { $0.name == "Clear reaction" })
+        }
+    }
+
+    private static func ownerReactionDetail() throws -> Data {
+        let fixture = try XCTUnwrap(JSONSerialization.jsonObject(with: sharedContractFixture("web-reactions")) as? [String: Any])
+        var row = try XCTUnwrap(fixture["message"] as? [String: Any])
+        row["message_id"] = "fixture-canonical-answer"
+        let owners = try XCTUnwrap(JSONSerialization.jsonObject(with: sharedContractFixture("gateway-owner")) as? [String: Any])
+        let owner = try XCTUnwrap(owners["normal"])
+        return try JSONSerialization.data(withJSONObject: ["session": [
+            "session_id": UITestFixtureURLProtocol.sessionID, "title": "Build check", "profile": "default",
+            "read_only": true, "owner_attachment": owner, "messages": [row]
+        ]])
+    }
+}
+
 /// The fixture chat's transcript rows, hosted in process against the UI fixture's scenarios (TAL-856): what each row
 /// says to VoiceOver, its button trait, and where it sits against its neighbours.
 @MainActor

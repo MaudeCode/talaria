@@ -1,6 +1,11 @@
 import Foundation
 import SwiftData
 
+struct CachedMessageReaction: Codable, Equatable {
+    let profile: String
+    let view: MessageReactionView
+}
+
 @Model
 public final class CachedMessage {
     @Attribute(.unique) var cacheKey: String
@@ -27,6 +32,7 @@ public final class CachedMessage {
     var steerData: Data?
     var displayExcerpt: String?
     var copyButton: Bool?
+    var reactionData: Data?
     var linkPreviewURL: String?
     var collapsible: Bool?
     var displayBodyData: Data?
@@ -47,7 +53,8 @@ public final class CachedMessage {
         sessionID: String,
         message: ChatMessage,
         sortIndex: Int,
-        cachedAt: Date = Date()
+        cachedAt: Date = Date(),
+        reactionProfile: String? = nil
     ) {
         self.cacheKey = Self.cacheKey(
             serverURLString: serverURLString,
@@ -60,7 +67,7 @@ public final class CachedMessage {
         self.sortIndex = sortIndex
         self.cachedAt = cachedAt
         self.expiresAt = cachedAt.addingTimeInterval(CachePolicy.ttl)
-        apply(message, sortIndex: sortIndex, cachedAt: cachedAt)
+        apply(message, sortIndex: sortIndex, cachedAt: cachedAt, reactionProfile: reactionProfile)
     }
 
     static func cacheKey(
@@ -73,7 +80,8 @@ public final class CachedMessage {
         return "\(serverURLString)|session|\(sessionID)|message|\(messagePart)"
     }
 
-    func apply(_ message: ChatMessage, sortIndex: Int, cachedAt: Date = Date(), encoder: JSONEncoder = JSONEncoder()) {
+    func apply(_ message: ChatMessage, sortIndex: Int, cachedAt: Date = Date(), reactionProfile: String? = nil,
+               encoder: JSONEncoder = JSONEncoder()) {
         var row = CacheRowWriter(row: self, encoder: encoder)
         row.set(\.sortIndex, sortIndex)
         row.set(\.role, message.role)
@@ -95,6 +103,10 @@ public final class CachedMessage {
         row.setJSON(\.steerData, message.steer)
         row.set(\.displayExcerpt, message.displayExcerpt)
         row.set(\.copyButton, message.copyButton)
+        let reaction = reactionProfile.flatMap { profile in
+            message.reactionView.map { CachedMessageReaction(profile: profile, view: .init(rowId: $0.rowId, state: $0.state, actions: [])) }
+        }
+        row.setJSON(\.reactionData, reaction)
         row.set(\.linkPreviewURL, message.linkPreviewURL?.absoluteString)
         row.set(\.collapsible, message.collapsible ? true : nil)
         row.setJSON(\.displayBodyData, message.displayBody)

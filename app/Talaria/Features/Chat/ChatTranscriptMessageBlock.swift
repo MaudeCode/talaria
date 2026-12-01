@@ -101,7 +101,12 @@ struct ChatTranscriptMessageBlock: View, Equatable {
             } else {
                 // A scene with no rows and no answer still carries the server's outcome.
                 outcomeRow
-                messageRow(transcriptMessage.message, canHighlight: true)
+                messageRow(transcriptMessage.message, canHighlight: true, showsReactionMenu: true)
+            }
+            let reactions = transcriptMessage.reactionViews
+            ForEach(Array(reactions.enumerated()), id: \.element.rowId) { index, view in
+                ChatMessageReactionControls(reaction: view, position: reactions.count > 1 ? index + 1 : nil)
+                    .frame(maxWidth: .infinity, alignment: transcriptMessage.message.role == "user" ? .trailing : .leading)
             }
         }
     }
@@ -181,7 +186,7 @@ struct ChatTranscriptMessageBlock: View, Equatable {
         outcomeRow
 
         if !turn.finalAnswer.isEmpty {
-            messageRow(finalAnswerMessage(for: turn), isStreaming: false, canHighlight: true)
+            messageRow(finalAnswerMessage(for: turn), isStreaming: false, canHighlight: true, showsReactionMenu: true)
         }
     }
 
@@ -227,7 +232,7 @@ struct ChatTranscriptMessageBlock: View, Equatable {
         }
 
         if !turn.finalAnswer.isEmpty {
-            messageRow(finalAnswerMessage(for: turn), isStreaming: false, canHighlight: true)
+            messageRow(finalAnswerMessage(for: turn), isStreaming: false, canHighlight: true, showsReactionMenu: true)
         }
     }
 
@@ -387,7 +392,8 @@ struct ChatTranscriptMessageBlock: View, Equatable {
                             includesTurnMetrics: false
                         ),
                         isStreaming: activeSegmentID == segment.id,
-                        canHighlight: finalAnswerID == segment.id
+                        canHighlight: finalAnswerID == segment.id,
+                        showsReactionMenu: finalAnswerID == segment.id
                     )
                 case .steering(let steering):
                     messageRow(ChatMessage(
@@ -422,7 +428,8 @@ struct ChatTranscriptMessageBlock: View, Equatable {
                     includesTurnMetrics: includesTurnMetrics ?? (index == lastProseIndex)
                 ),
                 isStreaming: layout.isLive ? index == lastProseIndex : nil,
-                canHighlight: row.isFinalAnswer
+                canHighlight: row.isFinalAnswer,
+                showsReactionMenu: row.isFinalAnswer
             )
         case .reasoning(let reasoning):
             if showsThinkingAndToolCards {
@@ -464,7 +471,8 @@ struct ChatTranscriptMessageBlock: View, Equatable {
     }
 
     @ViewBuilder
-    private func messageRow(_ message: ChatMessage, isStreaming: Bool? = nil, canHighlight: Bool = false) -> some View {
+    private func messageRow(_ message: ChatMessage, isStreaming: Bool? = nil, canHighlight: Bool = false,
+                            showsReactionMenu: Bool = false) -> some View {
         if shouldRenderMessageRow(message) {
             ChatTranscriptMessageRow(
                 message: message,
@@ -499,7 +507,8 @@ struct ChatTranscriptMessageBlock: View, Equatable {
                 onRegenerate: onRegenerate,
                 onEdit: onEdit,
                 onFork: onFork,
-                onCopy: onCopy
+                onCopy: onCopy,
+                reactionMenu: showsReactionMenu ? transcriptMessage.message.reactionView : nil
             )
             .environment(\.chatFindMatch, canHighlight ? findMatch : nil)
         }

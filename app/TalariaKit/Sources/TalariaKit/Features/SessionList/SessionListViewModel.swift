@@ -445,6 +445,7 @@ public final class SessionListViewModel {
                     expandRenderable: true
                   ).session,
                   let messages = detail.messages,
+                  scope == resourceGeneration,
                   cacheVersion == resourceCacheVersion(for: sessionID),
                   !messages.isEmpty,
                   !hasCachedTranscript(sessionID, in: modelContext)
@@ -453,7 +454,8 @@ public final class SessionListViewModel {
                 try CacheStore.cacheMessages(
                     messages, serverURL: server, sessionID: sessionID, in: modelContext,
                     messagesOffset: detail.messagesOffset,
-                    hasOlderMessages: (detail.messagesOffset ?? 0) > 0 || detail.messagesTruncated == true
+                    hasOlderMessages: (detail.messagesOffset ?? 0) > 0 || detail.messagesTruncated == true,
+                    reactionProfile: detail.profile ?? session.profile ?? activeProfileName ?? "default"
                 )
             }
         }

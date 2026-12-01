@@ -943,6 +943,12 @@ public struct TranscriptMessage: Identifiable, Equatable, Sendable {
 
     public var id: String { renderID }
 
+    /// Grouped assistant prose keeps the server's distinct reaction rows in transcript order.
+    public var reactionViews: [MessageReactionView] {
+        if !assistantSegments.isEmpty { return assistantSegments.compactMap { $0.message.reactionView } }
+        return message.reactionView.map { [$0] } ?? []
+    }
+
     /// Whether this row shows the server row named by `key`, on its own or as one of its assistant segments (TAL-1484).
     public func shows(rowKey key: String) -> Bool {
         rowKey == key || assistantSegments.contains { $0.rowKey == key }

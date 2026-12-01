@@ -53,7 +53,8 @@ public enum CacheStore {
         sessionID: String,
         in context: ModelContext,
         limit: Int? = nil,
-        now: Date = Date()
+        now: Date = Date(),
+        reactionProfile: String? = nil
     ) throws -> [ChatMessage] {
         if let limit, limit <= 0 {
             return []
@@ -78,10 +79,8 @@ public enum CacheStore {
         }
 
         let cachedMessages = try context.fetch(descriptor)
-        if limit != nil {
-            return cachedMessages.reversed().map(ChatMessage.init(cachedMessage:))
-        }
-        return cachedMessages.map(ChatMessage.init(cachedMessage:))
+        let messages = cachedMessages.map { ChatMessage(cachedMessage: $0, reactionProfile: reactionProfile) }
+        return limit == nil ? messages : Array(messages.reversed())
     }
 
     /// Restores the server-selected page without applying a second raw-row limit. Legacy or
@@ -92,19 +91,22 @@ public enum CacheStore {
         sessionID: String,
         in context: ModelContext,
         legacyLimit: Int = 50,
-        now: Date = Date()
+        now: Date = Date(),
+        reactionProfile: String? = nil
     ) throws -> (messages: [ChatMessage], messagesOffset: Int, hasOlderMessages: Bool, recentMessagesOffset: Int?) {
         let key = CachedSession.cacheKey(serverURLString: serverURL.absoluteString, sessionID: sessionID)
         if let row = try cachedSession(cacheKey: key, in: context),
            let offset = row.recentMessagesOffset,
            let count = row.recentMessagesCount,
            let expiresAt = row.recentMessagesExpiresAt, expiresAt > now {
-            let messages = try cachedMessages(serverURL: serverURL, sessionID: sessionID, in: context, now: now)
+            let messages = try cachedMessages(serverURL: serverURL, sessionID: sessionID, in: context, now: now,
+                                              reactionProfile: reactionProfile)
             if messages.count == count {
                 return (messages, offset, row.recentMessagesTruncated == true, offset)
             }
         }
-        return (try cachedMessages(serverURL: serverURL, sessionID: sessionID, in: context, limit: legacyLimit, now: now), 0, false, nil)
+        return (try cachedMessages(serverURL: serverURL, sessionID: sessionID, in: context, limit: legacyLimit, now: now,
+                                   reactionProfile: reactionProfile), 0, false, nil)
     }
 
     @MainActor
@@ -300,7 +302,8 @@ public enum CacheStore {
         in context: ModelContext,
         messagesOffset: Int? = nil,
         hasOlderMessages: Bool = false,
-        cachedAt: Date = Date()
+        cachedAt: Date = Date(),
+        reactionProfile: String? = nil
     ) throws {
         let serverURLString = serverURL.absoluteString
         let freshKeys = Set(messages.enumerated().map { offset, message in
@@ -328,14 +331,15 @@ public enum CacheStore {
                 sortIndex: offset
             )
             if let cachedMessage = existingByKey[cacheKey] {
-                cachedMessage.apply(message, sortIndex: offset, cachedAt: cachedAt)
+                cachedMessage.apply(message, sortIndex: offset, cachedAt: cachedAt, reactionProfile: reactionProfile)
             } else {
                 let cachedMessage = CachedMessage(
                     serverURLString: serverURLString,
                     sessionID: sessionID,
                     message: message,
                     sortIndex: offset,
-                    cachedAt: cachedAt
+                    cachedAt: cachedAt,
+                    reactionProfile: reactionProfile
                 )
                 context.insert(cachedMessage)
                 existingByKey[cacheKey] = cachedMessage
@@ -573,7 +577,7 @@ private extension SessionSummary {
 }
 
 private extension ChatMessage {
-    init(cachedMessage: CachedMessage) {
+    init(cachedMessage: CachedMessage, reactionProfile: String?) {
         let attachments: [MessageAttachment]?
         if let data = cachedMessage.attachmentsData {
             attachments = try? JSONDecoder().decode([MessageAttachment].self, from: data)
@@ -631,5 +635,9 @@ private extension ChatMessage {
             talariaActivity: cachedMessage.talariaActivityData.flatMap { try? JSONDecoder().decode(TalariaActivity.self, from: $0) },
             delivery: cachedMessage.deliveryData.flatMap { try? JSONDecoder().decode(MessageDelivery.self, from: $0) }
         )
+        if let reactionProfile, let data = cachedMessage.reactionData,
+           let reaction = try? JSONDecoder().decode(CachedMessageReaction.self, from: data), reaction.profile == reactionProfile {
+            reactionView = reaction.view
+        }
     }
 }

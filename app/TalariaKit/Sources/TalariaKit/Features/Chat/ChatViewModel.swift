@@ -7,8 +7,9 @@ import SwiftData
 @Observable
 public final class ChatViewModel {
     static let messagePageLimit = 50
-    @ObservationIgnored var readTranscriptCache = { (server: URL, sessionID: String, context: ModelContext) in
-        try CacheStore.cachedTranscriptWindow(serverURL: server, sessionID: sessionID, in: context, legacyLimit: messagePageLimit)
+    @ObservationIgnored var readTranscriptCache = { (server: URL, sessionID: String, profile: String, context: ModelContext) in
+        try CacheStore.cachedTranscriptWindow(serverURL: server, sessionID: sessionID, in: context,
+                                             legacyLimit: messagePageLimit, reactionProfile: profile)
     }
 
     private struct SessionLoadWaiter {
@@ -387,6 +388,7 @@ public final class ChatViewModel {
         if let session {
             serverRefreshAfter = session.refreshAfter
             ownerAttachment = session.ownerAttachment
+            if session.ownerAttachment == nil || session.profile != nil { reactionOwnerProfile = session.profile }
             if let sessionID {
                 pendingActionCoordinator.applyOwnerConnection(session.ownerAttachment, sessionID: sessionID, changesAtFetch: connectionChangesAtFetch)
             }
@@ -699,6 +701,153 @@ public final class ChatViewModel {
     }
     /// The admission whose owner action awaits the server; its controls wait until it settles.
     public private(set) var ownerActionAdmissionID: String?
+
+    fileprivate struct ReactionScope: Equatable, Sendable {
+        let server: URL
+        let sessionID: String
+        let profile: String
+        let activeProfile: String?
+        let navigationGeneration: Int
+        let ownerGeneration: Int?
+    }
+
+    public struct ReactionIntent: Equatable, Sendable {
+        fileprivate let scope: ReactionScope
+        fileprivate let view: MessageReactionView
+        fileprivate let action: MessageReactionView.Action
+    }
+
+    private struct PendingReaction {
+        let intent: ReactionIntent
+        let id: UUID
+        var readFloor: Int?
+    }
+
+    private var pendingReactions: [Int: PendingReaction] = [:]
+    @ObservationIgnored private var earlierReactionRead = 0
+    private var reactionOwnerProfile: String?
+    private var reactionProfile: String {
+        reactionOwnerProfile ?? currentProfile ?? requestProfileName ?? sessionListOwner?.activeProfileName ?? "default"
+    }
+
+    private var reactionScope: ReactionScope? {
+        guard let sessionID, let ownerAttachment, ownerAttachment.isAttached, ownsCurrentCache,
+              sessionListOwner?.isSwitchingActiveProfile != true else { return nil }
+        return ReactionScope(server: server, sessionID: sessionID, profile: reactionProfile,
+                             activeProfile: sessionListOwner?.activeProfileName, navigationGeneration: sendOwnershipGeneration,
+                             ownerGeneration: ownerAttachment.executionGeneration)
+    }
+
+    public func reactionState(for view: MessageReactionView) -> MessageReactionView.State {
+        guard !isViewingCachedData, let pending = pendingReactions[view.rowId], pending.intent.scope == reactionScope else {
+            return view.state
+        }
+        return pending.intent.action.result
+    }
+
+    public func reactionIntent(for view: MessageReactionView, action: MessageReactionView.Action) -> ReactionIntent? {
+        guard !isViewingCachedData, view.rowId > 0, let scope = reactionScope, view.actions.contains(action),
+              pendingReactions[view.rowId]?.intent.scope != scope else { return nil }
+        return ReactionIntent(scope: scope, view: view, action: action)
+    }
+
+    /// Only the display uses the preview. The transcript and its cache always hold confirmed server data.
+    public func react(_ intent: ReactionIntent, modelContext: ModelContext? = nil) async -> Error? {
+        let rowID = intent.view.rowId
+        guard intent.scope == reactionScope, !isViewingCachedData, !Task.isCancelled,
+              pendingReactions[rowID]?.intent.scope != intent.scope,
+              messages.contains(where: { $0.reactionView == intent.view }) else { return nil }
+
+        let writeID = UUID()
+        pendingReactions[rowID] = PendingReaction(intent: intent, id: writeID)
+        var writeError: Error?
+        do {
+            try await client.react(sessionID: intent.scope.sessionID, rowID: rowID, emoji: intent.action.emoji)
+        } catch {
+            writeError = error
+        }
+        guard pendingReactions[rowID]?.id == writeID else { return nil }
+        guard intent.scope == reactionScope else {
+            pendingReactions[rowID] = nil
+            return nil
+        }
+        if let writeError, APIError.isDefinitiveWriteFailure(writeError) {
+            pendingReactions[rowID] = nil
+            return writeError
+        }
+
+        // A lost reply might have committed a toggle. Only a read begun after the write may retire its preview.
+        pendingReactions[rowID]?.readFloor = sessionLoadRequestGeneration
+        await loadSession(modelContext: modelContext, isRoutineReconciliation: true, reactionReadScope: intent.scope)
+        guard intent.scope == reactionScope else { return nil }
+        if pendingReactions[rowID]?.id == writeID {
+            do {
+                try await refreshEarlierReactions()
+            } catch {
+                return intent.scope == reactionScope ? (writeError ?? error) : nil
+            }
+        }
+        guard intent.scope == reactionScope else { return nil }
+        if pendingReactions[rowID]?.id == writeID { return writeError ?? lastError }
+        if let writeError {
+            let confirmed = messages.first { $0.reactionView?.rowId == rowID }?.reactionView
+            if confirmed == nil || confirmed?.state.selected != intent.action.result.selected { return writeError }
+        }
+        return nil
+    }
+
+    private func settleReactionWrites(from session: SessionDetail?, readGeneration: Int) {
+        guard !pendingReactions.isEmpty, let session, session.sessionId == sessionID, let loaded = session.messages else { return }
+        let scope = reactionScope
+        let visibleIDs = Set(loaded.compactMap { $0.reactionView?.rowId })
+        for (rowID, pending) in pendingReactions {
+            if pending.intent.scope != scope {
+                pendingReactions[rowID] = nil
+                continue
+            }
+            guard let floor = pending.readFloor, readGeneration > floor,
+                  visibleIDs.contains(rowID) || !messages.contains(where: { $0.reactionView?.rowId == rowID }) else { continue }
+            pendingReactions[rowID] = nil
+        }
+    }
+
+    /// The ordinary reload only replaces the recent window. Read earlier loaded rows through Web's paging route and
+    /// replace their reaction fields in place so an invalidation does not move the reader or reload another transcript.
+    private func refreshEarlierReactions() async throws {
+        guard let scope = reactionScope, !isViewingCachedData, let recentMessagesOffset,
+              messages.prefix(max(0, recentMessagesOffset - messagesOffset)).contains(where: { $0.reactionView != nil }) else { return }
+        let first = messagesOffset
+        var before = recentMessagesOffset
+        earlierReactionRead &+= 1
+        let read = earlierReactionRead
+        let readyWrites = pendingReactions.compactMapValues { $0.readFloor == nil ? nil : $0.id }
+        var views: [Int: MessageReactionView] = [:]
+        while before > first {
+            let response = try await client.session(id: scope.sessionID, messageLimit: Self.messagePageLimit, messageBefore: before)
+            guard !Task.isCancelled, scope == reactionScope, read == earlierReactionRead,
+                  let session = response.session, session.sessionId == scope.sessionID,
+                  session.profile.map({ $0 == scope.profile }) != false,
+                  session.ownerAttachment?.isAttached == true,
+                  session.ownerAttachment?.executionGeneration == scope.ownerGeneration,
+                  let rows = session.messages, let offset = session.messagesOffset, offset < before else { return }
+            for row in rows {
+                if let view = row.reactionView { views[view.rowId] = view }
+            }
+            before = offset
+        }
+        var confirmed = messages
+        var changed = false
+        let earlierCount = max(0, (self.recentMessagesOffset ?? messagesOffset) - messagesOffset)
+        for index in confirmed.indices.prefix(earlierCount) {
+            guard let rowID = confirmed[index].reactionView?.rowId, let view = views[rowID] else { continue }
+            if confirmed[index].reactionView != view {
+                confirmed[index].reactionView = view
+                changed = true
+            }
+            if let writeID = readyWrites[rowID], writeID == pendingReactions[rowID]?.id { pendingReactions[rowID] = nil }
+        }
+        if changed { messages = confirmed }
+    }
 
     /// The owner's latest state and the frozen mode are the offline copy, whichever authoritative update brought them.
     private func cacheOwnerAttachment() {
@@ -2133,7 +2282,8 @@ extension ChatViewModel {
         waitsForPendingMessageSend: Bool = true,
         isUserRefresh: Bool = false,
         isRoutineReconciliation: Bool = false,
-        adoptsInitialPrefetch: Bool = false
+        adoptsInitialPrefetch: Bool = false,
+        reactionReadScope: ReactionScope? = nil
     ) async {
         if let modelContext { runStatusCacheContext = modelContext }
         guard let sessionID else {
@@ -2209,7 +2359,7 @@ extension ChatViewModel {
             let reloadedMessages: [ChatMessage]
             if let modelContext {
                 do {
-                    let cachedMessages = try readTranscriptCache(server, sessionID, modelContext)
+                    let cachedMessages = try readTranscriptCache(server, sessionID, reactionProfile, modelContext)
                     reloadedMessages = Self.mergingLoadedMessages(
                         loadedMessages,
                         withCachedLocalOptimisticMessages: cachedMessages.messages
@@ -2241,6 +2391,10 @@ extension ChatViewModel {
             }
             await waitForNewerSessionLoadRequests(after: loadRequestGeneration)
             guard loadRequestGeneration > latestSettledSessionLoadRequestGeneration else { return }
+            if let reactionReadScope {
+                guard reactionScope == reactionReadScope, session?.sessionId == sessionID,
+                      session?.profile.map({ $0 == reactionReadScope.profile }) != false else { return }
+            }
             if canMergePendingMessageSend,
                !streamCoordinator.canApplySessionLoad(streamLoadPreparation) {
                 guard let currentActiveStreamID = activeStreamID else { return }
@@ -2270,6 +2424,7 @@ extension ChatViewModel {
                     previousMessagesOffset: currentMessagesOffset
                 )
                 restoreActiveStreamSnapshotIfAvailable(streamID: currentActiveStreamID)
+                settleReactionWrites(from: session, readGeneration: loadRequestGeneration)
                 applyServerPendingSteers(session?.pendingSteers, changedAfter: steerChangesAtFetch, newerRows: newerSteerRows)
                 isViewingCachedData = false
                 lastError = nil
@@ -2311,6 +2466,7 @@ extension ChatViewModel {
                 previousMessages: previousMessages,
                 previousMessagesOffset: previousMessagesOffset
             )
+            settleReactionWrites(from: session, readGeneration: loadRequestGeneration)
             requestCacheFirstReconcileScrollIfNeeded(cacheFirstPlaceholder)
             latestServerLoadHadAssistantResponseAfterLatestUser = Self.hasAssistantResponseAfterLatestUser(
                 in: messages
@@ -2360,13 +2516,14 @@ extension ChatViewModel {
             }
             await waitForNewerSessionLoadRequests(after: loadRequestGeneration)
             guard loadRequestGeneration > latestSettledSessionLoadRequestGeneration else { return }
+            if let reactionReadScope, reactionScope != reactionReadScope { return }
             guard loadRequestGeneration > latestHandledSessionLoadFailureGeneration else { return }
             guard streamCoordinator.canApplySessionLoad(streamLoadPreparation) else { return }
             lastError = error
             latestServerLoadHadAssistantResponseAfterLatestUser = false
             if CacheFallbackPolicy.shouldUseCache(for: error), let modelContext {
                 do {
-                    let cachedMessages = try readTranscriptCache(server, sessionID, modelContext)
+                    let cachedMessages = try readTranscriptCache(server, sessionID, reactionProfile, modelContext)
                     if !cachedMessages.messages.isEmpty {
                         restoreCachedBranchedFrom(sessionID: sessionID, modelContext: modelContext)
                         restoreCachedTranscriptWindow(cachedMessages)
@@ -2470,7 +2627,7 @@ extension ChatViewModel {
     ) -> [ChatMessage] {
         let cachedMessages: (messages: [ChatMessage], messagesOffset: Int, hasOlderMessages: Bool, recentMessagesOffset: Int?)
         do {
-            cachedMessages = try readTranscriptCache(server, sessionID, modelContext)
+            cachedMessages = try readTranscriptCache(server, sessionID, reactionProfile, modelContext)
         } catch {
             // A cache read failure must not block the normal network load; fall back
             // to the existing skeleton-until-network behavior.
@@ -4090,7 +4247,8 @@ extension ChatViewModel {
         let start = recentMessagesOffset.map { max(0, $0 - messagesOffset) } ?? 0
         try CacheStore.cacheMessages(
             Array(messages.dropFirst(start)), serverURL: server, sessionID: sessionID, in: modelContext,
-            messagesOffset: recentMessagesOffset, hasOlderMessages: recentHasOlderMessages
+            messagesOffset: recentMessagesOffset, hasOlderMessages: recentHasOlderMessages,
+            reactionProfile: reactionProfile
         )
         try CacheStore.cacheRunStatus(streamCoordinator.runStatus, serverURL: server, sessionID: sessionID, in: modelContext)
         // The row may be new: a first load or a new chat's first save follows the owner state and mode it applied.
@@ -6081,6 +6239,7 @@ extension ChatViewModel {
     public func suspendStreamForNavigation() {
         _ = takeInitialTranscriptPrefetch(adopting: false)
         sendOwnershipGeneration &+= 1
+        pendingReactions.removeAll()
         cancelModelSwitch()
         suspendMediaPreparation()
         suspendActiveStreamConnection()
@@ -6186,12 +6345,25 @@ extension ChatViewModel {
         guard let sessionID, SessionsChangeTrigger.session(sessionID).matches(change) else { return }
         // Routine announcements also arrive after local completion; reconnect resyncs still show freshness.
         let isRoutineReconciliation: Bool
+        let mayChangeReactions: Bool
         switch change {
-        case .changed: isRoutineReconciliation = true
-        case .resync: isRoutineReconciliation = false
+        case .changed(let reason, _):
+            isRoutineReconciliation = true
+            mayChangeReactions = reason == "session-updated" || reason == "owner_changed"
+        case .resync:
+            isRoutineReconciliation = false
+            mayChangeReactions = true
         }
-        await syncWithServer(modelContext: modelContext, joinsLoadInFlight: false,
-                             isRoutineReconciliation: isRoutineReconciliation)
+        if activeStreamID != nil, ownerAttachment?.isAttached == true, mayChangeReactions,
+           messages.contains(where: { $0.reactionView != nil }) {
+            // The owner's session stream announces metadata changes separately from its active turn.
+            await loadMessages(modelContext: modelContext, isRoutineReconciliation: true)
+            if !Task.isCancelled { await reconnectStreamIfNeeded(modelContext: modelContext) }
+        } else {
+            await syncWithServer(modelContext: modelContext, joinsLoadInFlight: false,
+                                 isRoutineReconciliation: isRoutineReconciliation)
+        }
+        if !Task.isCancelled, mayChangeReactions { try? await refreshEarlierReactions() }
         // TAL-372: a background task that changed announces it the same way.
         await refreshBackgroundTasks()
     }

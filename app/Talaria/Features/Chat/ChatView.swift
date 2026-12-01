@@ -2552,6 +2552,15 @@ struct ChatView: View {
             .environment(\.chatCompanionPresentation, companionPresentation)
             .environment(\.chatScreenReads, reads)
             .ownsReads(reads)
+            .environment(\.chatReactionModel, viewModel)
+            .chatEnvironmentAction(\.chatReact) { intent in
+                Task {
+                    if let error = await viewModel.react(intent, modelContext: chat.modelContext) {
+                        viewModel.showNotice(error.localizedDescription, level: .error)
+                        chat.onAPIError(error)
+                    }
+                }
+            }
             .chatEnvironmentAction(\.voiceNoteAction) { id, action in
                 switch action {
                 case .retry:

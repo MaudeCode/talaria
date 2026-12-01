@@ -49,7 +49,7 @@ extension ChatViewModelSendTests {
         let context = try makeContext()
         let body = try Self.toolHeavyRecentSessionJSON()
         let viewModel = try makeViewModel { apiTestJSONResponse(body, for: $0) }
-        viewModel.readTranscriptCache = { _, _, _ in throw CocoaError(.fileReadCorruptFile) }
+        viewModel.readTranscriptCache = { _, _, _, _ in throw CocoaError(.fileReadCorruptFile) }
         viewModel.prepareInitialMessageLoad(modelContext: context)
         XCTAssertTrue(viewModel.messages.isEmpty)
         await viewModel.loadMessages(modelContext: context)

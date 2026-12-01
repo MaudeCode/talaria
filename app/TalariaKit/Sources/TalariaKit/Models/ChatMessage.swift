@@ -51,6 +51,31 @@ public enum ReasoningTitleMetadata {
     }
 }
 
+/// The owner-facing row, its confirmed state and the server's preview for each permitted write.
+public struct MessageReactionView: Codable, Equatable, Sendable {
+    public struct Item: Codable, Equatable, Identifiable, Sendable {
+        public var id: String { emoji }
+        public let emoji: String
+        public let count: Int
+        public let mine: Bool
+    }
+
+    public struct State: Codable, Equatable, Sendable {
+        public let items: [Item]
+        public let selected: String?
+    }
+
+    public struct Action: Codable, Equatable, Identifiable, Sendable {
+        public var id: String? { emoji }
+        public let emoji: String?
+        public let result: State
+    }
+
+    public let rowId: Int
+    public let state: State
+    public let actions: [Action]
+}
+
 public struct ChatMessage: Decodable, Equatable, Identifiable, Sendable {
     public var id: String {
         messageId ?? "\(role ?? "unknown")-\(timestamp ?? 0)-\(content ?? "")"
@@ -84,6 +109,7 @@ public struct ChatMessage: Decodable, Equatable, Identifiable, Sendable {
     /// The server's collapsed excerpt of a body too long to lay out whole (TAL-456); `content` stays whole for actions.
     public internal(set) var displayExcerpt: String?
     public internal(set) var copyButton: Bool?
+    public internal(set) var reactionView: MessageReactionView?
     /// The URL the server chose for this row's link preview (TAL-2504); nil when it has none.
     public internal(set) var linkPreviewURL: URL?
     /// The server folds this long user message behind "Show more" (TAL-452); `content` stays whole for actions.
@@ -206,6 +232,7 @@ public struct ChatMessage: Decodable, Equatable, Identifiable, Sendable {
         case displayTruncated = "_displayTruncated"
         case displayExcerpt = "_displayExcerpt"
         case copyButton = "_copyButton"
+        case reactionView
         case linkPreviewURL = "_linkPreviewUrl"
         case collapsible = "_collapsible"
         case displayContent = "_displayContent"
@@ -251,6 +278,7 @@ public struct ChatMessage: Decodable, Equatable, Identifiable, Sendable {
         turnId = container.decodeLossyStringIfPresent(forKey: .turnId)
         steer = try? container.decodeIfPresent([String: JSONValue].self, forKey: .steer)
         copyButton = try? container.decodeIfPresent(Bool.self, forKey: .copyButton)
+        reactionView = try? container.decodeIfPresent(MessageReactionView.self, forKey: .reactionView)
         displayExcerpt = (try? container.decodeIfPresent(Bool.self, forKey: .displayTruncated)) == true
             ? container.decodeLossyStringIfPresent(forKey: .displayExcerpt)
             : nil

@@ -41,6 +41,7 @@ struct UITestFixtureEnvironment {
     /// Answers the chat's first transcript load, so the cache exists, then holds every reopen
     /// until the test releases it, so "Syncing messages" stays over the cached rows (TAL-436).
     nonisolated static let holdTranscriptReloadsArgument = "--ui-test-hold-transcript-reloads"
+    nonisolated static let refuseHeldOwnerReactionArgument = "--ui-test-refuse-held-owner-reaction"
     /// Holds every `/api/sessions` read until the test releases it, so a relaunch shows what it
     /// painted from cache (TAL-437).
     nonisolated static let holdSessionListArgument = "--ui-test-hold-session-list"
@@ -718,7 +719,8 @@ final class UITestFixtureURLProtocol: URLProtocol {
         let isHistoryPage = Self.isHistoryPage(url)
         let holdsHistoryPage = isHistoryPage && ProcessInfo.processInfo.arguments.contains(UITestFixtureEnvironment.holdHistoryPageArgument)
         if Self.holdsTranscriptReload(for: url) || holdsSessionList || holdsUpload || holdsSteer || holdsStart || holdsCancel || holdsPanel || holdsSessionRemoval
-            || holdsAnchorScene || holdsDeepLinkedFork || holdsForkTranscript || holdsRelayRevocation || holdsBotChatProfileSwitch || holdsHistoryPage {
+            || holdsAnchorScene || holdsDeepLinkedFork || holdsForkTranscript || holdsRelayRevocation || holdsBotChatProfileSwitch || holdsHistoryPage
+            || Self.refusesHeldOwnerReaction(url) {
             UITestFixtureHold.shared.hold(request: request) { [weak self] in
                 guard let self, !self.isStopped else { return }
                 self.sendResponse(for: url)
@@ -758,6 +760,11 @@ final class UITestFixtureURLProtocol: URLProtocol {
         }
     }
 
+    private static func refusesHeldOwnerReaction(_ url: URL) -> Bool {
+        url.path == "/api/chat/owner-action"
+            && ProcessInfo.processInfo.arguments.contains(UITestFixtureEnvironment.refuseHeldOwnerReactionArgument)
+    }
+
     private func sendResponse(for url: URL) {
         Self.answeredPaths.withLock { $0.append(url.path) }
         if url.path == "/api/list", let sessionID = URLComponents(url: url, resolvingAgainstBaseURL: false)?
@@ -783,6 +790,7 @@ final class UITestFixtureURLProtocol: URLProtocol {
         let refusesSignIn = Self.refusesSignIn(request)
         let refusesTerminal = url.path.hasPrefix("/api/terminal/")
             && ProcessInfo.processInfo.arguments.contains(UITestFixtureEnvironment.terminalMemberArgument)
+        let refusesReaction = Self.refusesHeldOwnerReaction(url)
         let statusCode: Int
         if refusesSignIn { statusCode = 401 }
         else if refusesTerminal { statusCode = 403 }
@@ -790,7 +798,7 @@ final class UITestFixtureURLProtocol: URLProtocol {
         else if case .status(let code) = listFailure { statusCode = code }
         else if Self.isFullWidthPanelLoad(url), Self.panelScenario == UITestFixtureEnvironment.panelUnavailableArgument { statusCode = 503 }
         else if refusesLogs { statusCode = 403 }
-        else if refusesRemoval { statusCode = 409 }
+        else if refusesRemoval || refusesReaction { statusCode = 409 }
         else if refusesWorkspace { statusCode = 400 }
         else if url.path == "/api/toolsets/defaults" { statusCode = 404 }
         else if url.path == "/api/session/anchor-scene" { statusCode = Self.anchorScenePageStatus.withLock { $0 } }
@@ -818,6 +826,8 @@ final class UITestFixtureURLProtocol: URLProtocol {
             client?.urlProtocol(self, didLoad: Self.json(["error": "Fixture log access refused"]))
         } else if refusesRemoval {
             client?.urlProtocol(self, didLoad: Self.json(["error": "Synthetic session removal refusal"]))
+        } else if refusesReaction {
+            client?.urlProtocol(self, didLoad: Self.json(["error": "The owning Agent refused the action"]))
         } else if refusesWorkspace {
             client?.urlProtocol(self, didLoad: Self.json(["error": "Workspace does not exist."]))
         } else {
