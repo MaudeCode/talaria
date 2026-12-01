@@ -1535,6 +1535,7 @@ struct SessionListView: View {
                 SkillsView(viewModel: sectionViewModels.skills, selection: sectionSelection, onAPIError: handleAPIError)
             case .tasks:
                 TasksView(viewModel: sectionViewModels.tasks, selection: sectionSelection, onAPIError: handleAPIError)
+                    .environment(updateNotificationViewModel)
             case .kanban:
                 KanbanView(server: server, onAPIError: handleAPIError)
             case .decisions:
@@ -1601,17 +1602,23 @@ struct SessionListView: View {
                 } else {
                     ContentUnavailableView("Select a Skill", systemImage: "hammer")
                 }
-            case .task(let id):
+            case .task(let id, let history):
                 let tasks = sectionViewModels.tasks
-                if let job = tasks.jobs.first(where: { $0.id == id }) {
+                if let job = tasks.jobs.first(where: { $0.id == id && (history == nil || $0.ownerProfile == history?.profile) }) {
                     TaskDetailView(
                         job: job,
                         runningElapsed: tasks.runningElapsed(for: job),
                         isRunning: tasks.isRunning(job),
                         server: server,
+                        historyExecutionID: history?.executionID,
+                        notifications: updateNotificationViewModel,
+                        refreshTaskList: { await tasks.load() },
                         onAPIError: handleAPIError,
                         onMutation: { tasks.apply($0) }
                     )
+                } else if let history {
+                    MissingTaskHistoryView(tasks: tasks, onAPIError: handleAPIError)
+                        .id(history)
                 } else {
                     ContentUnavailableView("Select a Task", systemImage: "calendar.badge.clock")
                 }
@@ -1936,8 +1943,12 @@ struct SessionListView: View {
     }
 
     private func openNotificationDestination(_ destination: UpdateNotificationDestination) {
-        guard destination.key == "settings.system" else { return }
-        openSection(.settings(.system))
+        if let history = destination.taskHistory {
+            openSection(.taskHistory(history))
+            isPresentingUpdateNotifications = false
+        } else if destination.key == "settings.system" {
+            openSection(.settings(.system))
+        }
     }
 
     private func refreshUpdateNotificationsWhileActive() async {

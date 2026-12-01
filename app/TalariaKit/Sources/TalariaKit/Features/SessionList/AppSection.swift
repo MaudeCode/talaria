@@ -35,7 +35,7 @@ public enum AppSection: Hashable, Sendable {
         case .settings, .providerQuotaWidgetSettings, .providers, .decisionReview, .kanbanCard: return nil
         case .decisions: self = .decisions
         case .insights: self = .insights
-        case .tasks: self = .tasks
+        case .tasks, .taskHistory: self = .tasks
         case .kanban: self = .kanban
         case .skills: self = .skills
         case .memory: self = .memory
@@ -178,7 +178,7 @@ public struct SidebarPresentation: Equatable, Sendable {
 public enum SectionItem: Hashable, Sendable {
     case memory(MemoryFile)
     case skill(id: String)
-    case task(id: String)
+    case task(id: String, history: UpdateNotificationDestination.TaskHistory? = nil)
     /// A provider quota account opened from the Insights Quotas tab (TAL-1750).
     case quotaSource(id: String)
     /// TAL-1966: a decision review opened from the Decisions list or its push alert.

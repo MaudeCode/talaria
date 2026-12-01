@@ -7,7 +7,12 @@ import SwiftUI
 public final class UpdateNotificationCenterViewModel {
     private static let updateTrackingTimeout: Duration = .seconds(600)
     public private(set) var notifications: [UpdateNotificationRecord] = []
-    public private(set) var unreadCount = 0
+    private var serverUnreadCount = 0
+    /// Exact receipts bridge the inbox and Tasks when either still has a stale projection.
+    private var cronReads: [String: CronRead] = [:]
+    public var unreadCount: Int {
+        max(0, serverUnreadCount - notifications.count { $0.unread && cronReads[$0.id] != nil })
+    }
     private(set) var clearableCount = 0
     public private(set) var canClear = false
     public private(set) var isLoading = false
@@ -26,6 +31,12 @@ public final class UpdateNotificationCenterViewModel {
     private var readGeneration = 0
     private var scopeID: String?
     private let now: () -> ContinuousClock.Instant
+
+    private enum CronRead: Equatable {
+        case sending(UUID)
+        case unconfirmed
+        case confirmed
+    }
 
     private struct TrackedUpdate {
         let tabID = UUID().uuidString
@@ -87,7 +98,8 @@ public final class UpdateNotificationCenterViewModel {
         readGeneration += 1
         scopeID = nil
         notifications = []
-        unreadCount = 0
+        serverUnreadCount = 0
+        cronReads.removeAll()
         clearableCount = 0
         canClear = false
         trackedUpdate = nil
@@ -108,7 +120,7 @@ public final class UpdateNotificationCenterViewModel {
         let tabID = trackedUpdate?.tabID
         defer { if generation == readGeneration { expireTracking() } }
         do {
-            let response = try await client.updateNotifications(tabID: tabID)
+            let response = try await client.updateNotifications(tabID: tabID, cronCompletions: true)
             guard generation == readGeneration, profile == ActiveServerProfile.switchCount(for: client.baseURL), !Task.isCancelled else { return true }
             apply(response)
             errorMessage = nil
@@ -119,7 +131,7 @@ public final class UpdateNotificationCenterViewModel {
             if Self.isMissingCapability(error) {
                 supportsNotifications = false
                 notifications = []
-                unreadCount = 0
+                serverUnreadCount = 0
                 clearableCount = 0
                 canClear = false
                 errorMessage = nil
@@ -156,7 +168,7 @@ public final class UpdateNotificationCenterViewModel {
     }
 
     public func markAllRead() async {
-        let unread = notifications.filter(\.unread)
+        let unread = notifications.filter { $0.unread && !$0.isCronCompletion }
         do {
             for notification in unread {
                 _ = try await client.readUpdateNotification(id: notification.id)
@@ -178,6 +190,58 @@ public final class UpdateNotificationCenterViewModel {
             guard !APIError.isCancellation(error) else { return }
             errorMessage = error.localizedDescription
             lastError = error
+        }
+    }
+
+    public func showsUnread(id: String, unread: Bool) -> Bool {
+        unread && cronReads[id] == nil
+    }
+
+    public func showsUnreadCompletion(for job: CronJob) -> Bool {
+        guard job.hasUnreadCompletion == true else { return false }
+        guard let notices = job.completionNotifications,
+              notices.contains(where: { $0.unread && cronReads[$0.notificationId] != nil }) else { return true }
+        return notices.contains { showsUnread(id: $0.notificationId, unread: $0.unread) }
+    }
+
+    /// Acknowledge the displayed execution. Only a refusal or an authoritative unread
+    /// readback can undo the optimistic read. A failed poll leaves it intact.
+    public func markCronCompletionRead(
+        _ notice: CronCompletionNotice,
+        refreshTasks: @MainActor () async -> Void
+    ) async throws {
+        let id = notice.notificationId
+        guard showsUnread(id: id, unread: notice.unread) else { return }
+        let attempt = CronRead.sending(UUID())
+        cronReads[id] = attempt
+        let result: Result<UpdateNotificationRecord, Error>
+        do {
+            result = .success(try await client.readUpdateNotification(id: id))
+        } catch {
+            result = .failure(error)
+        }
+        guard cronReads[id] == attempt else { return }
+        if case .failure(let error) = result, APIError.isDefinitiveWriteFailure(error) {
+            cronReads.removeValue(forKey: id)
+            throw error
+        }
+        // A poll that started before this write finished cannot settle its outcome.
+        readGeneration += 1
+        switch result {
+        case .success(let record):
+            cronReads[id] = record.unread ? nil : .confirmed
+            if let index = notifications.firstIndex(where: { $0.id == id }) {
+                if notifications[index].unread && !record.unread { serverUnreadCount = max(0, serverUnreadCount - 1) }
+                notifications[index] = record
+            }
+        case .failure:
+            cronReads[id] = .unconfirmed
+        }
+        async let inbox: Bool = refresh()
+        await refreshTasks()
+        _ = await inbox
+        if case .failure(let error) = result, cronReads[id] == .unconfirmed || notifications.first(where: { $0.id == id })?.unread == true {
+            throw error
         }
     }
 
@@ -231,7 +295,7 @@ public final class UpdateNotificationCenterViewModel {
         isClearing = true
         defer { isClearing = false }
         do {
-            apply(try await client.clearUpdateNotifications())
+            apply(try await client.clearUpdateNotifications(cronCompletions: true))
             errorMessage = nil
             lastError = nil
         } catch {
@@ -245,7 +309,18 @@ public final class UpdateNotificationCenterViewModel {
         if let scopeID, scopeID != response.scopeId { resetProfile() }
         scopeID = response.scopeId
         notifications = response.notifications
-        unreadCount = response.unreadCount
+        serverUnreadCount = response.unreadCount
+        for (id, state) in cronReads {
+            let notice = response.notifications.first { $0.id == id }
+            switch state {
+            case .sending: break
+            case .unconfirmed:
+                if let notice { cronReads[id] = notice.unread ? nil : .confirmed }
+            case .confirmed:
+                // Both projections use the same bounded server window.
+                if notice == nil { cronReads.removeValue(forKey: id) }
+            }
+        }
         clearableCount = response.clearableCount
         canClear = response.canClear
 

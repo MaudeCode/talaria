@@ -111,6 +111,10 @@ public struct CronJob: Decodable, Equatable, Identifiable, Sendable {
     /// TAL-301: the catalog entry the server says `model`/`provider` selects.
     public let modelOptionID: String?
     public let profile: String?
+    /// The store that owns this job. The job's execution profile can differ.
+    public let ownerProfile: String?
+    public let hasUnreadCompletion: Bool?
+    public let completionNotifications: [CronCompletionNotice]?
     public let toastNotifications: Bool?
     /// Absent when the server does not offer a per-task override.
     public let responseWrapping: CronResponseWrapping?
@@ -142,6 +146,9 @@ public struct CronJob: Decodable, Equatable, Identifiable, Sendable {
         case provider
         case modelOptionID = "modelOptionId"
         case profile
+        case ownerProfile
+        case hasUnreadCompletion
+        case completionNotifications
         case toastNotifications
         case wrapResponseSupported
         case wrapResponse
@@ -171,6 +178,9 @@ public struct CronJob: Decodable, Equatable, Identifiable, Sendable {
         provider = container.decodeLossyStringIfPresent(forKey: .provider)
         modelOptionID = container.decodeLossyStringIfPresent(forKey: .modelOptionID)
         profile = container.decodeLossyStringIfPresent(forKey: .profile)
+        ownerProfile = container.decodeLossyStringIfPresent(forKey: .ownerProfile)
+        hasUnreadCompletion = container.decodeLossyBoolIfPresent(forKey: .hasUnreadCompletion)
+        completionNotifications = container.decodeLossyArrayIfPresent(CronCompletionNotice.self, forKey: .completionNotifications)
         toastNotifications = container.decodeLossyBoolIfPresent(forKey: .toastNotifications)
         if (try? container.decode(Bool.self, forKey: .wrapResponseSupported)) == true {
             switch try? container.decode(Bool.self, forKey: .wrapResponse) {
@@ -407,11 +417,22 @@ public struct CronRecentCompletionsResponse: Decodable, Equatable, Sendable {
     }
 }
 
+/// An execution notice and its read state from the server's notification store.
+public struct CronCompletionNotice: Decodable, Equatable, Identifiable, Sendable {
+    public var id: String { executionId }
+    public let executionId: String
+    public let notificationId: String
+    public let completedAt: Double
+    public let outcome: CronRecentCompletion.Outcome
+    public let unread: Bool
+}
+
 /// The server orders the feed and owns `outcome`; the app renders both as sent.
 public struct CronRecentCompletion: Decodable, Equatable, Identifiable, Sendable {
     public enum Outcome: String, Decodable, Sendable {
         case succeeded
         case failed
+        case cancelled
         case unknown
     }
 

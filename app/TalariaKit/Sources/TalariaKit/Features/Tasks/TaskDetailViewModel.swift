@@ -61,6 +61,7 @@ public final class TaskDetailViewModel {
     private var runsOffset = 0
     private var historyGeneration = 0
     private var runDetailGeneration = 0
+    private var jobRefreshGeneration = 0
 
     /// Shared with the task editor so its catalog loads use the same scope.
     public let client: APIClient
@@ -112,23 +113,32 @@ public final class TaskDetailViewModel {
     /// the user opened (TAL-435): the screen calls it on foreground return, cron events and its poll.
     public func refresh() async {
         guard let jobID = job.jobId else { return }
-        let wrappingGeneration = wrappingWriteGeneration
         async let statusResponse = try? client.cronStatus(jobID: jobID)
-        async let jobsResponse = try? client.crons()
+        async let jobRefresh: Void = refreshJob()
         async let outputResponse = try? client.cronOutput(jobID: jobID, limit: 5)
         async let history: Void = loadRunHistory(reset: true)
 
         if let status = await statusResponse {
             runningElapsed = status.running == true ? (status.elapsed ?? runningElapsed ?? 0) : nil
         }
-        if let latest = await jobsResponse?.jobs?.first(where: { $0.jobId == jobID }),
-           wrappingGeneration == wrappingWriteGeneration, !isUpdatingResponseWrapping {
-            adopt(latest)
-        }
         if let output = await outputResponse {
             outputs = output.outputs ?? []
         }
         await history
+        await jobRefresh
+    }
+
+    public func refreshJob() async {
+        guard let jobID = job.jobId else { return }
+        let store = job.ownerProfile
+        let wrappingGeneration = wrappingWriteGeneration
+        jobRefreshGeneration += 1
+        let generation = jobRefreshGeneration
+        guard let response = try? await client.crons(),
+              let latest = response.jobs?.first(where: { $0.jobId == jobID && (store == nil || $0.ownerProfile == store) }),
+              generation == jobRefreshGeneration, wrappingGeneration == wrappingWriteGeneration,
+              !isUpdatingResponseWrapping, !Task.isCancelled else { return }
+        adopt(latest)
     }
 
     /// Loads the first page (`reset`) or appends the next one. A reset fences
@@ -150,7 +160,7 @@ public final class TaskDetailViewModel {
         }
 
         do {
-            let response = try await client.cronHistory(jobID: jobID, offset: offset, limit: Self.historyPageSize)
+            let response = try await client.cronHistory(jobID: jobID, offset: offset, limit: Self.historyPageSize, jobStore: job.ownerProfile)
             guard generation == historyGeneration else { return }
             let page = (response.runs ?? []).filter { $0.filename?.isEmpty == false }
             runs = offset == 0 ? page : runs + page
@@ -188,7 +198,7 @@ public final class TaskDetailViewModel {
         }
 
         do {
-            let response = try await client.cronRunDetail(jobID: jobID, filename: filename)
+            let response = try await client.cronRunDetail(jobID: jobID, filename: filename, jobStore: job.ownerProfile)
             guard generation == runDetailGeneration else { return }
             selectedRunDetail = response
         } catch {

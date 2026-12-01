@@ -1,0 +1,15 @@
+{
+  "entries": [
+    {
+      "category": "Added",
+      "summary": "See unread scheduled task completions and open the exact run in task history from Notifications.",
+      "highlight": false,
+      "components": ["app"],
+      "announcement": {
+        "title": "Unread task completions",
+        "description": "Find finished scheduled runs and mark each one read from task history.",
+        "icon": "automation"
+      }
+    }
+  ]
+}

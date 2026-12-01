@@ -121,12 +121,12 @@ extension APIClient {
         try await send(endpoint: .cronOutput(jobID: jobID, limit: limit), method: "GET")
     }
 
-    public func cronHistory(jobID: String, offset: Int, limit: Int) async throws -> CronHistoryResponse {
-        try await send(endpoint: .cronHistory(jobID: jobID, offset: offset, limit: limit), method: "GET")
+    public func cronHistory(jobID: String, offset: Int, limit: Int, jobStore: String? = nil) async throws -> CronHistoryResponse {
+        try await send(endpoint: .cronHistory(jobID: jobID, offset: offset, limit: limit, jobStore: jobStore), method: "GET")
     }
 
-    public func cronRunDetail(jobID: String, filename: String) async throws -> CronRunDetailResponse {
-        try await send(endpoint: .cronRunDetail(jobID: jobID, filename: filename), method: "GET")
+    public func cronRunDetail(jobID: String, filename: String, jobStore: String? = nil) async throws -> CronRunDetailResponse {
+        try await send(endpoint: .cronRunDetail(jobID: jobID, filename: filename, jobStore: jobStore), method: "GET")
     }
 
     /// Each job's latest completion; the server filters by `since` and defaults to the epoch.

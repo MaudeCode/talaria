@@ -1,6 +1,17 @@
 import SwiftUI
 import TalariaKit
 
+struct UnreadIndicator: View {
+    let label: LocalizedStringKey
+
+    var body: some View {
+        Circle()
+            .fill(Color.accentColor)
+            .frame(width: 7, height: 7)
+            .accessibilityLabel(Text(label))
+    }
+}
+
 /// One selectable row for section lists and the sidebar panel, including optional leading content and chevron.
 struct SectionSelectionRow<Label: View, Icon: View>: View {
     let isSelected: Bool
