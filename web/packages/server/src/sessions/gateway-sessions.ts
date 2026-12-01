@@ -935,10 +935,12 @@ export class GatewaySessions {
     if (!snapshot || !Object.hasOwn(snapshot.info, 'reasoning_effort')) return undefined
     const supported = await this.routeEfforts(target, str(snapshot.info.model), str(snapshot.info.provider))
     const effort = str(snapshot.info.reasoning_effort_wire) || str(snapshot.info.reasoning_effort) || null
+    const canChange = this.attachment(result).can_submit
     return {
       reasoning_effort: effort,
-      supported_efforts: supported, effort_options: pickerEfforts(supported, effort), supports_reasoning_effort: supported.length > 0, supports_thinking_toggle: supported.length > 0,
-      actions: this.attachment(result).can_submit ? ['set', 'reset'] : [],
+      supported_efforts: supported, effort_options: pickerEfforts(supported, effort), settable_efforts: canChange ? supported : [],
+      supports_reasoning_effort: supported.length > 0, supports_thinking_toggle: supported.length > 0,
+      actions: canChange ? ['set', 'reset'] : [],
       deferred: this.heldReasoning(target, snapshot),
     }
   }

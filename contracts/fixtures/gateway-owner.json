@@ -180,6 +180,11 @@
             "medium",
             "high"
           ],
+          "settable_efforts": [
+            "low",
+            "medium",
+            "high"
+          ],
           "supports_reasoning_effort": true,
           "supports_thinking_toggle": true,
           "actions": [
@@ -215,6 +220,56 @@
             "high"
           ],
           "effort_options": [
+            "low",
+            "medium",
+            "high"
+          ],
+          "settable_efforts": [
+            "low",
+            "medium",
+            "high"
+          ],
+          "supports_reasoning_effort": true,
+          "supports_thinking_toggle": true,
+          "actions": [
+            "set",
+            "reset"
+          ],
+          "deferred": null
+        }
+      }
+    },
+    "unlisted": {
+      "info": {
+        "reasoning_effort": "xhigh",
+        "reasoning_effort_wire": "xhigh"
+      },
+      "attachment": {
+        "state": "attached",
+        "reason": null,
+        "restarting": false,
+        "can_submit": true,
+        "can_interrupt": false,
+        "can_attach": false,
+        "revision": 2,
+        "execution_generation": 1,
+        "active_admission": null,
+        "admissions": [],
+        "queued_input_count": 0,
+        "reasoning_control": {
+          "reasoning_effort": "xhigh",
+          "supported_efforts": [
+            "low",
+            "medium",
+            "high"
+          ],
+          "effort_options": [
+            "low",
+            "medium",
+            "high",
+            "xhigh"
+          ],
+          "settable_efforts": [
             "low",
             "medium",
             "high"
@@ -258,6 +313,11 @@
             "medium",
             "high"
           ],
+          "settable_efforts": [
+            "low",
+            "medium",
+            "high"
+          ],
           "supports_reasoning_effort": true,
           "supports_thinking_toggle": true,
           "actions": [
@@ -293,6 +353,11 @@
             "high"
           ],
           "effort_options": [
+            "low",
+            "medium",
+            "high"
+          ],
+          "settable_efforts": [
             "low",
             "medium",
             "high"
@@ -338,6 +403,7 @@
             "medium",
             "high"
           ],
+          "settable_efforts": [],
           "supports_reasoning_effort": true,
           "supports_thinking_toggle": true,
           "actions": [],

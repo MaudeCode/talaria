@@ -196,6 +196,23 @@ extension ChatViewModelSendTests {
         XCTAssertNil(log.bodies["/api/chat/owner-action"])
     }
 
+    func testOwnerReasoningSendsOnlyEffortsTheServerExplicitlyOffersForSetting() async throws {
+        let log = OwnerRequestLog()
+        let unlisted = try Self.ownerReasoningAttachment("unlisted")
+        var attachment = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(unlisted.utf8)) as? [String: Any])
+        var control = try XCTUnwrap(attachment["reasoning_control"] as? [String: Any])
+        control["settable_efforts"] = ["high"]
+        attachment["reasoning_control"] = control
+        let served = String(decoding: try JSONSerialization.data(withJSONObject: attachment), as: UTF8.self)
+        let viewModel = try ownerViewModel(log, session: { Self.ownerSessionObject(attachment: served) })
+        await viewModel.loadMessages()
+        XCTAssertTrue(viewModel.supportedReasoningEfforts?.contains("low") == true, "Offered rows are not all actionable")
+        let changed = await viewModel.selectReasoningEffort("low")
+        XCTAssertFalse(changed)
+        XCTAssertNil(log.bodies["/api/chat/owner-action"], "Vocabulary and a generic set action do not authorize a level")
+        XCTAssertNil(log.bodies["/api/reasoning"])
+    }
+
     func testSharedOwnerFixturesDecodeTheServersCapabilities() throws {
         let decoder = APIClient.responseDecoder()
         func attachment(_ key: String) throws -> OwnerAttachment {

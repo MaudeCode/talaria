@@ -182,6 +182,7 @@ extension UITestFixtureURLProtocol {
                 "reasoning_control": [
                     "reasoning_effort": effort, "supported_efforts": supported,
                     "effort_options": supported.contains(effort) ? supported : supported + [effort],
+                    "settable_efforts": supported,
                     "supports_reasoning_effort": true, "supports_thinking_toggle": true,
                     "actions": ["set", "reset"], "deferred": NSNull(),
                 ] as [String: Any],

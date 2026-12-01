@@ -288,7 +288,9 @@ export type SessionHandoff = z.infer<typeof SessionHandoffSchema>
 export const OwnerReasoningSchema = z.object({
   reasoning_effort: z.string().nullable().describe('The level this chat runs now, clamped for its route. Null is the provider default.'),
   supported_efforts: z.array(z.string()).describe('TAL-2506: normalized as `ReasoningStatus.supported_efforts`.'),
-  effort_options: z.array(z.string()).describe('TAL-2529: the levels a picker offers, as `ReasoningStatus.effort_options`.'), supports_reasoning_effort: z.boolean(), supports_thinking_toggle: z.boolean(),
+  effort_options: z.array(z.string()).describe('TAL-2529: the levels a picker offers, as `ReasoningStatus.effort_options`.'),
+  settable_efforts: z.array(z.string()).optional().describe('Levels this owner lets the client select now. An empty list allows no picks. Older servers omit it.'),
+  supports_reasoning_effort: z.boolean(), supports_thinking_toggle: z.boolean(),
   actions: z.array(z.enum(['set', 'reset'])).describe('What this client may ask the owner now. Empty while the owner cannot take a change.'),
   deferred: z.object({ effort: z.string().nullable() }).nullable().describe('A pick the owner holds for the end of the running turn; `reasoning_effort` stays the actual level. Null effort is a held reset.'),
 })

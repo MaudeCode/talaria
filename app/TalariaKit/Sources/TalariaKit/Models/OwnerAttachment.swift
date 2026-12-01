@@ -29,8 +29,8 @@ public struct OwnerAttachment: Codable, Equatable, Sendable {
     /// The owner's effective effort and the choices this client can send now.
     public struct ReasoningControl: Codable, Equatable, Sendable {
         public let reasoningEffort: String?
-        public let supportedEfforts: [String]
         public let effortOptions: [String]
+        public let settableEfforts: [String]?
         public let supportsReasoningEffort: Bool
         public let actions: [String]
         public let deferred: Deferred?
@@ -39,9 +39,8 @@ public struct OwnerAttachment: Codable, Equatable, Sendable {
             public let effort: String?
         }
 
-        public var canSet: Bool { actions.contains("set") }
         public var canReset: Bool { actions.contains("reset") }
-        public func canSet(_ effort: String) -> Bool { canSet && supportedEfforts.contains(effort) }
+        public func canSet(_ effort: String) -> Bool { settableEfforts?.contains(effort) == true }
     }
     /// Queued and outcome-unknown inputs, oldest first.
     public let admissions: [OwnerAdmission]
