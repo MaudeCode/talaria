@@ -2296,6 +2296,82 @@ final class ChatHostedTests: XCTestCase {
         try await assertOwnerChatRecovery(size: HostedSize.padLandscape, name: "pad")
     }
 
+    func testOwnerReasoningPickerShowsTheWriteAndRollsBackARefusedEffort() async throws {
+        UITestFixtureURLProtocol.ownerReasoningEffort.withLock { $0 = "xhigh" }
+        let window = try await hostFixtureChat([
+            UITestFixtureURLProtocol.ownerReasoningArgument,
+            UITestFixtureURLProtocol.holdOwnerReasoningArgument,
+        ])
+        let hold = UITestFixtureHold.shared
+        defer { hold.release() }
+        try await openOwnerEffortPicker(in: window)
+
+        func choice(_ id: String, selected: Bool? = nil) async throws -> NSObject {
+            try await requireElement(in: window) { element in
+                HostedAccessibility.identifier(of: element) == "composer-effort-\(id)"
+                    && (selected.map { element.accessibilityTraits.contains(.selected) == $0 } ?? true)
+            }
+        }
+        let unavailable = try await choice("xhigh", selected: true)
+        XCTAssertTrue(unavailable.accessibilityTraits.contains(.notEnabled))
+        attachHostedScreenshot(window, name: "owner-effort-before")
+
+        let low = try await choice("low")
+        XCTAssertTrue(HostedAccessibility.activate(low))
+        _ = try await choice("low", selected: true)
+        let selectionSent = await awaitCondition { hold.pendingCount == 1 }
+        XCTAssertTrue(selectionSent)
+        attachHostedScreenshot(window, name: "owner-effort-optimistic")
+        hold.release()
+
+        let medium = try await requireElement(in: window) {
+            HostedAccessibility.identifier(of: $0) == "composer-effort-medium" && !$0.accessibilityTraits.contains(.notEnabled)
+        }
+        XCTAssertTrue(HostedAccessibility.activate(medium))
+        _ = try await choice("medium", selected: true)
+        let refusalSent = await awaitCondition { hold.pendingCount == 1 }
+        XCTAssertTrue(refusalSent)
+        hold.release()
+        _ = try await requireElement(in: window) { $0.accessibilityLabel?.contains("The owning Agent refused the action") == true }
+        _ = try await choice("low", selected: true)
+        attachHostedScreenshot(window, name: "owner-effort-refused")
+
+        let reset = try await choice("reset")
+        XCTAssertEqual(reset.accessibilityLabel, "Profile Default")
+        XCTAssertTrue(HostedAccessibility.activate(reset))
+        _ = try await choice("reset", selected: true)
+        let resetSent = await awaitCondition { hold.pendingCount == 1 }
+        XCTAssertTrue(resetSent)
+        hold.release()
+        _ = try await choice("medium", selected: true)
+        attachHostedScreenshot(window, name: "owner-effort-reset")
+    }
+
+    func testOwnerReasoningPickerFitsTheGalleryDisplays() async throws {
+        UITestFixtureURLProtocol.ownerReasoningEffort.withLock { $0 = "high" }
+        let fixture = try FixtureApp([UITestFixtureURLProtocol.ownerReasoningArgument], for: self)
+        let session = try await fixture.session(UITestFixtureURLProtocol.sessionID)
+        try await renderHostedPage("owner-effort-picker", content: { fixture.chat(session) }) { window, variant in
+            try await openOwnerEffortPicker(in: window) {
+                attachHostedScreenshot(window, name: "owner-model-picker-\(variant.name)")
+            }
+            _ = try await requireElement(in: window) { HostedAccessibility.identifier(of: $0) == "composer-effort-low" }
+            let reset = try await requireElementScrolling(in: window, "Profile Default must be reachable") {
+                HostedAccessibility.identifier(of: $0) == "composer-effort-reset"
+            }
+            XCTAssertGreaterThan(reset.accessibilityFrame.width, 0)
+            XCTAssertLessThanOrEqual(reset.accessibilityFrame.width, window.bounds.width)
+        }
+    }
+
+    private func openOwnerEffortPicker(in window: UIWindow, willOpenEffort: () -> Void = {}) async throws {
+        let modelPicker = try await requireElement(in: window, label: "Select model")
+        XCTAssertTrue(HostedAccessibility.activate(modelPicker))
+        let effort = try await requireElement(in: window) { HostedAccessibility.identifier(of: $0) == "composer-model-effort" }
+        willOpenEffort()
+        XCTAssertTrue(HostedAccessibility.activate(effort))
+    }
+
     private func assertOwnerChatRecovery(size: CGSize, name: String) async throws {
         continueAfterFailure = false
         let window = try await hostFixtureChat([UITestFixtureURLProtocol.ownerChatArgument], size: size)
@@ -2310,6 +2386,7 @@ final class ChatHostedTests: XCTestCase {
         XCTAssertTrue(HostedAccessibility.activate(modelPicker))
         let reasoning = try await requireElement(in: window) { HostedAccessibility.identifier(of: $0) == "composer-model-effort" }
         XCTAssertTrue(reasoning.accessibilityTraits.contains(.notEnabled), "Reasoning remains with its owner")
+        attachHostedScreenshot(window, name: "older-owner-effort-unavailable-\(name)")
         HostedAccessibility.activate(try await requireElement(in: window, label: "Done"))
         settle(0.3)
         attachHostedScreenshot(window, name: "owner-unknown-\(name)")

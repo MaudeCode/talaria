@@ -14,6 +14,7 @@ public struct OwnerAttachment: Codable, Equatable, Sendable {
     public let revision: Int?
     public let executionGeneration: Int?
     public let modelChange: ModelChange?
+    public let reasoningControl: ReasoningControl?
 
     /// The owner model decision differs from a direct writer's HTTP confirmation refusal.
     public struct ModelChange: Codable, Equatable, Sendable {
@@ -22,6 +23,25 @@ public struct OwnerAttachment: Codable, Equatable, Sendable {
         public let confirm: String?
         public let model: String?
         public let provider: String?
+        public let reasoning: String?
+    }
+
+    /// The owner's effective effort and the choices this client can send now.
+    public struct ReasoningControl: Codable, Equatable, Sendable {
+        public let reasoningEffort: String?
+        public let supportedEfforts: [String]
+        public let effortOptions: [String]
+        public let supportsReasoningEffort: Bool
+        public let actions: [String]
+        public let deferred: Deferred?
+
+        public struct Deferred: Codable, Equatable, Sendable {
+            public let effort: String?
+        }
+
+        public var canSet: Bool { actions.contains("set") }
+        public var canReset: Bool { actions.contains("reset") }
+        public func canSet(_ effort: String) -> Bool { canSet && supportedEfforts.contains(effort) }
     }
     /// Queued and outcome-unknown inputs, oldest first.
     public let admissions: [OwnerAdmission]
@@ -36,7 +56,7 @@ public struct OwnerAttachment: Codable, Equatable, Sendable {
     public var hasUnknownAdmission: Bool { admissions.contains(where: \.isOutcomeUnknown) }
 
     enum CodingKeys: String, CodingKey {
-        case state, reason, canSubmit, canInterrupt, canAttach, revision, executionGeneration, modelChange, admissions, queuedInputCount
+        case state, reason, canSubmit, canInterrupt, canAttach, revision, executionGeneration, modelChange, reasoningControl, admissions, queuedInputCount
     }
 
     private enum LiveCodingKeys: String, CodingKey {
@@ -52,6 +72,7 @@ public struct OwnerAttachment: Codable, Equatable, Sendable {
         self.revision = revision
         self.executionGeneration = executionGeneration
         self.modelChange = nil
+        self.reasoningControl = nil
         self.admissions = admissions
         self.queuedInputCount = queuedInputCount
         self.connection = nil
@@ -72,6 +93,7 @@ public struct OwnerAttachment: Codable, Equatable, Sendable {
         revision = container.decodeLossyIntIfPresent(forKey: .revision)
         executionGeneration = container.decodeLossyIntIfPresent(forKey: .executionGeneration)
         modelChange = try? container.decodeIfPresent(ModelChange.self, forKey: .modelChange)
+        reasoningControl = try? container.decodeIfPresent(ReasoningControl.self, forKey: .reasoningControl)
         admissions = container.decodeLossyArrayIfPresent(OwnerAdmission.self, forKey: .admissions) ?? []
         queuedInputCount = container.decodeLossyIntIfPresent(forKey: .queuedInputCount).flatMap { $0 >= 0 ? $0 : nil }
         let live = try decoder.container(keyedBy: LiveCodingKeys.self)

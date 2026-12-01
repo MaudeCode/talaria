@@ -7,32 +7,192 @@ import XCTest
 extension ChatViewModelSendTests {
     private static let queuedAttachment = #"{"state":"attached","reason":null,"can_submit":true,"can_interrupt":true,"can_attach":false,"revision":3,"execution_generation":2,"admissions":[{"admission_id":"queued-1","sequence":4,"status":"queued","outcome":null,"authority_epoch":1,"execution_generation":2,"text":"Then summarize","actions":["cancel","pause"]}]}"#
 
-    func testNativeReasoningPickerAndSlashCarrySessionScopeWithoutGlobalFallback() async throws {
+    private static func ownerReasoningFixture() throws -> [String: Any] {
+        let fixture = try XCTUnwrap(JSONSerialization.jsonObject(with: sharedContractFixture("gateway-owner")) as? [String: Any])
+        return try XCTUnwrap(fixture["reasoning"] as? [String: Any])
+    }
+
+    private static func ownerReasoningAttachment(_ key: String) throws -> String {
+        let scenario = try XCTUnwrap(ownerReasoningFixture()[key] as? [String: Any])
+        return String(decoding: try JSONSerialization.data(withJSONObject: try XCTUnwrap(scenario["attachment"])), as: UTF8.self)
+    }
+
+    func testOwnerReasoningShowsAndWritesTheFencedNativeSelection() async throws {
         let log = OwnerRequestLog()
-        let normal = try Self.ownerAttachmentJSON("normal")
-        let viewModel = try ownerViewModel(log, session: { Self.ownerSessionObject(attachment: normal) }) { path, request in
-            if path == "/api/reasoning", request.httpMethod == "GET" {
-                return apiTestJSONResponse(#"{"supports_session_scope":true}"#, for: request)
-            }
-            guard path == "/api/reasoning", request.httpMethod == "POST" else { return nil }
-            let body = try? apiTestJSONBody(from: request)
-            XCTAssertEqual(body?["session_id"] as? String, "session-abc")
-            if body?["session_id"] != nil {
-                return apiTestJSONResponse(#"{"error":"Reasoning changes are unavailable for this conversation","code":"reasoning_unsupported"}"#, statusCode: 409, for: request)
-            }
-            return apiTestJSONResponse(#"{"reasoning_effort":"high"}"#, for: request)
+        let pinned = try Self.ownerReasoningAttachment("pinned")
+        let applied = pinned.replacingOccurrences(of: #""reasoning_effort":"high""#, with: #""reasoning_effort":"low""#)
+        let viewModel = try ownerViewModel(log, session: { Self.ownerSessionObject(attachment: pinned) }) { path, request in
+            guard path == "/api/chat/owner-action" else { return nil }
+            return apiTestJSONResponse(#"{"session":\#(Self.ownerSessionObject(attachment: applied))}"#, for: request)
         }
         await viewModel.loadMessages()
-        XCTAssertTrue(viewModel.ownerAttachment?.isAttached == true)
-        let initialEffort = viewModel.selectedReasoningEffort
+        XCTAssertEqual(viewModel.selectedReasoningEffort, "high")
+        XCTAssertEqual(viewModel.supportedReasoningEfforts, ["low", "medium", "high"])
+        let changed = await viewModel.selectReasoningEffort("low")
+        XCTAssertTrue(changed)
+        XCTAssertEqual(viewModel.selectedReasoningEffort, "low")
+        XCTAssertNil(log.bodies["/api/reasoning"])
+        let bodies = try XCTUnwrap(log.bodies["/api/chat/owner-action"])
+        XCTAssertEqual(bodies.count, 1)
+        let body = try XCTUnwrap(bodies.first)
+        XCTAssertEqual(body["session_id"] as? String, "session-abc")
+        XCTAssertNotNil(UUID(uuidString: body["request_id"] as? String ?? ""))
+        let requests = try XCTUnwrap(Self.ownerReasoningFixture()["requests"] as? [String: [String: Any]])
+        var expected = try XCTUnwrap(requests["set"])
+        expected["session_id"] = body["session_id"]
+        expected["request_id"] = body["request_id"]
+        XCTAssertEqual(body as NSDictionary, expected as NSDictionary)
+    }
+
+    func testOwnerReasoningResetSendsNullAndTakesTheOwnersCurrentDefault() async throws {
+        let log = OwnerRequestLog()
+        let pinned = try Self.ownerReasoningAttachment("pinned")
+        let unpinned = try Self.ownerReasoningAttachment("provider_default")
+        let medium = unpinned.replacingOccurrences(of: #""reasoning_effort":null"#, with: #""reasoning_effort":"medium""#)
+        let low = unpinned.replacingOccurrences(of: #""reasoning_effort":null"#, with: #""reasoning_effort":"low""#)
+        var served = pinned
+        let viewModel = try ownerViewModel(log, session: { Self.ownerSessionObject(attachment: served) }) { path, request in
+            guard path == "/api/chat/owner-action" else { return nil }
+            return apiTestJSONResponse(#"{"session":\#(Self.ownerSessionObject(attachment: medium))}"#, for: request)
+        }
+        await viewModel.loadMessages()
+        await viewModel.loadComposerConfiguration()
+        XCTAssertEqual(viewModel.selectedReasoningEffort, "high", "Profile refresh leaves a native pin in place")
+        let reset = await viewModel.selectReasoningEffort(nil)
+        XCTAssertTrue(reset)
+        XCTAssertEqual(viewModel.selectedReasoningEffort, "medium")
+        served = low
+        await viewModel.loadMessages()
+        XCTAssertEqual(viewModel.selectedReasoningEffort, "low", "An unpinned chat follows the next owner snapshot")
+        let bodies = try XCTUnwrap(log.bodies["/api/chat/owner-action"])
+        XCTAssertEqual(bodies.count, 1)
+        XCTAssertTrue((bodies.first?["payload"] as? [String: Any])?["effort"] is NSNull)
+        XCTAssertNil(log.bodies["/api/reasoning"])
+    }
+
+    func testOwnerModelConfirmationKeepsTheChosenEffortInTheSameMutation() async throws {
+        let log = OwnerRequestLog()
+        let pinned = try Self.ownerReasoningAttachment("pinned")
+        var held = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(pinned.utf8)) as? [String: Any])
+        held["revision"] = 3
+        held["model_change"] = ["state": "confirmation_required", "confirm": "owner-token", "model": "picked",
+                                "provider": "custom", "reasoning": "high"]
+        let heldJSON = String(decoding: try JSONSerialization.data(withJSONObject: held), as: UTF8.self)
+        let viewModel = try ownerViewModel(log, session: { Self.ownerSessionObject(attachment: pinned) }) { path, request in
+            guard path == "/api/chat/owner-action" else { return nil }
+            let payload = (try? apiTestJSONBody(from: request))?["payload"] as? [String: String]
+            let confirmed = payload?["confirm"] == "owner-token"
+            let attachment = confirmed ? pinned : heldJSON
+            let model = confirmed ? "picked" : "original"
+            return apiTestJSONResponse(#"{"session":{"session_id":"session-abc","owner_attachment":\#(attachment),"model":"\#(model)","model_provider":"custom"}}"#, for: request)
+        }
+        await viewModel.loadMessages()
+        let selected = await viewModel.selectComposerModel(.init(id: "picked", displayName: "Picked", providerID: "custom"), reasoningEffort: "high")
+        XCTAssertFalse(selected)
+        XCTAssertEqual(viewModel.selectedModelID, "original")
+        let confirmed = await viewModel.confirmModelSwitch(try XCTUnwrap(viewModel.modelSwitchConfirmation))
+        XCTAssertTrue(confirmed)
+        let bodies = try XCTUnwrap(log.bodies["/api/chat/owner-action"])
+        XCTAssertEqual(bodies.count, 2, "The second write requires the user's confirmation")
+        XCTAssertEqual(bodies.compactMap { $0["operation"] as? String }, ["model", "model"])
+        XCTAssertEqual(bodies.compactMap { $0["expected_revision"] as? Int }, [2, 3])
+        XCTAssertEqual(bodies.compactMap { $0["payload"] as? [String: String] }, [
+            ["model": "picked", "provider": "custom", "reasoning": "high"],
+            ["model": "picked", "provider": "custom", "reasoning": "high", "confirm": "owner-token"],
+        ])
+        XCTAssertNil(log.bodies["/api/reasoning"])
+        XCTAssertNil(log.bodies["/api/session/update"])
+    }
+
+    func testUncertainAndRefusedOwnerReasoningReadsTheCurrentOwnerWithoutReplaying() async throws {
+        for status in [409, 503] {
+            let log = OwnerRequestLog()
+            let pinned = try Self.ownerReasoningAttachment("pinned")
+            let restarting = try Self.ownerReasoningAttachment("restarting")
+            let viewModel = try ownerViewModel(log, session: {
+                Self.ownerSessionObject(attachment: log.bodies["/api/chat/owner-action"] == nil ? pinned : restarting, activeStreamID: "owner-stream")
+            }) { path, request in
+                guard path == "/api/chat/owner-action" else { return nil }
+                return apiTestJSONResponse(#"{"error":"Owner could not confirm the change"}"#, statusCode: status, for: request)
+            }
+            await viewModel.loadMessages()
+            let reads = log.sessionReads
+            let changed = await viewModel.selectReasoningEffort("low")
+            XCTAssertFalse(changed)
+            XCTAssertEqual(viewModel.selectedReasoningEffort, "high")
+            XCTAssertEqual(viewModel.ownerAttachment?.reasoningControl?.actions, [])
+            XCTAssertEqual(log.sessionReads, reads + 1)
+            XCTAssertEqual(log.bodies["/api/chat/owner-action"]?.count, 1)
+            XCTAssertNil(log.bodies["/api/reasoning"])
+            XCTAssertNotNil(viewModel.composerConfigurationErrorMessage)
+        }
+    }
+
+    func testOwnerReasoningFollowsReconnectSnapshotsThroughARestart() async throws {
+        let log = OwnerRequestLog()
+        let stream = SpySSEStreamingClient()
+        let deferred = try Self.ownerReasoningAttachment("deferred")
+        let restarting = try Self.ownerReasoningAttachment("restarting")
+        let reconnected = try Self.ownerReasoningAttachment("provider_default")
+            .replacingOccurrences(of: #""execution_generation":1"#, with: #""execution_generation":2"#)
+        let viewModel = try ownerViewModel(log, streamClient: stream, session: {
+            Self.ownerSessionObject(attachment: deferred, activeStreamID: "owner-stream")
+        })
+        await viewModel.loadMessages()
+        await viewModel.reconnectStreamIfNeeded()
+        XCTAssertEqual(viewModel.selectedReasoningEffort, "high")
+        XCTAssertEqual(viewModel.ownerAttachment?.reasoningControl?.deferred?.effort, "low")
+
+        func receive(_ attachment: String) {
+            let session = Self.ownerSessionObject(attachment: attachment, activeStreamID: "owner-stream")
+            stream.emit(SSEEventDecoder.decode(eventType: "session_snapshot", data: #"{"session":\#(session),"replay_gap":false}"#))
+        }
+        receive(restarting)
+        XCTAssertEqual(viewModel.selectedReasoningEffort, "high")
+        XCTAssertNil(viewModel.ownerAttachment?.reasoningControl?.deferred)
+        XCTAssertEqual(viewModel.ownerAttachment?.reasoningControl?.actions, [])
+        let refused = await viewModel.selectReasoningEffort("low")
+        XCTAssertFalse(refused)
+
+        receive(reconnected)
+        XCTAssertNil(viewModel.selectedReasoningEffort)
+        XCTAssertEqual(viewModel.ownerAttachment?.executionGeneration, 2)
+        XCTAssertEqual(viewModel.ownerAttachment?.reasoningControl?.actions, ["set", "reset"])
+        XCTAssertTrue(log.bodies.isEmpty, "Restart and reconnect never replay the deferred write")
+    }
+
+    func testReopeningTheOwnerPickerRetriesOnlyTheReadWhenTheOutcomeWasUnknown() async throws {
+        let log = OwnerRequestLog()
+        let pinned = try Self.ownerReasoningAttachment("pinned")
+        var canRead = true
+        let viewModel = try ownerViewModel(log, session: { Self.ownerSessionObject(attachment: pinned) }) { path, request in
+            if path == "/api/chat/owner-action" || (path == "/api/session" && !canRead) {
+                return apiTestJSONResponse(#"{"error":"Connection lost"}"#, statusCode: 503, for: request)
+            }
+            return nil
+        }
+        await viewModel.loadMessages()
+        canRead = false
+        let changed = await viewModel.selectReasoningEffort("low")
+        XCTAssertFalse(changed)
+        XCTAssertEqual(viewModel.selectedReasoningEffort, "low", "A failed read cannot settle the optimistic choice")
+        canRead = true
+        await viewModel.refreshModelCatalogForPickerOpen()
+        XCTAssertEqual(viewModel.selectedReasoningEffort, "high")
+        XCTAssertEqual(log.bodies["/api/chat/owner-action"]?.count, 1)
+        XCTAssertNil(log.bodies["/api/reasoning"])
+    }
+
+    func testUnsupportedOwnerReasoningNeverUsesTheProfileWriter() async throws {
+        let log = OwnerRequestLog()
+        let normal = try Self.ownerAttachmentJSON("normal")
+        let viewModel = try ownerViewModel(log, session: { Self.ownerSessionObject(attachment: normal) })
+        await viewModel.loadMessages()
+        XCTAssertFalse(viewModel.showsReasoningEffortControl)
         let changed = await viewModel.selectReasoningEffort("high")
         XCTAssertFalse(changed)
-        XCTAssertEqual(viewModel.selectedReasoningEffort, initialEffort)
-        XCTAssertTrue(viewModel.composerConfigurationErrorMessage?.contains("unavailable for this conversation") == true)
-        _ = await viewModel.executeSlashCommand(try XCTUnwrap(SlashCommandCatalog.command(named: "reasoning")), args: "xhigh")
-        XCTAssertEqual(viewModel.selectedReasoningEffort, initialEffort)
-        XCTAssertTrue(viewModel.composerConfigurationErrorMessage?.contains("unavailable for this conversation") == true)
-        XCTAssertEqual(log.bodies["/api/reasoning"]?.count, 2, "One scoped request per action, without a profile retry")
+        XCTAssertNil(viewModel.selectedReasoningEffort)
+        XCTAssertNil(log.bodies["/api/reasoning"])
         XCTAssertNil(log.bodies["/api/chat/owner-action"])
     }
 

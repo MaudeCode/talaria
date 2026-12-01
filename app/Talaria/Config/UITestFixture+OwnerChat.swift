@@ -30,6 +30,9 @@ extension UITestFixtureURLProtocol {
 
     static let ownerChatArgument = "--ui-test-owner-chat"
     static let ownerChatServedArgument = "--ui-test-owner-chat-served"
+    static let ownerReasoningArgument = "--ui-test-owner-reasoning"
+    static let holdOwnerReasoningArgument = "--ui-test-hold-owner-reasoning"
+    static let ownerReasoningEffort = OSAllocatedUnfairLock(initialState: "xhigh")
     static let ownerUnknownText = "Run the migration against staging"
     static let ownerSettledAdmissions = OSAllocatedUnfairLock<Set<String>>(initialState: [])
     /// The full chat's approval as an owner sends it: only the choices its owner accepts, and no approval bypass.
@@ -42,7 +45,17 @@ extension UITestFixtureURLProtocol {
 
     static var servesOwnerChat: Bool {
         let arguments = ProcessInfo.processInfo.arguments
-        return arguments.contains(ownerChatArgument) || arguments.contains(ownerChatServedArgument) || servesNativeNotices || servesOwnerWork
+        return arguments.contains(ownerChatArgument) || arguments.contains(ownerChatServedArgument) || servesNativeNotices || servesOwnerWork || servesOwnerReasoning
+    }
+
+    static var servesOwnerReasoning: Bool { ProcessInfo.processInfo.arguments.contains(ownerReasoningArgument) }
+
+    static func ownerReasoningRequest(_ request: URLRequest) -> Bool {
+        servesOwnerReasoning && request.url?.path == "/api/chat/owner-action" && requestJSON(request)["operation"] as? String == "reasoning"
+    }
+
+    static func refusesOwnerReasoning(_ request: URLRequest) -> Bool {
+        ownerReasoningRequest(request) && (requestJSON(request)["payload"] as? [String: Any])?["effort"] as? String == "medium"
     }
 
     /// TAL-1337: `--ui-test-owner-work` is the owner chat with its owner's work in Background Work, as
@@ -98,6 +111,13 @@ extension UITestFixtureURLProtocol {
 
     static func ownerActionResponse(_ request: URLRequest) -> Data {
         let body = requestJSON(request)
+        if ownerReasoningRequest(request) {
+            if refusesOwnerReasoning(request) { return json(["error": "The owning Agent refused the action"]) }
+            let payload = body["payload"] as? [String: Any]
+            let effort = payload?["effort"] as? String ?? "medium"
+            ownerReasoningEffort.withLock { $0 = effort }
+            return json(["ok": true, "session": ownerSessionDetail()])
+        }
         let admissionID = body["admission_id"] as? String ?? ""
         ownerSettledAdmissions.withLock { _ = $0.insert(admissionID) }
         var answer: [String: Any] = ["ok": true, "session": ownerSessionDetail()]
@@ -153,6 +173,20 @@ extension UITestFixtureURLProtocol {
     }
 
     private static func ownerAttachment() -> [String: Any] {
+        if servesOwnerReasoning {
+            let effort = ownerReasoningEffort.withLock { $0 }
+            let supported = ["low", "medium", "high"]
+            return [
+                "state": "attached", "can_submit": true, "can_interrupt": false, "can_attach": false,
+                "revision": 2, "execution_generation": 1, "admissions": [], "queued_input_count": 0,
+                "reasoning_control": [
+                    "reasoning_effort": effort, "supported_efforts": supported,
+                    "effort_options": supported.contains(effort) ? supported : supported + [effort],
+                    "supports_reasoning_effort": true, "supports_thinking_toggle": true,
+                    "actions": ["set", "reset"], "deferred": NSNull(),
+                ] as [String: Any],
+            ]
+        }
         if servesNativeNotices {
             return ["state": "attached", "reason": NSNull(), "can_submit": true, "can_interrupt": false, "can_attach": false,
                     "revision": 1, "execution_generation": 0, "active_admission": NSNull(), "admissions": [], "queued_input_count": 0]

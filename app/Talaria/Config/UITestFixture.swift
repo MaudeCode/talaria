@@ -723,7 +723,8 @@ final class UITestFixtureURLProtocol: URLProtocol {
         let holdsHistoryPage = isHistoryPage && ProcessInfo.processInfo.arguments.contains(UITestFixtureEnvironment.holdHistoryPageArgument)
         if Self.holdsTranscriptReload(for: url) || holdsSessionList || holdsUpload || holdsSteer || holdsStart || holdsCancel || holdsPanel || holdsSessionRemoval
             || holdsAnchorScene || holdsDeepLinkedFork || holdsForkTranscript || holdsRelayRevocation || holdsBotChatProfileSwitch || holdsHistoryPage
-            || Self.refusesHeldOwnerReaction(url) {
+            || Self.refusesHeldOwnerReaction(url)
+            || (ProcessInfo.processInfo.arguments.contains(Self.holdOwnerReasoningArgument) && Self.ownerReasoningRequest(request)) {
             UITestFixtureHold.shared.hold(request: request) { [weak self] in
                 guard let self, !self.isStopped else { return }
                 self.sendResponse(for: url)
@@ -803,6 +804,7 @@ final class UITestFixtureURLProtocol: URLProtocol {
         else if refusesLogs { statusCode = 403 }
         else if refusesRemoval || refusesReaction { statusCode = 409 }
         else if refusesWorkspace { statusCode = 400 }
+        else if Self.refusesOwnerReasoning(request) { statusCode = 409 }
         else if url.path == "/api/toolsets/defaults" { statusCode = 404 }
         else if url.path == "/api/session/anchor-scene" { statusCode = Self.anchorScenePageStatus.withLock { $0 } }
         else if Self.failsInitialUpload(url) { statusCode = 500 }

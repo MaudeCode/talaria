@@ -1043,6 +1043,7 @@ public struct ModelSwitchConfirmation: Equatable, Identifiable, Sendable {
     let model: String
     let provider: String?
     let confirmToken: String
+    var reasoningEffort: String? = nil
 }
 
 extension ChatViewModel {

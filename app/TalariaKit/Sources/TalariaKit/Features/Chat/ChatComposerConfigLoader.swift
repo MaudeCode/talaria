@@ -66,11 +66,13 @@ struct ChatComposerConfigLoader {
     private let client: APIClient
     private let cache: ResponseCache?
     private let sessionID: String?
+    private let loadsReasoning: Bool
 
-    init(client: APIClient, cache: ResponseCache? = nil, sessionID: String? = nil) {
+    init(client: APIClient, cache: ResponseCache? = nil, sessionID: String? = nil, loadsReasoning: Bool = true) {
         self.client = client
         self.cache = cache
         self.sessionID = sessionID
+        self.loadsReasoning = loadsReasoning
     }
 
     /// The catalogs the last load saw, so a chat's profile, model, workspace and command choices
@@ -154,7 +156,7 @@ struct ChatComposerConfigLoader {
             }
             do {
                 try await applyModelsAndReasoning(try await modelsResponse, selectedProfile: selectedProfile, to: &state)
-                reasoningLoaded = true
+                reasoningLoaded = loadsReasoning
                 let workspaceResponse = try await workspacesResponse
                 state.workspaceRoots = workspaceResponse.workspaces ?? []
                 if state.currentWorkspace == nil {
@@ -203,6 +205,7 @@ struct ChatComposerConfigLoader {
         // Scope the query to the session's resolved model/provider so the
         // gating fields are model-accurate (issue #18); the seeded effort is
         // the server's already-coerced value for that model.
+        guard loadsReasoning else { return }
         let reasoningResponse = try await client.reasoning(
             model: Self.nonEmpty(state.currentModel),
             provider: Self.nonEmpty(state.currentModelProvider), sessionID: sessionID

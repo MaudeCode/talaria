@@ -389,6 +389,10 @@ public final class ChatViewModel {
             serverRefreshAfter = session.refreshAfter
             ownerAttachment = session.ownerAttachment
             if session.ownerAttachment == nil || session.profile != nil { reactionOwnerProfile = session.profile }
+            if let floor = pendingOwnerReasoningSelection?.readFloor, requestedOwnerReasoningEffort != nil,
+               session.sessionId == sessionID, sessionReadGeneration.map({ $0 > floor }) ?? true {
+                pendingOwnerReasoningSelection = nil
+            }
             if let sessionID {
                 pendingActionCoordinator.applyOwnerConnection(session.ownerAttachment, sessionID: sessionID, changesAtFetch: connectionChangesAtFetch)
             }
@@ -496,28 +500,54 @@ public final class ChatViewModel {
     public private(set) var selectedProfileName: String?
     private var confirmedReasoningEffort: String?
     private var pendingReasoningSelection: (effort: String, sessionID: String, ownership: Int, needsReadback: Bool)?
+    private var pendingOwnerReasoningSelection: (effort: JSONValue, sessionID: String, ownership: Int, readFloor: Int?)?
     private var requestedReasoningEffort: String? {
         guard let pendingReasoningSelection, pendingReasoningSelection.sessionID == sessionID,
               pendingReasoningSelection.ownership == sendOwnershipGeneration else { return nil }
         return pendingReasoningSelection.effort
     }
     public private(set) var selectedReasoningEffort: String? {
-        get { requestedReasoningEffort ?? confirmedReasoningEffort }
+        get {
+            if ownerAttachment != nil {
+                if let effort = requestedOwnerReasoningEffort {
+                    if case .string(let level) = effort { return level }
+                    return nil
+                }
+                return ownerAttachment?.reasoningControl?.reasoningEffort
+            }
+            return requestedReasoningEffort ?? confirmedReasoningEffort
+        }
         set {
             confirmedReasoningEffort = newValue
             if pendingReasoningSelection != nil { pendingReasoningSelection = nil }
         }
     }
+    private var requestedOwnerReasoningEffort: JSONValue? {
+        guard let pendingOwnerReasoningSelection, pendingOwnerReasoningSelection.sessionID == sessionID,
+              pendingOwnerReasoningSelection.ownership == sendOwnershipGeneration else { return nil }
+        return pendingOwnerReasoningSelection.effort
+    }
+    public var isResettingOwnerReasoning: Bool { requestedOwnerReasoningEffort == JSONValue.null }
+
     /// The levels the effort picker lists (`effort_options` from `GET /api/reasoning`, TAL-2529).
     /// `nil` on older servers → the composer falls back to the static list (issue #18).
-    public private(set) var supportedReasoningEfforts: [String]?
+    public private(set) var supportedReasoningEfforts: [String]? {
+        get { ownerAttachment.map { $0.reasoningControl?.effortOptions ?? [] } ?? directReasoningEfforts }
+        set { directReasoningEfforts = newValue }
+    }
+    private var directReasoningEfforts: [String]?
     /// `supports_reasoning_effort`; `false` hides the composer effort control.
     private(set) var supportsReasoningEffort: Bool?
     /// Drops out-of-order `GET /api/reasoning` responses after rapid model switches
     /// so the gating never reflects a stale model (upstream #3750 class of bug).
     private var reasoningGatingFetchToken = 0
     public var showsReasoningEffortControl: Bool {
-        ReasoningEffortOption.showsEffortControl(
+        if let ownerAttachment {
+            return ownerAttachment.reasoningControl.map {
+                $0.supportsReasoningEffort || $0.canReset || $0.reasoningEffort != nil
+            } ?? false
+        }
+        return ReasoningEffortOption.showsEffortControl(
             supportsReasoningEffort: supportsReasoningEffort,
             supportedEfforts: supportedReasoningEfforts
         )
@@ -1441,7 +1471,8 @@ extension ChatViewModel {
             let ownership = sendOwnershipGeneration
             let targetSessionID = sessionID
             let reasoningReadFloor = reasoningGatingFetchToken
-            let result = await ChatComposerConfigLoader(client: client, cache: responseCache, sessionID: sessionID)
+            let result = await ChatComposerConfigLoader(client: client, cache: responseCache, sessionID: sessionID,
+                                                        loadsReasoning: ownerAttachment == nil)
                 .loadConfiguration(from: initialState)
 
             guard !isUpdatingComposerConfiguration, !Task.isCancelled,
@@ -1472,6 +1503,10 @@ extension ChatViewModel {
     public func refreshModelCatalogForPickerOpen() async {
         if modelSelectionNeedsReconciliation { _ = await reconcileRequestedModel() }
         if pendingReasoningSelection?.needsReadback == true { _ = await reconcileRequestedReasoningEffort() }
+        if !isUpdatingComposerConfiguration, let pending = pendingOwnerReasoningSelection,
+           pending.readFloor != nil, requestedOwnerReasoningEffort != nil {
+            await readOwnerConfigurationSession(id: pending.sessionID, ownership: pending.ownership)
+        }
         if let response = try? await client.models() {
             let groups = response.catalogGroups
             if !groups.isEmpty {
@@ -1511,9 +1546,11 @@ extension ChatViewModel {
         currentModelOptionID = state.currentModelOptionID
         currentProfile = state.currentProfile
         selectedProfileName = state.selectedProfileName
-        if pendingReasoningSelection == nil || confirmsReasoning { selectedReasoningEffort = state.selectedReasoningEffort }
-        supportedReasoningEfforts = state.supportedReasoningEfforts
-        supportsReasoningEffort = state.supportsReasoningEffort
+        if ownerAttachment == nil {
+            if pendingReasoningSelection == nil || confirmsReasoning { selectedReasoningEffort = state.selectedReasoningEffort }
+            supportedReasoningEfforts = state.supportedReasoningEfforts
+            supportsReasoningEffort = state.supportsReasoningEffort
+        }
         modelCatalogGroups = state.modelCatalogGroups
         agentCommands = state.agentCommands
         workspaceRoots = state.workspaceRoots
@@ -1542,6 +1579,7 @@ extension ChatViewModel {
     @discardableResult
     public func selectComposerModel(
         _ option: ModelCatalogOption,
+        reasoningEffort: String? = nil,
         recordsInteraction: Bool = true
     ) async -> Bool {
         if recordsInteraction {
@@ -1558,10 +1596,13 @@ extension ChatViewModel {
         }
 
         guard !isUpdatingComposerConfiguration else { return false }
+        if let reasoningEffort {
+            guard ownerAttachment?.reasoningControl?.canSet(reasoningEffort) == true else { return false }
+        }
         if modelSelectionNeedsReconciliation {
             guard await reconcileRequestedModel() != nil else { return false }
         }
-        guard !option.isSelected(optionID: currentModelOptionID, modelID: currentModel, providerID: currentModelProvider) else {
+        guard reasoningEffort != nil || !option.isSelected(optionID: currentModelOptionID, modelID: currentModel, providerID: currentModelProvider) else {
             return false
         }
 
@@ -1580,7 +1621,8 @@ extension ChatViewModel {
 
         pendingModelSelection = (option, sessionID, sendOwnershipGeneration)
         defer { if !modelSelectionNeedsReconciliation { pendingModelSelection = nil } }
-        return await switchSessionModel(id: sessionID, workspace: currentWorkspace, model: option.id, provider: option.providerID)
+        return await switchSessionModel(id: sessionID, workspace: currentWorkspace, model: option.id, provider: option.providerID,
+                                        reasoningEffort: reasoningEffort)
     }
 
     public func cancelModelSwitch() {
@@ -1592,17 +1634,20 @@ extension ChatViewModel {
         guard modelSwitchConfirmation == confirmation, sessionID == confirmation.sessionID else { return false }
         modelSwitchConfirmation = nil
         return await switchSessionModel(id: confirmation.sessionID, workspace: confirmation.workspace,
-                                        model: confirmation.model, provider: confirmation.provider, confirmToken: confirmation.confirmToken)
+                                        model: confirmation.model, provider: confirmation.provider, confirmToken: confirmation.confirmToken,
+                                        reasoningEffort: confirmation.reasoningEffort)
     }
 
     /// Confirmed state stays server-owned; the picker alone overlays its own write while it is in flight.
-    private func switchSessionModel(id: String, workspace: String?, model: String, provider: String?, confirmToken: String? = nil) async -> Bool {
+    private func switchSessionModel(id: String, workspace: String?, model: String, provider: String?, confirmToken: String? = nil,
+                                    reasoningEffort: String? = nil) async -> Bool {
         if ownerAttachment != nil {
             var payload: [String: JSONValue] = ["model": .string(model), "provider": provider.map(JSONValue.string) ?? .null]
             if let confirmToken { payload["confirm"] = .string(confirmToken) }
+            if let reasoningEffort { payload["reasoning"] = .string(reasoningEffort) }
             return await mutateOwnerConfiguration(operation: "model", payload: payload)
         }
-        guard !isUpdatingComposerConfiguration,
+        guard reasoningEffort == nil, !isUpdatingComposerConfiguration,
               canRunConfigurationSlashCommand(String(localized: "change models")) else { return false }
         let ownership = sendOwnershipGeneration
         isUpdatingComposerConfiguration = true
@@ -1679,7 +1724,7 @@ extension ChatViewModel {
     /// model rejects. If the selected effort is no longer supported, snaps to the
     /// server's coerced `reasoning_effort`.
     func refreshReasoningEffortGating() async {
-        guard !isViewingCachedData else { return }
+        guard !isViewingCachedData, ownerAttachment == nil else { return }
 
         reasoningGatingFetchToken += 1
         let token = reasoningGatingFetchToken
@@ -1695,7 +1740,7 @@ extension ChatViewModel {
             return
         }
 
-        guard token == reasoningGatingFetchToken else { return }
+        guard token == reasoningGatingFetchToken, ownerAttachment == nil else { return }
 
         supportedReasoningEfforts = response.effortOptions
         supportsReasoningEffort = response.supportsReasoningEffort
@@ -1844,46 +1889,75 @@ extension ChatViewModel {
         }
     }
 
-    /// Both owner pickers share admission fences, lifecycle ownership and refusal reconciliation.
+    /// Owner pickers share admission fences, lifecycle ownership and refusal reconciliation.
     private func mutateOwnerConfiguration(operation: String, payload: [String: JSONValue]) async -> Bool {
         guard !isUpdatingComposerConfiguration, !isViewingCachedData,
+              requestedOwnerReasoningEffort == nil,
               let id = sessionID, let owner = ownerAttachment, owner.isAttached,
               let revision = owner.revision, let generation = owner.executionGeneration else { return false }
         let ownership = sendOwnershipGeneration
+        let reasoningIntent = operation == "reasoning" ? payload["effort"] : payload["reasoning"]
+        if let reasoningIntent { pendingOwnerReasoningSelection = (reasoningIntent, id, ownership, nil) }
         isUpdatingComposerConfiguration = true
         modelSwitchConfirmation = nil
         composerConfigurationErrorMessage = nil
         lastError = nil
         if operation == "model" { offeredOwnerModelConfirmation = nil }
-        defer { isUpdatingComposerConfiguration = false }
+        defer {
+            if pendingOwnerReasoningSelection?.ownership == ownership,
+               pendingOwnerReasoningSelection?.sessionID == id,
+               pendingOwnerReasoningSelection?.readFloor == nil { pendingOwnerReasoningSelection = nil }
+            isUpdatingComposerConfiguration = false
+        }
         do {
             let response = try await client.ownerAction(sessionID: id, operation: operation, payload: payload,
                                                         expectedRevision: revision, executionGeneration: generation)
             guard ownership == sendOwnershipGeneration, sessionID == id, !Task.isCancelled else { return false }
             guard let session = response.session, session.sessionId == id, session.ownerAttachment != nil,
+                  operation != "reasoning" || session.ownerAttachment?.reasoningControl != nil,
                   operation != "model" || Self.nonEmpty(session.model) != nil,
                   operation != "workspace" || Self.nonEmpty(session.workspace) != nil else {
                 throw APIError.decoding(underlying: DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "Owner update omitted its authoritative session")))
             }
-            applyReadOnlyState(from: session)
-            if let model = session.model {
-                currentModel = model
-                currentModelOptionID = session.modelOptionID
-                currentModelProvider = session.modelProvider
-            }
-            applyServerWorkspace(session.workspace, name: session.workspaceName, placeLabel: session.placeLabel)
+            applyOwnerConfigurationSession(session)
             if operation == "model", let change = session.ownerAttachment?.modelChange {
                 return change.state == "applied"
             }
             return true
         } catch {
             guard ownership == sendOwnershipGeneration, sessionID == id, !Task.isCancelled else { return false }
-            await reconcileOwnerRefusal(error, modelContext: runStatusCacheContext)
+            if reasoningIntent != nil {
+                if !APIError.isDefinitiveWriteFailure(error) {
+                    pendingOwnerReasoningSelection?.readFloor = sessionLoadRequestGeneration
+                }
+                // A refusal can omit the current effort. Read the session even during a run, without replaying the write.
+                await readOwnerConfigurationSession(id: id, ownership: ownership)
+            } else {
+                await reconcileOwnerRefusal(error, modelContext: runStatusCacheContext)
+            }
             guard ownership == sendOwnershipGeneration, sessionID == id, !Task.isCancelled else { return false }
             lastError = error
             composerConfigurationErrorMessage = error.localizedDescription
             return false
         }
+    }
+
+    private func readOwnerConfigurationSession(id: String, ownership: Int) async {
+        let attachmentAtRead = ownerAttachment
+        guard let refreshed = try? await client.session(id: id, includeMessages: false).session,
+              refreshed.sessionId == id, ownership == sendOwnershipGeneration, sessionID == id,
+              ownerAttachment == attachmentAtRead, !Task.isCancelled else { return }
+        applyOwnerConfigurationSession(refreshed)
+    }
+
+    private func applyOwnerConfigurationSession(_ session: SessionDetail) {
+        applyReadOnlyState(from: session)
+        if let model = session.model {
+            currentModel = model
+            currentModelOptionID = session.modelOptionID
+            currentModelProvider = session.modelProvider
+        }
+        applyServerWorkspace(session.workspace, name: session.workspaceName, placeLabel: session.placeLabel)
     }
 
     private func presentOwnerModelConfirmation() {
@@ -1895,7 +1969,8 @@ extension ChatViewModel {
         }
         guard offeredOwnerModelConfirmation?.sessionID != id || offeredOwnerModelConfirmation?.confirmToken != token else { return }
         let confirmation = ModelSwitchConfirmation(warnings: [], message: change.message,
-            sessionID: id, workspace: nil, model: model, provider: change.provider, confirmToken: token)
+            sessionID: id, workspace: nil, model: model, provider: change.provider, confirmToken: token,
+            reasoningEffort: change.reasoning)
         offeredOwnerModelConfirmation = confirmation
         modelSwitchConfirmation = confirmation
     }
@@ -1985,20 +2060,30 @@ extension ChatViewModel {
 
     @discardableResult
     public func selectReasoningEffort(
-        _ effort: String,
+        _ effort: String?,
         recordsInteraction: Bool = true
     ) async -> Bool {
         if recordsInteraction {
             composerConfigurationInteractionGeneration &+= 1
         }
-        let selectedEffort = effort.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !selectedEffort.isEmpty else { return false }
+        let selectedEffort = effort?.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard selectedEffort != "" else { return false }
 
         guard !isViewingCachedData else {
             composerConfigurationErrorMessage = String(localized: "Reconnect to the server to change reasoning.")
             return false
         }
 
+        if let ownerAttachment {
+            guard let control = ownerAttachment.reasoningControl,
+                  selectedEffort.map(control.canSet) ?? control.canReset else {
+                composerConfigurationErrorMessage = String(localized: "Reasoning changes are unavailable.")
+                return false
+            }
+            return await mutateOwnerConfiguration(operation: "reasoning", payload: ["effort": selectedEffort.map(JSONValue.string) ?? .null])
+        }
+
+        guard let selectedEffort else { return false }
         guard activeStreamID == nil else {
             composerConfigurationErrorMessage = String(localized: "Wait for the current response to finish before changing reasoning.")
             return false
@@ -4782,6 +4867,12 @@ extension ChatViewModel {
 
         if Self.reasoningDisplayArgs.contains(reasoning) {
             return await changeReasoningDisplay(reasoning)
+        }
+
+        if ownerAttachment != nil {
+            return await selectReasoningEffort(reasoning, recordsInteraction: false)
+                ? .executed(message: nil)
+                : .unsupported(friendlyMessage: composerConfigurationErrorMessage ?? String(localized: "Reasoning changes are unavailable."))
         }
 
         guard canRunConfigurationSlashCommand(String(localized: "change reasoning")) else {

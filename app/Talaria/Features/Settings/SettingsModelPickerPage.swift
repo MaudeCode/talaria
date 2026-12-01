@@ -16,6 +16,7 @@ struct SettingsModelPickerPage<Leading: View>: View {
     let recentModelKeys: [ModelFavoriteKey]
     let onSaveCustomOption: ((String, String?) async -> Bool)?
     let requiresCustomProviderID: Bool
+    let modelEffortAction: (title: String, select: (ModelCatalogOption) -> Void)?
     @ViewBuilder var leadingSections: (_ select: @escaping (String, String?) async -> Void) -> Leading
 
     @Environment(\.dismiss) private var dismiss
@@ -39,6 +40,7 @@ struct SettingsModelPickerPage<Leading: View>: View {
          recentModelKeys: [ModelFavoriteKey] = [],
          onSaveCustomOption: ((String, String?) async -> Bool)? = nil,
          customProviderID: String = "", requiresCustomProviderID: Bool = false,
+         modelEffortAction: (title: String, select: (ModelCatalogOption) -> Void)? = nil,
          @ViewBuilder leadingSections: @escaping (@escaping (String, String?) async -> Void) -> Leading) {
         self.title = title
         self.isSelected = isSelected
@@ -55,6 +57,7 @@ struct SettingsModelPickerPage<Leading: View>: View {
         self.recentModelKeys = recentModelKeys
         self.onSaveCustomOption = onSaveCustomOption
         self.requiresCustomProviderID = requiresCustomProviderID
+        self.modelEffortAction = modelEffortAction
         _customProviderID = State(initialValue: customProviderID)
         _catalog = State(initialValue: catalog ?? SettingsModelPickerViewModel(client: APIClient(baseURL: server), favorites: .shared, live: liveModels))
     }
@@ -222,7 +225,17 @@ struct SettingsModelPickerPage<Leading: View>: View {
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(isSelected(model) ? .isSelected : [])
             .accessibilityIdentifier("settings-model-option-\(model.id)")
-            .contextMenu { preferenceActions(model) }
+            .contextMenu {
+                if let modelEffortAction {
+                    Button {
+                        modelEffortAction.select(model)
+                    } label: {
+                        Label(modelEffortAction.title, systemImage: "brain")
+                    }
+                    .disabled(isSaving)
+                }
+                preferenceActions(model)
+            }
 
             if model.preferencesEditable {
                 HStack(spacing: 0) {
