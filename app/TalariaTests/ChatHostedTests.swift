@@ -789,7 +789,7 @@ final class ChatHostedTests: XCTestCase {
         attachHostedScreenshot(window, name: "composer-off-center-rtl-book-fold")
     }
 
-    func testNativeReasoningRefusalIsVisibleWithoutChangingEffort() async throws {
+    func testScopedReasoningRefusalIsVisibleWithoutChangingEffort() async throws {
         try await checkReasoningRefusal(scopeSupported: true)
     }
 
@@ -799,16 +799,17 @@ final class ChatHostedTests: XCTestCase {
 
     private func checkReasoningRefusal(scopeSupported: Bool) async throws {
         let fixture = try FixtureApp(for: self)
-        let summary = SessionSummary(sessionId: "session-abc", title: "Native reasoning")
-        let session = UITestFixtureURLProtocol.diagnosticSession([
+        let summary = SessionSummary(sessionId: "session-abc", title: "Chat reasoning")
+        let session: [String: Any] = [
             "session_id": "session-abc",
-            "messages": [["role": "user", "content": "Continue the native conversation", "message_id": "native-user"]]
-        ], mode: "normal")
+            "read_only": false,
+            "messages": [["role": "user", "content": "Continue the conversation", "message_id": "user-message"]],
+        ]
         let sessionJSON = String(decoding: try JSONSerialization.data(withJSONObject: ["session": session]), as: UTF8.self)
         let refusal = scopeSupported
             ? "Reasoning changes are unavailable for this conversation"
             : "Update the server to change reasoning safely for a conversation."
-        let evidenceName = scopeSupported ? "native-reasoning" : "legacy-reasoning"
+        let evidenceName = scopeSupported ? "scoped-reasoning" : "legacy-reasoning"
         var effortRequests = 0
         let viewModel = try makeScriptedChatViewModel(streamClient: ScriptedSSEStreamingClient(), sessionSummary: summary) { request in
             switch request.url?.path {
@@ -833,19 +834,17 @@ final class ChatHostedTests: XCTestCase {
             ChatView(session: summary, server: UITestFixtureEnvironment.serverURL, onAPIError: { _ in },
                      loadsInitialMessages: false, viewModel: viewModel)
         }.modelContainer(fixture.cache), size: HostedSize.phone)
-        _ = try await requireElement(in: window, label: "Native reasoning")
+        _ = try await requireElement(in: window, label: "Chat reasoning")
         _ = try await requireElement(in: window, label: "Select model")
         let configured = await awaitCondition { viewModel.selectedReasoningEffort == "medium" }
         XCTAssertTrue(configured)
         let initialEffort = viewModel.selectedReasoningEffort
-        settle(0.5)
         attachHostedScreenshot(window, name: "\(evidenceName)-before")
-        _ = await viewModel.executeSlashCommand(try XCTUnwrap(SlashCommandCatalog.command(named: "reasoning")), args: "high")
+        _ = await SlashCommandExecutor.execute(text: "/reasoning high", viewModel: viewModel)
         let refusalElement = await awaitElement(in: window) { $0.accessibilityLabel?.contains(refusal) == true }
         XCTAssertNotNil(refusalElement)
         XCTAssertEqual(viewModel.selectedReasoningEffort, initialEffort)
         XCTAssertEqual(effortRequests, scopeSupported ? 1 : 0)
-        settle(0.5)
         attachHostedScreenshot(window, name: "\(evidenceName)-after")
     }
 
