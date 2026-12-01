@@ -1,6 +1,11 @@
 import SwiftUI
 import TalariaKit
 
+extension EnvironmentValues {
+    @Entry var chatReactionModel: ChatViewModel?
+    @Entry var chatReact: ChatEnvironmentAction<ChatViewModel.ReactionIntent, Void>?
+}
+
 struct ChatTranscriptMessageRow: View {
     let message: ChatMessage
     let visibleIndex: Int
@@ -30,8 +35,11 @@ struct ChatTranscriptMessageRow: View {
     let onEdit: (MessageActionContext) -> Void
     let onFork: (MessageActionContext) -> Void
     let onCopy: (MessageActionContext) -> Void
+    var reactionMenu: MessageReactionView? = nil
 
     @Environment(\.chatMessageMenuRegistry) private var menuRegistry
+    @Environment(\.chatReactionModel) private var reactionModel
+    @Environment(\.chatReact) private var react
     /// One store per row: its paragraphs fill in where their links landed, and
     /// the row's marker hands them to the long-press handler (TAL-49).
     @State private var linkRegions = ChatMessageLinkRegionStore()
@@ -125,7 +133,7 @@ struct ChatTranscriptMessageRow: View {
     }
 
     private func actions(for context: MessageActionContext) -> [ChatMessageAction] {
-        ChatMessageActionCatalog.actions(
+        let actions = ChatMessageActionCatalog.actions(
             context: context,
             state: ChatMessageActionState(
                 listeningMessageID: listeningMessageID,
@@ -147,5 +155,85 @@ struct ChatTranscriptMessageRow: View {
                 onCopy: onCopy
             )
         )
+        guard let reactionMenu, let reactionModel, let react else { return actions }
+        return actions + reactionMenu.actions.compactMap { action in
+            guard let intent = reactionModel.reactionIntent(for: reactionMenu, action: action) else { return nil }
+            return ChatMessageAction(id: "reaction:\(action.emoji ?? "clear")", title: action.title,
+                                     systemImage: action.symbol, isEnabled: true) { react(intent) }
+        }
     }
+}
+
+struct ChatMessageReactionControls: View {
+    @Environment(\.chatReactionModel) private var model
+    @Environment(\.chatReact) private var react
+    let reaction: MessageReactionView
+    let position: Int?
+
+    var body: some View {
+        let state = model?.reactionState(for: reaction) ?? reaction.state
+        let available = reaction.actions.compactMap { action in
+            model?.reactionIntent(for: reaction, action: action).map { (action, $0) }
+        }
+        if !state.items.isEmpty || react != nil && !reaction.actions.isEmpty {
+            HStack(spacing: 4) {
+                ForEach(state.items) { item in
+                    if let react, let (action, intent) = available.first(where: { $0.0.emoji == item.emoji }) {
+                        Button { react(intent) } label: { chip(item) }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(action.title)
+                            .accessibilityValue(item.count.formatted())
+                            .accessibilityAddTraits(item.mine ? .isSelected : [])
+                    } else {
+                        chip(item)
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel(item.emoji)
+                            .accessibilityValue(item.count.formatted())
+                            .accessibilityAddTraits(item.mine ? .isSelected : [])
+                    }
+                }
+                if let react, !reaction.actions.isEmpty {
+                    Menu {
+                        ForEach(available, id: \.0.id) { action, intent in
+                            Button { react(intent) } label: { Label(action.title, systemImage: action.symbol) }
+                        }
+                    } label: {
+                        Image(systemName: "face.smiling")
+                            .font(AppFont.footnote())
+                            .foregroundStyle(.secondary)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .disabled(available.isEmpty)
+                    .accessibilityLabel(String(localized: "Message reactions"))
+                }
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(position.map { String(localized: "Reactions for message \($0)") } ?? String(localized: "Message reactions"))
+            .accessibilityIdentifier("message-reactions-\(reaction.rowId)")
+        }
+    }
+
+    private func chip(_ item: MessageReactionView.Item) -> some View {
+        HStack(spacing: 4) {
+            Text(item.emoji)
+            Text(item.count, format: .number).monospacedDigit()
+        }
+        .font(AppFont.footnote())
+        .foregroundStyle(item.mine ? Color.accentColor : Color.secondary)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 3)
+        .background(item.mine ? Color.accentColor.opacity(0.12) : Color.secondary.opacity(0.09), in: Capsule())
+        .frame(minWidth: 44, minHeight: 44)
+        .contentShape(Rectangle())
+    }
+}
+
+private extension MessageReactionView.Action {
+    var title: String {
+        guard let emoji else { return String(localized: "Clear reaction") }
+        return result.selected == nil ? String(localized: "Remove \(emoji) reaction") : String(localized: "Add \(emoji) reaction")
+    }
+
+    var symbol: String { result.selected == nil ? "minus.circle" : "face.smiling" }
 }

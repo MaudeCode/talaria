@@ -59,6 +59,14 @@ extension APIClient {
         ))
     }
 
+    func react(sessionID: String, rowID: Int, emoji: String?) async throws {
+        // An explicit null clears the caller's reaction. Web resolves the owner from the authenticated session.
+        let _: OwnerActionResponse = try await send(endpoint: .chatOwnerAction, method: "POST", body:
+            OwnerActionRequest(sessionId: sessionID, action: "react", rowId: rowID,
+                               emoji: emoji.map(JSONValue.string) ?? JSONValue.null)
+        )
+    }
+
     /// `liveTail` attaches at the run's live tail (TAL-361): the server skips the output it buffered while no client
     /// listened, which the loaded transcript already holds. A replay cursor outranks it; the two are never sent together.
     public nonisolated func chatStreamURL(streamID: String, replayAfterSeq: Int? = nil, liveTail: Bool = false) -> URL {
@@ -305,6 +313,8 @@ private struct OwnerActionRequest: Encodable {
     var expectedRevision: Int? = nil
     var operation: String? = nil
     var payload: [String: JSONValue]? = nil
+    var rowId: Int? = nil
+    var emoji: JSONValue? = nil
 }
 
 private struct SteerWithdrawRequest: Encodable {

@@ -9,6 +9,14 @@ public struct ChatMessageAction: Identifiable {
     public let systemImage: String
     public let isEnabled: Bool
     public let handler: () -> Void
+
+    public init(id: String, title: String, systemImage: String, isEnabled: Bool, handler: @escaping () -> Void) {
+        self.id = id
+        self.title = title
+        self.systemImage = systemImage
+        self.isEnabled = isEnabled
+        self.handler = handler
+    }
 }
 
 /// The transcript state the action list depends on. Grouped so the catalog has

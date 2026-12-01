@@ -1,0 +1,14 @@
+{
+  "entries": [
+    {
+      "category": "Added",
+      "summary": "React to messages in chats managed by Hermes and see the reactions already on each message.",
+      "highlight": false,
+      "announcement": {
+        "title": "Message reactions",
+        "description": "Add or remove emoji reactions on messages in chats managed by Hermes.",
+        "icon": "chat"
+      }
+    }
+  ]
+}
