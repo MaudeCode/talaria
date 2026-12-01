@@ -50,15 +50,24 @@ if [[ -n "${CI:-}" && "$(uname -s)" == Linux ]]; then
     else
       # A partial dpkg run leaves packages unconfigured; let apt repair them before Playwright's own apt install.
       echo "Offline install failed; falling back to apt" >&2
-      sudo apt-get install -f -y >/dev/null
+      sudo apt-get install -f -y >/dev/null ||
+        echo "apt-get install -f failed (exit $?); Playwright's apt install follows" >&2
     fi
   fi
 fi
+# The cache holds only the .debs this install adds, and a refill replaces the set. The runner's apt archive also held
+# other packages, such as the firefox snap transitional package whose offline install needs the snap store (TAL-2801).
+debs() { find "$1" -maxdepth 1 -name '*.deb' -printf '%f\n' | sort; }
+archives=/var/cache/apt/archives
+if [[ -n "$with_deps" && -n "$apt_cache" ]]; then debs "$archives" > "$state/archives-before"; fi
 npx playwright install ${with_deps:+"$with_deps"} chromium
 if [[ -n "$with_deps" && -n "$apt_cache" ]]; then
   mkdir -p "$apt_cache"
-  if compgen -G "/var/cache/apt/archives/*.deb" >/dev/null; then cp /var/cache/apt/archives/*.deb "$apt_cache"/; fi
-  echo "Cached $(compgen -G "$apt_cache/*.deb" | wc -l) .debs in $apt_cache for the next run"
+  find "$apt_cache" -maxdepth 1 -name '*.deb' -delete
+  comm -13 "$state/archives-before" <(debs "$archives") |
+    while IFS= read -r deb; do cp -- "$archives/$deb" "$apt_cache/"; done
+  cached=$(debs "$apt_cache")
+  echo "Cached $(grep -c . <<< "$cached") .debs in $apt_cache for the next run: ${cached//$'\n'/ }"
 fi
 run_env=(env -i PATH="$(dirname "$node_bin"):$PATH" HOME="$state" TMPDIR="$state" \
   PLAYWRIGHT_BROWSERS_PATH="$PLAYWRIGHT_BROWSERS_PATH" HERMES_E2E_PORT="$port")

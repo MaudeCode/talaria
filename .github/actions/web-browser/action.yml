@@ -41,7 +41,8 @@ runs:
 
     # Chromium's system packages (fonts, mesa, xvfb) come from the runner's apt mirror, which has taken over eight minutes
     # for 32 MB (TAL-432). Their .debs are cached per runner image and installed offline on a hit.
-    # Reuse that image's packages when an unrelated dependency changes the lockfile.
+    # Reuse that image's packages when an unrelated dependency changes the lockfile. v2 drops the sets that held the
+    # runner image's whole apt archive (TAL-2801): an exact hit is never saved again.
     - name: Name the runner image for the system-package cache
       id: runner-image
       shell: bash
@@ -51,9 +52,9 @@ runs:
       uses: actions/cache@v6
       with:
         path: web/.codex-tmp/playwright-apt
-        key: playwright-apt-${{ steps.runner-image.outputs.id }}-${{ hashFiles('web/package-lock.json') }}
+        key: playwright-apt-v2-${{ steps.runner-image.outputs.id }}-${{ hashFiles('web/package-lock.json') }}
         restore-keys: |
-          playwright-apt-${{ steps.runner-image.outputs.id }}-
+          playwright-apt-v2-${{ steps.runner-image.outputs.id }}-
 
     # A spec selection runs each file on every project and then requires those receipts (scripts/web_browser_plan.py).
     - name: Playwright end-to-end on the Node server with the fixture replay sidecar (desktop + mobile)
