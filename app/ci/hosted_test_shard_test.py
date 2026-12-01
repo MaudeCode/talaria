@@ -139,6 +139,26 @@ class PlanTests(unittest.TestCase):
         self.assertIn("- The catch-all shard also ran unplanned TalariaTests/Unlisted", lines)
         self.assertIn("full suite", lines[-1])
 
+    def test_full_suite_queues_a_second_shard_alongside_both_repeats_and_native_duo(self):
+        classes = ["Heavy1", "Heavy2", "Heavy3", "Heavy4"]
+        selection = {"mode": "full", "identifiers": ["TalariaTests"], "repeat": ["TalariaTests/Heavy1/testSlow"]}
+        native = ["TalariaTests/Heavy2/testDuo"]
+        result = shard.plan(selection, classes=classes, table=TABLE, reserved=1,
+                            native=lambda _: (native, {}))
+
+        self.assertEqual(result["width"], 2, "one regular runner slot must not put the full suite in one job")
+        self.assertEqual(result["max_parallel"], 3)
+        first, catch_all, repeat, duo = result["shards"]
+        self.assertFalse(first["catch_all"])
+        self.assertEqual(catch_all["skip"], first["planned"])
+        self.assertTrue(catch_all["catch_all"])
+        self.assertEqual(first["estimate"], 600.0)
+        self.assertEqual(catch_all["estimate"], 600.0)
+        self.assertTrue(repeat["repeat"])
+        self.assertEqual(repeat["planned"], selection["repeat"])
+        self.assertTrue(duo["duo"])
+        self.assertEqual(duo["planned"], native)
+
 
 class ReceiptTests(unittest.TestCase):
     PLAN = {"partial": True, "shards": [
