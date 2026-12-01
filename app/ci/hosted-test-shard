@@ -191,17 +191,15 @@ def plan(lane, repetitions=1, table=None, classes=None, at_once=MAX_SHARDS, rese
     focused_duo = repetitions > 1 and bool(duo_planned)
     if repetitions > 1:
         duo_planned = []
-    max_parallel = min(at_once, max(1, MAX_SHARDS - reserved))
     limit = max(1, MAX_SHARDS - reserved - (1 if repeat else 0) - (1 if duo_planned else 0))
     if repetitions > 1:
         limit = 1  # A focused investigation repeats its selection on one runner.
     if empty:
-        return {"target": TARGET, "mode": "empty", "partial": True, "width": 0, "max_parallel": max_parallel,
-                "shards": [repeat_shard(repeat, 1, table)],
+        return {"target": TARGET, "mode": "empty", "partial": True, "width": 0, "shards": [repeat_shard(repeat, 1, table)],
                 "candidates": [], "fallbacks": [],
                 "startup": {"overlapping_build": 0, "beyond_build": 0}}
     grouped = groups(identifiers, table)
-    slots = min(limit, max_parallel)
+    slots = min(limit, at_once)
     # When the repeat and Duo jobs leave one regular slot, queue a second regular shard. Putting
     # the whole suite in one job exceeds its test-step budget even though it fits the runner count.
     minimum = min(2, len(grouped)) if full and limit == 1 and repetitions == 1 else 1
@@ -235,8 +233,7 @@ def plan(lane, repetitions=1, table=None, classes=None, at_once=MAX_SHARDS, rese
     if duo_planned:
         entries.append(duo_shard(duo_planned, duo_left_out, len(entries) + 1, table))
     timeline = table["timeline"]
-    return {"target": TARGET, "mode": lane["mode"], "partial": not full, "width": width, "max_parallel": max_parallel,
-            "shards": entries,
+    return {"target": TARGET, "mode": lane["mode"], "partial": not full, "width": width, "shards": entries,
             "candidates": candidates,
             "fallbacks": sorted(cls for cls, (_, _, measured) in grouped.items() if not measured),
             "startup": {"overlapping_build": min(timeline["startup"], timeline["artifact"] + timeline["download"]),

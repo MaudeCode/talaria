@@ -339,7 +339,7 @@ jobs:
     if: inputs.mode == 'hosted'
     strategy:
       fail-fast: false
-      max-parallel: ${{ fromJSON(needs.build-started.outputs.plan).max_parallel || inputs.shards_at_once }}
+      max-parallel: ${{ inputs.shards_at_once }}
       matrix:
         include: ${{ fromJSON(needs.build-started.outputs.shards) }}
     runs-on: xcode-27

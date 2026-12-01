@@ -172,6 +172,8 @@ jobs:
       package_lane: ${{ needs.changes.result == 'success' && needs.changes.outputs.app_package || 'full' }}
       # An unlabelled pull request's full hosted target runs only its repeats.
       hosted_lane: ${{ github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'hosted-tests') && needs.changes.outputs.app_hosted == 'full' && 'empty' || (needs.changes.result == 'success' && needs.changes.outputs.app_hosted || 'full') }}
+      # Package repeats can hold a Mac beside the App build. Queue excess simulator shards within the other three slots.
+      shards_at_once: ${{ needs.changes.result == 'success' && fromJSON(needs.changes.outputs.app_plan || '{}').lanes.TalariaKitTests.repeat[0] != null && 3 || 4 }}
       plan: ${{ needs.changes.result == 'success' && needs.changes.outputs.app_plan || '' }}
 
   tooling:

@@ -143,11 +143,10 @@ class PlanTests(unittest.TestCase):
         classes = ["Heavy1", "Heavy2", "Heavy3", "Heavy4"]
         selection = {"mode": "full", "identifiers": ["TalariaTests"], "repeat": ["TalariaTests/Heavy1/testSlow"]}
         native = ["TalariaTests/Heavy2/testDuo"]
-        result = shard.plan(selection, classes=classes, table=TABLE, reserved=1,
+        result = shard.plan(selection, classes=classes, table=TABLE, reserved=1, at_once=3,
                             native=lambda _: (native, {}))
 
         self.assertEqual(result["width"], 2, "one regular runner slot must not put the full suite in one job")
-        self.assertEqual(result["max_parallel"], 3)
         first, catch_all, repeat, duo = result["shards"]
         self.assertFalse(first["catch_all"])
         self.assertEqual(catch_all["skip"], first["planned"])
