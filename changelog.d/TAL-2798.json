@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "The System disk meter in Talaria Web now measures the volume that holds Web's state, so a full Docker data volume shows as full and raises its warning.",
+      "highlight": false,
+      "components": [
+        "web"
+      ]
+    }
+  ]
+}
