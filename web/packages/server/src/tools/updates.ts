@@ -1182,6 +1182,7 @@ export async function applyAgentUpdate(path: string | null, git: GitRun, channel
 
 interface Autostash { sha: string; ref: string; dir: string; patch: string }
 const AUTOSTASH_REFS = 'refs/talaria/autostash/'
+const AUTOSTASH_NAME = 'hermes-update-autostash'
 /** An update holds its saved changes here only while it runs; one left behind marks an interrupted update. */
 const PENDING_AUTOSTASH_REFS = `${AUTOSTASH_REFS}pending/`
 
@@ -1199,7 +1200,9 @@ async function autostashPatch(path: string, git: GitRun, sha: string): Promise<A
  * or nothing, so an edit made meanwhile aborts the update instead of being lost. Returns an error message on failure.
  */
 async function saveLocalChanges(path: string, git: GitRun): Promise<Autostash | string> {
-  const created = await git(['stash', 'create', 'hermes-update-autostash'], path)
+  // The Agent's `hermes update` warns about forgotten autostashes only when the subject ends in its own UTC stamp.
+  const stamp = new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15)
+  const created = await git(['stash', 'create', `${AUTOSTASH_NAME}-${stamp}`], path)
   if (!created.ok || !SHA.test(created.out)) return 'Failed to stash local changes'
   const sha = created.out
   if (!(await git(['update-ref', `${PENDING_AUTOSTASH_REFS}${sha}`, sha], path)).ok) return 'Failed to stash local changes'
@@ -1229,7 +1232,10 @@ async function restoreLocalChanges(path: string, git: GitRun, saved: Autostash, 
   const kept = (await git(['update-ref', keptRef, saved.sha], path)).ok
   if (kept) await git(['update-ref', '-d', saved.ref, saved.sha], path)
   const ref = kept ? keptRef : saved.ref
-  const listed = kept && (await git(['stash', 'store', '-m', 'hermes-update-autostash', saved.sha], path)).ok
+  // List it under the name it was saved with, so a recovered interrupted update keeps its original time.
+  const subject = await git(['show', '-s', '--format=%s', saved.sha], path)
+  const name = (subject.ok && new RegExp(`${AUTOSTASH_NAME}-\\d{8}-\\d{6}$`).exec(subject.out)?.[0]) || AUTOSTASH_NAME
+  const listed = kept && (await git(['stash', 'store', '-m', name, saved.sha], path)).ok
   return { applied: false, note: `Your local modifications could not be re-applied cleanly and were saved as ${short} under ${ref}${listed ? ' and in the git stash' : ''}; Agent files were left as the update wrote them. To inspect: git -C ${path} stash show -p ${short}. To re-apply: git -C ${path} stash apply ${short}, then resolve conflicts. Once you are satisfied, run git -C ${path} update-ref -d ${ref}${listed ? ' and drop that stash entry' : ''}.` }
 }
 

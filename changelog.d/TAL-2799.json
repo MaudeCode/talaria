@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Local Agent edits that a Talaria Web update could not re-apply are now saved with the time they were kept, so the Agent's own `hermes update` reminds you about them once they are a week old.",
+      "highlight": false,
+      "components": [
+        "web"
+      ]
+    }
+  ]
+}
