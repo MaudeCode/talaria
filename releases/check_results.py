@@ -4,23 +4,40 @@
 import argparse
 import json
 import os
+from pathlib import Path
 
 
-# Each component's suite: its job in this run, the prepare output saying main CI already passed it, and the prefix of the
-# release-preflight checks that name its main CI jobs (production-cutover.yml lists them).
+# Each component's release job, reuse output, and prefix for preflight's checks from main CI on the release commit.
+# Reuse can come from main's push or daily full run.
 SUITES = {"app": ("app-hosted-tests", "hosted_tests", "ci.yml: App / App hosted tests"),
           "web": ("web-tests", "web_tests", "ci.yml: web / "),
           "relay": ("relay-tests", "relay_tests", "ci.yml: relay / ")}
 
 
+def passed_check_names(checks, prefix):
+    names = [name for name in checks if name.startswith(prefix)]
+    return names if all(checks[name] is True for name in names) else []
+
+
 def reused(checks):
-    """Whether main CI already passed each component's suite on the release source: release-preflight reported every
-    one of its named jobs passed (TAL-2396). A suite with no named job, as in a dry run, is not reused."""
-    result = {}
-    for _, output, prefix in SUITES.values():
-        passed = [ok for name, ok in checks.items() if name.startswith(prefix)]
-        result[output] = bool(passed) and all(ok is True for ok in passed)
-    return result
+    """A suite with no checks, as in a dry run, is not reused."""
+    return {output: bool(passed_check_names(checks, prefix)) for _, output, prefix in SUITES.values()}
+
+
+def reuse_summary(checks, runs, changed):
+    entries = []
+    for component, (_, _, prefix) in SUITES.items():
+        if not changed[component]:
+            continue
+        urls = list(dict.fromkeys(runs[name] for name in passed_check_names(checks, prefix)))
+        if not urls:
+            continue
+        if len(urls) == 1:
+            links = f"[CI run]({urls[0]})"
+        else:
+            links = ", ".join(f"[CI run {index}]({url})" for index, url in enumerate(urls, 1))
+        entries.append(f"- {component.capitalize()}: {links}")
+    return "\n".join(["### Reused CI suites", "", *entries, ""]) if entries else ""
 
 
 def check_suite(needs, component, changed):
@@ -76,7 +93,13 @@ if __name__ == "__main__":
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
     if args.stage == "reused":
-        for output, value in reused(json.loads(os.environ.get("CHECKS") or "{}")).items():
+        checks = json.loads(os.environ.get("CHECKS") or "{}")
+        if checks and (summary := os.environ.get("GITHUB_STEP_SUMMARY")) and (plan := os.environ.get("RELEASE_PLAN")):
+            runs = json.loads(os.environ["RUNS"])
+            changed = json.loads(Path(plan).read_text())["changed"]
+            with open(summary, "a") as stream:
+                stream.write(reuse_summary(checks, runs, changed))
+        for output, value in reused(checks).items():
             print(f"{output}={str(value).lower()}")
     else:
         check(json.loads(os.environ["RELEASE_NEEDS"]), args.stage, args.dry_run)

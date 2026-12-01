@@ -20,8 +20,13 @@ name: Release set
         default: ''
         type: string
       checks:
-        description: release-preflight's checks output, the main CI jobs already passed on the source; a dry run
+        description: release-preflight's checks output, the main CI checks and suites already passed on the source; a dry run
           reuses none.
+        required: false
+        default: '{}'
+        type: string
+      runs:
+        description: release-preflight's runs output, keyed by the same checks and suites.
         required: false
         default: '{}'
         type: string
@@ -106,13 +111,14 @@ jobs:
         if [[ -n "$RELEASE_TAG" ]]; then options+=(--release-tag "$RELEASE_TAG"); fi
         "$RELEASE_PYTHON" releases/cli.py prepare --request "$RUNNER_TEMP/request.json" --output "$RUNNER_TEMP/release-plan" "${options[@]}"
     - name: Reuse main CI's passed suites on the release source, or run them
-      # release-preflight named each component's full suite in main CI and reported which jobs already passed in its
-      # push run on exactly the release source (TAL-2396). A suite whose every job passed is reused; this release runs
-      # the others. Nothing waits for main CI.
+      # release-preflight reports which checks passed in main CI on the release source, including daily full runs
+      # (TAL-2409). A suite whose checks all passed is reused; this release runs the others without waiting for CI.
       id: reuse
       env:
         CHECKS: ${{ inputs.checks }}
-      run: python3 releases/check_results.py reused | tee -a "$GITHUB_OUTPUT"
+        RUNS: ${{ inputs.runs }}
+        RELEASE_PLAN: ${{ runner.temp }}/release-plan/plan.json
+      run: python3 releases/check_results.py reused >> "$GITHUB_OUTPUT"
     - name: List the selected Web source's supported Agent releases and their shards
       # One agent-release job per release and shard (TAL-1550, TAL-1599); agent requires exactly these jobs' receipts.
       id: agents
@@ -1003,7 +1009,7 @@ jobs:
         "$RELEASE_PYTHON" releases/publish.py tag-components --plan "$RUNNER_TEMP/release-results/release-plan/plan.json" \
           --directory "$RUNNER_TEMP/release-results"
     - name: Tag the release
-      uses: MaudeCode/.github/actions/release-tag@7142f8bc63e5e63cdc7d0c4605f3a283de59624c
+      uses: MaudeCode/.github/actions/release-tag@1e17ee3001c803227e0a82bd9e9a7ae8d278382f
       with:
         tag: ${{ steps.components.outputs.release_tag }}
         sha: ${{ needs.prepare.outputs.source }}

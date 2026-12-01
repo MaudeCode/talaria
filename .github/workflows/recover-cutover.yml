@@ -194,7 +194,7 @@ jobs:
           "$RELEASE_PYTHON" releases/publish.py tag-components \
             --plan "$RUNNER_TEMP/recovered/release-plan/plan.json" --directory "$RUNNER_TEMP/recovered"
       - name: Tag the release
-        uses: MaudeCode/.github/actions/release-tag@7142f8bc63e5e63cdc7d0c4605f3a283de59624c
+        uses: MaudeCode/.github/actions/release-tag@1e17ee3001c803227e0a82bd9e9a7ae8d278382f
         with:
           tag: ${{ steps.components.outputs.release_tag }}
           sha: ${{ needs.app.outputs.source }}

@@ -97,6 +97,7 @@ class ReleaseSetTests(unittest.TestCase):
         self.assertRegex(check["uses"], r"^MaudeCode/\.github/actions/release-preflight@[0-9a-f]{40}$")
         self.assertEqual({key: check["with"][key] for key in ("tag", "sha")}, {"tag": "${{ inputs.tag }}", "sha": "${{ inputs.sha }}"})
         self.assertEqual(jobs["preflight"]["outputs"]["sha"], "${{ steps.%s.outputs.sha }}" % check["id"])
+        self.assertEqual(jobs["preflight"]["outputs"]["runs"], "${{ steps.%s.outputs.runs }}" % check["id"])
         for name, job in jobs.items():
             if name != "preflight":
                 self.assertIn("preflight", job["needs"] if isinstance(job["needs"], list) else [job["needs"]], name)
@@ -108,8 +109,8 @@ class ReleaseSetTests(unittest.TestCase):
         self.assertEqual(checkout["with"], {"fetch-depth": 0})
         commands = "\n".join(step.get("run", "") for step in steps)
         self.assertIn('releases/autorelease.py --tag "$RELEASE_TAG" --sha "$SOURCE"', commands)
-        # Preflight only reads: the repository, and main CI's push run for the checks it already passed, so a release
-        # that fails before publication leaves nothing behind (TAL-2396).
+        # Preflight only reads the repository and main CI's runs, so a release that fails before publication leaves
+        # nothing behind (TAL-2396).
         self.assertEqual(jobs["preflight"]["permissions"], {"contents": "read", "actions": "read"})
         self.assertEqual(document["permissions"], {"contents": "read"})
         for job in jobs.values():
@@ -118,7 +119,7 @@ class ReleaseSetTests(unittest.TestCase):
         self.assertEqual(jobs["release"]["with"], {
             "request": "${{ needs.preflight.outputs.request }}", "previous_release_set": "${{ needs.preflight.outputs.previous }}",
             "dry_run": False, "release_tag": "${{ needs.preflight.outputs.tag }}",
-            "checks": "${{ needs.preflight.outputs.checks }}"})
+            "checks": "${{ needs.preflight.outputs.checks }}", "runs": "${{ needs.preflight.outputs.runs }}"})
 
     def test_release_holds_workflow_changes_until_it_ends(self):
         # RELEASES.md rule 6 (TAL-2516): the release freezes open pull requests that change a workflow file before it
