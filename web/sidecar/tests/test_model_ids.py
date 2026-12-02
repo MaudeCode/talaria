@@ -1,8 +1,12 @@
 """`providers.model_ids` flags the Agent's curated placeholder for an unreachable catalog (TAL-799)."""
+import json
 import sys
-from types import ModuleType
+from contextlib import nullcontext
+from pathlib import Path
+from types import ModuleType, SimpleNamespace
 
-from talaria_sidecar.methods import providers
+from conftest import load_schema, validate
+from talaria_sidecar.methods import Registry, providers
 
 
 def install_models(monkeypatch, answer):
@@ -31,20 +35,11 @@ def test_a_live_list_is_not(monkeypatch):
 
 
 def test_native_plan_metadata_is_bounded_to_the_selected_provider(monkeypatch):
-    import json
-    from pathlib import Path
-    from types import SimpleNamespace
     fixture = json.loads((Path(__file__).parents[3] / 'contracts/fixtures/plan-allowance.json').read_text())
-    inventory = ModuleType('hermes_cli.inventory')
-    usage = ModuleType('hermes_cli.model_picker_usage')
-    inventory.load_picker_context = lambda: SimpleNamespace()
-    inventory.build_model_options_payload = lambda context, **kwargs: {'providers': [
+    install_plan_inventory(monkeypatch, [
         {'slug': 'nous', **fixture, 'unavailable_models': [], 'api_key': 'synthetic-secret'},
         {'slug': 'foreign', 'plan_usage': {'plan': 'wrong account'}},
-    ]}
-    usage.nous_picker_usage = lambda: object()
-    monkeypatch.setitem(sys.modules, 'hermes_cli.inventory', inventory)
-    monkeypatch.setitem(sys.modules, 'hermes_cli.model_picker_usage', usage)
+    ])
     result = providers.model_allowance_snapshot('nous', force_refresh=False)
     assert result['plan_usage'] == fixture['plan_usage']
     assert result['usage_levels'] == fixture['usage_levels']
@@ -53,23 +48,44 @@ def test_native_plan_metadata_is_bounded_to_the_selected_provider(monkeypatch):
     assert providers.model_allowance_snapshot('foreign', force_refresh=False) == {}
 
 
-def test_pending_native_entitlement_is_unknown_not_unavailable(monkeypatch):
+def test_v0236_window_plan_survives_model_ids_validation(monkeypatch, tmp_path):
+    row = json.loads((Path(__file__).parent / 'fixtures/nous-window-plan-v0.23.6.json').read_text())
+    install_models(monkeypatch, lambda curated: row['models'] + ['outside-inventory'])
+    install_plan_inventory(monkeypatch, [row])
+    monkeypatch.setattr(providers, 'scoped_home', nullcontext)
+    registry = Registry(SimpleNamespace(load=lambda: None, ensure_current=lambda: None))
+    providers.register(registry)
+    method = 'providers.model_ids'
+    result = registry.methods[method](None, {'provider': 'nous', 'profile_home': str(tmp_path)})
+
+    assert validate(result, load_schema(method)) == []
+    assert result['model_ids'] == row['models'] + ['outside-inventory']
+    assert result['plan_usage'] == {**row['plan_usage'], 'top_tier_model_ids': []}
+    assert result['metadata_status'] == 'current'
+    assert result['usage_window_model_ids'] == row['models']
+    assert result['usage_levels'] == {'free': 'free', 'subscribed': 'free'}
+
+
+def install_plan_inventory(monkeypatch, rows, *, fresh=True):
     inventory = ModuleType('hermes_cli.inventory')
     usage = ModuleType('hermes_cli.model_picker_usage')
     inventory.load_picker_context = lambda: None
-    inventory.build_model_options_payload = lambda context, **kwargs: {'providers': [
-        {'slug': 'nous', 'free_tier_pending': True, 'unavailable_models': ['model-a']},
-    ]}
-    usage.nous_picker_usage = lambda: None
+    inventory.build_model_options_payload = lambda context, **kwargs: {'providers': rows}
+    usage.nous_picker_usage = lambda: object() if fresh else None
     monkeypatch.setitem(sys.modules, 'hermes_cli.inventory', inventory)
     monkeypatch.setitem(sys.modules, 'hermes_cli.model_picker_usage', usage)
+
+
+def test_pending_native_entitlement_is_unknown_not_unavailable(monkeypatch):
+    install_plan_inventory(monkeypatch, [
+        {'slug': 'nous', 'free_tier_pending': True, 'unavailable_models': ['model-a']},
+    ], fresh=False)
     result = providers.model_allowance_snapshot('nous', force_refresh=False)
     assert result['metadata_status'] == 'pending'
     assert result['unavailable_model_ids'] == []
 
 
 def test_direct_usage_carries_native_gauge_and_omits_missing_capability(monkeypatch):
-    from types import SimpleNamespace
     from talaria_sidecar.methods import chat
     native = ModuleType('gateway.session_usage')
     gauge = {'id': 'day', 'label': 'Today', 'used_bp': 8000, 'resets_at_ms': None}

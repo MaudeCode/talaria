@@ -9505,6 +9505,12 @@
           ]
         }
       },
+      "usage_window_model_ids": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
       "unavailable_model_ids": {
         "type": "array",
         "items": {

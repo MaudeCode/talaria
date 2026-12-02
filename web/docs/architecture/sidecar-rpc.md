@@ -1101,6 +1101,13 @@ frames bumps it. The sidecar refuses to start on a mismatch. Both the fake
 sidecar and the real one are tested against the same fixtures, so a drift
 between them is a failing test, not a runtime surprise.
 
+RPC v110 extends `providers.model_ids` with `usage_window_model_ids` for the
+Nous window-plan catalog introduced in Agent v0.23.6. The sidecar supplies an
+empty `top_tier_model_ids` for that dialect and maps the native free and
+subscription-billed rows to `usage_levels`. The server uses all-scope gauges
+for the reported window models and retains tier-scoped gauges for older
+Agents. The HTTP picker still uses the existing allowance states.
+
 RPC v56 adds `plugins.buffers`, the fixed, profile-scoped managed-buffer adapter.
 Peers using RPC v54 or v55 fail the handshake before the new source can be used.
 The [managed-buffer contract](../CONTRACTS.md#managed-session-buffers) defines its

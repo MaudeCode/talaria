@@ -1,0 +1,11 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Nous models and their plan allowance appear in the Web model picker when using Hermes Agent v0.23.6.",
+      "highlight": false,
+      "components": ["web"],
+      "announce": false
+    }
+  ]
+}

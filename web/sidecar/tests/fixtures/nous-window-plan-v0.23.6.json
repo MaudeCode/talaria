@@ -1,0 +1,50 @@
+{
+  "free_tier": false,
+  "models": [
+    "included",
+    "without-multiplier",
+    "free",
+    "subscribed"
+  ],
+  "plan_usage": {
+    "credits_pay": true,
+    "featured_model_ids": [
+      "included"
+    ],
+    "gauges": [
+      {
+        "label": "week",
+        "left_fraction": 0,
+        "resets_at_ms": 1900000000000,
+        "scope": "all",
+        "style": "red",
+        "title": "Weekly"
+      },
+      {
+        "label": "top_tier",
+        "left_fraction": 0,
+        "resets_at_ms": null,
+        "scope": "top_tier",
+        "style": "red",
+        "title": "Large"
+      }
+    ],
+    "kind": "usage_window",
+    "paused_reason": null,
+    "plan": "Pro",
+    "subscription_model_ids": [
+      "subscribed"
+    ]
+  },
+  "slug": "nous",
+  "unavailable_models": [],
+  "usage_basis": "included",
+  "usage_basis_name": "Included",
+  "usage_free_models": [
+    "free",
+    "subscribed"
+  ],
+  "usage_multipliers": {
+    "included": 1.0
+  }
+}
