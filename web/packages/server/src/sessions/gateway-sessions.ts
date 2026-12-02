@@ -72,8 +72,17 @@ function retryText(admission: GatewaySnapshot['pending'][number]): string | null
 
 /** Steering belongs to the current turn; it must never replace that turn's transcript anchor. */
 const runningAdmission = (snapshot: GatewaySnapshot) => snapshot.pending.find((p) => p.status === 'started' && !p.steering)
-/** TAL-2817: a snapshot's rows in the resume shape; a chat past one resume reply ships its stored rows instead. */
-const attachRows = (snapshot: GatewaySnapshot): Row[] => snapshot.stored_rows ? storedRows(snapshot.messages) : snapshot.messages
+/**
+ * TAL-2817: a snapshot's rows in the resume shape. A chat past one resume reply ships its stored rows, which name no
+ * admission, so `admission`'s prompt, the newest stored user row with its text, carries its id again.
+ */
+function attachRows(snapshot: GatewaySnapshot, admission?: { admission_id: string; text?: string | undefined } | null): Row[] {
+  if (!snapshot.stored_rows) return snapshot.messages
+  const rows = storedRows(snapshot.messages)
+  const prompt = admission?.text === undefined ? -1 : rows.findLastIndex((row) => row.role === 'user' && row.content === admission.text)
+  if (prompt >= 0) rows[prompt] = { ...rows[prompt], message_id: admission!.admission_id }
+  return rows
+}
 const sameExecution = (a: GatewaySnapshot, b: GatewaySnapshot): boolean => a.authority_epoch === b.authority_epoch && a.replay_epoch === b.replay_epoch && a.execution_generation === b.execution_generation
 /** Todo revisions belong to a single owner execution; sequence also fences explicit null clears. */
 const newerTodo = (a: GatewaySnapshot, b: GatewaySnapshot): boolean => Object.hasOwn(a, 'todo_state') && sameExecution(a, b)
@@ -1016,12 +1025,10 @@ export class GatewaySessions {
       // TAL-2072: the stored rows before the attach rows lead in every projection of this chat (a page, an admission
       // reply, a run's snapshot frames), so each numbers the same history alike; only an attach row can take a reaction.
       const older = withMessages && snapshot.transcripts ? await this.storedBefore(target, snapshot) : []
-      const nativeRows: Row[] = [...older, ...attachRows(snapshot)]
-      const attached = nativeRows.length
       const active = stream ? runningAdmission(snapshot) : null
+      const nativeRows: Row[] = [...older, ...attachRows(snapshot, active)]
+      const attached = nativeRows.length
       let start = active ? nativeRows.findIndex((m) => m.role === 'user' && m.message_id === active.admission_id) : -1
-      // A stored row names no admission: the running turn's prompt is the newest user row with its text.
-      if (active && start < 0 && snapshot.stored_rows && active.text !== undefined) start = nativeRows.findLastIndex((m) => m.role === 'user' && m.content === active.text)
       if (active && stream && start < 0) {
         start = nativeRows.length
         nativeRows.push({ ...pendingUserRow(active.text ?? '', [], null, str(snapshot.info.source) || 'gateway', stream), message_id: active.admission_id, ...(activities[active.admission_id] ? { _talaria_activity: activities[active.admission_id] } : {}) })
@@ -1645,7 +1652,7 @@ export class GatewaySessions {
           // The display window may omit the admission prompt. Use the owner snapshot even if it contains a newer turn.
           const snapshot = current.snapshot
           const transcript = snapshot?.authority_epoch === authority_epoch && snapshot.replay_epoch === replay_epoch
-            ? { title: str(snapshot.info.title) || base.title, messages: attachRows(snapshot) } : null
+            ? { title: str(snapshot.info.title) || base.title, messages: attachRows(snapshot, { admission_id: activeAdmission, text: typeof receipt.text === 'string' ? receipt.text : undefined }) } : null
           this.deps.onWebCompletion?.(target.profile, target.sid, run, transcript)
         }
         await put('stream_end', { session_id: target.sid })
