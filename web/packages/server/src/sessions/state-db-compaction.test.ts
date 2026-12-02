@@ -428,6 +428,19 @@ describe('a re-stated in-flight request reads once, as typed, on a detached impo
     expect(rows.filter((m) => markerKind(m)).map((m) => m._state_db_row_id).sort()).toEqual(handoffs)
   })
 
+  it('restores the latest authored generation across an intervening edit', () => {
+    // A -> B -> A in the request's slot, then a fresh re-statement of the second A.
+    const columns = 'session_id, role, content, timestamp, active, compacted, display_order, display_identity, message_uid'
+    const copy = (content: string, active: number, compacted: number): number => Number(db.prepare(`INSERT INTO messages (${columns}, display_metadata)
+      SELECT session_id, role, ?, timestamp, ?, ?, display_order, display_identity, message_uid, display_metadata FROM messages WHERE id = 3`).run(content, active, compacted).lastInsertRowid)
+    copy('An edited request', 0, 1)
+    const latest = copy(restatement.request, 0, 1)
+    db.exec("UPDATE messages SET active = 0, compacted = 1 WHERE session_id = 'plain' AND id = 9")
+    db.prepare(`INSERT INTO messages (${columns}, display_metadata) SELECT ${columns}, display_metadata FROM messages WHERE id = 9`).run()
+    const request = display('plain').filter((m) => m.role === 'user').at(-1)
+    expect(request).toMatchObject({ content: restatement.request, _state_db_row_id: latest })
+  })
+
   it('keeps a typed frame lookalike as written', () => {
     expect(display('lookalike').map((m) => m.content)).toEqual([restatement.lookalike])
   })

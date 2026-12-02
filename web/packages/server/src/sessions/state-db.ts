@@ -1382,8 +1382,9 @@ function restatement(row: Dict): { request: unknown; uids: string[]; summary: st
 
 /**
  * TAL-2818: the authored row each re-statement on a display page repeats. Agent v0.23.6 folds the re-statement into its
- * request's display slot; the earliest row of that slot with the request's uid and the same request is the one typed
- * (the re-statement trims its whitespace). An unfolded re-statement (older Agents) or a typed lookalike has none.
+ * request's display slot; the latest earlier row of that slot with the request's uid that is not itself a re-statement is
+ * the current authored generation, the one typed (the re-statement trims its whitespace). It counts only when it holds the
+ * same request, so an intervening edit is never crossed. An unfolded re-statement (older Agents) or a typed lookalike has none.
  */
 function restatedOriginals(db: DatabaseSync, available: Set<string>, selected: string[], display: Dict[]): Map<unknown, Dict> {
   const originals = new Map<unknown, Dict>()
@@ -1391,13 +1392,16 @@ function restatedOriginals(db: DatabaseSync, available: Set<string>, selected: s
   const plain = available.has('_compressed_summary') ? ' AND COALESCE(o._compressed_summary, 0) = 0' : ''
   const find = db.prepare(`SELECT ${selected.map((c) => `o.${c}`).join(', ')}, o.session_id FROM messages AS o JOIN messages AS r ON r.id = ?
     WHERE o.session_id = r.session_id AND o.display_order = r.display_order AND o.id < r.id AND o.role = 'user' AND (o.active = 1 OR o.compacted = 1)${plain}
-      AND o.message_uid IN (SELECT value FROM json_each(?)) ORDER BY o.id LIMIT 1`)
+      AND o.message_uid IN (SELECT value FROM json_each(?)) ORDER BY o.id DESC`)
   const same = (a: unknown, b: unknown): boolean => typeof a === 'string' ? typeof b === 'string' && a.trim() === b.trim() : JSON.stringify(a) === JSON.stringify(b)
   for (const row of display) {
     const restated = restatement(row)
     if (!restated?.uids.length) continue
-    const original = find.get(Number(row.id), JSON.stringify(restated.uids)) as Dict | undefined
-    if (original && !restatement(original) && same(restated.request, decodeStateDbContent(original.content))) originals.set(row.id, original)
+    let original: Dict | undefined
+    for (const candidate of find.iterate(Number(row.id), JSON.stringify(restated.uids)) as Iterable<Dict>) {
+      if (!restatement(candidate)) { original = candidate; break }
+    }
+    if (original && same(restated.request, decodeStateDbContent(original.content))) originals.set(row.id, original)
   }
   return originals
 }
