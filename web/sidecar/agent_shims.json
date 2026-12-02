@@ -4,7 +4,7 @@
     {
       "id": "pre-module-move-test-imports",
       "lastRequired": "0.23.5",
-      "summary": "The approval queue, delegation config and bridge dispatch test probes use their old module paths on Agent v0.23.4 and v0.23.5.",
+      "summary": "The approval queue, consent prompt, delegation config and bridge dispatch test probes use their old module paths on Agent v0.23.4 and v0.23.5.",
       "tests": [
         "web/sidecar/tests/approval_entry_fixture.py",
         "web/sidecar/tests/test_chat_toolsets.py",

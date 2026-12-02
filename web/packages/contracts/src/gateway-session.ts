@@ -1,5 +1,5 @@
 import { PlanGaugeSchema } from './plan-usage.js'
-import { ContextDetailSchema } from './context-detail.js'
+import { ContextDetailSchema, PromptCacheUsageFields } from './context-detail.js'
 import { z } from 'zod'
 import { CheckpointReadSchema } from './checkpoint.js'
 import { ConnectorOperationSnapshotSchema, ConnectorOperationViewSchema } from './connector-operation.js'
@@ -51,7 +51,7 @@ export const OWNER_IMAGE_MAX_BYTES = 20 * 1024 * 1024
 /** All of one message's images together; the server also holds at most this many image bytes in flight at once. */
 export const OWNER_IMAGES_MAX_TOTAL_BYTES = 32 * 1024 * 1024
 export const GatewaySnapshotSchema = z.object({
-  plan_gauge: PlanGaugeSchema.nullable().optional(),
+  plan_gauge: PlanGaugeSchema.nullable().optional(), ...PromptCacheUsageFields,
   session_id: z.string(), stored_session_id: z.string(), messages: z.array(ObjectSchema), message_count: z.number().int(),
   messages_omitted: z.boolean().optional().describe('TAL-2817: an attach that shows no rows (a control or a fence read): `messages` is empty, `message_count` stands.'),
   stored_rows: z.boolean().optional().describe("TAL-2817: `messages` are the chat's newest rows from its stored read, as `transcript` pages them, because its rows overflow one resume reply."),

@@ -18,6 +18,16 @@ import { CronBlueprintsSchema, CronBlueprintFillSchema, AgentHealthSchema, Syste
 const shared = (path: string): unknown => JSON.parse(readFileSync(resolve(import.meta.dirname, '../../../../contracts', path), 'utf8'))
 
 describe('contracts package', () => {
+  it('keeps live, cold and unknown cache status distinct on snapshots and usage', () => {
+    const examples = shared('fixtures/prompt-cache-status.json') as Record<string, { prompt_cache?: unknown }>
+    const { session } = shared('fixtures/web-native-todos.json') as { session: Record<string, unknown> }
+    for (const status of Object.values(examples)) {
+      expect(SessionSchema.parse({ ...session, ...status }).prompt_cache).toEqual(status.prompt_cache)
+      const frame = { event: 'metering', data: { usage: { input_tokens: 10, output_tokens: 3, estimated_cost: null, cache_read_tokens: 5, cache_write_tokens: 0, ...status } } }
+      expect(ChatEventSchema.safeParse(frame).success).toBe(true)
+    }
+    expect(SessionSchema.safeParse({ ...session, prompt_cache: { state: 'live', warm_until: 1e20, remaining_seconds: 1 } }).success).toBe(false)
+  })
   it('shares explicit native todo display values and counts while accepting older owner omission', () => {
     const fixture = shared('fixtures/web-native-todos.json') as { owner: Record<string, unknown>; public: Record<string, unknown>; session: Record<string, unknown> }
     const state = { ...fixture.owner, ...fixture.public }

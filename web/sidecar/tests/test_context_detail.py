@@ -203,6 +203,7 @@ try:
 except ImportError:  # an Agent before v0.23.2 has no window
     clock = None
 from talaria_sidecar.context_detail import project
+from talaria_sidecar.methods.chat import _usage
 
 def agent(provider, base_url, model, api_mode='chat_completions'):
     return SimpleNamespace(provider=provider, base_url=base_url, model=model, api_mode=api_mode, session_id='s1', _cache_ttl='1h',
@@ -232,7 +233,8 @@ out = {'older': project({'categories': [{'id': 'conversation', 'tokens': 1}]}).g
 if clock is not None:
     anthropic = lambda: agent('anthropic', 'https://api.anthropic.com', 'claude-sonnet-4-6', 'anthropic_messages')
     window = lambda a: asdict(clock.cache_window(a))
-    proven = window(turn(anthropic(), marked('1h'), write(t1h=4096), 1000.0))
+    live = turn(anthropic(), marked('1h'), write(t1h=4096), 1000.0)
+    proven = window(live)
     out['proven'] = [read(proven, now) for now in (1000.0, 4600.0)]
     declared = turn(anthropic(), marked('5m'), {'input_tokens': 5, 'output_tokens': 1, 'cache_creation_input_tokens': 4096}, 1000.0)
     out['declared'] = read(window(declared), 1100.0)
@@ -252,6 +254,10 @@ if clock is not None:
     compressed = turn(anthropic(), marked('1h'), write(t1h=4096), 1000.0)
     compressed.context_compressor.compression_count = 1
     out['compacted'] = read(window(compressed), 1000.0)
+    out['has_live_cache'] = hasattr(clock, 'prompt_cache_warm_until')
+    # A native warmer can renew a populated prefix between turns. Use the Agent's clock to fold that touch.
+    turn(live, marked('1h'), write(t1h=4096), 1050.0)
+    out['live_cache'] = [_usage(a).get('prompt_cache_warm_until') for a in (live, moved, compressed, unobserved)]
     class Broken:
         def prompt_cache_generation(self, session_id):
             raise sqlite3.OperationalError('synthetic storage failure')
@@ -304,6 +310,7 @@ def test_context_detail_projects_the_agents_prompt_cache_window(hermes_home):
     assert windows['invalid'] == [{**unknown, 'reason': 'invalid'}] * 5
     assert windows['odd_reason'] == {**unknown, 'reason': 'no_published_window'}
     assert windows['odd_tier'] == {**warm, 'tier': None}
+    assert windows['live_cache'] == ([4650.0, 0.0, 0.0, None] if windows['has_live_cache'] else [None] * 4)
     assert 's1' not in json.dumps({k: v for k, v in windows.items() if k != 'saved'})
 
     # A chat with no resident Agent reads its saved clock, checked by the Agent against the stored generation and session.
@@ -318,13 +325,20 @@ def test_context_detail_projects_the_agents_prompt_cache_window(hermes_home):
         result = proc.result('chat.context_detail', {'profile_home': str(hermes_home), 'session_id': 'stored', 'model': None, 'model_provider': None, 'workspace': None})
         assert_matches('chat.context_detail', result)
         return result['prompt_cache']
+    def deadline():
+        result = proc.result('chat.prompt_cache', {'profile_home': str(hermes_home), 'session_id': 'stored', 'model': None, 'model_provider': None})
+        assert_matches('chat.prompt_cache', result)
+        return result
     try:
         assert window() is None, 'a session that never touched a cache has no window'
+        assert deadline() == {}
         seed('stored')
         # The synthetic send time is long past, so the Agent's own rule classifies it at the real read time.
         assert {k: window()[k] for k in ('state', 'confidence', 'tier')} == {'state': 'expired', 'confidence': 'proven', 'tier': '1h'}
+        assert deadline() == ({'prompt_cache_warm_until': event['estimated_until']} if windows['has_live_cache'] else {})
         seed('stored', generation=7)
         assert (window()['state'], window()['reason']) == ('unknown', 'compacted')
+        assert deadline() == ({'prompt_cache_warm_until': 0} if windows['has_live_cache'] else {})
         seed('stored', session_id='another')
         assert (window()['state'], window()['reason']) == ('unknown', 'session_rotated')
     finally:

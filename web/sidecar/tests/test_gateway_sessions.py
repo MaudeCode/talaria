@@ -1406,6 +1406,14 @@ def test_plan_gauge_snapshot_is_read_from_this_owner_and_cleared_on_omission(nat
     assert owner.run(None, {"session_id": "chat", "action": "snapshot"})["snapshot"]["plan_gauge"] is None
 
 
+@pytest.mark.parametrize("deadline", [0, 1_800_000_001.25], ids=["cold", "live"])
+def test_native_snapshot_keeps_the_owners_cache_deadline(native_owner_stub, deadline):
+    owner = native_owner_stub
+    owner.info = {"usage": {"cache_warm_until": deadline}}
+    result = owner.run(None, {"session_id": "chat", "action": "snapshot"})
+    assert result["snapshot"].get("prompt_cache_warm_until") == deadline
+
+
 RAW_CONNECTION = {
     "op_id": "op-native", "seq": 3, "deadline_at": 1.0, "timeout_seconds": 1.0, "tool_call_id": "call-native",
     "targets": [

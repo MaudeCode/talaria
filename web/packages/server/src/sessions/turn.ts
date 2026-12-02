@@ -1,4 +1,4 @@
-import { applyPlanGauge, savedTerminalCwd, TERMINAL_CWD_KEY } from './session.js'
+import { applyPlanGauge, projectPromptCache, savedTerminalCwd, TERMINAL_CWD_KEY } from './session.js'
 /**
  * One agent turn: admission, pending-state persistence, the sidecar
  * `chat.start` call, live frame relay into the journal and stream channel,
@@ -223,11 +223,12 @@ interface ErrorClassification { label: string; type: string; hint: string }
 const COMPRESSION_EXHAUSTED: ErrorClassification = { label: 'Context compression exhausted', type: 'compression_exhausted', hint: 'The conversation context is too large to compress safely. Start a new conversation or retry with a narrower task.' }
 
 type ChatUsage = SidecarResult<'chat.start'>['usage']
-type UsageCounters = Pick<Session, 'input_tokens' | 'output_tokens' | 'estimated_cost' | 'cache_read_tokens' | 'cache_write_tokens'> & Partial<Pick<Session, 'plan_gauge'>>
+type UsageCounters = Pick<Session, 'input_tokens' | 'output_tokens' | 'estimated_cost' | 'cache_read_tokens' | 'cache_write_tokens'> & Partial<Pick<Session, 'plan_gauge'>> & Pick<ChatUsage, 'prompt_cache_warm_until'>
 
 /** The Agent's session counters onto a session's: a zero or missing reading keeps the figure it already has. */
 function applyAgentUsage(target: UsageCounters, usage: ChatUsage): void {
   applyPlanGauge(target, usage, true)
+  target.prompt_cache_warm_until = usage.prompt_cache_warm_until
   if (usage.prompt_tokens > 0) target.input_tokens = usage.prompt_tokens
   if (usage.completion_tokens > 0) target.output_tokens = usage.completion_tokens
   if (usage.estimated_cost_usd !== null) target.estimated_cost = usage.estimated_cost_usd
@@ -1038,7 +1039,7 @@ export class TurnRunner {
       if (!force && meter.sentAt !== null && now - meter.sentAt < METERING_INTERVAL_S) return
       meter.sentAt = now
       const tps = meter.deltas && meter.last > meter.first ? Math.round((meter.deltas / (meter.last - meter.first)) * 10) / 10 : null
-      await put('metering', { session_id: sessionId, usage: meteringUsage(liveUsage), tps, tps_available: tps !== null, estimated: false })
+      await put('metering', { session_id: sessionId, usage: { ...meteringUsage(liveUsage), prompt_cache: projectPromptCache(liveUsage.prompt_cache_warm_until, now) }, tps, tps_available: tps !== null, estimated: false })
     }
     const meterDelta = async (now = deps.now()): Promise<void> => {
       if (!meter.deltas) meter.first = now
@@ -1610,7 +1611,7 @@ export class TurnRunner {
       }
       if (result.tool_limit_reached) donePayload.terminal_reason = 'max_iterations'
       // TAL-397: the live meter ends on the persisted counters and turn rate.
-      await put('metering', { session_id: sessionId, usage: meteringUsage(s), tps: doneUsage.tps ?? null, tps_available: doneUsage.tps !== undefined, estimated: false })
+      await put('metering', { session_id: sessionId, usage: { ...meteringUsage(s), prompt_cache: projectPromptCache(result.usage.prompt_cache_warm_until, deps.now()) }, tps: doneUsage.tps ?? null, tps_available: doneUsage.tps !== undefined, estimated: false })
       // `done` released admission, so a follow-up message is accepted while the (up to two) title prompts run; the
       // channel and journal stay open for the `title` events (Python retired the worker before its title generation).
       await put('done', donePayload)

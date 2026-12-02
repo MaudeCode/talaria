@@ -312,6 +312,8 @@ interface SessionChannel {
   history: SessionChannelItem[]
   subscribers: Set<SessionChannelSubscriber>
   reap: NodeJS.Timeout | null
+  cacheExpiry: number | null
+  cacheTimer: NodeJS.Timeout | null
 }
 
 const SESSION_CHANNEL_HISTORY_MAX = 32
@@ -337,18 +339,57 @@ export class SessionChannels {
 
   private key(sessionId: string, profile = this.activeProfile()): string { return JSON.stringify([this.profileIdentity(profile), sessionId]) }
 
-  subscribe(sessionId: string, profile = this.activeProfile(), lastEventId?: string | null): SessionChannelSubscriber {
-    const channelKey = this.key(sessionId, profile)
+  private channel(channelKey: string): SessionChannel {
     let channel = this.channels.get(channelKey)
     if (!channel) {
-      channel = { token: randomBytes(8).toString('hex'), seq: 0, history: [], subscribers: new Set(), reap: null }
+      channel = { token: randomBytes(8).toString('hex'), seq: 0, history: [], subscribers: new Set(), reap: null, cacheExpiry: null, cacheTimer: null }
       this.channels.set(channelKey, channel)
     }
+    return channel
+  }
+
+  private reap(channelKey: string, channel: SessionChannel): void {
+    if (channel.reap || channel.subscribers.size) return
+    channel.reap = setTimeout(() => { this.channels.delete(channelKey) }, SESSION_CHANNEL_GRACE_MS)
+    channel.reap.unref()
+  }
+
+  private armCacheExpiry(channel: SessionChannel, sessionId: string, profile: string): void {
+    clearTimeout(channel.cacheTimer ?? undefined)
+    channel.cacheTimer = null
+    if (!channel.subscribers.size || channel.cacheExpiry === null) return
+    const delay = channel.cacheExpiry - Date.now()
+    channel.cacheTimer = setTimeout(() => {
+      // Node's timers cap at 2^31-1 ms. A long-lived estimate keeps one timer until its real expiry.
+      if (delay > 2_147_483_647) { this.armCacheExpiry(channel, sessionId, profile); return }
+      channel.cacheTimer = null
+      channel.cacheExpiry = null
+      this.emit(sessionId, 'session-updated', { session_id: sessionId, source: 'prompt_cache_expired' }, profile)
+    }, Math.max(1, Math.min(Math.ceil(delay), 2_147_483_647)))
+    channel.cacheTimer.unref()
+  }
+
+  /** Keep the earliest deadline a viewer may still display. Expiry reconciles through a fresh owner read. */
+  schedulePromptCacheExpiry(sessionId: string, profile: string, remainingSeconds: number): void {
+    const key = this.key(sessionId, profile)
+    const channel = this.channel(key)
+    const expiry = Date.now() + remainingSeconds * 1000
+    if (channel.cacheExpiry !== null && channel.cacheExpiry <= expiry) return
+    channel.cacheExpiry = expiry
+    this.armCacheExpiry(channel, sessionId, profile)
+    // The detail may arrive before its session stream connects.
+    this.reap(key, channel)
+  }
+
+  subscribe(sessionId: string, profile = this.activeProfile(), lastEventId?: string | null): SessionChannelSubscriber {
+    const channelKey = this.key(sessionId, profile)
+    const channel = this.channel(channelKey)
     if (channel.reap) { clearTimeout(channel.reap); channel.reap = null }
     const resumed = resumeSeq(channel, lastEventId)
     const queue = resumed === null ? [] : channel.history.slice(channel.history.length - (channel.seq - resumed))
     const sub: SessionChannelSubscriber = { queue, wake: null, closed: false, channelKey, initialCursor: cursorAt(channel, resumed ?? channel.seq) }
     channel.subscribers.add(sub)
+    if (!channel.cacheTimer) this.armCacheExpiry(channel, sessionId, profile)
     return sub
   }
 
@@ -358,9 +399,10 @@ export class SessionChannels {
     sub.wake?.()
     if (!channel) return
     channel.subscribers.delete(sub)
-    if (channel.subscribers.size || channel.reap) return
-    channel.reap = setTimeout(() => { this.channels.delete(sub.channelKey) }, SESSION_CHANNEL_GRACE_MS)
-    channel.reap.unref()
+    if (channel.subscribers.size) return
+    clearTimeout(channel.cacheTimer ?? undefined)
+    channel.cacheTimer = null
+    this.reap(sub.channelKey, channel)
   }
 
   /** History append and subscriber enqueue are one synchronous step, so delivery order cannot differ from history order. */

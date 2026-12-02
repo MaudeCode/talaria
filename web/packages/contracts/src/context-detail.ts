@@ -4,6 +4,15 @@ const Tokens = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).nulla
 /** TAL-1908: the Agent's label for a window it did not detect: `pinned` by `model.context_length`, or a `fallback` default. */
 export const ContextWindowSourceSchema = z.enum(['pinned', 'fallback'])
 export type ContextWindowSource = z.infer<typeof ContextWindowSourceSchema>
+/** The owner's estimated expiry in epoch seconds. Zero means cold. Omit when the owner has no lifetime to report. */
+export const PromptCacheDeadlineSchema = z.number().min(0).max(253_402_300_799)
+export const PromptCacheUsageFields = { prompt_cache_warm_until: PromptCacheDeadlineSchema.optional() }
+export const PromptCacheStatusSchema = z.discriminatedUnion('state', [
+  z.object({ state: z.literal('cold') }),
+  z.object({ state: z.literal('live'), warm_until: PromptCacheDeadlineSchema.positive(), remaining_seconds: PromptCacheDeadlineSchema.positive() }),
+]).describe('Server-owned prompt-cache state. A live deadline and its remaining time are measured in seconds.')
+export type PromptCacheStatus = z.infer<typeof PromptCacheStatusSchema>
+export const PromptCacheStatusFields = { prompt_cache: PromptCacheStatusSchema.optional() }
 export const ContextCategoryIdSchema = z.enum(['system_prompt', 'tool_definitions', 'rules', 'skills', 'mcp', 'subagent_definitions', 'memory', 'conversation'])
 const CacheTime = z.number().positive().max(Number.MAX_SAFE_INTEGER).describe('Epoch seconds.')
 /**

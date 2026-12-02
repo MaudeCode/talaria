@@ -385,7 +385,9 @@ export async function createDeps(opts: CreateDepsOptions): Promise<AppDeps> {
   // TAL-259: record when this server started stamping deliberate shrinks; older backups go to manual review.
   try { await recoveryStampingSince(storage.documents) } catch (error) { log(`[webui] WARNING: could not record recovery_stamping_since: ${(error as Error).message}`) }
   const screens = new ScreenService({ sidecar: () => sidecar, now, log })
+  const channels = new SessionChannels(activeProfile, profileHome)
   const sessions: SessionService = new SessionService({
+    channels,
     // TAL-2380: owner-only like the host terminal (TAL-2201): a session without owner authority is offered no screen.
     screen: async (profile) => ((await requestServerOwner()) ? screens.view(profileHome(profile ?? activeProfile())) : UNAVAILABLE_SCREEN),
     recoveryStampingSince: async () => await recoveryStampingSince(storage.documents),
@@ -560,7 +562,12 @@ export async function createDeps(opts: CreateDepsOptions): Promise<AppDeps> {
     }),
   })
   const uploads = new UploadInbox(blobs, blobs.kind === 'local' ? null : attachmentRoot)
-  const channels = new SessionChannels(activeProfile, profileHome)
+  sidecar?.onPromptCacheChanged?.(({ session_id, profile_home }) => {
+    void store.get(session_id, { metadataOnly: true, promote: false, cacheOnMiss: false }).then((session) => {
+      const profile = session.profile ?? 'default'
+      if (resolve(profileHome(profile)) === resolve(profile_home)) channels.emit(session_id, 'session-updated', { session_id, source: 'prompt_cache' }, profile)
+    }).catch(() => { /* a deleted or unreadable chat has no cache status to display */ })
+  })
   const pending = new PendingPrompts(events, now)
   // TAL-372: one durable record per piece of background work; a change refreshes every client showing the session.
   const backgroundStore = new BackgroundTaskStore(storage.documents, now, async (sid) => {

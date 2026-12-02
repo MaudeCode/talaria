@@ -124,6 +124,27 @@ def test_connector_privacy_requires_capable_agent_before_provider_or_agent_use(m
     assert "privacy-guard" not in chat._RUNS
 
 
+def test_prompt_cache_idle_renewal_only_notifies_for_the_current_agent(monkeypatch, tmp_path) -> None:
+    _patch(monkeypatch)
+    monkeypatch.setitem(sys.modules, "agent.prompt_cache_clock", types.SimpleNamespace(prompt_cache_warm_until=lambda agent: agent.cache_until))
+    monkeypatch.setitem(sys.modules, "gateway.session_usage", types.SimpleNamespace(plan_gauge=lambda agent: None, safe_warm_until=lambda agent: getattr(agent, "cache_until", None)))
+    stdout = io.BytesIO()
+    server = RpcServer({}, stdout=stdout)
+    sid = "idle-cache"
+    params = {**_params("cache-one", sid), "profile_home": str(tmp_path)}
+    assert chat.start(CallContext(server, 1, "chat.start"), params)["status"] == "completed"
+    first = FakeAgent.instances[-1]
+    assert chat.start(CallContext(server, 2, "chat.start"), {**params, "stream_id": "cache-two", "enabled_toolsets": ["file"]})["status"] == "completed"
+    current = FakeAgent.instances[-1]
+    assert current is not first
+    before = stdout.tell()
+    getattr(first, "prompt_cache_callback", lambda: None)()
+    assert stdout.tell() == before
+    getattr(current, "prompt_cache_callback", lambda: None)()
+    events = [json.loads(line) for line in stdout.getvalue()[before:].splitlines()]
+    assert events == [{"jsonrpc": "2.0", "method": "chat.prompt_cache_changed", "params": {"session_id": sid, "profile_home": str(tmp_path)}}]
+
+
 def test_a_finished_turn_never_interrupts_the_cached_agent(monkeypatch) -> None:
     _patch(monkeypatch)
     first = chat.start(Ctx(), _params("st-1"))
@@ -474,39 +495,25 @@ def test_a_turn_on_a_busy_session_never_shares_the_live_agent(monkeypatch) -> No
     _patch(monkeypatch)
     gate = threading.Event()
     started = threading.Event()
-    orig_init = FakeAgent.__init__
-
-    def init(self, **kwargs):
-        orig_init(self, **kwargs)
-        if len(FakeAgent.instances) == 1:
-            # A tool that ignores its interrupt: the stopped turn keeps running until the gate opens.
-            self.interrupt = lambda message, hard_cancel=False: self.interrupts.append((message, hard_cancel))
-            self.block = gate
-            started.set()
-
-    monkeypatch.setattr(FakeAgent, "__init__", init)
-    # A stand-in for the Agent's gateway approval registry: the successor's callback must survive the old run's unwind.
-    import sys, types
-    registry: dict[str, object] = {}
-    approval_mod = types.ModuleType("tools.approval")
-    approval_mod.register_gateway_notify = lambda key, cb: registry.__setitem__(key, cb)
-    approval_mod.unregister_gateway_notify = lambda key: registry.pop(key, None)
-    tools_pkg = types.ModuleType("tools")
-    tools_pkg.approval = approval_mod
-    monkeypatch.setitem(sys.modules, "tools", tools_pkg)
-    monkeypatch.setitem(sys.modules, "tools.approval", approval_mod)
-    first: dict = {}
-    worker = threading.Thread(target=lambda: first.update(chat.start(Ctx(), _params("st-10", "s-busy"))))
-    worker.start()
-    assert started.wait(5)
-    first_cb = registry.get("s-busy")
-    assert first_cb is not None
-    # The user stopped the first turn, which is still inside run_conversation; the second gets its own agent and does not
-    # clear its interrupt.
-    chat._run_for({"stream_id": "st-10"}).cancel.set()
-    second_ctx = Ctx()
     blocker = threading.Event()
     second_started = threading.Event()
+
+    class HeldAgent(FakeAgent):
+        def run_conversation(self, **kwargs):
+            # This tool ignores interrupts. The production bridge has registered before the run reaches it.
+            started.set()
+            gate.wait(5)
+            return super().run_conversation(**kwargs)
+
+    monkeypatch.setattr(chat, "_agent_class", lambda: HeldAgent)
+    # A stand-in for the Agent's gateway approval registry: the successor's callback must survive the old run's unwind.
+    registry: dict[str, object] = {}
+    approval_mod = types.ModuleType("approval.gate")
+    approval_mod.register_gateway_notify = lambda key, cb: registry.__setitem__(key, cb)
+    approval_mod.unregister_gateway_notify = lambda key: registry.pop(key, None)
+    monkeypatch.setitem(sys.modules, "approval.gate", approval_mod)
+    first: dict = {}
+    worker = threading.Thread(target=lambda: first.update(chat.start(Ctx(), _params("st-10", "s-busy"))))
 
     class SuccessorAgent(FakeAgent):
         def run_conversation(self, **kwargs):
@@ -514,20 +521,30 @@ def test_a_turn_on_a_busy_session_never_shares_the_live_agent(monkeypatch) -> No
             blocker.wait(5)
             return super().run_conversation(**kwargs)
 
-    monkeypatch.setattr(chat, "_agent_class", lambda: SuccessorAgent)
     second: dict = {}
-    successor = threading.Thread(target=lambda: second.update(chat.start(second_ctx, _params("st-11", "s-busy"))))
-    successor.start()
-    assert second_started.wait(5)
-    assert registry.get("s-busy") is not first_cb
-    successor_cb = registry.get("s-busy")
-    # The stale first run unwinds now: it no longer owns the session registration, so it leaves it alone.
-    gate.set()
-    worker.join(5)
-    assert first["status"] == "cancelled"
-    assert registry.get("s-busy") is successor_cb
-    blocker.set()
-    successor.join(5)
+    successor = threading.Thread(target=lambda: second.update(chat.start(Ctx(), _params("st-11", "s-busy"))))
+    worker.start()
+    try:
+        assert started.wait(5)
+        first_cb = registry.get("s-busy")
+        assert first_cb is not None
+        # The stop leaves the first turn in its tool. The successor must bind a separate Agent and callback.
+        chat._run_for({"stream_id": "st-10"}).cancel.set()
+        monkeypatch.setattr(chat, "_agent_class", lambda: SuccessorAgent)
+        successor.start()
+        assert second_started.wait(5)
+        successor_cb = registry.get("s-busy")
+        assert successor_cb is not None and successor_cb is not first_cb
+        gate.set()
+        worker.join(5)
+        assert first["status"] == "cancelled"
+        assert registry.get("s-busy") is successor_cb
+    finally:
+        gate.set()
+        blocker.set()
+        worker.join(5)
+        if successor.ident is not None:
+            successor.join(5)
     assert second["status"] == "completed"
     assert "s-busy" not in registry
     assert len(FakeAgent.instances) == 2

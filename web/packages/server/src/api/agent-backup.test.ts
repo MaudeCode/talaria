@@ -165,7 +165,11 @@ describe('Agent-home restore routes (TAL-2667)', () => {
     expect((await confirm(false)).status).toBe(400)
     expect((await confirm(true)).status).toBe(200)
     expect((await confirm(true)).status).toBe(200)
-    const status = AgentRestoreStatusSchema.parse(await (await s.get('/api/agent-backup/restore')).json())
+    const status = await vi.waitFor(async () => {
+      const settled = AgentRestoreStatusSchema.parse(await (await s.get('/api/agent-backup/restore')).json())
+      expect(settled.job?.state).toBe('partial')
+      return settled
+    })
     const expected = AgentRestoreStatusSchema.parse(JSON.parse(readFileSync(resolve(import.meta.dirname, '../../../../../contracts/fixtures/agent-restore.json'), 'utf8')))
     expect({ ...status, server: expected.server, job: { ...status.job, id: expected.job!.id, recovery_url: status.job?.recovery_url?.replace(id, expected.job!.id) } }).toEqual(expected)
     expect(sidecar.calls.filter(({ method }) => method === 'backup.restore')).toHaveLength(1)

@@ -30,6 +30,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from .. import agent_store
+from ..context_detail import prompt_cache_deadline
 from ..errors import InvalidParams, RpcError
 from ..home import _scope_stamp, profile_home_param, scoped_home, session_workspace
 from ..rpc import CallContext, WakeEvent
@@ -422,6 +423,14 @@ def _args_snapshot(args: Any) -> dict:
     return snap
 
 
+def _live_cache_deadline(agent: Any) -> float | None:
+    try:
+        from gateway.session_usage import safe_warm_until
+        return prompt_cache_deadline(safe_warm_until(agent))
+    except ImportError:
+        return None
+
+
 def _usage(agent: Any) -> dict:
     def _num(name: str):
         value = getattr(agent, name, None)
@@ -434,8 +443,10 @@ def _usage(agent: Any) -> dict:
         gauge = None
     cost = getattr(agent, "session_estimated_cost_usd", None)
     status = getattr(agent, "session_cost_status", None)
+    deadline = _live_cache_deadline(agent)
     return {
         **({"plan_gauge": gauge} if gauge is not None else {}),
+        **({"prompt_cache_warm_until": deadline} if deadline is not None else {}),
         "prompt_tokens": int(_num("session_prompt_tokens")),
         "completion_tokens": int(_num("session_completion_tokens")),
         "cache_read_tokens": int(_num("session_cache_read_tokens")),
@@ -1737,13 +1748,71 @@ def _stored_prompt_cache(db, tip: str, row: dict):
     except ImportError:
         return None
     try:
-        config = row.get("model_config")
-        config = json.loads(config) if isinstance(config, str) and config.strip() else config
-        config = config if isinstance(config, dict) else {}
         return stored_cache_window(row.get("prompt_cache_clock"), session_id=tip, generation=current_generation(agent_store.usage_store(db), tip),
-                                   saved_route=(config.get("provider"), config.get("base_url"), row.get("model")))
+                                   saved_route=_stored_cache_route(row))
     except Exception:  # noqa: BLE001 - a window nobody can check is unknown
         return {"confidence": "unknown", "reason": "storage_unavailable"}
+
+
+def _stored_cache_route(row: dict) -> tuple:
+    config = row.get("model_config")
+    config = json.loads(config) if isinstance(config, str) and config.strip() else config
+    config = config if isinstance(config, dict) else {}
+    return (config.get("provider"), config.get("base_url"), row.get("model"))
+
+
+def _prompt_cache_for_session(home: Path, sid: str, model, provider, base_url) -> float | None:
+    try:
+        from agent.prompt_cache_clock import current_generation, stored_prompt_cache_warm_until
+        from hermes_cli.route_identity import normalize_route_base_url
+    except ImportError:
+        return None
+
+    def route_changed(route) -> bool:
+        saved_provider, saved_url, saved_model = route
+        return ((bool(model and saved_model) and model != saved_model)
+                or (bool(provider and saved_provider) and provider != saved_provider)
+                or (bool(base_url and saved_url) and normalize_route_base_url(base_url) != normalize_route_base_url(saved_url)))
+
+    with _AGENT_CACHE_LOCK:
+        entry = _AGENT_CACHE.get(sid)
+        if entry and Path(entry[2]).resolve() == home:
+            agent = entry[0]
+            if route_changed((agent.provider, getattr(agent, "base_url", None), agent.model)):
+                return 0
+            return _live_cache_deadline(agent)
+    if not (home / "state.db").is_file():
+        return None
+    with scoped_home(home, read_only=True), agent_store.reader(home) as db:
+        tip = _execution_session_id(db, sid)
+        row = agent_store.session_row(db, tip) or {}
+        if not row.get("prompt_cache_clock"):
+            return None
+        route = _stored_cache_route(row)
+        if route_changed(route):
+            return 0
+        deadline = stored_prompt_cache_warm_until(row["prompt_cache_clock"], session_id=tip,
+                                                   generation=current_generation(agent_store.usage_store(db), tip), saved_route=route)
+        return prompt_cache_deadline(deadline)
+
+
+def _bind_prompt_cache(ctx: CallContext, home: Path, sid: str, agent: Any) -> None:
+    try:
+        from agent.prompt_cache_clock import prompt_cache_warm_until  # noqa: F401 - older Agents have no callback contract
+    except ImportError:
+        return
+    notify = getattr(getattr(ctx, "server", None), "notify", None)
+    if not callable(notify):
+        return
+
+    def changed() -> None:
+        # A callback is a read hint. It cannot write a deadline from an evicted Agent, a prior route or a prior generation.
+        with _AGENT_CACHE_LOCK:
+            entry = _AGENT_CACHE.get(sid)
+            if entry is not None and entry[0] is agent and entry[2] == home:
+                notify("chat.prompt_cache_changed", {"session_id": sid, "profile_home": str(home)})
+
+    agent.prompt_cache_callback = changed
 
 
 def _stored_context_detail(home: Path, session_id: str) -> dict:
@@ -2329,6 +2398,8 @@ def start(ctx: CallContext, params: dict) -> dict:  # noqa: PLR0915 - one turn, 
             """Claim the agent for this run under ``_AGENT_CACHE_LOCK``, so an eviction never releases it mid-turn."""
             run.prior_messages = getattr(bound, "_session_messages", None)
             run.agent = bound
+            if not params.get("ephemeral"):
+                _bind_prompt_cache(ctx, home, session_id, bound)
             if run.session_ended:
                 bound.skip_background_review = True
 
@@ -2982,6 +3053,15 @@ def register(registry) -> None:
             # TAL-887: a password manager this session unlocked locks again with it; other sessions keep theirs.
             _release_vault_session(session_id)
         return {"evicted": entry is not None}
+
+    @registry.method("chat.prompt_cache", requires_agent=False)
+    def prompt_cache_(ctx: CallContext, params: dict) -> dict:
+        try:
+            deadline = _prompt_cache_for_session(profile_home_param(params).resolve(), params["session_id"],
+                                                 params.get("model"), params.get("model_provider"), params.get("base_url"))
+        except Exception:  # a failed or unavailable cache read is unknown
+            deadline = None
+        return {"prompt_cache_warm_until": deadline} if deadline is not None else {}
 
     @registry.method("chat.context_detail", requires_agent=False)
     def context_detail_(ctx: CallContext, params: dict) -> dict:

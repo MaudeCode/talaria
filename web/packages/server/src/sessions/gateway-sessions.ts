@@ -1,7 +1,7 @@
 import { pickerEfforts, validReasoningEffort } from '../config/agent-config.js'
 import { applyPlanGauge } from './session.js'
 import { reasoningProjection } from './reasoning-display.js'
-import { CHECKPOINT_DIFF_MAX_BYTES, HandoffRefusalSchema, ReactionEmojiSchema, unavailableContextDetail, type ReactionState, type MessageReactionView, type CheckpointDiff, type SessionActivityPhase, type ContextDetail, type ApprovalInstructionOutcome } from '@maudecode/talaria-web-contracts'
+import { CHECKPOINT_DIFF_MAX_BYTES, HandoffRefusalSchema, PromptCacheDeadlineSchema, ReactionEmojiSchema, unavailableContextDetail, type ReactionState, type MessageReactionView, type CheckpointDiff, type SessionActivityPhase, type ContextDetail, type ApprovalInstructionOutcome } from '@maudecode/talaria-web-contracts'
 import { checkpointDiffFiles } from '../workspace/rollback.js'
 /** One native-owner seam. Talaria observes its history and never settles it into a local Session. */
 import type { QueueAdmissionFence } from './admission.js'
@@ -48,7 +48,7 @@ interface Target { sid: string; profile: string; home: string; key: string }
 type Batch = GatewayClarifyBatch & { remaining: string[] }
 interface Watch { stream: string; controller: AbortController; snapshot: GatewaySnapshot; batch: Batch | null; restarting: boolean; reconcile?: () => void }
 /** The attach-only transport outlives individual run projections while a viewer holds it. */
-interface Observation { controller: AbortController; snapshot: GatewaySnapshot; todoSequence: number; connectionSequence: number; replaying: boolean; completion: StreamFrame | null; listeners: Set<(frame: StreamFrame, parsed?: GatewaySessionResult) => void>; leases: number; ended: Promise<GatewaySessionResult>; ready: Promise<boolean>; sideResults: Map<string, { sequence: number; text: string }> }
+interface Observation { controller: AbortController; snapshot: GatewaySnapshot; todoSequence: number; connectionSequence: number; cacheSequence: number; cacheHint: number | undefined; cacheCold: boolean; replaying: boolean; completion: StreamFrame | null; listeners: Set<(frame: StreamFrame, parsed?: GatewaySessionResult) => void>; leases: number; ended: Promise<GatewaySessionResult>; ready: Promise<boolean>; sideResults: Map<string, { sequence: number; text: string }> }
 
 const ownerStreamPrefix = (home: string): string => `owner-${createHash('sha256').update(home).digest('hex').slice(0, 16)}-`
 const ownerStateId = (identity: string): string => `owner-${createHash('sha256').update(identity).digest('hex')}`
@@ -334,6 +334,23 @@ export class GatewaySessions {
     this.deps.channels.emit(target.sid, 'session-updated', { session_id: target.sid, source: 'native_owner' }, target.profile)
   }
 
+  private observePromptCache(target: Target, observation: Observation, event: Row, data: Row): void {
+    const snap = observation.snapshot
+    // Idle frames have no execution stamp. The authenticated attachment and replay cursor still own them.
+    if (observation.replaying || event.session_id !== target.sid || event.replay_epoch !== snap.replay_epoch
+        || event.authority_epoch !== undefined && event.authority_epoch !== snap.authority_epoch
+        || event.execution_generation !== undefined && event.execution_generation !== snap.execution_generation
+        || !Number.isSafeInteger(event.seq) || Number(event.seq) <= observation.cacheSequence) return
+    observation.cacheSequence = Number(event.seq)
+    const deadline = PromptCacheDeadlineSchema.safeParse(data.prompt_cache_warm_until).data
+    const cold = deadline === 0 && Object.keys(data).length === 1
+    if (observation.cacheHint === deadline && observation.cacheCold === cold) return
+    observation.cacheHint = deadline
+    observation.cacheCold = cold
+    // A renewal is an invalidation, so a delayed callback cannot install its obsolete route's deadline.
+    this.changed(target)
+  }
+
   /** TAL-1422: the plan an owner run's Live Activity shows, from the same resolved todo state the chat shows. */
   private ownerPlan(target: Target, snapshot: GatewaySnapshot): PlanProgress {
     return (this.nativeTodo(target, snapshot) ?? normalizeTodoSnapshot({ todos: [] }))!.plan_progress as PlanProgress
@@ -353,7 +370,7 @@ export class GatewaySessions {
     if (prior && !prior.controller.signal.aborted) return prior
     let readyResolve!: (ready: boolean) => void
     const ready = new Promise<boolean>((resolve) => { readyResolve = resolve })
-    const observation: Observation = { controller: new AbortController(), snapshot, todoSequence: 0, connectionSequence: snapshot.last_sequence, replaying: true, completion: null, listeners: new Set(), leases: 0, ready, sideResults: new Map(), ended: Promise.resolve({ state: 'unavailable', reason: 'owner_connection_lost', snapshot: null, receipt: null }) }
+    const observation: Observation = { controller: new AbortController(), snapshot, todoSequence: 0, connectionSequence: snapshot.last_sequence, cacheSequence: snapshot.last_sequence, cacheHint: snapshot.prompt_cache_warm_until, cacheCold: false, replaying: true, completion: null, listeners: new Set(), leases: 0, ready, sideResults: new Map(), ended: Promise.resolve({ state: 'unavailable', reason: 'owner_connection_lost', snapshot: null, receipt: null }) }
     this.observations.set(target.key, observation)
     this.noticeState(target, snapshot)
     observation.ended = (async () => {
@@ -378,6 +395,9 @@ export class GatewaySessions {
             if (!sameExecution(prior, result.snapshot)) observation.todoSequence = 0
             // The snapshot's open operation already holds every event up to its sequence.
             observation.connectionSequence = result.snapshot.last_sequence
+            observation.cacheSequence = result.snapshot.last_sequence
+            observation.cacheHint = result.snapshot.prompt_cache_warm_until
+            observation.cacheCold = false
             observation.snapshot = newerTodo(prior, result.snapshot) ? { ...result.snapshot, todo_state: prior.todo_state, last_sequence: prior.last_sequence } : result.snapshot
             observation.replaying = (frame.data as Row).replaying === true
             readyResolve(true)
@@ -452,10 +472,13 @@ export class GatewaySessions {
               if (held?.op_id === operation.data.op_id ? (operation.data.seq ?? 0) <= (held.seq ?? 0) : operation.data.settled) return
               observation.snapshot = { ...snap, pending_connection: operation.data.settled ? null : keepToolCall(operation.data, held) }
               this.changed(target)
+            } else if (event.type === 'session.usage') {
+              this.observePromptCache(target, observation, event, data)
             } else if (event.type === 'session.info') {
               if (data.authority_epoch !== observation.snapshot.authority_epoch || Number(data.execution_generation) < observation.snapshot.execution_generation) return
               const nextGeneration = Number(data.execution_generation) > observation.snapshot.execution_generation
               if (nextGeneration) observation.todoSequence = 0
+              if (nextGeneration) { observation.cacheHint = undefined; observation.cacheCold = false }
               observation.snapshot = { ...observation.snapshot, ...data,
                 ...(nextGeneration && observation.snapshot.todo_state ? { todo_state: { ...observation.snapshot.todo_state, revision: 0 } } : {}),
               }
@@ -1005,7 +1028,12 @@ export class GatewaySessions {
     const reasoningControl = await this.reasoningControl(target, result)
     // TAL-1908: the owner's RPC does not report how it got its window, so no route's label applies to it.
     const fields: Row = { ...base, context_window_source: null, plan_gauge: snapshot?.plan_gauge ?? null, show_reasoning: showReasoning, owner_attachment: { ...this.attachment({ ...result, model_change: this.currentModelChange(target, snapshot) }), ...(snapshot ? { connection: this.snapshotConnection(target, snapshot) } : {}), ...(reasoningControl ? { reasoning_control: reasoningControl } : {}) }, composer_state_key: ownerStateId(target.key), context_detail_key: this.contextDetailKey(target, snapshot), active_stream_id: stream, is_streaming: Boolean(stream) }
+    delete fields.prompt_cache
     if (snapshot) {
+      const attachment = this.observations.get(target.key)
+      const cold = attachment?.cacheCold && sameExecution(attachment.snapshot, snapshot)
+      const deadline = cold && (snapshot.prompt_cache_warm_until === undefined || snapshot.last_sequence <= attachment.cacheSequence) ? 0 : snapshot.prompt_cache_warm_until
+      Object.assign(fields, this.deps.service.promptCacheFields(target.sid, target.profile, deadline))
       fields.notices = this.nativeNotices(target, snapshot)
       fields.todo_state = this.nativeTodo(target, snapshot) ?? normalizeTodoSnapshot({ todos: [] })
       const observed = this.watches.get(target.key)?.snapshot

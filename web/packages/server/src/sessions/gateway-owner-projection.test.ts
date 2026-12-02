@@ -27,6 +27,48 @@ describe('canonical owner attachment', () => {
   afterEach(async () => { db.close(); await s.close() })
   const { post, observeOwner, holdOwnerReceipt } = ownerHelpers(() => ({ s, sidecar }))
 
+  it('classifies an elapsed native cache deadline as cold in the public snapshot', async () => {
+    sidecar.respond('gateway.session', () => attached(snapshot({ prompt_cache_warm_until: 1 })))
+    const response = await s.get(`/api/session?session_id=${sid}`)
+    expect(SessionEnvelopeSchema.parse(await response.json()).session.prompt_cache).toEqual({ state: 'cold' })
+  })
+
+  it('refreshes an idle native cache from the attached owner and excludes stale frames', async () => {
+    const first = 1_800_000_001
+    const renewed = 1_800_000_301
+    let snap = snapshot({ prompt_cache_warm_until: first })
+    let emit!: (frame: Omit<StreamFrame, 'seq'>) => void
+    const controller = new AbortController()
+    sidecar.respond('gateway.session', (params, send, opts) => {
+      if (params.action !== 'watch') return attached(snap)
+      emit = send
+      send({ event: 'snapshot', data: attached(snap) })
+      send({ event: 'replay_complete', data: {} })
+      return new Promise((resolve) => { opts.signal!.addEventListener('abort', () => { resolve(attached(snap)) }, { once: true }) })
+    })
+    const cache = async () => SessionEnvelopeSchema.parse(await (await s.get(`/api/session?session_id=${sid}`)).json()).session.prompt_cache
+    const changes = vi.spyOn(s.deps.channels, 'emit')
+    const usage = (seq: number, deadline: number, generation?: number) => {
+      emit({ event: 'event', data: { type: 'session.usage', session_id: sid, replay_epoch: snap.replay_epoch, seq, execution_generation: generation, payload: { prompt_cache_warm_until: deadline } } })
+    }
+    const observation = await s.deps.sessions.owner!.observe(sid, 'default', controller.signal)
+    try {
+      expect(await cache()).toMatchObject({ state: 'live', warm_until: first })
+      changes.mockClear()
+      snap = snapshot({ prompt_cache_warm_until: renewed, last_sequence: 5 })
+      usage(5, renewed)
+      expect(changes).toHaveBeenCalledWith(sid, 'session-updated', expect.objectContaining({ session_id: sid }), 'default')
+      expect(await cache()).toMatchObject({ state: 'live', warm_until: renewed })
+      changes.mockClear()
+      usage(6, first, 0)
+      usage(5, first)
+      expect(changes).not.toHaveBeenCalled()
+      snap = snapshot({ last_sequence: 7 })
+      usage(7, 0)
+      expect(await cache()).toEqual({ state: 'cold' })
+    } finally { controller.abort(); await observation!.ended }
+  })
+
   it('withholds native transcript projection until an in-flight Talaria admission has its receipt', async () => {
     let stored: StoredDocument | null = null, revision = 0
     const documents: DocumentBackend = {

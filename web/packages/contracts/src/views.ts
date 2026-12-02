@@ -1,4 +1,4 @@
-import { ContextWindowSourceSchema } from './context-detail.js'
+import { ContextWindowSourceSchema, PromptCacheStatusFields } from './context-detail.js'
 import { DelegationSettingsSchema } from './delegation.js'
 import { PlanGaugeSchema, PlanUsageSchema, ModelAllowanceSchema, ModelSectionsSchema } from './plan-usage.js'
 import { McpCostPolicySchema } from './mcp-cost-policy.js'
@@ -773,7 +773,7 @@ export const SidebarGroupSchema = z.object({ kind: SidebarGroupKindSchema, title
 export type SidebarGroup = z.infer<typeof SidebarGroupSchema>
 
 export const SessionSchema = z.looseObject({
-  plan_gauge: PlanGaugeSchema.nullable().optional(),
+  plan_gauge: PlanGaugeSchema.nullable().optional(), ...PromptCacheStatusFields,
   show_reasoning: z.boolean().optional().describe('Server-resolved display preference. Hidden reasoning is omitted from live events, history and activity scenes; older servers omit this field.'),
   activity_phase: SessionActivityPhaseSchema.optional(),
   refresh_after: z.number().int().positive().nullable().optional().describe('TAL-1760: seconds until a client rereads this detail, set only while a read-only delegated child is running (its state.db row has not ended and its parent\'s delegation still lists it). The next read after the child ends carries its settled scene and null. Older servers omit it.'),
@@ -881,7 +881,7 @@ export const SessionStatusSchema = z.looseObject({
   profile: NullableString.optional(), workspace: z.string().optional(), input_tokens: z.number().optional(), output_tokens: z.number().optional(), total_tokens: z.number().optional(), estimated_cost: NullableNumber.optional(), updated_at: UnixSeconds.optional(),
 })
 export type SessionStatus = z.infer<typeof SessionStatusSchema>
-export const SessionUsageSchema = z.looseObject({ plan_gauge: PlanGaugeSchema.nullable().optional(), input_tokens: z.number().optional(), output_tokens: z.number().optional(), total_tokens: z.number().optional(), estimated_cost: NullableNumber.optional(), model: NullableString.optional() })
+export const SessionUsageSchema = z.looseObject({ plan_gauge: PlanGaugeSchema.nullable().optional(), ...PromptCacheStatusFields, input_tokens: z.number().optional(), output_tokens: z.number().optional(), total_tokens: z.number().optional(), estimated_cost: NullableNumber.optional(), model: NullableString.optional() })
 
 export const ProjectSchema = z.looseObject({
   project_id: z.string(), name: z.string(), color: z.string().nullable().optional(), profile: NullableString.optional(), created_at: z.number().optional(),

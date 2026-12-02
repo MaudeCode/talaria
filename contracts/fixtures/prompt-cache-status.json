@@ -1,0 +1,5 @@
+{
+  "live": { "prompt_cache": { "state": "live", "warm_until": 1800000001.25, "remaining_seconds": 120.5 } },
+  "cold": { "prompt_cache": { "state": "cold" } },
+  "unknown": {}
+}

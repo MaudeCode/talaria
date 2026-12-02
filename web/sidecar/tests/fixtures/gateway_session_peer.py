@@ -691,6 +691,8 @@ async def probe_frame_limit(home, peer, desc):
 
 
 async def probe_model(home, peer, desc):
+    from agent import prompt_cache_clock
+
     sidecar = SidecarProcess(home)
     viewer = SidecarProcess(home)
     try:
@@ -710,7 +712,9 @@ async def probe_model(home, peer, desc):
             frame = await asyncio.to_thread(viewer.next_message, 20)
             assert frame["params"]["event"] == "snapshot", frame
             peer.release.set()
-            while True:
+            picked_model = False
+            cache_cold = not hasattr(prompt_cache_clock, "prompt_cache_warm_until")
+            while not (picked_model and cache_cold):
                 frame = await asyncio.to_thread(viewer.next_message, 20)
                 assert frame.get("id") != model_watch, f"the watch ended before the pick landed: {frame}"
                 data = frame.get("params", {}).get("data", {})
@@ -718,7 +722,9 @@ async def probe_model(home, peer, desc):
                     assert data.get("execution_generation") is None, data
                     assert data["payload"].get("status") is None, data
                     assert data["payload"]["model"] == "owner-fixture-picked", data
-                    break
+                    picked_model = True
+                if data.get("type") == "session.usage" and data.get("payload") == {"prompt_cache_warm_until": 0}:
+                    cache_cold = True
             viewer.request("rpc.cancel", {"id": model_watch})
             while (await asyncio.to_thread(viewer.next_message, 20)).get("id") != model_watch:
                 pass

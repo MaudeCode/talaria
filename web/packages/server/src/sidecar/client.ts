@@ -15,7 +15,8 @@ import { homedir } from 'node:os'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import {
-  RedactionPolicySchema, RPC_ERROR_CODES, RpcIncomingSchema, SIDECAR_METHODS, SIDECAR_RPC_VERSION,
+  ChatPromptCacheChangedSchema, RedactionPolicySchema, RPC_ERROR_CODES, RpcIncomingSchema, SIDECAR_METHODS, SIDECAR_RPC_VERSION,
+  type ChatPromptCacheChanged,
   type AgentRuntimeMetadata, type ChatReadiness, type RpcErrorObject, type RuntimeDescribe, type SidecarMethodName, type SidecarParams, type SidecarResult,
 } from '@maudecode/talaria-web-contracts'
 
@@ -84,6 +85,8 @@ export interface SidecarLike {
   recycle(reason: string): void
   /** Observe future validated handshakes, including import-failed runtimes that recovery can repair. */
   onHandshake?: (listener: (runtime: RuntimeDescribe) => void) => () => void
+  /** A resident Agent moved its expiry while no turn request needed to be open. */
+  onPromptCacheChanged?: (listener: (change: ChatPromptCacheChanged) => void) => void
   /** Run `gate` now when ready, then after every compatible handshake before the sidecar reports ready again. */
   addReadyGate?: (gate: ReadyGate) => Promise<void>
   /** Answer the sidecar's `server.*` requests with these handlers (TAL-1164); without them every one is METHOD_NOT_FOUND. */
@@ -172,6 +175,7 @@ export class SidecarClient implements SidecarLike {
   private nextId = 1
   private runtimeStatusSequence = 0
   private readonly handshakeListeners = new Set<(runtime: RuntimeDescribe) => void>()
+  private promptCacheChanged?: (change: ChatPromptCacheChanged) => void
   private readonly readyGates = new Set<ReadyGate>()
   private readonly pending = new Map<number, Pending>()
   private serverHandlers: SidecarServerHandlers = {}
@@ -187,6 +191,10 @@ export class SidecarClient implements SidecarLike {
   onHandshake(listener: (runtime: RuntimeDescribe) => void): () => void {
     this.handshakeListeners.add(listener)
     return () => { this.handshakeListeners.delete(listener) }
+  }
+
+  onPromptCacheChanged(listener: (change: ChatPromptCacheChanged) => void): void {
+    this.promptCacheChanged = listener
   }
 
   serveSidecarRequests(handlers: SidecarServerHandlers): void {
@@ -301,6 +309,10 @@ export class SidecarClient implements SidecarLike {
     }
     const message = incoming.data
     if ('method' in message) {
+      if (message.method === 'chat.prompt_cache_changed') {
+        const change = ChatPromptCacheChangedSchema.safeParse(message.params)
+        if (change.success) this.promptCacheChanged?.(change.data)
+      }
       if (message.method === 'redaction.policy') {
         const policy = RedactionPolicySchema.safeParse(message.params)
         if (policy.success) applyRedactionPolicy(policy.data)
