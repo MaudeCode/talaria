@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import fixture from '../test/fixtures/compaction-replay.json' with { type: 'json' }
 import carrier from '../test/fixtures/compaction-carrier.json' with { type: 'json' }
 import toolStub from '../test/fixtures/compaction-tool-stub.json' with { type: 'json' }
+import restatement from '../test/fixtures/compaction-restatement.json' with { type: 'json' }
 import { bootTestServer, openStateDb } from '../test/harness.js'
 import { Session } from './session.js'
 import { markerKind, mergeSessionMessagesAppendOnly, stateDbSeenId } from './merge.js'
@@ -383,5 +384,59 @@ describe('a compacted tool result reads as its archived original (TAL-1808)', ()
       db.exec(change)
       expect(toolContents(stateDbSessionRead(path, sid, { display: true }).rows)).toEqual([toolStub.stub])
     } finally { db.close(); rmSync(dir, { recursive: true, force: true }) }
+  })
+})
+
+// TAL-2818: Agent v0.23.6 re-states a request compaction cut mid-turn and folds the copy into the request's display slot.
+describe('a re-stated in-flight request reads once, as typed, on a detached import', () => {
+  const header = '[STILL IN PROGRESS — this is the active request, restated after the compaction boundary because it was not finished yet. Continue it; do not start over.]'
+  const image = { type: 'image_url', image_url: { url: 'data:image/png;base64,AA==' } }
+  const typed: Record<string, unknown> = { plain: restatement.request, parts: [{ type: 'text', text: restatement.request }, image], 'summary-tail': restatement.request, 'carrier-prior': restatement.request }
+  const text = (m: Record<string, unknown>): string => JSON.stringify(m.content)
+  let dir: string, path: string, db: DatabaseSync
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'compaction-restatement-')); path = join(dir, 'state.db')
+    db = openStateDb(path); db.exec([...restatement.schema, ...restatement.inserts].join('\n'))
+  })
+  afterEach(() => { db.close(); rmSync(dir, { recursive: true, force: true }) })
+  const display = (sid: string) => stateDbSessionRead(path, sid, { display: true }).rows
+
+  it('shows each request once as typed beside each handoff on the API, while the model keeps the frame', async () => {
+    const server = await bootTestServer()
+    const store = openStateDb(join(server.state, 'state.db'))
+    try {
+      store.exec([...restatement.schema, ...restatement.inserts].join('\n'))
+      for (const [sid, request] of Object.entries(typed)) {
+        const res = await server.get(`/api/session?session_id=${sid}`)
+        expect(res.status).toBe(200)
+        const messages = ((await res.json()) as { session: { messages: Record<string, unknown>[] } }).session.messages
+        expect(messages.filter((m) => m.role === 'user').map((m) => m.content), sid).toEqual(['Older request', request])
+        expect(messages.filter((m) => text(m).includes('Inspect every shard')), sid).toHaveLength(1)
+        expect(messages.filter((m) => text(m).includes(header.slice(0, 20))), sid).toEqual([])
+        const handoffs = db.prepare('SELECT COUNT(*) AS n FROM messages WHERE session_id = ? AND _compressed_summary = 1').get(sid)!.n
+        expect(messages.filter((m) => m._marker_kind === 'context_compaction'), sid).toHaveLength(Number(handoffs))
+        expect(stateDbSessionRead(path, sid).rows.some((m) => text(m).includes(header)), sid).toBe(true)
+      }
+    } finally { store.close(); await server.close() }
+  })
+
+  it.each(Object.keys(typed))('gives the %s request the typed row\'s identity and each handoff its own', (sid) => {
+    const rows = display(sid)
+    const typedRow = db.prepare('SELECT MIN(id) AS id FROM messages WHERE session_id = ? AND message_uid = ?').get(sid, `${sid}-3`)!.id
+    expect(rows.find((m) => text(m).includes('Inspect every shard'))?._state_db_row_id).toBe(typedRow)
+    const handoffs = (db.prepare('SELECT id FROM messages WHERE session_id = ? AND _compressed_summary = 1 ORDER BY id').all(sid)).map((r) => r.id)
+    expect(rows.filter((m) => markerKind(m)).map((m) => m._state_db_row_id).sort()).toEqual(handoffs)
+  })
+
+  it('keeps a typed frame lookalike as written', () => {
+    expect(display('lookalike').map((m) => m.content)).toEqual([restatement.lookalike])
+  })
+
+  it.each([
+    ['an older Agent leaves the re-statement in its own slot', 'UPDATE messages SET display_order = id WHERE id = (SELECT MAX(id) FROM messages WHERE session_id = \'plain\')'],
+    ['the slot\'s typed row says something else', 'UPDATE messages SET content = \'An edited request\' WHERE session_id = \'plain\' AND message_uid = \'plain-3\' AND active = 0'],
+  ])('shows the re-statement as stored when %s', (_, change) => {
+    db.exec(change)
+    expect(display('plain').filter((m) => m.role === 'user').at(-1)?.content).toBe(`${header}\n${restatement.request.trim()}`)
   })
 })

@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "A request the Agent restated after compacting a running turn now shows once in imported session transcripts, exactly as it was typed, without the Agent's continuation note.",
+      "highlight": false,
+      "components": [
+        "web"
+      ]
+    }
+  ]
+}
