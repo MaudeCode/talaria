@@ -2,9 +2,10 @@
 
 import os
 import sys
-import types
 
 import pytest
+
+from conftest import stub_agent_cli
 
 
 @pytest.mark.parametrize("managed", [True, False])
@@ -26,8 +27,7 @@ def test_runtime_resolves_managed_tools_before_agent_import(tmp_path, monkeypatc
     for name in ("pm", "run_agent"):
         monkeypatch.setitem(sys.modules, name, None)  # restored, or removed, after the test
         del sys.modules[name]
-    monkeypatch.setitem(sys.modules, "hermes_cli", types.ModuleType("hermes_cli"))
-    monkeypatch.setitem(sys.modules, "hermes_cli.auth", types.ModuleType("hermes_cli.auth"))
+    stub_agent_cli(monkeypatch)
     monkeypatch.setattr(runtime_module, "read_agent_revision", lambda agent_dir, module_path: None)  # no git checkout here
     monkeypatch.setenv("PATH", "/usr/bin")
     runtime = runtime_module.AgentRuntime(tmp_path / "home", agent)

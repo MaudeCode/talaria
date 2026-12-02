@@ -980,6 +980,7 @@ def run_git(command,args,**kw):
     if runtime_importable:
         (root / 'run_agent.py').write_text('class AIAgent: pass\n')
         (modules / 'auth.py').write_text('')
+        (modules / 'models.py').write_text('')  # The native model catalog the runtime imports before run_agent.
         # The native free-tier worker, idle until retirement stops it; never borrowed from the installed Agent.
         (modules / 'guest_handoff.py').write_text('import threading\n_stop = threading.Event()\n'
             'def start_worker():\n    _stop.clear(); worker = threading.Thread(target=_stop.wait, daemon=True); worker.start(); return worker\n'
