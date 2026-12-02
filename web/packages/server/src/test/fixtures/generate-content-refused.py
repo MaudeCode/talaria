@@ -1,10 +1,10 @@
-"""Generate a state.db snapshot of two safety-refused chats as the released, unmodified Agent v0.23.2 stores them (TAL-2057).
+"""Generate a state.db snapshot of two safety-refused chats as the released, unmodified Agent v0.23.5 stores them (TAL-2057).
 
 Usage: <agent-python> generate-content-refused.py <agent-checkout>
 No model calls, account data or live store; fixed IDs and clock make the fixture reproducible. Both refusals are written by the
-Agent's own code: `retained` by the owner retention a current build runs after a refused turn
-(`hermes_state_rewind.retain_refused_turn_for_display`), `repaired` by the repair a writable `SessionDB` open runs on a chat an
-older build locked (`hermes_state_legacy_refusal`, keyed on the `failed_turn` boundary that build wrote).
+Agent's own storage interface: `retained` by the owner retention a current build runs after a refused turn
+(`messages.retain_refused_turn_for_display`), `repaired` by the one-time repair a writable store open runs on a chat an older
+build locked (`legacy_refusal`, keyed on the `failed_turn` boundary that build wrote).
 """
 from contextlib import closing
 import json
@@ -19,37 +19,39 @@ agent = Path(sys.argv[1]).resolve()
 sys.path.insert(0, str(agent))
 with tempfile.TemporaryDirectory(prefix="tal2057-content-refused-") as home:
     os.environ["HERMES_HOME"] = home
-    from hermes_state import SessionDB
-    from hermes_state_rewind import retain_refused_turn_for_display
+    from persistence.conversation.messages import NewMessage, TranscriptRead, TranscriptView
+    from persistence.conversation.sessions import NewSession
+    from persistence_assembly import open_persistence, profile_scope
     from agent.turn_failure_copy import CONTENT_REFUSED_NOTICE, FAILED_TURN_DISPLAY_KIND
 
     path = Path(home) / "state.db"
+    scope = profile_scope(home=Path(home))
     answered = [{"role": "user", "content": "Plan the trip"}, {"role": "assistant", "content": "Here is the plan."}]
 
-    def stamped(messages, prefix):
+    def append(store, sid, messages, prefix):
         for i, msg in enumerate(messages, 1):
-            msg.update(timestamp=999 + i, message_uid=f"{prefix}-{i}")
-        return messages
+            store.messages.append(sid, NewMessage.from_live({**msg, "timestamp": 999 + i, "message_uid": f"{prefix}-{i}"}))
 
-    with closing(SessionDB(path)) as db:
-        with patch("hermes_state_sessions.time.time", return_value=1000):
-            db.create_session("retained", source="cli")
-            db.create_session("repaired", source="cli")
+    with closing(open_persistence(scope, eager=True)) as store:
+        with patch("time.time", return_value=1000):
+            store.sessions.create(NewSession(session_id="retained", source="cli"))
+            store.sessions.create(NewSession(session_id="repaired", source="cli"))
         # A current build flushed the refused ask at turn start, then its owner retains it for display only.
-        db.append_messages_batch("retained", stamped([*answered, {"role": "user", "content": "The refused ask"}], "retained"))
-        boundary = db.get_messages("retained")[-1]["id"]
-        assert retain_refused_turn_for_display(db, "retained", notice=CONTENT_REFUSED_NOTICE, boundary_row_id=boundary)
+        append(store, "retained", [*answered, {"role": "user", "content": "The refused ask"}], "retained")
+        boundary = store.messages.read_transcript("retained", TranscriptRead())[-1].as_wire_row()["id"]
+        assert store.messages.retain_refused_turn_for_display("retained", notice=CONTENT_REFUSED_NOTICE, boundary_row_id=boundary)
         # An older build closed the refused turn with a failed-turn boundary naming the refusal, and left it in the context.
         legacy = {"role": "assistant", "content": "Your request was not processed. Send it again if you still want me to carry it out.",
                   "display_kind": FAILED_TURN_DISPLAY_KIND, "display_metadata": {"error_surface": {"code": "content_policy_blocked"}}}
-        db.append_messages_batch("repaired", stamped([*answered, {"role": "user", "content": "The refused ask"}, legacy], "repaired"))
+        append(store, "repaired", [*answered, {"role": "user", "content": "The refused ask"}, legacy], "repaired")
     # The repair runs when a writable store opens; this store marked itself repaired when it was created, so let it look again.
     with sqlite3.connect(path) as conn:
         conn.execute("DELETE FROM state_meta WHERE key LIKE 'legacy_refusal_repair%'")
-    with closing(SessionDB(path)) as db:
+    with closing(open_persistence(scope, eager=True)) as store:
         # A surface showing either chat reads its display rows, which indexes the refused ask for read-only readers.
         for sid in ("retained", "repaired"):
-            assert [m["content"] for m in db.get_messages(sid, include_compacted=True)][-1] == "The refused ask"
+            rows = store.messages.read_transcript(sid, TranscriptRead(view=TranscriptView.DISPLAY))
+            assert [row.as_wire_row()["content"] for row in rows][-1] == "The refused ask"
 
     def sql_value(value):
         if value is None:
@@ -66,6 +68,6 @@ with tempfile.TemporaryDirectory(prefix="tal2057-content-refused-") as home:
         tables = ("sessions", "messages", "system_prompts")
         definitions = [row[0] for row in conn.execute("SELECT sql FROM sqlite_master WHERE tbl_name IN (?, ?, ?) AND type IN ('table', 'index') AND sql IS NOT NULL ORDER BY type DESC, name", tables)]
         inserts = [f'INSERT INTO "{table}" VALUES({",".join(sql_value(v) for v in row)});' for table in tables for row in conn.execute(f'SELECT * FROM "{table}" ORDER BY rowid')]
-    fixture = {"agentRevision": "ae2a81ccc00e9b7c06301523e5bb09608397149c", "agentRelease": "v0.23.2", "notice": CONTENT_REFUSED_NOTICE,
+    fixture = {"agentRevision": "a428f5344f777ccafe389c79d5b09384abef1437", "agentRelease": "v0.23.5", "notice": CONTENT_REFUSED_NOTICE,
                "schema": (";\n".join(definitions) + ";").splitlines(), "inserts": inserts}
     Path(__file__).with_name("content-refused.json").write_text(json.dumps(fixture, indent=2) + "\n")
