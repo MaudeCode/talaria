@@ -1,0 +1,10 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Plugin dashboards that answer API requests keep working on Hermes Agent v0.23.5.",
+      "highlight": false,
+      "components": ["web"]
+    }
+  ]
+}

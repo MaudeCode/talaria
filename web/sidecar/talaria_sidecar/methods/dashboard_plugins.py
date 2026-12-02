@@ -51,8 +51,10 @@ def close_dashboard_sources():
 
 
 def _api_source(root, api, source):
-    """Give the unchanged native loader a private, stable copy of the bytes we verified.
+    """Return the absolute path of a private, stable copy of the bytes we verified.
 
+    The native host joins it onto the admitted dashboard directory, which yields this path,
+    so its moved-home guard still judges that directory while it executes only these bytes.
     Preserve the plugin module's original location for relative resources and tracebacks.
     Content-addressing reuses its cached app; retain files through timeouts/late host work,
     bounded by count/bytes and owned by the sidecar until shutdown.
@@ -85,7 +87,7 @@ def _api_source(root, api, source):
             if path is not None:
                 path.unlink(missing_ok=True)
             raise RpcError('Agent dashboard source unavailable', condition='plugin_host_unavailable') from exc
-        _SOURCES[key] = (str(path.parent), path.name)
+        _SOURCES[key] = str(path)
         _SOURCE_BYTES += len(payload)
         return _SOURCES[key]
 
@@ -179,7 +181,9 @@ def _plugins(home):
         # The existing Web protocol's panel opt-in distinguishes Web documents from native Desktop SDK bundles.
         panel = manifest.get('panel')
         compatible = isinstance(panel, str) and len(panel) <= 256 and _path(panel) and panel.startswith(('dist/', 'static/')) and panel.endswith('.html')
-        out.append({**plugin, '_dir': str(root), '_asset_anchor': str(anchor), 'panel': panel if compatible else None,
+        # The Agent's moved-home guard judges the directory it admitted, by the name it scanned (TAL-2795).
+        out.append({**plugin, '_dir': str(root), '_admitted_dir': str(plugin['_dir']), '_asset_anchor': str(anchor),
+                    'panel': panel if compatible else None,
                     'enabled': _plugin_api_mount_skip_reason(plugin, enabled, disabled) is None})
     return out
 
@@ -239,11 +243,11 @@ def _request(ctx, plugin, params, *, require_panel=True, timeout=10.0):
     method = params.get('method', 'GET')
     if method not in {'GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'}:
         raise InvalidParams('Unsupported plugin HTTP method')
-    root, snapshot_api = _api_source(plugin['_dir'], api, source)
+    snapshot = _api_source(plugin['_dir'], api, source)
     ctx.check_cancelled()
     try:
         result = get_plugin_manager()._plugin_host().asgi_request(
-            plugin['name'], root, snapshot_api, method, path, query, headers, body,
+            plugin['name'], plugin['_admitted_dir'], snapshot, method, path, query, headers, body,
             timeout=timeout, authenticated=True)
     except TimeoutError:
         ctx.check_cancelled()
