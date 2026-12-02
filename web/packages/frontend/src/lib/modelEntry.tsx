@@ -30,6 +30,15 @@ function allowanceLabel(allowance: ModelEntry['allowance'], locale?: string): st
   return [level, state?.({}, options)].filter(Boolean).join(' · ')
 }
 
+function comparisonLabel(allowance: ModelEntry['allowance'], locale?: string): string {
+  const cost = allowance?.cost_comparison
+  if (!cost) return ''
+  const options = locale && isLocale(locale) ? { locale } : undefined
+  const format = new Intl.NumberFormat(options?.locale, { maximumFractionDigits: 1 })
+  const multiplier = cost.multiplier < 0.1 ? `<${format.format(0.1)}` : format.format(cost.multiplier)
+  return m.plan_cost_comparison({ multiplier, model: cost.basis.name }, options)
+}
+
 /** Localized wording for the server's configured role (TAL-2258): Main, or Fallback N. */
 function roleLabel(role: ModelEntry['configured_role'], locale?: string): string {
   if (!role) return ''
@@ -37,13 +46,8 @@ function roleLabel(role: ModelEntry['configured_role'], locale?: string): string
   return role.kind === 'main' ? m.model_role_main({}, options) : m.model_role_fallback({ position: String(role.position) }, options)
 }
 
-/** The row's secondary text: its configured role, then its allowance. */
-function optionDetail(entry: ModelEntry, locale?: string): string {
-  return [roleLabel(entry.configured_role, locale), allowanceLabel(entry.allowance, locale)].filter(Boolean).join(' · ')
-}
-
 export function modelOptionLabel(entry: ModelEntry, locale?: string): string {
-  return [entry.label ?? entry.id, optionDetail(entry, locale)].filter(Boolean).join(' · ')
+  return [entry.label ?? entry.id, roleLabel(entry.configured_role, locale), allowanceLabel(entry.allowance, locale), comparisonLabel(entry.allowance, locale)].filter(Boolean).join(' · ')
 }
 
 /** Shared noninteractive content for MenuRadioItem, Select options and model-choice buttons. */
@@ -52,12 +56,18 @@ export function ModelOptionContent({ entry }: { entry: ModelEntry }) {
   const name = entry.label ?? entry.id
   const role = roleLabel(entry.configured_role, locale)
   const allowance = allowanceLabel(entry.allowance, locale)
-  if (!role && !allowance) return <span className="min-w-0 truncate" title={name}>{name}</span>
+  const comparison = comparisonLabel(entry.allowance, locale)
+  if (!role && !allowance && !comparison) return <span className="min-w-0 truncate" title={name}>{name}</span>
   const tone = entry.allowance?.state === 'blocked' ? 'text-error' : entry.allowance?.state === 'credits' ? 'text-warning' : 'text-muted'
-  return <span className="flex min-w-0 flex-1 items-center gap-1.5 pe-0.5" title={modelOptionLabel(entry, locale)}>
-    <span className="min-w-0 flex-1 truncate">{name}</span>
-    {' · '}
-    <span className="max-w-[65%] shrink-0 whitespace-normal text-end text-xs leading-tight text-muted">{role}{role && allowance && ' · '}{allowance && <span className={tone}>{allowance}</span>}</span>
+  return <span className="flex min-w-0 flex-1 flex-col gap-0.5 pe-0.5" title={modelOptionLabel(entry, locale)}>
+    <span className="flex min-w-0 items-center gap-1.5">
+      <span className="min-w-0 flex-1 truncate">{name}</span>
+      {(role || allowance) && <>
+        {' · '}
+        <span className="max-w-[65%] shrink-0 whitespace-normal text-end text-xs leading-tight text-muted">{role}{role && allowance && ' · '}{allowance && <span className={tone}>{allowance}</span>}</span>
+      </>}
+    </span>
+    {comparison && <span className="whitespace-normal text-xs leading-tight text-muted [overflow-wrap:anywhere]">{comparison}</span>}
   </span>
 }
 

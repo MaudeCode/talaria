@@ -1082,6 +1082,7 @@
 	"personality_cleared": "Osobnost očištěna",
 	"personality_set": "Osobnost: ",
 	"personality_switch_hint": "\n\nPoužijte `/personality <název>` pro přepnutí nebo `/personality none` pro vymazání.",
+	"plan_cost_comparison": "{multiplier}× oproti {model}",
 	"plugins_active_provider": "Aktivní (poskytovatel)",
 	"plugins_add": "Přidat plugin",
 	"plugins_builtin": "Vestavěné",

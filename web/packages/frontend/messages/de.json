@@ -1042,6 +1042,7 @@
 	"personality_cleared": "Persönlichkeit gelöscht",
 	"personality_set": "Persönlichkeit: ",
 	"personality_switch_hint": "\n\nNutze `/personality <name>` zum Wechseln, oder `/personality none` zum Löschen.",
+	"plan_cost_comparison": "{multiplier}× im Vergleich zu {model}",
 	"plugins_active_provider": "Aktiv (Anbieter)",
 	"plugins_add": "Plugin hinzufügen",
 	"plugins_builtin": "Integriert",

@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { PlanUsage } from '@maudecode/talaria-web-contracts'
+import type { Models, PlanUsage } from '@maudecode/talaria-web-contracts'
 import { describe, expect, it } from 'vitest'
 import { FakeSidecar } from '../sidecar/fake.js'
 import { bootTestServer } from '../test/harness.js'
@@ -9,7 +9,12 @@ const native = JSON.parse(readFileSync(new URL('../../../../../contracts/fixture
 const windowPlan = JSON.parse(readFileSync(new URL('../../../../sidecar/tests/fixtures/nous-window-plan-v0.23.6.json', import.meta.url), 'utf8')) as {
   models: string[]
   plan_usage: Omit<PlanUsage, 'top_tier_model_ids'>
+  usage_basis: string
+  usage_basis_name: string
+  usage_multipliers: Record<string, number>
 }
+
+const comparison = { basis: { model_id: windowPlan.usage_basis, name: windowPlan.usage_basis_name }, multipliers: windowPlan.usage_multipliers }
 
 async function setup() {
   let current = native
@@ -20,11 +25,11 @@ async function setup() {
   sidecar.respond('providers.auth_status', () => ({ status: { logged_in: true } }))
   sidecar.respond('plugins.providers', () => ({ providers: [] }))
   sidecar.respond('providers.local_models', () => ({ provider_id: '', models: [], current_endpoint: null }))
-  sidecar.respond('providers.model_ids', (p) => ({ provider: p.provider, model_ids: ['large', 'included', 'free'], ...current }))
+  sidecar.respond('providers.model_ids', (p) => ({ provider: p.provider, model_ids: [], ...(p.provider === 'nous' ? { model_ids: ['large', 'included', 'free'], ...current } : {}) }))
   const s = await bootTestServer({ sidecar, now: () => clock })
   const home = s.deps.profileHome('default')
   writeFileSync(join(home, 'config.yaml'), '# synthetic plan config\n')
-  return { s, home, sidecar, setSnapshot: (next: Record<string, unknown>) => { current = next; clock += 46 } }
+  return { s, home, sidecar, setSnapshot: (next: Record<string, unknown>, advance = 46) => { current = next; clock += advance } }
 }
 
 describe('native plan allowance (TAL-1508)', () => {
@@ -47,7 +52,7 @@ describe('native plan allowance (TAL-1508)', () => {
     { remaining: 0, creditsPay: true, state: 'credits' },
     { remaining: 0, creditsPay: false, state: 'blocked' },
   ])('projects a cold v0.23.6 window catalog with $remaining left and credits=$creditsPay', async ({ remaining, creditsPay, state }) => {
-    const { s, home, setSnapshot } = await setup()
+    const { s, setSnapshot } = await setup()
     setSnapshot({
       model_ids: [...windowPlan.models, 'unavailable'], metadata_status: 'current',
       plan_usage: { ...windowPlan.plan_usage, top_tier_model_ids: [], credits_pay: creditsPay,
@@ -55,17 +60,25 @@ describe('native plan allowance (TAL-1508)', () => {
       },
       usage_levels: { free: 'free', subscribed: 'free' },
       usage_window_model_ids: [...windowPlan.models, 'unavailable'], unavailable_model_ids: ['unavailable'],
+      usage_comparison: { ...comparison, multipliers: { ...comparison.multipliers, free: 2, subscribed: 2, unavailable: 2, 'saved-outside-catalog': 2 } },
     })
     try {
-      const g = (await s.deps.catalog.pickerModels(home, 'default')).groups.find((group) => group.provider_id === 'nous')!
+      const response = await s.get('/api/models')
+      expect(response.status).toBe(200)
+      const g = ((await response.json()) as Models).groups.find((group) => group.provider_id === 'nous')!
       expect(g.plan_usage?.gauges.find((gauge) => gauge.scope === 'all')?.left_fraction).toBe(remaining)
       const allowance = (id: string) => g.models.find((model) => model.bare_id === id)?.allowance
       expect(allowance('included')).toMatchObject({ state, usage_level: null })
+      if (state === 'included') expect(allowance('included')).toMatchObject({ cost_comparison: { basis: comparison.basis, multiplier: comparison.multipliers.included } })
+      else expect(allowance('included')).not.toHaveProperty('cost_comparison')
       expect(allowance('without-multiplier')).toMatchObject({ state, usage_level: null })
       expect(allowance('free')).toMatchObject({ state: 'free', usage_level: 'free' })
       expect(allowance('subscribed')).toMatchObject({ state: 'free', usage_level: null })
       expect(allowance('unavailable')).toMatchObject({ state: 'blocked' })
       expect(allowance('saved-outside-catalog')).toMatchObject({ state: 'unknown', resets_at_ms: null })
+      for (const id of ['without-multiplier', 'free', 'subscribed', 'unavailable', 'saved-outside-catalog']) {
+        expect(allowance(id)).not.toHaveProperty('cost_comparison')
+      }
     } finally { await s.close() }
   })
   it.each([[true, 'credits'], [false, 'blocked'], [null, 'unknown']] as const)('uses only native credits_pay=%s for exhausted allowance', async (credits, state) => {
@@ -133,6 +146,43 @@ describe('native plan allowance (TAL-1508)', () => {
       expect(g.plan_usage).toBeNull()
       expect(g.models.every((m) => m.allowance?.usage_level === null)).toBe(true)
       expect(g.sections).toBeUndefined()
+    } finally { await t.s.close() }
+  })
+
+  it('keeps the window comparison scoped to the current account and Nous route', async () => {
+    const t = await setup()
+    const snapshot = {
+      model_ids: windowPlan.models, metadata_status: 'current', usage_window_model_ids: windowPlan.models,
+      usage_comparison: comparison, plan_usage: { ...windowPlan.plan_usage, top_tier_model_ids: [], gauges: [
+        { label: 'day', title: 'Today', scope: 'all', left_fraction: 0.7, style: 'green', resets_at_ms: null },
+      ] },
+    }
+    t.setSnapshot(snapshot)
+    t.sidecar.respond('config.get', (p) => ({ path: join(p.profile_home, 'config.yaml'), exists: true, config: {
+      model: { provider: 'nous', default: 'included' }, providers: { openrouter: { models: ['included'] } },
+    } }))
+    const picker = async () => {
+      const response = await t.s.get('/api/models/picker')
+      expect(response.status).toBe(200)
+      return (await response.json()) as Models
+    }
+    try {
+      const sameModel = (catalog: Models, provider: string) => catalog.groups.find((group) => group.provider_id === provider)?.models.find((model) => model.bare_id === 'included')
+      const first = await picker()
+      expect(sameModel(first, 'nous')?.allowance).toMatchObject({ cost_comparison: { basis: comparison.basis, multiplier: comparison.multipliers.included } })
+      expect(sameModel(first, 'openrouter')).toMatchObject({ bare_id: 'included', provider_id: 'openrouter' })
+      expect(sameModel(first, 'openrouter')).not.toHaveProperty('allowance')
+
+      t.setSnapshot({ ...snapshot, metadata_status: 'pending', allowance_pending: true })
+      expect((await picker()).groups.flatMap((group) => group.models).some((model) => Object.hasOwn(model.allowance ?? {}, 'cost_comparison'))).toBe(false)
+
+      t.setSnapshot(snapshot)
+      expect(sameModel(await picker(), 'nous')?.allowance).toHaveProperty('cost_comparison')
+      writeFileSync(join(t.home, 'auth.json'), '{"synthetic_account":"different"}')
+      t.setSnapshot({ ...snapshot, usage_comparison: undefined }, 0)
+      const next = sameModel(await picker(), 'nous')
+      expect(next?.allowance).toMatchObject({ state: 'included' })
+      expect(next?.allowance).not.toHaveProperty('cost_comparison')
     } finally { await t.s.close() }
   })
 

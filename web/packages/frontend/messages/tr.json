@@ -1053,6 +1053,7 @@
 	"personality_cleared": "Kişilik temizlendi",
 	"personality_set": "Kişilik:",
 	"personality_switch_hint": "Geçiş yapmak için `/kişilik <ad>` kullanın veya temizlemek için `/kişilik yok` kullanın.",
+	"plan_cost_comparison": "{model} ile karşılaştırıldığında {multiplier}×",
 	"plugins_active_provider": "Etkin (sağlayıcı)",
 	"plugins_add": "Eklenti ekle",
 	"plugins_builtin": "Yerleşik",

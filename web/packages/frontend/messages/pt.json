@@ -940,6 +940,7 @@
 	"personality_cleared": "Personalidade limpa",
 	"personality_set": "Personalidade: ",
 	"personality_switch_hint": "\n\nUse `/personality <nome>` para trocar, ou `/personality none` para limpar.",
+	"plan_cost_comparison": "{multiplier}× em relação a {model}",
 	"plugins_active_provider": "Ativo (provedor)",
 	"plugins_add": "Adicionar plugin",
 	"plugins_builtin": "Integrados",

@@ -1893,6 +1893,7 @@
 	"personality_set": "Personality: ",
 	"personality_switch_hint": "\n\nUse `/personality <name>` to switch, or `/personality none` to clear.",
 	"plan_blocked": "Allowance exhausted",
+	"plan_cost_comparison": "{multiplier}× vs {model}",
 	"plan_credits": "Uses credits",
 	"plan_credits_cover": "Credits cover usage after allowance",
 	"plan_free": "Free",

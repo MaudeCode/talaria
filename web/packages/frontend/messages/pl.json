@@ -1108,6 +1108,7 @@
 	"personality_cleared": "Wyczyszczono osobowość",
 	"personality_set": "Osobowość: ",
 	"personality_switch_hint": "\n\nUżyj `/personality <nazwa>`, aby przełączyć, lub `/personality none`, aby wyczyścić.",
+	"plan_cost_comparison": "{multiplier}× względem {model}",
 	"plugins_active_provider": "Aktywny (dostawca)",
 	"plugins_add": "Dodaj wtyczkę",
 	"plugins_builtin": "Wbudowane",

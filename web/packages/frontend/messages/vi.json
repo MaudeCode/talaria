@@ -1040,6 +1040,7 @@
 	"personality_cleared": "Đã xóa personality",
 	"personality_set": "Personality: ",
 	"personality_switch_hint": "\n\nDùng `/personality <name>` để chuyển hoặc `/personality none` để xóa.",
+	"plan_cost_comparison": "{multiplier}× so với {model}",
 	"plugins_active_provider": "Đang hoạt động (provider)",
 	"plugins_add": "Thêm plugin",
 	"plugins_builtin": "Tích hợp sẵn",

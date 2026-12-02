@@ -1558,6 +1558,9 @@ export class ProviderCatalog {
       }
       // A subscription-billed row keeps its native level for the state above, but "Free" would read as free of charge.
       entry.allowance = { state, usage_level: plan?.subscription_model_ids.includes(id) ? null : level, resets_at_ms: stale || expired ? null : reset }
+      const comparison = state === 'included' && windowModels ? snapshot.usage_comparison : undefined
+      const multiplier = comparison?.multipliers[id]
+      if (comparison && typeof multiplier === 'number') entry.allowance.cost_comparison = { multiplier, basis: comparison.basis }
     }
     if (plan) {
       const rank = new Map(plan.featured_model_ids.map((id, i) => [id, i]))

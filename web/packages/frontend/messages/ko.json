@@ -1053,6 +1053,7 @@
 	"personality_cleared": "Personality cleared",
 	"personality_set": "Personality: ",
 	"personality_switch_hint": "\n\nUse `/personality <name>` to switch, or `/personality none` to clear.",
+	"plan_cost_comparison": "{model} 대비 {multiplier}배",
 	"plugins_active_provider": "활성(공급자)",
 	"plugins_add": "플러그인 추가",
 	"plugins_builtin": "기본 제공",
