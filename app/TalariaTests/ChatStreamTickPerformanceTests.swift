@@ -223,21 +223,37 @@ private struct ChatStreamTickHarness {
         if let focused = window.firstView(ofType: UITextView.self, where: { $0.isEditable && $0.isFirstResponder }) {
             return focused
         }
-        let opening = XCTNSNotificationExpectation(name: UIResponder.keyboardWillShowNotification)
-        var found: UITextView?
-        let shown = await test.awaitKeyboard(UIResponder.keyboardDidShowNotification) {
-            var activatedShell = false
-            found = await test.composerTextView(in: window) {
-                guard !activatedShell, let shell = HostedAccessibility.element(in: window, label: "Message") else { return }
-                activatedShell = HostedAccessibility.activate(shell)
+        let root = try XCTUnwrap(window.rootViewController?.viewIfLoaded)
+        let keyboard = root.keyboardLayoutGuide
+        let targetFrame = LockedTestValue<CGRect?>(nil)
+        let notifications = NotificationCenter.default
+        let frameChanges = [UIResponder.keyboardWillShowNotification, UIResponder.keyboardWillChangeFrameNotification,
+                            UIResponder.keyboardWillHideNotification]
+        let observers = frameChanges.map { name in
+            notifications.addObserver(forName: name, object: window.screen, queue: .main) { note in
+                targetFrame.value = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue
             }
-            found?.becomeFirstResponder()
         }
+        defer { observers.forEach { notifications.removeObserver($0) } }
+
+        var activatedShell = false
+        let found = await test.composerTextView(in: window) {
+            guard !activatedShell, let shell = HostedAccessibility.element(in: window, label: "Message") else { return }
+            activatedShell = HostedAccessibility.activate(shell)
+        }
+        found?.becomeFirstResponder()
+        // Measure the viewport UIKit actually reached. A frame transition need not deliver a distinct didShow event.
+        let settled = await test.awaitCondition(timeout: 5) {
+            guard let frame = targetFrame.value else { return false }
+            let overlap = root.bounds.intersection(root.convert(frame, from: window.screen.coordinateSpace))
+            let bottom = root.bounds.maxY - root.safeAreaInsets.bottom
+            let targetTop = overlap.isEmpty ? bottom : min(overlap.minY, bottom)
+            return abs(keyboard.layoutFrame.minY - targetTop) < 1
+        }
+        XCTAssertTrue(settled || targetFrame.value == nil, "The keyboard must reach its announced viewport before measuring")
         let composer = try XCTUnwrap(found, "The chat has no composer text view")
-        XCTAssertTrue(composer.window === window && composer.delegate != nil,
-                      "The benchmark must focus a mounted composer")
-        let softwareKeyboardStarted = await XCTWaiter().fulfillment(of: [opening], timeout: 0) == .completed
-        XCTAssertTrue(shown || !softwareKeyboardStarted, "The keyboard must finish opening before the chat settles under it")
+        XCTAssertTrue(composer.window === window && composer.delegate != nil && composer.isFirstResponder,
+                      "The benchmark must focus the mounted composer")
         return composer
     }
 
