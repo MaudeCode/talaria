@@ -9,10 +9,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, sys.argv[1])
 from gateway import session_shell as shell
-try:  # v0.23.3 renamed the store's refusal and moved it under the storage interface  # agent-shim: pre-persistence-store
-    from persistence.core.errors import AuthorityRefusal as RuntimeStoreError
-except ImportError:
-    from hermes_state_runtime import RuntimeStoreError
+from persistence.core.errors import AuthorityRefusal
 
 root = Path(sys.argv[2])
 first, second = root / 'first', root / 'second'
@@ -49,7 +46,7 @@ async def main():
             try:
                 await shell.shell_exec(connection, NS(session_id='first'), {'session_id': 'first', 'command': 'pwd'})
                 raise AssertionError('remote backend ran on host')
-            except RuntimeStoreError as error:
+            except AuthorityRefusal as error:
                 assert str(error) == 'unsupported_terminal_backend'
             assert len(observed) == count
         policies['first'].terminal_json = '{"TERMINAL_ENV":"local"}'
@@ -57,14 +54,14 @@ async def main():
             try:
                 await shell.shell_exec(connection, NS(session_id='first'), {'session_id': 'first', 'command': command})
                 raise AssertionError('expected native refusal')
-            except RuntimeStoreError as error:
+            except AuthorityRefusal as error:
                 assert str(error) == expected
         policies['first'].cwd = str(root / 'missing')
         count = len(observed)
         try:
             await shell.shell_exec(connection, NS(session_id='first'), {'session_id': 'first', 'command': 'pwd'})
             raise AssertionError('missing cwd fell back')
-        except RuntimeStoreError as error:
+        except AuthorityRefusal as error:
             assert str(error) == 'cwd_unavailable'
         assert len(observed) == count
         print(json.dumps(results[0]))

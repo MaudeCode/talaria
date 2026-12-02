@@ -12,9 +12,8 @@ from pathlib import Path
 
 import pytest
 
-from conftest import NATIVE_STORE, SIDECAR_ROOT, SidecarProcess, assert_matches, requires_agent, run_store_script
+from conftest import SIDECAR_ROOT, SidecarProcess, assert_matches, requires_agent, run_store_script
 
-# Every supported Agent guards: v0.21.6+ through ``_guarded_ids``, older ones through ``_write_guards_reject``.
 pytestmark = requires_agent
 
 # An unstructured holder is never probed as a pid, so it stays live until its TTL (another process's turn).
@@ -177,19 +176,11 @@ def _settled(home, sid="cli-a") -> None:
         request = dict(principal_id="human", session_id=sid, request_id="once", payload={{"text": "private prompt"}})
         result = {{"result": {{"messages": [{{"role": "user", "content": "private prompt"}}], "last_reasoning": "private reasoning", "final_response": "done"}}}}
         route = '{{"session_id": "{sid}"}}'
-        if store:
-            epoch = store.runtime.begin_epoch(instance_id="fixture")
-            admitted, _ = store.admissions.admit(epoch=epoch, **request)
-            claim = store.admissions.claim(epoch=epoch, session_id=sid)
-            store.admissions.settle(epoch=epoch, admission_id=admitted.admission_id, generation=claim.generation, outcome="completed", result=result)
-            store.routing.upsert_routing_entry("route:" + sid, route)
-        else:
-            import hermes_state_runtime as rt
-            epoch = rt.begin_runtime_epoch(db, instance_id="fixture")
-            admitted = rt.admit_session_input(db, epoch=epoch, **request)
-            claim = rt.claim_session_input(db, epoch=epoch, session_id=sid)
-            rt.settle_session_input(db, epoch=epoch, admission_id=admitted["admission_id"], generation=claim["generation"], outcome="completed", result=result)
-            db.save_gateway_routing_entry("route:" + sid, route)
+        epoch = store.runtime.begin_epoch(instance_id="fixture")
+        admitted, _ = store.admissions.admit(epoch=epoch, **request)
+        claim = store.admissions.claim(epoch=epoch, session_id=sid)
+        store.admissions.settle(epoch=epoch, admission_id=admitted.admission_id, generation=claim.generation, outcome="completed", result=result)
+        store.routing.upsert_routing_entry("route:" + sid, route)
     """)
 
 
@@ -210,50 +201,23 @@ def test_terminal_ledger_retirement_cleans_files_and_fences_retries(hermes_home)
     assert _rows(hermes_home, "SELECT id FROM sessions") == ["cli-b"]
     assert _rows(hermes_home, "SELECT DISTINCT session_id FROM messages") == ["cli-b"]
     assert sorted(p.name for p in sessions.iterdir()) == ["cli-b.json"]
-    if NATIVE_STORE:
-        # The retirement fence: an exact retry answers its terminal receipt, the route is gone, and a late write cannot
-        # bring the deleted row back.
-        _agent(hermes_home, """
-            from persistence import AuthorityRefusal
-            from persistence.conversation.sessions import NewSession
-            epoch = store.runtime.begin_epoch(instance_id="retry")
-            assert store.runtime.retired_session("cli-a")
-            retry, _ = store.admissions.admit(epoch=epoch, principal_id="human", session_id="cli-a", request_id="once", payload={"text": "private prompt"})
-            assert retry.status == "terminal"
-            assert store.routing.load_routing_entries() == {}
-            try:
-                store.sessions.create(NewSession(session_id="cli-a", source="cli"))
-            except AuthorityRefusal as exc:
-                assert exc.reason == "not_found"
-            else:
-                raise AssertionError("deleted session was recreated")
-            assert store.sessions.get("cli-a") is None
-        """)
-        return
+    # The retirement fence: an exact retry answers its terminal receipt, the route is gone, and a late write cannot
+    # bring the deleted row back.
     _agent(hermes_home, """
-        import json
-        import hermes_state_runtime as rt
-        from hermes_state_terminal import RESULT_PREFIX
-        from hermes_state_mutation_retirement import retired_session
-        epoch = rt.begin_runtime_epoch(db, instance_id="retry")
-        assert retired_session(db, "cli-a")
-        retry = rt.admit_session_input(db, epoch=epoch, principal_id="human", session_id="cli-a", request_id="once", payload={"text": "private prompt"})
-        assert retry["status"] == "terminal" and retry["payload"] == {}
-        result = json.loads(db._read_one("SELECT value FROM state_meta WHERE key=?", (RESULT_PREFIX + retry["admission_id"],))[0])["result"]
-        assert result["messages"] == [] and "last_reasoning" not in result
-        assert result["final_response"] == "done"
-        assert db.load_gateway_routing_entries() == {}
-        for late in (lambda: db.ensure_session("cli-a", source="cli"),
-                     lambda: db.update_token_counts("cli-a", input_tokens=1, output_tokens=1, model="m")):
-            try:
-                late()
-            except rt.RuntimeStoreError as exc:
-                assert exc.reason == "not_found"
-            else:
-                raise AssertionError("deleted session was recreated")
-        assert db.get_session("cli-a") is None
-        assert not db._read_one("SELECT COUNT(*) FROM session_admissions")[0]
-        assert not db._read_one("SELECT COUNT(*) FROM worker_executions")[0]
+        from persistence import AuthorityRefusal
+        from persistence.conversation.sessions import NewSession
+        epoch = store.runtime.begin_epoch(instance_id="retry")
+        assert store.runtime.retired_session("cli-a")
+        retry, _ = store.admissions.admit(epoch=epoch, principal_id="human", session_id="cli-a", request_id="once", payload={"text": "private prompt"})
+        assert retry.status == "terminal"
+        assert store.routing.load_routing_entries() == {}
+        try:
+            store.sessions.create(NewSession(session_id="cli-a", source="cli"))
+        except AuthorityRefusal as exc:
+            assert exc.reason == "not_found"
+        else:
+            raise AssertionError("deleted session was recreated")
+        assert store.sessions.get("cli-a") is None
     """)
 
 
@@ -262,35 +226,20 @@ def test_live_ledger_obligations_refuse_the_entire_delete(hermes_home, state) ->
     _seed(hermes_home, "cli-a", delegate="cli-child")
     _agent(hermes_home, f"""
         state = {state!r}
-        if store:
-            epoch = store.runtime.begin_epoch(instance_id="fixture")
-            if state.endswith("_worker"):
-                generation = store.sessions.get("cli-child").runtime_generation
-                store.worker_executions.register(epoch=epoch, execution_id="worker", session_id="cli-child", generation=generation, kind="compute", adoption_secret="test-secret")
-                if state != "registered_worker":
-                    import sqlite3
-                    with sqlite3.connect(HOME / "state.db") as conn:
-                        conn.execute("UPDATE worker_executions SET status=?", (state.removesuffix("_worker"),))
-            else:
-                store.admissions.admit(epoch=epoch, principal_id="human", session_id="cli-child", request_id="live", payload={{"text": "working"}})
-                if state != "queued":
-                    store.admissions.claim(epoch=epoch, session_id="cli-child")
-                if state == "unknown":
-                    store.admissions.recover(epoch=store.runtime.begin_epoch(instance_id="restart"))
+        epoch = store.runtime.begin_epoch(instance_id="fixture")
+        if state.endswith("_worker"):
+            generation = store.sessions.get("cli-child").runtime_generation
+            store.worker_executions.register(epoch=epoch, execution_id="worker", session_id="cli-child", generation=generation, kind="compute", adoption_secret="test-secret")
+            if state != "registered_worker":
+                import sqlite3
+                with sqlite3.connect(HOME / "state.db") as conn:
+                    conn.execute("UPDATE worker_executions SET status=?", (state.removesuffix("_worker"),))
         else:
-            import hermes_state_runtime as rt
-            epoch = rt.begin_runtime_epoch(db, instance_id="fixture")
-            if state.endswith("_worker"):
-                generation = db.get_session("cli-child")["runtime_generation"]
-                rt.register_worker_execution(db, epoch=epoch, execution_id="worker", session_id="cli-child", generation=generation, kind="compute", adoption_secret="test-secret")
-                if state != "registered_worker":
-                    db._execute_write(lambda c: c.execute("UPDATE worker_executions SET status=?", (state.removesuffix("_worker"),)))
-            else:
-                rt.admit_session_input(db, epoch=epoch, principal_id="human", session_id="cli-child", request_id="live", payload={{"text": "working"}})
-                if state != "queued":
-                    rt.claim_session_input(db, epoch=epoch, session_id="cli-child")
-                if state == "unknown":
-                    rt.begin_runtime_epoch(db, instance_id="restart")
+            store.admissions.admit(epoch=epoch, principal_id="human", session_id="cli-child", request_id="live", payload={{"text": "working"}})
+            if state != "queued":
+                store.admissions.claim(epoch=epoch, session_id="cli-child")
+            if state == "unknown":
+                store.admissions.recover(epoch=store.runtime.begin_epoch(instance_id="restart"))
     """)
     sessions = hermes_home / "sessions"
     sessions.mkdir(exist_ok=True)
@@ -341,52 +290,6 @@ def test_canonical_compression_targets_include_delegates_and_preserve_forks(herm
     assert _rows(other_profile, "SELECT id FROM sessions") == ["root"]
 
 
-# Before v0.23.3 only. On the storage interface the same receipt-backed lineage is the server's real
-# fixture in test_state_db_local_lineage.py; its seeding here calls the removed gateway lineage modules.
-@pytest.mark.skipif(NATIVE_STORE, reason="seeds through the gateway lineage modules the storage interface removed")
-@pytest.mark.parametrize("tip", [False, True])
-def test_receipt_backed_reset_conversation_deletes_from_either_end(hermes_home, tip) -> None:
-    _agent(hermes_home, """
-        from dataclasses import asdict
-        import hermes_state_runtime as rt
-        from hermes_state_local import commit_local_session
-        from hermes_state_local_lineage import reset_local_target
-        from gateway.config import Platform
-        from gateway.session import SessionEntry, SessionSource
-        from gateway.session_lifecycle import _now
-        from gateway.session_local_recovery import local_identity
-        from gateway.session_policy import build_policy
-        epoch = rt.begin_runtime_epoch(db, instance_id="fixture")
-        sid = local_identity("profile", "human", "once")
-        source = SessionSource(platform=Platform.LOCAL, chat_id=sid, user_id="human", chat_type="dm")
-        now = _now()
-        entry = SessionEntry("local:" + sid, sid, now, now, origin=source, platform=Platform.LOCAL)
-        policy = build_policy({"source": "cli", "cwd": str(Path(db.db_path).parent), "model": "m", "toolsets": []},
-                              {"platform_toolsets": {"cli": []}}, private_secrets={})
-        commit_local_session(db, epoch=epoch, receipt={"profile_id": "profile", "principal_id": "human", "request_id": "once",
-            "session_id": sid, "route": entry.session_key, "entry": entry.to_dict(), "policy": asdict(policy)})
-        db.append_message(sid, "user", "before reset")
-        reset = SessionEntry(entry.session_key, "reset-tip", now, now, origin=source, platform=Platform.LOCAL, is_fresh_reset=True)
-        reset_local_target(db, epoch=epoch, parent_session_id=sid, entry=reset.to_dict())
-        db.append_message("reset-tip", "user", "after reset")
-    """)
-    ids = sorted(_rows(hermes_home, "SELECT id FROM sessions"))
-    target = "reset-tip" if tip else next(sid for sid in ids if sid != "reset-tip")
-    sessions = hermes_home / "sessions"
-    sessions.mkdir(exist_ok=True)
-    for sid in ids:
-        (sessions / f"session_{sid}.json").write_text(sid, encoding="utf-8")
-    proc = SidecarProcess(hermes_home)
-    try:
-        assert _delete(proc, hermes_home, target) == {"ok": True, "committed": True}
-    finally:
-        proc.close()
-    assert _rows(hermes_home, "SELECT id FROM sessions") == []
-    assert list(sessions.iterdir()) == []
-    assert _rows(hermes_home, "SELECT session_key FROM gateway_routing") == []
-    assert _rows(hermes_home, "SELECT key FROM state_meta WHERE key GLOB 'gateway.local_policy.v1:*'") == []
-
-
 # TAL-2673: a held write lock or a failed manifest rolls the delete back (``committed`` false, the row kept); an artifact
 # or media failure after the commit leaves only file cleanup for the next delete.
 @pytest.mark.parametrize("failure", ["write_lock", "manifest", "artifact", "media"])
@@ -404,10 +307,7 @@ def test_runtime_delete_cleanup_failure_recovers_after_restart(hermes_home, fail
         holder = None
         if {failure!r} == "write_lock":  # another process's open write transaction
             import sqlite3
-            if store:
-                from persistence.sqlite._holder import StoreHolder as Writer
-            else:
-                from hermes_state import SessionDB as Writer
+            from persistence.sqlite._holder import StoreHolder as Writer
             Writer._WRITE_PATIENCE_S = 0.5  # the Agent's 20 s lock wait, shortened; the outcome is the same
             holder = sqlite3.connect(Path({str(hermes_home)!r}) / "state.db", isolation_level=None)
             holder.execute("BEGIN IMMEDIATE")
@@ -420,16 +320,11 @@ def test_runtime_delete_cleanup_failure_recovers_after_restart(hermes_home, fail
             Path.write_text = fail_manifest
         elif {failure!r} == "artifact":
             state_db._clean_artifacts = lambda *args, **kwargs: False
-        elif store:
+        else:
             import session_retention
             def fail_media(*args, **kwargs):
                 raise OSError("injected media failure")
             session_retention.collect_retired_media = fail_media
-        else:
-            import hermes_state_media
-            def fail_media(db):
-                raise OSError("injected media failure")
-            hermes_state_media.collect_retired_media = fail_media
         result = state_db.delete_cli_session(Path({str(hermes_home)!r}), "cli-a")
         if holder is not None:
             holder.rollback()
@@ -449,42 +344,6 @@ def test_runtime_delete_cleanup_failure_recovers_after_restart(hermes_home, fail
         proc.close()
     assert _rows(hermes_home, "SELECT id FROM sessions") == []
     assert list(sessions.iterdir()) == []
-
-
-# Before v0.23.3 only. The receipt compaction it reads back is the Agent's retirement, through modules the
-# storage interface removed; the delete's own refusal of live workers is test_live_ledger_obligations_refuse_the_entire_delete.
-@pytest.mark.skipif(NATIVE_STORE, reason="reads the Agent's worker receipts through modules the storage interface removed")
-def test_terminal_worker_receipts_keep_only_the_closing_result(hermes_home) -> None:
-    _seed(hermes_home, "cli-a")
-    _agent(hermes_home, """
-        import hermes_state_runtime as rt
-        epoch = rt.begin_runtime_epoch(db, instance_id="fixture")
-        rt.register_worker_execution(db, epoch=epoch, execution_id="worker", session_id="cli-a", generation=0,
-            kind="compute", adoption_secret="test-secret")
-        history = rt.mutate_worker_execution(db, epoch=epoch, execution_id="worker", session_id="cli-a", generation=0,
-            sequence=1, operation="compression.history", payload={"target": "cli-a", "include_ancestors": False,
-                "include_inactive": False, "repair_alternation": False, "include_row_ids": False, "include_compacted": False})
-        assert history["messages"]
-        rt.mutate_worker_execution(db, epoch=epoch, execution_id="worker", session_id="cli-a", generation=0,
-            sequence=2, operation="execution.finish", payload={})
-    """)
-    proc = SidecarProcess(hermes_home)
-    try:
-        assert _delete(proc, hermes_home, "cli-a") == {"ok": True, "committed": True}
-    finally:
-        proc.close()
-    _agent(hermes_home, """
-        import json
-        import hermes_state_runtime as rt
-        from hermes_state_terminal import terminal_worker_receipt, WORKER_PREFIX
-        receipt = json.loads(db._read_one("SELECT value FROM state_meta WHERE key=?", (WORKER_PREFIX + "worker",))[0])
-        assert receipt["receipts"][0]["result_json"] is None
-        digest = rt.admission_fingerprint(canonical_target="cli-a", payload={"operation": "execution.finish", "payload": {}})
-        closing = terminal_worker_receipt(db, execution_id="worker", session_id="cli-a", generation=0, sequence=2,
-            adoption_secret="test-secret", payload_digest=digest)
-        assert closing == {"status": "terminal"}
-        assert db._read_one("SELECT COUNT(*) FROM worker_receipts")[0] == 0
-    """)
 
 
 @pytest.mark.parametrize("mode", ["record", "raises"])

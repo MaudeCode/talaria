@@ -3,7 +3,8 @@ import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'vitest'
 import type { SidecarParams, SidecarResultInput } from '@maudecode/talaria-web-contracts'
 import { FakeSidecar } from '../sidecar/fake.js'
-import { bootTestServer, openStateDb, type TestServer } from '../test/harness.js'
+import { WEB_ROOT, bootTestServer, openStateDb, type TestServer } from '../test/harness.js'
+import { supportedAgents } from '../release.js'
 import refused from '../test/fixtures/content-refused.json' with { type: 'json' }
 import type { Message } from './session.js'
 
@@ -23,6 +24,11 @@ function result(messages: Message[], answer: string): SidecarResultInput<'chat.s
  * TAL-2057: a provider safety filter judges the whole thread, so a refused ask left in the model context refuses every later
  * message. The Agent (v0.23.1+) keeps the ask on screen as a `content_refused` row and out of its own context; Web must too.
  */
+// A support-window change that drops the recorded release re-records the snapshot with its generator (web/AGENTS.md).
+it('replays a snapshot recorded from a supported Agent release', () => {
+  expect(supportedAgents(WEB_ROOT)).toContainEqual(expect.objectContaining({ releaseTag: refused.agentRelease, sourceRevision: refused.agentRevision }))
+})
+
 describe('a turn the provider safety filter refused', () => {
   let s: TestServer
   let respond: (params: SidecarParams<'chat.start'>) => SidecarResultInput<'chat.start'>

@@ -1398,8 +1398,7 @@ def _build_agent(AIAgent, kwargs: dict, home, session_id: str, state_db: bool = 
     session_db = _acquire_session_db(home) if state_db and _supported(AIAgent, "session_db") else None
     if session_db is not None:
         kwargs["session_db"] = session_db
-        if agent_store.native():
-            kwargs["persistence"] = session_db  # the storage interface handle is the agent's store as well
+        kwargs["persistence"] = session_db  # the storage interface handle is the agent's store as well
         kwargs["session_id"] = _execution_session_id(session_db, session_id)
     try:
         agent = AIAgent(**kwargs)

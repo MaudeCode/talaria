@@ -59,8 +59,6 @@ def discover_python(agent_dir: pathlib.Path | None) -> str | None:
 AGENT_DIR = configured_agent_dir()
 AGENT_PYTHON = discover_python(AGENT_DIR)
 requires_agent = pytest.mark.skipif(AGENT_DIR is None or AGENT_PYTHON is None, reason="pinned Hermes Agent checkout with venv not found")
-# TAL-2591: Agent v0.23.3+ keeps sessions behind its storage interface and carries only a limited ``SessionDB`` stand-in.
-NATIVE_STORE = AGENT_DIR is not None and (AGENT_DIR / "persistence_assembly.py").is_file()
 
 # ``ledger_db()``: a committing connection to ``$HERMES_HOME/state.db``, where every supported Agent keeps its
 # ``async_delegations`` ledger; Agent v0.23.3 dropped ``tools.async_delegation._transaction``.
@@ -77,44 +75,37 @@ def ledger_db():
         conn.close()
 """
 
-# A seeding script's opening on the Agent's interpreter: ``db`` is the ``SessionDB`` of ``$HERMES_HOME/state.db`` (on
-# v0.23.3+ the stand-in, which carries the session and message verbs), ``store`` the storage interface handle on that
-# Agent and None before it, and the verbs below write the same rows on either.  # agent-shim: pre-persistence-store
+# A seeding script's opening on the Agent's interpreter: ``db`` is the Agent's ``SessionDB`` stand-in for
+# ``$HERMES_HOME/state.db``, which carries the session and message verbs, and ``store`` its storage interface handle.
 STORE_PRELUDE = """
 import os
 from pathlib import Path
 from hermes_state import SessionDB
+from persistence_assembly import open_persistence, profile_scope
 HOME = Path(os.environ["HERMES_HOME"])
 db = SessionDB(db_path=HOME / "state.db")
-try:
-    from persistence_assembly import open_persistence, profile_scope
-except ImportError:
-    store = None
-else:
-    store = open_persistence(profile_scope(home=HOME), eager=True)
+store = open_persistence(profile_scope(home=HOME), eager=True)
 
 def lease(sid, holder):
-    return store.coordination.try_acquire_turn_lease(session_id=sid, holder=holder) if store else db.try_acquire_session_turn_lease(sid, holder)
+    return store.coordination.try_acquire_turn_lease(session_id=sid, holder=holder)
 
 def lock(sid, holder):
-    return store.coordination.try_acquire_compression_lock(session_id=sid, holder=holder) if store else db.try_acquire_compression_lock(sid, holder)
+    return store.coordination.try_acquire_compression_lock(session_id=sid, holder=holder)
 
 def unlock(sid, holder):
-    return store.coordination.release_compression_lock(session_id=sid, holder=holder) if store else db.release_compression_lock(sid, holder)
+    return store.coordination.release_compression_lock(session_id=sid, holder=holder)
 
 def hide(sid):
-    return store.sessions.set_hidden(sid, True) if store else db.set_session_hidden(sid, True)
+    return store.sessions.set_hidden(sid, True)
 
 def archive(sid):
-    return store.sessions.set_archived(sid, True) if store else db.set_session_archived(sid, True)
+    return store.sessions.set_archived(sid, True)
 
 def deliver(sid, text, metadata):
-    if store is None:
-        return db.append_delegation_delivery(sid, text, metadata)
     from persistence.conversation.messages import DelegationDelivery
     return store.messages.append_delegation_delivery(sid, DelegationDelivery(text, metadata))
 
-# The api_server surface gateway.wake.persist_delegation_delivery reads: the storage handle on v0.23.3+, SessionDB before.
+# The api_server surface gateway.wake.persist_delegation_delivery reads.
 class DeliveryAdapter:
     def _ensure_session_db(self):
         return db
@@ -127,7 +118,7 @@ class DeliveryAdapter:
 
 def run_store_script(hermes_home: pathlib.Path, body: str, *, sidecar: bool = False, **extra: str) -> None:
     """Run ``body`` after ``STORE_PRELUDE`` on the Agent's interpreter against ``hermes_home``, closing both handles."""
-    script = STORE_PRELUDE + textwrap.dedent(body) + "\ndb.close()\nif store:\n    store.close()\n"
+    script = STORE_PRELUDE + textwrap.dedent(body) + "\ndb.close()\nstore.close()\n"
     path = f"{SIDECAR_ROOT}:{AGENT_DIR}" if sidecar else str(AGENT_DIR)
     subprocess.run([AGENT_PYTHON, "-c", script], env=isolated_env(hermes_home, PYTHONPATH=path, **extra), check=True, timeout=60)
 

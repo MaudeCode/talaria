@@ -3,19 +3,18 @@ timer thread per write. In-process, with a stand-in handle registry and a test-o
 
 from __future__ import annotations
 
-import sys
 import threading
 import types
 
+from talaria_sidecar import agent_store
 from talaria_sidecar.methods import state_db
 
 
 def test_a_write_burst_keeps_one_idle_thread_and_releases_every_reference(monkeypatch, tmp_path) -> None:
     acquired, released = [], []
-    registry = types.ModuleType("hermes_state_registry")
-    registry.acquire = lambda path: acquired.append(types.SimpleNamespace(ensure_session=lambda **kwargs: None)) or acquired[-1]
-    registry.release_or_close = released.append
-    monkeypatch.setitem(sys.modules, "hermes_state_registry", registry)
+    monkeypatch.setattr(agent_store, "acquire", lambda home: acquired.append(types.SimpleNamespace()) or acquired[-1])
+    monkeypatch.setattr(agent_store, "release", released.append)
+    monkeypatch.setattr(agent_store, "ensure_session", lambda db, session_id, **kwargs: None)
     monkeypatch.setattr(state_db, "_pins", {})
     monkeypatch.setattr(state_db, "_idle_threads", {}, raising=False)
     monkeypatch.setattr(state_db, "_IDLE_RELEASE_S", 0.05)
