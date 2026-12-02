@@ -1783,7 +1783,7 @@ def _prompt_cache_for_session(home: Path, sid: str, model, provider, base_url) -
             return _live_cache_deadline(agent)
     if not (home / "state.db").is_file():
         return None
-    with scoped_home(home), agent_store.reader(home) as db:
+    with scoped_home(home, read_only=True), agent_store.reader(home) as db:
         tip = _execution_session_id(db, sid)
         row = agent_store.session_row(db, tip) or {}
         if not row.get("prompt_cache_clock"):
