@@ -1325,35 +1325,85 @@ function stateDbGeneration(dbPath: string): string | null {
 // Agent v0.21.6's exact in-flight request wrapper. Unknown rewrites are not copy evidence.
 const INFLIGHT_REPLAY_HEADER = '[STILL IN PROGRESS — this is the active request, restated after the compaction boundary because it was not finished yet. Continue it; do not start over.]'
 
+/** User content without the Agent's exact in-flight request frame: a text prefix, or the leading text parts of a multimodal replay. */
+function withoutReplayFrame(content: unknown): { replay: boolean; content: unknown } {
+  if (typeof content === 'string') {
+    const replay = content.startsWith(`${INFLIGHT_REPLAY_HEADER}\n`)
+    return { replay, content: (replay ? content.slice(INFLIGHT_REPLAY_HEADER.length + 1) : content).trim() }
+  }
+  if (!Array.isArray(content)) return { replay: false, content }
+  // Multimodal replays prepend a text block and retain all original parts, including media.
+  const parts: unknown[] = content
+  let start = 0
+  while (start < parts.length) {
+    const first = parts[start]
+    if (!first || typeof first !== 'object' || Array.isArray(first)) break
+    const part = first as Dict
+    if (part.type !== 'text' || part.text !== `${INFLIGHT_REPLAY_HEADER}\n` || Object.keys(part).some((k) => k !== 'type' && k !== 'text')) break
+    start += 1
+  }
+  return { replay: start > 0, content: parts.slice(start) }
+}
+
 /** Compare the kept payload after the Agent's exact request/carrier wrappers and stale api_content are removed. */
 function replayPayload(row: Dict): { copyKey: string; replayKey: string; replay: boolean; carrier: string | null } {
   const message = projectStateDbMessage(row, false)
   delete message.timestamp
   const copyKey = JSON.stringify(message)
-  let content = message.content
-  let replay = false
-  if (row.role === 'user') {
-    if (typeof content === 'string') {
-      replay = content.startsWith(`${INFLIGHT_REPLAY_HEADER}\n`)
-      content = (replay ? content.slice(INFLIGHT_REPLAY_HEADER.length + 1) : content).trim()
-    } else if (Array.isArray(content)) {
-      // Multimodal replays prepend a text block and retain all original parts, including media.
-      const parts: unknown[] = content
-      let start = 0
-      while (start < parts.length) {
-        const first = parts[start]
-        if (!first || typeof first !== 'object' || Array.isArray(first)) break
-        const part = first as Dict
-        if (part.type !== 'text' || part.text !== `${INFLIGHT_REPLAY_HEADER}\n` || Object.keys(part).some((k) => k !== 'type' && k !== 'text')) break
-        start += 1
-      }
-      replay = start > 0
-      content = parts.slice(start)
-    }
-  }
+  const { replay, content } = row.role === 'user' ? withoutReplayFrame(message.content) : { replay: false, content: message.content }
   message.content = content
   delete message.api_content // _reappend_inflight_user_task drops this stale model-facing sidecar.
   return { copyKey, replayKey: JSON.stringify(message), replay, carrier: compactionCarrier(row)?.summary ?? null }
+}
+
+// Agent v0.23.6 `_SUMMARY_END_MARKER`: the handoff boundary a carrier re-states the cut request after.
+const SUMMARY_END_MARKER = '--- END OF CONTEXT SUMMARY — respond to the message below, not the summary above ---'
+
+/**
+ * TAL-2818: Agent v0.23.6 `restates_inflight_request`. A request compaction cut mid-turn is re-stated under the in-flight
+ * frame as its own user row, or after a carrier's last end marker (keeping the request's uid or absorbing it). `request`
+ * is the re-stated payload without the frame, `uids` the request it repeats, and `summary` the carrier's handoff.
+ */
+function restatement(row: Dict): { request: unknown; uids: string[]; summary: string | null } | null {
+  const content = decodeStateDbContent(row.content)
+  if (row._compressed_summary !== 1 && row._compressed_summary !== true) {
+    const unframed = row.role === 'user' && typeof row.message_uid === 'string' ? withoutReplayFrame(content) : null
+    return unframed?.replay ? { request: unframed.content, uids: [row.message_uid as string], summary: null } : null
+  }
+  if (typeof content !== 'string') return null // ponytail: string carriers only; the Agent appends the restated text to one.
+  const boundary = content.lastIndexOf(SUMMARY_END_MARKER)
+  const rest = boundary < 0 ? '' : content.slice(boundary + SUMMARY_END_MARKER.length).trimStart()
+  if (!rest.startsWith(`${INFLIGHT_REPLAY_HEADER}\n`)) return null
+  const absorbed = jsonLoadsIfString(row.absorbed_message_uids)
+  const uids = [row.message_uid, ...(Array.isArray(absorbed) ? absorbed as unknown[] : [])].filter((uid): uid is string => typeof uid === 'string' && uid.length > 0)
+  const handoff = compactionCarrier(row)?.summary ?? content
+  return { request: rest.slice(INFLIGHT_REPLAY_HEADER.length + 1).trim(), uids, summary: handoff.slice(0, handoff.lastIndexOf(SUMMARY_END_MARKER) + SUMMARY_END_MARKER.length).trim() }
+}
+
+/**
+ * TAL-2818: the authored row each re-statement on a display page repeats. Agent v0.23.6 folds the re-statement into its
+ * request's display slot; the latest earlier row of that slot with the request's uid that is not itself a re-statement is
+ * the current authored generation, the one typed (the re-statement trims its whitespace). It counts only when it holds the
+ * same request, so an intervening edit is never crossed. An unfolded re-statement (older Agents) or a typed lookalike has none.
+ */
+function restatedOriginals(db: DatabaseSync, available: Set<string>, selected: string[], display: Dict[]): Map<unknown, Dict> {
+  const originals = new Map<unknown, Dict>()
+  if (!available.has('message_uid')) return originals
+  const plain = available.has('_compressed_summary') ? ' AND COALESCE(o._compressed_summary, 0) = 0' : ''
+  const find = db.prepare(`SELECT ${selected.map((c) => `o.${c}`).join(', ')}, o.session_id FROM messages AS o JOIN messages AS r ON r.id = ?
+    WHERE o.session_id = r.session_id AND o.display_order = r.display_order AND o.id < r.id AND o.role = 'user' AND (o.active = 1 OR o.compacted = 1)${plain}
+      AND o.message_uid IN (SELECT value FROM json_each(?)) ORDER BY o.id DESC`)
+  const same = (a: unknown, b: unknown): boolean => typeof a === 'string' ? typeof b === 'string' && a.trim() === b.trim() : JSON.stringify(a) === JSON.stringify(b)
+  for (const row of display) {
+    const restated = restatement(row)
+    if (!restated?.uids.length) continue
+    let original: Dict | undefined
+    for (const candidate of find.iterate(Number(row.id), JSON.stringify(restated.uids)) as Iterable<Dict>) {
+      if (!restatement(candidate)) { original = candidate; break }
+    }
+    if (original && same(restated.request, decodeStateDbContent(original.content))) originals.set(row.id, original)
+  }
+  return originals
 }
 
 /**
@@ -1596,7 +1646,8 @@ function readStateDbSession(dbPath: string, sid: string, opts: { stitch?: boolea
     const rows = db.prepare(`SELECT ${selected.join(', ')}, session_id FROM messages WHERE session_id IN (${chain.map(() => '?').join(', ')})${activeClause}${range} ORDER BY ${order} ASC`).all(...chain, ...rangeArgs) as Dict[]
     // TAL-825: a display read paints the Agent's display rows; identity passes below treat both projections alike.
     const display = opts.display && opts.afterId === undefined ? displayRows(db, available, selected, chain) : null
-    const read = display ? [...rows, ...display] : rows
+    const originals = display ? restatedOriginals(db, available, selected, display) : new Map<unknown, Dict>()
+    const read = display ? [...rows, ...display, ...originals.values()] : rows
     const twinOf = new Map<unknown, unknown>()
     // TAL-709: an in-place compaction archives the live rows and re-inserts each as a copy that keeps its role and timestamp
     // (content may be pruned). A copy takes the id of the oldest archived row it copies, so the merge sees a row it has
@@ -1631,13 +1682,21 @@ function readStateDbSession(dbPath: string, sid: string, opts: { stitch?: boolea
       }
       // The kept reply and summary have independent archive identities; neither can consume the other's copy.
       const carrier = compactionCarrier(row)
-      const messages = carrier ? [message, { role: 'assistant', content: carrier.summary, timestamp: row.timestamp,
-        _context_compression_marker: true, ...(hasId ? { _state_db_row_id: identity?.summaryId ?? row.id } : {}) }] : [message]
+      const messages = carrier ? [message, summaryMarker(row, carrier.summary)] : [message]
       if (hasId) for (const m of messages) m._state_db_generation = generation
       return messages
     }
+    const summaryMarker = (row: Dict, summary: string): Dict => ({ role: 'assistant', content: summary, timestamp: row.timestamp,
+      _context_compression_marker: true, ...(hasId ? { _state_db_row_id: identities?.get(Number(row.id))?.summaryId ?? row.id, _state_db_generation: generation } : {}) })
+    // TAL-2818: a display shows a re-stated request as the row the person typed, and a carrier's handoff without it.
+    const projectDisplay = (row: Dict): Dict[] => {
+      const original = originals.get(row.id)
+      if (!original) return project(row)
+      const summary = restatement(row)!.summary
+      return summary === null ? project(original) : [...project(original), summaryMarker(row, summary)]
+    }
     const model = rows.flatMap(project)
-    const projected = display ? display.flatMap(project) : model
+    const projected = display ? display.flatMap(projectDisplay) : model
     let anchor: Dict | undefined
     if (opts.afterId !== undefined) {
       anchor = projected.find((m) => m._state_db_row_id === opts.afterId)
