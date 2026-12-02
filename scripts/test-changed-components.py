@@ -180,8 +180,9 @@ class RoutingTests(unittest.TestCase):
             (["releases/agent_probe.py"], {"web_server", "web_sidecar", "docker", "tooling"}),
             (["scripts/check-release-agent.py"], {"web_sidecar", "tooling"}),
             (["scripts/test-check-agent-compatibility.py"], {"tooling"}),
-            # The support record selects the sidecar suite on every supported Agent release.
-            (["web/sidecar/agent_support.json"], {"web_server", "web_frontend", "web_sidecar", "contracts", "web_agent_image"}),
+            # Hosted browser tests replay the sidecar. Only the real Agent gates read the shim ledger.
+            (["web/sidecar/agent_support.json"], {"web_server", "web_sidecar", "contracts", "web_agent_image"}),
+            (["web/sidecar/agent_shims.json"], {"web_sidecar"}),
             (["releases/publish.py"], {"tooling"}),
             (["releases/cli.py"], {"contracts", "tooling"}),
             ([".github/workflows/release-set.yml"], {"tooling"}),
