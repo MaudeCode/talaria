@@ -11915,6 +11915,14 @@
                 "minimum": -9007199254740991,
                 "maximum": 9007199254740991
               },
+              "messages_omitted": {
+                "description": "TAL-2817: an attach that shows no rows (a control or a fence read): `messages` is empty, `message_count` stands.",
+                "type": "boolean"
+              },
+              "stored_rows": {
+                "description": "TAL-2817: `messages` are the chat's newest rows from its stored read, as `transcript` pages them, because its rows overflow one resume reply.",
+                "type": "boolean"
+              },
               "running": {
                 "type": "boolean"
               },
@@ -13750,6 +13758,14 @@
                 "type": "integer",
                 "minimum": -9007199254740991,
                 "maximum": 9007199254740991
+              },
+              "messages_omitted": {
+                "description": "TAL-2817: an attach that shows no rows (a control or a fence read): `messages` is empty, `message_count` stands.",
+                "type": "boolean"
+              },
+              "stored_rows": {
+                "description": "TAL-2817: `messages` are the chat's newest rows from its stored read, as `transcript` pages them, because its rows overflow one resume reply.",
+                "type": "boolean"
               },
               "running": {
                 "type": "boolean"
