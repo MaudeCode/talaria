@@ -588,7 +588,9 @@ def _local_session(entry):
         credential = setting('PASSWORD') or ('' if password_hash else setting('PASSWORD', 'password'))
         if not credential and not password_hash:
             return None  # Without the owner's credential no session can verify; refuse rather than guess.
-        # Only the native provider mints; it never logs in here, so the hash is used only when it binds the key.
+        # Strict providers require an encoded hash even for minting. Keep the selected plaintext as the stable binding.
+        if credential and hasattr(basic, 'validate_password_hash'):
+            password_hash = basic.hash_password(credential)
         provider = basic.BasicAuthProvider(username=username, password_hash=password_hash or credential, secret=key,
                                            ttl_seconds=60, credential_id=credential)
         return provider._mint_session(username).access_token

@@ -390,8 +390,12 @@ configured signing key can authenticate a short-lived native session. Admission,
 retirement and supervised-service readiness use the same resolver: nonempty
 credentials from the attested backend's exec environment, then its owning
 profile's native file-backed secret scope, then its native basic-auth config.
-Blank values fall through as in the native provider. Only the username and
-signing key are needed; the updater does not require or send the password/hash.
+Blank values fall through as in the native provider. Owner environment plaintext
+wins over a stored hash, and a stored hash wins over config plaintext. The
+selected password or hash binds the session to the current owner credential.
+When the native provider validates the constructor's hash, Talaria uses Agent's
+in-memory hashing for selected plaintext and passes through a winning stored
+hash. Lifecycle HTTP requests carry the resulting session token only.
 Profile dotenv parsing and external-source hydration use the Agent's existing
 scope primitives, without loading those values into the updater environment or
 falling through to its launch credentials. Config environment references are

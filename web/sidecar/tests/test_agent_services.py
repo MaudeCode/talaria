@@ -1355,8 +1355,10 @@ web_server.app.state.bound_host='127.0.0.1'
 dashboard_procs._pid_environ=lambda pid: keys if source=='exec' else {}
 web_server_idle_proof.idle_proof=lambda: {'idle':True}
 before=dict(os.environ)
+files={path:path.read_bytes() for path in (home/'config.yaml',home/'.env') if path.exists()}
 token=services._local_session({'pid':os.getpid(),'home':str(home)})
-assert token and provider.verify_session(access_token=token) is not None, 'owner dotenv session was not authenticated'
+session=provider.verify_session(access_token=token) if token else None
+assert session and session.user_id=='synthetic-owner', 'owner lifecycle session was not authenticated'
 client=TestClient(web_server.app,base_url='http://127.0.0.1')
 connection=Mock()
 requests=[]
@@ -1395,6 +1397,7 @@ if source=='dotenv':
   invalids=[original.replace(secret,'wrong synthetic signing key!'),'']
   # The Agent ends every session when the owner password rotates.
   invalids+=[original.replace('disposable-password','rotated-password'),original.replace('disposable-password','')]
+  invalids.append(original.replace('AUTH_PASSWORD=', 'AUTH_PASSWORD_HASH=').replace('disposable-password','malformed-hash'))
   for invalid in invalids:
    (home/'.env').write_text(invalid)
    try: recovery._wait_ready(owed,ledger)
@@ -1413,6 +1416,7 @@ assert services.backend_request(entry,'cancel',permit['token'])['ok']
 permit=services.backend_request(entry,'prepare')
 assert services.backend_request(entry,'commit',permit['token'])['ok']
 assert dict(os.environ)==before
+assert {path:path.read_bytes() for path in (home/'config.yaml',home/'.env') if path.exists()}==files
 assert not retirement.acquire()
 print('native gated retirement accepted; active work preserved')
 '''
@@ -1474,6 +1478,9 @@ digest=basic.hash_password('hashed password')
 files(root,{'USERNAME':'owner','SECRET':'synthetic hashed signing key!','PASSWORD_HASH':digest},
       'dashboard:\n  basic_auth:\n    password: config plaintext password\n')
 check(root,'synthetic hashed signing key!',password_hash=digest)
+# The selected env password must win even when the unused stored hash is malformed.
+files(root,{'USERNAME':'owner','SECRET':'synthetic hashed signing key!','PASSWORD_HASH':'malformed',**password})
+check(root,'synthetic hashed signing key!',password='owner password',password_hash='malformed')
 # The Agent needs the owner's credential; a session minted without it could never verify.
 files(root,{'USERNAME':'owner','SECRET':'synthetic hashed signing key!'})
 assert session(root) is None, 'session minted without owner credential'
