@@ -288,6 +288,8 @@ def native_owner_stub(tmp_path, monkeypatch):
         failure = getattr(owner, "failures", {}).get(method)
         if failure is not None:
             raise failure
+        if method in getattr(owner, "replies", {}):
+            return owner.replies[method]
         if method == "image.attach_bytes":
             # The owner's staged copy: a private Agent path that must never leave the sidecar.
             ext = params["ext"]
@@ -644,6 +646,62 @@ def test_native_command_output_is_bounded_in_utf16_units(native_owner_stub, text
     """The contract bounds JavaScript string length: an emoji is two units, and a split pair is dropped."""
     native_owner_stub.command = {"type": "exec", "output": text}
     assert native_owner_stub.run(None, DISPATCH)["command_result"]["output"] == bounded
+
+
+RELOAD_MCP_CONFIRM = {"status": "confirm_required", "message": "Reloading MCP refreshes every chat of this profile."}
+RELOAD_SKILLS = {"output": "Reloading skills...\nNo new skills detected.\n3 skill(s) available", "result": {"total": 3}}
+
+
+@pytest.mark.parametrize("name,arg,method,params,output", [
+    pytest.param("reload", "mcp", "reload.mcp", {}, "Reloading MCP refreshes every chat of this profile.\nSend /reload mcp now to reload.", id="mcp-asks"),
+    pytest.param("reload", "MCP now", "reload.mcp", {"confirm": True}, "MCP servers reconciled (no server changes)", id="mcp-now"),
+    pytest.param("reload-mcp", "", "reload.mcp", {}, "Reloading MCP refreshes every chat of this profile.\nSend /reload mcp now to reload.", id="saved-mcp"),
+    pytest.param("reload", "skills", "skills.reload", {}, RELOAD_SKILLS["output"], id="skills"),
+])
+def test_native_reload_runs_the_owners_reload_rpc_once(native_owner_stub, name, arg, method, params, output):
+    """TAL-2820: Agent v0.23.6 answers /reload mcp|skills and the retired hyphen names with no reload in a chat it owns, so the
+    owner's own reload RPC runs it for this session, asking before an MCP reload as the owner does; nothing runs it locally."""
+    owner = native_owner_stub
+    owner.replies = {"reload.mcp": RELOAD_MCP_CONFIRM if not params else {"status": "reloaded", "message": "MCP servers reconciled (no server changes)"},
+                     "skills.reload": RELOAD_SKILLS}
+    result = owner.run(None, {**DISPATCH, "name": name, "arg": arg})
+    assert result["command_result"] == {"kind": "output", "output": output}, result
+    assert [call for call in owner.calls if call[0] in {"reload.mcp", "skills.reload", "command.dispatch"}] == [
+        (method, {"session_id": "native", **params, "_timeout": 115})]
+
+
+@pytest.mark.parametrize("name,arg", [("reload", ""), ("reload", "mcp always")])
+def test_native_reload_without_a_supported_mode_runs_nothing(native_owner_stub, name, arg):
+    """TAL-2820: a bare /reload, an unknown mode and /reload mcp always (the owner's confirmation policy) answer the usage."""
+    result = native_owner_stub.run(None, {**DISPATCH, "name": name, "arg": arg})
+    assert result["command_result"] == {"kind": "output", "output": "Usage: /reload mcp [now] or /reload skills"}, result
+    assert not any(method in {"reload.mcp", "skills.reload", "command.dispatch"} for method, _ in native_owner_stub.calls)
+
+
+def test_native_reload_on_an_owner_without_the_rpc_dispatches_the_typed_command(native_owner_stub):
+    owner = native_owner_stub
+    owner.failures = {"reload.mcp": RuntimeError("method_not_found")}
+    owner.command = {"type": "exec", "output": "Reloaded"}
+    result = owner.run(None, {**DISPATCH, "name": "reload-mcp", "arg": "now"})
+    assert result["command_result"] == {"kind": "output", "output": "Reloaded"}
+    assert [method for method, _ in owner.calls if method in {"reload.mcp", "command.dispatch"}] == ["reload.mcp", "command.dispatch"]
+    assert ("command.dispatch", {"session_id": "native", "name": "reload-mcp", "arg": "now", "_timeout": 115}) in owner.calls
+
+
+@pytest.mark.parametrize("failure,reply,outcome", [
+    pytest.param(RuntimeError("mcp_servers_unavailable"), None, ("refused", "mcp_servers_unavailable"), id="nothing-connected"),
+    pytest.param(RuntimeError("permission_denied"), None, ("refused", "permission_denied"), id="denied"),
+    pytest.param(TimeoutError(), None, ("unavailable", "command_outcome_unknown"), id="lost-ack"),
+    pytest.param(None, {"status": "reloaded"}, ("unavailable", "command_outcome_unknown"), id="invalid-reply"),
+    pytest.param(None, None, ("unavailable", "command_outcome_unknown"), id="empty-reply"),
+])
+def test_native_reload_refusal_or_unknown_outcome_is_never_resent(native_owner_stub, failure, reply, outcome):
+    owner = native_owner_stub
+    owner.failures = {"reload.mcp": failure} if failure else {}
+    owner.replies = {"reload.mcp": reply}
+    result = owner.run(None, {**DISPATCH, "name": "reload", "arg": "mcp now"})
+    assert (result["state"], result["reason"]) == outcome, result
+    assert [method for method, _ in owner.calls if method in {"reload.mcp", "command.dispatch"}] == ["reload.mcp"]
 
 
 @pytest.mark.parametrize("change", [{"name": "deploy now"}, {"name": "/deploy"}, {"name": ""}, {"name": "déploy"}, {"arg": None}, {"arg": "x" * 8193},
