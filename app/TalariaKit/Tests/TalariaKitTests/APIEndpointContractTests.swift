@@ -996,8 +996,9 @@ final class SharedContractTests: XCTestCase {
         XCTAssertEqual(detail.notices?.map(\.level), [.warn, .info])
         XCTAssertNil(detail.activeStreamId)
         let invalidation = try XCTUnwrap(object["invalidation"] as? [String: Any])
-        let frame = SessionEventFrameDecoder.decode(eventType: "session-updated", data: String(decoding: try JSONSerialization.data(withJSONObject: try XCTUnwrap(invalidation["data"])), as: UTF8.self))
-        XCTAssertEqual(frame, .changed(.changed(reason: "session-updated", sessionID: detail.sessionId)))
+        let payload = try XCTUnwrap(invalidation["data"] as? [String: Any])
+        let frame = SessionEventFrameDecoder.decode(eventType: "session-updated", data: String(decoding: try JSONSerialization.data(withJSONObject: payload), as: UTF8.self))
+        XCTAssertEqual(frame, .changed(.changed(reason: "session-updated", sessionID: detail.sessionId, source: payload["source"] as? String)))
     }
 
     func testSharedWebSessionDecodesTheAgentsNotices() throws {

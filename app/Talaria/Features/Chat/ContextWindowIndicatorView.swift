@@ -15,11 +15,11 @@ struct ContextWindowIndicatorView: View {
         ZStack {
             if !showPopover, case .live(let deadline) = presentation.promptCache {
                 if scenePhase == .active {
-                    TimelineView(.everyMinute) { timeline in
-                        liveButton(deadline: deadline, now: timeline.date)
+                    TimelineView(.everyMinute) { _ in
+                        liveButton(deadline: deadline)
                     }
                 } else {
-                    liveButton(deadline: deadline, now: .now)
+                    liveButton(deadline: deadline)
                 }
             } else if !showPopover, presentation.promptCache == .cold {
                 button(cacheLabel: Text("Cold"), cacheIcon: "snowflake", cacheValue: Text("Prompt cache cold"))
@@ -36,9 +36,9 @@ struct ContextWindowIndicatorView: View {
         }
     }
 
-    private func liveButton(deadline: Date, now: Date) -> some View {
+    private func liveButton(deadline: ContinuousClock.Instant) -> some View {
         // At zero, keep the server's live state until it sends a new state.
-        let minutes = max(0, Int(deadline.timeIntervalSince(now) / 60))
+        let minutes = max(0, ContinuousClock.now.duration(to: deadline).components.seconds / 60)
         let duration = Duration.seconds(max(1, minutes) * 60)
         let units: Set<Duration.UnitsFormatStyle.Unit> = minutes >= 60 ? [.hours, .minutes] : [.minutes]
         let compact = duration.formatted(.units(allowed: units, width: .narrow).locale(locale))

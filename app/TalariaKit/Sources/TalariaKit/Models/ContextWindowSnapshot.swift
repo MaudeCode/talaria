@@ -93,12 +93,12 @@ public struct ContextWindowSnapshot: Decodable, Equatable, Sendable {
 
 /// The server's live cache projection. Unknown is represented by the field's absence.
 public enum PromptCacheStatus: Decodable, Equatable, Sendable {
-    case live(until: Date)
+    case live(until: ContinuousClock.Instant)
     case cold
 
     private enum CodingKeys: String, CodingKey {
-        case state, warmUntil
-        case wireWarmUntil = "warm_until"
+        case state, remainingSeconds
+        case wireRemainingSeconds = "remaining_seconds"
     }
 
     public init(from decoder: Decoder) throws {
@@ -108,12 +108,13 @@ public enum PromptCacheStatus: Decodable, Equatable, Sendable {
             self = .cold
         case "live":
             // SessionDetail uses convertFromSnakeCase, while stream usage uses literal wire keys.
-            let key: CodingKeys = container.contains(.warmUntil) ? .warmUntil : .wireWarmUntil
-            let deadline = try container.decode(Double.self, forKey: key)
-            guard deadline > 0, deadline <= 253_402_300_799 else {
-                throw DecodingError.dataCorruptedError(forKey: key, in: container, debugDescription: "Invalid prompt cache deadline")
+            let key: CodingKeys = container.contains(.remainingSeconds) ? .remainingSeconds : .wireRemainingSeconds
+            let remaining = try container.decode(Double.self, forKey: key)
+            guard remaining > 0, remaining <= 253_402_300_799 else {
+                throw DecodingError.dataCorruptedError(forKey: key, in: container, debugDescription: "Invalid prompt cache duration")
             }
-            self = .live(until: Date(timeIntervalSince1970: deadline))
+            // The Agent host and the phone may disagree on wall time.
+            self = .live(until: .now.advanced(by: .seconds(remaining)))
         default:
             throw DecodingError.dataCorruptedError(forKey: .state, in: container, debugDescription: "Unknown prompt cache state")
         }

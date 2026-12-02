@@ -24,7 +24,7 @@ public enum SessionsChange: Equatable, Sendable {
     case resync
     /// The server coalesces bursts, so `reason` is the latest one and `sessionID` is dropped when
     /// the merged events disagree: treat both as hints.
-    case changed(reason: String?, sessionID: String?)
+    case changed(reason: String?, sessionID: String?, source: String? = nil)
 
     public static let userInfoKey = "change"
 }
@@ -41,7 +41,7 @@ public enum SessionsChangeTrigger: Equatable, Sendable {
     case session(String)
 
     public func matches(_ change: SessionsChange) -> Bool {
-        guard case let .changed(reason, sessionID) = change else { return true }
+        guard case let .changed(reason, sessionID, _) = change else { return true }
         switch self {
         case .anyChange:
             return true

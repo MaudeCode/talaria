@@ -82,10 +82,11 @@ final class ComposerChipLayoutTests: XCTestCase {
             let frame = original.accessibilityFrame
             attachHostedScreenshot(window, name: "composer-cache-unknown-\(variant.name)")
 
-            let deadline = Date.now.addingTimeInterval(12 * 60 + 30)
+            // The server's clock is behind this simulator, but its duration still has plenty of time left.
+            let deadline = Date.now.addingTimeInterval(-60)
             try await load(["state": "live", "warm_until": deadline.timeIntervalSince1970, "remaining_seconds": 750])
             let warm = try await requireElement(in: window) {
-                $0.accessibilityLabel == "Context usage" && $0.accessibilityValue?.contains("Prompt cache warm") == true
+                $0.accessibilityLabel == "Context usage" && $0.accessibilityValue?.contains("Prompt cache warm for about") == true
             }
             XCTAssertEqual(warm.accessibilityFrame, frame)
             XCTAssertTrue(window.bounds.contains(window.convert(warm.accessibilityFrame, from: nil)))

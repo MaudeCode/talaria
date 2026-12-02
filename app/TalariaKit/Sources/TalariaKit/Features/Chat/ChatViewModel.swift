@@ -483,7 +483,11 @@ public final class ChatViewModel {
     @ObservationIgnored private var recentMessagesOffset: Int?
     @ObservationIgnored private var recentHasOlderMessages = false
     public private(set) var hasOlderMessages = false
-    public private(set) var contextWindowSnapshot: ContextWindowSnapshot?
+    @ObservationIgnored private var promptCacheRefreshGeneration = 0
+    public private(set) var contextWindowSnapshot: ContextWindowSnapshot? {
+        // A newer session or metering snapshot supersedes an in-flight cache read.
+        didSet { promptCacheRefreshGeneration &+= 1 }
+    }
     public private(set) var responseCompletionHapticTrigger = 0
     public private(set) var responseCompletionNeedsTranscriptRefresh = false
     public private(set) var responseCompletionOutcome: ResponseCompletionOutcome = .completed
@@ -6441,15 +6445,19 @@ extension ChatViewModel {
         let isRoutineReconciliation: Bool
         let mayChangeReactions: Bool
         let ownerChanged: Bool
+        let refreshActiveCache: Bool
         switch change {
-        case .changed(let reason, _):
+        case .changed(let reason, _, let source):
             isRoutineReconciliation = true
             ownerChanged = reason == "owner_changed"
             mayChangeReactions = reason == "session-updated" || ownerChanged
+            refreshActiveCache = reason == "session-updated"
+                && (source == "prompt_cache" || source == "prompt_cache_expired" || source == "native_owner")
         case .resync:
             isRoutineReconciliation = false
             mayChangeReactions = true
             ownerChanged = false
+            refreshActiveCache = true
         }
         if activeStreamID != nil, ownerChanged || (ownerAttachment?.isAttached == true && mayChangeReactions
             && messages.contains(where: { $0.reactionView != nil })) {
@@ -6457,12 +6465,28 @@ extension ChatViewModel {
             await loadMessages(modelContext: modelContext, isRoutineReconciliation: true)
             if !Task.isCancelled { await reconnectStreamIfNeeded(modelContext: modelContext) }
         } else {
+            if refreshActiveCache, let streamID = activeStreamID {
+                await refreshPromptCache(sessionID: sessionID, streamID: streamID)
+            }
             await syncWithServer(modelContext: modelContext, joinsLoadInFlight: false,
                                  isRoutineReconciliation: isRoutineReconciliation)
         }
         if !Task.isCancelled, mayChangeReactions { try? await refreshEarlierReactions() }
         // TAL-372: a background task that changed announces it the same way.
         await refreshBackgroundTasks()
+    }
+
+    private func refreshPromptCache(sessionID: String, streamID: String) async {
+        promptCacheRefreshGeneration &+= 1
+        let readGeneration = promptCacheRefreshGeneration
+        let navigation = sendOwnershipGeneration
+        let attachment = ownerAttachment
+        guard let session = try? await client.session(id: sessionID, includeMessages: false).session,
+              !Task.isCancelled, self.sessionID == sessionID, session.sessionId == sessionID,
+              activeStreamID == streamID, navigation == sendOwnershipGeneration,
+              ownsCurrentCache, ownerAttachment == attachment,
+              readGeneration == promptCacheRefreshGeneration else { return }
+        applyPromptCache(from: ContextWindowSnapshot(session: session))
     }
 
     func refreshTranscriptIfActiveStreamCompleted(

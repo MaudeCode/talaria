@@ -118,4 +118,44 @@ extension ChatViewModelSendTests {
         ))
         XCTAssertEqual(viewModel.contextWindowSnapshot, unknown, "An authoritative session snapshot can clear the status")
     }
+
+    func testPromptCacheInvalidationRefreshesMetadataDuringAnActiveResponse() async throws {
+        let streamClient = SpySSEStreamingClient()
+        let metadataReads = LockedCounter()
+        let viewModel = try makeViewModel(streamClient: streamClient) { request in
+            switch request.url?.path {
+            case "/api/session":
+                let metadata = URLComponents(url: try XCTUnwrap(request.url), resolvingAgainstBaseURL: false)?
+                    .queryItems?.contains { $0.name == "messages" && $0.value == "0" } == true
+                if metadata {
+                    _ = metadataReads.increment()
+                    return apiTestJSONResponse(#"{"session":{"session_id":"session-abc","context_usage_percent":50,"prompt_cache":{"state":"cold"}}}"#, for: request)
+                }
+                return apiTestJSONResponse(#"{"session":{"session_id":"session-abc","context_usage_percent":50,"prompt_cache":{"state":"live","warm_until":1800000001,"remaining_seconds":120}}}"#, for: request)
+            case "/api/chat/start":
+                return apiTestJSONResponse(#"{"session_id":"session-abc","stream_id":"stream-123"}"#, for: request)
+            case "/api/background/tasks":
+                return apiTestJSONResponse(#"{"session_id":"session-abc","agent_available":true,"tasks":[]}"#, for: request)
+            default:
+                XCTFail("Unexpected request: \(request.url?.path ?? "nil")")
+                throw URLError(.badURL)
+            }
+        }
+        await viewModel.loadMessages()
+        let started = await viewModel.sendMessage("Keep the response running")
+        XCTAssertTrue(started)
+        streamClient.emit(.token("Partial reply"))
+
+        let invalidation = SessionEventFrameDecoder.decode(
+            eventType: "session-updated",
+            data: #"{"session_id":"session-abc","source":"prompt_cache_expired"}"#
+        )
+        guard case .changed(let change) = invalidation else { return XCTFail("Missing cache invalidation") }
+        await viewModel.handleSessionsChange(change)
+
+        XCTAssertEqual(metadataReads.count, 1, "A cache invalidation must refresh metadata during a live response")
+        XCTAssertEqual(viewModel.contextWindowSnapshot?.promptCache, .cold)
+        XCTAssertEqual(viewModel.activeStreamID, "stream-123")
+        XCTAssertEqual(viewModel.messages.last?.content, "Partial reply")
+    }
 }
