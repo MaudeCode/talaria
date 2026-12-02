@@ -1,0 +1,11 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "WeCom Callback appears in Web task delivery options when the profile has a configured home channel.",
+      "highlight": false,
+      "components": ["web"],
+      "announce": false
+    }
+  ]
+}

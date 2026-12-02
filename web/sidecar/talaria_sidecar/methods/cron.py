@@ -1116,9 +1116,16 @@ def register(registry) -> None:
             module = importlib.import_module("cron.scheduler_delivery")
         except Exception:  # noqa: BLE001 - without an importable Agent only the local choices exist
             return {"platforms": platforms, "room_delivery_supported": False}
-        # Messaging platforms live in the profile's plugin registry; mirror the Agent's `_is_known_delivery_platform`.
         with scoped_home(profile_home_param(params)):
             known = {*module._KNOWN_DELIVERY_PLATFORMS, *module._iter_home_target_platforms()}
+            # Older Agents only expose the list above. Newer Agents can also resolve a bare plugin
+            # destination from the owning profile's configured home, even without a cron env var.
+            if resolve := getattr(module, "resolve_cron_destination", None):
+                platform_registry = importlib.import_module("gateway.platform_registry").platform_registry
+                for name in {entry.name for entry in platform_registry.plugin_entries()} - known:
+                    target, error = resolve({}, name)  # Dry run without a job origin to fall back to.
+                    if error is None and target and target.get("platform") == name and target.get("chat_id"):
+                        known.add(name)
             labels = _platform_labels(known)
         if inbox := _inbox_module():
             platforms.append({"value": inbox.INBOX_PLATFORM, "label": "Hermes Inbox"})
