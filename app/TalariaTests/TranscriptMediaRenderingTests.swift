@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import JavaScriptCore
 import WebKit
 import XCTest
 @testable import Talaria
@@ -389,18 +390,41 @@ final class TranscriptMediaRenderingTests: XCTestCase {
         attachHostedScreenshot(window, name: "delivered-html-download-row")
     }
 
+    /// Each report's web view launches its own WebContent process, 5 to 25 s on a loaded runner against the 10 s wait
+    /// (TAL-2800), so both refusals are checked at their owners without the document: the report's navigation delegate
+    /// and the click bridge it injects, run in JavaScriptCore.
     func testDeliveredReportRefusesScriptedLinksAndTopFrameNavigation() async throws {
         let server = try reportServer()
-        let state = ReportState()
-        let window = try hostWindow(reportTranscript(server: server, state: state))
-        let web = try await loadedReport(in: window)
-        let url = web.url
-        _ = try await web.evaluateJavaScript("document.querySelector('a').click(); location.assign('/outside'); 1")
-        let title = try await web.evaluateJavaScript("document.title") as? String
-        XCTAssertEqual(title, "Release report")
-        XCTAssertEqual(web.url, url)
-        XCTAssertTrue(state.openedLinks.isEmpty)
-        XCTAssertFalse(server.requests.contains { $0.path == "/outside" })
+        let window = try hostWindow(reportTranscript(server: server, state: ReportState()))
+        let web = try await mountedReport(in: window)
+        let coordinator = try XCTUnwrap(web.navigationDelegate as? ShowFrameView.Coordinator)
+        let outside = try XCTUnwrap(URL(string: "/outside", relativeTo: coordinator.requestedURL)?.absoluteURL)
+        for type in [WKNavigationType.linkActivated, .other] {
+            let policy = await coordinator.webView(web, decidePolicyFor: TopFrameNavigation(outside, type: type))
+            XCTAssertEqual(policy, .cancel, "The report navigated its top frame by \(type.rawValue)")
+        }
+
+        let bridge = try XCTUnwrap(web.configuration.userContentController.userScripts.first?.source)
+        let context = try XCTUnwrap(JSContext())
+        context.evaluateScript("""
+        var posted = [], listeners = {}, window = this, location = {}, document = { baseURI: 'http://127.0.0.1/' };
+        window.webkit = { messageHandlers: { report: { postMessage: message => posted.push(message.link) } } };
+        window.addEventListener = (type, listener) => { listeners[type] = listener; };
+        class Element { closest() { return this; } getAttribute() { return '/outside'; } }
+        class URL { constructor(href, base) { this.href = base + href.slice(1); } }
+        function click(isTrusted) {
+          const event = { target: new Element(), isTrusted, prevented: false, preventDefault() { this.prevented = true; } };
+          listeners.click(event);
+          return [event.prevented, posted.length];
+        }
+        """)
+        context.evaluateScript(bridge)
+        XCTAssertNil(context.exception, "\(context.exception?.toString() ?? "")")
+        XCTAssertEqual(context.evaluateScript("click(false)").toArray() as? [AnyHashable], [true, 0],
+                       "A scripted click must not reach the App's link handler")
+        XCTAssertEqual(context.evaluateScript("click(true)").toArray() as? [AnyHashable], [true, 1],
+                       "A tapped link reaches the App's link handler")
+        XCTAssertEqual(context.evaluateScript("posted[0]").toString(), "http://127.0.0.1/outside")
     }
 
     func testDeliveredReportFitsTheAccessibilityPhoneLayout() async throws {
@@ -739,4 +763,26 @@ final class ChatMarkdownTableEdgeFadeTests: XCTestCase {
         )
         return (ink(CGPoint(x: leading, y: ruleY)), ink(CGPoint(x: middle, y: ruleY)), ink(CGPoint(x: trailing, y: ruleY)))
     }
+}
+
+/// A main-frame navigation the report's delegate decides on, as WebKit would hand it over.
+private final class TopFrameNavigation: WKNavigationAction {
+    private let destination: URLRequest
+    private let type: WKNavigationType
+
+    init(_ url: URL, type: WKNavigationType) {
+        destination = URLRequest(url: url)
+        self.type = type
+        super.init()
+    }
+
+    override var request: URLRequest { destination }
+    override var navigationType: WKNavigationType { type }
+    override var targetFrame: WKFrameInfo? { MainFrame.shared }
+}
+
+/// One for the process: WebKit's `dealloc` of a frame it did not make traps.
+private final class MainFrame: WKFrameInfo {
+    static let shared = MainFrame()
+    override var isMainFrame: Bool { true }
 }
