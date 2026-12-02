@@ -254,6 +254,9 @@ def path_suites(path):
         # The sidecar's pytest harness runs only the sidecar suite, here and in the release's Agent gate (TAL-1599).
         if local in ("sidecar/scripts/suite_runner.py", "sidecar/scripts/test.sh"):
             return {"web_sidecar", "tooling"}
+        # Native lifecycle and recovery run on the Agent sidecar. Browser and contract jobs replay its RPC boundary.
+        if local == "sidecar/talaria_sidecar/agent_services.py":
+            return {"web_sidecar"}
         # Web serves these config results, while Playwright and the App contract probe replay config fixtures.
         if local == "sidecar/talaria_sidecar/methods/config.py":
             return {"web_server", "web_sidecar"}
