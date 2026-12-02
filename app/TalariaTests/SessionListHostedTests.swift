@@ -2817,12 +2817,8 @@ extension RegularSplitHostedTests {
     func testTheSidebarButtonStillWorksBesideTheCompanionPage() async throws {
         try requireArrangement()
         let window = try await openCompanionChat(["--ui-test-chat-companion"], size: HostedSize.duoInnerLandscape)
-        let alpha = await companionTitle("Alpha.swift", in: window)
-        XCTAssertNotNil(alpha, "The companion page never showed")
-        let split = try XCTUnwrap(HostedAccessibility.splitViewController(under: window.rootViewController))
+        let split = try await requireCompanionPageWithClosedSidebar(in: window)
         func showsSidebar() -> Bool { split.displayMode == .oneBesideSecondary }
-        let sidebarHidden = await awaitCondition { !showsSidebar() }
-        XCTAssertTrue(sidebarHidden, "The page did not take the sidebar column's room")
         window.endEditing(true)
 
         func pressSidebar() async throws {
@@ -4533,6 +4529,7 @@ extension RegularSplitHostedTests {
         try requireArrangement()
         let window = try await openCompanionChat(["--ui-test-chat-companion"],
             size: HostedSize.duoInnerLandscape)
+        _ = try await requireCompanionPageWithClosedSidebar(in: window)
         try await openSecondChat(in: window)
         _ = try await requireSplitAction("Make Primary", in: window)
         // Two chats title themselves inline; the trailing chat's native items locate the shared navigation stack.
@@ -4832,6 +4829,15 @@ extension RegularSplitHostedTests {
             controllers += controller.children
         }
         return false
+    }
+
+    private func requireCompanionPageWithClosedSidebar(in window: UIWindow) async throws -> UISplitViewController {
+        let title = await companionTitle("Alpha.swift", in: window)
+        _ = try XCTUnwrap(title, "The companion page never showed")
+        let split = try XCTUnwrap(HostedAccessibility.splitViewController(under: window.rootViewController))
+        // The transcript can show the write while UIKit still reports the old sidebar column.
+        let closed = await awaitCondition { split.displayMode == .secondaryOnly }
+        return try XCTUnwrap(closed ? split : nil, "The companion page did not take the sidebar column's room")
     }
 
     private func openSecondChat(in window: UIWindow) async throws {
