@@ -400,9 +400,9 @@ bare `custom` endpoint keeps its key across paths on one origin
 changes in one of those blocks lands in the profile's `.env` under the Agent's
 own name (`config_secret_refs`), and `config.yaml` stores only its `${NAME}`
 reference; inline keys a save leaves alone stay. A name another endpoint
-reads with a different key, or an administrator-managed name, refuses the
-whole save before either file changes, and the sidecar never publishes the
-key into its process environment
+reads with a different key, an administrator-managed name, or a value the
+Agent identifies as a redacted display mask refuses the whole save before
+either file changes. The sidecar never publishes the key into its process environment
 (`web/sidecar/talaria_sidecar/methods/config.py` `_route_entered_credentials`).
 Agents before v0.23.2 keep the key inline.
 

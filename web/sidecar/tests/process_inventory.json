@@ -1025,7 +1025,7 @@
     },
     "tests/test_config_write.py::test_config_set_refuses_credential_before_any_write": {
       "layer": "compatibility",
-      "reason": "Supported-Agent refusals: the release's managed .env scope and endpoint-name ownership must refuse the whole save before config.yaml or .env changes.",
+      "reason": "Supported-Agent refusals: the release's managed .env scope, endpoint-name ownership and mask predicate must refuse the whole save before config.yaml, .env or the process environment changes. A repointed route exercises the dry run before its keyless publish.",
       "cases": [""]
     },
     "tests/test_config_write.py::test_config_set_never_shows_a_repointed_route_the_old_endpoints_key": {
@@ -1461,7 +1461,7 @@
     },
     "tests/test_env_write.py::test_env_write_refuses_an_administrator_managed_key_before_writing": {
       "layer": "compatibility",
-      "reason": "The installed Agent's administrator-managed .env refusal (HERMES_MANAGED_DIR) must refuse config.env_write before any key is written, through a real sidecar launched with that environment.",
+      "reason": "The installed Agent's administrator-managed .env refusal (HERMES_MANAGED_DIR) must take precedence over its mask predicate and leave every key unwritten, through a real sidecar launched with that environment.",
       "cases": [
         ""
       ]

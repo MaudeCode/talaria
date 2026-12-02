@@ -1,0 +1,11 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Saving profile settings keeps working API keys when a redacted display value is submitted.",
+      "highlight": false,
+      "components": ["web"],
+      "announce": false
+    }
+  ]
+}

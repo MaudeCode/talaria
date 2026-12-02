@@ -104,18 +104,19 @@ def test_env_write_keeps_comments_and_order_and_ends_owner_only(handshaken: Side
 def test_env_write_refuses_an_administrator_managed_key_before_writing(hermes_home: pathlib.Path, tmp_path: pathlib.Path) -> None:
     managed = tmp_path / "managed"
     managed.mkdir()
-    (managed / ".env").write_text("PINNED_KEY=admin\n")
+    (managed / ".env").write_text("PINNED_API_KEY=admin\n")
     (hermes_home / ".env").write_text("EXISTING=1\n")
     proc = SidecarProcess(hermes_home, env={"HERMES_MANAGED_DIR": str(managed)})
     try:
         from talaria_sidecar import SIDECAR_RPC_VERSION
 
         proc.result("runtime.handshake", {"rpc_version": SIDECAR_RPC_VERSION})
-        message, _ = proc.call("config.env_write", {"profile_home": str(hermes_home), "updates": {"FREE_KEY": "value-1", "PINNED_KEY": "mine"}})
+        message, _ = proc.call("config.env_write", {"profile_home": str(hermes_home), "updates": {"FREE_KEY": "value-1", "PINNED_API_KEY": "sk-pro...ABCD"}})
     finally:
         proc.close()
     assert message["error"]["data"]["condition"] == "env_write_refused", message
-    assert "PINNED_KEY" in message["error"]["message"]
+    assert "PINNED_API_KEY" in message["error"]["message"]
+    assert "administrator" in message["error"]["message"]
     assert env_lines(hermes_home) == ["EXISTING=1"]
 
 
