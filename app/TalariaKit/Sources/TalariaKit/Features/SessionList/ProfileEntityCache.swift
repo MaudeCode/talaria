@@ -106,6 +106,12 @@ public struct CachedProfile: Codable, Equatable, Sendable {
     public let publisherID: String?
     let avatarPath: String?
 
+    private enum CodingKeys: String, CodingKey {
+        case id, name, publisherID, avatarPath
+        // Older snapshots used "subtitle" for raw IDs. Keep their profile identity without displaying those IDs.
+        case subtitle = "displaySubtitle"
+    }
+
     /// Skips a profile with no usable name (the name is the load-bearing identifier for
     /// routing and session creation).
     public init?(_ summary: ProfileSummary, publisherID: String? = nil) {
@@ -118,9 +124,7 @@ public struct CachedProfile: Codable, Equatable, Sendable {
     }
 
     private static func subtitle(for summary: ProfileSummary) -> String? {
-        let parts = [summary.model, summary.provider]
-            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
+        let parts = [summary.modelLabel, summary.providerLabel].compactMap { $0 }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 }

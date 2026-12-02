@@ -720,6 +720,20 @@ final class SessionListHostedTests: XCTestCase {
         }
     }
 
+    func testFiltersAnnounceTheServerProfileModelLabel() async throws {
+        let fixture = try FixtureApp(for: self)
+        let window = try hostWindow(fixture.sessionList())
+        try await openSidebar(in: window)
+        _ = try await hostedMenuActions("Filters", readyAction: "Archived Chats", in: window) {
+            let profile = try await self.requireElement(in: window) {
+                $0.accessibilityLabel?.contains("Research Bot") == true
+            }
+            let announcement = [profile.accessibilityLabel, profile.accessibilityValue].compactMap { $0 }.joined(separator: " ")
+            XCTAssertTrue(announcement.contains("Fixture Model"), "Profile menu accessibility: \(announcement)")
+            XCTAssertFalse(announcement.contains("fixture-model"))
+        }
+    }
+
     func testFiltersOpenArchivedChatsAtItsExistingRoot() async throws {
         let fixture = try FixtureApp(for: self)
         let window = try hostWindow(fixture.sessionList())
@@ -1276,9 +1290,7 @@ final class SessionListHostedTests: XCTestCase {
             _ = try await requireElement(in: window, label: "Select model")
             router.requestDeepLink(link)
         }
-        let switchInFlight = await awaitCondition {
-            UITestFixtureHold.shared.pendingRequests.contains { $0.url?.path == "/api/profile/switch" }
-        }
+        let switchInFlight = await awaitCondition { self.holdsBotChatProfileSwitch(to: "fixture-work") }
         XCTAssertTrue(switchInFlight, "The widget link must request a switch to fixture-work")
         guard switchInFlight else { return }
         let loading = await awaitElement(in: window, label: "Loading messages")
@@ -1295,13 +1307,17 @@ final class SessionListHostedTests: XCTestCase {
     }
 
     func testBotChatWidgetLinkShowsTheMissingCanonicalChatError() async throws {
-        let fixture = try FixtureApp(for: self)
+        let fixture = try FixtureApp([UITestFixtureEnvironment.holdBotChatProfileSwitchArgument], for: self)
         let router = AppIntentRouter()
         let window = try hostWindow(fixture.root(intentRouter: router))
         _ = try await requireElement(in: window, label: "Select model")
         router.requestDeepLink(try botChatFixtureLink())
-        _ = try await requireElement(in: window, label: "Bot Chat is no longer available for this profile.")
+        let switchInFlight = await awaitCondition { self.holdsBotChatProfileSwitch(to: "fixture-work") }
+        XCTAssertTrue(switchInFlight, "The widget link must request a switch to fixture-work")
+        guard switchInFlight else { return }
+        fixture.releaseHeldLoads()
         XCTAssertEqual(UITestFixtureURLProtocol.activeFixtureProfile, "fixture-work")
+        _ = try await requireElement(in: window, label: "Bot Chat is no longer available for this profile.")
         attachHostedScreenshot(window, name: "bot-chat-unavailable")
     }
 
@@ -1316,31 +1332,32 @@ final class SessionListHostedTests: XCTestCase {
         let codingBot = try XCTUnwrap(model.profileOptions.first { $0.name == "fixture-code" })
         let sidebarSwitchTask = Task { await model.switchActiveProfile(codingBot) }
         defer { sidebarSwitchTask.cancel() }
-        func holdsSwitch(to name: String) -> Bool {
-            UITestFixtureHold.shared.pendingRequests.contains {
-                $0.url?.path == "/api/profile/switch" && UITestFixtureURLProtocol.requestJSON($0)["name"] as? String == name
-            }
-        }
-        let sidebarSwitch = await awaitCondition { holdsSwitch(to: "fixture-code") }
+        let sidebarSwitch = await awaitCondition { self.holdsBotChatProfileSwitch(to: "fixture-code") }
         XCTAssertTrue(sidebarSwitch, "The sidebar must start its profile switch")
         guard sidebarSwitch else { return }
 
         fixture.pendingBotChat = try XCTUnwrap(TalariaDeepLink.botChat(from: botChatFixtureLink()))
         let waiting = await awaitElement(in: window, label: "Loading messages")
         XCTAssertNotNil(waiting, "The widget route must stay pending while the sidebar switch is held")
-        XCTAssertFalse(holdsSwitch(to: "fixture-work"))
+        XCTAssertFalse(holdsBotChatProfileSwitch(to: "fixture-work"))
         if waiting != nil { attachHostedScreenshot(window, name: "bot-chat-waits-for-profile-switch") }
         fixture.releaseHeldLoads()
         let switched = await sidebarSwitchTask.value
         XCTAssertTrue(switched)
 
-        let widgetSwitch = await awaitCondition { holdsSwitch(to: "fixture-work") }
+        let widgetSwitch = await awaitCondition { self.holdsBotChatProfileSwitch(to: "fixture-work") }
         XCTAssertTrue(widgetSwitch, "The widget must switch profiles after the sidebar switch completes")
         guard widgetSwitch else { return }
         XCTAssertEqual(UITestFixtureURLProtocol.activeFixtureProfile, "fixture-code")
         fixture.releaseHeldLoads()
         _ = try await requireElement(in: window, label: "Fork fixture reply")
         attachHostedScreenshot(window, name: "bot-chat-after-profile-switch")
+    }
+
+    private func holdsBotChatProfileSwitch(to name: String) -> Bool {
+        UITestFixtureHold.shared.pendingRequests.contains {
+            $0.url?.path == "/api/profile/switch" && UITestFixtureURLProtocol.requestJSON($0)["name"] as? String == name
+        }
     }
 
     private func botChatFixtureLink() throws -> URL {
@@ -2800,12 +2817,8 @@ extension RegularSplitHostedTests {
     func testTheSidebarButtonStillWorksBesideTheCompanionPage() async throws {
         try requireArrangement()
         let window = try await openCompanionChat(["--ui-test-chat-companion"], size: HostedSize.duoInnerLandscape)
-        let alpha = await companionTitle("Alpha.swift", in: window)
-        XCTAssertNotNil(alpha, "The companion page never showed")
-        let split = try XCTUnwrap(HostedAccessibility.splitViewController(under: window.rootViewController))
+        let split = try await requireCompanionPageWithClosedSidebar(in: window)
         func showsSidebar() -> Bool { split.displayMode == .oneBesideSecondary }
-        let sidebarHidden = await awaitCondition { !showsSidebar() }
-        XCTAssertTrue(sidebarHidden, "The page did not take the sidebar column's room")
         window.endEditing(true)
 
         func pressSidebar() async throws {
@@ -4516,6 +4529,7 @@ extension RegularSplitHostedTests {
         try requireArrangement()
         let window = try await openCompanionChat(["--ui-test-chat-companion"],
             size: HostedSize.duoInnerLandscape)
+        _ = try await requireCompanionPageWithClosedSidebar(in: window)
         try await openSecondChat(in: window)
         _ = try await requireSplitAction("Make Primary", in: window)
         // Two chats title themselves inline; the trailing chat's native items locate the shared navigation stack.
@@ -4815,6 +4829,15 @@ extension RegularSplitHostedTests {
             controllers += controller.children
         }
         return false
+    }
+
+    private func requireCompanionPageWithClosedSidebar(in window: UIWindow) async throws -> UISplitViewController {
+        let title = await companionTitle("Alpha.swift", in: window)
+        _ = try XCTUnwrap(title, "The companion page never showed")
+        let split = try XCTUnwrap(HostedAccessibility.splitViewController(under: window.rootViewController))
+        // The transcript can show the write while UIKit still reports the old sidebar column.
+        let closed = await awaitCondition { split.displayMode == .secondaryOnly }
+        return try XCTUnwrap(closed ? split : nil, "The companion page did not take the sidebar column's room")
     }
 
     private func openSecondChat(in window: UIWindow) async throws {

@@ -2,6 +2,23 @@ import XCTest
 @testable import TalariaKit
 
 final class APIClientSessionListTests: APIClientTestCase {
+    func testProfileListSuppliesReadableShortcutSubtitles() async throws {
+        let fixture = try XCTUnwrap(JSONSerialization.jsonObject(with: sharedContractFixture("bootstrap-shell")) as? [String: [String: Any]])
+        let shell = try XCTUnwrap(fixture["authenticated"]?["shell"] as? [String: Any])
+        let profiles = try XCTUnwrap(shell["profiles"])
+        let body = String(decoding: try JSONSerialization.data(withJSONObject: profiles), as: UTF8.self)
+        let client = makeClient { request in
+            XCTAssertEqual(request.url?.path, "/api/profiles")
+            return apiTestJSONResponse(body, for: request)
+        }
+        let response = try await client.profiles()
+
+        let shortcuts = try XCTUnwrap(response.profiles).compactMap { CachedProfile($0) }
+        XCTAssertEqual(shortcuts.map(\.id), ["default", "scratch"])
+        XCTAssertEqual(shortcuts.first?.subtitle, "Claude Sonnet 4.6 · Anthropic")
+        XCTAssertNil(shortcuts.last?.subtitle)
+    }
+
     func testFindInSessionUsesTheServerOrderedFixtureRanges() async throws {
         let fixture = try XCTUnwrap(JSONSerialization.jsonObject(with: sharedContractFixture("session-find")) as? [String: Any])
         let source = try XCTUnwrap(fixture["response"] as? [String: Any])

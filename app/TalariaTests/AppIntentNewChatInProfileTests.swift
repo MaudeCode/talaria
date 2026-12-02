@@ -56,20 +56,20 @@ final class AppIntentNewChatInProfileTests: XCTestCase {
     }
 
     func testCacheRoundTripsProfilesAsEntities() throws {
-        let (cache, suite, defaults) = makeIsolatedCache()
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let cache = ProfileEntityCache(defaults: .ephemeral("shortcut-profile-labels"))
 
-        cache.save([
-            ProfileSummary(name: "default", path: nil, isDefault: true, isActive: true,
-                           gatewayRunning: nil, model: "gpt", provider: "openai", hasEnv: nil, skillCount: nil),
-            ProfileSummary(name: "dev", path: nil, isDefault: false, isActive: false,
-                           gatewayRunning: nil, model: nil, provider: nil, hasEnv: nil, skillCount: nil)
-        ])
+        let profiles = try APIClient.responseDecoder().decode(ProfilesResponse.self, from: Data(#"""
+            {"profiles":[
+              {"name":"default","model":"gpt","provider":"openai","model_label":"GPT","provider_label":"OpenAI"},
+              {"name":"dev","model":"gpt","provider":"openai"}
+            ]}
+            """#.utf8))
+        cache.save(try XCTUnwrap(profiles.profiles))
 
         let loaded = cache.loadEntities()
         XCTAssertEqual(loaded.map(\.id), ["default", "dev"])
         XCTAssertEqual(loaded.first?.name, String(localized: "Default"))
-        XCTAssertEqual(loaded.first?.subtitle, "gpt · openai")
+        XCTAssertEqual(loaded.first?.subtitle, "GPT · OpenAI")
         XCTAssertEqual(loaded.last?.name, "dev")
         XCTAssertNil(loaded.last?.subtitle)
     }

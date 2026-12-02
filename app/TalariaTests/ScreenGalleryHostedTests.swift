@@ -474,6 +474,7 @@ final class ScreenGalleryHostedTests: XCTestCase {
             let row = try await requireElement(in: window, "Profiles must offer a detail destination") {
                 HostedAccessibility.identifier(of: $0) == "settings-profile-row-fixture-profile"
             }
+            XCTAssertTrue(row.accessibilityLabel?.contains("Fixture Model") == true, "Profile subtitle: \(row.accessibilityLabel ?? "")")
             HostedAccessibility.activate(row)
             _ = try await requireElement(in: window) {
                 HostedAccessibility.identifier(of: $0) == "settings-profile-detail-name"
@@ -484,10 +485,51 @@ final class ScreenGalleryHostedTests: XCTestCase {
             let actions = try await hostedMenuActions("Actions", readyAction: "Use This Profile", in: window)
             XCTAssertFalse(actions.contains { $0.title == "Delete" }, "The default profile cannot be deleted")
             attachHostedScreenshot(window, name: "profiles-detail-\(variant.name)")
+            if variant.textSize.isAccessibilityCategory {
+                _ = try await requireElementScrolling(in: window, "Scroll to the provider value") {
+                    $0.accessibilityLabel == "Fixture Provider"
+                        && window.bounds.contains(window.convert($0.accessibilityFrame, from: window.screen.coordinateSpace))
+                }
+                attachHostedScreenshot(window, name: "profiles-detail-model-phone-ax5")
+            }
             let edit = try XCTUnwrap(HostedAccessibility.toolbarAction("Edit", in: window))
             HostedAccessibility.activate(edit)
             _ = try await requireElement(in: window, label: "Display Name")
         }
+    }
+
+    func testProfilesSearchMatchesTheDisplayedModelName() async throws {
+        let window = try hostWindow(NavigationStack {
+            DefaultProfilePickerView(server: server, currentDefaultProfileName: nil, onSave: { _ in })
+        })
+        let profileID = "settings-profile-row-fixture-work"
+        _ = try await requireElement(in: window) { HostedAccessibility.identifier(of: $0) == profileID }
+        let field = try XCTUnwrap(window.firstView(ofType: UITextField.self) { $0.placeholder == "Search profiles" })
+
+        field.text = "nonmatching query"
+        field.sendActions(for: .editingChanged)
+        _ = try await requireElement(in: window, label: "No Matching Profiles")
+
+        field.text = "Fixture Model"
+        field.sendActions(for: .editingChanged)
+        let result = await awaitElement(in: window) { HostedAccessibility.identifier(of: $0) == profileID }
+        attachHostedScreenshot(window, name: "profiles-search-model-label")
+        XCTAssertNotNil(result, "Searching the readable label must restore the profile row")
+    }
+
+    func testProfileDetailDisplaysServerModelAndProviderLabels() async throws {
+        let model = ProfilesSettingsModel(client: fixture.client)
+        await model.load()
+        let window = try hostWindow(NavigationStack {
+            ProfileDetailView(server: server, name: "fixture-work", model: model, use: { _, _ in }, missing: { XCTFail("Unexpected missing profile") })
+        })
+        _ = try await requireElementScrolling(in: window, "Missing model row") {
+            HostedAccessibility.identifier(of: $0) == "settings-profile-detail-model"
+        }
+        attachHostedScreenshot(window, name: "profile-model-and-provider")
+        let labels = HostedAccessibility.labels(in: window)
+        XCTAssertTrue(labels.contains { $0.contains("Fixture Model") }, "Model labels: \(labels)")
+        XCTAssertTrue(labels.contains { $0.contains("Fixture Provider") }, "Provider labels: \(labels)")
     }
 
     func testProfileEditSheetSavesAndNonDefaultHasNoAssistantName() async throws {

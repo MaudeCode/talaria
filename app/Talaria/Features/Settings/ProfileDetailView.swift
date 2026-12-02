@@ -31,10 +31,10 @@ struct ProfileDetailView: View {
                                 .accessibilityIdentifier("settings-profile-detail-assistant-name")
                         }
                     }
-                    if profile.model != nil || profile.provider != nil {
+                    if profile.modelLabel != nil || profile.providerLabel != nil {
                         SettingsSection(title: String(localized: "Model")) {
-                            value("Default Model", profile.model, "model")
-                            value("Provider", profile.provider, "provider")
+                            value("Default Model", profile.modelLabel, "model")
+                            value("Provider", profile.providerLabel, "provider")
                         }
                     }
                     if profile.gatewayMode != nil || profile.formattedSkills != nil || profile.hasEnv != nil

@@ -91,13 +91,13 @@ struct DefaultProfilePickerView: View {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty else { return model.profiles }
         return model.profiles.filter { profile in
-            [profile.displayName, profile.name, profile.model, profile.provider]
+            [profile.displayName, profile.name, profile.modelLabel, profile.providerLabel, profile.model, profile.provider]
                 .compactMap { $0 }.contains { $0.localizedCaseInsensitiveContains(query) }
         }
     }
 
     private func profileDetails(_ profile: ProfileSummary) -> String? {
-        var parts = [profile.model, profile.gatewayMode?.title].compactMap { $0 }
+        var parts = [profile.modelLabel, profile.gatewayMode?.title].compactMap { $0 }
         if let skills = profile.formattedSkills { parts.append(skills) }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }

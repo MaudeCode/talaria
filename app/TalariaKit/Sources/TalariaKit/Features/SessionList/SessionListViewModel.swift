@@ -674,7 +674,7 @@ public final class SessionListViewModel {
             // The switch response has no `single_profile_mode` field; carry the
             // last known value forward so the switcher visibility doesn't flap.
             let profileResponse = ProfilesResponse(
-                profiles: response.profiles ?? profileOptions,
+                profiles: response.profilesKeepingModelLabels(from: profileOptions),
                 active: resolvedName,
                 singleProfileMode: isSingleProfileMode
             )

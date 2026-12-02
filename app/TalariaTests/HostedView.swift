@@ -337,7 +337,9 @@ extension XCTestCase {
 
     /// SwiftUI toolbar menus defer their actions until UIKit presents them.
     @MainActor
-    func hostedMenuActions(_ title: String, readyAction: String, in window: UIWindow) async throws -> [UIAction] {
+    func hostedMenuActions(
+        _ title: String, readyAction: String, in window: UIWindow, inspect: (() async throws -> Void)? = nil
+    ) async throws -> [UIAction] {
         var trigger: NSObject?
         var control: UIControl?
         let found = await awaitCondition {
@@ -381,6 +383,7 @@ extension XCTestCase {
         XCTAssertTrue(resolved, "The visible menu must resolve its real actions")
         let interaction = try XCTUnwrap(visibleInteraction)
         attachHostedScreenshot(window, name: "\(title.lowercased())-menu")
+        try await inspect?()
         interaction.dismissMenu()
         let closed = await awaitCondition {
             HostedAccessibility.element(in: window, label: readyAction) == nil
