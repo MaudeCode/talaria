@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import logging
 
+from ..agent_speech import agent_speech
 from ..home import profile_home_param, scoped_home
 from ..rpc import CallContext
 
@@ -67,9 +68,7 @@ def portal_tags() -> dict:
 
 def spoken(text: str) -> dict:
     """TAL-906: the Agent's read-aloud script for ``text``."""
-    from tools.tts_text_normalize import prepare_spoken_text
-
-    return {"spoken_text": prepare_spoken_text(text)}
+    return {"spoken_text": agent_speech("text_normalize").prepare_spoken_text(text)}
 
 
 def register(registry) -> None:

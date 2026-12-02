@@ -1,4 +1,4 @@
-"""``stt.*``: speech-to-text through ``tools.transcription_tools`` (ported from api/upload.py)."""
+"""``stt.*``: speech-to-text through the Agent's transcription helpers."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ import tempfile
 import threading
 from pathlib import Path
 
+from ..agent_speech import agent_speech
 from ..errors import InvalidParams, RpcError
 from ..home import profile_home_param, scoped_home
 from ..rpc import CallContext
@@ -23,17 +24,14 @@ def capability() -> tuple[bool, str]:
     ``_get_provider`` passes an unknown explicit name through, so availability takes the Agent's
     ``check_voice_requirements`` bar: a built-in, a ``stt.providers.<name>`` command, or an available plugin."""
     try:
-        from tools.transcription_tools import (
-            BUILTIN_STT_PROVIDERS, _get_provider, _load_stt_config, _resolve_command_stt_provider_config)
-        from tools.voice_mode import _check_plugin_stt_provider
-
-        stt_config = _load_stt_config()
-        provider = str(_get_provider(stt_config) or "none")
+        transcriber = agent_speech("transcriber")
+        stt_config = transcriber._load_stt_config()
+        provider = str(transcriber._get_provider(stt_config) or "none")
         if provider == "none":
             return False, "none"
-        available = (provider in BUILTIN_STT_PROVIDERS
-                     or _resolve_command_stt_provider_config(provider, stt_config) is not None
-                     or _check_plugin_stt_provider(provider))
+        available = (provider in transcriber.BUILTIN_STT_PROVIDERS
+                     or transcriber._resolve_command_stt_provider_config(provider, stt_config) is not None
+                     or agent_speech("voice_mode")._check_plugin_stt_provider(provider))
     except Exception:  # noqa: BLE001 - an Agent without STT, or a broken STT config
         return False, "none"
     return bool(available), provider
@@ -42,9 +40,7 @@ def capability() -> tuple[bool, str]:
 def streaming_available() -> bool:
     """``stt.streaming`` is on and the provider has a live wire with credentials (False on an Agent without one)."""
     try:
-        from tools.transcription_streaming import streaming_available as agent_streaming_available
-
-        return bool(agent_streaming_available())
+        return bool(agent_speech("streaming").streaming_available())
     except Exception:  # noqa: BLE001 - an Agent without live STT, or a broken STT config
         return False
 
@@ -53,7 +49,7 @@ def dictation(transcript: str) -> dict:
     """The transcript, emptied with ``filtered`` when it is a phrase Whisper invents on silent audio (TAL-917).
 
     The Agent's ``transcribe_recording`` filter, without its voice-mode tagging."""
-    from tools.voice_mode_transcript import is_whisper_hallucination
+    is_whisper_hallucination = agent_speech("voice_transcript").is_whisper_hallucination
 
     transcript = transcript.strip()
     if transcript and is_whisper_hallucination(transcript):
@@ -64,10 +60,8 @@ def dictation(transcript: str) -> dict:
 def warm() -> dict:
     """Pre-load the profile's local engine so the next ``stt.transcribe`` starts hot (TAL-916); a no-op for remote providers.
 
-    Blocking: a first use downloads and loads the model. The Agent's warmer (``tools.stt_lease``) never raises."""
-    from tools.stt_lease import warm_stt_provider
-
-    result = warm_stt_provider()
+    Blocking: a first use downloads and loads the model. The Agent's warmer never raises."""
+    result = agent_speech("lease").warm_stt_provider()
     out = {"provider": str(result.get("provider") or "none"), "warmed": bool(result.get("warmed")), "action": str(result.get("action") or "noop")}
     if result.get("error"):
         out["error"] = str(result["error"])
@@ -86,9 +80,7 @@ def open_stream(ctx: CallContext):
     available, _ = capability()
     if not (available and streaming_available()):
         return None
-    from tools.transcription_streaming import open_streaming_session
-
-    return open_streaming_session(on_partial=lambda text: ctx.emit("partial", {"text": text}))
+    return agent_speech("streaming").open_streaming_session(on_partial=lambda text: ctx.emit("partial", {"text": text}))
 
 
 def run_stream(ctx: CallContext, session, sample_rate: int) -> dict:
@@ -159,8 +151,8 @@ _CLEAN_EMPTY = re.compile(r"command stt provider wrote no output file at \S(?:[^
 
 def transcribe(audio_b64: str, suffix: str) -> dict:
     try:
-        from tools.transcription_tools import transcribe_audio
-    except ImportError as exc:
+        transcribe_audio = agent_speech("transcriber").transcribe_audio
+    except (ImportError, AttributeError) as exc:
         raise RpcError("Speech-to-text is unavailable on this server", condition="stt_unavailable") from exc
     try:
         data = base64.b64decode(audio_b64, validate=True)

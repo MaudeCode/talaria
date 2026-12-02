@@ -1,0 +1,11 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Restore live dictation, microphone warmup, and Read Aloud compatibility with Hermes Agent 0.23.6.",
+      "highlight": false,
+      "components": ["web"],
+      "announce": false
+    }
+  ]
+}
