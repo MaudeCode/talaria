@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 sys.path.insert(0, sys.argv[1])
+from approval_entry_fixture import patch_elicitation_consent
 from talaria_sidecar.methods.mcp import cost_policies
 from talaria_sidecar.runtime import agent_mcp
 
@@ -45,7 +46,7 @@ answers = []
 def deny(*args, **kwargs):
     answers.append(args)
     return 'decline'
-with patch('tools.approval_context.get_current_session_key', return_value='synthetic-chat'), patch('tools.approval_prompt.request_elicitation_consent', side_effect=deny):
+with patch('tools.approval_context.get_current_session_key', return_value='synthetic-chat'), patch_elicitation_consent(deny):
     assert handlers._trust_gate_check('synthetic-paid', 'search') is None
     refusal = handlers._trust_gate_check('synthetic-paid', 'search')
     assert refusal is not None and 'NOT run' in str(refusal), refusal

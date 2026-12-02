@@ -58,6 +58,15 @@
       ],
       "message": "test-audit fake: seed stand-in modules before an Agent module resolver can import real dependencies (docs/testing.md)"
     },
+    "fake-agent-approval-prompt-alias": {
+      "paths": [
+        "web/sidecar/tests/"
+      ],
+      "patterns": [
+        "\\bpatch\\(\\s*['\"]tools\\.approval_prompt\\."
+      ],
+      "message": "test-audit fake: resolve the installed Agent's approval prompt module and patch its object (docs/testing.md)"
+    },
     "snapshot-runloop-sample": {
       "paths": [
         ""

@@ -10,7 +10,6 @@ import sys
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from unittest.mock import patch
 
 sys.path.insert(0, sys.argv[1])
 stub, fixture_path = sys.argv[2], sys.argv[3]
@@ -27,8 +26,8 @@ def configure(public_url=None):
 
 home.mkdir(parents=True, exist_ok=True)
 configure()
+from approval_entry_fixture import patch_elicitation_consent  # noqa: E402
 from talaria_sidecar.home import scoped_home  # noqa: E402
-from talaria_sidecar.runtime import moved_agent_module  # noqa: E402
 from talaria_sidecar.methods.mcp import events  # noqa: E402
 
 servers = {"events": {"command": "stub", "events": True}}
@@ -61,17 +60,16 @@ with scoped_home(home):
 assert plain == {"name": "plain", "utilities": 0, "subscriptions": fixture["opt_out"]["data"]["servers"][0]["subscriptions"]}, plain
 
 # Native utilities stay callable through the Agent's own dispatch and consent gate.
-CONSENT = f"{moved_agent_module('approval.prompt', 'tools.approval_prompt')}.request_elicitation_consent"
 asked = []
 def answer(value):
     def respond(*args, **kwargs):
         asked.append(kwargs.get("surface"))
         return value
     return respond
-with scoped_home(home), patch(CONSENT, side_effect=answer("decline")):
+with scoped_home(home), patch_elicitation_consent(answer("decline")):
     refused = json.loads(registry.dispatch("mcp__events__subscribe_event", {"name": "tick"}))
 assert "did not approve" in refused["error"], refused
-with scoped_home(home), patch(CONSENT, side_effect=answer("accept")):
+with scoped_home(home), patch_elicitation_consent(answer("accept")):
     blocked = json.loads(registry.dispatch("mcp__events__subscribe_event", {"name": "tick"}))
 assert "public_url" in json.dumps(blocked), blocked
 with scoped_home(home):
