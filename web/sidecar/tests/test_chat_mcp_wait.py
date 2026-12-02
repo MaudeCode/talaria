@@ -16,6 +16,7 @@ from test_chat_turn import Ctx, FakeAgent, _params, _patch
 from talaria_sidecar.errors import RpcError
 from talaria_sidecar.methods import Registry, chat, commands, profiles
 from talaria_sidecar.rpc import RpcServer
+from talaria_sidecar.runtime import agent_mcp, agent_mcp_name
 
 # One ceiling for every wait on an event below; each wait is on held work, so a slow host never changes an outcome.
 WAIT = 5
@@ -41,7 +42,7 @@ def discovery(monkeypatch, tmp_path):
         release.wait()
         return ["mcp_stub_ping"]
     monkeypatch.setitem(sys.modules, "hermes_constants", types.SimpleNamespace(get_hermes_home=lambda: home))
-    monkeypatch.setitem(sys.modules, "tools.mcp_tool_discovery", types.SimpleNamespace(discover_mcp_tools=discover, get_mcp_status=lambda: []))
+    monkeypatch.setitem(sys.modules, agent_mcp_name("discovery"), types.SimpleNamespace(discover_mcp_tools=discover, get_mcp_status=lambda: []))
     try:
         yield home, release, entered, calls
     finally:
@@ -108,7 +109,7 @@ def test_cached_chat_starts_while_another_agents_mcp_refresh_is_blocked(monkeypa
             entered.set()
             assert release.wait(WAIT)
 
-    monkeypatch.setitem(sys.modules, "tools.mcp_tool_agent", types.SimpleNamespace(refresh_agent_mcp_tools=refresh))
+    monkeypatch.setitem(sys.modules, agent_mcp_name("tool_snapshot"), types.SimpleNamespace(refresh_agent_mcp_tools=refresh))
     reload_worker = threading.Thread(target=chat.refresh_profile_agents_mcp_tools, args=(home,))
     reload_worker.start()
     turn = None
@@ -149,7 +150,7 @@ def test_failed_mcp_refresh_only_evicts_the_original_cached_agent(monkeypatch, t
             assert release.wait(WAIT)
             raise RuntimeError("refresh failed")
 
-    monkeypatch.setitem(sys.modules, "tools.mcp_tool_agent", types.SimpleNamespace(refresh_agent_mcp_tools=refresh))
+    monkeypatch.setitem(sys.modules, agent_mcp_name("tool_snapshot"), types.SimpleNamespace(refresh_agent_mcp_tools=refresh))
     monkeypatch.setattr(chat, "_release_agents_locked", lambda entries: released.extend(entries))
     worker = threading.Thread(target=chat.refresh_profile_agents_mcp_tools, args=(home,))
     worker.start()
@@ -218,7 +219,7 @@ def test_only_a_completed_discovery_warms_the_profile(discovery, monkeypatch, ou
         if outcome == "error":
             raise RuntimeError("connection failed")
         return []
-    monkeypatch.setattr(sys.modules["tools.mcp_tool_discovery"], "discover_mcp_tools", discover)
+    monkeypatch.setattr(agent_mcp("discovery"), "discover_mcp_tools", discover)
     if outcome == "error":
         with pytest.raises(RuntimeError):
             commands.discover_profile_mcp_tools()
@@ -408,7 +409,7 @@ def settled(discovery, monkeypatch, caplog):
     rows = [{"name": "notes", "status": "connected", "connected": True}]
     refreshed = []
     outputs = []
-    monkeypatch.setattr(sys.modules["tools.mcp_tool_discovery"], "get_mcp_status", lambda: rows)
+    monkeypatch.setattr(agent_mcp("discovery"), "get_mcp_status", lambda: rows)
     monkeypatch.setattr(chat, "refresh_profile_agents_mcp_tools", refreshed.append)
     caplog.set_level(logging.INFO)
 
@@ -432,7 +433,7 @@ def test_later_turn_reuses_a_completed_discovery(settled, monkeypatch, tools, fi
         settled.release.wait()
         return tools
 
-    monkeypatch.setattr(sys.modules["tools.mcp_tool_discovery"], "discover_mcp_tools", discover)
+    monkeypatch.setattr(agent_mcp("discovery"), "discover_mcp_tools", discover)
     assert settled.turn() == first
     assert len(settled.calls) == 1
     assert settled.refreshed == [settled.home]
@@ -469,7 +470,7 @@ def test_config_change_between_turns_runs_discovery_again(settled):
 def test_config_edited_during_discovery_runs_it_again_next_turn(settled, monkeypatch):
     config = settled.home / "config.yaml"
     config.write_text("mcp_servers: {}\n")
-    discover = sys.modules["tools.mcp_tool_discovery"]
+    discover = agent_mcp("discovery")
 
     def edit_while_connecting():
         settled.calls.append(1)
@@ -484,7 +485,7 @@ def test_config_edited_during_discovery_runs_it_again_next_turn(settled, monkeyp
 
 
 def test_failed_discovery_is_retried_next_turn(settled, monkeypatch):
-    discover = sys.modules["tools.mcp_tool_discovery"]
+    discover = agent_mcp("discovery")
     outcomes = iter([RuntimeError("connection failed"), ["mcp_stub_ping"]])
 
     def flaky():
@@ -520,7 +521,7 @@ def test_failed_or_unknown_server_state_keeps_retrying_each_turn(settled, monkey
     else:
         def unreadable():
             raise RuntimeError("status unavailable")
-        monkeypatch.setattr(sys.modules["tools.mcp_tool_discovery"], "get_mcp_status", unreadable)
+        monkeypatch.setattr(agent_mcp("discovery"), "get_mcp_status", unreadable)
     assert settled.turn() == "ok"
     assert settled.turn() == "ok"
     assert len(settled.calls) == 2
@@ -529,11 +530,11 @@ def test_failed_or_unknown_server_state_keeps_retrying_each_turn(settled, monkey
 def test_reload_mcp_forces_discovery_when_the_config_is_unchanged(settled, monkeypatch):
     assert settled.turn() == "ok"
     monkeypatch.setitem(sys.modules, "agent.secret_scope", types.SimpleNamespace(is_multiplex_active=lambda: False))
-    monkeypatch.setitem(sys.modules, "tools.mcp_tool", types.SimpleNamespace(
+    monkeypatch.setitem(sys.modules, agent_mcp_name("client"), types.SimpleNamespace(
         _lock=threading.Lock(), _mcp_tool_server_names={}, _server_visible_in_scope=lambda key, scope: True, _servers={}))
-    monkeypatch.setitem(sys.modules, "tools.mcp_tool_agent", types.SimpleNamespace(reprobe_tool_availability=lambda: None))
-    monkeypatch.setitem(sys.modules, "tools.mcp_tool_lifecycle", types.SimpleNamespace(shutdown_mcp_servers=lambda scope=None: None))
-    monkeypatch.setitem(sys.modules, "tools.mcp_tool_scope", types.SimpleNamespace(_key_name=lambda key: key))
+    monkeypatch.setitem(sys.modules, agent_mcp_name("tool_snapshot"), types.SimpleNamespace(reprobe_tool_availability=lambda: None))
+    monkeypatch.setitem(sys.modules, agent_mcp_name("lifecycle"), types.SimpleNamespace(shutdown_mcp_servers=lambda scope=None: None))
+    monkeypatch.setitem(sys.modules, agent_mcp_name("scope"), types.SimpleNamespace(_key_name=lambda key: key))
     monkeypatch.setitem(sys.modules, "tools.registry", types.SimpleNamespace(registry=None))
     commands._reload_mcp()
     assert len(settled.calls) == 2

@@ -1,7 +1,7 @@
 """``mcp.*``: the Agent's MCP registry (status, known tools, reconnect).
 
 Config edits and health probes live in the server; this namespace only reads
-``tools.mcp_tool`` and ``tools.registry`` state without spawning servers, and
+the Agent's MCP client and ``tools.registry`` state without spawning servers, and
 renders the probe's url/headers with the Agent's own ``${VAR}`` rules.
 """
 
@@ -13,6 +13,7 @@ import logging
 
 from ..home import profile_home_param, scoped_home
 from ..rpc import CallContext
+from ..runtime import agent_mcp
 from .commands import _reload_mcp
 
 log = logging.getLogger("talaria_sidecar.mcp")
@@ -20,9 +21,7 @@ log = logging.getLogger("talaria_sidecar.mcp")
 
 def status() -> list[dict]:
     try:
-        from tools.mcp_tool_discovery import get_mcp_status
-
-        statuses = get_mcp_status()
+        statuses = agent_mcp("discovery").get_mcp_status()
     except Exception:  # noqa: BLE001
         return []
     return [dict(entry) for entry in statuses if isinstance(entry, dict) and entry.get("name")] if isinstance(statuses, list) else []
@@ -56,8 +55,8 @@ def probe_targets(servers: dict) -> list[dict]:
     (``${VAR}`` from this profile's secret scope). Unset references keep their placeholder; the values
     are credentials, so they go only to the server's health probe and never into a log or error."""
     try:
-        from tools.mcp_tool_config import _interpolate_env_vars
-    except ImportError:
+        _interpolate_env_vars = agent_mcp("config")._interpolate_env_vars
+    except (ImportError, AttributeError):
         return []
     out = []
     for name, cfg in servers.items():
@@ -76,7 +75,8 @@ def probe_targets(servers: dict) -> list[dict]:
 def cost_policies(servers: dict) -> dict:
     """Read declarations using the native parser; inspect cached packages without discovering or connecting."""
     try:
-        from tools.mcp_tool_costs import CONFIG_KEYS, _parse_cost, config_cost_policy
+        costs = agent_mcp("costs")
+        CONFIG_KEYS, _parse_cost, config_cost_policy = costs.CONFIG_KEYS, costs._parse_cost, costs.config_cost_policy
         from hermes_cli.plugins import get_plugin_manager
 
         portable = get_plugin_manager().get_portable_mcp_servers()
@@ -139,8 +139,7 @@ def _grant_expiry(state: dict) -> float:
 
 
 def _subscription_state(route: dict, state: dict, now: float) -> str:
-    from tools.mcp_tool_events import _refresh_due_at
-
+    _refresh_due_at = agent_mcp("events")._refresh_due_at
     if route.get("enabled", True) is False:
         return "paused"
     if not isinstance(state.get("granted_at"), (int, float)):
@@ -159,8 +158,10 @@ def events(servers: dict, now: float | None = None) -> dict:
     import time
 
     from hermes_cli.webhook import _get_webhook_config, _load_subscriptions
-    from tools.mcp_tool_events import _load_state, _server_routes
-    from tools.mcp_tool_schema import _UTILITY_CAPABILITY_ATTRS, mcp_prefixed_tool_name
+
+    agent_events, schema = agent_mcp("events"), agent_mcp("schema")
+    _load_state, _server_routes = agent_events._load_state, agent_events._server_routes
+    _UTILITY_CAPABILITY_ATTRS, mcp_prefixed_tool_name = schema._UTILITY_CAPABILITY_ATTRS, schema.mcp_prefixed_tool_name
 
     # The Agent's own utility -> capability map names the event utilities; v0.23.2 dropped EVENT_UTILITY_KEYS.
     event_utilities = [key for key, capability in _UTILITY_CAPABILITY_ATTRS.items() if capability == "events"]

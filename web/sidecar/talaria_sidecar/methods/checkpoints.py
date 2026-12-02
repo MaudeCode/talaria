@@ -12,6 +12,7 @@ import importlib
 from ..errors import InvalidParams, RpcError
 from ..home import profile_home_param, scoped_home
 from ..rpc import CallContext
+from ..runtime import moved_agent_module
 
 # The Agent's own ``/undo`` line names at most this many files (``checkpoint_undo_hint._MAX_NAMED_FILES``).
 UNDO_NAMED_FILES = 8
@@ -20,12 +21,7 @@ UNDO_NAMED_FILES = 8
 def agent_checkpoints(module: str):
     """The Agent's checkpoint ``module`` (``manager`` or ``undo_hint``): ``agent.checkpoints.<module>`` from 0.23.3, which
     moved ``tools.checkpoint_<module>`` there with the same names."""
-    try:
-        return importlib.import_module(f"agent.checkpoints.{module}")
-    except ModuleNotFoundError as error:
-        if error.name not in ("agent.checkpoints", f"agent.checkpoints.{module}"):
-            raise
-    return importlib.import_module(f"tools.checkpoint_{module}")
+    return importlib.import_module(moved_agent_module(f"agent.checkpoints.{module}", f"tools.checkpoint_{module}"))
 
 
 def checkpoint_kwargs(cfg: dict | None = None) -> dict:

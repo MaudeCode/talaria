@@ -595,3 +595,33 @@ def test_load_rejects_agent_packages_for_the_other_free_threading_abi(tmp_path, 
         else:
             raise AssertionError(f"load() accepted {site_packages} built for the other free-threading ABI")
         monkeypatch.undo()
+
+
+@pytest.mark.parametrize("canonical", ["present", "absent", "broken"])
+def test_a_moved_agent_module_falls_back_only_when_its_canonical_module_is_absent(tmp_path, monkeypatch, canonical) -> None:
+    """TAL-2807: Agent 0.23.6 moved its MCP modules; a retained Agent keeps the old path, and a canonical module whose
+    own import fails must surface that failure rather than run the stale copy."""
+    import uuid
+
+    from talaria_sidecar.runtime import moved_agent_module
+
+    package = f"synthetic_agent_{uuid.uuid4().hex}"
+    (tmp_path / package).mkdir()
+    (tmp_path / package / "__init__.py").write_text("")
+    (tmp_path / package / "legacy.py").write_text("")
+    if canonical != "absent":
+        (tmp_path / package / "moved").mkdir()
+        (tmp_path / package / "moved/__init__.py").write_text("")
+        (tmp_path / package / "moved/module.py").write_text(f"import {package}_dependency\n" if canonical == "broken" else "")
+    monkeypatch.syspath_prepend(str(tmp_path))
+    try:
+        if canonical == "broken":
+            with pytest.raises(ModuleNotFoundError) as error:
+                moved_agent_module(f"{package}.moved.module", f"{package}.legacy")
+            assert error.value.name == f"{package}_dependency"
+        else:
+            expected = f"{package}.moved.module" if canonical == "present" else f"{package}.legacy"
+            assert moved_agent_module(f"{package}.moved.module", f"{package}.legacy") == expected
+    finally:
+        for name in [name for name in sys.modules if name.startswith(package)]:
+            del sys.modules[name]

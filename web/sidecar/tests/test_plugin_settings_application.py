@@ -5,6 +5,7 @@ from types import SimpleNamespace as NS
 import pytest
 
 from talaria_sidecar.methods import commands
+from talaria_sidecar.runtime import agent_mcp_name
 
 
 @pytest.fixture
@@ -29,8 +30,7 @@ def settings_runtime(monkeypatch, tmp_path):
         calls.append((names, dict(saved)))
         return ["echo"]
     discovery = NS(restart_mcp_servers_with_new_inputs=reconnect, get_mcp_status=lambda: [{"name": "echo", "status": "connected"}])
-    monkeypatch.setitem(sys.modules, "tools.mcp_tool_discovery", discovery)
-    monkeypatch.setitem(sys.modules, "tools", NS(mcp_tool_discovery=discovery))
+    monkeypatch.setitem(sys.modules, agent_mcp_name("discovery"), discovery)
     monkeypatch.setitem(sys.modules, "hermes_constants", NS(get_hermes_home=lambda: tmp_path))
     refreshed = []
     from talaria_sidecar.methods import chat

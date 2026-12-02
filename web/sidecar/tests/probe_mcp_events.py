@@ -31,11 +31,12 @@ from talaria_sidecar.home import scoped_home  # noqa: E402
 from talaria_sidecar.methods.mcp import events  # noqa: E402
 
 servers = {"events": {"command": "stub", "events": True}}
-from tools.mcp_tool_discovery import discover_mcp_tools  # noqa: E402
-from tools.mcp_tool_lifecycle import shutdown_mcp_servers  # noqa: E402
-from tools.mcp_tool_loop import _stop_mcp_loop  # noqa: E402
-from tools.mcp_tool_events import _route_name, _store_grant, _write_route  # noqa: E402
+from talaria_sidecar.runtime import agent_mcp  # noqa: E402
 from tools.registry import registry  # noqa: E402
+
+discover_mcp_tools = agent_mcp("discovery").discover_mcp_tools
+shutdown_mcp_servers, _stop_mcp_loop = agent_mcp("lifecycle").shutdown_mcp_servers, agent_mcp("loop")._stop_mcp_loop
+_route_name, _store_grant, _write_route = (getattr(agent_mcp("events"), name) for name in ("_route_name", "_store_grant", "_write_route"))
 
 
 def observe(now=None):
