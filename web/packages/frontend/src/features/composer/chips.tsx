@@ -1,5 +1,5 @@
 import { ProviderQuotaPace } from '../settings/ProviderQuotaPace'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Popover } from '@base-ui/react/popover'
 import { ChevronDown, Cpu, Brain, Gauge, Wrench, FolderOpen, GitBranch, Settings, Shield, Zap } from 'lucide-react'
 import { useNavigate } from '@tanstack/react-router'
@@ -16,10 +16,11 @@ import { useDebounced } from '../../lib/useDebounced'
 import { useProviderQuotas } from '../../lib/useProviderQuotas'
 import { LEVEL_COLOR, QuotaMeter } from '../insights/QuotaMeter'
 import { IconButton } from '../../ui/Button'
+import { Dot } from '../../ui/Badge'
 import { Segmented } from '../../ui/Segmented'
 import { useSettingField } from '../settings/useSettingField'
 import { useLocale } from '../../i18n/useLocale'
-import { formatDurationUnits, formatElapsed, formatPercent, resetTime } from '../../i18n/units'
+import { formatDurationUnits, formatElapsed, formatMinutes, formatPercent, resetTime } from '../../i18n/units'
 import type { ContextWindowSource, ExecutionMode, ExecutionModes, PromptCacheWindow, ReasoningStatus } from '@maudecode/talaria-web-contracts'
 import type { z } from 'zod'
 import type { ProviderQuotasSchema } from '../../contracts'
@@ -402,6 +403,7 @@ export function WorkspaceChip({ value, name, onChange, onNewWorktree, onRemoveWo
  * derived here. `onCompress` runs the chat's manual compression; `compressing` disables it while a job runs.
  */
 export interface ContextFigures {
+  promptCacheWarmUntil?: number | undefined
   sessionId?: string | undefined; detailKey?: string | null | undefined
   percent: number | null | undefined; used: number | null | undefined; window: number | null | undefined; windowSource?: ContextWindowSource | null | undefined; thresholdPercent?: number | null | undefined
   planGauge?: import('@maudecode/talaria-web-contracts').PlanGauge | null | undefined
@@ -441,6 +443,61 @@ function contextStats({ percent, used, window, windowSource, thresholdPercent, .
 
 const COMPRESS_CLASS = 'self-start rounded-md bg-accent px-3 py-1.5 text-xs font-medium text-accent-fg outline-none focus-visible:ring-2 focus-visible:ring-(--focus-ring) disabled:opacity-60'
 
+/** Repaint only a visible countdown, at the next displayed minute or at expiry. */
+function usePromptCacheLabel(deadline?: number) {
+  const [node, element] = useState<HTMLSpanElement | null>(null)
+  const [now, setNow] = useState(Date.now)
+  const locale = useLocale()
+  useEffect(() => {
+    if (!deadline || !node) return
+    let onscreen = typeof IntersectionObserver === 'undefined'
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const refresh = () => {
+      clearTimeout(timer)
+      if (!onscreen || document.visibilityState === 'hidden') return
+      const current = Date.now()
+      setNow(current)
+      const remaining = deadline * 1000 - current
+      if (remaining > 0) timer = setTimeout(refresh, remaining % 60_000 + 1)
+    }
+    const observer = typeof IntersectionObserver === 'undefined' ? undefined : new IntersectionObserver(([entry]) => {
+      onscreen = entry?.isIntersecting === true
+      refresh()
+    })
+    observer?.observe(node)
+    document.addEventListener('visibilitychange', refresh)
+    refresh()
+    return () => {
+      clearTimeout(timer)
+      observer?.disconnect()
+      document.removeEventListener('visibilitychange', refresh)
+    }
+  }, [deadline, node])
+  return { onElement: element, label: promptCacheLabel(deadline, locale, now) }
+}
+
+export function promptCacheLabel(deadline: number | undefined, locale: string, now = Date.now()) {
+  if (deadline === undefined) return null
+  const remaining = deadline * 1000 - now
+  if (remaining <= 0) return { cold: true, short: m.prompt_cache_cold_short(), full: m.prompt_cache_cold() }
+  const minutes = Math.floor(remaining / 60_000)
+  const short = minutes > 0 ? formatMinutes(locale, minutes) : `<${formatDurationUnits(locale, [1, 'minute'])}`
+  return { cold: false, short, full: m.prompt_cache_countdown({ remaining: short }) }
+}
+
+function PromptCacheLabel({ label, onElement, compact }: ReturnType<typeof usePromptCacheLabel> & { compact?: boolean }) {
+  if (!label) return null
+  return <span ref={onElement} className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-xs tabular-nums text-muted" title={label.full}>
+    <Dot state={label.cold ? 'idle' : 'ok'} />
+    {compact ? <><span aria-hidden="true">{label.short}</span><span className="sr-only">{label.full}</span></> : label.full}
+  </span>
+}
+
+export function PromptCacheStatus({ deadline }: { deadline?: number | undefined }) {
+  const cache = usePromptCacheLabel(deadline)
+  return <PromptCacheLabel {...cache} />
+}
+
 /** The ring the footer draws for a context percentage; Settings › Chat's composer drawing (TAL-2138) draws it too. */
 export function ContextRingGlyph({ pct }: { pct: number }) {
   const r = 9.75
@@ -458,12 +515,14 @@ export function ContextRing(figures: ContextFigures) {
   const [open, setOpen] = useState(false)
   // TAL-1672: a reopen during the close transition keeps the popup mounted; a new key still makes it a new read.
   const [opening, setOpening] = useState(0)
+  const cache = usePromptCacheLabel(figures.promptCacheWarmUntil)
   const st = contextStats(figures)
-  if (!st) return <ProviderQuotaPace gauge={figures.planGauge} compact />
-  const { pct, tone: t, title } = st
+  if (!st) return <><ProviderQuotaPace gauge={figures.planGauge} compact /><PromptCacheLabel {...cache} compact /></>
+  const { pct, tone: t } = st
+  const title = cache.label ? `${st.title} · ${cache.label.full}` : st.title
   const tone = t === 'high' ? 'text-error' : t === 'mid' ? 'text-warning' : 'text-accent'
   return (
-    <div className="ctx-indicator-wrap relative flex items-center" id="ctxIndicatorWrap">
+    <div className="ctx-indicator-wrap relative flex items-center" data-prompt-cache={cache.label ? '' : undefined} id="ctxIndicatorWrap">
       <Popover.Root open={open} onOpenChange={(next) => { if (next) setOpening((n) => n + 1); setOpen(next) }}>
         <Popover.Trigger className={cn('ctx-indicator relative flex h-8 w-8 items-center justify-center rounded-full', tone)} aria-label={title} title={title} id="ctxIndicator">
           <ContextRingGlyph pct={pct} />
@@ -474,6 +533,7 @@ export function ContextRing(figures: ContextFigures) {
             <Popover.Popup id="ctxPopup" aria-label={m.composer_context_usage()} className={cn('flex max-h-[min(36rem,70vh)] max-w-[min(22rem,calc(100vw-2rem))] flex-col gap-0.5 overflow-y-auto rounded-md border border-border bg-surface px-3 py-2 text-xs leading-relaxed text-text shadow-md outline-none', POPUP_MOTION)}>
               <span className="font-medium">{st.usage}</span>
               {st.details.map((d) => <span key={d} className="tabular-nums text-muted">{d}</span>)}
+              {cache.label && <span className="tabular-nums text-muted">{cache.label.full}</span>}
               <ProviderQuotaPace gauge={figures.planGauge} compact />
               <ContextDetailRows key={`${figures.detailKey ?? ''}:${opening}`} sessionId={figures.sessionId} identity={figures.detailKey} />
               {figures.onCompress && <Popover.Close className={cn(COMPRESS_CLASS, 'mt-1.5')} id="ctxCompressBtn" disabled={figures.compressing} onClick={figures.onCompress}>{m.ctx_compress_now()}</Popover.Close>}
@@ -481,6 +541,7 @@ export function ContextRing(figures: ContextFigures) {
           </Popover.Positioner>
         </Popover.Portal>
       </Popover.Root>
+      <PromptCacheLabel {...cache} compact />
     </div>
   )
 }
@@ -488,13 +549,14 @@ export function ContextRing(figures: ContextFigures) {
 /** Context readout row for the overflow panel on phones, where the footer ring is hidden. */
 export function ContextRow(figures: ContextFigures) {
   const st = contextStats(figures)
-  if (!st) return <ProviderQuotaPace gauge={figures.planGauge} compact />
+  if (!st) return <><ProviderQuotaPace gauge={figures.planGauge} compact /><PromptCacheStatus deadline={figures.promptCacheWarmUntil} /></>
   return (
     <div className={cn('composer-mobile-config-action composer-mobile-context-action', st.tone === 'mid' && 'ctx-mid', st.tone === 'high' && 'ctx-high')} role="group" aria-label={m.composer_mobile_context()} id="composerMobileContextAction">
       <div className="composer-mobile-config-copy composer-mobile-context-copy">
         <span className="composer-mobile-config-kicker">{m.composer_mobile_context()}</span>
         <span className="composer-mobile-config-value">{st.usage}</span>
         {st.details.map((d) => <span key={d} className="composer-mobile-context-detail">{d}</span>)}
+        <PromptCacheStatus deadline={figures.promptCacheWarmUntil} />
         <ProviderQuotaPace gauge={figures.planGauge} compact />
         <ContextDetailRows key={figures.detailKey} sessionId={figures.sessionId} identity={figures.detailKey} />
         {figures.onCompress && <button type="button" className={cn(COMPRESS_CLASS, 'mt-1')} id="composerMobileCompressBtn" disabled={figures.compressing} onClick={figures.onCompress}>{m.ctx_compress_now()}</button>}

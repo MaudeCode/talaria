@@ -11944,6 +11944,11 @@
                   }
                 ]
               },
+              "prompt_cache_warm_until": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 253402300799
+              },
               "session_id": {
                 "type": "string"
               },
@@ -13787,6 +13792,11 @@
                     "type": "null"
                   }
                 ]
+              },
+              "prompt_cache_warm_until": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 253402300799
               },
               "session_id": {
                 "type": "string"
@@ -16529,6 +16539,11 @@
               }
             ]
           },
+          "prompt_cache_warm_until": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 253402300799
+          },
           "prompt_tokens": {
             "type": "integer",
             "minimum": -9007199254740991,
@@ -16619,6 +16634,11 @@
                     "type": "null"
                   }
                 ]
+              },
+              "prompt_cache_warm_until": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 253402300799
               },
               "prompt_tokens": {
                 "type": "integer",
@@ -17394,6 +17414,18 @@
       "current_turn_output_tokens",
       "last_turn_output_tokens"
     ],
+    "additionalProperties": false
+  },
+  "chat.prompt_cache": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "prompt_cache_warm_until": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 253402300799
+      }
+    },
     "additionalProperties": false
   },
   "chat.compress_finalize": {

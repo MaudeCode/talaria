@@ -19,6 +19,10 @@ export const RpcNotificationSchema = z.object({
   params: z.record(z.string(), z.unknown()),
 })
 
+/** A resident chat's Agent moved its clock. Re-read the session under the current owner before showing a value. */
+export const ChatPromptCacheChangedSchema = z.object({ session_id: z.string().min(1).max(128), profile_home: z.string().min(1).max(4096) })
+export type ChatPromptCacheChanged = z.infer<typeof ChatPromptCacheChangedSchema>
+
 export const RpcErrorObjectSchema = z.object({
   code: z.number().int(),
   message: z.string(),

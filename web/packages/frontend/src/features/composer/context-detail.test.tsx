@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider, focusManager, onlineManager } from '@tanstack/react-query'
 import type { ContextDetail } from '@maudecode/talaria-web-contracts'
@@ -22,6 +22,38 @@ const wrapper = (qc = new QueryClient({ defaultOptions: { queries: { retry: fals
 }
 
 describe('context details in the existing inspector', () => {
+  it('shows a known cold cache on the closed context chip without reading context details', () => {
+    vi.mocked(fetchContextDetail).mockClear()
+    const figures = { ...props, promptCacheWarmUntil: 0 }
+    render(<ContextRing {...figures} />, { wrapper: wrapper() })
+    expect(screen.getByRole('button', { name: /Context window usage.*Prompt cache cold/i })).toBeVisible()
+    expect(fetchContextDetail).not.toHaveBeenCalled()
+  })
+
+  it('refreshes the countdown when its chip comes into view and stops it offscreen', () => {
+    const start = 1_800_000_000_000
+    vi.useFakeTimers({ now: start })
+    let visibility: ((visible: boolean) => void) | undefined
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(private readonly callback: IntersectionObserverCallback) {}
+      observe() {
+        visibility = (visible) => { this.callback([{ isIntersecting: visible } as IntersectionObserverEntry], this as unknown as IntersectionObserver) }
+      }
+      disconnect() { visibility = undefined }
+    })
+    const figures = { ...props, promptCacheWarmUntil: start / 1000 + 122 }
+    const view = render(<ContextRing {...figures} />, { wrapper: wrapper() })
+    try {
+      act(() => { visibility!(true) })
+      expect(screen.getByRole('button', { name: /Prompt cache live for 2m/ })).toBeVisible()
+      act(() => { visibility!(false) })
+      act(() => { vi.advanceTimersByTime(122_001) })
+      expect(screen.getByRole('button', { name: /Prompt cache live for 2m/ })).toBeVisible()
+      act(() => { visibility!(true) })
+      expect(screen.getByRole('button', { name: /Prompt cache cold/ })).toBeVisible()
+    } finally { view.unmount(); vi.unstubAllGlobals(); vi.useRealTimers() }
+  })
+
   it('shows categories without a provenance line when the read has no occupancy source', async () => {
     vi.mocked(fetchContextDetail).mockResolvedValue({ ...detail, source: null, estimated: null, used_tokens: null, window_tokens: null, files: [], last_turn_output_tokens: null })
     render(<ContextRow {...props} detailKey="stored-read" />, { wrapper: wrapper() })

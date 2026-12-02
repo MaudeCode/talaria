@@ -66,7 +66,7 @@ export async function discussionServer() {
 export async function bootDemoServer() {
   const { sidecar, fixture, server } = await discussionServer()
   try {
-    return { server, reviewId: await seed(server, sidecar, fixture) }
+    return { server, sidecar, reviewId: await seed(server, sidecar, fixture) }
   } catch (error) {
     await server.close()
     throw error

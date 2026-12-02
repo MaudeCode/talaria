@@ -1,0 +1,11 @@
+{
+  "entries": [
+    {
+      "category": "Added",
+      "summary": "With Hermes Agent 0.23.6, the Web chat composer shows when the prompt cache is live or cold and keeps the countdown current as the Agent renews it.",
+      "highlight": false,
+      "announce": false,
+      "components": ["web"]
+    }
+  ]
+}

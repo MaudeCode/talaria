@@ -1109,6 +1109,13 @@ frames bumps it. The sidecar refuses to start on a mismatch. Both the fake
 sidecar and the real one are tested against the same fixtures, so a drift
 between them is a failing test, not a runtime surprise.
 
+RPC v111 adds the optional prompt-cache deadline to chat usage and owner
+snapshots. `chat.prompt_cache` reads the current direct chat's clock or its
+durable context generation without constructing an Agent. The unsolicited
+`chat.prompt_cache_changed` notification identifies only the profile home and
+chat. The server re-reads under the current route instead of applying a value
+from an asynchronous warmer callback.
+
 RPC v110 extends `providers.model_ids` with `usage_window_model_ids` for the
 Nous window-plan catalog introduced in Agent v0.23.6. The sidecar supplies an
 empty `top_tier_model_ids` for that dialect and maps the native free and

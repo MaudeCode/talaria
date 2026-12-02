@@ -561,6 +561,12 @@ export async function createDeps(opts: CreateDepsOptions): Promise<AppDeps> {
   })
   const uploads = new UploadInbox(blobs, blobs.kind === 'local' ? null : attachmentRoot)
   const channels = new SessionChannels(activeProfile, profileHome)
+  sidecar?.onPromptCacheChanged?.(({ session_id, profile_home }) => {
+    void store.get(session_id, { metadataOnly: true, promote: false, cacheOnMiss: false }).then((session) => {
+      const profile = session.profile ?? 'default'
+      if (resolve(profileHome(profile)) === resolve(profile_home)) channels.emit(session_id, 'session-updated', { session_id, source: 'prompt_cache' }, profile)
+    }).catch(() => { /* a deleted or unreadable chat has no cache status to display */ })
+  })
   const pending = new PendingPrompts(events, now)
   // TAL-372: one durable record per piece of background work; a change refreshes every client showing the session.
   const backgroundStore = new BackgroundTaskStore(storage.documents, now, async (sid) => {

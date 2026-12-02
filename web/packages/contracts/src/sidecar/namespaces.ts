@@ -4,7 +4,7 @@ import { PlanGaugeSchema, ModelAllowanceSnapshotSchema } from '../plan-usage.js'
 import { OutboundDraftRefSchema, OutboundDraftFieldsSchema, OutboundDraftResultSchema } from '../outbound-drafts.js'
 import { McpCostPolicyDataSchema } from '../mcp-cost-policy.js'
 import { McpEventsDataSchema } from '../mcp-events.js'
-import { ContextDetailSchema, ContextWindowSourceSchema } from '../context-detail.js'
+import { ContextDetailSchema, ContextWindowSourceSchema, PromptCacheUsageFields } from '../context-detail.js'
 import { z } from 'zod'
 import { AGENT_IMPORT_EXPORT_MAX_CHARS, AgentImportSourceSchema, AgentImportResultSchema } from '../agent-imports.js'
 import { ProviderPhaseSchema } from '../run-status.js'
@@ -659,7 +659,7 @@ export const CHECKPOINTS_METHODS = {
 } as const
 // ── chat / approval / clarify ──────────────────────────────────────────
 /** The turn agent's session counters. `cost_status` is the Agent's pricing verdict for its last call (`unknown` when it could not price it). */
-export const ChatUsageSchema = z.object({ plan_gauge: PlanGaugeSchema.nullable().optional(), prompt_tokens: z.number().int(), completion_tokens: z.number().int(), cache_read_tokens: z.number().int(), cache_write_tokens: z.number().int(), estimated_cost_usd: z.number().nullable(), cost_status: z.string().nullable().optional() })
+export const ChatUsageSchema = z.object({ plan_gauge: PlanGaugeSchema.nullable().optional(), ...PromptCacheUsageFields, prompt_tokens: z.number().int(), completion_tokens: z.number().int(), cache_read_tokens: z.number().int(), cache_write_tokens: z.number().int(), estimated_cost_usd: z.number().nullable(), cost_status: z.string().nullable().optional() })
 /**
  * `failed`, `partial`, and `compression_exhausted` are the Agent's own turn-result flags, forwarded as sent; `failed` also sets `status: 'error'`.
  * `max_iterations_summary_request` is the Agent's text for the user row it appends to ask for a summary once its tool budget runs out
@@ -816,6 +816,7 @@ export const CHAT_METHODS = {
   },
   /** TAL-1333: safe metadata from the existing matching resident Agent, never a new Agent. */
   'chat.context_detail': { params: ProfileHomeParams.extend({ session_id: z.string().min(1), model: z.string().nullable(), model_provider: z.string().nullable(), workspace: z.string().nullable() }), result: ContextDetailSchema },
+  'chat.prompt_cache': { params: ProfileHomeParams.extend({ session_id: z.string().min(1), model: z.string().nullable(), model_provider: z.string().nullable(), base_url: z.string().optional() }), result: z.object(PromptCacheUsageFields) },
   /** TAL-255: second phase of `chat.compress`; `finalized: false` when the token is unknown or already expired. */
   'chat.compress_finalize': { params: z.object({ commit_token: z.string().min(1), committed: z.boolean() }), result: z.object({ finalized: z.boolean() }) },
   /** Archive only emits on_session_delete for the committed local transition; it never closes the Agent session. */

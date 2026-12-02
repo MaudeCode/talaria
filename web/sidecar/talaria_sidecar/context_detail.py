@@ -15,6 +15,11 @@ CACHE_CONFIDENCES = {'proven', 'declared', 'assumed'}
 CACHE_UNKNOWN_REASONS = {'session_rotated', 'compacted', 'route_changed', 'storage_unavailable'}
 
 
+def prompt_cache_deadline(value) -> float | None:
+    """Bound the owner's Unix-seconds deadline, retaining its explicit zero for a cold cache."""
+    return float(value) if type(value) in (int, float) and 0 <= value <= 253_402_300_799 else None
+
+
 def number(value):
     return value if type(value) in (int, float) and 0 <= value <= 2**53 - 1 and math.isfinite(value) and int(value) == value else None
 

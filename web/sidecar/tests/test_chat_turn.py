@@ -124,6 +124,27 @@ def test_connector_privacy_requires_capable_agent_before_provider_or_agent_use(m
     assert "privacy-guard" not in chat._RUNS
 
 
+def test_prompt_cache_idle_renewal_only_notifies_for_the_current_agent(monkeypatch, tmp_path) -> None:
+    _patch(monkeypatch)
+    monkeypatch.setitem(sys.modules, "agent.prompt_cache_clock", types.SimpleNamespace(prompt_cache_warm_until=lambda agent: agent.cache_until))
+    monkeypatch.setitem(sys.modules, "gateway.session_usage", types.SimpleNamespace(plan_gauge=lambda agent: None, safe_warm_until=lambda agent: getattr(agent, "cache_until", None)))
+    stdout = io.BytesIO()
+    server = RpcServer({}, stdout=stdout)
+    sid = "idle-cache"
+    params = {**_params("cache-one", sid), "profile_home": str(tmp_path)}
+    assert chat.start(CallContext(server, 1, "chat.start"), params)["status"] == "completed"
+    first = FakeAgent.instances[-1]
+    assert chat.start(CallContext(server, 2, "chat.start"), {**params, "stream_id": "cache-two", "enabled_toolsets": ["file"]})["status"] == "completed"
+    current = FakeAgent.instances[-1]
+    assert current is not first
+    before = stdout.tell()
+    getattr(first, "prompt_cache_callback", lambda: None)()
+    assert stdout.tell() == before
+    getattr(current, "prompt_cache_callback", lambda: None)()
+    events = [json.loads(line) for line in stdout.getvalue()[before:].splitlines()]
+    assert events == [{"jsonrpc": "2.0", "method": "chat.prompt_cache_changed", "params": {"session_id": sid, "profile_home": str(tmp_path)}}]
+
+
 def test_a_finished_turn_never_interrupts_the_cached_agent(monkeypatch) -> None:
     _patch(monkeypatch)
     first = chat.start(Ctx(), _params("st-1"))

@@ -1080,6 +1080,7 @@ export class SessionService {
   /** `compact()` plus messages, redacted for the wire (Python `_public_session_projection`). */
   async publicSession(s: Session, withMessages = true, messages: Message[] = s.messages): Promise<Record<string, unknown>> {
     const payload = (await this.wireRow(s))
+    if (payload.read_only !== true) Object.assign(payload, await this.directPromptCache(s))
     // Mutation replies replace a client's transcript, so they carry the same server-built scenes as the detail.
     if (withMessages) {
       payload.messages = (await this.backgroundLinked(s, hydrateAnchorActivityScenes(withToolCallOutcomes((await this.backgroundUpdates(s, withMarkerKinds(withTurnIds(messages), s))), s.tool_calls, s.active_stream_id), s.anchor_activity_scenes, { activeTurnId: s.active_stream_id, ...(await this.sceneDisplay(s.profile)), runningScene: !(await this.journaledActiveTurn(s)) })))
@@ -1465,6 +1466,7 @@ export class SessionService {
     raw.notices = this.deps.runtime.sessionNotices?.(s.session_id) ?? []
     raw.goal = this.deps.runtime.sessionGoal?.(s.session_id) ?? null
     raw.decision_review = (await this.deps.runtime.openDecisionReview?.(s.session_id)) ?? null
+    if (msgBefore === null && raw.read_only !== true) Object.assign(raw, await this.directPromptCache(s))
     const publicRow = await this.redactedRow(raw, s.profile)
     return this.publicProjection(this.owner ? await this.owner.project(publicRow, msgLimit, msgBefore, loadMessages) : publicRow, s.profile)
   }
@@ -1940,12 +1942,23 @@ export class SessionService {
     } catch { return unavailableContextDetail() }
   }
 
+  private async directPromptCache(s: Session): Promise<{ prompt_cache_warm_until?: number | undefined }> {
+    const sidecar = this.deps.sidecar?.()
+    if (!sidecar || !s.model || sidecar.status !== 'ready') return {}
+    try {
+      const profile = s.profile ?? 'default'
+      const route = s.model_provider ? this.deps.profileLaunchRoute?.(profile, s.model_provider) : undefined
+      return await sidecar.call('chat.prompt_cache', { session_id: s.session_id, profile_home: this.deps.profileHome(profile), model: s.model, model_provider: route?.provider ?? s.model_provider, ...(route?.baseUrl ? { base_url: route.baseUrl } : {}) }, { timeoutMs: 1_000 })
+    } catch { return {} }
+  }
+
   async usage(sid: string): Promise<Record<string, unknown>> {
     const s = (await this.get404(sid))
     const inp = Math.trunc(s.input_tokens) || 0
     const out = Math.trunc(s.output_tokens) || 0
     const view = this.owner ? await this.owner.project(await this.wireRow(s), 0, null, false) : { plan_gauge: s.plan_gauge }
-    return { plan_gauge: view.plan_gauge ?? null, input_tokens: inp, output_tokens: out, total_tokens: inp + out, estimated_cost: s.estimated_cost, model: s.model }
+    const cache = view.owner_attachment ? { prompt_cache_warm_until: view.prompt_cache_warm_until } : await this.directPromptCache(s)
+    return { ...cache, plan_gauge: view.plan_gauge ?? null, input_tokens: inp, output_tokens: out, total_tokens: inp + out, estimated_cost: s.estimated_cost, model: s.model }
   }
 
   /**

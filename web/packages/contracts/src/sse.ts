@@ -1,4 +1,5 @@
 import { PlanGaugeSchema } from './plan-usage.js'
+import { PromptCacheUsageFields } from './context-detail.js'
 import { OptionalTalariaActivitySchema, PromptWithdrawalField } from './views.js'
 import { z } from 'zod'
 import { SideLaunchStateSchema } from './gateway-session.js'
@@ -39,7 +40,7 @@ const Done = z.looseObject({ terminal_state: TurnTerminalStateSchema.optional(),
 const Cancel = z.looseObject({ terminal_state: TurnTerminalStateSchema.optional(), type: z.string().optional(), message: z.string().optional(), hint: z.string().optional(), status: z.string().optional(), session_id: z.string().optional(), session: z.unknown().optional() })
 const StreamEnd = z.looseObject({ session_id: z.string().optional() })
 /** TAL-397: the session's token and cost counters as the turn will persist them. */
-const MeteringUsage = z.looseObject({ plan_gauge: PlanGaugeSchema.nullable().optional(), input_tokens: z.number(), output_tokens: z.number(), estimated_cost: z.number().nullable(), cache_read_tokens: z.number(), cache_write_tokens: z.number() })
+const MeteringUsage = z.looseObject({ plan_gauge: PlanGaugeSchema.nullable().optional(), ...PromptCacheUsageFields, input_tokens: z.number(), output_tokens: z.number(), estimated_cost: z.number().nullable(), cache_read_tokens: z.number(), cache_write_tokens: z.number() })
 /**
  * TAL-397: the live turn's meter, sent when the Agent's counters change and at most once a second while text streams.
  * `tps` is the stream's delta rate (null, with `tps_available: false`, until two deltas are apart). The last frame before

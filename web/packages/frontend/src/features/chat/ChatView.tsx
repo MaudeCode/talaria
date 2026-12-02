@@ -26,7 +26,8 @@ import { SwapText } from '../../ui/SwapText'
 import { useSessionTitle } from '../sessions/useSessionTitle'
 import { TranscriptSkeleton } from './TranscriptSkeleton'
 import { Composer, turnRequest, type DraftHandover } from '../composer/Composer'
-import { reasoningLevelLabel, speedTierLabel, type ChatSpeed, type ServiceTier } from '../composer/chips'
+import { promptCacheLabel, reasoningLevelLabel, speedTierLabel, type ChatSpeed, type ServiceTier } from '../composer/chips'
+import { currentLocale } from '../../i18n/runtime'
 import { composerStateId, useQueuedTurns, type QueuedTurn } from '../composer/queue'
 import { returnToComposer } from '../composer/composerReturn'
 import { ApprovalCards } from './ApprovalCard'
@@ -387,7 +388,13 @@ export function ChatView({ sessionId, fromTitle = null }: { sessionId: string | 
       case 'retry': if (sessionId) return await onRegenerate() ? true : 'refused'; return true
       case 'undo': if (sessionId) return await runHistory(m.history_undoing(), async (current) => { const r = await api.undoSession(sessionId); if (!current()) return; if ('error' in r) throw new Error(r.error); await refresh(undefined, true); showUndoChangedFiles(sessionId, r.changed_files, () => navigate({ to: '/session/$sessionId', params: { sessionId } })) }, lastExchange) ? true : 'refused'; return true
       case 'compress': if (sessionId) { void runCompression(sessionId) } return true
-      case 'usage': if (sessionId) { const u = await api.fetchSessionUsage(sessionId); showToast(`${(u.input_tokens ?? 0).toLocaleString()} in · ${(u.output_tokens ?? 0).toLocaleString()} out${u.estimated_cost ? ` · $${u.estimated_cost.toFixed(4)}` : ''}`, 4000) } return true
+      case 'usage': {
+        if (!sessionId) return true
+        const u = await api.fetchSessionUsage(sessionId)
+        const cache = promptCacheLabel(u.prompt_cache_warm_until, currentLocale())
+        showToast(`${(u.input_tokens ?? 0).toLocaleString()} in · ${(u.output_tokens ?? 0).toLocaleString()} out${u.estimated_cost ? ` · $${u.estimated_cost.toFixed(4)}` : ''}${cache ? ` · ${cache.full}` : ''}`, 4000)
+        return true
+      }
       case 'yolo': onToggleYolo(); return true
       case 'handoff': if (sessionId) setHandingOff(true); return true
       case 'branch': if (sessionId) { const r = await api.branchSession(sessionId); void invalidateSessionQueries(qc, r.session_id); await navigate({ to: '/session/$sessionId', params: { sessionId: r.session_id } }) } return true

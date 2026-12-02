@@ -15,6 +15,7 @@ import sqlite3
 import time
 
 from ..errors import InvalidParams
+from ..context_detail import prompt_cache_deadline
 from ..home import profile_home_param, scoped_home
 from .commands import RELOAD_USAGE, reload_request
 from .connectors import snapshot_view
@@ -220,7 +221,10 @@ def _transcript_page(value) -> dict | None:
 def _snapshot(value: dict) -> dict:
     # The client needs display rows, not the inventory's system prompt and credential hint.
     info_keys = {"title", "model", "cwd", "source", "provider", "config_warning", "reasoning_effort", "reasoning_effort_wire"}
+    usage = value["info"].get("usage")
+    deadline = prompt_cache_deadline(usage.get("cache_warm_until")) if isinstance(usage, dict) else None
     return {**value, "messages": _rows(value["messages"]), "info": {k: v for k, v in value["info"].items() if k in info_keys},
+            **({"prompt_cache_warm_until": deadline} if deadline is not None else {}),
             **({"todo_state": _todo_state(value["todo_state"])} if "todo_state" in value else {}),
             **({"pending_connection": _connection(value["pending_connection"])} if "pending_connection" in value else {})}
 
@@ -703,15 +707,19 @@ async def _attached(ctx, params: dict, home: Path, discovery, *, stored: bool) -
             if reason := await asyncio.to_thread(_control_refusal, home, sid):
                 raise GatewayRPCError(reason)
             gauge = None
+            public = _snapshot(value)
             if params["action"] in {"snapshot", "watch"}:
                 try:
                     stats = await client.rpc("session.stats", session_id=sid)
                     # A gauge read across a turn boundary belongs to neither snapshot.
                     if stats.get("execution_generation", value.get("execution_generation")) == value.get("execution_generation"):
                         gauge = stats.get("plan_gauge")
+                        # Messaging owners have no local/TUI inventory on resume. Their authorized stats still own the clock.
+                        if "usage" not in value["info"] and (deadline := prompt_cache_deadline(stats.get("prompt_cache_warm_until"))) is not None:
+                            public["prompt_cache_warm_until"] = deadline
                 except GatewayRPCError:
                     pass  # older owners have no stats capability
-            return {**_snapshot(value), "plan_gauge": gauge,
+            return {**public, "plan_gauge": gauge,
                     "reactions_supported": _verified_contract(endpoint, "message-reactions-v1"),
                     "image_attachments": _verified_contract(endpoint, "image-attach-v1"),
                     **({"transcripts": True} if _TRANSCRIPT in described["capabilities"] else {})}

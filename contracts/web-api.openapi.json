@@ -7780,6 +7780,11 @@
                             }
                           ]
                         },
+                        "prompt_cache_warm_until": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 253402300799
+                        },
                         "show_reasoning": {
                           "type": "boolean",
                           "description": "Server-resolved display preference. Hidden reasoning is omitted from live events, history and activity scenes; older servers omit this field."
@@ -15588,6 +15593,11 @@
                         }
                       ]
                     },
+                    "prompt_cache_warm_until": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 253402300799
+                    },
                     "input_tokens": {
                       "type": "number"
                     },
@@ -16228,6 +16238,11 @@
                               "type": "null"
                             }
                           ]
+                        },
+                        "prompt_cache_warm_until": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 253402300799
                         },
                         "show_reasoning": {
                           "type": "boolean",
@@ -22886,6 +22901,11 @@
                               "type": "null"
                             }
                           ]
+                        },
+                        "prompt_cache_warm_until": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 253402300799
                         },
                         "show_reasoning": {
                           "type": "boolean",
@@ -32927,6 +32947,11 @@
                             }
                           ]
                         },
+                        "prompt_cache_warm_until": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 253402300799
+                        },
                         "show_reasoning": {
                           "type": "boolean",
                           "description": "Server-resolved display preference. Hidden reasoning is omitted from live events, history and activity scenes; older servers omit this field."
@@ -42267,6 +42292,11 @@
                               "type": "null"
                             }
                           ]
+                        },
+                        "prompt_cache_warm_until": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 253402300799
                         },
                         "show_reasoning": {
                           "type": "boolean",
@@ -52167,6 +52197,11 @@
                             }
                           ]
                         },
+                        "prompt_cache_warm_until": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 253402300799
+                        },
                         "show_reasoning": {
                           "type": "boolean",
                           "description": "Server-resolved display preference. Hidden reasoning is omitted from live events, history and activity scenes; older servers omit this field."
@@ -58768,6 +58803,11 @@
                               "type": "null"
                             }
                           ]
+                        },
+                        "prompt_cache_warm_until": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 253402300799
                         },
                         "show_reasoning": {
                           "type": "boolean",
@@ -65433,6 +65473,11 @@
                             }
                           ]
                         },
+                        "prompt_cache_warm_until": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 253402300799
+                        },
                         "show_reasoning": {
                           "type": "boolean",
                           "description": "Server-resolved display preference. Hidden reasoning is omitted from live events, history and activity scenes; older servers omit this field."
@@ -72094,6 +72139,11 @@
                               "type": "null"
                             }
                           ]
+                        },
+                        "prompt_cache_warm_until": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 253402300799
                         },
                         "show_reasoning": {
                           "type": "boolean",
@@ -92820,6 +92870,11 @@
                             }
                           ]
                         },
+                        "prompt_cache_warm_until": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 253402300799
+                        },
                         "show_reasoning": {
                           "type": "boolean",
                           "description": "Server-resolved display preference. Hidden reasoning is omitted from live events, history and activity scenes; older servers omit this field."
@@ -99596,6 +99651,11 @@
                               "type": "null"
                             }
                           ]
+                        },
+                        "prompt_cache_warm_until": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 253402300799
                         },
                         "show_reasoning": {
                           "type": "boolean",
@@ -106979,6 +107039,11 @@
                             }
                           ]
                         },
+                        "prompt_cache_warm_until": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 253402300799
+                        },
                         "show_reasoning": {
                           "type": "boolean",
                           "description": "Server-resolved display preference. Hidden reasoning is omitted from live events, history and activity scenes; older servers omit this field."
@@ -114240,6 +114305,11 @@
                                   "type": "null"
                                 }
                               ]
+                            },
+                            "prompt_cache_warm_until": {
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 253402300799
                             },
                             "show_reasoning": {
                               "type": "boolean",

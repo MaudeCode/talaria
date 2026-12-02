@@ -1,0 +1,5 @@
+{
+  "live": { "prompt_cache_warm_until": 1800000001.25 },
+  "cold": { "prompt_cache_warm_until": 0 },
+  "unknown": {}
+}

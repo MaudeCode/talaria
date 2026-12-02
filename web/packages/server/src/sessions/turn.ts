@@ -223,11 +223,12 @@ interface ErrorClassification { label: string; type: string; hint: string }
 const COMPRESSION_EXHAUSTED: ErrorClassification = { label: 'Context compression exhausted', type: 'compression_exhausted', hint: 'The conversation context is too large to compress safely. Start a new conversation or retry with a narrower task.' }
 
 type ChatUsage = SidecarResult<'chat.start'>['usage']
-type UsageCounters = Pick<Session, 'input_tokens' | 'output_tokens' | 'estimated_cost' | 'cache_read_tokens' | 'cache_write_tokens'> & Partial<Pick<Session, 'plan_gauge'>>
+type UsageCounters = Pick<Session, 'input_tokens' | 'output_tokens' | 'estimated_cost' | 'cache_read_tokens' | 'cache_write_tokens'> & Partial<Pick<Session, 'plan_gauge'>> & Pick<ChatUsage, 'prompt_cache_warm_until'>
 
 /** The Agent's session counters onto a session's: a zero or missing reading keeps the figure it already has. */
 function applyAgentUsage(target: UsageCounters, usage: ChatUsage): void {
   applyPlanGauge(target, usage, true)
+  target.prompt_cache_warm_until = usage.prompt_cache_warm_until
   if (usage.prompt_tokens > 0) target.input_tokens = usage.prompt_tokens
   if (usage.completion_tokens > 0) target.output_tokens = usage.completion_tokens
   if (usage.estimated_cost_usd !== null) target.estimated_cost = usage.estimated_cost_usd
@@ -255,6 +256,7 @@ function turnUsageOf(start: ChatUsage | null | undefined, end: ChatUsage): TurnU
 /** TAL-397: the `metering` frame's counters, the same figures the session persists. */
 const meteringUsage = (c: UsageCounters): Record<string, unknown> => ({
   plan_gauge: c.plan_gauge ?? null,
+  prompt_cache_warm_until: c.prompt_cache_warm_until,
   input_tokens: c.input_tokens || 0, output_tokens: c.output_tokens || 0, estimated_cost: typeof c.estimated_cost === 'number' ? c.estimated_cost : null,
   cache_read_tokens: c.cache_read_tokens || 0, cache_write_tokens: c.cache_write_tokens || 0,
 })
