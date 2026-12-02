@@ -1,0 +1,10 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Agent updates can verify and safely retire a password-protected Hermes dashboard on Hermes Agent 0.23.6.",
+      "highlight": false,
+      "components": ["web"]
+    }
+  ]
+}

@@ -90,6 +90,7 @@ class RoutingTests(unittest.TestCase):
             (["web/packages/server/package.json"], {"web_server", "web_frontend", "web_sidecar", "docker", "contracts"}),
             (["web/packages/server/tsconfig.build.json"], {"web_server", "web_frontend", "web_sidecar", "docker", "contracts"}),
             (["web/sidecar/talaria_sidecar/x.py"], {"web_server", "web_frontend", "web_sidecar", "contracts"}),
+            (["web/sidecar/talaria_sidecar/agent_services.py"], {"web_sidecar"}),
             (["web/sidecar/talaria_sidecar/methods/config.py"], {"web_server", "web_sidecar"}),
             (["web/sidecar/tests/test_x.py"], {"web_sidecar"}),
             # Server tests read the sidecar fixtures, and the server job checks schemas.json against the contracts.
