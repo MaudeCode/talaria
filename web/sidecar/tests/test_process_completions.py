@@ -10,7 +10,7 @@ import pytest
 
 from conftest import LEDGER_PRELUDE, SidecarProcess, requires_agent
 from talaria_sidecar import SIDECAR_RPC_VERSION
-from test_process_delivery import _agent
+from test_process_delivery import DELEGATION_LEDGER_IMPORT, _agent
 
 
 @pytest.mark.parametrize('different_field', [None, 'status', 'summary', 'delegation_id', 'origin_ui_session_id'])
@@ -127,8 +127,7 @@ with scoped_home(base):
 writer = """
 import sys, time
 sys.path.insert(0, sys.argv[1])
-from tools import async_delegation as ad
-""" + LEDGER_PRELUDE + SEED_CODE + """
+""" + DELEGATION_LEDGER_IMPORT + LEDGER_PRELUDE + SEED_CODE + """
 with ledger_db() as conn:
     conn.execute('UPDATE async_delegations SET updated_at=? WHERE delegation_id=?',
                  (time.time() - ad._ORPHAN_STALE_S - 10, sys.argv[2]))
@@ -167,7 +166,8 @@ finally:
 
 @requires_agent
 def test_drain_sweeps_dead_owners_in_every_served_home_but_not_live_or_claimed_rows(hermes_home):
-    result = json.loads(_agent(hermes_home, f"SEED_CODE = {SEED_CODE!r}\nLEDGER_PRELUDE = {LEDGER_PRELUDE!r}\n" + ORPHAN_PROBE))
+    prelude = f"SEED_CODE = {SEED_CODE!r}\nLEDGER_PRELUDE = {LEDGER_PRELUDE!r}\nDELEGATION_LEDGER_IMPORT = {DELEGATION_LEDGER_IMPORT!r}\n"
+    result = json.loads(_agent(hermes_home, prelude + ORPHAN_PROBE))
     assert sorted((e["process_id"], e["origin_ui_session_id"]) for e in result["events"]) == [
         ("dead-launch", "web-launch"), ("dead-named", "web-named"),
     ]

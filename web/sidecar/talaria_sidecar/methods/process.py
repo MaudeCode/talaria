@@ -4,6 +4,7 @@ routing; the sidecar drains and formats registry events."""
 
 from __future__ import annotations
 
+import importlib
 import json
 import logging
 import queue
@@ -21,6 +22,16 @@ from ..rpc import CallContext
 log = logging.getLogger("talaria_sidecar.process")
 
 
+def _agent_module(current: str, legacy: str):
+    """Resolve a module moved in Agent 0.23.6. A broken native import must surface its own error."""
+    try:
+        return importlib.import_module(current)
+    except ModuleNotFoundError as exc:
+        if not exc.name or (exc.name != current and not current.startswith(exc.name + ".")):
+            raise
+    return importlib.import_module(legacy)
+
+
 def _registry():
     try:
         from tools.process_registry import process_registry
@@ -31,9 +42,8 @@ def _registry():
 
 def _is_child_process(row: dict) -> bool:
     """TAL-933: a subagent's own process notice, which the server surfaces only when the owning profile opts in."""
-    from tools.process_registry_notifications import is_child_process_notification
-
-    return bool(is_child_process_notification(row))
+    notices = _agent_module("agent.completion_notices.rendering", "tools.process_registry_notifications")
+    return bool(notices.is_child_process_notification(row))
 
 
 def _event_row(evt: dict) -> dict:
@@ -60,11 +70,11 @@ def _event_row(evt: dict) -> dict:
 
 
 # Recovered sessions, held so their exit is seen even when an Agent call other than drain prunes them first.
-_RECOVERED: dict[str, object] = {}
+_RECOVERED: dict[str, tuple[object, Path]] = {}
 _RECOVERED_LOCK = threading.Lock()
 
 
-def track_recovered(registry) -> None:
+def track_recovered(registry, home: Path) -> None:
     """The Agent closes or prunes a recovered session whose PID is gone without queuing a completion, since it never
     collected an exit status. Talaria still wakes the session with an unknown exit code."""
     try:
@@ -74,23 +84,25 @@ def track_recovered(registry) -> None:
         log.warning("Failed to track recovered processes", exc_info=True)
         return
     with _RECOVERED_LOCK:
-        _RECOVERED.update((s.id, s) for s in detached)
+        # The registry is global. Later profile recovery also sees sessions already adopted by another home.
+        for session in detached:
+            _RECOVERED.setdefault(session.id, (session, home))
 
 
 def _publish_recovered_exits(registry) -> None:
     with _RECOVERED_LOCK:
-        exited = [s for s in _RECOVERED.values() if s.exited]
-        for session in exited:
+        exited = [(session, home) for session, home in _RECOVERED.values() if session.exited]
+        for session, _ in exited:
             del _RECOVERED[session.id]
-    for session in exited:
+    for session, home in exited:
         # A kill (or any path that collected a status) already queued its own completion through _move_to_finished.
         if session.exit_code is not None or getattr(session, "_finish_claimed", False):
             continue
         try:
             # Best effort, as in the Agent: a durable result must not block the live completion.
-            from tools.process_registry_results import save_completed_result
-
-            save_completed_result(session)
+            results = _agent_module("terminal_backends.process_registry_results", "tools.process_registry_results")
+            with scoped_home(home, load_plugins=False, recover_processes=False):
+                results.save_completed_result(session)
         except Exception:  # noqa: BLE001
             log.debug("Failed to retain the result of recovered process %s", session.id, exc_info=True)
         try:
@@ -102,7 +114,7 @@ def _publish_recovered_exits(registry) -> None:
         except Exception:  # noqa: BLE001 - retried on the next drain
             log.warning("Failed to report the exit of recovered process %s", session.id, exc_info=True)
             with _RECOVERED_LOCK:
-                _RECOVERED.setdefault(session.id, session)
+                _RECOVERED.setdefault(session.id, (session, home))
 
 
 _COMPLETION_BASE_HOME: Path | None = None
@@ -137,7 +149,8 @@ def _offer_foreign_completions(home: Path, target_queue) -> None:
     offered once through the Agent's own offer set, so a later Agent replay of this home does not offer it again either.
     Raises when an existing ledger cannot be read, so the caller retries."""
     from hermes_constants import hermes_home_key
-    from tools import async_delegation as ad
+
+    ad = _delivery_api()
 
     alive = ad._owner_liveness()
     ledger = _open_ledger(home) if alive is not None else None
@@ -167,8 +180,7 @@ def _offer_foreign_completions(home: Path, target_queue) -> None:
 
 
 def _restore_and_sweep_completions(registry) -> None:
-    from tools import async_delegation
-
+    async_delegation = _delivery_api()
     # The Agent binds the launch home itself, even when the first drain is in a named profile.
     registry.restore_completions()
     interval = float(async_delegation.ORPHAN_SWEEP_INTERVAL_S)
@@ -343,10 +355,12 @@ def consumed_ids(process_ids: list[str]) -> list[str]:
 
 
 def _delivery_api():
-    """The Agent's durable delivery ledger (``tools.async_delegation``)."""
-    from tools import async_delegation
+    """The Agent's durable delivery ledger and live delegation records."""
+    return _agent_module("agent.subagents.background", "tools.async_delegation")
 
-    return async_delegation
+
+def _subagent_registry():
+    return _agent_module("agent.subagents.registry", "tools.delegate_tool_registry")
 
 
 def _ledger_event(evt: dict) -> dict:
@@ -495,8 +509,7 @@ def _ledger_rows(home: Path, session_ids: list[str]) -> list[dict]:
 
 def _live_delegations() -> dict[str, dict]:
     try:
-        from tools.async_delegation import list_async_delegations
-        items = list_async_delegations()
+        items = _delivery_api().list_async_delegations()
     except Exception:  # noqa: BLE001 - an Agent without the live registry reports from the ledger alone
         return {}
     return {str(i.get("delegation_id")): i for i in items if isinstance(i, dict) and i.get("delegation_id")}
@@ -551,9 +564,9 @@ def _live_children() -> list[dict]:
     """Running subagents from the Agent's in-process registry: the only place a child's session id sits next to its
     delegation id. An Agent without the registry reports none."""
     try:
-        from tools.delegate_tool_registry import _active_subagents, _active_subagents_lock
-        with _active_subagents_lock:
-            records = list(_active_subagents.values())
+        subagents = _subagent_registry()
+        with subagents._active_subagents_lock:
+            records = list(subagents._active_subagents.values())
     except Exception:  # noqa: BLE001
         return []
     out = []
@@ -697,8 +710,7 @@ def _delegation_counts(home: Path, session_id: str) -> tuple[int, int] | None:
 def _memory_live(session_id: str) -> bool | None:
     """Whether this process's live delegation registry holds running work for the session; None when it cannot say."""
     try:
-        from tools.async_delegation import has_live_for_session
-        return bool(has_live_for_session(origin_ui_session_id=session_id))
+        return bool(_delivery_api().has_live_for_session(origin_ui_session_id=session_id))
     except Exception:  # noqa: BLE001 - an absent or failing registry is unknown, never "nothing running"
         log.debug("Live delegation probe failed", exc_info=True)
         return None
@@ -765,8 +777,6 @@ def stop(home: Path, session_id: str, process_id: str) -> str:
         return "not_found"
     if row["state"] not in {"running", "stalling", "finalizing"}:
         return "not_running"
-    from tools.delegate_tool_registry import interrupt_subagent, list_active_subagents
-
     live = _live_delegations().get(process_id)
     if not live or live.get("origin_ui_session_id") != session_id:
         return "not_running"
@@ -786,10 +796,11 @@ def stop(home: Path, session_id: str, process_id: str) -> str:
         index = re.fullmatch(r"sa-(\d+)-[a-zA-Z0-9]+", str(child.get("subagent_id") or ""))
         return indexes is None or (index is not None and int(index[1]) in indexes)
 
-    children = [r for r in list_active_subagents() if belongs(r)]
+    subagents = _subagent_registry()
+    children = [r for r in subagents.list_active_subagents() if belongs(r)]
     if not children:
         return "not_running"
-    interrupted = [interrupt_subagent(r["subagent_id"]) for r in children]
+    interrupted = [subagents.interrupt_subagent(r["subagent_id"]) for r in children]
     if not all(interrupted):
         raise RpcError("Some subagents could not be interrupted; refresh and retry")
     return "stopped"

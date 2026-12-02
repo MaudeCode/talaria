@@ -1028,7 +1028,9 @@ the `session_key` (the WebUI session id) that the server routes completions and
 Background rows by, so no server index is rebuilt. An adopted process has no
 reader thread: `process.drain` probes it on every pass, so a process in a
 profile nobody has used since the restart still reports its exit. That
-completion has an unknown exit code and no output history. A process that
+completion has an unknown exit code and no output history. The Agent writes
+its best-effort completion receipt under the home that adopted the process,
+even when another profile drains the global queue. A process that
 exited while no sidecar was running is not adopted and reports nothing.
 The server drains every second while passes route events. Each pass that routes
 nothing doubles the delay, up to 10 s. A turn start or a tool call that starts

@@ -7,8 +7,10 @@ import sys
 
 import pytest
 
+from conftest import requires_agent
 from talaria_sidecar.methods import Registry, process
 from talaria_sidecar.rpc import RpcServer
+from test_process_delivery import _agent
 
 
 @pytest.fixture
@@ -69,17 +71,34 @@ def test_failed_kill_is_not_reported_as_stopped(monkeypatch, stop_rpc):
     assert 'still alive' in reply['error']['message']
 
 
-def test_split_delegation_never_interrupts_sibling_unit(monkeypatch, stop_rpc):
-    monkeypatch.setattr(process, '_registry', lambda: None)
-    monkeypatch.setattr(process, '_ledger_rows', lambda home, ids: [{'delegation_id': 'call-1', 'state': 'running'}])
-    monkeypatch.setattr(process, '_live_delegations', lambda: {'call-1': {'origin_ui_session_id': 'owner', 'slot_key': 'call-1', 'task_indexes': [1, 2]}})
-    api = ModuleType('tools.delegate_tool_registry')
-    api.list_active_subagents = lambda: [{'subagent_id': f'sa-{i}-abcd', 'delegation_id': 'call', 'owner_agent_session_id': 'owner'} for i in range(4)]
-    interrupted = []
-    api.interrupt_subagent = lambda sid: interrupted.append(sid) or True
-    monkeypatch.setitem(sys.modules, 'tools.delegate_tool_registry', api)
-    assert stop_rpc('call-1').get('result') == {'outcome': 'stopped'}
-    assert interrupted == ['sa-1-abcd', 'sa-2-abcd']
+@requires_agent
+def test_split_delegation_never_interrupts_sibling_unit(hermes_home):
+    result = _agent(hermes_home, """
+from types import SimpleNamespace
+from talaria_sidecar.methods import process
+try:
+    from agent.subagents import registry
+except ModuleNotFoundError as exc:
+    if exc.name != "agent.subagents":
+        raise
+    from tools import delegate_tool_registry as registry
+
+unit = {"delegation_id": "call-1", "dispatched_at": time.time(), "status": "running",
+        "session_key": "owner", "origin_ui_session_id": "owner", "task_indexes": [1, 2]}
+ad._persist_dispatch(unit)
+ad._records["call-1"] = unit
+interrupted = []
+for index, owner in [(0, "owner"), (1, "owner"), (2, "owner"), (2, "foreign"), (3, "owner")]:
+    sid = f"sa-{index}-{owner}"
+    child = SimpleNamespace(interrupt=lambda _message=None, *, sid=sid: interrupted.append(sid))
+    registry._register_subagent({"subagent_id": sid, "agent": child, "delegation_id": "call",
+                                 "owner_agent_session_id": owner})
+print(json.dumps({"outcome": process.stop(HOME, "owner", "call-1"), "interrupted": interrupted}))
+""")
+    assert json.loads(result.splitlines()[-1]) == {
+        "outcome": "stopped",
+        "interrupted": ["sa-1-owner", "sa-2-owner"],
+    }
 
 
 def test_finished_delegation_does_not_interrupt_live_roster(monkeypatch, stop_rpc):

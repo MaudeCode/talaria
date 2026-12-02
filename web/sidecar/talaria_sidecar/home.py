@@ -255,7 +255,7 @@ def _recover_processes(home: Path) -> None:
             recovered = registry_module.process_registry.recover_from_checkpoint()
             from .methods.process import track_recovered
 
-            track_recovered(registry_module.process_registry)
+            track_recovered(registry_module.process_registry, home)
         except Exception as exc:  # noqa: BLE001
             # Retried on every call in the home; reported once per home so a lasting failure does not flood the log.
             log.log(logging.DEBUG if key in _RECOVERY_WARNED else logging.WARNING, "Background process recovery failed for %s", home, exc_info=True)
