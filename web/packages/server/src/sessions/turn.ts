@@ -1,4 +1,4 @@
-import { applyPlanGauge, savedTerminalCwd, TERMINAL_CWD_KEY } from './session.js'
+import { applyPlanGauge, projectPromptCache, savedTerminalCwd, TERMINAL_CWD_KEY } from './session.js'
 /**
  * One agent turn: admission, pending-state persistence, the sidecar
  * `chat.start` call, live frame relay into the journal and stream channel,
@@ -256,7 +256,6 @@ function turnUsageOf(start: ChatUsage | null | undefined, end: ChatUsage): TurnU
 /** TAL-397: the `metering` frame's counters, the same figures the session persists. */
 const meteringUsage = (c: UsageCounters): Record<string, unknown> => ({
   plan_gauge: c.plan_gauge ?? null,
-  prompt_cache_warm_until: c.prompt_cache_warm_until,
   input_tokens: c.input_tokens || 0, output_tokens: c.output_tokens || 0, estimated_cost: typeof c.estimated_cost === 'number' ? c.estimated_cost : null,
   cache_read_tokens: c.cache_read_tokens || 0, cache_write_tokens: c.cache_write_tokens || 0,
 })
@@ -1040,7 +1039,7 @@ export class TurnRunner {
       if (!force && meter.sentAt !== null && now - meter.sentAt < METERING_INTERVAL_S) return
       meter.sentAt = now
       const tps = meter.deltas && meter.last > meter.first ? Math.round((meter.deltas / (meter.last - meter.first)) * 10) / 10 : null
-      await put('metering', { session_id: sessionId, usage: meteringUsage(liveUsage), tps, tps_available: tps !== null, estimated: false })
+      await put('metering', { session_id: sessionId, usage: { ...meteringUsage(liveUsage), prompt_cache: projectPromptCache(liveUsage.prompt_cache_warm_until, now) }, tps, tps_available: tps !== null, estimated: false })
     }
     const meterDelta = async (now = deps.now()): Promise<void> => {
       if (!meter.deltas) meter.first = now
@@ -1612,7 +1611,7 @@ export class TurnRunner {
       }
       if (result.tool_limit_reached) donePayload.terminal_reason = 'max_iterations'
       // TAL-397: the live meter ends on the persisted counters and turn rate.
-      await put('metering', { session_id: sessionId, usage: meteringUsage(s), tps: doneUsage.tps ?? null, tps_available: doneUsage.tps !== undefined, estimated: false })
+      await put('metering', { session_id: sessionId, usage: { ...meteringUsage(s), prompt_cache: projectPromptCache(result.usage.prompt_cache_warm_until, deps.now()) }, tps: doneUsage.tps ?? null, tps_available: doneUsage.tps !== undefined, estimated: false })
       // `done` released admission, so a follow-up message is accepted while the (up to two) title prompts run; the
       // channel and journal stay open for the `title` events (Python retired the worker before its title generation).
       await put('done', donePayload)

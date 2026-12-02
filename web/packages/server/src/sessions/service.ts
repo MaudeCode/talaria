@@ -22,7 +22,9 @@ import { DraftVersionConflict, normalizeDraftVersion } from './drafts.js'
 import type { SessionEventBus } from './events.js'
 import { allSessions, sessionSortTimestamp, buildSessionListPayload, reconcileLocalSessionRows, sessionLineageIds, CLI_IDENTITY_FIELDS, isClaimableCliSource, isMessagingSessionRecord, ownerLockCandidates, withOwnerLocks, withSessionWireFlags, lineageRootId, type OwnerSources, mergeCliSidebarMetadata, sessionListResponse, withSidebarChildren, sessionSearchMatches, sessionSearchPreview, sessionSearchTerms, type ListParams, type ListResponse, type Row, type RuntimeOverlay } from './list.js'
 import { anchorSceneIntOrNull, fullToolResult, hydrateAnchorActivityScenes, normalizeAnchorSceneMessageRef, readAnchorSceneRows, storeAnchorScene, withTurnIds } from './anchor.js'
-import { contextUsage, COMPRESSION_RECOVERY_ACTION_START_FOCUSED, compressionRecoveryPayload, forgetModelFigures, isSafeSessionId, lastMessageTimestamp, Session, sharePath, stripAttachedFilesMarker, TERMINAL_CWD_KEY, titleFrom, VIEWED_POSITIONS_KEY, WORKTREE_RETAINED_KEY, type Message } from './session.js'
+import { contextUsage, COMPRESSION_RECOVERY_ACTION_START_FOCUSED, compressionRecoveryPayload, forgetModelFigures, isSafeSessionId, lastMessageTimestamp, projectPromptCache, Session, sharePath, stripAttachedFilesMarker, TERMINAL_CWD_KEY, titleFrom, VIEWED_POSITIONS_KEY, WORKTREE_RETAINED_KEY, type Message } from './session.js'
+import type { SessionChannels } from './streams.js'
+import type { PromptCacheStatus } from '@maudecode/talaria-web-contracts'
 import { DraftDeleteFailed, SessionBusy, SessionNotFound, type SessionOwnership, type SessionStore } from './store.js'
 import { UNSETTLED_TODO_KEY, attachTodoSnapshot, attachTodoState, tsFloat } from './todo.js'
 import { isClaudeCodeSessionId, type ClaudeCodeSessionSource } from './claude-code.js'
@@ -166,6 +168,7 @@ interface SessionGateReads {
 export type TitleProvenance = 'derived' | 'llm' | 'refresh' | 'user'
 
 export interface SessionServiceDeps {
+  channels?: Pick<SessionChannels, 'schedulePromptCacheExpiry'>
   /** TAL-259: epoch seconds of the state directory's `recovery_stamping_since` marker. */
   recoveryStampingSince: () => Promise<number>
   /** TAL-255: the Agent sidecar for manual compression (`chat.compress`); null while it is down. */
@@ -1942,13 +1945,20 @@ export class SessionService {
     } catch { return unavailableContextDetail() }
   }
 
-  private async directPromptCache(s: Session): Promise<{ prompt_cache_warm_until?: number | undefined }> {
+  promptCacheFields(sid: string, profile: string, deadline: number | undefined): { prompt_cache?: PromptCacheStatus } {
+    const cache = projectPromptCache(deadline, this.deps.now())
+    if (cache?.state === 'live') this.deps.channels?.schedulePromptCacheExpiry(sid, profile, cache.remaining_seconds)
+    return cache ? { prompt_cache: cache } : {}
+  }
+
+  private async directPromptCache(s: Session): Promise<{ prompt_cache?: PromptCacheStatus }> {
     const sidecar = this.deps.sidecar?.()
     if (!sidecar || !s.model || sidecar.status !== 'ready') return {}
     try {
       const profile = s.profile ?? 'default'
       const route = s.model_provider ? this.deps.profileLaunchRoute?.(profile, s.model_provider) : undefined
-      return await sidecar.call('chat.prompt_cache', { session_id: s.session_id, profile_home: this.deps.profileHome(profile), model: s.model, model_provider: route?.provider ?? s.model_provider, ...(route?.baseUrl ? { base_url: route.baseUrl } : {}) }, { timeoutMs: 1_000 })
+      const { prompt_cache_warm_until } = await sidecar.call('chat.prompt_cache', { session_id: s.session_id, profile_home: this.deps.profileHome(profile), model: s.model, model_provider: route?.provider ?? s.model_provider, ...(route?.baseUrl ? { base_url: route.baseUrl } : {}) }, { timeoutMs: 1_000 })
+      return this.promptCacheFields(s.session_id, profile, prompt_cache_warm_until)
     } catch { return {} }
   }
 
@@ -1957,7 +1967,7 @@ export class SessionService {
     const inp = Math.trunc(s.input_tokens) || 0
     const out = Math.trunc(s.output_tokens) || 0
     const view = this.owner ? await this.owner.project(await this.wireRow(s), 0, null, false) : { plan_gauge: s.plan_gauge }
-    const cache = view.owner_attachment ? { prompt_cache_warm_until: view.prompt_cache_warm_until } : await this.directPromptCache(s)
+    const cache = view.owner_attachment ? { prompt_cache: view.prompt_cache } : await this.directPromptCache(s)
     return { ...cache, plan_gauge: view.plan_gauge ?? null, input_tokens: inp, output_tokens: out, total_tokens: inp + out, estimated_cost: s.estimated_cost, model: s.model }
   }
 

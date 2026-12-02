@@ -391,7 +391,7 @@ export function ChatView({ sessionId, fromTitle = null }: { sessionId: string | 
       case 'usage': {
         if (!sessionId) return true
         const u = await api.fetchSessionUsage(sessionId)
-        const cache = promptCacheLabel(u.prompt_cache_warm_until, currentLocale())
+        const cache = promptCacheLabel(u.prompt_cache, currentLocale())
         showToast(`${(u.input_tokens ?? 0).toLocaleString()} in · ${(u.output_tokens ?? 0).toLocaleString()} out${u.estimated_cost ? ` · $${u.estimated_cost.toFixed(4)}` : ''}${cache ? ` · ${cache.full}` : ''}`, 4000)
         return true
       }

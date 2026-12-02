@@ -334,6 +334,23 @@ export class GatewaySessions {
     this.deps.channels.emit(target.sid, 'session-updated', { session_id: target.sid, source: 'native_owner' }, target.profile)
   }
 
+  private observePromptCache(target: Target, observation: Observation, event: Row, data: Row): void {
+    const snap = observation.snapshot
+    // Idle frames have no execution stamp. The authenticated attachment and replay cursor still own them.
+    if (observation.replaying || event.session_id !== target.sid || event.replay_epoch !== snap.replay_epoch
+        || event.authority_epoch !== undefined && event.authority_epoch !== snap.authority_epoch
+        || event.execution_generation !== undefined && event.execution_generation !== snap.execution_generation
+        || !Number.isSafeInteger(event.seq) || Number(event.seq) <= observation.cacheSequence) return
+    observation.cacheSequence = Number(event.seq)
+    const deadline = PromptCacheDeadlineSchema.safeParse(data.prompt_cache_warm_until).data
+    const cold = deadline === 0 && Object.keys(data).length === 1
+    if (observation.cacheHint === deadline && observation.cacheCold === cold) return
+    observation.cacheHint = deadline
+    observation.cacheCold = cold
+    // A renewal is an invalidation, so a delayed callback cannot install its obsolete route's deadline.
+    this.changed(target)
+  }
+
   /** TAL-1422: the plan an owner run's Live Activity shows, from the same resolved todo state the chat shows. */
   private ownerPlan(target: Target, snapshot: GatewaySnapshot): PlanProgress {
     return (this.nativeTodo(target, snapshot) ?? normalizeTodoSnapshot({ todos: [] }))!.plan_progress as PlanProgress
@@ -456,21 +473,7 @@ export class GatewaySessions {
               observation.snapshot = { ...snap, pending_connection: operation.data.settled ? null : keepToolCall(operation.data, held) }
               this.changed(target)
             } else if (event.type === 'session.usage') {
-              const snap = observation.snapshot
-              // Idle frames have no execution stamp. The authenticated attachment and replay cursor still own them.
-              if (observation.replaying || event.session_id !== target.sid || event.replay_epoch !== snap.replay_epoch
-                  || event.authority_epoch !== undefined && event.authority_epoch !== snap.authority_epoch
-                  || event.execution_generation !== undefined && event.execution_generation !== snap.execution_generation
-                  || !Number.isSafeInteger(event.seq) || Number(event.seq) <= observation.cacheSequence) return
-              observation.cacheSequence = Number(event.seq)
-              const deadline = PromptCacheDeadlineSchema.safeParse(data.prompt_cache_warm_until).data
-              const cold = deadline === 0 && Object.keys(data).length === 1
-              if (observation.cacheHint !== deadline || observation.cacheCold !== cold) {
-                observation.cacheHint = deadline
-                observation.cacheCold = cold
-                // A renewal is an invalidation, so a delayed callback cannot install its obsolete route's deadline.
-                this.changed(target)
-              }
+              this.observePromptCache(target, observation, event, data)
             } else if (event.type === 'session.info') {
               if (data.authority_epoch !== observation.snapshot.authority_epoch || Number(data.execution_generation) < observation.snapshot.execution_generation) return
               const nextGeneration = Number(data.execution_generation) > observation.snapshot.execution_generation
@@ -1025,12 +1028,12 @@ export class GatewaySessions {
     const reasoningControl = await this.reasoningControl(target, result)
     // TAL-1908: the owner's RPC does not report how it got its window, so no route's label applies to it.
     const fields: Row = { ...base, context_window_source: null, plan_gauge: snapshot?.plan_gauge ?? null, show_reasoning: showReasoning, owner_attachment: { ...this.attachment({ ...result, model_change: this.currentModelChange(target, snapshot) }), ...(snapshot ? { connection: this.snapshotConnection(target, snapshot) } : {}), ...(reasoningControl ? { reasoning_control: reasoningControl } : {}) }, composer_state_key: ownerStateId(target.key), context_detail_key: this.contextDetailKey(target, snapshot), active_stream_id: stream, is_streaming: Boolean(stream) }
-    delete fields.prompt_cache_warm_until
+    delete fields.prompt_cache
     if (snapshot) {
       const attachment = this.observations.get(target.key)
       const cold = attachment?.cacheCold && sameExecution(attachment.snapshot, snapshot)
       const deadline = cold && (snapshot.prompt_cache_warm_until === undefined || snapshot.last_sequence <= attachment.cacheSequence) ? 0 : snapshot.prompt_cache_warm_until
-      if (deadline !== undefined) fields.prompt_cache_warm_until = deadline
+      Object.assign(fields, this.deps.service.promptCacheFields(target.sid, target.profile, deadline))
       fields.notices = this.nativeNotices(target, snapshot)
       fields.todo_state = this.nativeTodo(target, snapshot) ?? normalizeTodoSnapshot({ todos: [] })
       const observed = this.watches.get(target.key)?.snapshot

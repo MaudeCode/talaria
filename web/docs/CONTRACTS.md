@@ -176,12 +176,12 @@ Evidence needed before claiming done:
 
 ## Contract changes
 
-Chat detail and `GET /api/session/usage` may include `prompt_cache_warm_until`.
-The same field can arrive in metering and session snapshots on the chat stream.
-The Agent supplies an estimated Unix-seconds deadline, zero for a known-cold
-cache, or no field when it cannot report a lifetime. Idle renewals wake the
-existing session stream so clients read the current owner and route. The
-context inspector still reads its detailed cache window on opening.
+Chat detail, `GET /api/session/usage`, and chat metering may include
+`prompt_cache`. The server classifies the Agent's cache as `cold` or `live`,
+with an estimated Unix-seconds deadline and remaining duration for `live`.
+The field is absent when the Agent cannot report a lifetime. Idle renewals
+and server-clock expiry wake the existing session stream for a fresh owner
+read. The context inspector still reads its detailed cache window on opening.
 
 `GET /api/profiles` and the bootstrap profile list send `model_label` and
 `provider_label` for the profile's configured selections. Each field is null

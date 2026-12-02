@@ -22,9 +22,18 @@ const wrapper = (qc = new QueryClient({ defaultOptions: { queries: { retry: fals
 }
 
 describe('context details in the existing inspector', () => {
+  it('uses the server cache state when the browser wall clock is ahead', () => {
+    const deadline = 1_800_000_010
+    vi.useFakeTimers({ now: (deadline + 600) * 1000 })
+    const figures = { ...props, promptCacheWarmUntil: deadline, promptCache: { state: 'live' as const, warm_until: deadline, remaining_seconds: 80 } }
+    const view = render(<ContextRing {...figures} />, { wrapper: wrapper() })
+    try {
+      expect(screen.getByRole('button', { name: /Prompt cache live for 1m/ })).toBeVisible()
+    } finally { view.unmount(); vi.useRealTimers() }
+  })
   it('shows a known cold cache on the closed context chip without reading context details', () => {
     vi.mocked(fetchContextDetail).mockClear()
-    const figures = { ...props, promptCacheWarmUntil: 0 }
+    const figures = { ...props, promptCacheWarmUntil: 0, promptCache: { state: 'cold' as const } }
     render(<ContextRing {...figures} />, { wrapper: wrapper() })
     expect(screen.getByRole('button', { name: /Context window usage.*Prompt cache cold/i })).toBeVisible()
     expect(fetchContextDetail).not.toHaveBeenCalled()
@@ -41,7 +50,7 @@ describe('context details in the existing inspector', () => {
       }
       disconnect() { visibility = undefined }
     })
-    const figures = { ...props, promptCacheWarmUntil: start / 1000 + 122 }
+    const figures = { ...props, promptCache: { state: 'live' as const, warm_until: start / 1000 + 122, remaining_seconds: 122 } }
     const view = render(<ContextRing {...figures} />, { wrapper: wrapper() })
     try {
       act(() => { visibility!(true) })
@@ -50,7 +59,7 @@ describe('context details in the existing inspector', () => {
       act(() => { vi.advanceTimersByTime(122_001) })
       expect(screen.getByRole('button', { name: /Prompt cache live for 2m/ })).toBeVisible()
       act(() => { visibility!(true) })
-      expect(screen.getByRole('button', { name: /Prompt cache cold/ })).toBeVisible()
+      expect(screen.getByRole('button', { name: /Prompt cache live for <1m/ })).toBeVisible()
     } finally { view.unmount(); vi.unstubAllGlobals(); vi.useRealTimers() }
   })
 

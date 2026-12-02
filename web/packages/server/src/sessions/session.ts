@@ -1,4 +1,4 @@
-import { ContextWindowSourceSchema, PlanGaugeSchema, type ContextWindowSource, type PlanGauge } from '@maudecode/talaria-web-contracts'
+import { ContextWindowSourceSchema, PlanGaugeSchema, type ContextWindowSource, type PlanGauge, type PromptCacheStatus } from '@maudecode/talaria-web-contracts'
 import type { SessionPrefixIndex } from './prefix-index.js'
 /**
  * The persisted WebUI session record (Python `api/models.Session`). The file
@@ -16,6 +16,13 @@ import { attachedFilesNamed, escapeWorkspacePrefixPath, stripAttachedFilesMarker
 export { stripAttachedFilesMarker, stripWorkspacePrefix, WORKSPACE_PREFIX_RE } from './prompt-text.js'
 
 export type Message = Record<string, unknown>
+
+/** A public cache reading uses the server clock; the Agent's omitted deadline is still unknown. */
+export function projectPromptCache(deadline: number | undefined, now: number): PromptCacheStatus | undefined {
+  if (deadline === undefined) return undefined
+  if (deadline === 0 || deadline <= now) return { state: 'cold' }
+  return { state: 'live', warm_until: deadline, remaining_seconds: deadline - now }
+}
 export type ToolCall = Record<string, unknown>
 
 /**

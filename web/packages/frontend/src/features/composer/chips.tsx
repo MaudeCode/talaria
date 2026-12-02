@@ -21,7 +21,7 @@ import { Segmented } from '../../ui/Segmented'
 import { useSettingField } from '../settings/useSettingField'
 import { useLocale } from '../../i18n/useLocale'
 import { formatDurationUnits, formatElapsed, formatMinutes, formatPercent, resetTime } from '../../i18n/units'
-import type { ContextWindowSource, ExecutionMode, ExecutionModes, PromptCacheWindow, ReasoningStatus } from '@maudecode/talaria-web-contracts'
+import type { ContextWindowSource, ExecutionMode, ExecutionModes, PromptCacheStatus as CacheStatus, PromptCacheWindow, ReasoningStatus } from '@maudecode/talaria-web-contracts'
 import type { z } from 'zod'
 import type { ProviderQuotasSchema } from '../../contracts'
 
@@ -403,7 +403,7 @@ export function WorkspaceChip({ value, name, onChange, onNewWorktree, onRemoveWo
  * derived here. `onCompress` runs the chat's manual compression; `compressing` disables it while a job runs.
  */
 export interface ContextFigures {
-  promptCacheWarmUntil?: number | undefined
+  promptCache?: CacheStatus | undefined
   sessionId?: string | undefined; detailKey?: string | null | undefined
   percent: number | null | undefined; used: number | null | undefined; window: number | null | undefined; windowSource?: ContextWindowSource | null | undefined; thresholdPercent?: number | null | undefined
   planGauge?: import('@maudecode/talaria-web-contracts').PlanGauge | null | undefined
@@ -443,21 +443,21 @@ function contextStats({ percent, used, window, windowSource, thresholdPercent, .
 
 const COMPRESS_CLASS = 'self-start rounded-md bg-accent px-3 py-1.5 text-xs font-medium text-accent-fg outline-none focus-visible:ring-2 focus-visible:ring-(--focus-ring) disabled:opacity-60'
 
-/** Repaint only a visible countdown, at the next displayed minute or at expiry. */
-function usePromptCacheLabel(deadline?: number) {
+/** Format the server's duration using elapsed monotonic time while the chip is visible. */
+function usePromptCacheLabel(status?: CacheStatus) {
   const [node, element] = useState<HTMLSpanElement | null>(null)
-  const [now, setNow] = useState(Date.now)
+  const [sample, setSample] = useState<{ status: CacheStatus; seconds: number }>()
   const locale = useLocale()
   useEffect(() => {
-    if (!deadline || !node) return
+    if (status?.state !== 'live' || !node) return
+    const started = performance.now()
     let onscreen = typeof IntersectionObserver === 'undefined'
     let timer: ReturnType<typeof setTimeout> | undefined
     const refresh = () => {
       clearTimeout(timer)
       if (!onscreen || document.visibilityState === 'hidden') return
-      const current = Date.now()
-      setNow(current)
-      const remaining = deadline * 1000 - current
+      const remaining = Math.max(0, status.remaining_seconds * 1000 - (performance.now() - started))
+      setSample({ status, seconds: remaining / 1000 })
       if (remaining > 0) timer = setTimeout(refresh, remaining % 60_000 + 1)
     }
     const observer = typeof IntersectionObserver === 'undefined' ? undefined : new IntersectionObserver(([entry]) => {
@@ -472,15 +472,14 @@ function usePromptCacheLabel(deadline?: number) {
       observer?.disconnect()
       document.removeEventListener('visibilitychange', refresh)
     }
-  }, [deadline, node])
-  return { onElement: element, label: promptCacheLabel(deadline, locale, now) }
+  }, [status, node])
+  return { onElement: element, label: promptCacheLabel(status, locale, sample?.status === status ? sample?.seconds : undefined) }
 }
 
-export function promptCacheLabel(deadline: number | undefined, locale: string, now = Date.now()) {
-  if (deadline === undefined) return null
-  const remaining = deadline * 1000 - now
-  if (remaining <= 0) return { cold: true, short: m.prompt_cache_cold_short(), full: m.prompt_cache_cold() }
-  const minutes = Math.floor(remaining / 60_000)
+export function promptCacheLabel(status: CacheStatus | undefined, locale: string, seconds?: number) {
+  if (!status) return null
+  if (status.state === 'cold') return { cold: true, short: m.prompt_cache_cold_short(), full: m.prompt_cache_cold() }
+  const minutes = Math.floor((seconds ?? status.remaining_seconds) / 60)
   const short = minutes > 0 ? formatMinutes(locale, minutes) : `<${formatDurationUnits(locale, [1, 'minute'])}`
   return { cold: false, short, full: m.prompt_cache_countdown({ remaining: short }) }
 }
@@ -493,8 +492,8 @@ function PromptCacheLabel({ label, onElement, compact }: ReturnType<typeof usePr
   </span>
 }
 
-export function PromptCacheStatus({ deadline }: { deadline?: number | undefined }) {
-  const cache = usePromptCacheLabel(deadline)
+function PromptCacheStatus({ status }: { status?: CacheStatus | undefined }) {
+  const cache = usePromptCacheLabel(status)
   return <PromptCacheLabel {...cache} />
 }
 
@@ -515,7 +514,7 @@ export function ContextRing(figures: ContextFigures) {
   const [open, setOpen] = useState(false)
   // TAL-1672: a reopen during the close transition keeps the popup mounted; a new key still makes it a new read.
   const [opening, setOpening] = useState(0)
-  const cache = usePromptCacheLabel(figures.promptCacheWarmUntil)
+  const cache = usePromptCacheLabel(figures.promptCache)
   const st = contextStats(figures)
   if (!st) return <><ProviderQuotaPace gauge={figures.planGauge} compact /><PromptCacheLabel {...cache} compact /></>
   const { pct, tone: t } = st
@@ -549,14 +548,14 @@ export function ContextRing(figures: ContextFigures) {
 /** Context readout row for the overflow panel on phones, where the footer ring is hidden. */
 export function ContextRow(figures: ContextFigures) {
   const st = contextStats(figures)
-  if (!st) return <><ProviderQuotaPace gauge={figures.planGauge} compact /><PromptCacheStatus deadline={figures.promptCacheWarmUntil} /></>
+  if (!st) return <><ProviderQuotaPace gauge={figures.planGauge} compact /><PromptCacheStatus status={figures.promptCache} /></>
   return (
     <div className={cn('composer-mobile-config-action composer-mobile-context-action', st.tone === 'mid' && 'ctx-mid', st.tone === 'high' && 'ctx-high')} role="group" aria-label={m.composer_mobile_context()} id="composerMobileContextAction">
       <div className="composer-mobile-config-copy composer-mobile-context-copy">
         <span className="composer-mobile-config-kicker">{m.composer_mobile_context()}</span>
         <span className="composer-mobile-config-value">{st.usage}</span>
         {st.details.map((d) => <span key={d} className="composer-mobile-context-detail">{d}</span>)}
-        <PromptCacheStatus deadline={figures.promptCacheWarmUntil} />
+        <PromptCacheStatus status={figures.promptCache} />
         <ProviderQuotaPace gauge={figures.planGauge} compact />
         <ContextDetailRows key={figures.detailKey} sessionId={figures.sessionId} identity={figures.detailKey} />
         {figures.onCompress && <button type="button" className={cn(COMPRESS_CLASS, 'mt-1')} id="composerMobileCompressBtn" disabled={figures.compressing} onClick={figures.onCompress}>{m.ctx_compress_now()}</button>}

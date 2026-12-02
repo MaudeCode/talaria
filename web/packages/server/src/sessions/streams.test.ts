@@ -43,6 +43,22 @@ it('a reconnect in one profile cannot read another profile\'s channel', () => {
   channels.unsubscribe('chat', other)
 })
 
+it('announces cache expiry once to the profile that saw the live deadline before subscribing', () => {
+  vi.useFakeTimers()
+  const channels = new SessionChannels()
+  channels.schedulePromptCacheExpiry('chat', 'work', 1)
+  const other = channels.subscribe('chat', 'default')
+  const viewer = channels.subscribe('chat', 'work')
+  channels.schedulePromptCacheExpiry('chat', 'work', 90)
+  vi.advanceTimersByTime(999)
+  expect(viewer.queue).toEqual([])
+  vi.advanceTimersByTime(1)
+  expect(viewer.queue.map(([event, data]) => [event, data])).toEqual([['session-updated', { session_id: 'chat', source: 'prompt_cache_expired' }]])
+  expect(other.queue).toEqual([])
+  channels.unsubscribe('chat', viewer)
+  channels.unsubscribe('chat', other)
+})
+
 it('coalesces ten identical session updates for a stalled subscriber', async () => {
   const channels = new SessionChannels()
   const sub = channels.subscribe('chat')

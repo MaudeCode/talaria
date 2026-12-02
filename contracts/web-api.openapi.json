@@ -7780,10 +7780,46 @@
                             }
                           ]
                         },
-                        "prompt_cache_warm_until": {
-                          "type": "number",
-                          "minimum": 0,
-                          "maximum": 253402300799
+                        "prompt_cache": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "state": {
+                                  "const": "cold"
+                                }
+                              },
+                              "required": [
+                                "state"
+                              ]
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "state": {
+                                  "const": "live"
+                                },
+                                "warm_until": {
+                                  "type": "number",
+                                  "minimum": 0,
+                                  "maximum": 253402300799,
+                                  "exclusiveMinimum": 0
+                                },
+                                "remaining_seconds": {
+                                  "type": "number",
+                                  "minimum": 0,
+                                  "maximum": 253402300799,
+                                  "exclusiveMinimum": 0
+                                }
+                              },
+                              "required": [
+                                "state",
+                                "warm_until",
+                                "remaining_seconds"
+                              ]
+                            }
+                          ],
+                          "description": "Server-owned prompt-cache state. A live deadline and its remaining time are measured in seconds."
                         },
                         "show_reasoning": {
                           "type": "boolean",
@@ -15593,10 +15629,46 @@
                         }
                       ]
                     },
-                    "prompt_cache_warm_until": {
-                      "type": "number",
-                      "minimum": 0,
-                      "maximum": 253402300799
+                    "prompt_cache": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "state": {
+                              "const": "cold"
+                            }
+                          },
+                          "required": [
+                            "state"
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "state": {
+                              "const": "live"
+                            },
+                            "warm_until": {
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 253402300799,
+                              "exclusiveMinimum": 0
+                            },
+                            "remaining_seconds": {
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 253402300799,
+                              "exclusiveMinimum": 0
+                            }
+                          },
+                          "required": [
+                            "state",
+                            "warm_until",
+                            "remaining_seconds"
+                          ]
+                        }
+                      ],
+                      "description": "Server-owned prompt-cache state. A live deadline and its remaining time are measured in seconds."
                     },
                     "input_tokens": {
                       "type": "number"
@@ -16239,10 +16311,46 @@
                             }
                           ]
                         },
-                        "prompt_cache_warm_until": {
-                          "type": "number",
-                          "minimum": 0,
-                          "maximum": 253402300799
+                        "prompt_cache": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "state": {
+                                  "const": "cold"
+                                }
+                              },
+                              "required": [
+                                "state"
+                              ]
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "state": {
+                                  "const": "live"
+                                },
+                                "warm_until": {
+                                  "type": "number",
+                                  "minimum": 0,
+                                  "maximum": 253402300799,
+                                  "exclusiveMinimum": 0
+                                },
+                                "remaining_seconds": {
+                                  "type": "number",
+                                  "minimum": 0,
+                                  "maximum": 253402300799,
+                                  "exclusiveMinimum": 0
+                                }
+                              },
+                              "required": [
+                                "state",
+                                "warm_until",
+                                "remaining_seconds"
+                              ]
+                            }
+                          ],
+                          "description": "Server-owned prompt-cache state. A live deadline and its remaining time are measured in seconds."
                         },
                         "show_reasoning": {
                           "type": "boolean",
@@ -22902,10 +23010,46 @@
                             }
                           ]
                         },
-                        "prompt_cache_warm_until": {
-                          "type": "number",
-                          "minimum": 0,
-                          "maximum": 253402300799
+                        "prompt_cache": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "state": {
+                                  "const": "cold"
+                                }
+                              },
+                              "required": [
+                                "state"
+                              ]
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "state": {
+                                  "const": "live"
+                                },
+                                "warm_until": {
+                                  "type": "number",
+                                  "minimum": 0,
+                                  "maximum": 253402300799,
+                                  "exclusiveMinimum": 0
+                                },
+                                "remaining_seconds": {
+                                  "type": "number",
+                                  "minimum": 0,
+                                  "maximum": 253402300799,
+                                  "exclusiveMinimum": 0
+                                }
+                              },
+                              "required": [
+                                "state",
+                                "warm_until",
+                                "remaining_seconds"
+                              ]
+                            }
+                          ],
+                          "description": "Server-owned prompt-cache state. A live deadline and its remaining time are measured in seconds."
                         },
                         "show_reasoning": {
                           "type": "boolean",
@@ -32947,10 +33091,46 @@
                             }
                           ]
                         },
-                        "prompt_cache_warm_until": {
-                          "type": "number",
-                          "minimum": 0,
-                          "maximum": 253402300799
+                        "prompt_cache": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "state": {
+                                  "const": "cold"
+                                }
+                              },
+                              "required": [
+                                "state"
+                              ]
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "state": {
+                                  "const": "live"
+                                },
+                                "warm_until": {
+                                  "type": "number",
+                                  "minimum": 0,
+                                  "maximum": 253402300799,
+                                  "exclusiveMinimum": 0
+                                },
+                                "remaining_seconds": {
+                                  "type": "number",
+                                  "minimum": 0,
+                                  "maximum": 253402300799,
+                                  "exclusiveMinimum": 0
+                                }
+                              },
+                              "required": [
+                                "state",
+                                "warm_until",
+                                "remaining_seconds"
+                              ]
+                            }
+                          ],
+                          "description": "Server-owned prompt-cache state. A live deadline and its remaining time are measured in seconds."
                         },
                         "show_reasoning": {
                           "type": "boolean",
@@ -42293,10 +42473,46 @@
                             }
                           ]
                         },
-                        "prompt_cache_warm_until": {
-                          "type": "number",
-                          "minimum": 0,
-                          "maximum": 253402300799
+                        "prompt_cache": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "state": {
+                                  "const": "cold"
+                                }
+                              },
+                              "required": [
+                                "state"
+                              ]
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "state": {
+                                  "const": "live"
+                                },
+                                "warm_until": {
+                                  "type": "number",
+                                  "minimum": 0,
+                                  "maximum": 253402300799,
+                                  "exclusiveMinimum": 0
+                                },
+                                "remaining_seconds": {
+                                  "type": "number",
+                                  "minimum": 0,
+                                  "maximum": 253402300799,
+                                  "exclusiveMinimum": 0
+                                }
+                              },
+                              "required": [
+                                "state",
+                                "warm_until",
+                                "remaining_seconds"
+                              ]
+                            }
+                          ],
+                          "description": "Server-owned prompt-cache state. A live deadline and its remaining time are measured in seconds."
                         },
                         "show_reasoning": {
                           "type": "boolean",
@@ -52197,10 +52413,46 @@
                             }
                           ]
                         },
-                        "prompt_cache_warm_until": {
-                          "type": "number",
-                          "minimum": 0,
-                          "maximum": 253402300799
+                        "prompt_cache": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "state": {
+                                  "const": "cold"
+                                }
+                              },
+                              "required": [
+                                "state"
+                              ]
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "state": {
+                                  "const": "live"
+                                },
+                                "warm_until": {
+                                  "type": "number",
+                                  "minimum": 0,
+                                  "maximum": 253402300799,
+                                  "exclusiveMinimum": 0
+                                },
+                                "remaining_seconds": {
+                                  "type": "number",
+                                  "minimum": 0,
+                                  "maximum": 253402300799,
+                                  "exclusiveMinimum": 0
+                                }
+                              },
+                              "required": [
+                                "state",
+                                "warm_until",
+                                "remaining_seconds"
+                              ]
+                            }
+                          ],
+                          "description": "Server-owned prompt-cache state. A live deadline and its remaining time are measured in seconds."
                         },
                         "show_reasoning": {
                           "type": "boolean",
@@ -58804,10 +59056,46 @@
                             }
                           ]
                         },
-                        "prompt_cache_warm_until": {
-                          "type": "number",
-                          "minimum": 0,
-                          "maximum": 253402300799
+                        "prompt_cache": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "state": {
+                                  "const": "cold"
+                                }
+                              },
+                              "required": [
+                                "state"
+                              ]
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "state": {
+                                  "const": "live"
+                                },
+                                "warm_until": {
+                                  "type": "number",
+                                  "minimum": 0,
+                                  "maximum": 253402300799,
+                                  "exclusiveMinimum": 0
+                                },
+                                "remaining_seconds": {
+                                  "type": "number",
+                                  "minimum": 0,
+                                  "maximum": 253402300799,
+                                  "exclusiveMinimum": 0
+                                }
+                              },
+                              "required": [
+                                "state",
+                                "warm_until",
+                                "remaining_seconds"
+                              ]
+                            }
+                          ],
+                          "description": "Server-owned prompt-cache state. A live deadline and its remaining time are measured in seconds."
                         },
                         "show_reasoning": {
                           "type": "boolean",
@@ -65473,10 +65761,46 @@
                             }
                           ]
                         },
-                        "prompt_cache_warm_until": {
-                          "type": "number",
-                          "minimum": 0,
-                          "maximum": 253402300799
+                        "prompt_cache": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "state": {
+                                  "const": "cold"
+                                }
+                              },
+                              "required": [
+                                "state"
+                              ]
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "state": {
+                                  "const": "live"
+                                },
+                                "warm_until": {
+                                  "type": "number",
+                                  "minimum": 0,
+                                  "maximum": 253402300799,
+                                  "exclusiveMinimum": 0
+                                },
+                                "remaining_seconds": {
+                                  "type": "number",
+                                  "minimum": 0,
+                                  "maximum": 253402300799,
+                                  "exclusiveMinimum": 0
+                                }
+                              },
+                              "required": [
+                                "state",
+                                "warm_until",
+                                "remaining_seconds"
+                              ]
+                            }
+                          ],
+                          "description": "Server-owned prompt-cache state. A live deadline and its remaining time are measured in seconds."
                         },
                         "show_reasoning": {
                           "type": "boolean",
@@ -72140,10 +72464,46 @@
                             }
                           ]
                         },
-                        "prompt_cache_warm_until": {
-                          "type": "number",
-                          "minimum": 0,
-                          "maximum": 253402300799
+                        "prompt_cache": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "state": {
+                                  "const": "cold"
+                                }
+                              },
+                              "required": [
+                                "state"
+                              ]
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "state": {
+                                  "const": "live"
+                                },
+                                "warm_until": {
+                                  "type": "number",
+                                  "minimum": 0,
+                                  "maximum": 253402300799,
+                                  "exclusiveMinimum": 0
+                                },
+                                "remaining_seconds": {
+                                  "type": "number",
+                                  "minimum": 0,
+                                  "maximum": 253402300799,
+                                  "exclusiveMinimum": 0
+                                }
+                              },
+                              "required": [
+                                "state",
+                                "warm_until",
+                                "remaining_seconds"
+                              ]
+                            }
+                          ],
+                          "description": "Server-owned prompt-cache state. A live deadline and its remaining time are measured in seconds."
                         },
                         "show_reasoning": {
                           "type": "boolean",
@@ -92870,10 +93230,46 @@
                             }
                           ]
                         },
-                        "prompt_cache_warm_until": {
-                          "type": "number",
-                          "minimum": 0,
-                          "maximum": 253402300799
+                        "prompt_cache": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "state": {
+                                  "const": "cold"
+                                }
+                              },
+                              "required": [
+                                "state"
+                              ]
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "state": {
+                                  "const": "live"
+                                },
+                                "warm_until": {
+                                  "type": "number",
+                                  "minimum": 0,
+                                  "maximum": 253402300799,
+                                  "exclusiveMinimum": 0
+                                },
+                                "remaining_seconds": {
+                                  "type": "number",
+                                  "minimum": 0,
+                                  "maximum": 253402300799,
+                                  "exclusiveMinimum": 0
+                                }
+                              },
+                              "required": [
+                                "state",
+                                "warm_until",
+                                "remaining_seconds"
+                              ]
+                            }
+                          ],
+                          "description": "Server-owned prompt-cache state. A live deadline and its remaining time are measured in seconds."
                         },
                         "show_reasoning": {
                           "type": "boolean",
@@ -99652,10 +100048,46 @@
                             }
                           ]
                         },
-                        "prompt_cache_warm_until": {
-                          "type": "number",
-                          "minimum": 0,
-                          "maximum": 253402300799
+                        "prompt_cache": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "state": {
+                                  "const": "cold"
+                                }
+                              },
+                              "required": [
+                                "state"
+                              ]
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "state": {
+                                  "const": "live"
+                                },
+                                "warm_until": {
+                                  "type": "number",
+                                  "minimum": 0,
+                                  "maximum": 253402300799,
+                                  "exclusiveMinimum": 0
+                                },
+                                "remaining_seconds": {
+                                  "type": "number",
+                                  "minimum": 0,
+                                  "maximum": 253402300799,
+                                  "exclusiveMinimum": 0
+                                }
+                              },
+                              "required": [
+                                "state",
+                                "warm_until",
+                                "remaining_seconds"
+                              ]
+                            }
+                          ],
+                          "description": "Server-owned prompt-cache state. A live deadline and its remaining time are measured in seconds."
                         },
                         "show_reasoning": {
                           "type": "boolean",
@@ -107039,10 +107471,46 @@
                             }
                           ]
                         },
-                        "prompt_cache_warm_until": {
-                          "type": "number",
-                          "minimum": 0,
-                          "maximum": 253402300799
+                        "prompt_cache": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "state": {
+                                  "const": "cold"
+                                }
+                              },
+                              "required": [
+                                "state"
+                              ]
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "state": {
+                                  "const": "live"
+                                },
+                                "warm_until": {
+                                  "type": "number",
+                                  "minimum": 0,
+                                  "maximum": 253402300799,
+                                  "exclusiveMinimum": 0
+                                },
+                                "remaining_seconds": {
+                                  "type": "number",
+                                  "minimum": 0,
+                                  "maximum": 253402300799,
+                                  "exclusiveMinimum": 0
+                                }
+                              },
+                              "required": [
+                                "state",
+                                "warm_until",
+                                "remaining_seconds"
+                              ]
+                            }
+                          ],
+                          "description": "Server-owned prompt-cache state. A live deadline and its remaining time are measured in seconds."
                         },
                         "show_reasoning": {
                           "type": "boolean",
@@ -114306,10 +114774,46 @@
                                 }
                               ]
                             },
-                            "prompt_cache_warm_until": {
-                              "type": "number",
-                              "minimum": 0,
-                              "maximum": 253402300799
+                            "prompt_cache": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "state": {
+                                      "const": "cold"
+                                    }
+                                  },
+                                  "required": [
+                                    "state"
+                                  ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "state": {
+                                      "const": "live"
+                                    },
+                                    "warm_until": {
+                                      "type": "number",
+                                      "minimum": 0,
+                                      "maximum": 253402300799,
+                                      "exclusiveMinimum": 0
+                                    },
+                                    "remaining_seconds": {
+                                      "type": "number",
+                                      "minimum": 0,
+                                      "maximum": 253402300799,
+                                      "exclusiveMinimum": 0
+                                    }
+                                  },
+                                  "required": [
+                                    "state",
+                                    "warm_until",
+                                    "remaining_seconds"
+                                  ]
+                                }
+                              ],
+                              "description": "Server-owned prompt-cache state. A live deadline and its remaining time are measured in seconds."
                             },
                             "show_reasoning": {
                               "type": "boolean",
