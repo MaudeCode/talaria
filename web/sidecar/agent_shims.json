@@ -1,11 +1,4 @@
 {
   "schemaVersion": 1,
-  "shims": [
-    {
-      "id": "pre-persistence-store",
-      "lastRequired": "0.23.2",
-      "summary": "Agent 0.23.3 moved sessions, the runtime store's refusal and admissions, and hosted rooms behind persistence_assembly; tests seed older Agents through SessionDB, hermes_state_runtime and room store paths.",
-      "tests": ["web/sidecar/tests/conftest.py", "web/sidecar/tests/fixtures/gateway_cron_refusal.py", "web/sidecar/tests/fixtures/gateway_shell_policy.py", "web/sidecar/tests/test_cron_room_delivery.py"]
-    }
-  ]
+  "shims": []
 }

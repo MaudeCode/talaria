@@ -132,13 +132,13 @@ def test_archive_notification_diagnostics_have_no_callback_payload(monkeypatch, 
     called = []
     secret = 'private-synthetic-credential' * 1000
 
-    def emit(db, ids, **kwargs):
-        called.append((db.db_path, ids, kwargs))
+    def emit(home, ids, **kwargs):
+        called.append((home, ids, kwargs))
         if surface == 'raises':
             raise RuntimeError(secret)
-        logging.getLogger('hermes_state_common').warning('callback failed: %s', secret)
+        logging.getLogger('session_retention').warning('callback failed: %s', secret)
 
-    monkeypatch.setitem(sys.modules, 'hermes_state_common', types.SimpleNamespace(emit_session_deleted=emit))
+    monkeypatch.setitem(sys.modules, 'session_retention', types.SimpleNamespace(emit_session_deleted=emit))
     monkeypatch.setattr(chat, 'agent_scope', lambda home: contextlib.nullcontext(home))
     registry = Registry(runtime=None)
     chat.register(registry)
@@ -152,7 +152,7 @@ def test_archive_notification_diagnostics_have_no_callback_payload(monkeypatch, 
             worker.join(5)
     assert not any(home == tmp_path for home in chat._RELEASES.values())
     # The lineage already starts at the root: each id reaches the emitter once.
-    assert called == [(tmp_path / 'state.db', ['archive-root', 'archive-tip'], {
+    assert called == [(tmp_path, ['archive-root', 'archive-tip'], {
         'reason': 'archive', 'primary': 'archive-root', 'sessions_dir': tmp_path / 'sessions',
     })]
     assert 'private-synthetic-credential' not in caplog.text

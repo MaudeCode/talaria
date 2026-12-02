@@ -1,0 +1,11 @@
+{
+  "entries": [
+    {
+      "category": "Changed",
+      "summary": "Support Hermes Agent 0.23.5 and install it by default, retaining compatibility with 0.23.3 and 0.23.4. Agent 0.23.2 is no longer supported.",
+      "highlight": false,
+      "announce": false,
+      "components": ["web"]
+    }
+  ]
+}

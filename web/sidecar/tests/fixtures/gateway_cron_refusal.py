@@ -28,19 +28,8 @@ def owner(session_id, payload):
     """An owner authority holding one claimed operator admission in a cron session: ``(authority, row)``."""
     owned = {'profile_id': 'fixture', 'instance_id': 'fixture'}
     request = {'principal_id': 'operator', 'session_id': session_id, 'request_id': 'ordinary-input', 'payload': payload}
-    try:  # agent-shim: pre-persistence-store
-        from persistence_assembly import open_persistence, profile_scope
-    except ImportError:
-        from hermes_state import SessionDB
-        from hermes_state_runtime import admit_session_input, begin_runtime_epoch, claim_session_input
-        with SessionDB(home / 'state.db') as db:
-            db.create_session(session_id, source='cron')
-            authority = SessionAuthority(SimpleNamespace(_draining=False), **owned, db=db,
-                                         epoch=begin_runtime_epoch(db, instance_id='fixture'))
-            admit_session_input(db, epoch=authority.epoch, **request)
-            yield authority, claim_session_input(db, epoch=authority.epoch, session_id=session_id)
-        return
     from gateway.session_authority import admission_row
+    from persistence_assembly import open_persistence, profile_scope
     from persistence.conversation.sessions import NewSession
     with open_persistence(profile_scope(home=home), eager=True) as store:
         store.sessions.create(NewSession(session_id=session_id, source='cron'))

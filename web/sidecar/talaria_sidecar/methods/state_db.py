@@ -143,7 +143,7 @@ def sync_session_start(home: Path, session_id: str, model=None) -> bool:
 
 
 def sync_session_usage(home: Path, session_id: str, *, input_tokens=0, output_tokens=0, estimated_cost=None, model=None, title=None,
-                       message_count=None, cache_read_tokens=0, cache_write_tokens=0, api_call_count=None) -> bool:
+                       cache_read_tokens=0, cache_write_tokens=0, api_call_count=None) -> bool:
     def op(db) -> None:
         # The token update's own row guard creates the session with this source, like ``ensure_session``.
         agent_store.set_usage(
@@ -155,11 +155,6 @@ def sync_session_usage(home: Path, session_id: str, *, input_tokens=0, output_to
                 agent_store.set_title(db, session_id, title, manual=True)
             except Exception:  # noqa: BLE001
                 log.debug("Failed to sync session title", exc_info=True)
-        if message_count is not None:
-            try:
-                agent_store.set_message_count(db, session_id, message_count)
-            except Exception:  # noqa: BLE001
-                log.debug("Failed to sync message count", exc_info=True)
 
     return _write(home, "sync session usage", op)
 
@@ -189,13 +184,6 @@ def append_message(home: Path, session_id: str, *, role: str, content: str, tool
     return _write(home, f"append a {role} row to state.db for {session_id}",
                   lambda db: agent_store.append_message(db, session_id, role=role, content=content, tool_name=tool_name or None, timestamp=timestamp),
                   level=logging.WARNING)
-
-
-def _close(db) -> None:
-    try:
-        db.close()
-    except Exception:  # noqa: BLE001
-        pass
 
 
 # ── CLI session deletion ──────────────────────────────────────────────────
@@ -329,36 +317,8 @@ def _delete_locked(sid: str, home: Path) -> dict:
     db_path = home / "state.db"
     if not db_path.exists():  # no rows to retire; a pending manifest it cannot check stays a cleanup failure
         return {"ok": stale_complete, "committed": True, "deleted_ids": []}
-    if agent_store.native():  # the branch below serves Agents before v0.23.3
-        result = _delete_conversation(sid, home)
-        return {**result, "ok": result["ok"] and stale_complete}
-    agent_db = _legacy_session_db(home)
-    if agent_db is None:
-        return {"ok": False, "committed": False}
-    try:
-        guarded = _write_guard_check(agent_db)
-        if guarded is None:  # fail closed: without the Agent's guard, a live writer's rows cannot be told apart
-            log.warning("Agent has no session write-guard check; state.db rows are kept")
-            return {"ok": False, "committed": False}
-        from hermes_state_mutation_retirement import delete_in_transaction
-
-        result = _delete_runtime_rows(sid, home, agent_db, guarded, delete_in_transaction)
-        return {**result, "ok": result["ok"] and stale_complete}
-    finally:
-        _close(agent_db)
-
-
-def _legacy_session_db(home: Path):
-    """A writer ``SessionDB`` of an Agent before the storage interface, or None when it does not open."""
-    try:
-        from hermes_state import SessionDB
-    except ImportError as exc:
-        raise RpcError("hermes_state unavailable", condition="state_db_unavailable") from exc
-    try:
-        return SessionDB(home / "state.db")
-    except Exception as exc:  # noqa: BLE001
-        log.debug("Failed to open state.db under %s: %s", home, exc)
-        return None
+    result = _delete_conversation(sid, home)
+    return {**result, "ok": result["ok"] and stale_complete}
 
 
 def _delete_conversation(requested: str, home: Path) -> dict:
@@ -421,15 +381,6 @@ def _delete_conversation(requested: str, home: Path) -> dict:
         agent_store.release(db)
 
 
-def _write_guard_check(agent_db):
-    """The Agent's own user-delete guard, ``(conn, ids) -> bool``: true when a live turn lease or compression lock protects
-    any id; expired or dead-holder guards are reclaimed. None, refusing the delete, on an Agent without that guard."""
-    guarded_ids = getattr(agent_db, "_guarded_ids", None)
-    if guarded_ids is not None:
-        return lambda conn, ids: bool(guarded_ids(conn, ids))
-    return None
-
-
 def _write_cleanup_manifest(home: Path, removed_ids: list[str]) -> Path:
     sessions_dir = home / "sessions"
     sessions_dir.mkdir(parents=True, exist_ok=True)
@@ -444,7 +395,7 @@ def _write_cleanup_manifest(home: Path, removed_ids: list[str]) -> Path:
     return manifest
 
 
-def _check_local_receipt(requested: str, owner_of, meta, members_of, validate=None) -> None:
+def _check_local_receipt(requested: str, owner_of, meta, members_of) -> None:
     """Refuse (``ValueError``) to delete a local conversation whose owner receipt does not hold: the Agent's owner lookup
     falls back to the physical id on an unreadable receipt, so its delete would take one segment and strand the rest.
     ``members_of(ids)`` gives each existing row as ``(id, chat_id, user_id, session_key, source, model_config)``."""
@@ -459,8 +410,6 @@ def _check_local_receipt(requested: str, owner_of, meta, members_of, validate=No
     if (receipt.get("session_id") != owner or not isinstance(ids, list) or not ids
             or len(ids) > _COMPRESSION_CHAIN_CAP or not all(isinstance(sid, str) and sid for sid in ids)):
         raise ValueError("invalid local receipt")
-    if validate is not None:
-        validate(receipt)
     members = members_of(ids)
     if len(members) != len(ids) or any(tuple(member)[1:4] != (owner, receipt["principal_id"], receipt["route"]) for member in members):
         raise ValueError("local receipt owner mismatch")
@@ -468,58 +417,6 @@ def _check_local_receipt(requested: str, owner_of, meta, members_of, validate=No
         config = member[5]
         if member[0] != owner and (member[4] == 'tool' or any(config.get(key) is not None for key in ('_branched_from', '_delegate_from'))):
             raise ValueError("explicit child is not a local continuation")
-
-
-def _delete_runtime_rows(requested: str, home: Path, agent_db, guarded, delete_in_transaction) -> dict:
-    """The Agent's canonical target/retirement transaction, under Talaria's user-delete guard.
-
-    Compression and receipt-backed reset segments are one conversation, even when the caller names its tip.
-    The Agent owns delegate/fork boundaries, live-ledger refusals, receipt compaction and tombstones.
-    """
-    from hermes_state_mutation_guards import delete_targets
-    from hermes_state_runtime import RuntimeStoreError
-    from hermes_state_media import collect_retired_media
-
-    def write(conn):
-        from hermes_state_local_lineage import validate_local_lineage
-
-        def one(sql: str, *args):
-            row = conn.execute(sql, args).fetchone()
-            return row[0] if row else None
-
-        def members(ids: list[str]) -> list[tuple]:
-            rows = conn.execute("SELECT id,chat_id,user_id,session_key,source,model_config FROM sessions WHERE id IN (SELECT value FROM json_each(?))",
-                                (json.dumps(ids),)).fetchall()
-            return [(*tuple(row)[:5], json.loads(row[5] or '{}')) for row in rows]
-
-        _check_local_receipt(requested, lambda sid: one("SELECT chat_id FROM sessions WHERE id=?", sid),
-                             lambda key: one("SELECT value FROM state_meta WHERE key=?", key), members,
-                             lambda receipt: validate_local_lineage(conn, receipt))
-        # Preserve the older user-delete guard over the complete canonical set, including closed ancestors.
-        if guarded(conn, delete_targets(conn, requested)):
-            raise _ActiveWriteGuard
-        try:
-            _, result = delete_in_transaction(agent_db, conn, requested, {})
-        except RuntimeStoreError as exc:
-            if exc.reason in ("session_busy", "unknown_execution"):
-                raise _ActiveWriteGuard from exc
-            raise
-        # Publish cleanup intent before the database commit; a failed manifest rolls back retirement too.
-        _write_cleanup_manifest(home, result["deleted_ids"])
-        return result["deleted_ids"]
-
-    deleted_ids = agent_db._execute_write(write)
-    # Agent v0.22.3+ tells the profile's plugins after the commit, like its own deletes; the emitter is fail-open.
-    import hermes_state_common
-    emit_session_deleted = getattr(hermes_state_common, "emit_session_deleted", None)
-    if emit_session_deleted is not None:
-        emit_session_deleted(agent_db, deleted_ids, reason="delete", primary=requested, sessions_dir=home / "sessions")
-    try:
-        collect_retired_media(agent_db)
-    except Exception:  # noqa: BLE001 - retirement committed; retain its targets for caller cleanup and manifest retry
-        log.warning("Failed to collect retired session media", exc_info=True)
-        return {"ok": False, "committed": True, "deleted_ids": deleted_ids}
-    return {"ok": _process_stale_manifests(home), "committed": True, "deleted_ids": deleted_ids}
 
 
 def delete_cli_session(home: Path, sid: str) -> dict:
@@ -558,7 +455,7 @@ def register(registry) -> None:
     def usage(ctx: CallContext, params: dict) -> dict:
         return {"ok": sync_session_usage(
             profile_home_param(params), _session_id(params), input_tokens=int(params.get("input_tokens") or 0), output_tokens=int(params.get("output_tokens") or 0),
-            estimated_cost=params.get("estimated_cost"), model=params.get("model"), title=params.get("title"), message_count=params.get("message_count"),
+            estimated_cost=params.get("estimated_cost"), model=params.get("model"), title=params.get("title"),
             cache_read_tokens=int(params.get("cache_read_tokens") or 0), cache_write_tokens=int(params.get("cache_write_tokens") or 0), api_call_count=params.get("api_call_count"),
         )}
 

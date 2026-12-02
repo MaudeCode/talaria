@@ -76,6 +76,6 @@ def test_stored_goal_decodes_once(monkeypatch, stored, expected) -> None:
             return content
 
     decoder = Mock(side_effect=decode)
-    monkeypatch.setitem(sys.modules, "hermes_state", SimpleNamespace(SessionDB=SimpleNamespace(_decode_content=decoder)))
+    monkeypatch.setitem(sys.modules, "session_rules.turns", SimpleNamespace(decode_content=decoder))
     assert _goal_text(stored) == expected
     decoder.assert_called_once_with(stored)

@@ -7,6 +7,7 @@ import threading
 from types import SimpleNamespace
 
 from conftest import SidecarProcess, assert_matches, requires_agent, run_store_script
+from talaria_sidecar import agent_store
 from talaria_sidecar.methods import Registry, chat
 from talaria_sidecar.runtime import agent_mcp_name
 
@@ -103,10 +104,10 @@ def test_resident_context_read_drops_compression_during_measurement(tmp_path, mo
 def _seed_stored_sessions(home) -> None:
     run_store_script(home, """
         tool = {'type': 'function', 'function': {'name': 'synthetic_tool', 'description': 'synthetic tool', 'parameters': {}}}
-        prompt = (store.sessions if store else db).update_system_prompt
+        prompt = store.sessions.update_system_prompt
         db.create_session(session_id='stored', source='webui')
         prompt('stored', 'Synthetic stored prompt. ' * 40)
-        store.sessions.update_tool_pin('stored', [tool]) if store else db.update_session_tool_names('stored', [tool])
+        store.sessions.update_tool_pin('stored', [tool])
         db.append_message('stored', 'user', 'Synthetic question. ' * 40)
         db.create_session(session_id='no-prompt', source='webui')
         db.append_message('no-prompt', 'user', 'Synthetic question.')
@@ -147,7 +148,7 @@ def _stored_read(tmp_path, monkeypatch, *, session_db):
     (tmp_path / 'state.db').touch()
     monkeypatch.setattr(chat, 'scoped_home', lambda *a: nullcontext())
     monkeypatch.setattr(chat, '_AGENT_CACHE', {})
-    monkeypatch.setitem(sys.modules, 'hermes_state', SimpleNamespace(SessionDB=session_db))
+    monkeypatch.setattr(agent_store, 'reader', session_db)
     registry = Registry(None)
     chat.register(registry)
     return registry.methods['chat.context_detail'](None, {'profile_home': str(tmp_path), 'session_id': 'stored', 'model': None, 'model_provider': None, 'workspace': None})

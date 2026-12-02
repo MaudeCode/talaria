@@ -16,7 +16,7 @@ def test_a_replay_case_reads_its_recorded_conversation_and_prompt(hermes_home) -
 
         call = {'id': 'call-1', 'type': 'function', 'function': {'name': 'send_email', 'arguments': '{"to": "x"}'}}
         db.create_session(session_id='recorded', source='cli')
-        (store.sessions if store else db).update_system_prompt('recorded', 'Synthetic system prompt.')
+        store.sessions.update_system_prompt('recorded', 'Synthetic system prompt.')
         db.append_message('recorded', 'user', 'Email the summary')
         db.append_message('recorded', 'assistant', '', tool_calls=[call])
         db.append_message('recorded', 'tool', 'sent', tool_call_id='call-1', tool_name='send_email')

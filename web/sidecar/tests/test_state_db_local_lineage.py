@@ -30,15 +30,8 @@ conn = sqlite3.connect(HOME / 'state.db', isolation_level=None)
 rows = lambda sql: conn.execute(sql).fetchall()
 def write(sql, *args):
     conn.execute(sql, args)
-if store:
-    targets = lambda sid: store.sessions.delete_targets(sid)
-else:
-    from hermes_state_mutation_guards import delete_targets
-    def targets(sid):
-        with db._read_ctx() as read:
-            return delete_targets(read, sid)
 for sid in ids:
-    assert set(targets(sid)) == set(ids)
+    assert set(store.sessions.delete_targets(sid)) == set(ids)
 key = 'gateway.local_policy.v1:' + ids[0]
 raw = db.get_meta(key)
 # An unreadable owner receipt cannot turn its physical tip into an independent delete target.

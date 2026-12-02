@@ -2504,14 +2504,6 @@
         "[tip]"
       ]
     },
-    "tests/test_state_db_delete_guard.py::test_receipt_backed_reset_conversation_deletes_from_either_end": {
-      "layer": "compatibility",
-      "reason": "A receipt-backed local reset conversation committed by the installed Agent's gateway lineage helpers must delete from its root or its reset tip, with its routing entries and local policy receipts (TAL-1035); real sidecar.",
-      "cases": [
-        "[False]",
-        "[True]"
-      ]
-    },
     "tests/test_state_db_delete_guard.py::test_runtime_delete_cleanup_failure_recovers_after_restart": {
       "layer": "compatibility",
       "reason": "Another process's held state.db write lock, or a manifest failure, must roll the installed Agent's retirement back with committed false (TAL-2673), and an artifact or media cleanup failure after its commit must leave work the next delete completes after a restart; state_db runs in the Agent interpreter over the real retirement and real SQLite lock exclusion.",
@@ -2520,13 +2512,6 @@
         "[manifest]",
         "[artifact]",
         "[media]"
-      ]
-    },
-    "tests/test_state_db_delete_guard.py::test_terminal_worker_receipts_keep_only_the_closing_result": {
-      "layer": "compatibility",
-      "reason": "The installed Agent's retirement transaction must compact a deleted session's terminal worker receipts to the closing result when state_db.delete_cli_session runs in the Agent interpreter.",
-      "cases": [
-        ""
       ]
     },
     "tests/test_state_db_delete_guard.py::test_the_delete_fires_the_profile_on_session_delete_hook_once": {
@@ -2598,7 +2583,7 @@
     },
     "tests/test_state_db_shared_handle.py::test_sync_usage_reuses_one_handle_until_the_file_is_replaced": {
       "layer": "compatibility",
-      "reason": "Supported-Agent API compatibility: state_db writes reuse the Agent's shared store handle (the SessionDB registry, or the v0.23.3 storage interface's per-profile backend), take a replaced file's next write, keep each profile home on its own store and give every handle back at shutdown. Counts the real release's opens and write transactions, which a fake cannot establish (TAL-1191, TAL-2591).",
+      "reason": "Supported-Agent API compatibility: state_db writes reuse the Agent's shared store handle (the storage interface's per-profile backend), take a replaced file's next write, keep each profile home on its own store and give every handle back at shutdown. Counts the real release's backend opens, which a fake cannot establish (TAL-1191, TAL-2591).",
       "cases": [
         ""
       ]

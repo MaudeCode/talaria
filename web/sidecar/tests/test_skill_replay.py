@@ -9,6 +9,7 @@ import urllib.error
 
 import pytest
 
+from talaria_sidecar import agent_store
 from talaria_sidecar.errors import InvalidParams, RpcError
 from talaria_sidecar.methods import build_methods, chat, cron, skill_revisions as history, skills
 
@@ -23,20 +24,13 @@ RECORDED = [
 
 
 class FakeDB:
+    """A read-only store handle holding the recorded conversation."""
     sessions = {'s1': RECORDED}
 
-    def __init__(self, path, read_only=False):
-        assert read_only is True
-        self.closed = False
 
-    def get_messages(self, sid):
-        return [dict(m) for m in self.sessions.get(sid, [])]
-
-    def get_session(self, sid):
-        return {'system_prompt': 'You are a helpful agent.'} if sid in self.sessions else None
-
-    def close(self):
-        self.closed = True
+@contextmanager
+def fake_reader(home):
+    yield FakeDB()
 
 
 @pytest.fixture
@@ -61,7 +55,9 @@ def store(tmp_path, monkeypatch):
     monkeypatch.setattr(skills, '_skill_helper', lambda _: lambda **kwargs: entries)
     consent = {str(home): True}
     monkeypatch.setattr(history.dashboard_plugins, 'reviewed_producer', lambda selected, *args: history._PIN if consent.get(str(selected)) else None)
-    monkeypatch.setitem(sys.modules, 'hermes_state', NS(SessionDB=FakeDB))
+    monkeypatch.setattr(agent_store, 'reader', fake_reader)
+    monkeypatch.setattr(agent_store, 'transcript', lambda db, sid: [dict(m) for m in db.sessions.get(sid, [])])
+    monkeypatch.setattr(agent_store, 'session_row', lambda db, sid: {'system_prompt': 'You are a helpful agent.'} if sid in db.sessions else None)
     route = {'pin': ('openrouter', 'vendor/model-a'), 'base_url': 'https://openrouter.ai/api/v1', 'api_key': 'synthetic-key'}
     monkeypatch.setattr(cron, '_main_model_pin', lambda: route['pin'])
     monkeypatch.setattr(chat, '_resolve_runtime', lambda provider, model: {'provider': provider, 'base_url': route['base_url'], 'api_key': route['api_key']})

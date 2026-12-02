@@ -15,12 +15,11 @@ from conftest import AGENT_DIR, AGENT_PYTHON, STORE_PRELUDE, isolated_env, requi
 def test_real_agent_room_delivery_posts_one_scheduled_message(handshaken, hermes_home):
     options = handshaken.result('cron.delivery_options', {'profile_home': str(hermes_home)})
     assert options['room_delivery_supported'] is True
-    # From v0.23.3 the install's room store sits behind the storage handle and each call names its placement.
-    # agent-shim: pre-persistence-store
+    # The install's room store sits behind the storage handle and each call names its placement.
     code = "import sys\nsys.path.insert(0, sys.argv[1])\n" + STORE_PRELUDE + """
 from cron.scheduler_delivery import _deliver_result
-from gateway.hosted_rooms import create_room, default_db_path, local_authority_gateway_id, read_events
-rooms, placement = (store, {'placement': 'shared'}) if store else (default_db_path(), {})
+from gateway.hosted_rooms import create_room, local_authority_gateway_id, read_events
+rooms, placement = store, {'placement': 'shared'}
 create_room(rooms, **placement, room_id='digest-room', name='Digest', authority_gateway_id=local_authority_gateway_id(), members=[
     {'member_id': 'one', 'profile': 'default', 'handle': 'one'},
     {'member_id': 'two', 'profile': 'helper', 'handle': 'two'},
