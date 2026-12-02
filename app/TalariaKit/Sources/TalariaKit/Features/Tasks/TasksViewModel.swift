@@ -12,6 +12,9 @@ public enum CronJobListMutation: Equatable, Sendable {
 @Observable
 public final class TasksViewModel {
     private var loadGeneration = 0
+    /// The newest load whose result reached the model; an older load that settles later is dropped.
+    private var appliedLoadGeneration = 0
+    private var loadsInFlight = 0
     public private(set) var jobs: [CronJob] = []
     private(set) var runningJobs: [String: Double] = [:]
     /// Jobs the last live list reports running (TAL-835), including runs another process such as the gateway
@@ -54,14 +57,18 @@ public final class TasksViewModel {
 
     public func load() async {
         // The view model outlives its screen (TAL-643): a rebuilt screen starts a new load while
-        // the old one may still be in flight, so only the latest load updates the model.
+        // the old one may still be in flight, so an older load never overwrites a newer one's result.
+        // A cancelled load settles nothing: a task page pushed over the list awaits its own load while
+        // the list's newer `.task` load is cancelled as the list leaves.
         loadGeneration += 1
         let generation = loadGeneration
+        loadsInFlight += 1
         isLoading = true
         errorMessage = nil
         lastError = nil
         defer {
-            if generation == loadGeneration { isLoading = false }
+            loadsInFlight -= 1
+            isLoading = loadsInFlight > 0
         }
 
         do {
@@ -73,13 +80,17 @@ public final class TasksViewModel {
 
             let (jobsResult, statusResult) = try await (jobsResponse, statusResponse)
             let deliveryOptions = await deliveryOptionsResponse?.platforms
-            guard generation == loadGeneration else { return }
+            guard generation > appliedLoadGeneration else { return }
+            appliedLoadGeneration = generation
+            errorMessage = nil
+            lastError = nil
             runningJobs = statusResult.runningJobs ?? [:]
             listedRunningJobs = Set((jobsResult.jobs ?? []).filter { $0.running == true }.compactMap(\.jobId))
             setJobs(from: jobsResult)
             self.deliveryOptions = deliveryOptions
         } catch {
-            guard generation == loadGeneration, !APIError.isCancellation(error) else { return }
+            guard generation > appliedLoadGeneration, !APIError.isCancellation(error) else { return }
+            appliedLoadGeneration = generation
             lastError = error
             errorMessage = error.localizedDescription
         }
