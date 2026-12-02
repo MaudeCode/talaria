@@ -126552,6 +126552,39 @@
                                           "type": "null"
                                         }
                                       ]
+                                    },
+                                    "cost_comparison": {
+                                      "type": "object",
+                                      "properties": {
+                                        "multiplier": {
+                                          "type": "number",
+                                          "maximum": 100000,
+                                          "exclusiveMinimum": 0
+                                        },
+                                        "basis": {
+                                          "type": "object",
+                                          "properties": {
+                                            "model_id": {
+                                              "type": "string",
+                                              "minLength": 1,
+                                              "maxLength": 128
+                                            },
+                                            "name": {
+                                              "type": "string",
+                                              "minLength": 1,
+                                              "maxLength": 256
+                                            }
+                                          },
+                                          "required": [
+                                            "model_id",
+                                            "name"
+                                          ]
+                                        }
+                                      },
+                                      "required": [
+                                        "multiplier",
+                                        "basis"
+                                      ]
                                     }
                                   },
                                   "required": [
@@ -126878,6 +126911,39 @@
                                     "type": "null"
                                   }
                                 ]
+                              },
+                              "cost_comparison": {
+                                "type": "object",
+                                "properties": {
+                                  "multiplier": {
+                                    "type": "number",
+                                    "maximum": 100000,
+                                    "exclusiveMinimum": 0
+                                  },
+                                  "basis": {
+                                    "type": "object",
+                                    "properties": {
+                                      "model_id": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 128
+                                      },
+                                      "name": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 256
+                                      }
+                                    },
+                                    "required": [
+                                      "model_id",
+                                      "name"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "multiplier",
+                                  "basis"
+                                ]
                               }
                             },
                             "required": [
@@ -127077,6 +127143,39 @@
                                   {
                                     "type": "null"
                                   }
+                                ]
+                              },
+                              "cost_comparison": {
+                                "type": "object",
+                                "properties": {
+                                  "multiplier": {
+                                    "type": "number",
+                                    "maximum": 100000,
+                                    "exclusiveMinimum": 0
+                                  },
+                                  "basis": {
+                                    "type": "object",
+                                    "properties": {
+                                      "model_id": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 128
+                                      },
+                                      "name": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 256
+                                      }
+                                    },
+                                    "required": [
+                                      "model_id",
+                                      "name"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "multiplier",
+                                  "basis"
                                 ]
                               }
                             },
@@ -128554,6 +128653,39 @@
                                           "type": "null"
                                         }
                                       ]
+                                    },
+                                    "cost_comparison": {
+                                      "type": "object",
+                                      "properties": {
+                                        "multiplier": {
+                                          "type": "number",
+                                          "maximum": 100000,
+                                          "exclusiveMinimum": 0
+                                        },
+                                        "basis": {
+                                          "type": "object",
+                                          "properties": {
+                                            "model_id": {
+                                              "type": "string",
+                                              "minLength": 1,
+                                              "maxLength": 128
+                                            },
+                                            "name": {
+                                              "type": "string",
+                                              "minLength": 1,
+                                              "maxLength": 256
+                                            }
+                                          },
+                                          "required": [
+                                            "model_id",
+                                            "name"
+                                          ]
+                                        }
+                                      },
+                                      "required": [
+                                        "multiplier",
+                                        "basis"
+                                      ]
                                     }
                                   },
                                   "required": [
@@ -128879,6 +129011,39 @@
                                     "type": "null"
                                   }
                                 ]
+                              },
+                              "cost_comparison": {
+                                "type": "object",
+                                "properties": {
+                                  "multiplier": {
+                                    "type": "number",
+                                    "maximum": 100000,
+                                    "exclusiveMinimum": 0
+                                  },
+                                  "basis": {
+                                    "type": "object",
+                                    "properties": {
+                                      "model_id": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 128
+                                      },
+                                      "name": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 256
+                                      }
+                                    },
+                                    "required": [
+                                      "model_id",
+                                      "name"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "multiplier",
+                                  "basis"
+                                ]
                               }
                             },
                             "required": [
@@ -129138,6 +129303,39 @@
                                   {
                                     "type": "null"
                                   }
+                                ]
+                              },
+                              "cost_comparison": {
+                                "type": "object",
+                                "properties": {
+                                  "multiplier": {
+                                    "type": "number",
+                                    "maximum": 100000,
+                                    "exclusiveMinimum": 0
+                                  },
+                                  "basis": {
+                                    "type": "object",
+                                    "properties": {
+                                      "model_id": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 128
+                                      },
+                                      "name": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 256
+                                      }
+                                    },
+                                    "required": [
+                                      "model_id",
+                                      "name"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "multiplier",
+                                  "basis"
                                 ]
                               }
                             },
@@ -129643,6 +129841,39 @@
                                               "type": "null"
                                             }
                                           ]
+                                        },
+                                        "cost_comparison": {
+                                          "type": "object",
+                                          "properties": {
+                                            "multiplier": {
+                                              "type": "number",
+                                              "maximum": 100000,
+                                              "exclusiveMinimum": 0
+                                            },
+                                            "basis": {
+                                              "type": "object",
+                                              "properties": {
+                                                "model_id": {
+                                                  "type": "string",
+                                                  "minLength": 1,
+                                                  "maxLength": 128
+                                                },
+                                                "name": {
+                                                  "type": "string",
+                                                  "minLength": 1,
+                                                  "maxLength": 256
+                                                }
+                                              },
+                                              "required": [
+                                                "model_id",
+                                                "name"
+                                              ]
+                                            }
+                                          },
+                                          "required": [
+                                            "multiplier",
+                                            "basis"
+                                          ]
                                         }
                                       },
                                       "required": [
@@ -129967,6 +130198,39 @@
                                       {
                                         "type": "null"
                                       }
+                                    ]
+                                  },
+                                  "cost_comparison": {
+                                    "type": "object",
+                                    "properties": {
+                                      "multiplier": {
+                                        "type": "number",
+                                        "maximum": 100000,
+                                        "exclusiveMinimum": 0
+                                      },
+                                      "basis": {
+                                        "type": "object",
+                                        "properties": {
+                                          "model_id": {
+                                            "type": "string",
+                                            "minLength": 1,
+                                            "maxLength": 128
+                                          },
+                                          "name": {
+                                            "type": "string",
+                                            "minLength": 1,
+                                            "maxLength": 256
+                                          }
+                                        },
+                                        "required": [
+                                          "model_id",
+                                          "name"
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "multiplier",
+                                      "basis"
                                     ]
                                   }
                                 },
@@ -132107,6 +132371,39 @@
                                         {
                                           "type": "null"
                                         }
+                                      ]
+                                    },
+                                    "cost_comparison": {
+                                      "type": "object",
+                                      "properties": {
+                                        "multiplier": {
+                                          "type": "number",
+                                          "maximum": 100000,
+                                          "exclusiveMinimum": 0
+                                        },
+                                        "basis": {
+                                          "type": "object",
+                                          "properties": {
+                                            "model_id": {
+                                              "type": "string",
+                                              "minLength": 1,
+                                              "maxLength": 128
+                                            },
+                                            "name": {
+                                              "type": "string",
+                                              "minLength": 1,
+                                              "maxLength": 256
+                                            }
+                                          },
+                                          "required": [
+                                            "model_id",
+                                            "name"
+                                          ]
+                                        }
+                                      },
+                                      "required": [
+                                        "multiplier",
+                                        "basis"
                                       ]
                                     }
                                   },
@@ -136444,6 +136741,39 @@
                                               "type": "null"
                                             }
                                           ]
+                                        },
+                                        "cost_comparison": {
+                                          "type": "object",
+                                          "properties": {
+                                            "multiplier": {
+                                              "type": "number",
+                                              "maximum": 100000,
+                                              "exclusiveMinimum": 0
+                                            },
+                                            "basis": {
+                                              "type": "object",
+                                              "properties": {
+                                                "model_id": {
+                                                  "type": "string",
+                                                  "minLength": 1,
+                                                  "maxLength": 128
+                                                },
+                                                "name": {
+                                                  "type": "string",
+                                                  "minLength": 1,
+                                                  "maxLength": 256
+                                                }
+                                              },
+                                              "required": [
+                                                "model_id",
+                                                "name"
+                                              ]
+                                            }
+                                          },
+                                          "required": [
+                                            "multiplier",
+                                            "basis"
+                                          ]
                                         }
                                       },
                                       "required": [
@@ -136768,6 +137098,39 @@
                                       {
                                         "type": "null"
                                       }
+                                    ]
+                                  },
+                                  "cost_comparison": {
+                                    "type": "object",
+                                    "properties": {
+                                      "multiplier": {
+                                        "type": "number",
+                                        "maximum": 100000,
+                                        "exclusiveMinimum": 0
+                                      },
+                                      "basis": {
+                                        "type": "object",
+                                        "properties": {
+                                          "model_id": {
+                                            "type": "string",
+                                            "minLength": 1,
+                                            "maxLength": 128
+                                          },
+                                          "name": {
+                                            "type": "string",
+                                            "minLength": 1,
+                                            "maxLength": 256
+                                          }
+                                        },
+                                        "required": [
+                                          "model_id",
+                                          "name"
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "multiplier",
+                                      "basis"
                                     ]
                                   }
                                 },
@@ -137550,6 +137913,39 @@
                                               "type": "null"
                                             }
                                           ]
+                                        },
+                                        "cost_comparison": {
+                                          "type": "object",
+                                          "properties": {
+                                            "multiplier": {
+                                              "type": "number",
+                                              "maximum": 100000,
+                                              "exclusiveMinimum": 0
+                                            },
+                                            "basis": {
+                                              "type": "object",
+                                              "properties": {
+                                                "model_id": {
+                                                  "type": "string",
+                                                  "minLength": 1,
+                                                  "maxLength": 128
+                                                },
+                                                "name": {
+                                                  "type": "string",
+                                                  "minLength": 1,
+                                                  "maxLength": 256
+                                                }
+                                              },
+                                              "required": [
+                                                "model_id",
+                                                "name"
+                                              ]
+                                            }
+                                          },
+                                          "required": [
+                                            "multiplier",
+                                            "basis"
+                                          ]
                                         }
                                       },
                                       "required": [
@@ -137874,6 +138270,39 @@
                                       {
                                         "type": "null"
                                       }
+                                    ]
+                                  },
+                                  "cost_comparison": {
+                                    "type": "object",
+                                    "properties": {
+                                      "multiplier": {
+                                        "type": "number",
+                                        "maximum": 100000,
+                                        "exclusiveMinimum": 0
+                                      },
+                                      "basis": {
+                                        "type": "object",
+                                        "properties": {
+                                          "model_id": {
+                                            "type": "string",
+                                            "minLength": 1,
+                                            "maxLength": 128
+                                          },
+                                          "name": {
+                                            "type": "string",
+                                            "minLength": 1,
+                                            "maxLength": 256
+                                          }
+                                        },
+                                        "required": [
+                                          "model_id",
+                                          "name"
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "multiplier",
+                                      "basis"
                                     ]
                                   }
                                 },

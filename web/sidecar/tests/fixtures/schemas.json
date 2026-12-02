@@ -9514,6 +9514,47 @@
           "type": "string"
         }
       },
+      "usage_comparison": {
+        "type": "object",
+        "properties": {
+          "basis": {
+            "type": "object",
+            "properties": {
+              "model_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              }
+            },
+            "required": [
+              "model_id",
+              "name"
+            ],
+            "additionalProperties": false
+          },
+          "multipliers": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 100000
+            }
+          }
+        },
+        "required": [
+          "basis",
+          "multipliers"
+        ],
+        "additionalProperties": false
+      },
       "unavailable_model_ids": {
         "type": "array",
         "items": {

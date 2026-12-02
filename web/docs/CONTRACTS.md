@@ -1026,6 +1026,11 @@ An unknown tier, pending entitlement, expired window, or unknown credit balance
 never becomes a promise of included usage or credit coverage. Only native
 `credits_pay: true` permits coverage wording. Repeated pending reads retain labels
 and recommendations within the same credential generation and mark gauges stale.
+For Nous, `allowance.cost_comparison` carries the native multiplier and the ID
+and name of its reference model when the current window covers that row. Older
+inventory, missing or invalid comparison data, and rows outside the current
+allowance omit the field. It is a relative window cost, separate from credit
+coverage. The Web picker formats the number and displays the supplied name.
 
 Direct and owner usage carry optional `plan_gauge` through metering, terminal
 frames, persisted sessions, and journal replay. A complete direct snapshot, owner

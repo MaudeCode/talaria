@@ -1040,6 +1040,7 @@
 	"personality_cleared": "パーソナリティをクリアしました",
 	"personality_set": "パーソナリティ: ",
 	"personality_switch_hint": "\n\n`/personality <名前>` で切り替え、`/personality none` でクリアします。",
+	"plan_cost_comparison": "{model} の {multiplier} 倍",
 	"plugins_active_provider": "アクティブ（プロバイダー）",
 	"plugins_add": "プラグインを追加",
 	"plugins_builtin": "組み込み",

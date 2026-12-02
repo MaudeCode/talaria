@@ -64,6 +64,28 @@ def test_v0236_window_plan_survives_model_ids_validation(monkeypatch, tmp_path):
     assert result['metadata_status'] == 'current'
     assert result['usage_window_model_ids'] == row['models']
     assert result['usage_levels'] == {'free': 'free', 'subscribed': 'free'}
+    assert result['usage_comparison'] == {
+        'basis': {'model_id': row['usage_basis'], 'name': row['usage_basis_name']},
+        'multipliers': row['usage_multipliers'],
+    }
+
+
+def test_window_comparison_drops_invalid_multipliers_and_requires_a_named_basis(monkeypatch):
+    row = json.loads((Path(__file__).parent / 'fixtures/nous-window-plan-v0.23.6.json').read_text())
+    row['models'] += ['fractional', 'zero', 'boolean', 'huge', 'infinite', 'string']
+    row['usage_multipliers'].update({
+        'fractional': 0.4, 'zero': 0, 'boolean': True, 'huge': 100001,
+        'infinite': float('inf'), 'string': '3', 'outside-inventory': 4,
+    })
+    install_plan_inventory(monkeypatch, [row])
+    result = providers.model_allowance_snapshot('nous', force_refresh=False)
+    assert result['usage_comparison']['multipliers'] == {'included': 1, 'fractional': 0.4}
+
+    for missing in ('usage_basis', 'usage_basis_name'):
+        install_plan_inventory(monkeypatch, [{**row, missing: ' '}])
+        result = providers.model_allowance_snapshot('nous', force_refresh=False)
+        assert 'usage_comparison' not in result
+        assert result['metadata_status'] == 'current'
 
 
 def install_plan_inventory(monkeypatch, rows, *, fresh=True):

@@ -30,7 +30,9 @@ async function textIsUnclipped(locator: Locator, text: string): Promise<boolean>
 
 for (const legacy of [true, false]) test(`${legacy ? 'legacy' : 'native'} model allowance and quota views`, async ({ page }, info) => {
   const models = [
-    { id: 'included', label: 'Included model', provider_id: 'nous', bare_id: 'included', allowance: { state: 'included', usage_level: 'low', resets_at_ms: null } },
+    { id: 'included', label: 'Included model', provider_id: 'nous', bare_id: 'included', allowance: { state: 'included', usage_level: 'low', resets_at_ms: null,
+      cost_comparison: { multiplier: 0.4, basis: { model_id: 'hermes-base', name: 'Hermes Base' } },
+    } },
     { id: 'saved', label: 'Saved model', provider_id: 'nous', bare_id: 'saved', allowance: { state: 'unknown', usage_level: null, resets_at_ms: null } },
     { id: 'free', label: 'Free model', provider_id: 'nous', bare_id: 'free', allowance: { state: 'free', usage_level: 'free', resets_at_ms: null } },
     { id: 'large', label: 'Large model with a long catalog name (via Nous)', provider_id: 'nous', bare_id: 'large', allowance: { state: 'blocked', usage_level: 'top_tier', resets_at_ms: null } },
@@ -52,7 +54,13 @@ for (const legacy of [true, false]) test(`${legacy ? 'legacy' : 'native'} model 
   }
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   await page.screenshot({ animations: 'disabled', path: info.outputPath(legacy ? 'before-models.png' : 'after-models.png') })
-  if (!legacy) expect(await textIsUnclipped(page.getByRole('option', { name: 'Large model with a long catalog name (via Nous) · Large · Allowance exhausted', exact: true }), 'Allowance exhausted')).toBe(true)
+  if (!legacy) {
+    const included = page.getByRole('option', { name: 'Included model · Included · 0.4× vs Hermes Base', exact: true })
+    await expect(included).toBeVisible()
+    expect(await textIsUnclipped(included, 'Included model')).toBe(true)
+    expect(await textIsUnclipped(included, '0.4× vs Hermes Base')).toBe(true)
+    expect(await textIsUnclipped(page.getByRole('option', { name: 'Large model with a long catalog name (via Nous) · Large · Allowance exhausted', exact: true }), 'Allowance exhausted')).toBe(true)
+  }
   await page.keyboard.press('Escape')
   await routeProviders(page, () => ({ active_provider: 'nous', providers: [{ id: 'nous', display_name: 'Nous', configured: true, has_key: true }] }))
   let quotaPhase = 'fresh'
@@ -99,6 +107,7 @@ for (const legacy of [true, false]) test(`${legacy ? 'legacy' : 'native'} model 
     const list = page.getByRole('dialog', { name: 'Conversation model' }).getByRole('listbox')
     await expect(list.getByRole('option')).toHaveCount(4)
     await page.screenshot({ animations: 'disabled', path: info.outputPath('composer-models.png') })
+    await expect(list.getByRole('option', { name: 'Included model · Included · 0.4× vs Hermes Base', exact: true })).toBeVisible()
     expect(await textIsUnclipped(page.getByRole('option', { name: 'Large model with a long catalog name (via Nous) · Large · Allowance exhausted', exact: true }), 'Allowance exhausted')).toBe(true)
     await expect(list.getByText('Recommended', { exact: true })).toBeVisible()
     await expect(list.getByText('Other', { exact: true })).toBeVisible()

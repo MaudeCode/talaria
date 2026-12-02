@@ -1079,6 +1079,7 @@
 	"personality_cleared": "Personnalité effacée",
 	"personality_set": "Personnalité : ",
 	"personality_switch_hint": "\n\nUtilisez `/personality <nom>` pour changer, ou `/personality none` pour effacer.",
+	"plan_cost_comparison": "{multiplier}× par rapport à {model}",
 	"plugins_active_provider": "Actif (fournisseur)",
 	"plugins_add": "Ajouter un plugin",
 	"plugins_builtin": "Intégrés",

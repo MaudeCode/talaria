@@ -1040,6 +1040,7 @@
 	"personality_cleared": "已清除角色",
 	"personality_set": "角色：",
 	"personality_switch_hint": "\n\n使用 `/personality <name>` 切換，或使用 `/personality none` 清除。",
+	"plan_cost_comparison": "為 {model} 的 {multiplier} 倍",
 	"plugins_active_provider": "啟用中（提供者）",
 	"plugins_add": "新增外掛",
 	"plugins_builtin": "內建",

@@ -1104,6 +1104,7 @@
 	"personality_cleared": "Личность очищена",
 	"personality_set": "Личность: ",
 	"personality_switch_hint": "\n\nИспользуйте `/personality <name>` для переключения или `/personality none` для сброса.",
+	"plan_cost_comparison": "{multiplier}× относительно {model}",
 	"plugins_active_provider": "Активен (провайдер)",
 	"plugins_add": "Добавить плагин",
 	"plugins_builtin": "Встроенные",

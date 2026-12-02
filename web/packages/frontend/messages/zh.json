@@ -1016,6 +1016,7 @@
 	"personality_cleared": "人设已清空",
 	"personality_set": "当前人设：",
 	"personality_switch_hint": "\n\n使用 `/personality <name>` 切换，或用 `/personality none` 清空。",
+	"plan_cost_comparison": "为 {model} 的 {multiplier} 倍",
 	"plugins_active_provider": "激活（提供方）",
 	"plugins_add": "添加插件",
 	"plugins_builtin": "内置",

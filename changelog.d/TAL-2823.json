@@ -1,0 +1,15 @@
+{
+  "entries": [
+    {
+      "category": "Added",
+      "summary": "Compare how much of your Nous allowance each covered model uses in the Web model picker.",
+      "highlight": false,
+      "components": ["web"],
+      "announcement": {
+        "title": "Compare Nous model costs",
+        "description": "See how much of your allowance a model uses compared with the base model.",
+        "icon": "model"
+      }
+    }
+  ]
+}

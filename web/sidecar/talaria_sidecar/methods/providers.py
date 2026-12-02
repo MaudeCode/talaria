@@ -354,6 +354,23 @@ def model_ids(provider_id: str, *, force_refresh: bool) -> tuple[list[str], bool
         return [], False
 
 
+def _window_usage_comparison(row: dict, model_ids: list[str]) -> dict | None:
+    basis_id = row.get("usage_basis")
+    basis_name = row.get("usage_basis_name")
+    # Match the RPC schema's UTF-16 length limits without letting optional metadata break the catalog.
+    for value, limit in ((basis_id, 128), (basis_name, 256)):
+        if not isinstance(value, str) or not value.strip() or len(value.encode("utf-16-le", errors="surrogatepass")) > 2 * limit:
+            return None
+    native = row.get("usage_multipliers")
+    if not isinstance(native, dict):
+        return None
+    # Hermes bounds the pre-rounded gateway ratio at 100,000. The range also excludes NaN and infinity.
+    multipliers = {mid: value for mid in model_ids if type(value := native.get(mid)) in (int, float) and 0 < value <= 100_000}
+    if not multipliers:
+        return None
+    return {"basis": {"model_id": basis_id, "name": basis_name}, "multipliers": multipliers}
+
+
 def model_allowance_snapshot(provider_id: str, *, force_refresh: bool) -> dict:
     """Native picker metadata in this call's scoped home; no billing write or second usage poll."""
     if provider_id != "nous":
@@ -380,6 +397,10 @@ def model_allowance_snapshot(provider_id: str, *, force_refresh: bool) -> dict:
             window["usage_window_model_ids"] = eligible
             known = set(eligible)
             levels = {mid: "free" for mid in free if isinstance(mid, str) and mid in known} if eligible else {}
+            if not pending and fresh is not None and plan.get("kind") == "usage_window":
+                comparison = _window_usage_comparison(row, eligible)
+                if comparison is not None:
+                    window["usage_comparison"] = comparison
         return {
             "metadata_status": "pending" if pending else "stale" if plan and fresh is None else "current",
             "plan_usage": plan if isinstance(plan, dict) else None,
