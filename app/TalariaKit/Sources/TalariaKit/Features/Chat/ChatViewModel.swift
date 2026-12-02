@@ -1693,6 +1693,7 @@ extension ChatViewModel {
         currentModel = model
         // Older servers omit the provider; retain it only for the exact submitted model.
         currentModelProvider = session.modelProvider ?? (session.modelOptionID == nil && model == submittedModel ? provider : nil)
+        applyPromptCache(from: ContextWindowSnapshot(session: session))
     }
 
     /// A lost acknowledgement is read back, never replayed. Reopening retries only the read if it also failed.
@@ -1952,6 +1953,7 @@ extension ChatViewModel {
 
     private func applyOwnerConfigurationSession(_ session: SessionDetail) {
         applyReadOnlyState(from: session)
+        applyPromptCache(from: ContextWindowSnapshot(session: session))
         if let model = session.model {
             currentModel = model
             currentModelOptionID = session.modelOptionID
@@ -2834,7 +2836,8 @@ extension ChatViewModel {
                 updateOlderMessagePagination(from: session, loadedMessageCount: messages.count, preservingRecentWindow: true)
             }
             isViewingCachedData = false
-            contextWindowSnapshot = ContextWindowSnapshot(session: session)
+            // Older-message pages may omit the current cache status.
+            contextWindowSnapshot = ContextWindowSnapshot(session: session).withPromptCache(contextWindowSnapshot?.promptCache)
             if let title = session.title, titleVersionAtFetch == sessionListOwner?.resourceMetadataVersion(for: sessionID), ownsCurrentCache {
                 displayTitle = Self.displayTitle(from: title)
             }
@@ -6437,16 +6440,19 @@ extension ChatViewModel {
         // Routine announcements also arrive after local completion; reconnect resyncs still show freshness.
         let isRoutineReconciliation: Bool
         let mayChangeReactions: Bool
+        let ownerChanged: Bool
         switch change {
         case .changed(let reason, _):
             isRoutineReconciliation = true
-            mayChangeReactions = reason == "session-updated" || reason == "owner_changed"
+            ownerChanged = reason == "owner_changed"
+            mayChangeReactions = reason == "session-updated" || ownerChanged
         case .resync:
             isRoutineReconciliation = false
             mayChangeReactions = true
+            ownerChanged = false
         }
-        if activeStreamID != nil, ownerAttachment?.isAttached == true, mayChangeReactions,
-           messages.contains(where: { $0.reactionView != nil }) {
+        if activeStreamID != nil, ownerChanged || (ownerAttachment?.isAttached == true && mayChangeReactions
+            && messages.contains(where: { $0.reactionView != nil })) {
             // The owner's session stream announces metadata changes separately from its active turn.
             await loadMessages(modelContext: modelContext, isRoutineReconciliation: true)
             if !Task.isCancelled { await reconnectStreamIfNeeded(modelContext: modelContext) }
@@ -6880,6 +6886,10 @@ extension ChatViewModel {
         }
 
         return appendAssistantToken(text)
+    }
+
+    private func applyPromptCache(from snapshot: ContextWindowSnapshot) {
+        contextWindowSnapshot = contextWindowSnapshot?.withPromptCache(snapshot.promptCache) ?? snapshot
     }
 
     private func applyCompletedStreamSession(_ completedSession: SessionDetail) {
@@ -8019,6 +8029,10 @@ extension ChatViewModel: ChatStreamCoordinatorDelegate {
         }
     }
 
+    public func streamCoordinatorApplyPromptCacheMetering(_ usage: ContextWindowSnapshot) {
+        applyPromptCache(from: usage)
+    }
+
     @discardableResult
     public func streamCoordinatorApplyDone(_ payload: DoneStreamEvent) -> Bool {
         flushPendingStreamingContent()
@@ -8035,7 +8049,8 @@ extension ChatViewModel: ChatStreamCoordinatorDelegate {
             settleAcceptedSteeringHints()
         }
         if let usage = payload.usage {
-            contextWindowSnapshot = usage
+            // The terminal session is authoritative for the cache. Its usage can carry only turn counters.
+            contextWindowSnapshot = usage.withPromptCache(contextWindowSnapshot?.promptCache)
         }
         let finalTokensPerSecond = payload.usage?.tokensPerSecond.flatMap {
             $0.isFinite && $0 > 0 ? $0 : nil

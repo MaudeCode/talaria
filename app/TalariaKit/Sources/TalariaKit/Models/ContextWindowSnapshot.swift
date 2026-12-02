@@ -13,6 +13,7 @@ public struct ContextWindowSnapshot: Decodable, Equatable, Sendable {
     public let estimatedCost: Double?
     public let tokensPerSecond: Double?
     public let durationSeconds: Double?
+    public private(set) var promptCache: PromptCacheStatus?
 
     enum CodingKeys: String, CodingKey {
         case contextUsedTokens = "context_used_tokens"
@@ -25,6 +26,7 @@ public struct ContextWindowSnapshot: Decodable, Equatable, Sendable {
         case estimatedCost = "estimated_cost"
         case tokensPerSecond = "tps"
         case durationSeconds = "duration_seconds"
+        case promptCache = "prompt_cache"
     }
 
     public init(
@@ -37,7 +39,8 @@ public struct ContextWindowSnapshot: Decodable, Equatable, Sendable {
         outputTokens: Int?,
         estimatedCost: Double?,
         tokensPerSecond: Double? = nil,
-        durationSeconds: Double? = nil
+        durationSeconds: Double? = nil,
+        promptCache: PromptCacheStatus? = nil
     ) {
         self.contextUsedTokens = contextUsedTokens
         self.contextWindowTokens = contextWindowTokens
@@ -49,6 +52,7 @@ public struct ContextWindowSnapshot: Decodable, Equatable, Sendable {
         self.estimatedCost = estimatedCost
         self.tokensPerSecond = tokensPerSecond
         self.durationSeconds = durationSeconds
+        self.promptCache = promptCache
     }
 
     public init(session: SessionDetail) {
@@ -60,7 +64,8 @@ public struct ContextWindowSnapshot: Decodable, Equatable, Sendable {
             thresholdTokens: session.thresholdTokens,
             inputTokens: session.inputTokens,
             outputTokens: session.outputTokens,
-            estimatedCost: session.estimatedCost
+            estimatedCost: session.estimatedCost,
+            promptCache: session.promptCache
         )
     }
 
@@ -76,6 +81,42 @@ public struct ContextWindowSnapshot: Decodable, Equatable, Sendable {
         estimatedCost = container.decodeLossyDoubleIfPresent(forKey: .estimatedCost)
         tokensPerSecond = container.decodeLossyDoubleIfPresent(forKey: .tokensPerSecond)
         durationSeconds = container.decodeLossyDoubleIfPresent(forKey: .durationSeconds)
+        promptCache = try? container.decodeIfPresent(PromptCacheStatus.self, forKey: .promptCache)
+    }
+
+    func withPromptCache(_ status: PromptCacheStatus?) -> Self {
+        var snapshot = self
+        snapshot.promptCache = status
+        return snapshot
+    }
+}
+
+/// The server's live cache projection. Unknown is represented by the field's absence.
+public enum PromptCacheStatus: Decodable, Equatable, Sendable {
+    case live(until: Date)
+    case cold
+
+    private enum CodingKeys: String, CodingKey {
+        case state, warmUntil
+        case wireWarmUntil = "warm_until"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        switch try container.decode(String.self, forKey: .state) {
+        case "cold":
+            self = .cold
+        case "live":
+            // SessionDetail uses convertFromSnakeCase, while stream usage uses literal wire keys.
+            let key: CodingKeys = container.contains(.warmUntil) ? .warmUntil : .wireWarmUntil
+            let deadline = try container.decode(Double.self, forKey: key)
+            guard deadline > 0, deadline <= 253_402_300_799 else {
+                throw DecodingError.dataCorruptedError(forKey: key, in: container, debugDescription: "Invalid prompt cache deadline")
+            }
+            self = .live(until: Date(timeIntervalSince1970: deadline))
+        default:
+            throw DecodingError.dataCorruptedError(forKey: .state, in: container, debugDescription: "Unknown prompt cache state")
+        }
     }
 }
 

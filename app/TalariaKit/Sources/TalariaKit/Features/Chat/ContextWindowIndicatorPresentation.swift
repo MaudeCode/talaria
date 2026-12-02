@@ -3,9 +3,11 @@ import SwiftUI
 
 public struct ContextWindowIndicatorPresentation: Equatable, Sendable {
     let percent: Int?
+    public let promptCache: PromptCacheStatus?
 
     public init(snapshot: ContextWindowSnapshot?) {
         percent = snapshot?.contextUsagePercent
+        promptCache = snapshot?.promptCache
     }
 
     public var percentage: Double? {
