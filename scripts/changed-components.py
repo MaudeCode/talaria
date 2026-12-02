@@ -250,7 +250,9 @@ def path_suites(path):
         if local == "sidecar/agent_dependency.json":
             return {"web_server", "web_sidecar", "web_agent_image", "contracts", "docker"}
         if local == "sidecar/agent_support.json":
-            return {"web_server", "web_frontend", "web_sidecar", "web_agent_image", "contracts"}
+            return {"web_server", "web_sidecar", "web_agent_image", "contracts"}
+        if local == "sidecar/agent_shims.json":
+            return {"web_sidecar"}  # The Agent matrix validates the ledger against its source markers.
         # The sidecar's pytest harness runs only the sidecar suite, here and in the release's Agent gate (TAL-1599).
         if local in ("sidecar/scripts/suite_runner.py", "sidecar/scripts/test.sh"):
             return {"web_sidecar", "tooling"}

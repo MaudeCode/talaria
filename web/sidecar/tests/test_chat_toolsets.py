@@ -73,13 +73,18 @@ def test_turn_toolsets_follow_the_profile_config_unless_overridden(tmp_path) -> 
 
 POLICY_PROBE = r'''
 import json, os, sys
+from importlib import import_module
 from pathlib import Path
 sys.path.append(sys.argv[1])
 from talaria_sidecar.home import scoped_home
 from talaria_sidecar.methods import chat
-from model_tools import get_tool_definitions, _dispatch_bridge_tool
+from talaria_sidecar.runtime import moved_agent_module
+from model_tools import get_tool_definitions
 from agent import conversation_compression_manual as manual
 from types import SimpleNamespace
+
+# agent-shim: pre-module-move-test-imports
+calls = import_module(moved_agent_module("tools.calls", "model_tools"))
 
 seen = []
 class Agent:
@@ -106,8 +111,8 @@ params = {'profile_home': str(root), 'session_id': 'policy-session', 'stream_id'
 def catalog(agent):
     kw = {k: agent.kwargs.get(k) for k in ('enabled_toolsets', 'disabled_toolsets')}
     raw = get_tool_definitions(**kw, quiet_mode=True, skip_tool_search_assembly=True)
-    search, _ = _dispatch_bridge_tool('tool_search', {'queries': ['todo']}, **kw)
-    describe, _ = _dispatch_bridge_tool('tool_describe', {'names': ['todo_list']}, **kw)
+    search, _ = calls._dispatch_bridge_tool('tool_search', {'queries': ['todo']}, **kw)
+    describe, _ = calls._dispatch_bridge_tool('tool_describe', {'names': ['todo_list']}, **kw)
     return {'tools': [d['function']['name'] for d in raw], 'search': search, 'describe': describe}
 
 with scoped_home(root):

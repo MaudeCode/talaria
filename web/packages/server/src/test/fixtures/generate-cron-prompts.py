@@ -1,4 +1,4 @@
-"""Record the prompts the released, unmodified Agent v0.23.3 builds for cron jobs (TAL-2638).
+"""Record the prompts the released, unmodified Agent builds for cron jobs (TAL-2638).
 
 Usage: <agent-python> generate-cron-prompts.py <agent-checkout>
 No model calls, account data or live store: the skills and bundle live in a throwaway HERMES_HOME and the run clock is
@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 from unittest.mock import patch
@@ -25,6 +26,7 @@ with tempfile.TemporaryDirectory(prefix="tal2638-cron-prompts-") as home:
     Path(home, "skill-bundles", "mornings.yaml").write_text("name: mornings\nskills: [daily-brief, inbox-triage]\n")
 
     from cron.scheduler_prompt import _build_job_prompt
+    from hermes_cli.version_info import get_version_info
 
     prompt = "Summarize what changed in the repo since yesterday.\nList open pull requests."
     jobs = {
@@ -36,5 +38,6 @@ with tempfile.TemporaryDirectory(prefix="tal2638-cron-prompts-") as home:
     with patch("cron.scheduler_prompt._hermes_now", return_value=datetime(2026, 11, 22, 9, 0, tzinfo=timezone.utc)):
         # The bundle names each skill's directory; a fixed home keeps the fixture reproducible.
         cases = {key: _build_job_prompt(job).replace(home, "/hermes-home") for key, job in jobs.items()}
-    fixture = {"agentRevision": "caafe5389ae585ef77387a962aee05b1bcf17029", "agentRelease": "v0.23.3", "prompt": prompt, "cases": cases}
+    revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=agent, text=True).strip()
+    fixture = {"agentRevision": revision, "agentRelease": f"v{get_version_info().base_version}", "prompt": prompt, "cases": cases}
     Path(__file__).with_name("cron-prompts.json").write_text(json.dumps(fixture, indent=2, ensure_ascii=False) + "\n")

@@ -177,12 +177,6 @@
     },
     {
       "rule": "clock-sleep",
-      "file": "web/sidecar/tests/evict_grants_probe.py",
-      "count": 1,
-      "reason": "Poll interval inside the probe's 20 s ceiling-bounded wait for the parked approval."
-    },
-    {
-      "rule": "clock-sleep",
       "file": "web/sidecar/tests/fixtures/gateway_execution_peer.py",
       "count": 3,
       "reason": "Poll intervals inside the peer's 45 s and 60 s ceiling-bounded waits on the owner's snapshot and its workers' exit."

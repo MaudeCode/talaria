@@ -11,8 +11,12 @@ from conftest import AGENT_DIR, AGENT_PYTHON, SIDECAR_ROOT, isolated_env, requir
 
 FIXTURE = Path(__file__).resolve().parents[3] / 'contracts/fixtures/tool-presentations.json'
 
-# Tools only an older supported release registers, by release. They stay in the table while that release is supported.
-OLDER_RELEASE_TOOLS: dict[str, set[str]] = {}
+# Agent v0.23.6 moved these core registrations into the opt-in Feishu plugin.
+FEISHU_TOOLS = {
+    'feishu_doc_read', 'feishu_drive_add_comment', 'feishu_drive_list_comment_replies',
+    'feishu_drive_list_comments', 'feishu_drive_reply_comment',
+}
+OLDER_RELEASE_TOOLS = {'v0.23.4': FEISHU_TOOLS, 'v0.23.5': FEISHU_TOOLS}
 
 PROBE = 'import json, model_tools\nfrom tools.registry import registry\nprint(json.dumps(sorted(registry.get_all_tool_names())))'
 
@@ -51,7 +55,7 @@ def test_older_release_tools_leave_with_their_release() -> None:
     supported = {release['releaseTag'] for release in supported_releases()}
     listed = set(json.loads(FIXTURE.read_text()))
     for tag, tools in OLDER_RELEASE_TOOLS.items():
-        assert tag in supported, f'Agent {tag} left support: remove {sorted(tools)} from TOOL_PRESENTATIONS and OLDER_RELEASE_TOOLS'
+        assert tag in supported, f'Agent {tag} left support: remove its entry from OLDER_RELEASE_TOOLS'
         assert tools <= listed
 
 
@@ -61,8 +65,13 @@ def test_every_registered_agent_tool_has_a_presentation(tmp_path) -> None:
                          capture_output=True, text=True, timeout=120)
     assert run.returncode == 0, run.stdout + run.stderr
     registered = set(json.loads(run.stdout.strip().splitlines()[-1]))
-    newest = max(supported_releases(), key=lambda release: tuple(int(part) for part in release['version'].split('.')))
+    releases = supported_releases()
+    newest = max(releases, key=lambda release: tuple(int(part) for part in release['version'].split('.')))
     head = AGENT_DIR / '.git/HEAD'
-    on_newest = head.is_file() and head.read_text().strip() == newest['sourceRevision']
+    revision = head.read_text().strip() if head.is_file() else None
+    tag = next((release['releaseTag'] for release in releases if release['sourceRevision'] == revision), None)
+    missing_retained = OLDER_RELEASE_TOOLS.get(tag, set()) - registered
+    assert not missing_retained, f'Agent {tag} did not register its retained tools: {sorted(missing_retained)}'
+    on_newest = revision == newest['sourceRevision']
     errors = coverage_errors(registered, set(json.loads(FIXTURE.read_text())), newest=on_newest)
     assert not errors, '\n'.join(errors)

@@ -40,6 +40,24 @@
       ],
       "message": "test-audit clock: assert work done (calls, renders, rows), never elapsed time (docs/testing.md)"
     },
+    "clock-approval-queue-poll": {
+      "paths": [
+        "web/sidecar/tests/"
+      ],
+      "patterns": [
+        "^\\s*while\\s+not\\s+approval\\.list_gateway_approvals\\("
+      ],
+      "message": "test-audit clock: seed a native pending entry or wait on the gateway's publication callback (docs/testing.md)"
+    },
+    "fake-agent-module-resolution": {
+      "paths": [
+        "web/sidecar/tests/test_chat_turn.py"
+      ],
+      "patterns": [
+        "\\bmonkeypatch\\.setitem\\(sys\\.modules,\\s*(?:agent_mcp_name|moved_agent_module)\\("
+      ],
+      "message": "test-audit fake: seed stand-in modules before an Agent module resolver can import real dependencies (docs/testing.md)"
+    },
     "snapshot-runloop-sample": {
       "paths": [
         ""

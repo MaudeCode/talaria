@@ -14,13 +14,16 @@ FIXTURE = pathlib.Path(__file__).parent / 'fixtures' / 'route-credential-switch.
 def test_real_agent_sends_no_old_endpoint_credential_to_a_new_route(tmp_path):
     script = textwrap.dedent('''
         import json, sys
+        from importlib import import_module
         from pathlib import Path
         from types import SimpleNamespace
         import httpx
         from talaria_sidecar.home import scoped_home
         from talaria_sidecar.methods import chat
+        from talaria_sidecar.runtime import moved_agent_module
         import agent.auxiliary_client as native_aux
-        from tools.delegate_tool_config import _load_config, _resolve_delegation_credentials
+        # agent-shim: pre-module-move-test-imports
+        delegation = import_module(moved_agent_module("agent.subagents.config", "tools.delegate_tool_config"))
 
         home = Path(sys.argv[1]); home.mkdir()
         fixture = json.loads(Path(sys.argv[2]).read_text())
@@ -38,7 +41,7 @@ def test_real_agent_sends_no_old_endpoint_credential_to_a_new_route(tmp_path):
             client.with_options(http_client=httpx.Client(transport=httpx.MockTransport(answer))).chat.completions.create(model=model, messages=[dict(role='user', content='hi')])
             return sent[-1]
         def child():
-            return _resolve_delegation_credentials(_load_config(), SimpleNamespace(request_overrides=None))
+            return delegation._resolve_delegation_credentials(delegation._load_config(), SimpleNamespace(request_overrides=None))
         def main(config):
             return chat._resolve_runtime(None, config['model']['default'])
         env_key = fixture['env']['OPENAI_API_KEY']
