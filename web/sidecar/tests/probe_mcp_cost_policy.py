@@ -8,10 +8,10 @@ from unittest.mock import patch
 
 sys.path.insert(0, sys.argv[1])
 from talaria_sidecar.methods.mcp import cost_policies
-from tools import mcp_tool_costs as costs
-from tools import mcp_tool_handlers as handlers
-from tools.mcp_tool_common import _core
-from tools.mcp_tool_scope import _server_key
+from talaria_sidecar.runtime import agent_mcp
+
+costs, handlers = agent_mcp("costs"), agent_mcp("handlers")
+_core, _server_key = agent_mcp("common")._core, agent_mcp("scope")._server_key
 
 package = {'paid': {'command': 'never-spawn', 'tool_costs': {'search': {'credits': [1, 3], 'note': ' estimate '}}, 'spend_limit': 5, 'cost_unit': 'credits'}}
 with patch('hermes_cli.plugins.get_plugin_manager', return_value=SimpleNamespace(get_portable_mcp_servers=lambda: package)):

@@ -273,6 +273,35 @@ def installed_agent_version() -> str | None:
     return get_version_info().base_version
 
 
+def moved_agent_module(canonical: str, legacy: str) -> str:
+    """The import name of an Agent module that moved from ``legacy`` to ``canonical``: ``canonical`` where this Agent
+    has it, else ``legacy`` for a retained Agent from before the move. Only an absent canonical module or package falls
+    back; any other import failure raises. Stub ``sys.modules`` under the name this returns."""
+    try:
+        importlib.import_module(canonical)
+    except ModuleNotFoundError as error:
+        if not error.name or not (canonical == error.name or canonical.startswith(error.name + ".")):
+            raise
+        return legacy
+    return canonical
+
+
+# Agent 0.23.6 moved each ``tools.mcp_tool_<module>`` into the ``tools.mcp`` package, ``tools.mcp_tool`` itself to
+# ``tools.mcp.client`` and ``tools.mcp_tool_agent`` to ``agent.tool_snapshot``. Its compatibility hook maps only some
+# old names, so every Talaria MCP import resolves here.
+_MCP_MOVES = {"client": ("tools.mcp.client", "tools.mcp_tool"), "tool_snapshot": ("agent.tool_snapshot", "tools.mcp_tool_agent")}
+
+
+def agent_mcp_name(module: str) -> str:
+    """The import name of the Agent's MCP ``module`` (``client``, ``discovery``, ``lifecycle``, ``tool_snapshot`` ...)."""
+    return moved_agent_module(*_MCP_MOVES.get(module, (f"tools.mcp.{module}", f"tools.mcp_tool_{module}")))
+
+
+def agent_mcp(module: str):
+    """The Agent's MCP ``module``, from its canonical home or a retained Agent's old path (see ``agent_mcp_name``)."""
+    return importlib.import_module(agent_mcp_name(module))
+
+
 def _python_abi(major: int | str, minor: int | str, free_threaded: bool) -> str:
     """``3.14`` or ``3.14t``: regular and free-threaded builds of one version load different native extensions."""
     return f"{major}.{minor}{'t' if free_threaded else ''}"

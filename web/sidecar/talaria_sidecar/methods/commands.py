@@ -168,26 +168,26 @@ def retire_unscoped_launch_mcp_servers() -> set[str]:
     the launch profile's own calls close them first and its scope reconnects them from the current config."""
     from agent.secret_scope import is_multiplex_active
     from hermes_constants import get_hermes_home
-    from tools.mcp_tool import _lock, _servers
-    from tools.mcp_tool_lifecycle import shutdown_mcp_servers
-    from tools.mcp_tool_scope import _key_name, _key_scope
+    from ..runtime import agent_mcp
 
     if not is_multiplex_active() or _is_named_profile(get_hermes_home()):
         return set()
-    with _lock:
-        names = {_key_name(key) for key in _servers if _key_scope(key) is None}
+    client, scope = agent_mcp("client"), agent_mcp("scope")
+    with client._lock:
+        names = {scope._key_name(key) for key in client._servers if scope._key_scope(key) is None}
     if names:
-        shutdown_mcp_servers(scope=None, names=names)
+        agent_mcp("lifecycle").shutdown_mcp_servers(scope=None, names=names)
     return names
 
 
 def discover_profile_mcp_tools() -> list[str]:
     """Connect this profile's configured servers, retiring pre-multiplex launch connections first."""
     from hermes_constants import get_hermes_home
-    from tools.mcp_tool_discovery import discover_mcp_tools
+
+    from ..runtime import agent_mcp
 
     retire_unscoped_launch_mcp_servers()
-    tools = discover_mcp_tools()
+    tools = agent_mcp("discovery").discover_mcp_tools()
     with _MCP_DISCOVERED_LOCK:
         _MCP_DISCOVERED_HOMES.add(os.path.realpath(get_hermes_home()))
     return tools
@@ -203,9 +203,9 @@ def profile_mcp_connected() -> frozenset[str] | None:
     """This profile's connected servers from the Agent's cached state, or None while one is failed or the state is
     unreadable, since neither may settle a discovery."""
     try:
-        from tools.mcp_tool_discovery import get_mcp_status
+        from ..runtime import agent_mcp
 
-        rows = get_mcp_status()
+        rows = agent_mcp("discovery").get_mcp_status()
         if any(row.get("status") == "failed" for row in rows):
             return None
         return frozenset(row["name"] for row in rows if row.get("connected"))
@@ -225,13 +225,17 @@ def _reload_mcp(*, log_errors=True) -> str:
         try:
             from agent.secret_scope import is_multiplex_active
             from hermes_constants import get_hermes_home
-            from tools.mcp_tool import _lock, _mcp_tool_server_names, _server_visible_in_scope, _servers
-            from tools.mcp_tool_agent import reprobe_tool_availability
-            from tools.mcp_tool_lifecycle import shutdown_mcp_servers
-            from tools.mcp_tool_scope import _key_name
             from tools.registry import registry
 
+            from ..runtime import agent_mcp
             from .chat import refresh_profile_agents_mcp_tools
+
+            client = agent_mcp("client")
+            _lock, _mcp_tool_server_names, _server_visible_in_scope, _servers = (
+                client._lock, client._mcp_tool_server_names, client._server_visible_in_scope, client._servers)
+            reprobe_tool_availability = agent_mcp("tool_snapshot").reprobe_tool_availability
+            shutdown_mcp_servers = agent_mcp("lifecycle").shutdown_mcp_servers
+            _key_name = agent_mcp("scope")._key_name
         except Exception as exc:  # noqa: BLE001
             raise RpcError("MCP runtime unavailable", condition="mcp_unavailable") from exc
         # Like the gateway's ``_execute_mcp_reload``: under multiplexing only this profile's connections go down and
@@ -864,7 +868,9 @@ def _apply_plugin_mcp_settings(plugins_cmd, plugin_dir, key: str) -> str:
         names = {name for name in names if owners.get(name) == key and name not in native}
         if not names:
             return "applied"
-        from tools import mcp_tool_discovery as discovery
+        from ..runtime import agent_mcp
+
+        discovery = agent_mcp("discovery")
 
         reconnect = discovery.restart_mcp_servers_with_new_inputs
         # Also exclude the explicit Reload MCP path. The native helper serializes settings-driven reconnects.

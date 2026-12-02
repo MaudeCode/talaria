@@ -225,10 +225,12 @@ def probe_mcp_deadlines(report):
     """Use the real discovery, registry, batch planner, bridge and executor, with stdio-only tools."""
     from hermes_cli.config import atomic_config_write, get_config_path
     from run_agent import AIAgent
-    from tools.mcp_tool_common import _resolve_tool_timeout
-    from tools.mcp_tool_discovery import discover_mcp_tools
-    from tools.mcp_tool_lifecycle import shutdown_mcp_servers
+    from talaria_sidecar.runtime import agent_mcp
     from tools.registry import registry
+
+    _resolve_tool_timeout = agent_mcp("common")._resolve_tool_timeout
+    discover_mcp_tools = agent_mcp("discovery").discover_mcp_tools
+    shutdown_mcp_servers = agent_mcp("lifecycle").shutdown_mcp_servers
 
     script = home / "deadline_mcp_server.py"
     script.write_text(MCP_SERVER)

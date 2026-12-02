@@ -18,6 +18,7 @@ import pytest
 from talaria_sidecar.errors import InvalidParams, RpcError
 from talaria_sidecar.methods import Registry, chat, profiles
 from talaria_sidecar.methods import runtime as runtime_methods
+from talaria_sidecar.runtime import agent_mcp_name
 from test_chat_turn import Ctx, FakeAgent, _params, _patch
 
 EVENTS: list[tuple] = []
@@ -237,7 +238,7 @@ def test_mcp_refresh_retains_the_whole_snapshot_across_eviction(monkeypatch, tmp
                 raise RuntimeError("refresh failed")
 
     monkeypatch.setattr(chat, "_release_agent", release_agent)
-    monkeypatch.setitem(sys.modules, "tools.mcp_tool_agent", types.SimpleNamespace(refresh_agent_mcp_tools=refresh))
+    monkeypatch.setitem(sys.modules, agent_mcp_name("tool_snapshot"), types.SimpleNamespace(refresh_agent_mcp_tools=refresh))
     worker = threading.Thread(target=chat.refresh_profile_agents_mcp_tools, args=(tmp_path,))
     worker.start()
     try:
@@ -270,7 +271,7 @@ def test_profile_deletion_refuses_while_a_cached_agent_is_refreshing(monkeypatch
         released.append(agent)
         return Mock(name="release", failed=False, is_alive=lambda: False, join=lambda timeout: None)
 
-    monkeypatch.setitem(sys.modules, "tools.mcp_tool_agent", types.SimpleNamespace(refresh_agent_mcp_tools=refresh))
+    monkeypatch.setitem(sys.modules, agent_mcp_name("tool_snapshot"), types.SimpleNamespace(refresh_agent_mcp_tools=refresh))
     monkeypatch.setattr(chat, "_release_agent", release_agent)
     monkeypatch.setattr(chat, "_cancel_background_reviews", lambda *args: [])
     monkeypatch.setattr(chat, "_PROFILE_RELEASE_TIMEOUT", 0)

@@ -18,7 +18,7 @@ server.run()
 """
 
 PROBE = r'''
-import json, os
+import importlib, json, os
 from pathlib import Path
 from talaria_sidecar.home import scoped_home
 from talaria_sidecar.methods import chat
@@ -29,7 +29,8 @@ class Agent:
     def run_conversation(self, **kwargs):
         name, tid = 'mcp__progress__index', 'call-index'
         self.kwargs['tool_start_callback'](tid, name, {})
-        from agent.tool_progress_relay import bound_tool_progress
+        from talaria_sidecar.runtime import moved_agent_module
+        bound_tool_progress = importlib.import_module(moved_agent_module('tools.context', 'agent.tool_progress_relay')).bound_tool_progress
         with bound_tool_progress(self.kwargs['tool_progress_callback'], name, tid):
             result = registry.dispatch(name, {})
         assert 'indexed' in result, result
@@ -48,10 +49,9 @@ try:
         result = chat.start(ctx, {'profile_home': str(home), 'session_id': 's', 'stream_id': 'st', 'user_message': 'index', 'model': 'm', 'model_provider': 'p'})
     assert result['status'] == 'completed', result
 finally:
-    from tools.mcp_tool_lifecycle import shutdown_mcp_servers
-    from tools.mcp_tool_loop import _stop_mcp_loop
-    shutdown_mcp_servers()
-    _stop_mcp_loop()
+    from talaria_sidecar.runtime import agent_mcp
+    agent_mcp('lifecycle').shutdown_mcp_servers()
+    agent_mcp('loop')._stop_mcp_loop()
 print(json.dumps({'frames': ctx.frames}))
 '''
 

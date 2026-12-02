@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "MCP servers connect, reload per profile and show their status, cost limits and events with Hermes Agent 0.23.6.",
+      "highlight": false,
+      "components": [
+        "web"
+      ]
+    }
+  ]
+}

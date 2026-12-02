@@ -33,6 +33,7 @@ from .. import agent_store
 from ..errors import InvalidParams, RpcError
 from ..home import _scope_stamp, profile_home_param, scoped_home, session_workspace
 from ..rpc import CallContext, WakeEvent
+from ..runtime import agent_mcp
 from .checkpoints import checkpoint_kwargs
 from .providers import context_window_source, require_runtime_ownership, runtime_failure
 from .state_db import release_all, release_home, release_session_db
@@ -1629,8 +1630,7 @@ def refresh_profile_agents_mcp_tools(home) -> None:
     Agent (0.22.0 implies it for an explicit reload, 0.21.x does not). Each agent keeps its build-time toolset
     selection. An agent whose refresh fails leaves the cache, so its session's next turn builds one from the live
     registry instead of keeping stale schemas; the rest still refresh."""
-    from tools.mcp_tool_agent import refresh_agent_mcp_tools
-
+    refresh_agent_mcp_tools = agent_mcp("tool_snapshot").refresh_agent_mcp_tools
     target = os.path.realpath(home)
     with _AGENT_CACHE_LOCK:
         entries = [(sid, entry) for sid, entry in _AGENT_CACHE.items() if os.path.realpath(entry[2]) == target]
@@ -1760,7 +1760,7 @@ def _stored_context_detail(home: Path, session_id: str) -> dict:
         return unavailable("not_built")
     try:
         from agent.context_breakdown import stored_context_breakdown
-        from tools.mcp_tool_agent import pinned_tool_defs
+        pinned_tool_defs = agent_mcp("tool_snapshot").pinned_tool_defs
 
         with scoped_home(home):
             with agent_store.reader(home) as db:

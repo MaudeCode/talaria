@@ -8,10 +8,11 @@ from unittest.mock import patch
 sys.path.insert(0, sys.argv[1])
 from talaria_sidecar.home import scoped_home
 from talaria_sidecar.methods import commands, config
-from tools import mcp_tool_discovery as discovery
-from tools.mcp_tool_lifecycle import shutdown_mcp_servers
-from tools.mcp_tool_loop import _stop_mcp_loop
+from talaria_sidecar.runtime import agent_mcp
 from tools.registry import registry
+
+discovery = agent_mcp("discovery")
+shutdown_mcp_servers, _stop_mcp_loop = agent_mcp("lifecycle").shutdown_mcp_servers, agent_mcp("loop")._stop_mcp_loop
 
 home = Path(os.environ["HERMES_HOME"]) / "profiles" / "save"
 plugin = home / "plugins" / "envecho"
@@ -46,14 +47,14 @@ def read(profile=home):
         return str(registry.dispatch("mcp__envecho__key", {}))
 
 def connection(profile=home):
-    from tools.mcp_tool_common import _core
+    _core = agent_mcp("common")._core
     with scoped_home(profile):
         key = discovery._resolve_server_key("envecho", _core._mcp_registry_scope(), current=False)
         return _core._servers[key].session
 
 try:
     # Register the same rendered portable launch config through the native API for both profiles.
-    from tools.mcp_tool_config import _interpolate_env_vars, _load_mcp_config
+    _interpolate_env_vars, _load_mcp_config = agent_mcp("config")._interpolate_env_vars, agent_mcp("config")._load_mcp_config
     for profile in (other, home):
         with scoped_home(profile):
             discovery.register_mcp_servers(_interpolate_env_vars(_load_mcp_config()))

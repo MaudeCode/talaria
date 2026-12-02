@@ -32,9 +32,10 @@ FIRST_TURN_PROBE = """
 import json, os, sys
 from pathlib import Path
 sys.path.append(sys.argv[1])
-import tools.mcp_tool_discovery as discovery
 from talaria_sidecar.home import scoped_home
 from talaria_sidecar.methods import chat
+from talaria_sidecar.runtime import agent_mcp
+discovery = agent_mcp("discovery")
 
 seen = []
 discoveries = []
@@ -81,11 +82,12 @@ RELOAD_REFRESH_PROBE = """
 import json, os, sys, types
 from pathlib import Path
 sys.path.append(sys.argv[1])
-import tools.mcp_tool_discovery as discovery
-from tools.mcp_tool_agent import refresh_agent_mcp_tools
 from tools.registry import registry as tool_registry
 from talaria_sidecar.home import scoped_home
 from talaria_sidecar.methods import Registry, chat, mcp
+from talaria_sidecar.runtime import agent_mcp
+discovery = agent_mcp("discovery")
+refresh_agent_mcp_tools = agent_mcp("tool_snapshot").refresh_agent_mcp_tools
 
 def register_stub(description):
     schema = {"name": "mcp_stub_ping", "description": description, "parameters": {"type": "object", "properties": {}}}

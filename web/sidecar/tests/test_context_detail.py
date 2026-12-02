@@ -8,6 +8,7 @@ from types import SimpleNamespace
 
 from conftest import SidecarProcess, assert_matches, requires_agent, run_store_script
 from talaria_sidecar.methods import Registry, chat
+from talaria_sidecar.runtime import agent_mcp_name
 
 
 def test_resident_context_read_uses_existing_agent_without_provider_or_build(tmp_path, monkeypatch):
@@ -156,7 +157,7 @@ def test_a_failed_stored_read_exposes_no_diagnostics(tmp_path, monkeypatch):
     def broken(*a, **k):
         raise RuntimeError('/private/synthetic-secret')
     monkeypatch.setitem(sys.modules, 'agent.context_breakdown', SimpleNamespace(stored_context_breakdown=lambda *a: {}))
-    monkeypatch.setitem(sys.modules, 'tools.mcp_tool_agent', SimpleNamespace(pinned_tool_defs=lambda pin: []))
+    monkeypatch.setitem(sys.modules, agent_mcp_name("tool_snapshot"), SimpleNamespace(pinned_tool_defs=lambda pin: []))
     result = _stored_read(tmp_path, monkeypatch, session_db=broken)
     assert result['reason'] == 'unavailable' and 'private' not in str(result)
 
@@ -169,7 +170,7 @@ def test_stored_reads_past_the_limit_are_refused_without_holding_a_call_slot(tmp
         release.wait(10)
         raise RuntimeError('synthetic read end')
     monkeypatch.setitem(sys.modules, 'agent.context_breakdown', SimpleNamespace(stored_context_breakdown=lambda *a: {}))
-    monkeypatch.setitem(sys.modules, 'tools.mcp_tool_agent', SimpleNamespace(pinned_tool_defs=lambda pin: []))
+    monkeypatch.setitem(sys.modules, agent_mcp_name("tool_snapshot"), SimpleNamespace(pinned_tool_defs=lambda pin: []))
     workers = [threading.Thread(target=_stored_read, args=(tmp_path, monkeypatch), kwargs={'session_db': blocked}) for _ in range(4)]
     release_after_refusal = threading.Timer(2, release.set)
     try:
