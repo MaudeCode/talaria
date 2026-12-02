@@ -94,6 +94,24 @@
       ],
       "message": "test-audit snapshot: await the confirmed Create Backup action before checking cancellation text or counting the request (docs/testing.md)"
     },
+    "snapshot-agent-restore-confirmation": {
+      "paths": [
+        "web/packages/server/src/api/agent-backup.test.ts"
+      ],
+      "patterns": [
+        "await confirm\\(true\\)\\)\\.status\\)\\.toBe\\(200\\)\\s+const status = AgentRestoreStatusSchema\\.parse\\("
+      ],
+      "message": "test-audit snapshot: await the restore's terminal receipt before comparing its status or downloading recovery (docs/testing.md)"
+    },
+    "unheld-relay-outbox-acknowledgement": {
+      "paths": [
+        "web/packages/server/src/sessions/relay.test.ts"
+      ],
+      "patterns": [
+        "await waitForRelay\\(\\(\\) => \\{ expect\\(relay\\.views\\(\\)\\.some\\(\\(call\\) => call\\.url\\.includes\\(sid\\)\\)\\)\\.toBe\\(true\\) \\}\\)\\s+await waitForRelay\\(\\(\\) => \\{ expect\\(deletedViews\\(s\\)\\)\\.toEqual\\(\\[\\]\\)"
+      ],
+      "message": "test-audit unheld: settle the Relay publisher's full pass before inspecting the durable outbox (docs/testing.md)"
+    },
     "ready-report-layout": {
       "paths": [
         "app/TalariaTests/TranscriptMediaRenderingTests.swift"

@@ -496,6 +496,9 @@ describe('relay publisher failure handling', () => {
       await s.deps.relay.pair({ relay_url: RELAY, publisher_id: 'https://pub.example', publisher_invitation: 'x' }, 'default', true)
       const sid = String(((await json(await post(s, '/api/session/new', { title: 'Retryable delete' }))).session as Json).session_id)
       await s.deps.sessionStore.save((await s.deps.sessionStore.get(sid)))
+      const publisher = s.deps.relay.current()!
+      s.deps.relay.stop()
+      await publisher.idle()
       const outbox = join(s.state, 'talaria-relay-deleted.json')
       if (failure === 'corrupt outbox') writeFileSync(outbox, '{"version":1,"views":[{"sessionId":"pending"}]}')
       else {
@@ -513,8 +516,11 @@ describe('relay publisher failure handling', () => {
       restore()
       if (failure === 'corrupt outbox') rmSync(outbox)
       expect((await post(s, '/api/session/delete', { session_id: sid })).status).toBe(200)
-      await waitForRelay(() => { expect(relay.views().some((call) => call.url.includes(sid))).toBe(true) })
-      await waitForRelay(() => { expect(deletedViews(s)).toEqual([]) })
+      expect(deletedViews(s)).toMatchObject([{ sessionId: sid }])
+      expect(await s.deps.relay.start()).toBe(true)
+      await s.deps.relay.current()!.idle()
+      expect(relay.views().filter((call) => call.url.includes(sid))).toHaveLength(1)
+      expect(deletedViews(s)).toEqual([])
     } finally {
       restore()
       s.deps.relay.stop()
