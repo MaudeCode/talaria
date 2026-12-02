@@ -72,6 +72,8 @@ function retryText(admission: GatewaySnapshot['pending'][number]): string | null
 
 /** Steering belongs to the current turn; it must never replace that turn's transcript anchor. */
 const runningAdmission = (snapshot: GatewaySnapshot) => snapshot.pending.find((p) => p.status === 'started' && !p.steering)
+/** TAL-2817: a snapshot's rows in the resume shape; a chat past one resume reply ships its stored rows instead. */
+const attachRows = (snapshot: GatewaySnapshot): Row[] => snapshot.stored_rows ? storedRows(snapshot.messages) : snapshot.messages
 const sameExecution = (a: GatewaySnapshot, b: GatewaySnapshot): boolean => a.authority_epoch === b.authority_epoch && a.replay_epoch === b.replay_epoch && a.execution_generation === b.execution_generation
 /** Todo revisions belong to a single owner execution; sequence also fences explicit null clears. */
 const newerTodo = (a: GatewaySnapshot, b: GatewaySnapshot): boolean => Object.hasOwn(a, 'todo_state') && sameExecution(a, b)
@@ -587,7 +589,7 @@ export class GatewaySessions {
       const spelling = (n: string) => n.toLowerCase().replace(/-/g, '_')
       if (quick.some((c) => spelling(c.name) === spelling(name))) throw new HttpFailure(403, QUICK_COMMAND_OWNER_MESSAGE)
     }
-    const current = await this.call(target, { action: 'snapshot' })
+    const current = await this.fences(target)
     const snap = current.snapshot
     if (current.state !== 'attached' || snap?.session_id !== sid) throw new HttpFailure(409, 'The owning Agent cannot run commands now. Check its gateway.', { code: 'owner_command_unavailable' })
     const result = await this.call(target, { action: 'command_dispatch', name, arg, authority_epoch: snap.authority_epoch, replay_epoch: snap.replay_epoch })
@@ -698,7 +700,7 @@ export class GatewaySessions {
 
   async activityPhase(sid: string, profile: string): Promise<SessionActivityPhase | null | undefined> {
     const target = await this.target(sid, profile)
-    return target ? this.activityPhaseFor(await this.call(target, { action: 'snapshot' }), target) : undefined
+    return target ? this.activityPhaseFor(await this.fences(target), target) : undefined
   }
 
   /** TAL-1168: the sessions of `profile` whose owner snapshot, as this server watches or observes it, holds a prompt. */
@@ -854,6 +856,11 @@ export class GatewaySessions {
     return result.snapshot.session_id
   }
 
+  /** TAL-2817: the owner's fences, pending work and prompts without the transcript rows, which can exceed one native frame. */
+  private fences(target: Target): Promise<GatewaySessionResult> {
+    return this.call(target, { action: 'snapshot', rows: false })
+  }
+
   private async call(target: Target, params: Omit<GatewaySessionParams, 'session_id' | 'profile_home'>, signal?: AbortSignal): Promise<GatewaySessionResult> {
     const sidecar = this.deps.sidecar()
     if (!sidecar) return { state: 'unavailable', reason: 'sidecar_unavailable', snapshot: null, receipt: null }
@@ -978,6 +985,11 @@ export class GatewaySessions {
   }
 
   private async view(base: Row, result: GatewaySessionResult, stream: string | null, target: Target, limit: number | null = 120, before: number | null = null, withMessages = true): Promise<Row> {
+    if (withMessages && result.snapshot?.messages_omitted) {
+      // TAL-2817: a control's observation carries no rows; the chat's rows come from a snapshot read.
+      const read = await this.call(target, { action: 'snapshot' })
+      if (read.state === 'attached' && read.snapshot) result = { ...result, snapshot: read.snapshot }
+    }
     const snapshot = result.snapshot
     const showReasoning = await this.deps.service.deps.showReasoning?.(target.profile) ?? true
     const reasoningControl = await this.reasoningControl(target, result)
@@ -1004,10 +1016,12 @@ export class GatewaySessions {
       // TAL-2072: the stored rows before the attach rows lead in every projection of this chat (a page, an admission
       // reply, a run's snapshot frames), so each numbers the same history alike; only an attach row can take a reaction.
       const older = withMessages && snapshot.transcripts ? await this.storedBefore(target, snapshot) : []
-      const nativeRows: Row[] = [...older, ...snapshot.messages]
-      const attached = older.length + snapshot.messages.length
+      const nativeRows: Row[] = [...older, ...attachRows(snapshot)]
+      const attached = nativeRows.length
       const active = stream ? runningAdmission(snapshot) : null
       let start = active ? nativeRows.findIndex((m) => m.role === 'user' && m.message_id === active.admission_id) : -1
+      // A stored row names no admission: the running turn's prompt is the newest user row with its text.
+      if (active && start < 0 && snapshot.stored_rows && active.text !== undefined) start = nativeRows.findLastIndex((m) => m.role === 'user' && m.content === active.text)
       if (active && stream && start < 0) {
         start = nativeRows.length
         nativeRows.push({ ...pendingUserRow(active.text ?? '', [], null, str(snapshot.info.source) || 'gateway', stream), message_id: active.admission_id, ...(activities[active.admission_id] ? { _talaria_activity: activities[active.admission_id] } : {}) })
@@ -1149,7 +1163,7 @@ export class GatewaySessions {
     // Native policy is frozen by its owner. Changing model/workspace travels through session.mutate,
     // never through a hidden per-turn override or the local Agent setup path.
     const closeSnapshot = timing?.begin('owner_snapshot')
-    const before = await this.call(target, { action: 'snapshot' })
+    const before = await this.fences(target)
     closeSnapshot?.(before.state === 'unavailable' ? 'unknown' : before.state === 'attached' ? 'ok' : 'refused')
     if (!this.attachment(before).can_submit) throw new HttpFailure(before.state === 'attached' ? 409 : 403, 'The owning Agent is unavailable or needs an explicit recovery decision', { owner_attachment: this.attachment(before) })
     if (typeof body.submission_id !== 'string' || !body.submission_id || body.submission_id.length > 128) throw new HttpFailure(400, 'A stable submission_id is required for an owner chat')
@@ -1398,7 +1412,7 @@ export class GatewaySessions {
   async retry(sid: string, admissionId: string, generation: number): Promise<string> {
     const target = await this.target(sid)
     if (!target) throw new HttpFailure(403, 'This session has no canonical owner')
-    const current = await this.call(target, { action: 'snapshot' })
+    const current = await this.fences(target)
     const admission = current.snapshot?.pending.find((p) => p.admission_id === admissionId && p.status === 'unknown' && p.execution_generation === generation)
     if (!admission) throw new HttpFailure(409, 'The unknown admission is stale')
     const text = retryText(admission)
@@ -1439,7 +1453,7 @@ export class GatewaySessions {
   async pending(sid: string, kind: 'approval' | 'clarify'): Promise<{ pending: Row | null; pending_count: number }> {
     const target = await this.target(sid)
     if (!target) throw new HttpFailure(404, 'Session not found')
-    const result = await this.call(target, { action: 'snapshot' })
+    const result = await this.fences(target)
     const pending = this.prompts(result.snapshot, sid, this.batch(target), result.restarting === true)
     const envelope = kind === 'approval' ? pending.approvalPending(sid) : pending.clarifyPending(sid)
     return { pending: envelope.pending ? redactNestedMessageContainers(envelope.pending, this.deps.redactEnabled()) as Row : null, pending_count: envelope.pending_count }
@@ -1448,7 +1462,7 @@ export class GatewaySessions {
   async respond(sid: string, kind: 'approval' | 'clarify', id: string, value: unknown): Promise<boolean> {
     const target = await this.target(sid)
     if (!target) return false
-    const current = await this.call(target, { action: 'snapshot' })
+    const current = await this.fences(target)
     const batch = this.batch(target)
     const pending = this.prompts(current.snapshot, sid, batch)
     if (current.state !== 'attached') throw new HttpFailure(403, 'This canonical session is read-only while its owner is unavailable')
@@ -1484,7 +1498,7 @@ export class GatewaySessions {
   async tell(sid: string, promptId: string, text: string): Promise<ApprovalInstructionOutcome> {
     const target = await this.target(sid)
     if (!target) throw new HttpFailure(404, 'Session not found')
-    const current = await this.call(target, { action: 'snapshot' })
+    const current = await this.fences(target)
     const entry = this.prompts(current.snapshot, sid, this.batch(target), current.restarting === true).peekApproval(sid, promptId).entry
     if (entry?.can_deny_with_instruction !== true) throw new HttpFailure(409, 'This approval does not take an instruction')
     const steer = await this.call(target, { action: 'steer', execution_generation: Number(entry.execution_generation), text })
@@ -1631,7 +1645,7 @@ export class GatewaySessions {
           // The display window may omit the admission prompt. Use the owner snapshot even if it contains a newer turn.
           const snapshot = current.snapshot
           const transcript = snapshot?.authority_epoch === authority_epoch && snapshot.replay_epoch === replay_epoch
-            ? { title: str(snapshot.info.title) || base.title, messages: snapshot.messages } : null
+            ? { title: str(snapshot.info.title) || base.title, messages: attachRows(snapshot) } : null
           this.deps.onWebCompletion?.(target.profile, target.sid, run, transcript)
         }
         await put('stream_end', { session_id: target.sid })

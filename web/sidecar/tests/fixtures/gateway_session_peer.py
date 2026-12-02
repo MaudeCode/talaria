@@ -186,14 +186,17 @@ async def probe(home, peer, desc, *, require_gap=False):
             def summaries(snapshot):
                 return sum(isinstance(m.get("content"), str) and m["content"].startswith(SUMMARY_PREFIX) for m in snapshot["messages"])
             assert compressed["snapshot"]["revision"] > final["snapshot"]["revision"], compressed
-            assert summaries(compressed["snapshot"]) == summaries(final["snapshot"]) + 1, compressed
-            assert [m.get("content") for m in compressed["snapshot"]["messages"][-2:]] == ["COMPRESSION_TAIL", "RECOVERY_ACK_COMPRESSION_TAIL"], compressed
+            # TAL-2817: a control's observation attaches without rows; the chat's rows are a snapshot's.
+            assert compressed["snapshot"]["messages"] == [] and compressed["snapshot"]["messages_omitted"] is True, compressed
+            shown = (await asyncio.to_thread(call, "snapshot"))["snapshot"]
+            assert summaries(shown) == summaries(final["snapshot"]) + 1, shown
+            assert [m.get("content") for m in shown["messages"][-2:]] == ["COMPRESSION_TAIL", "RECOVERY_ACK_COMPRESSION_TAIL"], shown
             await exports("RECOVERY_ACK_COMPRESSION_TAIL")
 
             reset = await asyncio.to_thread(call, "mutate", request_id="reset-stable", expected_revision=compressed["snapshot"]["revision"],
                 execution_generation=compressed["snapshot"]["execution_generation"], operation="reset", payload={})
             assert reset["state"] == "attached" and reset["snapshot"]["session_id"] == sid, reset
-            assert reset["snapshot"]["messages"] == [], reset
+            assert (await asyncio.to_thread(call, "snapshot"))["snapshot"]["messages"] == [], reset
             await exports(None)
             retained = await asyncio.to_thread(call, "receipt", admission_id=first["receipt"]["admission_id"])
             assert retained["receipt"]["admission_id"] == first["receipt"]["admission_id"] and retained["receipt"]["status"] == "terminal"
@@ -242,8 +245,9 @@ async def probe_reactions(home, peer, desc):
                 execution_generation=restored["snapshot"]["execution_generation"], operation="compress", payload={})
             assert compressed["state"] == "attached" and compressed["snapshot"]["revision"] > restored["snapshot"]["revision"], compressed
             # Resolve the physical compression tip through the logical owner, never the old stored id.
-            current_row = compressed["snapshot"]["messages"][-1]
-            if reaction_row not in {r.get("row_id") for r in compressed["snapshot"]["messages"]}:
+            shown = (await asyncio.to_thread(call, "snapshot"))["snapshot"]["messages"]
+            current_row = shown[-1]
+            if reaction_row not in {r.get("row_id") for r in shown}:
                 retired = await asyncio.to_thread(call, "react", row_id=reaction_row, emoji="👍")
                 assert retired["state"] == "refused", retired
             reaction_row = current_row["row_id"]
@@ -253,7 +257,7 @@ async def probe_reactions(home, peer, desc):
             assert next(r for r in value["snapshot"]["messages"] if r["row_id"] == reaction_row)["reactions"] == expected
             reset = await asyncio.to_thread(call, "mutate", request_id="reaction-reset", expected_revision=value["snapshot"]["revision"],
                 execution_generation=value["snapshot"]["execution_generation"], operation="reset", payload={})
-            assert reset["state"] == "attached" and reset["snapshot"]["messages"] == [], reset
+            assert reset["state"] == "attached" and (await asyncio.to_thread(call, "snapshot"))["snapshot"]["messages"] == [], reset
             retired = await asyncio.to_thread(call, "react", row_id=reaction_row, emoji="👍")
             assert retired["state"] == "refused", retired
     finally:
@@ -630,6 +634,60 @@ async def probe_transcript(home, peer, desc):
         assert "gateway_input_owner" not in json.dumps(oldest) and "display_metadata" not in json.dumps(oldest)
     finally:
         sidecar.close()
+
+
+async def probe_frame_limit(home, peer, desc):
+    """TAL-2817: a chat whose live rows exceed the native client's 8 MiB frame still opens, watches and sends. Its
+    controls attach without rows, its rows come from the stored read, and the one send commits one admission."""
+    from hermes_state import SessionDB
+    sidecar = SidecarProcess(home)
+    viewer = SidecarProcess(home)
+    try:
+        async with websocket(home, desc) as native:
+            sid = (await rpc(native, "session.create", request_id="frame-limit-create", source="cli", toolsets=[]))["result"]["session_id"]
+        def call(action, **params):
+            return sidecar.result("gateway.session", {"profile_home": str(home), "session_id": sid, "action": action, **params})
+        await asyncio.to_thread(call, "submit", request_id="frame-limit-first", text="FRAME_LIMIT_FIRST")
+        await drained(call)
+        # Nine live rows of about 1 MiB each: one resume reply carrying them is past the client's frame.
+        store = SessionDB(home / "state.db")
+        try:
+            for index in range(9):
+                store.append_message(sid, "user" if index % 2 == 0 else "assistant", f"FRAME_LIMIT_{index} " + "x" * (1024 * 1024))
+        finally:
+            store.close()
+        opened = await asyncio.to_thread(call, "snapshot")
+        assert opened["state"] == "attached", opened
+        shown = [row.get("text", row.get("content")) or "" for row in opened["snapshot"]["messages"]]
+        assert shown and shown[-1].startswith("FRAME_LIMIT_8 "), [text[:20] for text in shown]
+        watch = viewer.request("gateway.session", {"profile_home": str(home), "session_id": sid, "action": "watch"})
+        frame = await asyncio.to_thread(viewer.next_message, 20)
+        assert frame["params"]["event"] == "snapshot", frame
+        assert frame["params"]["data"]["snapshot"]["messages"], frame["params"]["data"]["snapshot"].keys()
+        viewer.request("rpc.cancel", {"id": watch})
+        while (await asyncio.to_thread(viewer.next_message, 20)).get("id") != watch:
+            pass
+        sent = await asyncio.to_thread(call, "submit", request_id="frame-limit-send", text="FRAME_LIMIT_SEND")
+        assert sent["state"] == "attached" and sent["receipt"]["admission_id"], sent
+        await drained(call)
+        from contextlib import closing
+        import sqlite3
+        with closing(sqlite3.connect((home / "state.db").as_uri() + "?mode=ro", uri=True)) as db:
+            admitted = db.execute("SELECT admission_id FROM session_admissions WHERE request_id='frame-limit-send'").fetchall()
+        assert admitted == [(sent["receipt"]["admission_id"],)], admitted
+        # The whole history still pages through the stored read, oldest first.
+        rows, cursor = [], None
+        while True:
+            page = (await asyncio.to_thread(call, "transcript", order="oldest", limit=2, **({"cursor": cursor} if cursor else {})))["transcript"]
+            if not page["rows"]:
+                break
+            rows, cursor = rows + page["rows"], page["next_cursor"]
+        texts = [row.get("text", "").split(" ")[0] for row in rows if row.get("role") == "user"]
+        assert texts == ["FRAME_LIMIT_FIRST", "FRAME_LIMIT_0", "FRAME_LIMIT_2", "FRAME_LIMIT_4", "FRAME_LIMIT_6", "FRAME_LIMIT_8",
+                         "FRAME_LIMIT_SEND"], texts
+    finally:
+        sidecar.close()
+        viewer.close()
 
 
 async def probe_model(home, peer, desc):
@@ -1722,6 +1780,8 @@ def run_on_owner(mode, home, peer, desc, proc, env):
         return probe_handoff(home, peer, desc)
     if mode == "transcript":
         return probe_transcript(home, peer, desc)
+    if mode == "frame-limit":
+        return probe_frame_limit(home, peer, desc)
     if mode == "session-open":
         return probe_session_open(home, peer, desc)
     if mode == "bridge":

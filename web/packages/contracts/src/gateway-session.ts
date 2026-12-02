@@ -53,6 +53,8 @@ export const OWNER_IMAGES_MAX_TOTAL_BYTES = 32 * 1024 * 1024
 export const GatewaySnapshotSchema = z.object({
   plan_gauge: PlanGaugeSchema.nullable().optional(),
   session_id: z.string(), stored_session_id: z.string(), messages: z.array(ObjectSchema), message_count: z.number().int(),
+  messages_omitted: z.boolean().optional().describe('TAL-2817: an attach that shows no rows (a control or a fence read): `messages` is empty, `message_count` stands.'),
+  stored_rows: z.boolean().optional().describe("TAL-2817: `messages` are the chat's newest rows from its stored read, as `transcript` pages them, because its rows overflow one resume reply."),
   running: z.boolean(), authority_epoch: z.number().int(), replay_epoch: z.string(), last_sequence: z.number().int(),
   subscription_id: z.string(), revision: z.number().int(), execution_generation: z.number().int(),
   reactions_supported: z.boolean().optional(),
@@ -213,6 +215,7 @@ export const GatewaySessionParamsSchema = z.object({
   work_id: z.string().min(1).optional(),
   word: z.string().min(1).max(512).optional().describe('`complete_path`: the word to complete. No root travels with it: the owner lists the session\'s own workspace.'),
   platform: z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/).optional().describe('`handoff_request`: the destination platform, one of the owner\'s `destinations`.'),
+  rows: z.boolean().optional().describe('`snapshot`: false reads the fences, pending work and prompts without transcript rows. Defaults to true.'),
   reaction_poll_seconds: z.number().positive().optional().describe("`watch`: how often an idle watch rereads the transcript for another viewer's reaction, which the owner announces with no event. Defaults to 10."),
 })
 /**

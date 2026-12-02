@@ -51,6 +51,11 @@ _RESTART_ACTIONS = {"snapshot", "watch", "receipt", "approval", "clarify", "clar
 _CAPABILITIES = {"durable-admission-v1", "event-replay-v1"}
 # TAL-2072: the owner serves ``session.transcript``, a stored read that neither resumes nor subscribes.
 _TRANSCRIPT = "session-transcript-v1"
+# TAL-2817: the actions whose reply shows transcript rows. Every other attach resumes without them (``omit_messages``),
+# since a chat's live rows can exceed one native frame. A snapshot read with ``rows: false`` reads fences only.
+_ROW_ACTIONS = {"snapshot", "watch", "react"}
+# A chat whose rows overflow its resume shows its newest stored rows, at most this many pages of the stored read.
+_STORED_PAGES, _STORED_PAGE_ROWS = 8, 500
 # A child's transcript as Background Work shows it: its newest rows, one page.
 _WORK_TRANSCRIPT_ROWS = 200
 _CONTROL_REFUSALS = {"owner_controls_unverified"}
@@ -591,7 +596,38 @@ async def _handoff_action(client, params: dict, sid: str) -> dict:
             "outcome": outcome, "refusal": refusal, "home_name": home_name}
 
 
+class _Oversized(Exception):
+    """A rows resume lost its connection before this call sent or showed anything, as a reply past the native frame does."""
+
+
+async def _stored_rows(client, sid: str) -> list[dict]:
+    """TAL-2817: the newest stored rows of a chat whose rows overflow one resume reply, in display order, until they hold
+    ``_OWNER_READ_MAX_BYTES``. Each ``session.transcript`` page fits a frame; older rows stay in the paged read."""
+    from hermes_cli.gateway_client import GatewayRPCError
+    rows, cursor, size = [], None, 0
+    for _ in range(_STORED_PAGES):
+        page = _transcript_page(await client.rpc("session.transcript", session_id=sid, order="latest", limit=_STORED_PAGE_ROWS,
+                                                 **({"cursor": cursor} if cursor else {})))
+        if page is None:
+            raise GatewayRPCError("owner_transcript_invalid")
+        if page["reset"] and cursor is not None:
+            rows, size = [], 0  # a compaction moved the cursor's rows: this page is the newest again
+        rows, size = page["rows"] + rows, size + len(json.dumps(page["rows"]))
+        cursor = page["next_cursor"]
+        if not page["rows"] or cursor is None or size >= _OWNER_READ_MAX_BYTES:
+            break
+    return rows
+
+
 async def _run(ctx, params: dict, home: Path, discovery) -> dict:
+    """One call on the owner. A rows resume whose reply overflows the native frame reads that chat's rows from storage."""
+    try:
+        return await _attached(ctx, params, home, discovery, stored=False)
+    except _Oversized:
+        return await _attached(ctx, params, home, discovery, stored=True)
+
+
+async def _attached(ctx, params: dict, home: Path, discovery, *, stored: bool) -> dict:
     from hermes_cli.gateway_client import GatewayClientError, GatewayRPCError
 
     endpoint = discovery.endpoint
@@ -610,6 +646,7 @@ async def _run(ctx, params: dict, home: Path, discovery) -> dict:
         if refusal := _owner_refusal(described, endpoint):
             return refusal
         sid = params["session_id"]
+        rows = params["action"] in _ROW_ACTIONS and params.get("rows", True)
 
         async def snapshot():
             nonlocal subscription, sid
@@ -619,7 +656,17 @@ async def _run(ctx, params: dict, home: Path, discovery) -> dict:
                 # No epoch: the owner answers snapshot_required with no events and records a reconnect.
                 with suppress(GatewayRPCError):
                     await client.rpc("session.events.since", session_id=sid)
-            value = await client.rpc("session.resume", session_id=sid)
+            try:
+                # TAL-2817: every supported owner answers ``omit_messages`` with its fences, plan and count, no rows.
+                value = await client.rpc("session.resume", session_id=sid, **({} if rows and not stored else {"omit_messages": True}))
+            except GatewayClientError:
+                # Only this call's first resume, before any write or frame, is read again from storage.
+                if rows and not stored and subscription is None and _TRANSCRIPT in described["capabilities"]:
+                    raise _Oversized() from None
+                raise
+            if rows and stored:
+                value = {**{k: v for k, v in value.items() if k != "messages_omitted"},
+                         "messages": await _stored_rows(client, value["session_id"]), "stored_rows": True}
             sid = value["session_id"]
             # Native attach reuses this actor's subscription; overflow retires it before
             # a replacement is issued. A resume does not accumulate live subscriptions.
@@ -926,6 +973,8 @@ async def _run(ctx, params: dict, home: Path, discovery) -> dict:
             if params["action"] == "export":
                 return _refused("refused", "export_too_large" if str(exc) == "export_too_large" else "owner_export_unsupported")
             return {**_refused("incompatible" if str(exc) in _CONTROL_REFUSALS else "refused", str(exc)), "receipt": receipt}
+        except _Oversized:
+            raise
         except Exception:  # noqa: BLE001 - native transport/contract failures never authorize another writer
             if dispatched:
                 return _refused("unavailable", "command_outcome_unknown")
@@ -997,6 +1046,8 @@ def session(ctx, params: dict) -> dict:
                               or type(params.get("row_id")) is not int or params["row_id"] <= 0
                               or "emoji" not in params or (params["emoji"] is not None and (not isinstance(params["emoji"], str) or params["emoji"] not in _REACTION_EMOJIS))):
         raise InvalidParams("react requires a visible row and an allowed emoji")
+    if "rows" in params and (action != "snapshot" or type(params["rows"]) is not bool):
+        raise InvalidParams("rows is a snapshot's choice to read its transcript rows")
     if "reaction_poll_seconds" in params and (action != "watch" or type(params["reaction_poll_seconds"]) not in (int, float)
                                               or not 0 < params["reaction_poll_seconds"] < float("inf")):
         raise InvalidParams("reaction_poll_seconds is a watch's positive poll interval")

@@ -824,7 +824,7 @@ describe('owner stream and projection cost (TAL-1723)', () => {
   let sidecar: FakeSidecar
   beforeEach(async () => { ({ s, db, sidecar } = await bootOwnerAttachment()) })
   afterEach(async () => { db.close(); await s.close(); vi.restoreAllMocks() })
-  const { observeOwner } = ownerHelpers(() => ({ s, sidecar }))
+  const { post, observeOwner } = ownerHelpers(() => ({ s, sidecar }))
   const running = () => snapshot({ running: true, pending: [admission()] })
 
   it('scans reasoning titles once per reasoning segment, not once per streamed token', async () => {
@@ -987,6 +987,48 @@ describe('owner stream and projection cost (TAL-1723)', () => {
       expect(texts(recent.messages)).toEqual(resumed.map((row) => row.content))
       expect(recent._messages_offset).toBe(0)
       expect(reads()).toHaveLength(0)
+    })
+
+    describe('past one resume reply (TAL-2817)', () => {
+      // The sidecar ships a chat's newest stored rows, in the stored read's shape, when its attach rows overflow one frame.
+      const newest = stored.slice(-20)
+      const past = (extra: Partial<GatewaySnapshot> = {}) => snapshot({ messages: newest, message_count: stored.length, stored_rows: true, transcripts: true, ...extra })
+
+      it('opens on its newest stored rows and pages older history from the stored read', async () => {
+        sidecar.respond('gateway.session', (params) => params.action === 'transcript'
+          ? { state: 'attached', reason: null, snapshot: null, receipt: null, transcript: { rows: params.cursor ? [] : stored, next_cursor: 'end', reset: false } }
+          : attached(past()))
+        const recent = await detail('&msg_limit=20')
+        expect(texts(recent.messages)).toEqual(newest.map((row) => row.text))
+        const older = await detail(`&msg_limit=40&msg_before=${String(recent._messages_offset)}`)
+        expect(texts(older.messages)).toContain('Old question 12')
+        expect(texts(older.messages)).not.toContain('Recent question 31')
+      })
+
+      it('anchors a running turn on its stored prompt instead of adding the prompt again', async () => {
+        const prompt = { row_kind: 'message', role: 'user', text: admission().text, row_id: 81, timestamp: 41 }
+        const watch = await observeOwner(past({ messages: [...newest, prompt], running: true, pending: [admission()] }))
+        watch.finish()
+        const frames = (await watch.read).filter((frame) => frame.event === 'session_snapshot')
+          .map((frame) => (frame.data as { session: { messages?: unknown[]; agent_running?: boolean } }).session).filter((session) => session.agent_running)
+        expect(frames.length).toBeGreaterThan(0)
+        // The stored rows and the prompt among them, with no pending prompt row after them.
+        for (const session of frames) expect(texts(session.messages)).toEqual([...newest.map((row) => row.text), admission().text])
+      })
+
+      it('sends after a fence read without rows and shows the rows its observation left out', async () => {
+        const lean = snapshot({ messages: [], messages_omitted: true })
+        sidecar.respond('gateway.session', (params) => params.action === 'submit'
+          ? { ...attached(lean), receipt: { ...admission('terminal'), outcome: 'completed', input_id: 'lean-send' } }
+          : attached(params.rows === false ? lean : snapshot()))
+        const response = await post('/api/chat/start', { session_id: sid, message: 'native question', submission_id: 'lean-send' })
+        expect(response.status, await response.clone().text()).toBe(200)
+        const body = await response.json() as { session: { messages?: unknown[] } }
+        expect(texts(body.session.messages)).toEqual(['native question', 'owner answer'])
+        const calls = sidecar.calls.filter((c) => c.method === 'gateway.session').map((c) => c.params as { action: string; rows?: boolean })
+        expect(calls.find((params) => params.action === 'snapshot')).toMatchObject({ rows: false })
+        expect(calls.filter((params) => params.action === 'submit')).toHaveLength(1)
+      })
     })
   })
 })

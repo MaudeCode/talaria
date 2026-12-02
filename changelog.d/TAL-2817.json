@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "A Talaria Web chat with very long messages opens, shows its history and sends again instead of reporting that its Agent connection was lost.",
+      "highlight": false,
+      "components": [
+        "web"
+      ]
+    }
+  ]
+}

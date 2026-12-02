@@ -872,6 +872,16 @@ resends a delivery. Web shows the list behind a composer chip in the Bot Chat.
 The shared fixture is `contracts/fixtures/bot-deliveries.json`. This uses sidecar
 RPC version 108.
 
+## Owner chats past one native frame
+
+A canonical owner chat whose live rows exceed the native client's 8 MiB frame
+opens, watches and sends (TAL-2817). Controls and their preflights attach with
+the owner's lean resume, which carries fences, pending work, prompts and the
+stored `message_count` but no rows. A chat view whose rows overflow one resume
+shows the chat's newest stored rows and pages the older ones from the owner's
+stored read, as it pages history older than an attach. This uses sidecar RPC
+version 109.
+
 ## Persistent delegation settings
 
 `GET /api/model/auxiliary` includes optional `delegation` settings. The native
