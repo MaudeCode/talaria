@@ -165,11 +165,20 @@ def _admit_fields(body: dict, allowed: frozenset, verb: str) -> None:
         raise InvalidParams(f"Cron job field(s) cannot be {verb}: {', '.join(refused)}")
 
 
+def _inbox_module():
+    """The Agent's ``cron.inbox`` (Hermes Inbox delivery), or None on an Agent without it."""
+    try:
+        return importlib.import_module("cron.inbox")
+    except ImportError:
+        return None
+
+
 def _admit_job(effective: dict, touched=None) -> None:
     """Refuse what the Agent's ``cronjob`` tool refuses: a flagged prompt, a stored credential paired with an off-origin
-    ``base_url``, a Bot Chat target that does not exist here. Call it under the owning profile's runtime
-    (``_owned_store``) so that profile's providers and secrets decide. ``touched`` None (create) checks every field; an
-    update checks the prompt and delivery targets it edits, and always the effective provider/base_url pair."""
+    ``base_url``, a Bot Chat target that does not exist here, an Inbox target on a script-only job. Call it under the
+    owning profile's runtime (``_owned_store``) so that profile's providers and secrets decide. ``touched`` None (create)
+    checks every field; an update checks the prompt and delivery targets it edits, and always the effective
+    provider/base_url pair and Inbox refusal."""
     job_args, prompt_scan = importlib.import_module("cron.job_args"), importlib.import_module("cron.prompt_scan")
     prompt = str(effective.get("prompt") or "").strip()
     error = (touched is None or "prompt" in touched) and prompt and prompt_scan._scan_cron_prompt(prompt)
@@ -177,6 +186,10 @@ def _admit_job(effective: dict, touched=None) -> None:
     for key in ("deliver", "failure_deliver"):
         if not error and (touched is None or key in touched):
             error = job_args._validate_bot_chat_deliver(job_args._normalize_deliver_param(effective.get(key)))
+    # TAL-2822: the Agent's own Inbox refusal, on the effective job whichever field an update changes.
+    inbox = _inbox_module()
+    error = error or (inbox and inbox.script_job_error(bool(effective.get("no_agent")), *(
+        job_args._normalize_deliver_param(effective.get(key)) for key in ("deliver", "failure_deliver"))))
     if error:
         raise InvalidParams(error)
 
@@ -895,7 +908,7 @@ def register(registry) -> None:
             except Exception as exc:  # noqa: BLE001
                 raise RpcError(f"Cannot safely resolve cron model for profile {post['profile']!r}", condition="cron_snapshot_failed") from exc
         with _owned_store(home):
-            _admit_job({"prompt": body.get("prompt"), "provider": provider, "deliver": body.get("deliver") or "local"})
+            _admit_job({"prompt": body.get("prompt"), "provider": provider, "deliver": body.get("deliver") or "local", "no_agent": body.get("no_agent")})
         # create_job takes no profile or notification fields, so they land in a second write. One store transaction
         # spans both: readers and the scheduler see no job or the complete one, and a refused second write removes
         # the job before any of them can see or run it.
@@ -1107,5 +1120,7 @@ def register(registry) -> None:
         with scoped_home(profile_home_param(params)):
             known = {*module._KNOWN_DELIVERY_PLATFORMS, *module._iter_home_target_platforms()}
             labels = _platform_labels(known)
+        if inbox := _inbox_module():
+            platforms.append({"value": inbox.INBOX_PLATFORM, "label": "Hermes Inbox"})
         platforms.extend({"value": name, "label": labels.get(name) or name.capitalize()} for name in sorted(known))
         return {"platforms": platforms, "room_delivery_supported": True}

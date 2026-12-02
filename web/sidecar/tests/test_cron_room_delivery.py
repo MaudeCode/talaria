@@ -1,8 +1,12 @@
-"""Room delivery posts through the installed Agent, and delivery labels come from each profile's platform registry."""
+"""Room delivery posts through the installed Agent, delivery labels come from each profile's platform registry, and
+Hermes Inbox is offered and admitted only as the installed Agent's ``cron.inbox`` allows."""
 from types import SimpleNamespace
 import contextlib
 import subprocess
 
+import pytest
+
+from talaria_sidecar.errors import InvalidParams
 from talaria_sidecar.methods import cron
 from conftest import AGENT_DIR, AGENT_PYTHON, STORE_PRELUDE, isolated_env, requires_agent
 
@@ -33,8 +37,9 @@ assert posts[0]['payload']['text'] == 'Synthetic scheduled result', posts
     assert result.returncode == 0, result.stdout + result.stderr
 
 
-def _delivery_options(monkeypatch, plugins_by_home, labels_by_home):
-    """Run cron.delivery_options against a synthetic Agent whose plugin registry is profile-scoped."""
+def _delivery_options(monkeypatch, plugins_by_home, labels_by_home, inbox=None):
+    """Run cron.delivery_options against a synthetic Agent whose plugin registry is profile-scoped; ``inbox`` None is an
+    Agent without ``cron.inbox``."""
     current = {}
 
     @contextlib.contextmanager
@@ -54,6 +59,10 @@ def _delivery_options(monkeypatch, plugins_by_home, labels_by_home):
     def import_module(name):
         if name == 'gateway.platform_registry':
             return SimpleNamespace(platform_registry=SimpleNamespace(get=get))
+        if name == 'cron.inbox':
+            if inbox is None:
+                raise ImportError(name)
+            return inbox
         return scheduler
 
     monkeypatch.setattr(cron.importlib, 'import_module', import_module)
@@ -87,3 +96,45 @@ def test_delivery_labels_come_from_each_profiles_platform_registry(monkeypatch, 
         {'value': 'telegram', 'label': 'Telegram'},
     ]
     assert [(p['value'], p['label']) for p in options(home)[2:]] == [('teams', 'Teams Personal'), ('telegram', 'Telegram')]
+
+
+def test_inbox_is_offered_after_origin_only_when_the_agent_ships_it(monkeypatch, tmp_path):
+    options = _delivery_options(monkeypatch, {str(tmp_path): []}, {str(tmp_path): {}}, inbox=SimpleNamespace(INBOX_PLATFORM='inbox'))
+    assert [p['value'] for p in options(tmp_path)] == ['local', 'origin', 'inbox', 'telegram']
+    assert options(tmp_path)[2]['label'] == 'Hermes Inbox'
+
+
+def _admit(monkeypatch, inbox):
+    """``_admit_job`` against a synthetic Agent whose other guards pass; ``inbox`` None is an Agent without ``cron.inbox``."""
+    modules = {
+        'cron.job_args': SimpleNamespace(_normalize_deliver_param=lambda value: ','.join(value) if isinstance(value, list) else value,
+                                         _validate_cron_base_url=lambda provider, base_url: None,
+                                         _validate_bot_chat_deliver=lambda deliver: None),
+        'cron.prompt_scan': SimpleNamespace(_scan_cron_prompt=lambda prompt: None),
+    }
+
+    def import_module(name):
+        if name == 'cron.inbox' and inbox is None:
+            raise ImportError(name)
+        return inbox if name == 'cron.inbox' else modules[name]
+
+    monkeypatch.setattr(cron.importlib, 'import_module', import_module)
+    return cron._admit_job
+
+
+def test_admission_applies_the_agents_inbox_refusal_to_the_effective_job(monkeypatch):
+    seen = []
+
+    def script_job_error(no_agent, *delivers):
+        seen.append((no_agent, delivers))
+        return 'deliver inbox needs an agent run' if no_agent and 'inbox' in ','.join(d or '' for d in delivers) else None
+
+    admit = _admit(monkeypatch, SimpleNamespace(script_job_error=script_job_error))
+    stored = {'prompt': 'say hi', 'deliver': 'local', 'failure_deliver': ['telegram', 'inbox']}
+    # An update that only switches to script-only is checked against both stored delivery lanes.
+    with pytest.raises(InvalidParams, match='needs an agent run'):
+        admit({**stored, 'no_agent': True}, {'no_agent': True})
+    assert seen == [(True, ('local', 'telegram,inbox'))]
+    admit({**stored, 'no_agent': False}, {'no_agent': False})
+    # An Agent without ``cron.inbox`` keeps its other guards and no Inbox check.
+    _admit(monkeypatch, None)({**stored, 'no_agent': True}, {'no_agent': True})

@@ -17,7 +17,7 @@ a job created here is editable from any of them.
 | **Name** | Optional label. Defaults to the start of the prompt. |
 | **Schedule** | A preset (hourly/daily/weekdays/weekly/monthly) or a raw cron expression. Duration forms like `30m` run **once** and then delete the job; use `every 30m` for a recurring one. Times are server time. |
 | **Prompt** | What the agent runs. It must be self-contained — a job runs in a fresh session with no chat history. |
-| **Deliver output to** | Where the output is posted. `Local` saves it without delivering. |
+| **Deliver output to** | Where the output is posted. `Local` saves it without delivering. `Hermes Inbox` files each run into the profile's Hermes Inbox, listed when the profile's Agent supports it. |
 | **Profile** | Which agent profile stores and runs the new job. To change it later, duplicate the task in the new profile and delete the old task. |
 | **Model** | Pin a provider/model, or leave on Default to follow the profile at run time. |
 | **Completion toasts** | Whether finishing this job raises a toast in the WebUI. |
@@ -86,6 +86,7 @@ Constraints:
 
 - A script-only job **requires** a script path.
 - It **cannot** have a monitor source (see below).
+- It **cannot** deliver to Hermes Inbox: a script-only run writes no session for the Inbox to file.
 - Prompt, skills, and reasoning effort do not apply — there is no agent run to
   configure. The form keeps the values you entered, so turning Script-only back
   off restores them.
