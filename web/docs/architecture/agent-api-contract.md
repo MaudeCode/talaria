@@ -89,18 +89,19 @@ mutable reference, or a pin outside the set. Promoting a newer release replaces
 the oldest entry only after the candidate passes.
 
 The optional `nativeContracts` section records exact boot revisions proven for an
-additional native-owner contract, independently of release promotion. TAL-2596
-verifies `served-local-policy-v1` on Agent v0.23.3, TAL-2736 on v0.23.4 and
-TAL-2796 on v0.23.5. TAL-1344 verifies `image-attach-v1`, the owner's
-`image.attach_bytes` staging and digest-checked `prompt.submit` attachments, on all
-three releases. The sidecar admits served canonical sessions
+additional native-owner contract, independently of release promotion. Each
+supported release has been verified for served local policy, captured commands,
+message reactions, image attachment and handoff. TAL-2736 covers v0.23.4,
+TAL-2796 covers v0.23.5, and TAL-2824 covers v0.23.6. Image attachment uses
+the owner's `image.attach_bytes` staging and digest-checked `prompt.submit`
+attachments. The sidecar admits served canonical sessions
 only when private control discovery reports one of those revisions and the authenticated owner's profile,
 instance, authority epoch and session capabilities match. A local checkout or
 package version cannot authorize the connection. Missing or unreadable evidence retains
 `served_profile_sessions_unavailable`. Diagnostic creation remains dedicated-only.
-TAL-2641 records `session-handoff-v1` for v0.23.3, TAL-2736 for v0.23.4 and TAL-2796 for v0.23.5, whose owners serve
-`handoff.request`, `handoff.state` and `handoff.fail` with their durable-work fence;
-on any other revision the sidecar refuses a handoff as `owner_handoff_unsupported`
+Owners with `session-handoff-v1` serve `handoff.request`, `handoff.state` and
+`handoff.fail` with their durable-work fence. On an unverified revision the
+sidecar refuses a handoff as `owner_handoff_unsupported`
 before calling the owner, and Web shows the chat's handoff as unavailable.
 The existing `[profiles]` compatibility case uses separate loopback model peers,
 creates the primary LOCAL adapter first, and checks the secondary model pick,
@@ -247,7 +248,7 @@ limitations: task-relative SSH configuration approval could be bypassed, explici
 MCP budgets could be shortened by the executor's generic deadline, and transcript
 growth did not lift structural compression backoff. Those are Agent behaviors;
 Talaria does not patch, vendor or wrap the Agent to change them. TAL-2796 retires
-v0.23.2; the retained v0.23.3, v0.23.4 and v0.23.5 releases show none of these
+v0.23.2. The supported v0.23.4, v0.23.5 and v0.23.6 releases show none of these
 limitations.
 
 Candidate and canary probes, and supported releases from v0.22.1 onward, also
@@ -881,7 +882,9 @@ tools stay in `TALARIA_TOOL_NAMES`.
 and `sidecar/tests/test_agent_tool_presentations.py` checks it against the Agent's registry
 (`model_tools` imported in a disposable home). Every supported Agent must have an entry for each
 tool it registers; on the newest supported Agent the table may list no tool it dropped, except tools
-an older supported release still registers, which the test lists by release. The check runs in the
+an older supported release still registers, which the test lists by release. The five Feishu tools
+are registered by core on v0.23.4 and v0.23.5. They retain their generic presentations on v0.23.6,
+where the opt-in Feishu plugin can expose them. The check runs in the
 sidecar suite, so `scripts/check-agent-compatibility.py --release <tag>` fails a candidate that adds
 a tool. Its support ticket lists the tool as `generic` and files a display ticket for its icon and view.
 

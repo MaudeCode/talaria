@@ -24,8 +24,10 @@ def test_cache_only_eviction_keeps_approval_state_and_a_live_runs_agent(tmp_path
         "grant_after_switch": True,
         "live_evicted": False,
         "live_agent_cached": True,
-        "pending_after_switch": 1,
+        "pending_after_switch": ["pending-for-eviction"],
+        "parked_after_switch": True,
         "clear_evicted": True,
         "grant_after_clear": False,
-        "parked_released": False,
+        "pending_after_clear": [],
+        "released_without_approval": True,
     }

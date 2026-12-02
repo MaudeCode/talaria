@@ -15,9 +15,9 @@ sys.path.append(sys.argv[1])
 from hermes_constants import hermes_home_key
 from hermes_cli import config
 from tools import approval
-from tools.approval_gateway_wait import _ApprovalEntry
 from talaria_sidecar import home
 from talaria_sidecar.methods import Registry, chat
+from approval_entry_fixture import park_approval as pending
 
 # Keep real context-local home binding; credentials, terminals and processes are unrelated.
 home._secret_scope = home._terminal_scope = lambda value, *_args, **_kwargs: contextlib.nullcontext(value)
@@ -49,12 +49,6 @@ def seed(profile, patterns):
     with home.scoped_home(profile):
         disk[hermes_home_key()] = set(patterns)
         approval.load_permanent_allowlist()
-
-
-def pending(sid, rid, keys):
-    entry = _ApprovalEntry({"request_id": rid, "pattern_keys": keys})
-    approval._gateway_queues.setdefault(sid, []).append(entry)
-    return entry
 
 
 def answer(profile, sid, rid, choice="always"):
