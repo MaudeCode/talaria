@@ -1,0 +1,10 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Importing an agent setup works with the Agent Importers plugin shipped by Hermes Agent v0.23.6.",
+      "highlight": false,
+      "components": ["web"]
+    }
+  ]
+}
