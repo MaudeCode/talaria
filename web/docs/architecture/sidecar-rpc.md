@@ -441,6 +441,12 @@ normalizer, validation, per-client limiter and `tts_unconfigured` fallback, maps
 rate percentages to speed [0.5, 2], and validates but ignores pitch. Provider errors
 are logged privately and returned as a generic 502. Node sends no provider request.
 
+The sidecar loads the Agent's transcription, streaming, warmup, silence filter,
+and spoken-text helpers from `speech.*` on Agent v0.23.6 and later. It falls
+back to the retained `tools.*` paths when those modules are absent. This works
+before Agent startup installs its compatibility aliases. Provider resolution and
+synthesis still use the Agent's profile configuration and native code.
+
 Automatic Edge voice (TAL-2262) is the one approved exception to Agent-only speech
 policy: when the profile's engine is `edge`, the sidecar picks the voice from the
 spoken language. It runs the Agent's spoken-text cleaner, then votes English and

@@ -11,6 +11,7 @@ import tempfile
 import threading
 from pathlib import Path
 
+from ..agent_speech import agent_speech
 from ..errors import InvalidParams, RpcError
 from ..home import profile_home_param, scoped_home
 from ..rpc import CallContext
@@ -72,8 +73,7 @@ def _spoken_language(text: str) -> str | None:
 
 def _language_voice(text: str, config: dict) -> str | None:
     try:  # The Agent's own spoken-text cleaner, exactly as text_to_speech_tool applies it.
-        from tools.tts_text_normalize import prepare_spoken_text
-        text = prepare_spoken_text(text, max_chars=None)
+        text = agent_speech('text_normalize').prepare_spoken_text(text, max_chars=None)
     except Exception:
         text = text.strip()
     language = _spoken_language(text)

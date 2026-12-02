@@ -2,7 +2,16 @@
 from pathlib import Path
 import subprocess
 
-from conftest import AGENT_DIR, AGENT_PYTHON, isolated_env, requires_agent
+from conftest import AGENT_DIR, AGENT_PYTHON, agent_script, isolated_env, requires_agent
+
+
+@requires_agent
+def test_read_aloud_normalizes_text_before_agent_startup(hermes_home):
+    agent_script(hermes_home, """
+from talaria_sidecar.methods.text import spoken
+
+assert spoken('**The report is ready.**') == {'spoken_text': 'The report is ready.'}
+""")
 
 
 @requires_agent

@@ -6,6 +6,7 @@ import contextlib
 import sys
 import types
 
+from conftest import SidecarProcess, requires_agent
 from talaria_sidecar.methods import stt
 
 
@@ -49,6 +50,21 @@ def test_warm_passes_the_agent_error_through(monkeypatch, tmp_path) -> None:
     _install_lease(monkeypatch, lambda: {"provider": "local", "warmed": False, "action": "error", "error": "faster-whisper not installed"})
     result = _call(_methods(monkeypatch, []), "stt.warm", tmp_path)
     assert result == {"provider": "local", "warmed": False, "action": "error", "error": "faster-whisper not installed"}
+
+
+@requires_agent
+def test_warm_uses_the_installed_agent_for_the_configured_profile(hermes_home):
+    (hermes_home / "config.yaml").write_text("stt:\n  enabled: false\n")
+    profile = hermes_home / "profiles" / "voice"
+    profile.mkdir(parents=True)
+    (profile / "config.yaml").write_text("stt:\n  provider: local_command\n")
+    sidecar = SidecarProcess(hermes_home, env={"HERMES_LOCAL_STT_COMMAND": "echo synthetic"})
+    try:
+        assert sidecar.result("stt.warm", {"profile_home": str(profile)}) == {
+            "provider": "local_command", "warmed": True, "action": "noop",
+        }
+    finally:
+        sidecar.close()
 
 
 def test_capability_reports_warm_only_for_the_local_engine_the_agent_can_warm(monkeypatch, tmp_path) -> None:

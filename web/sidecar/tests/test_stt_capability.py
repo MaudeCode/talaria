@@ -19,8 +19,11 @@ STT_ENV = {
 
 def agent_provider(hermes_home) -> str:
     """The provider the Agent itself resolves for ``hermes_home``."""
-    script = "from tools.transcription_tools import _get_provider, _load_stt_config; print(_get_provider(_load_stt_config()))"
-    env = isolated_env(hermes_home, PYTHONPATH=str(AGENT_DIR), **STT_ENV)
+    script = (
+        "from talaria_sidecar.agent_speech import agent_speech; "
+        "transcriber = agent_speech('transcriber'); print(transcriber._get_provider(transcriber._load_stt_config()))"
+    )
+    env = isolated_env(hermes_home, **STT_ENV)
     done = subprocess.run([AGENT_PYTHON, "-c", script], cwd=str(AGENT_DIR), env=env, capture_output=True, text=True, timeout=60, check=True)
     return done.stdout.strip().splitlines()[-1]
 
