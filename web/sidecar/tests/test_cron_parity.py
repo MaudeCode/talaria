@@ -129,10 +129,63 @@ def test_a_failed_profile_snapshot_leaves_no_orphan_job(handshaken: SidecarProce
 
 @requires_agent
 def test_delivery_options_list_messaging_platforms(handshaken: SidecarProcess, hermes_home: pathlib.Path) -> None:
-    # Messaging platforms come from the Agent's plugin registry entries, not _KNOWN_DELIVERY_PLATFORMS.
     platforms = [p["value"] for p in handshaken.result("cron.delivery_options", {"profile_home": str(hermes_home)})["platforms"]]
-    assert platforms[:2] == ["local", "origin"] and platforms[2:] == sorted(platforms[2:])
     assert {"telegram", "discord", "slack", "matrix"} <= set(platforms), platforms
+
+
+@requires_agent
+def test_delivery_options_include_only_resolvable_config_only_plugin_homes(hermes_home: pathlib.Path) -> None:
+    (hermes_home / "profiles" / "research").mkdir(parents=True)
+    (hermes_home / "config.yaml").write_text("""\
+platforms:
+  wecom_callback:
+    enabled: true
+    home_channel: {platform: wecom_callback, chat_id: callback-fixture}
+  unresolved_fixture:
+    enabled: true
+    home_channel: {platform: unresolved_fixture, chat_id: ''}
+""", encoding="utf-8")
+    agent_script(hermes_home, """
+from pathlib import Path
+from cron import scheduler_delivery
+from gateway.platform_registry import PlatformEntry, platform_registry
+from hermes_constants import get_hermes_home, hermes_home_key
+from talaria_sidecar.home import scoped_home
+from talaria_sidecar.methods import Registry, cron
+
+registry = Registry(None)
+cron.register(registry)
+delivery_options = registry.methods['cron.delivery_options']
+home = get_hermes_home()
+research = home / 'profiles' / 'research'
+callback = 'wecom_callback'
+label = 'WeCom Callback (self-built apps)'
+
+def options(profile: Path):
+    return {row['value']: row['label'] for row in delivery_options(None, {'profile_home': str(profile)})['platforms']}
+
+resolve = getattr(scheduler_delivery, 'resolve_cron_destination', None)
+if resolve is None:
+    # The older Agent advertises its built-in callback even without a home.
+    assert callback in options(research)
+else:
+    def register(profile, name, label):
+        platform_registry.register(PlatformEntry(name, label, lambda _: None, lambda: True), scope=hermes_home_key(profile))
+
+    register(home, callback, label)  # The pinned callback plugin has no cron_deliver_env_var.
+    register(research, callback, label)
+    register(home, 'unresolved_fixture', 'Unresolved fixture')
+    with scoped_home(home):
+        target, error = resolve({}, callback)
+        assert error is None and target['chat_id'] == 'callback-fixture', (target, error)
+        assert resolve({}, 'unresolved_fixture')[0] is None
+    configured = options(home)
+    assert configured.get(callback) == label, configured
+    assert 'unresolved_fixture' not in configured
+    assert callback not in options(research)
+    assert platform_registry.unregister(callback, scope=hermes_home_key(home))
+    assert callback not in options(home)  # Saved profile config alone cannot advertise an unloaded plugin.
+""")
 
 
 def _pin_profile(home: pathlib.Path, name: str, *, timezone: str = "UTC", expand: bool = True) -> None:

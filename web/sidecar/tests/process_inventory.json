@@ -1373,7 +1373,14 @@
     },
     "tests/test_cron_parity.py::test_delivery_options_list_messaging_platforms": {
       "layer": "compatibility",
-      "reason": "The Agent's cron.scheduler_delivery._KNOWN_DELIVERY_PLATFORMS and _iter_home_target_platforms give the messaging platforms the installed release delivers to, local and origin first and the rest sorted.",
+      "reason": "Only the installed Agent's platform registry establishes that its bundled messaging destinations are available to cron.",
+      "cases": [
+        ""
+      ]
+    },
+    "tests/test_cron_parity.py::test_delivery_options_include_only_resolvable_config_only_plugin_homes": {
+      "layer": "compatibility",
+      "reason": "Only the installed Agent's real registry, profile config loader and native cron dry run can establish whether a config-only platform resolves in its owning profile or became unloaded.",
       "cases": [
         ""
       ]

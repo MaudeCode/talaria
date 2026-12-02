@@ -190,6 +190,10 @@ relative to the text block identified by its digest and occurrence. Hidden
 Markdown link destinations and folded work do not produce matches. Older
 servers omit the capability, so the App leaves the Find action hidden.
 
+Scheduled task delivery choices also include loaded messaging plugins whose home
+destination resolves in the requesting profile, even when the plugin has no
+cron environment variable. This uses the Agent's dry-run resolver when available.
+
 Scheduled task delivery choices include manageable Group Chats from the requesting
 profile's existing room catalog, using the caller's native grant. Choices require
 the Agent's room-delivery parser. Named-profile targets carry `@profile`.
