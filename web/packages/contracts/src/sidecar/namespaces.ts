@@ -76,6 +76,11 @@ export const CommandSchema = z.object({
    * `expand` when `commands.expand_prompt` can build it on this Agent, `unsupported` when it cannot; null for any other command.
    */
   prompt: z.enum(['expand', 'unsupported']).nullable(),
+  /**
+   * TAL-2812: a name this Agent retired (v0.23.6+), with the invocation that replaced it. Nothing runs it on any surface, and
+   * it stays reserved ahead of plugin and quick commands; absent on every other command and on Agents that retire none.
+   */
+  retired: z.string().optional(),
 })
 
 /** TAL-1914: `supported` is false on an Agent without `hermes_cli.plugins_auto_update` (before v0.23.0). */
