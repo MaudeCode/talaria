@@ -24,6 +24,7 @@ from pathlib import Path
 from ..errors import InvalidParams, RpcError
 from ..home import profile_home_param, scoped_home
 from ..rpc import CallContext
+from ..runtime import moved_agent_module
 
 log = logging.getLogger("talaria_sidecar.config")
 
@@ -425,8 +426,9 @@ def env_write(home: Path, updates, *, dry_run: bool = False) -> dict:
         changes[key] = value
     from hermes_cli import config as agent_config
 
-    # TAL-2296: the Agent's refusal of a redacted display mask (``sk-pro...ABCD``) as a credential; v0.23.2+.
-    refuse_mask = getattr(agent_config, "refuse_redacted_env_value", None)
+    # Agent v0.23.6 stopped re-exporting its mask guard from config.
+    mask_module = moved_agent_module("hermes_cli.config_credential_values", "hermes_cli.config")
+    refuse_mask = getattr(importlib.import_module(mask_module), "refuse_redacted_env_value", None)
     with scoped_home(home):
         for key, value in changes.items():
             # The Agent's .env write lock: a package-managed install or an administrator-managed key.
