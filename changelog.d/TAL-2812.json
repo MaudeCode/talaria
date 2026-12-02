@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "On Agent v0.23.6, a retired slash command such as /sessions or /topup shows what replaced it instead of being sent to the model as a message.",
+      "highlight": false,
+      "components": [
+        "web"
+      ]
+    }
+  ]
+}

@@ -53,6 +53,34 @@
       "gateway_only": false,
       "exec": false,
       "prompt": "expand"
+    },
+    {
+      "name": "sessions",
+      "description": "Replaced by /resume",
+      "category": "Retired",
+      "aliases": [],
+      "args_hint": "",
+      "subcommands": [],
+      "cli_only": false,
+      "gateway_only": false,
+      "exec": false,
+      "prompt": null,
+      "retired": "resume"
+    },
+    {
+      "name": "set-home",
+      "description": "Replaced by /sethome",
+      "category": "Retired",
+      "aliases": [
+        "set_home"
+      ],
+      "args_hint": "",
+      "subcommands": [],
+      "cli_only": false,
+      "gateway_only": false,
+      "exec": false,
+      "prompt": null,
+      "retired": "sethome"
     }
   ],
   "cases": [
@@ -176,6 +204,30 @@
         "kind": "prompt",
         "name": "initiate-setup",
         "args": "now"
+      }
+    },
+    {
+      "text": "/sessions",
+      "decision": {
+        "kind": "unsupported",
+        "name": "sessions",
+        "message": "/sessions is now /resume."
+      }
+    },
+    {
+      "text": "/Sessions list mine",
+      "decision": {
+        "kind": "unsupported",
+        "name": "sessions",
+        "message": "/sessions is now /resume."
+      }
+    },
+    {
+      "text": "/set_home",
+      "decision": {
+        "kind": "unsupported",
+        "name": "set-home",
+        "message": "/set-home is now /sethome."
       }
     }
   ]

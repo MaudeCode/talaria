@@ -786,6 +786,28 @@ describe('skills, memory, prompts, commands, mcp, health, updates, diagnostics',
     }
   })
 
+  it('reserves a name the Agent retired ahead of plugin commands, offers it to no client, and keeps Talaria runtime commands (TAL-2812)', async () => {
+    const row = (name: string, extra: Json = {}) => ({ name, description: `agent ${name}`, category: 'Plugin', aliases: [], args_hint: '', subcommands: [], cli_only: false, gateway_only: false, exec: true, prompt: null, ...extra })
+    const retired = (name: string, replacement: string, aliases: string[] = []) => row(name, { category: 'Retired', aliases, exec: false, retired: replacement })
+    sidecar.respond('commands.registry', () => ({ commands: [
+      row('reload-mcp', { category: 'Tools & Skills' }), retired('sessions', 'resume'), retired('set-home', 'sethome', ['set_home']),
+      row('sessions'), row('set_home'), row('sessions-export'),
+    ] }))
+    const suggest = async (query: string) => ((await json(await s.get(`/api/commands?${query}`))).commands as Json[]).map((c) => c.name)
+    try {
+      const commands = (await json(await s.get('/api/commands'))).commands as Json[]
+      expect(commands.filter((c) => c.name === 'sessions')).toEqual([expect.objectContaining({ handler: 'agent', clients: [], exec: false, unsupported_message: '/sessions is now /resume.' })])
+      expect(commands.filter((c) => c.name === 'set_home')).toEqual([])
+      expect(commands.find((c) => c.name === 'set-home')).toMatchObject({ aliases: ['set_home'], clients: [], unsupported_message: '/set-home is now /sethome.' })
+      expect(commands.find((c) => c.name === 'reload-mcp')).toMatchObject({ clients: ['web', 'ios'], exec: true })
+      expect(await suggest('prefix=sess&client=web')).toEqual(['sessions-export'])
+      expect(await suggest('prefix=set&client=ios')).toEqual([])
+    } finally {
+      const recorded = loadSidecarFixtures().get('commands.registry')?.[0]?.result
+      sidecar.respond('commands.registry', () => recorded as never)
+    }
+  })
+
   it('exec runs a generated separator alias as its command once, with the argument bytes unchanged (TAL-1577)', async () => {
     const row = (name: string, extra: Json = {}) => ({ name, description: `agent ${name}`, category: 'Plugin', aliases: [], args_hint: '', subcommands: [], cli_only: false, gateway_only: false, exec: true, prompt: null, ...extra })
     sidecar.respond('commands.registry', () => ({ commands: [row('knowledge-loop'), row('plugin-review'), row('plugin_review'), row('reload-skills', { aliases: ['reload_skills'] }), row('history-log', { cli_only: true, exec: false }), row('Mixed-Case')] }))

@@ -80,6 +80,21 @@ describe('native owner commands (TAL-1338)', () => {
     expect(await classify({ text: '/deploy now' })).toEqual({ kind: 'text' })
     expect(actions('command_catalog')).toHaveLength(1)
   })
+
+  it('keeps a name the Agent retired from an owner quick command and from the owner as a prompt (TAL-2812)', async () => {
+    sidecar.respond('gateway.session', (params) => params.action === 'command_catalog'
+      ? { ...attached(snapshot()), snapshot: null, quick_commands: [{ name: 'sessions', description: 'exec: ./sessions.sh' }] }
+      : attached(snapshot()))
+    sidecar.respond('commands.registry', () => ({ commands: [{ name: 'sessions', description: 'Replaced by /resume', category: 'Retired', aliases: [], args_hint: '', subcommands: [], cli_only: false, gateway_only: false, exec: false, prompt: null, retired: 'resume' }] }))
+    const notice = '/sessions is now /resume.'
+    const listed = (await (await s.get(`/api/commands?session_id=${sid}`)).json() as { commands: { name: string }[] }).commands
+    expect(listed.filter((c) => c.name === 'sessions')).toEqual([expect.objectContaining({ category: 'Retired', clients: [], unsupported_message: notice })])
+    expect((await (await s.get(`/api/commands?prefix=sess&client=web&session_id=${sid}`)).json() as { commands: unknown[] }).commands).toEqual([])
+    expect(await (await post('/api/commands/classify', { text: '/sessions', session_id: sid })).json()).toEqual({ kind: 'unsupported', name: 'sessions', message: notice })
+    const started = await post('/api/chat/start', { session_id: sid, message: '/sessions mine' })
+    expect({ status: started.status, body: await started.json() }).toEqual({ status: 400, body: { error: notice } })
+    expect(actions('submit')).toEqual([])
+  })
 })
 
 describe('native quick commands for a login without server-owner authority (TAL-1338)', () => {

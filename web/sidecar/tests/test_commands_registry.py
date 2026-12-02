@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pathlib
 
-from conftest import SidecarProcess, load_schema, requires_agent, validate
+from conftest import AGENT_DIR, SidecarProcess, load_schema, requires_agent, validate
 
 RUNTIME = {"reload-mcp", "reload-skills", "codex-runtime", "credits"}
 
@@ -23,6 +23,16 @@ def test_registry_lists_every_runtime_command_once_as_exec(tmp_path: pathlib.Pat
         # Every command exec runs is listed, including one the Agent registry lacks; no other built-in is marked.
         # /autoprune runs through the registry's own executor.
         assert executable == RUNTIME | {"autoprune"}, executable
+        # TAL-2812: an Agent that retires names (v0.23.6) has each reserved as a row nothing runs, naming its replacement, so
+        # none reaches the model as text; Talaria's runtime commands stay runnable. An older Agent reserves none.
+        retired = {row["name"]: row for row in result["commands"] if "retired" in row}
+        assert not any(row["exec"] or row["prompt"] or not row["retired"] for row in retired.values()), retired
+        assert RUNTIME.isdisjoint(retired)
+        if "RETIRED_COMMANDS" in (AGENT_DIR / "hermes_cli" / "commands.py").read_text():
+            assert {"sessions", "snapshot", "focus", "subscription", "topup"} <= set(retired), sorted(retired)
+            assert retired["set-home"]["aliases"] == ["set_home"]
+        else:
+            assert retired == {}
     finally:
         sidecar.close()
 

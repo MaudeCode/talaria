@@ -126,6 +126,20 @@ def expand_prompt(command: str, workspace: str, enabled_toolsets, session_id: st
     return {"name": cmd.name, "message": message}
 
 
+def _retired_rows(listed: set[str]) -> list[dict[str, Any]]:
+    """TAL-2812: the names this Agent retired (v0.23.6+), each a reserved row nothing runs carrying its replacement, so no
+    plugin or quick command takes it and no surface sends it as a prompt. A name Talaria still runs or the registry still
+    resolves stays as listed; an older Agent retires none."""
+    try:
+        from hermes_cli.commands import RETIRED_COMMANDS, resolve_command
+    except ImportError:
+        return []
+    return [{"name": name, "description": f"Replaced by /{replacement}", "category": "Retired",
+             "aliases": [name.replace("-", "_")] if "-" in name else [], "args_hint": "", "subcommands": [], "cli_only": False,
+             "gateway_only": False, "exec": False, "prompt": None, "retired": replacement}
+            for name, replacement in RETIRED_COMMANDS.items() if name not in listed and resolve_command(name) is None]
+
+
 def list_commands() -> list[dict[str, Any]]:
     try:
         from hermes_cli.commands import COMMAND_REGISTRY
@@ -146,6 +160,7 @@ def list_commands() -> list[dict[str, Any]]:
         if name not in listed:
             out.append({"name": name, "description": description, "category": category, "aliases": [a for a, n in _ALIASES.items() if n == name],
                         "args_hint": args_hint, "subcommands": [], "cli_only": False, "gateway_only": False, "exec": True, "prompt": None})
+    out.extend(_retired_rows({c["name"] for c in out}))
     try:
         from hermes_cli.plugins import get_plugin_commands
 

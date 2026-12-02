@@ -1047,6 +1047,9 @@
                   "type": "null"
                 }
               ]
+            },
+            "retired": {
+              "type": "string"
             }
           },
           "required": [

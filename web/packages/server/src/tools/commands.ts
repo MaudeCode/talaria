@@ -57,6 +57,7 @@ const separatorVariants = (name: string): string[] => [...new Set([name.replace(
  * dropped, and client-claimed aliases are removed from the rest, so every typed name resolves to one entry.
  * Gateway-only commands never reach a client; commands without an execution or prompt-expansion path stay listed
  * for no client. An expandable prompt built-in is `handler: 'prompt'`: chat start sends the Agent's expansion (TAL-817).
+ * A name the Agent retired is listed for no client with its replacement (TAL-2812), so it never reaches the model as text.
  *
  * TAL-1577: a command `commands.exec` runs also answers to its other `_`/`-` spelling, published in `aliases` (`generated`
  * maps each such alias to its command). Names are reserved as the sidecar dispatches them: Agent commands before plugins
@@ -79,7 +80,8 @@ function buildCatalog(agent: readonly AgentCommand[]): { commands: Command[]; ge
   }
   const rows = agent.filter((c) => aliases.has(c)).map((c): Command => {
     const exec = c.exec || SESSION_EXEC_COMMANDS.has(c.name)
-    const unsupported = c.cli_only || !exec && c.prompt === null ? `/${c.name} runs only in the Hermes CLI.` : c.prompt === 'unsupported' ? unsupportedPromptMessage(c.name) : null
+    const unsupported = c.retired !== undefined ? `/${c.name} is now /${c.retired}.`
+      : c.cli_only || !exec && c.prompt === null ? `/${c.name} runs only in the Hermes CLI.` : c.prompt === 'unsupported' ? unsupportedPromptMessage(c.name) : null
     return { ...c, aliases: aliases.get(c) ?? [], exec, handler: c.prompt === 'expand' ? 'prompt' : 'agent', clients: unsupported === null ? ALL : [], ...(unsupported === null ? {} : { unsupported_message: unsupported }) }
   })
   const generated = new Map<string, string>()
