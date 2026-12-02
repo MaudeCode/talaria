@@ -4,6 +4,7 @@ from types import ModuleType, SimpleNamespace
 
 import pytest
 
+from conftest import stub_agent_cli
 from talaria_sidecar.runtime import AgentIncompatible, AgentRuntime, AgentRuntimeStale
 
 
@@ -14,10 +15,7 @@ def native(tmp_path, monkeypatch):
     worker = SimpleNamespace(start_worker=lambda: (events.append("start"), thread)[1],
                              stop_worker=lambda timeout: events.append(("stop", timeout)))
     monkeypatch.setitem(sys.modules, "run_agent", SimpleNamespace(AIAgent=object))
-    package = ModuleType("hermes_cli")
-    package.__path__ = []
-    monkeypatch.setitem(sys.modules, "hermes_cli", package)
-    monkeypatch.setitem(sys.modules, "hermes_cli.auth", ModuleType("hermes_cli.auth"))
+    stub_agent_cli(monkeypatch)
     monkeypatch.setitem(sys.modules, "hermes_cli.guest_handoff", worker)
     return AgentRuntime(tmp_path / "home"), worker, events
 

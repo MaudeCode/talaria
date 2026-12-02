@@ -19,6 +19,7 @@ import sys
 import textwrap
 import threading
 import time
+import types
 from collections import OrderedDict
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -356,6 +357,14 @@ def hermes_home(tmp_path: pathlib.Path) -> pathlib.Path:
     home = tmp_path / "home" / ".hermes"
     home.mkdir(parents=True)
     return home
+
+
+def stub_agent_cli(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Stand in for the ``hermes_cli`` package and the native model catalog ``AgentRuntime.load`` imports before run_agent."""
+    package = types.ModuleType("hermes_cli")
+    package.__path__ = []
+    monkeypatch.setitem(sys.modules, "hermes_cli", package)
+    monkeypatch.setitem(sys.modules, "hermes_cli.models", types.ModuleType("hermes_cli.models"))
 
 
 @pytest.fixture

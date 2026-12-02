@@ -8,7 +8,7 @@ import hashlib
 import json
 import pytest
 
-from conftest import AGENT_DIR, SidecarProcess, assert_matches, requires_agent
+from conftest import AGENT_DIR, SidecarProcess, assert_matches, requires_agent, stub_agent_cli
 from talaria_sidecar import SIDECAR_RPC_VERSION
 from talaria_sidecar.runtime import read_pin
 
@@ -517,8 +517,7 @@ def _load_with_site_packages(tmp_path, monkeypatch, site_packages):
     site_packages.mkdir(parents=True)
     monkeypatch.syspath_prepend(str(site_packages))
     monkeypatch.setitem(sys.modules, "run_agent", types.SimpleNamespace(AIAgent=object))
-    monkeypatch.setitem(sys.modules, "hermes_cli", types.ModuleType("hermes_cli"))
-    monkeypatch.setitem(sys.modules, "hermes_cli.auth", types.ModuleType("hermes_cli.auth"))
+    stub_agent_cli(monkeypatch)
     runtime = AgentRuntime(tmp_path / "home", None)
     runtime.load()
     return runtime

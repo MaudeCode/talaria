@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Provider plugins that run in the Web server process load and show their account usage with Hermes Agent 0.23.6.",
+      "highlight": false,
+      "components": [
+        "web"
+      ]
+    }
+  ]
+}

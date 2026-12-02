@@ -374,6 +374,12 @@ class AgentRuntime:
                     compose_path = getattr(importlib.import_module("pm"), "store_first_path", None)
                     if compose_path is not None:
                         os.environ["PATH"] = compose_path(os.environ.get("PATH", ""))
+                # Agent 0.23.6 loads the launch home's provider plugins while ``agent.model_metadata`` imports, which
+                # run_agent's tool discovery reaches first. A plugin importing ``agent.account_usage`` then starts the
+                # native model catalog, whose import-time build reads constants that half-imported module lacks, and the
+                # failed registration is never retried. With the catalog already importing, the plugin binds to it
+                # instead of building it again (TAL-2816).
+                importlib.import_module("hermes_cli.models")
                 module = importlib.import_module("run_agent")
                 getattr(module, "AIAgent")
                 _check_site_packages_python()
