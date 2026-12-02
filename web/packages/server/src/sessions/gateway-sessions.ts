@@ -121,6 +121,7 @@ const COMMAND_REFUSALS: Record<string, string> = {
   read_only: 'This chat is read-only on its owning Agent.', not_found: 'This chat is not open on its owning Agent.', invalid_params: 'The owning Agent rejected this command.',
   cwd_unavailable: 'The chat\'s workspace no longer exists.', owner_changed: 'The owning Agent changed. Run the command again.',
   runtime_draining: 'The owning gateway is restarting. Try again once it is back.', gateway_restarting: 'The owning gateway is restarting. Try again once it is back.',
+  mcp_servers_unavailable: 'No MCP server changed: the configured servers did not connect.',
 }
 
 /** Translate only owner-confirmed outcomes; an unknown receipt never means applied. */

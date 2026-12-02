@@ -3,6 +3,10 @@
 from __future__ import annotations
 
 import pathlib
+import sys
+from types import SimpleNamespace
+
+import pytest
 
 from conftest import AGENT_DIR, SidecarProcess, load_schema, requires_agent, validate
 
@@ -20,15 +24,16 @@ def test_registry_lists_every_runtime_command_once_as_exec(tmp_path: pathlib.Pat
         names = [row["name"] for row in result["commands"]]
         assert len(names) == len(set(names)), names
         executable = {row["name"] for row in result["commands"] if row["exec"]}
+        retires = "RETIRED_COMMANDS" in (AGENT_DIR / "hermes_cli" / "commands.py").read_text()
         # Every command exec runs is listed, including one the Agent registry lacks; no other built-in is marked.
-        # /autoprune runs through the registry's own executor.
-        assert executable == RUNTIME | {"autoprune"}, executable
+        # /autoprune runs through the registry's own executor; v0.23.6's /reload carries the mcp and skills modes (TAL-2820).
+        assert executable == RUNTIME | {"autoprune"} | ({"reload"} if retires else set()), executable
         # TAL-2812: an Agent that retires names (v0.23.6) has each reserved as a row nothing runs, naming its replacement, so
         # none reaches the model as text; Talaria's runtime commands stay runnable. An older Agent reserves none.
         retired = {row["name"]: row for row in result["commands"] if "retired" in row}
         assert not any(row["exec"] or row["prompt"] or not row["retired"] for row in retired.values()), retired
         assert RUNTIME.isdisjoint(retired)
-        if "RETIRED_COMMANDS" in (AGENT_DIR / "hermes_cli" / "commands.py").read_text():
+        if retires:
             assert {"sessions", "snapshot", "focus", "subscription", "topup"} <= set(retired), sorted(retired)
             assert retired["set-home"]["aliases"] == ["set_home"]
         else:
@@ -64,3 +69,44 @@ def test_prompt_builtins_expand_through_the_agents_own_builders(tmp_path: pathli
         assert expand("/") == {"name": None, "message": None}
     finally:
         sidecar.close()
+
+
+def _agent_registry(monkeypatch, *defs) -> list:
+    """A stand-in Agent registry and plugin host recording each ``pre_command`` it fires."""
+    fired: list = []
+    row = lambda name, **extra: SimpleNamespace(**{"name": name, "description": name, "category": "Tools & Skills", "aliases": (), "args_hint": "",
+                                                   "subcommands": (), "cli_only": False, "gateway_only": False, **extra})
+    registry = [row(name, **extra) for name, extra in defs]
+    monkeypatch.setitem(sys.modules, "hermes_cli.commands", SimpleNamespace(
+        COMMAND_REGISTRY=registry, RETIRED_COMMANDS={}, resolve_command=lambda name: next((c for c in registry if c.name == name), None)))
+    monkeypatch.setitem(sys.modules, "hermes_cli.plugins", SimpleNamespace(
+        get_plugin_commands=dict, fire_pre_command_hook=lambda **hook: fired.append((hook["command"], hook["args_raw"]))))
+    return fired
+
+
+@pytest.mark.parametrize("subcommands,runs", [(("mcp", "skills"), True), ((), False)])
+def test_reload_is_runnable_only_where_the_agent_names_its_mcp_and_skills_modes(monkeypatch, subcommands, runs) -> None:
+    """TAL-2820: v0.23.6's /reload carries the mcp and skills reloads; an older Agent's /reload is its CLI's .env reload."""
+    from talaria_sidecar.methods import commands
+
+    _agent_registry(monkeypatch, ("reload", {"subcommands": subcommands}))
+    assert {row["name"]: row["exec"] for row in commands.list_commands()}["reload"] is runs
+
+
+@pytest.mark.parametrize("typed,reload", [
+    ("/reload mcp", "mcp"), ("/reload MCP now", "mcp"), ("/reload skills", "skills"),
+    ("/reload-mcp", "mcp"), ("/reload_mcp now", "mcp"), ("/reload-skills", "skills"), ("/reload_skills", "skills"),
+    ("/reload", None), ("/reload mcp always", None), ("/reload env", None), ("/reload skills now", None), ("/reload-mcp always", None),
+])
+def test_reload_modes_run_the_existing_reload_owners(monkeypatch, typed, reload) -> None:
+    """TAL-2820: /reload mcp [now] and /reload skills run the reloads the saved hyphen names run. Any other mode, bare
+    /reload and /reload mcp always (the Agent's confirmation policy) answer the usage and reload nothing."""
+    from talaria_sidecar.methods import commands
+
+    fired = _agent_registry(monkeypatch, ("reload", {"subcommands": ("mcp", "skills")}))
+    ran: list = []
+    monkeypatch.setattr(commands, "_reload_mcp", lambda: ran.append("mcp") or "mcp reloaded")
+    monkeypatch.setattr(commands, "_reload_skills", lambda: ran.append("skills") or "skills reloaded")
+    output = commands.execute_agent_command(typed)
+    assert (output, ran) == ((f"{reload} reloaded", [reload]) if reload else ("Usage: /reload mcp [now] or /reload skills", []))
+    assert len(fired) == (1 if reload else 0)

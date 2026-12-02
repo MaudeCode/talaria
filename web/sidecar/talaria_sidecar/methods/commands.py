@@ -60,6 +60,30 @@ def parse_slash_command(command: str) -> tuple[str, str]:
     return _ALIASES.get(base, base), args
 
 
+RELOAD_USAGE = "Usage: /reload mcp [now] or /reload skills"
+
+
+def reload_request(name: str, arg: str) -> tuple[str, bool] | None:
+    """TAL-2820: the reload a typed command asks for, as ``(mode, now)``: ``mcp`` (``now`` when the user typed it) or
+    ``skills``, ``""`` for a /reload naming neither (bare, an unknown mode, or ``mcp always``, whose confirmation policy
+    stays with the Agent's own surfaces). The saved ``/reload-mcp`` and ``/reload-skills`` (either separator) are those
+    modes. None when the command is not a reload."""
+    base = name.strip().lstrip("/").lower().replace("_", "-")
+    words = arg.lower().split()
+    if base in ("reload-mcp", "reload-skills"):
+        words = [base.removeprefix("reload-"), *words]
+    elif base != "reload":
+        return None
+    if words[:1] == ["mcp"] and words[1:] in ([], ["now"]):
+        return "mcp", len(words) == 2
+    return ("skills", False) if words == ["skills"] else ("", False)
+
+
+def _runs_reload_modes(cmd) -> bool:
+    """v0.23.6's /reload carries the mcp and skills reloads; an older Agent's /reload is only its CLI's .env reload."""
+    return cmd.name == "reload" and {"mcp", "skills"} <= set(cmd.subcommands)
+
+
 def _expand_plan(args: str, **_turn) -> str:
     from agent.plan_prompt import build_plan_prompt
 
@@ -153,7 +177,7 @@ def list_commands() -> list[dict[str, Any]]:
         out.append({
             "name": cmd.name, "description": cmd.description, "category": cmd.category, "aliases": list(cmd.aliases),
             "args_hint": cmd.args_hint, "subcommands": list(cmd.subcommands), "cli_only": bool(cmd.cli_only), "gateway_only": bool(cmd.gateway_only),
-            "exec": cmd.name in _ALLOWED, "prompt": _prompt_mode(cmd.name),
+            "exec": cmd.name in _ALLOWED or _runs_reload_modes(cmd), "prompt": _prompt_mode(cmd.name),
         })
     listed = {c["name"] for c in out}
     for name, (description, category, args_hint) in _RUNTIME_COMMANDS.items():
@@ -389,7 +413,10 @@ def _registry_executor(name: str):
 def execute_agent_command(command: str, session_id: str = "", workspace: str = "") -> str | None:
     """Run one of the allowlisted agent-side runtime commands; None when not one."""
     canonical, arg_string = parse_slash_command(command)
-    if canonical not in _ALLOWED:
+    reload = reload_request(canonical, arg_string)
+    if reload is not None and not reload[0]:
+        return RELOAD_USAGE
+    if canonical not in _ALLOWED and reload is None:
         return None
     executor = _registry_executor(canonical) if canonical in _REGISTRY_EXECUTED else None
     if canonical in _REGISTRY_EXECUTED and executor is None:
@@ -399,10 +426,8 @@ def execute_agent_command(command: str, session_id: str = "", workspace: str = "
         from hermes_cli.slash_exec import CommandContext
 
         return str(executor(CommandContext(surface="webui", args=arg_string)).text or "(no output)")
-    if canonical == "reload-mcp":
-        return _reload_mcp()
-    if canonical == "reload-skills":
-        return _reload_skills()
+    if reload is not None:
+        return _reload_mcp() if reload[0] == "mcp" else _reload_skills()
     if canonical == "codex-runtime":
         return _codex_runtime(arg_string)
     return _credits()

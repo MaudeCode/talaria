@@ -16,6 +16,7 @@ import time
 
 from ..errors import InvalidParams
 from ..home import profile_home_param, scoped_home
+from .commands import RELOAD_USAGE, reload_request
 from .connectors import snapshot_view
 
 _ACTIONS = {"snapshot", "watch", "transcript", "context_detail", "submit", "receipt", "cancel", "steer", "steer_queued", "replace_queued", "interrupt", "approval", "clarify",
@@ -28,7 +29,7 @@ _SIDE_EVENTS = {"background.complete", "btw.complete"}
 _REVIEW_EVENT = "review.summary"
 # The owner's own refusals of a command it never ran; any other failure after the dispatch was sent leaves its outcome unknown.
 _COMMAND_REFUSALS = {"unsupported_command", "command_unavailable", "permission_denied", "profile_mismatch", "invalid_params",
-                     "cwd_unavailable", "runtime_draining", "gateway_restarting", "read_only", "not_found"}
+                     "cwd_unavailable", "runtime_draining", "gateway_restarting", "read_only", "not_found", "mcp_servers_unavailable"}
 _COMMAND_NAME = re.compile(r"[A-Za-z][\w-]{0,63}", re.ASCII)
 _COMMAND_OUTPUT_MAX = 64000
 _CONNECTION_ACTIONS = {action for action in _ACTIONS if action.startswith("connection_")}
@@ -271,6 +272,34 @@ def _command_result(value) -> dict | None:
     if value.get("type") in {"send", "skill"}:
         return {"kind": "prompt"}
     return None
+
+
+def _rpc_missing(exc) -> bool:
+    """The owner has no such method: it ran nothing."""
+    return getattr(exc, "code", None) == -32601 or str(exc) in {"unknown_method", "method_not_found"}
+
+
+_NO_RPC = object()
+
+
+async def _reload(client, sid: str, mode: str, now: bool):
+    """TAL-2820: a chat's /reload mcp|skills on its owner's own reload RPC, which v0.23.6's ``command.dispatch`` no longer
+    runs for a chat. An MCP reload asks first, as the owner does, until the user types ``now``. The reply as
+    ``command.dispatch`` would give it; ``_NO_RPC`` only when the owner has no such RPC, so nothing ran."""
+    from hermes_cli.gateway_client import GatewayRPCError
+
+    try:
+        if mode == "skills":
+            value = await client.rpc("skills.reload", session_id=sid, _timeout=115)
+            return {"type": "exec", "output": value.get("output")} if isinstance(value, dict) else value
+        value = await client.rpc("reload.mcp", session_id=sid, **({"confirm": True} if now else {}), _timeout=115)
+    except GatewayRPCError as exc:
+        if _rpc_missing(exc):
+            return _NO_RPC
+        raise
+    if isinstance(value, dict) and value.get("status") == "confirm_required" and isinstance(value.get("message"), str):
+        return {"type": "exec", "output": f"{value['message']}\nSend /reload mcp now to reload."}
+    return {"type": "exec", "output": value.get("message")} if isinstance(value, dict) and value.get("status") == "reloaded" else value
 
 
 def _refused(state: str, reason: str) -> dict:
@@ -750,7 +779,7 @@ async def _attached(ctx, params: dict, home: Path, discovery, *, stored: bool) -
                     launch = {"state": "accepted", "task_id": task_id} if isinstance(task_id, str) and 0 < len(task_id) <= 128 else {"state": "unknown", "task_id": None}
                 except GatewayRPCError as exc:
                     reason = str(exc)
-                    state = "unsupported" if getattr(exc, "code", None) == -32601 or reason in {"unknown_method", "method_not_found", "unsupported_projection"} else (
+                    state = "unsupported" if _rpc_missing(exc) or reason == "unsupported_projection" else (
                         "failed" if reason in {"invalid_params", "permission_denied", "profile_mismatch", "not_found", "runtime_draining"} else "unknown")
                     launch = {"state": state, "task_id": None}
                 except Exception:  # noqa: BLE001 - no native idempotency key: an uncertain reply must never be resent
@@ -766,8 +795,14 @@ async def _attached(ctx, params: dict, home: Path, discovery, *, stored: bool) -
                     return _refused("refused", "owner_changed")
                 # The owner alone resolves the registered command, its access policy, workspace and environment.
                 # No policy override, retry identity or second dispatch: an unknown ACK is reported, never resent.
+                reload = reload_request(params["name"], params["arg"])
+                if reload is not None and not reload[0]:
+                    return {"state": "attached", "reason": None, "snapshot": None, "receipt": None,
+                            "command_result": {"kind": "output", "output": RELOAD_USAGE}}
                 dispatched = True
-                value = await client.rpc("command.dispatch", **common, name=params["name"], arg=params["arg"], _timeout=115)
+                value = await _reload(client, sid, *reload) if reload else _NO_RPC
+                if value is _NO_RPC:
+                    value = await client.rpc("command.dispatch", **common, name=params["name"], arg=params["arg"], _timeout=115)
                 result = _command_result(value)
                 if result is None:
                     return _refused("unavailable", "command_outcome_unknown")

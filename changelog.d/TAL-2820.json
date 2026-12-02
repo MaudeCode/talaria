@@ -1,0 +1,13 @@
+{
+  "entries": [
+    {
+      "category": "Added",
+      "summary": "With Hermes Agent 0.23.6, /reload mcp and /reload skills reload MCP servers and skills in any chat, including chats a native gateway owns; /reload-mcp and /reload-skills keep working.",
+      "highlight": false,
+      "announce": false,
+      "components": [
+        "web"
+      ]
+    }
+  ]
+}
