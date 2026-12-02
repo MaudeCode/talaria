@@ -1,10 +1,15 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import type { PlanUsage } from '@maudecode/talaria-web-contracts'
 import { describe, expect, it } from 'vitest'
 import { FakeSidecar } from '../sidecar/fake.js'
 import { bootTestServer } from '../test/harness.js'
 
 const native = JSON.parse(readFileSync(new URL('../../../../../contracts/fixtures/plan-allowance.json', import.meta.url), 'utf8')) as Record<string, unknown>
+const windowPlan = JSON.parse(readFileSync(new URL('../../../../sidecar/tests/fixtures/nous-window-plan-v0.23.6.json', import.meta.url), 'utf8')) as {
+  models: string[]
+  plan_usage: Omit<PlanUsage, 'top_tier_model_ids'>
+}
 
 async function setup() {
   let current = native
@@ -34,6 +39,33 @@ describe('native plan allowance (TAL-1508)', () => {
       expect(group.sections?.map((section) => [section.kind, section.model_ids])).toEqual([
         ['recommended', ['included']], ['other', ['saved-outside-catalog', 'large', 'free']],
       ])
+    } finally { await s.close() }
+  })
+
+  it.each([
+    { remaining: 0.7, creditsPay: true, state: 'included' },
+    { remaining: 0, creditsPay: true, state: 'credits' },
+    { remaining: 0, creditsPay: false, state: 'blocked' },
+  ])('projects a cold v0.23.6 window catalog with $remaining left and credits=$creditsPay', async ({ remaining, creditsPay, state }) => {
+    const { s, home, setSnapshot } = await setup()
+    setSnapshot({
+      model_ids: [...windowPlan.models, 'unavailable'], metadata_status: 'current',
+      plan_usage: { ...windowPlan.plan_usage, top_tier_model_ids: [], credits_pay: creditsPay,
+        gauges: windowPlan.plan_usage.gauges.map((gauge) => gauge.scope === 'all' ? { ...gauge, left_fraction: remaining } : gauge),
+      },
+      usage_levels: { free: 'free', subscribed: 'free' },
+      usage_window_model_ids: [...windowPlan.models, 'unavailable'], unavailable_model_ids: ['unavailable'],
+    })
+    try {
+      const g = (await s.deps.catalog.pickerModels(home, 'default')).groups.find((group) => group.provider_id === 'nous')!
+      expect(g.plan_usage?.gauges.find((gauge) => gauge.scope === 'all')?.left_fraction).toBe(remaining)
+      const allowance = (id: string) => g.models.find((model) => model.bare_id === id)?.allowance
+      expect(allowance('included')).toMatchObject({ state, usage_level: null })
+      expect(allowance('without-multiplier')).toMatchObject({ state, usage_level: null })
+      expect(allowance('free')).toMatchObject({ state: 'free', usage_level: 'free' })
+      expect(allowance('subscribed')).toMatchObject({ state: 'free', usage_level: null })
+      expect(allowance('unavailable')).toMatchObject({ state: 'blocked' })
+      expect(allowance('saved-outside-catalog')).toMatchObject({ state: 'unknown', resets_at_ms: null })
     } finally { await s.close() }
   })
   it.each([[true, 'credits'], [false, 'blocked'], [null, 'unknown']] as const)('uses only native credits_pay=%s for exhausted allowance', async (credits, state) => {

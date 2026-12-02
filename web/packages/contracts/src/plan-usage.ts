@@ -19,5 +19,7 @@ export const ModelAllowanceSnapshotSchema = z.object({
   metadata_status: z.enum(['current', 'pending', 'stale', 'error', 'unsupported']).optional(),
   plan_usage: PlanUsageSchema.nullable().optional(),
   usage_levels: z.record(z.string(), z.enum(['free', 'low', 'medium', 'top_tier'])).optional(),
+  /** Confirmed native model IDs for all-scope window plans. Omitted for legacy tier-based plans. */
+  usage_window_model_ids: z.array(z.string()).optional(),
   unavailable_model_ids: z.array(z.string()).optional(), allowance_pending: z.boolean().optional(), free_tier: z.boolean().nullable().optional(),
 })

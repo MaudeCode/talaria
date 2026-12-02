@@ -1538,18 +1538,21 @@ export class ProviderCatalog {
       || plan?.gauges.some((g) => g.resets_at_ms !== null && g.resets_at_ms <= this.deps.now() * 1000) === true
     group.plan_stale = stale
     if (!stale && snapshot.plan_usage === null && !Object.keys(snapshot.usage_levels ?? {}).length && !snapshot.unavailable_model_ids?.length) return
+    const windowModels = snapshot.usage_window_model_ids && new Set(snapshot.usage_window_model_ids)
     for (const entry of group.models) {
       const id = parseProviderQualifiedModel(entry.id)?.[0] ?? entry.id
       const level = snapshot.usage_levels?.[id] ?? (plan?.top_tier_model_ids.includes(id) ? 'top_tier' : null)
-      const gauges = plan?.gauges.filter((g) => g.scope === 'all' || g.scope === 'top_tier' && level === 'top_tier') ?? []
+      const unavailable = snapshot.unavailable_model_ids?.includes(id)
+      const eligible = windowModels ? windowModels.has(id) && level !== 'free' && !unavailable : level !== null
+      const gauges = plan?.gauges.filter((g) => windowModels ? eligible && g.scope === 'all' : g.scope === 'all' || g.scope === 'top_tier' && level === 'top_tier') ?? []
       const expired = gauges.some((g) => g.resets_at_ms !== null && g.resets_at_ms <= this.deps.now() * 1000)
       const exhausted = gauges.filter((g) => g.left_fraction <= 0)
       const reset = exhausted.length && exhausted.every((g) => g.resets_at_ms !== null) ? Math.max(...exhausted.map((g) => g.resets_at_ms!)) : null
       let state: ModelAllowance['state'] = 'unknown'
       if (!stale && !expired) {
         if (level === 'free') state = 'free'
-        else if (snapshot.unavailable_model_ids?.includes(id) || level !== null && plan?.paused_reason) state = 'blocked'
-        else if (plan && level !== null && gauges.some((g) => g.scope === 'all')) state = exhausted.length
+        else if (unavailable || eligible && plan?.paused_reason) state = 'blocked'
+        else if (plan && eligible && gauges.some((g) => g.scope === 'all')) state = exhausted.length
           ? plan.credits_pay === true ? 'credits' : plan.credits_pay === false ? 'blocked' : 'unknown'
           : 'included'
       }

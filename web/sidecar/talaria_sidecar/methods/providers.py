@@ -369,11 +369,23 @@ def model_allowance_snapshot(provider_id: str, *, force_refresh: bool) -> dict:
         pending = row.get("pricing_pending") is True or row.get("free_tier_pending") is True
         plan = row.get("plan_usage")
         fresh = nous_picker_usage() if isinstance(plan, dict) else None
+        levels = row.get("usage_levels") or {}
+        window = {}
+        if isinstance(plan, dict) and "top_tier_model_ids" not in plan:
+            plan = {**plan, "top_tier_model_ids": []}
+            free = row.get("usage_free_models")
+            models = row.get("models")
+            # Completed window metadata covers the native catalog, including rows without a price multiplier.
+            eligible = [mid for mid in models if isinstance(mid, str)] if isinstance(free, list) and isinstance(models, list) else []
+            window["usage_window_model_ids"] = eligible
+            known = set(eligible)
+            levels = {mid: "free" for mid in free if isinstance(mid, str) and mid in known} if eligible else {}
         return {
             "metadata_status": "pending" if pending else "stale" if plan and fresh is None else "current",
             "plan_usage": plan if isinstance(plan, dict) else None,
-            "usage_levels": {mid: level for mid, level in (row.get("usage_levels") or {}).items()
+            "usage_levels": {mid: level for mid, level in levels.items()
                              if isinstance(mid, str) and level in ("free", "low", "medium", "top_tier")},
+            **window,
             "unavailable_model_ids": [mid for mid in row.get("unavailable_models", []) if isinstance(mid, str)] if not pending else [],
             "allowance_pending": pending,
             "free_tier": row.get("free_tier") if isinstance(row.get("free_tier"), bool) else None,
