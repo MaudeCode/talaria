@@ -396,9 +396,9 @@ def _command_refusal(command: str) -> str | None:
     """The Agent's own pre-exec guard on a command for the host terminal, as its terminal tool runs it on this turn's
     thread: hardline floors, allowlists, approval mode and, with someone there to answer, the approval card. The tool's
     refusal JSON, or None when the command may run."""
-    from tools.approval import check_all_command_guards
+    from .runtime import agent_module
 
-    approval = check_all_command_guards(command, "local")
+    approval = agent_module("approval.gate", "tools.approval").check_all_command_guards(command, "local")
     if approval.get("approved"):
         return None
     description = approval.get("description") or "command flagged"

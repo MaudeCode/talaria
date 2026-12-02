@@ -33,7 +33,7 @@ from .. import agent_store
 from ..errors import InvalidParams, RpcError
 from ..home import _scope_stamp, profile_home_param, scoped_home, session_workspace
 from ..rpc import CallContext, WakeEvent
-from ..runtime import agent_mcp
+from ..runtime import agent_mcp, agent_module
 from .checkpoints import checkpoint_kwargs
 from .providers import context_window_source, require_runtime_ownership, runtime_failure
 from .state_db import release_all, release_home, release_session_db
@@ -686,9 +686,7 @@ def _clarify_timeout(params: dict) -> int:
             return int(explicit)
         except (TypeError, ValueError):
             pass
-    from tools.clarify_gateway import get_clarify_timeout
-
-    return int(get_clarify_timeout())
+    return int(agent_module("approval.clarify_gateway", "tools.clarify_gateway").get_clarify_timeout())
 
 
 # TAL-2053: proposals and secret requests are not clarify questions; reading a diff or fetching a key takes longer
@@ -824,12 +822,12 @@ def _turn_identity(session_id: str, workspace: str):
     from gateway import session_context as sc
     from hermes_cli.profiles import get_active_profile_name
     from hermes_constants import get_hermes_home, profile_name_for_home
-    from tools.approval_context import reset_current_session_key, set_current_session_key
+    context = _approval_context()
 
     # The persistent Docker sandbox is keyed by the profile name; unbound, every profile reuses "default".
     profile = profile_name_for_home(get_hermes_home()) or get_active_profile_name()
-    token = set_current_session_key(session_id)
-    resets: list = [lambda: reset_current_session_key(token)]
+    token = context.set_current_session_key(session_id)
+    resets: list = [lambda: context.reset_current_session_key(token)]
     pairs = [
         (sc._SESSION_KEY, session_id), (sc._SESSION_UI_SESSION_ID, session_id), (sc._SESSION_PLATFORM, "webui"),
         (sc._SESSION_CHAT_ID, session_id), (sc._SESSION_ID, session_id), (sc._SESSION_PROFILE, profile),
@@ -1846,15 +1844,23 @@ def _offer_allowed_scopes(payload: dict) -> None:
         payload["can_enable_yolo"] = False
 
 
+def _approval():
+    return agent_module("approval.gate", "tools.approval")
+
+
+def _approval_context():
+    return agent_module("approval.context", "tools.approval_context")
+
+
 def _approval_notifier(session_id: str, emit):
     """The Agent's gateway notify callback for one turn: emits each parked approval, then ``approval_resolved``
     (id plus the Agent's reason) once its wait ends by any path, an ``approvals.timeout`` expiry included (TAL-514)."""
     try:
-        from tools.approval import register_gateway_settle
+        register_gateway_settle = getattr(_approval(), "register_gateway_settle", None)
     except Exception:  # noqa: BLE001
         register_gateway_settle = None
     try:
-        from tools.approval_context import _approval_tool_call_id
+        _approval_tool_call_id = getattr(_approval_context(), "_approval_tool_call_id", None)
     except Exception:  # noqa: BLE001
         _approval_tool_call_id = None
 
@@ -2295,7 +2301,8 @@ def start(ctx: CallContext, params: dict) -> dict:  # noqa: PLR0915 - one turn, 
 
         # Approval bridge: the Agent parks dangerous commands in its gateway queue and calls back here.
         try:
-            from tools.approval import register_gateway_notify, unregister_gateway_notify
+            approval = _approval()
+            register_gateway_notify, unregister_gateway_notify = approval.register_gateway_notify, approval.unregister_gateway_notify
         except Exception:  # noqa: BLE001
             register_gateway_notify = unregister_gateway_notify = None
         approval_cb = _approval_notifier(session_id, emit) if register_gateway_notify is not None else None
@@ -2969,8 +2976,7 @@ def register(registry) -> None:
             # The server does not wait for an eviction; the cancels finish on their own.
             _cancel_background_reviews(([(entry[0], entry[2])] if entry else []) + ([(run.agent, run.home)] if run else []), "session deleted or cleared")
             try:
-                from tools.approval import clear_session
-                clear_session(session_id)
+                _approval().clear_session(session_id)
             except Exception:  # noqa: BLE001
                 pass
             # TAL-887: a password manager this session unlocked locks again with it; other sessions keep theirs.
@@ -3059,7 +3065,7 @@ def register(registry) -> None:
         if choice not in ("once", "session", "always", "deny"):
             raise InvalidParams(f"Invalid choice: {choice}")
         try:
-            from tools import approval as approval_mod
+            approval_mod = _approval()
         except Exception as exc:  # noqa: BLE001
             raise RpcError(f"approval module unavailable: {exc}", condition="agent_unavailable") from exc
         with scoped_home(profile_home_param(params)):
@@ -3096,7 +3102,7 @@ def register(registry) -> None:
     def approval_pending_(ctx: CallContext, params: dict) -> dict:
         session_id = str(params.get("session_id") or "").strip()
         try:
-            from tools.approval import list_gateway_approvals
+            list_gateway_approvals = _approval().list_gateway_approvals
         except Exception as exc:  # noqa: BLE001
             raise RpcError(f"approval module unavailable: {exc}", condition="agent_unavailable") from exc
         return {"pending": list_gateway_approvals(session_id)}
@@ -3106,7 +3112,9 @@ def register(registry) -> None:
         session_id = str(params.get("session_id") or "").strip()
         enabled = bool(params.get("enabled"))
         try:
-            from tools.approval import disable_session_yolo, enable_session_yolo, is_session_yolo_enabled, resolve_gateway_approval
+            approval = _approval()
+            disable_session_yolo, enable_session_yolo = approval.disable_session_yolo, approval.enable_session_yolo
+            is_session_yolo_enabled, resolve_gateway_approval = approval.is_session_yolo_enabled, approval.resolve_gateway_approval
         except Exception as exc:  # noqa: BLE001
             raise RpcError(f"approval module unavailable: {exc}", condition="agent_unavailable") from exc
         (enable_session_yolo if enabled else disable_session_yolo)(session_id)

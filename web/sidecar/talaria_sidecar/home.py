@@ -194,9 +194,10 @@ def _terminal_scope(home: Path, stamp: tuple | None = None):
     """Install ``home``'s terminal policy for the call; a policy file that cannot be read refuses terminal execution."""
     named = _is_named_profile(home)
     try:
-        from tools.terminal_scope import (
-            TerminalPolicyRefusal, TerminalPolicyUnavailable, build_profile_terminal_scope, reset_terminal_scope, set_terminal_scope,
-        )
+        from .runtime import agent_module
+
+        scope = agent_module("terminal_backends.terminal_scope", "tools.terminal_scope")
+        TerminalPolicyRefusal, TerminalPolicyUnavailable = scope.TerminalPolicyRefusal, scope.TerminalPolicyUnavailable
     except Exception:  # noqa: BLE001 - older Agent without terminal scopes
         if named:
             raise RpcError(
@@ -218,15 +219,15 @@ def _terminal_scope(home: Path, stamp: tuple | None = None):
     try:
         policy = _cached_scope(
             home, "terminal", stamp, (launch, str(Path.home())),
-            lambda: build_profile_terminal_scope(home, env_overlay=launch),
+            lambda: scope.build_profile_terminal_scope(home, env_overlay=launch),
         )
     except (OSError, TerminalPolicyUnavailable) as exc:
         policy = TerminalPolicyRefusal(str(exc))
-    token = set_terminal_scope(policy)
+    token = scope.set_terminal_scope(policy)
     try:
         yield
     finally:
-        reset_terminal_scope(token)
+        scope.reset_terminal_scope(token)
 
 
 def profile_home_param(params: dict, key: str = "profile_home") -> Path:
@@ -246,7 +247,9 @@ def _recover_processes(home: Path) -> None:
         if key in _RECOVERED_HOMES:
             return
         try:
-            from tools import process_registry as registry_module
+            from .runtime import agent_module
+
+            registry_module = agent_module("terminal_backends.process_registry", "tools.process_registry")
 
             # The Agent reads an unreadable or malformed checkpoint as "nothing to recover"; that must not count as recovered.
             checkpoint = registry_module._checkpoint_path()

@@ -661,7 +661,7 @@ def update_plugin(key: str, accept_caution: bool, consent_token: str | None = No
     if target.parent != (get_hermes_home() / "plugins").resolve():
         raise InvalidParams("Only profile-installed plugins can be updated")
     from pm.store import tree_digest
-    from tools.plugin_guard import format_scan_report
+    from hermes_cli.plugins_install_scan import format_scan_report
 
     def installed_identity():
         return (str(get_hermes_home().resolve()), str(target.resolve()), found[5], tree_digest(target),

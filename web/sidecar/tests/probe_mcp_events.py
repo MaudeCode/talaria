@@ -28,6 +28,7 @@ def configure(public_url=None):
 home.mkdir(parents=True, exist_ok=True)
 configure()
 from talaria_sidecar.home import scoped_home  # noqa: E402
+from talaria_sidecar.runtime import moved_agent_module  # noqa: E402
 from talaria_sidecar.methods.mcp import events  # noqa: E402
 
 servers = {"events": {"command": "stub", "events": True}}
@@ -60,16 +61,17 @@ with scoped_home(home):
 assert plain == {"name": "plain", "utilities": 0, "subscriptions": fixture["opt_out"]["data"]["servers"][0]["subscriptions"]}, plain
 
 # Native utilities stay callable through the Agent's own dispatch and consent gate.
+CONSENT = f"{moved_agent_module('approval.prompt', 'tools.approval_prompt')}.request_elicitation_consent"
 asked = []
 def answer(value):
     def respond(*args, **kwargs):
         asked.append(kwargs.get("surface"))
         return value
     return respond
-with scoped_home(home), patch("tools.approval_prompt.request_elicitation_consent", side_effect=answer("decline")):
+with scoped_home(home), patch(CONSENT, side_effect=answer("decline")):
     refused = json.loads(registry.dispatch("mcp__events__subscribe_event", {"name": "tick"}))
 assert "did not approve" in refused["error"], refused
-with scoped_home(home), patch("tools.approval_prompt.request_elicitation_consent", side_effect=answer("accept")):
+with scoped_home(home), patch(CONSENT, side_effect=answer("accept")):
     blocked = json.loads(registry.dispatch("mcp__events__subscribe_event", {"name": "tick"}))
 assert "public_url" in json.dumps(blocked), blocked
 with scoped_home(home):

@@ -4,7 +4,6 @@ routing; the sidecar drains and formats registry events."""
 
 from __future__ import annotations
 
-import importlib
 import json
 import logging
 import queue
@@ -18,31 +17,25 @@ from pathlib import Path
 from ..errors import InvalidParams, RpcError
 from ..home import _PROCESS_HOME, _is_named_profile, profile_home_param, scoped_home
 from ..rpc import CallContext
+from ..runtime import agent_module
 
 log = logging.getLogger("talaria_sidecar.process")
 
 
-def _agent_module(current: str, legacy: str):
-    """Resolve a module moved in Agent 0.23.6. A broken native import must surface its own error."""
-    try:
-        return importlib.import_module(current)
-    except ModuleNotFoundError as exc:
-        if not exc.name or (exc.name != current and not current.startswith(exc.name + ".")):
-            raise
-    return importlib.import_module(legacy)
-
-
 def _registry():
     try:
-        from tools.process_registry import process_registry
+        return _process_registry_module().process_registry
     except Exception:  # noqa: BLE001
         return None
-    return process_registry
+
+
+def _process_registry_module():
+    return agent_module("terminal_backends.process_registry", "tools.process_registry")
 
 
 def _is_child_process(row: dict) -> bool:
     """TAL-933: a subagent's own process notice, which the server surfaces only when the owning profile opts in."""
-    notices = _agent_module("agent.completion_notices.rendering", "tools.process_registry_notifications")
+    notices = agent_module("agent.completion_notices.rendering", "tools.process_registry_notifications")
     return bool(notices.is_child_process_notification(row))
 
 
@@ -100,7 +93,7 @@ def _publish_recovered_exits(registry) -> None:
             continue
         try:
             # Best effort, as in the Agent: a durable result must not block the live completion.
-            results = _agent_module("terminal_backends.process_registry_results", "tools.process_registry_results")
+            results = agent_module("terminal_backends.process_registry_results", "tools.process_registry_results")
             with scoped_home(home, load_plugins=False, recover_processes=False):
                 results.save_completed_result(session)
         except Exception:  # noqa: BLE001
@@ -356,11 +349,11 @@ def consumed_ids(process_ids: list[str]) -> list[str]:
 
 def _delivery_api():
     """The Agent's durable delivery ledger and live delegation records."""
-    return _agent_module("agent.subagents.background", "tools.async_delegation")
+    return agent_module("agent.subagents.background", "tools.async_delegation")
 
 
 def _subagent_registry():
-    return _agent_module("agent.subagents.registry", "tools.delegate_tool_registry")
+    return agent_module("agent.subagents.registry", "tools.delegate_tool_registry")
 
 
 def _ledger_event(evt: dict) -> dict:
@@ -415,9 +408,7 @@ def defer_delivery(evt: dict, claim_id: str) -> bool:
 def format_notification(evt: dict) -> str:
     if evt.get("type") in ("async_delegation", "heartbeat", "watch_match", "watch_disabled", "watch_overflow_tripped", "watch_overflow_released"):
         try:
-            from tools import process_registry
-
-            return process_registry.format_process_notification(evt) or ""
+            return _process_registry_module().format_process_notification(evt) or ""
         except Exception:  # noqa: BLE001
             return ""
     if evt.get("type") != "completion":
@@ -523,9 +514,7 @@ def output_tail(buffer) -> str:
     """TAL-2340: a running process's latest output line: the last non-empty line of its rolling buffer without escape
     sequences (a `\r` redraw counts as a line, so a progress bar shows its last frame), bounded for transfer. The server
     redacts and caps what clients show."""
-    from tools.ansi_strip import strip_ansi
-
-    text = strip_ansi(buffer[-_TAIL_SCAN:] if isinstance(buffer, str) else "")
+    text = agent_module("utils.text", "tools.ansi_strip").strip_ansi(buffer[-_TAIL_SCAN:] if isinstance(buffer, str) else "")
     return next((line.strip()[:_TAIL_LINE] for line in reversed(text.splitlines()) if line.strip()), "")
 
 

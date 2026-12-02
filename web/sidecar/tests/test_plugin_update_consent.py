@@ -60,9 +60,8 @@ def plugin_update(monkeypatch, tmp_path):
     module("hermes_constants", get_hermes_home=lambda: state["home"])
     module("pm")
     module("pm.store", tree_digest=lambda _: state["digest"])
-    module("tools")
-    module("tools.plugin_guard", format_scan_report=lambda scan: scan.report)
     module("hermes_cli")
+    module("hermes_cli.plugins_install_scan", format_scan_report=lambda scan: scan.report)
     module("hermes_cli.plugins", discover_plugins=lambda **_: effects.append("rediscovered"))
     # Every supported Agent ships both; a Git install has no catalog record, and the unattended fixture models the lock.
     module("hermes_cli.plugins_cmd_catalog", catalog_install_record=lambda target: None)

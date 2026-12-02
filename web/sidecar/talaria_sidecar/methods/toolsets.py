@@ -22,8 +22,10 @@ def catalog(override) -> dict:
     from hermes_cli import tools_config
     from hermes_cli.plugins import discover_plugins
     from model_tools import get_tool_definitions
-    import toolsets
-    from toolsets import get_all_toolsets, resolve_toolset
+    from ..runtime import agent_module
+
+    toolsets = agent_module("tools.toolsets", "toolsets")
+    get_all_toolsets, resolve_toolset = toolsets.get_all_toolsets, toolsets.resolve_toolset
     from .chat import _profile_toolsets
     from .commands import discover_profile_mcp_tools
 

@@ -72,8 +72,7 @@ def catalog(monkeypatch, tmp_path):
     module('pm')
     module('pm.plugin_declarations', read_python_declaration=lambda _: SimpleNamespace(install_requirements=state['deps']))
     module('pm.workspace', enabled_plugin_dirs=lambda **_: {state['home'] / 'plugins' / 'probe'} if state['selected'] else set())
-    module('tools')
-    module('tools.plugin_guard', format_scan_report=lambda s: s.report)
+    module('hermes_cli.plugins_install_scan', format_scan_report=lambda s: s.report)
     return state, effects, Entry
 
 
