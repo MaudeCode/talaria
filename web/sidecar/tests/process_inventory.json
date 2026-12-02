@@ -2130,7 +2130,7 @@
     },
     "tests/test_process_child_notifications.py::test_the_installed_agent_classifies_drained_events": {
       "layer": "compatibility",
-      "reason": "The Agent's tools.process_registry_notifications.is_child_process_notification, run in an Agent interpreter, must classify every row of the shared EVENTS table as _event_row reports it.",
+      "reason": "The installed Agent's completion classifier must mark child notices through Talaria's event projection. A fake cannot catch a moved Agent module.",
       "cases": [
         ""
       ]
@@ -2255,7 +2255,7 @@
     },
     "tests/test_process_recovery.py::test_startup_recovery_reports_an_inactive_profiles_exit_before_that_profile_is_used": {
       "layer": "compatibility",
-      "reason": "process.recover re-adopts an inactive profile's real checkpoint through the Agent's registry, so its process exit is reported before that profile is used.",
+      "reason": "process.recover re-adopts an inactive profile's real checkpoint. The exit reaches the launch profile's drain while the Agent retains its receipt only in the adopting profile.",
       "cases": [
         ""
       ]
@@ -2266,6 +2266,13 @@
       "cases": [
         "[entry]",
         "[json]"
+      ]
+    },
+    "tests/test_process_stop.py::test_split_delegation_never_interrupts_sibling_unit": {
+      "layer": "compatibility",
+      "reason": "The installed Agent's dispatch ledger, live delegation snapshot and child registry must let Talaria stop only the selected unit's owned children. The child agents are inert recorders.",
+      "cases": [
+        ""
       ]
     },
     "tests/test_profile_containment.py::test_profile_scans_skip_entries_that_escape_the_profiles_root": {

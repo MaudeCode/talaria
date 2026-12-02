@@ -82,6 +82,9 @@ def test_startup_recovery_reports_an_inactive_profiles_exit_before_that_profile_
         # The server drains only the active profile; the work profile is never entered after startup.
         evt = _drain_until(sidecar, hermes_home, "proc_work")
         assert (evt["type"], evt["session_key"]) == ("completion", "web-b")
+        receipt = json.loads((other / "logs/process-results/proc_work.json").read_text())
+        assert (receipt["id"], receipt["session_key"], receipt["exit_code"]) == ("proc_work", "web-b", None)
+        assert not (hermes_home / "logs/process-results/proc_work.json").exists()
         assert recovered.get("result") == {"homes": 2}, recovered
     finally:
         sidecar.close()
@@ -138,13 +141,13 @@ class _Registry:
         self.published.append(session.id)
 
 
-def test_recovered_exits_are_reported_once_and_never_after_a_collected_exit(monkeypatch) -> None:
+def test_recovered_exits_are_reported_once_and_never_after_a_collected_exit(monkeypatch, tmp_path) -> None:
     from talaria_sidecar.methods import process
 
     monkeypatch.setattr(process, "_RECOVERED", {})
     gone, killed = _Session("proc_gone"), _Session("proc_killed")
     registry = _Registry(gone, killed)
-    process.track_recovered(registry)
+    process.track_recovered(registry, tmp_path)
     gone.exited = True  # pruned by the Agent: no exit status
     killed.exited, killed.exit_code, killed._finish_claimed = True, -15, True  # killed: the Agent queued its own
     registry._running.pop("proc_gone")

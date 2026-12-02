@@ -1,0 +1,10 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Background process completions and recovered results work with Hermes Agent 0.23.6.",
+      "highlight": false,
+      "components": ["web"]
+    }
+  ]
+}
