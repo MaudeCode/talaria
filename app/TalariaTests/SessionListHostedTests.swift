@@ -2193,17 +2193,26 @@ final class RegularSplitHostedTests: XCTestCase {
         _ = try await requireElement(in: window, "The chat never opened beside the list", where: FixtureApp.isLoadedTranscriptRow)
         let controller = try XCTUnwrap(HostedAccessibility.splitViewController(under: window.rootViewController))
         let split = Split(fixture: fixture, window: window, controller: controller)
-        var previous: [CGRect] = []
-        var stable = 0
-        let laidOut = await awaitCondition {
+        _ = try await requireElement(in: window, label: "Send", "The chat's composer never mounted")
+        // Settled means unchanged for awaitQuiet's window, never for a count of polls: each poll walks the window's
+        // accessibility tree, which a loaded runner can take a second over, and the column and composer then had to
+        // hold still through six slow polls inside the 10 s ceiling (TAL-2805).
+        let names = ["primary column", "secondary column", "Send"]
+        var last: [CGRect] = []
+        var changes: [String] = []
+        let settled = await awaitQuiet { () -> [CGRect] in
             let frames = [controller.viewController(for: .primary)?.view.frame ?? .null,
                           controller.viewController(for: .secondary)?.view.frame ?? .null,
                           HostedAccessibility.element(in: window, label: "Send")?.accessibilityFrame ?? .null]
-            stable = frames == previous ? stable + 1 : 0
-            previous = frames
-            return stable >= 5 && !frames.contains(.null)
+            if !last.isEmpty, frames != last {
+                let moved = names.indices.filter { frames[$0] != last[$0] }.map { "\(names[$0]) \(last[$0]) -> \(frames[$0])" }
+                changes = Array((changes + [moved.joined(separator: ", ")]).suffix(4))
+            }
+            last = frames
+            return frames
         }
-        XCTAssertTrue(laidOut, "The native column and composer did not finish their entry")
+        XCTAssertTrue(settled.map { !$0.contains(.null) } ?? false,
+                      "The native column and composer did not finish their entry; last changes: \(changes)")
         XCTAssertEqual(split.showsSidebar, divisions?.isEmpty == false || (size.width >= 900 && size.width > size.height))
         return split
     }
