@@ -429,12 +429,14 @@ public struct MeteringStreamEvent: Decodable, Equatable, Sendable {
     let isTokensPerSecondAvailable: Bool?
     let isEstimated: Bool?
     let sessionId: String?
+    let usage: ContextWindowSnapshot?
 
     enum CodingKeys: String, CodingKey {
         case tokensPerSecond = "tps"
         case isTokensPerSecondAvailable = "tps_available"
         case isEstimated = "estimated"
         case sessionId = "session_id"
+        case usage
     }
 
     init(
@@ -447,6 +449,7 @@ public struct MeteringStreamEvent: Decodable, Equatable, Sendable {
         self.isTokensPerSecondAvailable = isTokensPerSecondAvailable
         self.isEstimated = isEstimated
         self.sessionId = sessionId
+        usage = nil
     }
 
     public init(from decoder: Decoder) throws {
@@ -455,6 +458,7 @@ public struct MeteringStreamEvent: Decodable, Equatable, Sendable {
         isTokensPerSecondAvailable = container.decodeLossyBoolIfPresent(forKey: .isTokensPerSecondAvailable)
         isEstimated = container.decodeLossyBoolIfPresent(forKey: .isEstimated)
         sessionId = container.decodeLossyStringIfPresent(forKey: .sessionId)
+        usage = try? container.decodeIfPresent(ContextWindowSnapshot.self, forKey: .usage)
     }
 
     var displayableTokensPerSecond: Double? {

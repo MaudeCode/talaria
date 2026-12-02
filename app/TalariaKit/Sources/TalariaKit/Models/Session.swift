@@ -1012,6 +1012,7 @@ public struct SessionDetail: Decodable, Equatable, Identifiable, Sendable {
     public let contextWindowTokens: Int?
     public let contextUsagePercent: Int?
     public let contextThresholdPercent: Int?
+    public let promptCache: PromptCacheStatus?
     let isCliSession: Bool?
     let sourceTag: String?
     let rawSource: String?
@@ -1100,6 +1101,7 @@ public struct SessionDetail: Decodable, Equatable, Identifiable, Sendable {
         case contextWindowTokens
         case contextUsagePercent
         case contextThresholdPercent
+        case promptCache
         case isCliSession
         case sourceTag
         case rawSource
@@ -1186,6 +1188,7 @@ public struct SessionDetail: Decodable, Equatable, Identifiable, Sendable {
         contextWindowTokens = container.decodeLossyIntIfPresent(forKey: .contextWindowTokens)
         contextUsagePercent = container.decodeLossyIntIfPresent(forKey: .contextUsagePercent)
         contextThresholdPercent = container.decodeLossyIntIfPresent(forKey: .contextThresholdPercent)
+        promptCache = try? container.decodeIfPresent(PromptCacheStatus.self, forKey: .promptCache)
         isCliSession = container.decodeLossyBoolIfPresent(forKey: .isCliSession)
         sourceTag = container.decodeLossyStringIfPresent(forKey: .sourceTag)
         rawSource = container.decodeLossyStringIfPresent(forKey: .rawSource)

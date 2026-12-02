@@ -1,0 +1,10 @@
+{
+  "entries": [
+    {
+      "category": "Added",
+      "summary": "See when a chat's prompt cache is warm or cold from the composer.",
+      "highlight": false,
+      "announce": false
+    }
+  ]
+}

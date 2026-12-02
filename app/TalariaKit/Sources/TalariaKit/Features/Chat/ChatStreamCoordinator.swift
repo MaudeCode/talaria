@@ -78,6 +78,7 @@ public protocol ChatStreamCoordinatorDelegate: AnyObject {
     func streamCoordinatorApplyDone(_ payload: DoneStreamEvent) -> Bool
     func streamCoordinatorApplySettledSession(_ session: SessionDetail)
     func streamCoordinatorApplySessionSnapshot(_ session: SessionDetail, replayGap: Bool)
+    func streamCoordinatorApplyPromptCacheMetering(_ usage: ContextWindowSnapshot)
     func streamCoordinatorApplyApprovalUpdate(_ update: ApprovalPendingResponse)
     func streamCoordinatorApplyClarificationUpdate(_ update: ClarificationPendingResponse)
     func streamCoordinatorApplyConnectionOperation(_ view: ConnectorOperationView)
@@ -821,6 +822,10 @@ public final class ChatStreamCoordinator {
                 break
             }
             liveTokensPerSecond = payload.displayableTokensPerSecond
+            if let sessionID = payload.sessionId, sessionID == delegate?.streamCoordinatorSessionID,
+               let usage = payload.usage, usage.promptCache != nil {
+                delegate?.streamCoordinatorApplyPromptCacheMetering(usage)
+            }
         case .done(let payload):
             applyRunStatus(nil, hasServerField: true)
             compressionStartedAt = nil

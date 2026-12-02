@@ -33,7 +33,8 @@ enum SessionEventFrameDecoder {
         }
         if ["session-updated", "server_turn_started", "bg_task_complete", "process_complete"].contains(eventType) {
             guard let sessionID = payload.session_id, !sessionID.isEmpty else { return .ignored }
-            return .changed(.changed(reason: eventType, sessionID: sessionID))
+            let source: String? = if case .string(let hint)? = payload.source { hint } else { nil }
+            return .changed(.changed(reason: eventType, sessionID: sessionID, source: source))
         }
         guard eventType == "sessions_changed" else { return .ignored }
         return .changed(.changed(reason: payload.reason, sessionID: payload.session_id))
@@ -42,6 +43,7 @@ enum SessionEventFrameDecoder {
     private struct Payload: Decodable {
         let reason: String?
         let session_id: String?
+        let source: JSONValue?
     }
 }
 

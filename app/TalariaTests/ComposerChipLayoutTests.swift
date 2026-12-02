@@ -53,6 +53,59 @@ final class ComposerChipLayoutTests: XCTestCase {
         }
     }
 
+    func testPromptCacheFitsTheExistingContextButton() async throws {
+        let fixture = try FixtureApp(for: self)
+        let session = try await fixture.session()
+        let model = fixture.chatViewModel(session)
+        func load(_ cache: [String: Any]?) async throws {
+            var detail: [String: Any] = [
+                "session_id": UITestFixtureURLProtocol.sessionID, "title": "Cache check",
+                "context_usage_percent": 50, "context_used_tokens": 64_000, "context_window_tokens": 128_000,
+                "messages": [
+                    ["role": "user", "content": "What does the context chip show?", "message_id": "cache-question"],
+                    ["role": "assistant", "content": "The ring shows how much of the context window is used.", "message_id": "cache-reply"]
+                ]
+            ]
+            detail["prompt_cache"] = cache
+            let response = try JSONSerialization.data(withJSONObject: ["session": detail])
+            UITestFixtureURLProtocol.sessionDetail.withLock { $0 = response }
+            await model.loadMessages()
+        }
+
+        try await renderHostedPage("composer-cache-gallery") {
+            fixture.chat(session, viewModel: model, loadsInitialMessages: false)
+        } inspect: { window, variant in
+            try await load(nil)
+            let original = try await requireElement(in: window) {
+                $0.accessibilityLabel == "Context usage" && $0.accessibilityValue == "50 percent"
+            }
+            let frame = original.accessibilityFrame
+            attachHostedScreenshot(window, name: "composer-cache-unknown-\(variant.name)")
+
+            // The server's clock is behind this simulator, but its duration still has plenty of time left.
+            let deadline = Date.now.addingTimeInterval(-60)
+            try await load(["state": "live", "warm_until": deadline.timeIntervalSince1970, "remaining_seconds": 750])
+            let warm = try await requireElement(in: window) {
+                $0.accessibilityLabel == "Context usage" && $0.accessibilityValue?.contains("Prompt cache warm for about") == true
+            }
+            XCTAssertEqual(warm.accessibilityFrame, frame)
+            XCTAssertTrue(window.bounds.contains(window.convert(warm.accessibilityFrame, from: nil)))
+            attachHostedScreenshot(window, name: "composer-cache-live-\(variant.name)")
+
+            try await load(["state": "cold"])
+            let cold = try await requireElement(in: window) {
+                $0.accessibilityLabel == "Context usage" && $0.accessibilityValue?.contains("Prompt cache cold") == true
+            }
+            XCTAssertEqual(cold.accessibilityFrame, frame)
+            attachHostedScreenshot(window, name: "composer-cache-cold-\(variant.name)")
+            if variant.name == "duo-inner" {
+                XCTAssertTrue(HostedAccessibility.activate(cold))
+                _ = try await requireElement(in: window, label: "64.0K / 128.0K")
+                attachHostedScreenshot(window, name: "composer-cache-detail-duo-inner")
+            }
+        }
+    }
+
     func testModeMenusShareCheckedSelectionAndCreatedChatShowsFrozenMode() async throws {
         let fixture = try FixtureApp([UITestFixtureURLProtocol.executionModesArgument], for: self)
         let model = SessionListViewModel(server: UITestFixtureEnvironment.serverURL, client: fixture.client)
