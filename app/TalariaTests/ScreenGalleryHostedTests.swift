@@ -498,6 +498,25 @@ final class ScreenGalleryHostedTests: XCTestCase {
         }
     }
 
+    func testProfilesSearchMatchesTheDisplayedModelName() async throws {
+        let window = try hostWindow(NavigationStack {
+            DefaultProfilePickerView(server: server, currentDefaultProfileName: nil, onSave: { _ in })
+        })
+        let profileID = "settings-profile-row-fixture-work"
+        _ = try await requireElement(in: window) { HostedAccessibility.identifier(of: $0) == profileID }
+        let field = try XCTUnwrap(window.firstView(ofType: UITextField.self) { $0.placeholder == "Search profiles" })
+
+        field.text = "nonmatching query"
+        field.sendActions(for: .editingChanged)
+        _ = try await requireElement(in: window, label: "No Matching Profiles")
+
+        field.text = "Fixture Model"
+        field.sendActions(for: .editingChanged)
+        let result = await awaitElement(in: window) { HostedAccessibility.identifier(of: $0) == profileID }
+        attachHostedScreenshot(window, name: "profiles-search-model-label")
+        XCTAssertNotNil(result, "Searching the readable label must restore the profile row")
+    }
+
     func testProfileDetailDisplaysServerModelAndProviderLabels() async throws {
         let model = ProfilesSettingsModel(client: fixture.client)
         await model.load()

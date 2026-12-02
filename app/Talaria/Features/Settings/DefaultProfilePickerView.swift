@@ -91,7 +91,7 @@ struct DefaultProfilePickerView: View {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty else { return model.profiles }
         return model.profiles.filter { profile in
-            [profile.displayName, profile.name, profile.model, profile.provider]
+            [profile.displayName, profile.name, profile.modelLabel, profile.providerLabel, profile.model, profile.provider]
                 .compactMap { $0 }.contains { $0.localizedCaseInsensitiveContains(query) }
         }
     }
