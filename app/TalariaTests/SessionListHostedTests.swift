@@ -1290,9 +1290,7 @@ final class SessionListHostedTests: XCTestCase {
             _ = try await requireElement(in: window, label: "Select model")
             router.requestDeepLink(link)
         }
-        let switchInFlight = await awaitCondition {
-            UITestFixtureHold.shared.pendingRequests.contains { $0.url?.path == "/api/profile/switch" }
-        }
+        let switchInFlight = await awaitCondition { self.holdsBotChatProfileSwitch(to: "fixture-work") }
         XCTAssertTrue(switchInFlight, "The widget link must request a switch to fixture-work")
         guard switchInFlight else { return }
         let loading = await awaitElement(in: window, label: "Loading messages")
@@ -1309,13 +1307,17 @@ final class SessionListHostedTests: XCTestCase {
     }
 
     func testBotChatWidgetLinkShowsTheMissingCanonicalChatError() async throws {
-        let fixture = try FixtureApp(for: self)
+        let fixture = try FixtureApp([UITestFixtureEnvironment.holdBotChatProfileSwitchArgument], for: self)
         let router = AppIntentRouter()
         let window = try hostWindow(fixture.root(intentRouter: router))
         _ = try await requireElement(in: window, label: "Select model")
         router.requestDeepLink(try botChatFixtureLink())
-        _ = try await requireElement(in: window, label: "Bot Chat is no longer available for this profile.")
+        let switchInFlight = await awaitCondition { self.holdsBotChatProfileSwitch(to: "fixture-work") }
+        XCTAssertTrue(switchInFlight, "The widget link must request a switch to fixture-work")
+        guard switchInFlight else { return }
+        fixture.releaseHeldLoads()
         XCTAssertEqual(UITestFixtureURLProtocol.activeFixtureProfile, "fixture-work")
+        _ = try await requireElement(in: window, label: "Bot Chat is no longer available for this profile.")
         attachHostedScreenshot(window, name: "bot-chat-unavailable")
     }
 
@@ -1330,31 +1332,32 @@ final class SessionListHostedTests: XCTestCase {
         let codingBot = try XCTUnwrap(model.profileOptions.first { $0.name == "fixture-code" })
         let sidebarSwitchTask = Task { await model.switchActiveProfile(codingBot) }
         defer { sidebarSwitchTask.cancel() }
-        func holdsSwitch(to name: String) -> Bool {
-            UITestFixtureHold.shared.pendingRequests.contains {
-                $0.url?.path == "/api/profile/switch" && UITestFixtureURLProtocol.requestJSON($0)["name"] as? String == name
-            }
-        }
-        let sidebarSwitch = await awaitCondition { holdsSwitch(to: "fixture-code") }
+        let sidebarSwitch = await awaitCondition { self.holdsBotChatProfileSwitch(to: "fixture-code") }
         XCTAssertTrue(sidebarSwitch, "The sidebar must start its profile switch")
         guard sidebarSwitch else { return }
 
         fixture.pendingBotChat = try XCTUnwrap(TalariaDeepLink.botChat(from: botChatFixtureLink()))
         let waiting = await awaitElement(in: window, label: "Loading messages")
         XCTAssertNotNil(waiting, "The widget route must stay pending while the sidebar switch is held")
-        XCTAssertFalse(holdsSwitch(to: "fixture-work"))
+        XCTAssertFalse(holdsBotChatProfileSwitch(to: "fixture-work"))
         if waiting != nil { attachHostedScreenshot(window, name: "bot-chat-waits-for-profile-switch") }
         fixture.releaseHeldLoads()
         let switched = await sidebarSwitchTask.value
         XCTAssertTrue(switched)
 
-        let widgetSwitch = await awaitCondition { holdsSwitch(to: "fixture-work") }
+        let widgetSwitch = await awaitCondition { self.holdsBotChatProfileSwitch(to: "fixture-work") }
         XCTAssertTrue(widgetSwitch, "The widget must switch profiles after the sidebar switch completes")
         guard widgetSwitch else { return }
         XCTAssertEqual(UITestFixtureURLProtocol.activeFixtureProfile, "fixture-code")
         fixture.releaseHeldLoads()
         _ = try await requireElement(in: window, label: "Fork fixture reply")
         attachHostedScreenshot(window, name: "bot-chat-after-profile-switch")
+    }
+
+    private func holdsBotChatProfileSwitch(to name: String) -> Bool {
+        UITestFixtureHold.shared.pendingRequests.contains {
+            $0.url?.path == "/api/profile/switch" && UITestFixtureURLProtocol.requestJSON($0)["name"] as? String == name
+        }
     }
 
     private func botChatFixtureLink() throws -> URL {
