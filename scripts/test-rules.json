@@ -306,6 +306,15 @@
         "pattern": "firstSubview\\(of: WKWebView\\.self\\)"
       },
       "message": "test-audit heavy: check a hosted web view natively (its frame and requested URL) and wait for its document only in a screenshot run; each new web view launches its own WebContent process, 5 to 25 s on a loaded runner (docs/testing.md)"
+    },
+    "heavy-report-document-read": {
+      "paths": [
+        "app/TalariaTests/"
+      ],
+      "patterns": [
+        "\\blet \\w+ = try await loadedReport\\(in:"
+      ],
+      "message": "test-audit heavy: check what the report does at its owners (its navigation delegate with synthetic navigation actions, its injected script in JavaScriptCore) instead of loading the document outside a screenshot run (docs/testing.md)"
     }
   }
 }

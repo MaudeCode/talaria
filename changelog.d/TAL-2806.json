@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Opening a scheduled task's completion notification in the App now shows that task's run history instead of sometimes showing Task Unavailable.",
+      "highlight": false,
+      "components": [
+        "app"
+      ]
+    }
+  ]
+}

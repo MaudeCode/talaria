@@ -668,6 +668,36 @@ final class CronManagementViewModelTests: APIClientTestCase {
         XCTAssertEqual(viewModel.recentCompletions.map(\.jobId), ["fresh"], "A response from before the reload must be dropped.")
     }
 
+    /// A task page pushed over the Tasks list awaits its own load while the list's newer `.task` load is cancelled as
+    /// the list leaves; the cancelled load must leave the earlier load's jobs to land.
+    @MainActor
+    func testTasksViewModelCancelledReloadKeepsTheEarlierLoadsJobs() async throws {
+        let crons = DeferredRequests()
+        let cronsStarted = [expectation(description: "crons 1"), expectation(description: "crons 2")]
+        let client = deferredClient { request in
+            switch request.request.url?.path {
+            case "/api/crons": cronsStarted[crons.append(request) - 1].fulfill()
+            case "/api/crons/status": request.complete(withJSON: #"{"running": {}}"#)
+            case "/api/crons/delivery-options": request.complete(withJSON: #"{"platforms": []}"#)
+            default: XCTFail("Unexpected request: \(request.request.url?.path ?? "nil")")
+            }
+        }
+        let viewModel = TasksViewModel(server: try XCTUnwrap(URL(string: "https://example.test")), client: client)
+
+        let pageLoad = Task { @MainActor in await viewModel.load() }
+        await fulfillment(of: [cronsStarted[0]], timeout: 5)
+        let listLoad = Task { @MainActor in await viewModel.load() }
+        await fulfillment(of: [cronsStarted[1]], timeout: 5)
+        listLoad.cancel()
+        await listLoad.value
+        crons.request(at: 0).complete(withJSON: #"{"jobs": [{"id": "job123", "name": "Digest"}]}"#)
+        await pageLoad.value
+
+        XCTAssertEqual(viewModel.jobs.map(\.jobId), ["job123"], "The cancelled reload discarded the earlier load's jobs")
+        XCTAssertFalse(viewModel.isLoading)
+        XCTAssertNil(viewModel.errorMessage)
+    }
+
     @MainActor
     func testTaskDetailViewModelPauseUpdatesJobAndPublishesMutation() async throws {
         let client = makeClient { request in
