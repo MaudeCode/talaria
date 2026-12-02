@@ -86,16 +86,21 @@ try:
                 host = get_plugin_manager()._plugin_host()
                 hosts.append(host)
             # Same cached app, concurrent admitted/refused IPC calls. No HTTP marker grants admission.
-            root = (home / 'plugins/board/dashboard').resolve()
-            source_root, source_api = dashboard_plugins._api_source(str(root), 'api.py', (root / 'api.py').read_bytes())
-            def request(admitted):
-                result = host.asgi_request('board', source_root, source_api, 'GET', '/identity',
+            admitted_dir = str(home / 'plugins/board/dashboard')
+            root = Path(admitted_dir).resolve()
+            snapshot = dashboard_plugins._api_source(str(root), 'api.py', (root / 'api.py').read_bytes())
+            def request(admitted, source=snapshot):
+                result = host.asgi_request('board', admitted_dir, source, 'GET', '/identity',
                                           'authenticated=true', [('X-Hosted-Http-Authenticated','true')], b'', timeout=10, authenticated=admitted)
                 return result['status'], json.loads(result['body'])['calls'] if result['status'] == 200 else None
             with ThreadPoolExecutor(max_workers=4) as pool:
                 results = list(pool.map(request, [True, False, True, False]))
                 assert [status for status, _ in results] == [200, 401, 200, 401]
                 assert sorted(count for _, count in results if count is not None) == [2, 3], results
+            # The host executes the checked snapshot, never the mutable plugin file beside the admitted directory.
+            checked = api.replace('calls = 0', 'calls = 100').encode()
+            (root / 'api.py').write_text('raise AssertionError("the mutable plugin path was loaded")\n')
+            assert request(True, dashboard_plugins._api_source(str(root), 'api.py', checked)) == (200, 101)
         assert call('asset', base, name=secondary, path='dist/index.html')['status'] == 404
         secondary_result = call('request', other, name=secondary, **request_params)
         assert secondary_result['status'] == 200, secondary_result
@@ -104,11 +109,27 @@ try:
         assert secondary_identity['pid'] == hosts[1].pid
         assert secondary_identity['resource'] == other.name + ':' + secondary
         assert hosts[0].pid != hosts[1].pid
-        print('native profile discovery, credential stripping, host isolation and concurrent request-local admission passed')
+        # A profile whose name now leads to another directory serves nothing, and the Agent's own guard refuses it.
+        admitted_dir = str(other / 'plugins' / secondary / 'dashboard')
+        snapshot = dashboard_plugins._api_source(admitted_dir, 'api.py', api.encode())
+        other.rename(other.with_name('beta-moved'))
+        other.symlink_to(other.with_name('beta-moved'))
+        assert call('request', other, name=secondary, **request_params)['status'] == 404
+        from hermes_cli import plugin_isolation
+        if hasattr(plugin_isolation, 'refuse_moved_plugin_dir'):
+            from hermes_cli.plugins_loader import PluginHomeMoved
+            try:
+                hosts[1].asgi_request(secondary, admitted_dir, snapshot, 'GET', '/identity', '', [], b'', timeout=10, authenticated=True)
+                raise AssertionError('a moved profile served its dashboard API')
+            except PluginHomeMoved:
+                pass
+        print('native profile discovery, credential stripping, host isolation, concurrent request-local admission, '
+              'checked-snapshot execution and moved-profile refusal passed')
     elif scenario == 'toggle-off':
         call('toggle', other, name='board', enabled=False)
         assert not board_enabled(other)
         assert board_enabled(base)
+        assert call('request', other, name='board', **request_params)['status'] == 404, 'a disabled plugin serves nothing'
         # TAL-2055: the Agent's own refusal from its admission transaction is a typed refusal that writes nothing.
         from hermes_cli import plugins_admission, plugins_cmd
         assert set(dashboard_plugins._toggle_refusals()) == {plugins_cmd.PluginOperationError, plugins_admission.AdmissionRefused}

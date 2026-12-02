@@ -4,6 +4,7 @@ import contextvars
 import io
 import json
 import logging
+import os
 import sys
 from types import SimpleNamespace as NS
 
@@ -142,7 +143,8 @@ def test_api_keeps_profile_identity_and_strips_credentials_with_request_local_ad
     d = dashboards
     seen = []
     def native(name, root, api, method, path, query, headers, body, *, timeout, authenticated):
-        seen.append((d.current.get(), authenticated, query, headers))
+        # The Agent's moved-home guard judges the directory it scanned; the join yields the absolute snapshot (TAL-2795).
+        seen.append((d.current.get(), authenticated, query, headers, root, os.path.join(root, api) == api))
         return {'status': 200, 'body': d.current.get().encode(), 'headers': [('content-type', 'text/plain'), ('set-cookie', 'nope')]}
     _api(d, monkeypatch, native)
     d.call('toggle', d.homes[1], name='board', enabled=True)
@@ -154,7 +156,8 @@ def test_api_keeps_profile_identity_and_strips_credentials_with_request_local_ad
         result = d.call('request', home, authenticated=True, **params)
         assert base64.b64decode(result['body']).decode() == str(home)
         assert result['content_type'] == 'text/plain'
-    assert seen == [(str(home), True, 'q=hello', [('accept', 'application/json')]) for home in d.homes]
+    assert seen == [(str(home), True, 'q=hello', [('accept', 'application/json')], str(home / 'plugins/board/dashboard'), True)
+                    for home in d.homes]
 
 
 @pytest.mark.parametrize('outcome', ['timeout', 'cancel', 'oversize', 'stream', 'websocket'])
