@@ -19,6 +19,7 @@ from pathlib import Path
 from ..errors import InvalidParams, RpcError
 from ..home import profile_home_param, scoped_home
 from ..rpc import CallContext
+from ..runtime import agent_module
 from .profiles import invalidate_skill_stats
 
 KINDS = ("skills", "memory")
@@ -31,7 +32,7 @@ _LOCK = threading.Lock()
 def _agent():
     try:
         from hermes_cli import write_approval_commands
-        from tools import write_approval
+        write_approval = agent_module("approval.write_approval", "tools.write_approval")
     except ImportError as exc:
         raise RpcError("This Hermes Agent cannot review staged writes", condition="write_approval_unavailable") from exc
     return write_approval, write_approval_commands

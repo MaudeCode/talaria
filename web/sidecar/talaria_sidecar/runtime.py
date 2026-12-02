@@ -286,6 +286,14 @@ def moved_agent_module(canonical: str, legacy: str) -> str:
     return canonical
 
 
+def agent_module(canonical: str, legacy: str):
+    """The Agent module that moved from ``legacy`` to ``canonical`` (see ``moved_agent_module``). Import a moved module
+    only through here, never by its old name: Agent 0.23.6's compatibility finder serves an old name while holding the
+    interpreter's import lock, so an old-name import that meets another thread importing the same package deadlocks
+    both threads."""
+    return importlib.import_module(moved_agent_module(canonical, legacy))
+
+
 # Agent 0.23.6 moved each ``tools.mcp_tool_<module>`` into the ``tools.mcp`` package, ``tools.mcp_tool`` itself to
 # ``tools.mcp.client`` and ``tools.mcp_tool_agent`` to ``agent.tool_snapshot``. Its compatibility hook maps only some
 # old names, so every Talaria MCP import resolves here.
