@@ -1,5 +1,14 @@
 # Sidecar RPC (TAL-245)
 
+RPC v109 attaches without transcript rows wherever no rows are shown (TAL-2817). A chat's live rows can exceed the
+native client's 8 MiB frame, which closed the connection before a send. Every `gateway.session` action except
+`snapshot`, `watch` and `react` resumes with the owner's `omit_messages`: its snapshot carries `messages_omitted`, no
+rows and the owner's `message_count`. `snapshot` takes `rows: false` for a fence read the same way; the server reads
+its preflights so, and a view of an observation without rows reads a `snapshot`. A rows resume that loses its
+connection before the call sent or showed anything is read again with the lean resume and the chat's newest stored
+rows, about 4 MiB of `session.transcript` pages, marked `stored_rows`; the server projects them as it projects the
+older stored rows it pages before them.
+
 RPC v108 adds `gateway.bot_deliveries` (TAL-2684): for a profile's canonical Bot Chat, the native owner's read-only
 `bot_delivery.list` through a closed row allowlist; any other session answers `not_bot_chat` without reaching an owner.
 

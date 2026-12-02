@@ -95,7 +95,8 @@ def shared_owner(tmp_path_factory):
 
 @requires_agent
 @pytest.mark.parametrize("mode", ["shared", "reactions", "reaction-watch", "images", "batch", "approval", "approval-tell", "clarify", "detail",
-                                  "queued-controls", "model", "voice-stop", "connections", "work", "complete", "handoff", "transcript", "bridge", "commands"])
+                                  "queued-controls", "model", "voice-stop", "connections", "work", "complete", "handoff", "transcript", "bridge", "commands",
+                                  "frame-limit"])
 def test_real_native_owner_shared_admission_and_detach(request, shared_owner, mode):
     shared_owner(request, mode)
 
@@ -215,10 +216,57 @@ def test_only_the_watch_resumes_as_an_open(native_owner_stub, action, extra):
     ctx = SimpleNamespace(cancelled=False)
     ctx.emit = lambda kind, data: setattr(ctx, "cancelled", True)
     assert native_owner_stub.run(ctx, {"session_id": "native", "action": action, **extra})["state"] == "attached"
-    reads = [call for call in native_owner_stub.calls if call[0] in {"session.events.since", "session.resume"}]
+    reads = [(method, {k: v for k, v in params.items() if k != "omit_messages"}) for method, params in native_owner_stub.calls
+             if method in {"session.events.since", "session.resume"}]
     reconnect = action != "watch"
     assert reads[:1 + reconnect] == [("session.events.since", {"session_id": "native"})] * reconnect + [("session.resume", {"session_id": "native"})]
     assert reads.count(("session.events.since", {"session_id": "native"})) == reconnect
+
+
+@pytest.mark.parametrize("action,extra,rows", [("snapshot", {}, True), ("snapshot", {"rows": False}, False), ("watch", {}, True),
+                                               ("react", {"row_id": 7, "emoji": "👍"}, True), ("submit", {"request_id": "turn", "text": "Hi"}, False),
+                                               ("interrupt", {"execution_generation": 1}, False)])
+def test_only_row_reads_resume_with_rows(native_owner_stub, action, extra, rows):
+    """TAL-2817: a chat's live rows can exceed one native frame, so an attach that shows no rows (a control, its preflight
+    and its observation, or a fence read) asks the owner to omit them."""
+    from types import SimpleNamespace
+    ctx = SimpleNamespace(cancelled=False)
+    ctx.emit = lambda kind, data: setattr(ctx, "cancelled", True)
+    native_owner_stub.described["capabilities"].append("message-reactions-v1")
+    native_owner_stub.snapshot_extra = {"messages": [{"role": "user", "content": "Hi", "row_id": 7}]}
+    native_owner_stub.run(ctx, {"session_id": "native", "action": action, **extra})
+    resumes = [params for method, params in native_owner_stub.calls if method == "session.resume"]
+    assert resumes and all(("omit_messages" in params) is not rows for params in resumes), resumes
+
+
+def test_a_rows_resume_past_the_frame_shows_the_newest_stored_rows(native_owner_stub):
+    """TAL-2817: a resume reply past the native frame closes the connection. The call reads again with a lean resume and
+    the newest stored rows, page by page from the newest, through the private-field allowlist."""
+    def resume(params):
+        if not params.get("omit_messages"):
+            raise ConnectionError("disconnected")
+        return {"messages": [], "messages_omitted": True, "message_count": 3}
+    pages = {None: {"rows": [{"row_kind": "message", "role": "assistant", "text": "newest", "row_id": 3}], "next_cursor": "older", "reset": True},
+             "older": {"rows": [{"row_kind": "message", "role": "user", "text": "first", "row_id": 1, "display_metadata": {"input_owner": "x"}},
+                                {"row_kind": "message", "role": "assistant", "text": "middle", "row_id": 2}], "next_cursor": None, "reset": False}}
+    native_owner_stub.described["capabilities"].append("session-transcript-v1")
+    native_owner_stub.resume = resume
+    native_owner_stub.transcript = lambda params: pages[params.get("cursor")]
+    result = native_owner_stub.run(None, {"session_id": "native", "action": "snapshot"})
+    assert result["state"] == "attached", result
+    snapshot = result["snapshot"]
+    assert [row["text"] for row in snapshot["messages"]] == ["first", "middle", "newest"]
+    assert snapshot["stored_rows"] is True and "messages_omitted" not in snapshot and snapshot["message_count"] == 3
+    assert all("display_metadata" not in row for row in snapshot["messages"])
+    reads = [params for method, params in native_owner_stub.calls if method == "session.transcript"]
+    assert [(params["order"], params.get("cursor")) for params in reads] == [("latest", None), ("latest", "older")]
+
+
+def test_an_owner_without_the_stored_read_reports_the_lost_resume(native_owner_stub):
+    native_owner_stub.resume = lambda params: (_ for _ in ()).throw(ConnectionError("disconnected"))
+    result = native_owner_stub.run(None, {"session_id": "native", "action": "snapshot"})
+    assert (result["state"], result["reason"]) == ("unavailable", "owner_connection_lost")
+    assert not any(method == "session.transcript" for method, _ in native_owner_stub.calls)
 
 
 @pytest.fixture
@@ -255,7 +303,8 @@ def native_owner_stub(tmp_path, monkeypatch):
             return result
         if method == "session.resume":
             return {"session_id": params["session_id"], "subscription_id": "viewer", "messages": [], "info": owner.info,
-                    "authority_epoch": 1, "replay_epoch": "epoch", "last_sequence": 4, "execution_generation": 1, **getattr(owner, "snapshot_extra", {})}
+                    "authority_epoch": 1, "replay_epoch": "epoch", "last_sequence": 4, "execution_generation": 1,
+                    **getattr(owner, "snapshot_extra", {}), **(owner.resume(params) if hasattr(owner, "resume") else {})}
         if method == "rollback.list":
             return {"enabled": True, "checkpoints": owner.checkpoints}
         if method == "rollback.session_diff":
@@ -297,7 +346,7 @@ def native_owner_stub(tmp_path, monkeypatch):
         if method == "session.transcript":
             if isinstance(owner.transcript, Exception):
                 raise owner.transcript
-            return owner.transcript
+            return owner.transcript(params) if callable(owner.transcript) else owner.transcript
         if method == "complete.path":
             if isinstance(owner.completion, Exception):
                 raise owner.completion
@@ -460,7 +509,7 @@ def test_native_side_launch_uses_subscribed_parent_and_only_native_text(native_o
                                   "authority_epoch": 1, "replay_epoch": "epoch", "text": "Check"})
     assert result.get("launch") == {"state": "accepted", "task_id": "bg-native"}
     calls = owner.calls
-    assert calls.index(("session.resume", {"session_id": "native"})) < calls.index(("prompt." + kind, {"session_id": "native", "text": "Check"}))
+    assert calls.index(("session.resume", {"session_id": "native", "omit_messages": True})) < calls.index(("prompt." + kind, {"session_id": "native", "text": "Check"}))
     assert calls[-1] == ("session.detach", {"session_id": "native", "subscription_id": "viewer"})
     assert not any(method in {"prompt.submit", "session.create"} for method, _ in calls)
 
@@ -546,7 +595,7 @@ def test_native_command_runs_once_on_the_session_owner(native_owner_stub):
     dispatches = [call for call in calls if call[0] == "command.dispatch"]
     # Name and argument only: the owner binds the session's profile, workspace and policy itself.
     assert dispatches == [("command.dispatch", {"session_id": "native", "name": "deploy", "arg": "now", "_timeout": 115})]
-    assert calls.index(("session.resume", {"session_id": "native"})) < calls.index(dispatches[0])
+    assert calls.index(("session.resume", {"session_id": "native", "omit_messages": True})) < calls.index(dispatches[0])
     assert calls[-1] == ("session.detach", {"session_id": "native", "subscription_id": "viewer"})
     assert not any(method.startswith(("prompt.", "shell.", "slash.")) for method, _ in calls)
 

@@ -289,6 +289,17 @@ describe('canonical owner attachment', () => {
     expect(changes.mock.calls.find(([reason]) => reason === 'web_completion')?.[1]?.webAudio?.notification?.body).toBe('All checks passed')
   })
 
+  it('quotes the final answer of a chat whose rows come from its stored read (TAL-2817)', async () => {
+    const changes = vi.spyOn(s.deps.events, 'publish')
+    const prompt = admission()
+    const rows = [{ row_kind: 'message', role: 'user', text: prompt.text, row_id: 1 }, { row_kind: 'message', role: 'assistant', text: 'Stored answer', row_id: 2 }]
+    const watch = await observeOwner(snapshot({ running: true, pending: [prompt], messages: rows, message_count: 2, stored_rows: true }))
+    watch.finish()
+    await watch.read
+    await vi.waitFor(() => { expect(changes.mock.calls.some(([reason]) => reason === 'web_completion')).toBe(true) })
+    expect(changes.mock.calls.find(([reason]) => reason === 'web_completion')?.[1]?.webAudio?.notification?.body).toBe('Stored answer')
+  })
+
   it('keeps the native completion answer when the read already sees the next execution', async () => {
     const changes = vi.spyOn(s.deps.events, 'publish')
     const prompt = admission()
