@@ -21,6 +21,8 @@ struct SessionFilterControls: View {
                             let isActive = isActiveProfile(profile)
                             Button { switchActiveProfile(profile) } label: {
                                 Label(profile.displayName, systemImage: isActive ? "checkmark" : "person")
+                                // On iOS the native menu announces its subtitle with the title.
+                                if let modelLabel = profile.modelLabel { Text(modelLabel) }
                             }
                             .accessibilityLabel(profileAccessibilityLabel(profile, isActive: isActive))
                             .disabled(isActive || viewModel.isViewingCachedData
@@ -84,8 +86,7 @@ struct SessionFilterControls: View {
     }
 
     private func profileAccessibilityLabel(_ profile: ProfileSummary, isActive: Bool) -> String {
-        let model = profile.model?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let modelTitle = model.flatMap { $0.isEmpty ? nil : $0 } ?? String(localized: "Default model unavailable")
+        let modelTitle = profile.modelLabel ?? String(localized: "Default model unavailable")
         let state = isActive ? String(localized: "Active profile") : String(localized: "Profile")
         let switchingState = viewModel.isSwitchingActiveProfile ? String(localized: ", switching in progress") : ""
         return String(localized: "\(state), \(profile.displayName), \(modelTitle)\(switchingState)")

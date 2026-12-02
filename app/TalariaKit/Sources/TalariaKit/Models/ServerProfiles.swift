@@ -109,6 +109,13 @@ public struct ProfileSwitchResponse: Decodable, Equatable, Sendable {
         String(localized: "Bot Chat is no longer available for this profile.")
     }
 
+    func profilesKeepingModelLabels(from previous: [ProfileSummary]?) -> [ProfileSummary]? {
+        profiles?.map { profile in
+            guard let name = profile.name, let prior = previous?.first(where: { $0.name == name }) else { return profile }
+            return profile.keepingModelLabels(from: prior)
+        } ?? previous
+    }
+
     /// The switch reply owns the current tip. A list fetched before or after it can carry a different tip.
     public func botChatTip(for profileName: String) -> String? {
         guard (active ?? profileName) == profileName,
@@ -130,6 +137,8 @@ public struct ProfileSummary: Decodable, Equatable, Hashable, Identifiable, Send
     let gatewayRunning: Bool?
     public let model: String?
     public let provider: String?
+    public private(set) var modelLabel: String?
+    public private(set) var providerLabel: String?
     public let hasEnv: Bool?
     public let skillCount: Int?
     public internal(set) var botDisplayName: String?
@@ -151,7 +160,7 @@ public struct ProfileSummary: Decodable, Equatable, Hashable, Identifiable, Send
     }
 
     private enum CodingKeys: String, CodingKey {
-        case name, path, isDefault, isActive, gatewayRunning, model, provider, hasEnv, skillCount
+        case name, path, isDefault, isActive, gatewayRunning, model, provider, modelLabel, providerLabel, hasEnv, skillCount
         case botDisplayName = "displayName"
         case description, canonicalSession, nameDiffers, gatewayMode, totalSkills, enabledSkills, pendingWrites, displayNameOverridden
         case hasAvatar, avatarUrl
@@ -181,6 +190,14 @@ public struct ProfileSummary: Decodable, Equatable, Hashable, Identifiable, Send
         self.canonicalSession = canonicalSession
         self.hasAvatar = nil
         self.avatarUrl = nil
+    }
+
+    /// Profile writes may omit list labels. A label only carries forward for the same configured ID.
+    func keepingModelLabels(from previous: ProfileSummary) -> ProfileSummary {
+        var updated = self
+        if model == previous.model { updated.modelLabel = modelLabel ?? previous.modelLabel }
+        if provider == previous.provider { updated.providerLabel = providerLabel ?? previous.providerLabel }
+        return updated
     }
 
     public var displayName: String {

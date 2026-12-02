@@ -720,6 +720,20 @@ final class SessionListHostedTests: XCTestCase {
         }
     }
 
+    func testFiltersAnnounceTheServerProfileModelLabel() async throws {
+        let fixture = try FixtureApp(for: self)
+        let window = try hostWindow(fixture.sessionList())
+        try await openSidebar(in: window)
+        _ = try await hostedMenuActions("Filters", readyAction: "Archived Chats", in: window) {
+            let profile = try await self.requireElement(in: window) {
+                $0.accessibilityLabel?.contains("Research Bot") == true
+            }
+            let announcement = [profile.accessibilityLabel, profile.accessibilityValue].compactMap { $0 }.joined(separator: " ")
+            XCTAssertTrue(announcement.contains("Fixture Model"), "Profile menu accessibility: \(announcement)")
+            XCTAssertFalse(announcement.contains("fixture-model"))
+        }
+    }
+
     func testFiltersOpenArchivedChatsAtItsExistingRoot() async throws {
         let fixture = try FixtureApp(for: self)
         let window = try hostWindow(fixture.sessionList())

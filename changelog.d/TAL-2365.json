@@ -1,0 +1,10 @@
+{
+  "entries": [
+    {
+      "category": "Changed",
+      "summary": "Profiles show readable model and provider names in Settings, Shortcuts, and VoiceOver.",
+      "highlight": false,
+      "announce": false
+    }
+  ]
+}

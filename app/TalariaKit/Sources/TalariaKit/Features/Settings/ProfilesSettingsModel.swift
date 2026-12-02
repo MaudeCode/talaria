@@ -135,7 +135,7 @@ public final class ProfilesSettingsModel {
                     let response = try await client.switchProfile(name: name)
                     if let error = response.error { throw APIError.http(statusCode: 400, body: error) }
                     switched = response
-                    confirmed.profiles = response.profiles ?? confirmed.profiles
+                    confirmed.profiles = response.profilesKeepingModelLabels(from: confirmed.profiles)
                     confirmed.active = response.active ?? name
                     // Only the list owns presentation fields such as name_differs.
                     confirmed = (try? await client.profiles()) ?? confirmed
@@ -164,7 +164,9 @@ public final class ProfilesSettingsModel {
 
     private func replace(_ row: ProfileSummary) {
         var rows = confirmed.profiles ?? []
-        if let index = rows.firstIndex(where: { $0.name == row.name }) { rows[index] = row }
+        if let index = rows.firstIndex(where: { $0.name == row.name }) {
+            rows[index] = row.keepingModelLabels(from: rows[index])
+        }
         confirmed.profiles = rows
     }
 }

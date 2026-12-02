@@ -97,7 +97,7 @@ struct DefaultProfilePickerView: View {
     }
 
     private func profileDetails(_ profile: ProfileSummary) -> String? {
-        var parts = [profile.model, profile.gatewayMode?.title].compactMap { $0 }
+        var parts = [profile.modelLabel, profile.gatewayMode?.title].compactMap { $0 }
         if let skills = profile.formattedSkills { parts.append(skills) }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }

@@ -119,6 +119,17 @@ final class AppIntentNewChatInProfileTests: XCTestCase {
         XCTAssertFalse(cache.save([]), "clearing an already-empty cache is not a change")
     }
 
+    func testLegacyShortcutCacheKeepsProfileIdentityWithoutShowingRawIDs() throws {
+        let defaults = UserDefaults.ephemeral("test.legacy-profileentitycache")
+        defaults.set(Data(#"[{"id":"work","name":"Research Bot","subtitle":"model-id · provider-id"}]"#.utf8),
+                     forKey: "cachedProfileEntities.v2")
+
+        let profile = try XCTUnwrap(ProfileEntityCache(defaults: defaults).loadProfiles().first)
+        XCTAssertEqual(profile.id, "work")
+        XCTAssertEqual(profile.name, "Research Bot")
+        XCTAssertNil(profile.subtitle)
+    }
+
     /// A `ProfileEntityCache` backed by a throwaway `UserDefaults` suite so tests never touch
     /// the real app-group cache.
     private func makeIsolatedCache() -> ProfileEntityCache {

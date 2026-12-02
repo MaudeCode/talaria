@@ -1294,7 +1294,15 @@ final class UITestFixtureURLProtocol: URLProtocol {
                 }
                 if url.path == "/api/profile/switch" { state.active = name }
                 for index in state.rows.indices { state.rows[index]["is_active"] = .bool(state.rows[index]["name"] == .string(state.active)) }
-                return try! JSONEncoder().encode(["profiles": JSONValue.array(state.rows.map(JSONValue.object)),
+                let rows = state.rows.map { stored in
+                    var row = stored
+                    if url.path == "/api/profiles", row["model"] == .string("fixture-model") {
+                        row["model_label"] = .string("Fixture Model")
+                        row["provider_label"] = .string("Fixture Provider")
+                    }
+                    return JSONValue.object(row)
+                }
+                return try! JSONEncoder().encode(["profiles": JSONValue.array(rows),
                                                  "active": .string(state.active), "single_profile_mode": .bool(false)])
             }
         case "/api/providers":
