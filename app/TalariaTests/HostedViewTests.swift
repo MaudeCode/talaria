@@ -1433,7 +1433,10 @@ final class SettingsRootHostedTests: XCTestCase {
         XCTAssertTrue(asked, "The root asks for the overview")
         await store.loadOverview()
         XCTAssertNil(store.errorMessage, "A missing overview is not an error")
-        for id in ["models", "providers", "tools", "system"] {
+        let ids = ["models", "providers", "tools", "system"]
+        let listed = await awaitCondition { ids.allSatisfy { self.value(of: $0, in: window) != nil } }
+        XCTAssertTrue(listed, "Every overview row must be on screen")
+        for id in ids {
             XCTAssertEqual(value(of: id, in: window), "", "\(id) shows no value on an older server")
         }
     }
