@@ -4,6 +4,19 @@ import UserNotifications
 /// One preference gates the local approval and question alerts.
 public enum ApprovalNotifications {
     public static let isEnabledKey = "approvalNotifications.isEnabled"
+
+    /// TAL-2846: Settings' one Approval or question switch covers local banners (this key) and Relay approval and
+    /// input pushes (`TalariaRelayNotifications.isEnabledKey`).
+    public static func setEnabled(_ enabled: Bool, defaults: UserDefaults = .standard) {
+        defaults.set(enabled, forKey: isEnabledKey)
+        defaults.set(enabled, forKey: TalariaRelayNotifications.isEnabledKey)
+    }
+
+    /// An install from before the merged switch may hold only one of the two keys on; that choice turns both on.
+    public static func unifyPreferences(defaults: UserDefaults = .standard) {
+        guard defaults.bool(forKey: isEnabledKey) != defaults.bool(forKey: TalariaRelayNotifications.isEnabledKey) else { return }
+        setEnabled(true, defaults: defaults)
+    }
 }
 
 /// TAL-1469: what a Relay push or local alert for a waiting request offers on its banner. Allow sits only beside the whole

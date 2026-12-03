@@ -51,6 +51,18 @@ final class NotificationOfferTests: XCTestCase {
         }
     }
 
+    /// TAL-2846: an approval choice saved under one key before the merged switch turns on both deliveries at launch.
+    func testAnApprovalChoiceSavedUnderOneKeyTurnsOnBothDeliveries() {
+        for (local, relay) in [(true, false), (false, true), (false, false)] {
+            let defaults = UserDefaults.ephemeral("approval-preferences-\(local)-\(relay)")
+            defaults.set(local, forKey: ApprovalNotifications.isEnabledKey)
+            defaults.set(relay, forKey: TalariaRelayNotifications.isEnabledKey)
+            ApprovalNotifications.unifyPreferences(defaults: defaults)
+            let enabled = local || relay
+            assertPreferences(defaults, completion: false, localApproval: enabled, relayApproval: enabled)
+        }
+    }
+
     @MainActor func testRefusedAuthorizationLeavesAlertPreferencesOff() async {
         let defaults = UserDefaults.ephemeral("notification-offer-refused")
         let granted = await NotificationOffer.relay.enable(defaults: defaults, requestAuthorization: {

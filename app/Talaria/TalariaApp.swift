@@ -37,6 +37,8 @@ final class TalariaAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificat
             }
         }
         let defaults = UserDefaults.standard
+        // Before the remote-notification check, so a Relay approval choice it turns on registers this launch.
+        ApprovalNotifications.unifyPreferences(defaults: defaults)
         if defaults.bool(forKey: TalariaRelayNotifications.isEnabledKey)
             || TalariaRelayNotifications.updateAvailableAlertsEnabled(in: defaults)
             || defaults.bool(forKey: ResponseCompletionNotifications.isEnabledKey) {
