@@ -11,7 +11,7 @@ import tempfile
 from pathlib import Path, PurePosixPath
 
 from cli import ROOT, load, receipt, run_url, write
-from plan import VERSION, git
+from plan import VERSION, agent_window, git
 from release_set import BRIDGE_IMAGE, npm_integrity
 from smoke_npm import smoke
 
@@ -248,7 +248,8 @@ def main():
         if experimental:
             tarball = pack_experimental_web(ROOT / "web", output / "npm", component["version"])
             write(output / "build-result.json", {"component": name, "sourceRevision": component["sourceRevision"], "result": "success",
-                                                 "tag": component["tag"], "version": component["version"], "tarball": tarball.name})
+                                                 "tag": component["tag"], "version": component["version"], "tarball": tarball.name,
+                                                 "agentSupport": agent_window(ROOT, component["sourceRevision"])})
             return
         pack_stable_web(ROOT / "web", output / "npm", component["version"])
         tarballs = sorted((output / "npm").glob("*.tgz"))

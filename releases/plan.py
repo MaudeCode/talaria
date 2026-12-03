@@ -33,6 +33,17 @@ def read_at(root, source, path):
     return plistlib.loads(raw) if path.endswith(".plist") else json.loads(raw)
 
 
+def agent_window(root, source):
+    """TAL-2834: the Agent releases the Web at `source` verifies, as release metadata publishes them: its
+    `web/sidecar/agent_support.json` `releases`, read at that source and never copied from an earlier manifest."""
+    window = [{key: entry.get(key) for key in ("releaseTag", "version", "sourceRevision")}
+              for entry in read_at(root, source, "web/sidecar/agent_support.json").get("releases") or []]
+    errors = list(Draft202012Validator({"$defs": SCHEMA["$defs"], "$ref": "#/$defs/agentWindow"}).iter_errors(window))
+    if errors:
+        raise ValueError(f"the Web source {source} must name a valid Agent window: {errors[0].message}")
+    return window
+
+
 def validate_request(request):
     required = {"sourceRevision", "tags", "relayDeploymentId"}
     if not isinstance(request, dict) or set(request) != required:
@@ -82,7 +93,7 @@ def resolve(root, request, previous=None):
             capabilities = {contract: previous["contracts"][contract][name]
                             for contract, peers in CONTRACT_PEERS.items() if name in peers}
             if name == "web":
-                plan["agent"] = deepcopy(previous["agent"])
+                plan["agent"] = {**deepcopy(previous["agent"]), "supported": agent_window(root, component["sourceRevision"])}
             if name == "relay" and deployment != component["deploymentId"]:
                 raise ValueError("unchanged Relay cannot move deployments")
         else:
@@ -108,7 +119,7 @@ def resolve(root, request, previous=None):
                 versions = read_at(root, source, "web/contract_versions.json")
                 capabilities = {"appWeb": [versions["appWeb"]["fixtureVersion"]], "webRelay": [versions["webRelay"]["protocolVersion"]]}
                 pin = read_at(root, source, "web/sidecar/agent_dependency.json")
-                plan["agent"] = {**pin["x-talaria"], "image": pin["services"]["hermes-agent"]["image"]}
+                plan["agent"] = {**pin["x-talaria"], "image": pin["services"]["hermes-agent"]["image"], "supported": agent_window(root, source)}
             else:
                 capabilities = read_at(root, source, "relay/convex/releaseInfo.json")["contracts"]
                 component.update(deploymentId=deployment, deployedRevision=None)

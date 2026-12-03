@@ -68,7 +68,8 @@
         "releaseTag": {"type": "string", "pattern": "^v([0-9]{4}\\.[0-9]{1,2}\\.[0-9]{1,2}(\\.[0-9]+)?|(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*))(?![\\s\\S])", "$comment": "Date tags until Agent 0.21.5, semantic versions since 0.21.6. Optional only for schema-v1 manifests published before release-only Agent pins."},
         "version": {"$ref": "#/$defs/version"},
         "sourceRevision": {"$ref": "#/$defs/sha"},
-        "image": {"type": "string", "pattern": "^docker\\.io/nousresearch/hermes-agent@sha256:[a-f0-9]{64}(?![\\s\\S])"}
+        "image": {"type": "string", "pattern": "^docker\\.io/nousresearch/hermes-agent@sha256:[a-f0-9]{64}(?![\\s\\S])"},
+        "supported": {"$ref": "#/$defs/agentWindow", "$comment": "TAL-2834: the Agent releases this set's Web verifies, from its web/sidecar/agent_support.json. Absent from sets published before it."}
       }
     },
     "contracts": {
@@ -119,6 +120,17 @@
   },
   "$defs": {
     "sha": {"type": "string", "pattern": "^[a-f0-9]{40}(?![\\s\\S])"},
+    "agentWindow": {
+      "type": "array", "minItems": 1,
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["releaseTag", "version", "sourceRevision"],
+        "properties": {
+          "releaseTag": {"type": "string", "pattern": "^v(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(?![\\s\\S])"},
+          "version": {"$ref": "#/$defs/version"},
+          "sourceRevision": {"$ref": "#/$defs/sha"}
+        }
+      }
+    },
     "version": {"type": "string", "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(?![\\s\\S])"},
     "component": {
       "type": "object",

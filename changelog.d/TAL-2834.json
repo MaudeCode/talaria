@@ -1,0 +1,13 @@
+{
+  "entries": [
+    {
+      "category": "Changed",
+      "summary": "Each Talaria Web release now publishes the Hermes Agent versions it supports, so an installed server can tell before updating whether a newer Web still supports its Agent.",
+      "highlight": false,
+      "components": [
+        "web"
+      ],
+      "announce": false
+    }
+  ]
+}
