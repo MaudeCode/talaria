@@ -56,7 +56,7 @@ public enum NotificationOffer: Identifiable, Sendable {
         defaults.set(true, forKey: ResponseCompletionNotifications.hasRequestedPermissionKey)
         guard await requestAuthorization(), whileCurrent() else { return false }
         defaults.set(true, forKey: ResponseCompletionNotifications.isEnabledKey)
-        defaults.set(true, forKey: self == .relay ? TalariaRelayNotifications.isEnabledKey : ApprovalNotifications.isEnabledKey)
+        ApprovalNotifications.setEnabled(true, defaults: defaults)
         return true
     }
 }

@@ -1,0 +1,10 @@
+{
+  "entries": [
+    {
+      "category": "Changed",
+      "summary": "Notifications settings show one Push notifications row with its state and the one step left, group alert switches under Alert me when, and merge the two approval switches into one.",
+      "highlight": false,
+      "announce": false
+    }
+  ]
+}

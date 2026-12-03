@@ -3,6 +3,13 @@ import TalariaKit
 
 /// SettingsValueRow's status sibling; SettingsStatusPill owns its tint treatment.
 struct SettingsStatusRow: View {
+    /// The one step left for this status, drawn as a bare icon button after the pill.
+    struct Action {
+        let title: String
+        let systemImage: String
+        let perform: () -> Void
+    }
+
     let title: String
     let systemImage: String
     let status: String
@@ -10,11 +17,27 @@ struct SettingsStatusRow: View {
     var detail: String? = nil
     var isLoading = false
     var accessibilityIdentifier: String? = nil
+    var action: Action? = nil
+
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
+        // At accessibility sizes the value row stacks its chip under the title; the action follows it.
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+        layout {
+            statusRow
+            if let action {
+                SettingsButton(action.title, systemImage: action.systemImage, action: action.perform)
+                    .environment(\.settingsIndexPage, nil)
+            }
+        }
+    }
+
+    private var statusRow: some View {
         SettingsValueRow(title: title, systemImage: systemImage) {
             HStack(spacing: 8) {
-                SettingsStatusPill(label: status, tint: tone, lineLimit: nil)
+                if !status.isEmpty { SettingsStatusPill(label: status, tint: tone, lineLimit: nil) }
                 if isLoading { ProgressView().accessibilityHidden(true) }
             }
         } supplementary: {

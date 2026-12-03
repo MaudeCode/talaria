@@ -42,18 +42,25 @@ final class NotificationOfferTests: XCTestCase {
                                              relayConnected: true, defaults: defaults))
     }
 
-    @MainActor func testNotifyMeEnablesResponseCompleteAndLocalApprovalAlerts() async {
-        let defaults = UserDefaults.ephemeral("notification-offer-local")
-        let granted = await NotificationOffer.local.enable(defaults: defaults, requestAuthorization: { true })
-        XCTAssertTrue(granted)
-        assertPreferences(defaults, completion: true, localApproval: true, relayApproval: false)
+    @MainActor func testEitherOfferEnablesResponseCompleteAndBothApprovalAlertKeys() async {
+        for offer in [NotificationOffer.local, .relay] {
+            let defaults = UserDefaults.ephemeral("notification-offer-\(offer)")
+            let granted = await offer.enable(defaults: defaults, requestAuthorization: { true })
+            XCTAssertTrue(granted)
+            assertPreferences(defaults, completion: true, localApproval: true, relayApproval: true)
+        }
     }
 
-    @MainActor func testTurnOnEnablesResponseCompleteAndRelayApprovalAlerts() async {
-        let defaults = UserDefaults.ephemeral("notification-offer-relay")
-        let granted = await NotificationOffer.relay.enable(defaults: defaults, requestAuthorization: { true })
-        XCTAssertTrue(granted)
-        assertPreferences(defaults, completion: true, localApproval: false, relayApproval: true)
+    /// TAL-2846: an approval choice saved under one key before the merged switch turns on both deliveries at launch.
+    func testAnApprovalChoiceSavedUnderOneKeyTurnsOnBothDeliveries() {
+        for (local, relay) in [(true, false), (false, true), (false, false)] {
+            let defaults = UserDefaults.ephemeral("approval-preferences-\(local)-\(relay)")
+            defaults.set(local, forKey: ApprovalNotifications.isEnabledKey)
+            defaults.set(relay, forKey: TalariaRelayNotifications.isEnabledKey)
+            ApprovalNotifications.unifyPreferences(defaults: defaults)
+            let enabled = local || relay
+            assertPreferences(defaults, completion: false, localApproval: enabled, relayApproval: enabled)
+        }
     }
 
     @MainActor func testRefusedAuthorizationLeavesAlertPreferencesOff() async {
