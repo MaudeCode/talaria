@@ -36,23 +36,32 @@ RECOVERY_DRAIN_SECONDS = 300.0
 
 
 @contextlib.contextmanager
+def _environ(name, value):
+    """``os.environ[name]`` is ``value`` inside, then what it was; ``None`` leaves it unchanged."""
+    previous = os.environ.get(name)
+    if value is not None:
+        os.environ[name] = value
+    try:
+        yield
+    finally:
+        if value is not None and previous is None:
+            os.environ.pop(name, None)
+        elif value is not None:
+            os.environ[name] = previous
+
+
+@contextlib.contextmanager
 def _native_home(home, environ=True):
     """Resolve native per-profile configuration for one home in this single-purpose worker; ``environ=False``
     binds only the Agent's home override, as its launch-file refresh does."""
     from hermes_constants import reset_hermes_home_override, set_hermes_home_override
 
-    previous = os.environ.get('HERMES_HOME')
-    if environ:
-        os.environ['HERMES_HOME'] = str(home)
-    token = set_hermes_home_override(home)
-    try:
-        yield
-    finally:
-        reset_hermes_home_override(token)
-        if environ and previous is None:
-            os.environ.pop('HERMES_HOME', None)
-        elif environ:
-            os.environ['HERMES_HOME'] = previous
+    with _environ('HERMES_HOME', str(home) if environ else None):
+        token = set_hermes_home_override(home)
+        try:
+            yield
+        finally:
+            reset_hermes_home_override(token)
 
 
 def drain_budget(pause, homes, ceiling=GATEWAY_DRAIN_CEILING):
@@ -748,10 +757,23 @@ def _dropins(entry, text):
     return {path: hashlib.sha256(body).hexdigest() for path, body in sections[1:]} if sections else None
 
 
+def _recorded_shell_path(plist):
+    """The PATH to generate the plist at ``plist`` under: the one it records. The Agent's plist PATH is its own prefix
+    followed by the generating process's PATH, which a later attestation's environment need not share; the prefix is
+    still regenerated, so only that environment-derived tail comes from the file. None (this worker's PATH) when the
+    file is missing, malformed or records no PATH."""
+    try:
+        recorded = plistlib.loads(Path(plist).read_bytes())['EnvironmentVariables']['PATH']
+    except Exception:  # plistlib raises expat's own error on malformed XML, beside ValueError and OSError.
+        return None
+    return recorded if isinstance(recorded, str) else None
+
+
 def _print_generated_launch_files(request):
     """Child of ``_generated_launch_files``: the target Agent's definition for each requested home, generated
     as its refresh does. Per-profile files bind only the override, to the Agent's own home object (unresolved:
-    a symlinked home's paths are written through the link). The system unit keeps its environment-bound home."""
+    a symlinked home's paths are written through the link). The system unit keeps its environment-bound home.
+    A plist's shell PATH is the one it recorded (systemd units build theirs without the environment)."""
     from hermes_cli import gateway
     try:
         from hermes_cli.update_receipt import _profile_homes
@@ -764,7 +786,9 @@ def _print_generated_launch_files(request):
             home, system = Path(entry['home']), entry.get('scope') == 'system'
             with _native_home(home if system else agent_homes.get(home.resolve(), home), environ=system):
                 if entry['kind'] == 'launchd':
-                    path, text = gateway.get_launchd_plist_path(), gateway.generate_launchd_plist()
+                    path = gateway.get_launchd_plist_path()
+                    with _environ('PATH', _recorded_shell_path(path)):
+                        text = gateway.generate_launchd_plist()
                 else:
                     path = gateway.get_systemd_unit_path(system=system)
                     text = gateway.generate_systemd_unit(system=system, run_as_user=gateway._read_systemd_user_from_unit(path) if system else None)

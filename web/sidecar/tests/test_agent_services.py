@@ -1,6 +1,7 @@
 """Disposable supervisors and HTTP backends drive the real update lease."""
 import contextlib
 import json
+import plistlib
 import os
 import re
 from pathlib import Path
@@ -445,15 +446,16 @@ print(json.dumps(_generated_launch_files(Path(sys.argv[1]), [{'home': home, 'kin
 
 def test_native_launch_file_attestation_matches_the_refresh_through_a_symlinked_home(tmp_path):
     """TAL-2839: the ledger records resolved homes, while the Agent's refresh writes through its own home paths (a
-    symlinked ~/.hermes), and those paths reach the definition's log paths."""
+    symlinked ~/.hermes), and those paths reach the definition's log paths. TAL-2849: a plist also records the refresh
+    process's shell PATH, which the later attestation's environment does not share."""
     from conftest import isolated_env, SIDECAR_ROOT
     home = tmp_path / 'volume' / 'home'
     (home / 'profiles' / 'named').mkdir(parents=True)
     alias = tmp_path / 'dot-hermes'
     alias.symlink_to(home, target_is_directory=True)
-    # The release's own refresh picks each home and binds it; only the service-manager write is replaced by a
-    # recorder of what it would write.
-    script = '''import hashlib, json, sys
+    # The release's own refresh picks each home and binds it; only the service-manager write is replaced by writing the
+    # definition where the service manager reads it. The refresh runs with a PATH entry the attestation lacks.
+    script = '''import hashlib, json, os, sys
 from pathlib import Path
 from hermes_cli import gateway, update_fleet_scope, update_launch_files
 from hermes_cli.update_receipt import _profile_homes
@@ -461,19 +463,43 @@ from talaria_sidecar.agent_services import _generated_launch_files
 kind = 'launchd' if sys.platform == 'darwin' else 'systemd'
 written = []
 def record():
+    path = gateway.get_launchd_plist_path() if kind == 'launchd' else gateway.get_systemd_unit_path(system=False)
     text = gateway.generate_launchd_plist() if kind == 'launchd' else gateway.generate_systemd_unit(system=False)
-    written.append(hashlib.sha256(text.encode()).hexdigest())
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+    written.append((str(path), hashlib.sha256(text.encode()).hexdigest()))
 update_launch_files._refreshers = lambda: [('launchd plist' if kind == 'launchd' else 'systemd user unit', record)]
 update_fleet_scope.update_scope_homes = lambda: {h.resolve() for _, h in _profile_homes()}
+shell = os.environ['PATH']
+os.environ['PATH'] = os.pathsep.join([sys.argv[2], shell])
 update_launch_files.refresh_launch_files()
-attested = _generated_launch_files(Path(sys.argv[1]), [{'home': str(h.resolve()), 'kind': kind, 'scope': 'user'} for _, h in _profile_homes()])
-print(json.dumps([written, [item and item['sha256'] for item in attested]]))
+os.environ['PATH'] = shell
+entries = [{'home': str(h.resolve()), 'kind': kind, 'scope': 'user'} for _, h in _profile_homes()]
+attested = [item and item['sha256'] for item in _generated_launch_files(Path(sys.argv[1]), entries)]
+print(json.dumps([[digest for _, digest in written], attested]))
 '''
     env = isolated_env(alias, PYTHONPATH=str(SIDECAR_ROOT) + os.pathsep + str(AGENT_DIR))
-    result = subprocess.run([AGENT_PYTHON, '-c', script, str(AGENT_DIR)], cwd=AGENT_DIR, env=env, capture_output=True, text=True, timeout=60)
+    result = subprocess.run([AGENT_PYTHON, '-c', script, str(AGENT_DIR), str(tmp_path / 'refresh-only-bin')], cwd=AGENT_DIR, env=env,
+                            capture_output=True, text=True, timeout=60)
     assert result.returncode == 0, result.stderr[-5000:]
     written, attested = json.loads(result.stdout.splitlines()[-1])
     assert len(written) == 2 and attested == written
+
+
+@pytest.mark.parametrize('content, expected', [
+    (plistlib.dumps({'Label': 'synthetic.gateway', 'EnvironmentVariables': {'PATH': '/agent/bin:/refresh/bin'}}), '/agent/bin:/refresh/bin'),
+    (plistlib.dumps({'Label': 'synthetic.gateway'}), None),
+    (b'<?xml version="1.0"?><plist><dict><key>PATH</key><string>a & b</string></dict></plist>', None),
+    (None, None),
+])
+def test_launchd_attestation_reads_only_the_shell_path_its_plist_records(tmp_path, content, expected):
+    """TAL-2849: the attestation regenerates a plist under the PATH it records, the only environment-derived part;
+    a missing, malformed or PATH-less plist leaves the worker's own PATH."""
+    from talaria_sidecar.agent_services import _recorded_shell_path
+    plist = tmp_path / 'synthetic.gateway.plist'
+    if content is not None:
+        plist.write_bytes(content)
+    assert _recorded_shell_path(plist) == expected
 
 
 @pytest.mark.parametrize('named', [False, True])

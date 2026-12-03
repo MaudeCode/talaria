@@ -351,7 +351,7 @@
     },
     "tests/test_agent_services.py::test_native_launch_file_attestation_matches_the_refresh_through_a_symlinked_home": {
       "layer": "compatibility",
-      "reason": "The release's update_launch_files refresh writes each profile's launch file under the Agent's own unresolved home, so Talaria's attestation child must regenerate the same bytes when HERMES_HOME is a symlink.",
+      "reason": "The release's update_launch_files refresh writes each profile's launch file under the Agent's own unresolved home and its own shell PATH, so Talaria's attestation child must regenerate the same bytes when HERMES_HOME is a symlink and its PATH differs.",
       "cases": [
         ""
       ]
