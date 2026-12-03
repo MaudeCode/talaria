@@ -16,12 +16,12 @@ vi.mock('node:fs', async (original) => {
 })
 import type { AgentRecoveryState, RuntimeDescribe } from '@maudecode/talaria-web-contracts'
 import type { Dict } from '../config/agent-config.js'
-import { developmentInfo } from '../release.js'
+import { developmentInfo, type SupportedAgent } from '../release.js'
 import { bootTestServer, WEB_ROOT } from '../test/harness.js'
 import { FakeSidecar } from '../sidecar/fake.js'
 import { SidecarError } from '../sidecar/client.js'
 import { writeContinuation } from './update-continuation.js'
-import { UpdateNotificationStore } from './update-notifications.js'
+import { UpdateNotificationStore, type VerifiedUpdateIdentity } from './update-notifications.js'
 import { initializeStore } from '../test/storage.js'
 import { JsonDocuments } from '../sessions/storage/json-documents.js'
 import {
@@ -1258,7 +1258,7 @@ describe('Web source updates (test_tal203_source_update.py)', () => {
   })
 
   /** TAL-946: completed Stable sets for 2.0.0 (newest), 1.2.0 and 1.1.0 above an npm install of 1.0.0, each with its own source and package. */
-  function stableHistory() {
+  function stableHistory(opts: { windows?: Record<string, readonly SupportedAgent[] | undefined>; agent?: () => VerifiedUpdateIdentity | null; autoApply?: () => boolean; autoNotification?: UpdateServiceDeps['autoNotification'] } = {}) {
     const s = sourceInstall()
     const sets = [['2.0.0', s.latest], ['1.2.0', '2'.repeat(40)], ['1.1.0', '1'.repeat(40)], ['1.0.0', s.old]] as const
     const sha = (version: string): string => sets.find(([v]) => v === version)![1]
@@ -1267,6 +1267,7 @@ describe('Web source updates (test_tal203_source_update.py)', () => {
       if (!asset) return Promise.resolve(sets.map(([, source], i) => ({ tag_name: `release-set-${source}`, published_at: `2026-09-1${String(9 - i)}T00:00:00Z`, assets: [{ name: 'release-set.json', id: 300 + i }] })))
       const [version, source] = sets[Number(path.split('/').pop()) - 300]!
       return Promise.resolve({ schemaVersion: 1, releaseSet: source, status: 'complete', contracts: { appWeb: { web: [1] }, webRelay: { web: [2] } }, agent: s.release.runtime.compatibleAgent,
+        ...(opts.windows?.[version] ? { agentSupport: opts.windows[version] } : {}),
         components: { web: { tag: `web-v${version}`, version, sourceRevision: source, releaseSet: source, image: s.release.image, npm: `@maudecode/talaria-web@${version}`, npmIntegrity: fixtureIntegrity(version) } } })
     }
     const n = npmPackageInstall(s, 'success', runtime)
@@ -1275,6 +1276,7 @@ describe('Web source updates (test_tal203_source_update.py)', () => {
       stateDir: tmp(), webRoot: n.packageRoot, git: s.run, npm: n.npm, getJson, identity: s.identity, webuiVersion: 'web-v1.0.0', agentDir: () => null, channel: () => 'stable', includeAgent: () => false,
       blockers: () => ({ active_streams: 0, active_runs: 0, blocking_stream_ids: [], blocking_run_ids: [], restart_blocked: false }),
       scheduleRestart: () => restarts.push(1), log: () => undefined,
+      ...(opts.agent ? { installedAgent: opts.agent } : {}), ...(opts.autoApply ? { autoApply: opts.autoApply } : {}), ...(opts.autoNotification ? { autoNotification: opts.autoNotification } : {}),
     })
     const installs = (): string[] => n.calls.filter((call) => call[0] === 'install').map((call) => call.at(-1)!)
     const version = (): string => (JSON.parse(readFileSync(join(n.packageRoot, 'package.json'), 'utf8')) as { version: string }).version
@@ -1316,6 +1318,113 @@ describe('Web source updates (test_tal203_source_update.py)', () => {
     expect(await h.svc.apply('webui', 'experimental', () => true, { version: '1.2.0' })).toMatchObject({ ok: false, message: 'Choosing a version is available only on the Stable channel.' })
     expect(h.installs()).toEqual([])
     expect(h.version()).toBe('1.0.0')
+  })
+
+  /** TAL-2835: 2.0.0 supports Agent v0.23.4–v0.23.6, the older releases v0.23.1–v0.23.3. */
+  const agentRelease = (version: string): SupportedAgent => ({ releaseTag: `v${version}`, version, sourceRevision: createHash('sha1').update(version).digest('hex') })
+  const OLDER_AGENTS = ['0.23.1', '0.23.2', '0.23.3'].map(agentRelease)
+  const NEWER_AGENTS = ['0.23.4', '0.23.5', '0.23.6'].map(agentRelease)
+  const WINDOWS = { '2.0.0': NEWER_AGENTS, '1.2.0': OLDER_AGENTS, '1.1.0': OLDER_AGENTS }
+  const agentAt = (version: string): VerifiedUpdateIdentity => ({ revision: agentRelease(version).sourceRevision, version })
+
+  const checkedWeb = async (h: ReturnType<typeof stableHistory>): Promise<Dict> => updatesCheckView(await h.svc.check(true, false, 'stable')).webui as Dict
+
+  it('marks the newest Stable Web version that drops the installed Agent and unfolds the newest that keeps it (TAL-2835)', async () => {
+    expect(await checkedWeb(stableHistory({ windows: WINDOWS, agent: () => agentAt('0.23.1') }))).toMatchObject({
+      agent_support: 'unsupported', agent_support_label: 'Needs Agent v0.23.4–v0.23.6', agent_compatible_ref: '1.2.0', folded_count: 1,
+      versions: [
+        { ref: '2.0.0', agent_support: 'unsupported', agent_support_label: 'Needs Agent v0.23.4–v0.23.6', folded: false },
+        { ref: '1.2.0', agent_support: 'supported', agent_support_label: null, folded: false },
+        { ref: '1.1.0', agent_support: 'supported', agent_support_label: null, folded: true },
+      ],
+    })
+  })
+
+  it('names no compatible version and serves no window while the newest supports the installed Agent (TAL-2835)', async () => {
+    const webui = await checkedWeb(stableHistory({ windows: WINDOWS, agent: () => agentAt('0.23.5') }))
+    expect(webui).toMatchObject({ agent_support: 'supported', agent_support_label: null, agent_compatible_ref: null, folded_count: 2 })
+    expect(JSON.stringify(webui)).not.toContain('agent_window')
+  })
+
+  it('reports a Stable release set published without an Agent window as unknown (TAL-2835)', async () => {
+    const webui = await checkedWeb(stableHistory({ agent: () => agentAt('0.23.1') }))
+    expect(webui).toMatchObject({ agent_support: 'unknown', agent_support_label: null, agent_compatible_ref: null, folded_count: 2 })
+    expect((webui.versions as Dict[]).every((v) => !('agent_support' in v))).toBe(true)
+  })
+
+  it('refuses a Web version that drops the installed Agent, and a confirmation of another version, without installing (TAL-2835)', async () => {
+    const h = stableHistory({ windows: WINDOWS, agent: () => agentAt('0.23.1') })
+    const message = 'Talaria Web 2.0.0 needs Hermes Agent v0.23.4–v0.23.6, and this server runs Hermes Agent v0.23.1. Update the Agent first, or update anyway.'
+    const refusal = { ok: false, target: 'webui', confirmation_required: true, message,
+      agent_support_confirmation: { version: '2.0.0', installed_agent_version: '0.23.1', supported_range: 'v0.23.4–v0.23.6', message } }
+    expect(await h.svc.apply('webui', 'stable')).toEqual(refusal)
+    expect(await h.svc.force('webui', 'stable', { confirmedWebVersion: '1.2.0' })).toEqual(refusal)
+    expect(h.installs()).toEqual([])
+    expect(h.version()).toBe('1.0.0')
+  })
+
+  it('installs a Web version that drops the installed Agent once that exact version is confirmed (TAL-2835)', async () => {
+    const h = stableHistory({ windows: WINDOWS, agent: () => agentAt('0.23.1') })
+    expect(await h.svc.apply('webui', 'stable', () => true, { confirmedWebVersion: '2.0.0' })).toMatchObject({ ok: true, npm: '@maudecode/talaria-web@2.0.0' })
+    expect(h.version()).toBe('2.0.0')
+  })
+
+  it.each([
+    ['supported', WINDOWS, agentAt('0.23.1'), '1.2.0'],
+    ['unchecked', WINDOWS, agentAt('0.23.9'), '2.0.0'],
+    ['unknown', {}, agentAt('0.23.1'), '2.0.0'],
+  ] as const)('installs a %s Web version without a confirmation (TAL-2835)', async (_support, windows, agent, version) => {
+    const h = stableHistory({ windows, agent: () => agent })
+    expect(await h.svc.apply('webui', 'stable', () => true, version === '2.0.0' ? {} : { version })).toMatchObject({ ok: true, npm: `@maudecode/talaria-web@${version}` })
+  })
+
+  const notices = (): { log: unknown[][]; autoNotification: NonNullable<UpdateServiceDeps['autoNotification']> } => {
+    const log: unknown[][] = []
+    return { log, autoNotification: { begin: () => Promise.resolve(`notice-${String(log.length)}`), transition: (...args: unknown[]) => { log.push(args) } } }
+  }
+
+  it('automatically installs the newest Stable Web version that keeps the installed Agent supported (TAL-2835)', async () => {
+    const h = stableHistory({ windows: WINDOWS, agent: () => agentAt('0.23.1'), autoApply: () => true, autoNotification: notices().autoNotification })
+    expect(await h.svc.autoApplyOnce()).toMatchObject({ ok: true, npm: '@maudecode/talaria-web@1.2.0', restart_scheduled: true })
+    expect(h.version()).toBe('1.2.0')
+  })
+
+  it('holds automatic updates that would drop the installed Agent and announces the hold once (TAL-2835)', async () => {
+    const n = notices()
+    const h = stableHistory({ windows: WINDOWS, agent: () => agentAt('0.23.0'), autoApply: () => true, autoNotification: n.autoNotification })
+    const message = 'Talaria Web 2.0.0 needs Hermes Agent v0.23.4–v0.23.6, and this server runs Hermes Agent v0.23.0. Update the Agent to continue automatic updates.'
+    expect(await h.svc.autoApplyOnce()).toMatchObject({ ok: false, agent_hold: true, message })
+    expect(await h.svc.autoApplyOnce()).toMatchObject({ agent_hold: true })
+    expect(h.installs()).toEqual([])
+    expect(n.log).toEqual([['notice-0', 'blocked', null, undefined, message]])
+  })
+
+  it('resumes held automatic updates once the installed Agent moves into the window (TAL-2835)', async () => {
+    let agent = agentAt('0.23.0')
+    const h = stableHistory({ windows: WINDOWS, agent: () => agent, autoApply: () => true, autoNotification: notices().autoNotification })
+    expect(await h.svc.autoApplyOnce()).toMatchObject({ agent_hold: true })
+    agent = agentAt('0.23.5')
+    expect(await h.svc.autoApplyOnce()).toMatchObject({ ok: true, npm: '@maudecode/talaria-web@2.0.0' })
+    expect(h.version()).toBe('2.0.0')
+  })
+
+  it.each([
+    ['no describe', null],
+    ['a describe without an Agent identity', { revision: null, version: null }],
+  ] as const)('waits to install automatically while the installed Agent is unknown: %s (TAL-2835)', async (_case, unknown) => {
+    let agent: VerifiedUpdateIdentity | null = unknown
+    const n = notices()
+    const h = stableHistory({ windows: WINDOWS, agent: () => agent, autoApply: () => true, autoNotification: n.autoNotification })
+    expect(await h.svc.autoApplyOnce()).toMatchObject({ agent_support: 'unchecked' })
+    expect(h.installs()).toEqual([])
+    expect(n.log).toEqual([])
+    agent = agentAt('0.23.5')
+    expect(await h.svc.autoApplyOnce()).toMatchObject({ ok: true, npm: '@maudecode/talaria-web@2.0.0' })
+  })
+
+  it('the shared Agent-boundary fixture is this server\'s view (TAL-2835)', () => {
+    const fixture = JSON.parse(readFileSync(join(WEB_ROOT, '../contracts/fixtures/web-update-agent-boundary.json'), 'utf8')) as Dict
+    expect(updatesCheckView(fixture)).toEqual(fixture)
   })
 })
 

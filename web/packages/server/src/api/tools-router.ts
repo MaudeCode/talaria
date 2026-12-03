@@ -375,7 +375,7 @@ async function applyWithNotification(
   action: 'apply' | 'force' | 'clearLock',
 ): Promise<Dict> {
   const target = updateTarget(input.target)
-  const confirmed = input.confirmed_agent_revision !== undefined || input.agent_refresh_token !== undefined
+  const confirmed = input.confirmed_agent_revision !== undefined || input.agent_refresh_token !== undefined || input.confirmed_web_version !== undefined
   const scope = await updateNotificationScope(ctx, input.tab_id)
   const active = ctx.deps.updateNotifications.activeUpdate(scope, target)
   if (active) (await ctx.deps.updateNotifications.watch(scope, active.id))
@@ -392,7 +392,7 @@ async function applyWithNotification(
       onFailure: (detail: unknown, identity?: { revision: string | null; version: string | null }) => ctx.deps.updateNotifications.handoffAgentRecovery(notification.id, detail, identity),
       agentChannel: input.agent_channel, confirmedRevision: input.confirmed_agent_revision, version: input.version, refreshToken: input.agent_refresh_token, mutationIntent: principalHash(scope.owner, scope.profile, notification.id),
       // TAL-1629: an Update anyway confirmation belongs to the operator and profile it was offered to.
-      operator: principalHash(scope.owner, scope.profile), interruptToken: input.interrupt_token,
+      operator: principalHash(scope.owner, scope.profile), interruptToken: input.interrupt_token, confirmedWebVersion: input.confirmed_web_version,
       // TAL-1429: the Updating dialog shows what the running update waits for; a lost refresh only delays that wording.
       onProgress: (detail: string) => { ctx.deps.updateNotifications.transition(notification.id, 'applying', null, undefined, detail).catch(() => undefined) } }
     const result = action === 'apply' ? await ctx.deps.updates.apply(target, bodyChannel(input.channel), () => true, options)

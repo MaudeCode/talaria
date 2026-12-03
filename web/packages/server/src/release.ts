@@ -31,17 +31,20 @@ export function compatibleAgent(webRoot: string): ReleaseInfo['compatibleAgent']
 
 export interface SupportedAgent { releaseTag: string; version: string; sourceRevision: string }
 
+/** An Agent window's `releases` records; anything invalid proves nothing, so it is empty. */
+export function agentWindow(releases: unknown): SupportedAgent[] {
+  if (!Array.isArray(releases)) return []
+  const records = releases.map((r: unknown) => {
+    const record = r && typeof r === 'object' ? r as Record<string, unknown> : {}
+    return { releaseTag: record.releaseTag, version: record.version, sourceRevision: record.sourceRevision }
+  })
+  return records.every((r) => typeof r.releaseTag === 'string' && r.releaseTag !== '' && typeof r.version === 'string' && r.version !== '' && typeof r.sourceRevision === 'string' && SHA_RE.test(r.sourceRevision))
+    ? records as SupportedAgent[] : []
+}
+
 /** TAL-349's verified Agent window (`sidecar/agent_support.json`); a missing, unreadable or invalid record proves nothing, so it is empty. */
 export function supportedAgents(webRoot: string): SupportedAgent[] {
-  try {
-    const releases = readJson(resolve(webRoot, 'sidecar', 'agent_support.json')).releases
-    if (!Array.isArray(releases)) return []
-    const records = releases.map((r: Record<string, unknown>) => ({ releaseTag: r.releaseTag, version: r.version, sourceRevision: r.sourceRevision }))
-    return records.every((r) => typeof r.releaseTag === 'string' && r.releaseTag !== '' && typeof r.version === 'string' && r.version !== '' && typeof r.sourceRevision === 'string' && SHA_RE.test(r.sourceRevision))
-      ? records as SupportedAgent[] : []
-  } catch {
-    return []
-  }
+  try { return agentWindow(readJson(resolve(webRoot, 'sidecar', 'agent_support.json')).releases) } catch { return [] }
 }
 
 /** One Agent revision's support against the verified window (TAL-946, TAL-2833). */
@@ -61,20 +64,20 @@ const RELEASE_VERSION = /^\d+\.\d+\.\d+$/
 /**
  * TAL-2833: the installed Agent against the verified window. `supported` is an exact window revision; `unsupported`
  * a release older than the window's oldest, which this Talaria no longer runs against but still updates from;
- * anything else (newer, untagged, unreadable) stays `unchecked`. `label` is the installed row's one-line note, and
- * `reason` the sentence that explains why provider data is unavailable on an `unsupported` Agent.
+ * anything else (newer, untagged, unreadable) stays `unchecked`. `label` is the installed row's one-line note,
+ * `reason` the sentence that explains why provider data is unavailable on an `unsupported` Agent, and `range` the window it names.
  */
-export function installedAgentSupport(window: readonly SupportedAgent[], revision: unknown, version: unknown): { support: AgentSupport; label: string | null; reason: string | null } {
-  if (typeof revision === 'string' && window.some((agent) => agent.sourceRevision === revision)) return { support: 'supported', label: null, reason: null }
+export function installedAgentSupport(window: readonly SupportedAgent[], revision: unknown, version: unknown): { support: AgentSupport; label: string | null; reason: string | null; range: string | null } {
+  if (typeof revision === 'string' && window.some((agent) => agent.sourceRevision === revision)) return { support: 'supported', label: null, reason: null, range: null }
   const installed = typeof version === 'string' ? version.trim().replace(/^v/, '') : ''
   const versions = window.map((agent) => agent.version).filter((v) => RELEASE_VERSION.test(v)).sort(compareVersions)
   const oldest = versions[0], newest = versions.at(-1)
   if (RELEASE_VERSION.test(installed) && oldest && newest && compareVersions(installed, oldest) < 0) {
     const range = oldest === newest ? `v${oldest}` : `v${oldest}–v${newest}`
-    return { support: 'unsupported', label: `Unsupported: needs ${range}`,
+    return { support: 'unsupported', label: `Unsupported: needs ${range}`, range,
       reason: `Hermes Agent v${installed} is older than this Talaria supports (${range}). Update the Agent.` }
   }
-  return { support: 'unchecked', label: SUPPORT_LABELS.unchecked, reason: null }
+  return { support: 'unchecked', label: SUPPORT_LABELS.unchecked, reason: null, range: null }
 }
 
 export function supportedContracts(webRoot: string): ReleaseInfo['contracts'] {

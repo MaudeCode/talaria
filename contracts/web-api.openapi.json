@@ -153707,6 +153707,38 @@
                               ],
                               "description": "Agent target only (TAL-2833): the note shown beside the installed Agent, null when `current_support` is `supported`."
                             },
+                            "agent_support": {
+                              "enum": [
+                                "supported",
+                                "unchecked",
+                                "unsupported",
+                                "unknown"
+                              ],
+                              "type": "string",
+                              "description": "Web only (TAL-2835): the installed Hermes Agent against this release's published Agent window. `unsupported`: the Agent is older than the window, so installing it needs `confirmed_web_version`; `unchecked`: newer or unknown Agent; `unknown` (target only; a version entry omits both fields): no published window, or no pending update."
+                            },
+                            "agent_support_label": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "Web only (TAL-2835): `agent_support` worded to fit one phone line, such as `Needs Agent v0.23.4–v0.23.6`; null when `supported` or `unknown`."
+                            },
+                            "agent_compatible_ref": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "Web target only (TAL-2835): when the newest release is `unsupported`, the `ref` of the newest listed version that still supports the installed Agent (served unfolded); else null. Automatic updates install it instead of the newest."
+                            },
                             "supported_revision": {
                               "type": "string"
                             },
@@ -153889,6 +153921,27 @@
                                   "support_label": {
                                     "type": "string",
                                     "description": "Agent only: `support` worded to fit one phone line."
+                                  },
+                                  "agent_support": {
+                                    "enum": [
+                                      "supported",
+                                      "unchecked",
+                                      "unsupported",
+                                      "unknown"
+                                    ],
+                                    "type": "string",
+                                    "description": "Web only (TAL-2835): the installed Hermes Agent against this release's published Agent window. `unsupported`: the Agent is older than the window, so installing it needs `confirmed_web_version`; `unchecked`: newer or unknown Agent; `unknown` (target only; a version entry omits both fields): no published window, or no pending update."
+                                  },
+                                  "agent_support_label": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ],
+                                    "description": "Web only (TAL-2835): `agent_support` worded to fit one phone line, such as `Needs Agent v0.23.4–v0.23.6`; null when `supported` or `unknown`."
                                   }
                                 },
                                 "required": [
@@ -154006,6 +154059,38 @@
                               ],
                               "description": "Agent target only (TAL-2833): the note shown beside the installed Agent, null when `current_support` is `supported`."
                             },
+                            "agent_support": {
+                              "enum": [
+                                "supported",
+                                "unchecked",
+                                "unsupported",
+                                "unknown"
+                              ],
+                              "type": "string",
+                              "description": "Web only (TAL-2835): the installed Hermes Agent against this release's published Agent window. `unsupported`: the Agent is older than the window, so installing it needs `confirmed_web_version`; `unchecked`: newer or unknown Agent; `unknown` (target only; a version entry omits both fields): no published window, or no pending update."
+                            },
+                            "agent_support_label": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "Web only (TAL-2835): `agent_support` worded to fit one phone line, such as `Needs Agent v0.23.4–v0.23.6`; null when `supported` or `unknown`."
+                            },
+                            "agent_compatible_ref": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "Web target only (TAL-2835): when the newest release is `unsupported`, the `ref` of the newest listed version that still supports the installed Agent (served unfolded); else null. Automatic updates install it instead of the newest."
+                            },
                             "supported_revision": {
                               "type": "string"
                             },
@@ -154188,6 +154273,27 @@
                                   "support_label": {
                                     "type": "string",
                                     "description": "Agent only: `support` worded to fit one phone line."
+                                  },
+                                  "agent_support": {
+                                    "enum": [
+                                      "supported",
+                                      "unchecked",
+                                      "unsupported",
+                                      "unknown"
+                                    ],
+                                    "type": "string",
+                                    "description": "Web only (TAL-2835): the installed Hermes Agent against this release's published Agent window. `unsupported`: the Agent is older than the window, so installing it needs `confirmed_web_version`; `unchecked`: newer or unknown Agent; `unknown` (target only; a version entry omits both fields): no published window, or no pending update."
+                                  },
+                                  "agent_support_label": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ],
+                                    "description": "Web only (TAL-2835): `agent_support` worded to fit one phone line, such as `Needs Agent v0.23.4–v0.23.6`; null when `supported` or `unknown`."
                                   }
                                 },
                                 "required": [
@@ -154489,6 +154595,38 @@
                               ],
                               "description": "Agent target only (TAL-2833): the note shown beside the installed Agent, null when `current_support` is `supported`."
                             },
+                            "agent_support": {
+                              "enum": [
+                                "supported",
+                                "unchecked",
+                                "unsupported",
+                                "unknown"
+                              ],
+                              "type": "string",
+                              "description": "Web only (TAL-2835): the installed Hermes Agent against this release's published Agent window. `unsupported`: the Agent is older than the window, so installing it needs `confirmed_web_version`; `unchecked`: newer or unknown Agent; `unknown` (target only; a version entry omits both fields): no published window, or no pending update."
+                            },
+                            "agent_support_label": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "Web only (TAL-2835): `agent_support` worded to fit one phone line, such as `Needs Agent v0.23.4–v0.23.6`; null when `supported` or `unknown`."
+                            },
+                            "agent_compatible_ref": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "Web target only (TAL-2835): when the newest release is `unsupported`, the `ref` of the newest listed version that still supports the installed Agent (served unfolded); else null. Automatic updates install it instead of the newest."
+                            },
                             "supported_revision": {
                               "type": "string"
                             },
@@ -154671,6 +154809,27 @@
                                   "support_label": {
                                     "type": "string",
                                     "description": "Agent only: `support` worded to fit one phone line."
+                                  },
+                                  "agent_support": {
+                                    "enum": [
+                                      "supported",
+                                      "unchecked",
+                                      "unsupported",
+                                      "unknown"
+                                    ],
+                                    "type": "string",
+                                    "description": "Web only (TAL-2835): the installed Hermes Agent against this release's published Agent window. `unsupported`: the Agent is older than the window, so installing it needs `confirmed_web_version`; `unchecked`: newer or unknown Agent; `unknown` (target only; a version entry omits both fields): no published window, or no pending update."
+                                  },
+                                  "agent_support_label": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ],
+                                    "description": "Web only (TAL-2835): `agent_support` worded to fit one phone line, such as `Needs Agent v0.23.4–v0.23.6`; null when `supported` or `unknown`."
                                   }
                                 },
                                 "required": [
@@ -154788,6 +154947,38 @@
                               ],
                               "description": "Agent target only (TAL-2833): the note shown beside the installed Agent, null when `current_support` is `supported`."
                             },
+                            "agent_support": {
+                              "enum": [
+                                "supported",
+                                "unchecked",
+                                "unsupported",
+                                "unknown"
+                              ],
+                              "type": "string",
+                              "description": "Web only (TAL-2835): the installed Hermes Agent against this release's published Agent window. `unsupported`: the Agent is older than the window, so installing it needs `confirmed_web_version`; `unchecked`: newer or unknown Agent; `unknown` (target only; a version entry omits both fields): no published window, or no pending update."
+                            },
+                            "agent_support_label": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "Web only (TAL-2835): `agent_support` worded to fit one phone line, such as `Needs Agent v0.23.4–v0.23.6`; null when `supported` or `unknown`."
+                            },
+                            "agent_compatible_ref": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "Web target only (TAL-2835): when the newest release is `unsupported`, the `ref` of the newest listed version that still supports the installed Agent (served unfolded); else null. Automatic updates install it instead of the newest."
+                            },
                             "supported_revision": {
                               "type": "string"
                             },
@@ -154970,6 +155161,27 @@
                                   "support_label": {
                                     "type": "string",
                                     "description": "Agent only: `support` worded to fit one phone line."
+                                  },
+                                  "agent_support": {
+                                    "enum": [
+                                      "supported",
+                                      "unchecked",
+                                      "unsupported",
+                                      "unknown"
+                                    ],
+                                    "type": "string",
+                                    "description": "Web only (TAL-2835): the installed Hermes Agent against this release's published Agent window. `unsupported`: the Agent is older than the window, so installing it needs `confirmed_web_version`; `unchecked`: newer or unknown Agent; `unknown` (target only; a version entry omits both fields): no published window, or no pending update."
+                                  },
+                                  "agent_support_label": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ],
+                                    "description": "Web only (TAL-2835): `agent_support` worded to fit one phone line, such as `Needs Agent v0.23.4–v0.23.6`; null when `supported` or `unknown`."
                                   }
                                 },
                                 "required": [
@@ -155079,6 +155291,12 @@
                     "pattern": "^[a-f0-9]{32}$",
                     "description": "TAL-1629: the `interrupt_confirmation.token` a blocked Web update offered this operator. Sent once, with the same target, channel and version, it saves the named local chats as interrupted and updates; otherwise the update is refused again with fresh consent."
                   },
+                  "confirmed_web_version": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128,
+                    "description": "TAL-2835: the `agent_support_confirmation.version` of a refused Web update. Sent back with the same target and channel, it installs that version although it no longer supports the installed Hermes Agent; a confirmation naming another version is refused again."
+                  },
                   "tab_id": {
                     "type": "string",
                     "pattern": "^[A-Za-z0-9_-]{8,64}$"
@@ -155241,6 +155459,46 @@
                         "runs",
                         "expires_at"
                       ]
+                    },
+                    "agent_support_confirmation": {
+                      "type": "object",
+                      "properties": {
+                        "version": {
+                          "type": "string",
+                          "description": "Send back as `confirmed_web_version` to install it anyway."
+                        },
+                        "installed_agent_version": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "supported_range": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "The Agent releases this Web version supports, such as `v0.23.4–v0.23.6`."
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "version",
+                        "installed_agent_version",
+                        "supported_range",
+                        "message"
+                      ],
+                      "description": "TAL-2835: with `confirmation_required`, the Web update would drop the installed Hermes Agent; nothing was installed."
                     }
                   },
                   "additionalProperties": {}
@@ -155303,6 +155561,12 @@
                     "pattern": "^[a-f0-9]{32}$",
                     "description": "TAL-1629: the `interrupt_confirmation.token` a blocked Web update offered this operator. Sent once, with the same target, channel and version, it saves the named local chats as interrupted and updates; otherwise the update is refused again with fresh consent."
                   },
+                  "confirmed_web_version": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128,
+                    "description": "TAL-2835: the `agent_support_confirmation.version` of a refused Web update. Sent back with the same target and channel, it installs that version although it no longer supports the installed Hermes Agent; a confirmation naming another version is refused again."
+                  },
                   "tab_id": {
                     "type": "string",
                     "pattern": "^[A-Za-z0-9_-]{8,64}$"
@@ -155465,6 +155729,46 @@
                         "runs",
                         "expires_at"
                       ]
+                    },
+                    "agent_support_confirmation": {
+                      "type": "object",
+                      "properties": {
+                        "version": {
+                          "type": "string",
+                          "description": "Send back as `confirmed_web_version` to install it anyway."
+                        },
+                        "installed_agent_version": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "supported_range": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "The Agent releases this Web version supports, such as `v0.23.4–v0.23.6`."
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "version",
+                        "installed_agent_version",
+                        "supported_range",
+                        "message"
+                      ],
+                      "description": "TAL-2835: with `confirmation_required`, the Web update would drop the installed Hermes Agent; nothing was installed."
                     }
                   },
                   "additionalProperties": {}
@@ -155527,6 +155831,12 @@
                     "pattern": "^[a-f0-9]{32}$",
                     "description": "TAL-1629: the `interrupt_confirmation.token` a blocked Web update offered this operator. Sent once, with the same target, channel and version, it saves the named local chats as interrupted and updates; otherwise the update is refused again with fresh consent."
                   },
+                  "confirmed_web_version": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128,
+                    "description": "TAL-2835: the `agent_support_confirmation.version` of a refused Web update. Sent back with the same target and channel, it installs that version although it no longer supports the installed Hermes Agent; a confirmation naming another version is refused again."
+                  },
                   "tab_id": {
                     "type": "string",
                     "pattern": "^[A-Za-z0-9_-]{8,64}$"
@@ -155689,6 +155999,46 @@
                         "runs",
                         "expires_at"
                       ]
+                    },
+                    "agent_support_confirmation": {
+                      "type": "object",
+                      "properties": {
+                        "version": {
+                          "type": "string",
+                          "description": "Send back as `confirmed_web_version` to install it anyway."
+                        },
+                        "installed_agent_version": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "supported_range": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "The Agent releases this Web version supports, such as `v0.23.4–v0.23.6`."
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "version",
+                        "installed_agent_version",
+                        "supported_range",
+                        "message"
+                      ],
+                      "description": "TAL-2835: with `confirmation_required`, the Web update would drop the installed Hermes Agent; nothing was installed."
                     }
                   },
                   "additionalProperties": {}
