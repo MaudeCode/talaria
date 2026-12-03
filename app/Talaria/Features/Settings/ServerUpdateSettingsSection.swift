@@ -225,7 +225,7 @@ struct ServerUpdateSettingsSection: View {
 
     @ViewBuilder
     private func agentConsentActions(_ confirmation: UpdatesApplyResponse.AgentConfirmation, title: LocalizedStringKey) -> some View {
-        Button("Cancel", role: .cancel) { model.discardConfirmation() }
+        Button("Cancel", role: .cancel) { Task { await model.declineConfirmation(onAPIError: handleAPIError) } }
         Button(title, role: .destructive) {
             agentConfirmation = nil
             Task { await applyServerUpdate(target: confirmation.target, confirming: confirmation) }

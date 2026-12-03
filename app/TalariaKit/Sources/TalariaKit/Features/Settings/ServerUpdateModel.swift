@@ -48,7 +48,7 @@ public final class ServerUpdateModel {
         var confirmedWebVersion: String?
     }
 
-    @ObservationIgnored private var offeredConfirmation: (profileSwitch: Int, request: ConfirmedRequest)?
+    @ObservationIgnored private var offeredConfirmation: (profileSwitch: Int, request: ConfirmedRequest, notificationID: String?)?
     @ObservationIgnored private let client: APIClient
     public init(client: APIClient) {
         self.client = client
@@ -114,6 +114,18 @@ public final class ServerUpdateModel {
             applyPhase = .blocked(message: message)
         } else if case .agentConfirmation = applyPhase {
             applyPhase = .idle
+        }
+    }
+
+    /// Declining an Agent or Web version consent withdraws the notice the server posted while it waits (TAL-2836).
+    public func declineConfirmation(onAPIError: (Error) -> Void = { _ in }) async {
+        let notificationID = offeredConfirmation?.notificationID
+        discardConfirmation()
+        guard let notificationID else { return }
+        do {
+            _ = try await client.cancelUpdateNotification(id: notificationID)
+        } catch {
+            onAPIError(error)
         }
     }
 
@@ -197,7 +209,7 @@ public final class ServerUpdateModel {
             break
         case .needsAgentConfirmation:
             if generation == confirmationGeneration, let offered = response.agentConfirmation {
-                offeredConfirmation = (profileSwitch, request)
+                offeredConfirmation = (profileSwitch, request, response.notificationId)
                 applyPhase = .agentConfirmation(offered, message: response.displayMessage(default: ""))
             } else {
                 applyPhase = .idle
@@ -207,7 +219,7 @@ public final class ServerUpdateModel {
             if generation == confirmationGeneration,
                profileSwitch == ActiveServerProfile.switchCount(for: client.baseURL),
                let offered = response.interruptConfirmation, offered.token != confirmation?.token {
-                offeredConfirmation = (profileSwitch, request)
+                offeredConfirmation = (profileSwitch, request, nil)
                 applyPhase = .blocked(message: message, confirmation: offered)
             } else {
                 applyPhase = .blocked(message: message)

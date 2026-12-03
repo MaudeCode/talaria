@@ -42,6 +42,27 @@ final class ServerUpdateModelTests: APIClientTestCase {
         XCTAssertEqual(writes.value.map { $0["interrupt_token"] }, [nil, fixture.token, nil, nil, fixture.token])
     }
 
+    @MainActor
+    func testDecliningWebVersionConsentWithdrawsTheServerNotice() async throws {
+        let notification = "00000000-0000-4000-8000-000000000002"
+        let offer = try XCTUnwrap(JSONSerialization.jsonObject(with: webVersionOffer) as? [String: Any])
+        let reply = try JSONSerialization.data(withJSONObject: offer.merging(["notification_id": notification]) { $1 })
+        let requests = LockedTestValue<[(path: String, body: [String: AnyHashable])]>([])
+        let client = makeClient { request in
+            let body = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(apiTestBodyData(from: request))) as? [String: AnyHashable])
+            requests.value.append((request.url?.path ?? "", body))
+            let isApply = request.url?.path == "/api/updates/apply"
+            return apiTestJSONResponse(isApply ? String(decoding: reply, as: UTF8.self) : #"{"id":"\#(notification)"}"#, for: request)
+        }
+        let model = ServerUpdateModel(client: client)
+        await model.apply(target: .webui, notifications: UpdateNotificationCenterViewModel(server: client.baseURL, client: client))
+        await model.declineConfirmation()
+
+        XCTAssertEqual(requests.value.map(\.path), ["/api/updates/apply", "/api/update-notifications/\(notification)/cancel"])
+        XCTAssertEqual(requests.value.last?.body, ["cancel": true])
+        XCTAssertEqual(model.applyPhase, .idle)
+    }
+
     /// The server's refusal of a Web version that needs a newer Agent than it runs (TAL-2835).
     private var webVersionOffer: Data {
         let message = "Talaria Web 1.19.0 needs Hermes Agent v0.23.4–v0.23.6, and this server runs Hermes Agent v0.23.1."

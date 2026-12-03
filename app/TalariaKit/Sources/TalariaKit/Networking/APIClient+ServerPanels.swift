@@ -346,6 +346,11 @@ extension APIClient {
         try await send(endpoint: .updateNotificationDismiss(id: id), method: "POST", body: UpdateNotificationDismissRequest(dismiss: true))
     }
 
+    /// Withdraws an update that waits for a consent the user declined.
+    public func cancelUpdateNotification(id: String) async throws -> UpdateNotificationRecord {
+        try await send(endpoint: .updateNotificationCancel(id: id), method: "POST", body: UpdateNotificationCancelRequest(cancel: true))
+    }
+
     public func performUpdateNotificationAction(id: String, actionID: String) async throws -> UpdateNotificationRecord {
         try await send(endpoint: .updateNotificationAction(id: id, actionID: actionID), method: "POST", body: UpdateNotificationActionRequest(perform: true))
     }
@@ -410,6 +415,7 @@ private struct UpdateNotificationsClearRequest: Encodable {
     let cronCompletions: String?
 }
 private struct UpdateNotificationDismissRequest: Encodable { let dismiss: Bool }
+private struct UpdateNotificationCancelRequest: Encodable { let cancel: Bool }
 private struct UpdateNotificationActionRequest: Encodable { let perform: Bool }
 
 private struct ReasoningDisplayRequest: Encodable {
