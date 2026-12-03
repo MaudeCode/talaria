@@ -8,8 +8,17 @@ import Observation
 public final class ServerSettingsStore {
     public private(set) var confirmedSettings: SettingsResponse?
     public private(set) var toolsetCatalog: ToolsetsCatalog?
-    /// TAL-2845: the Settings root rows' server state; nil until read and on an older server.
-    public private(set) var overview: SettingsOverview?
+    /// TAL-2845: the Settings root rows' server state with the user's own pending writes applied (optimistic update
+    /// with rollback); nil until read and on an older server.
+    public var overview: SettingsOverview? {
+        guard var result = confirmedOverview else { return nil }
+        for patch in overviewPatches.values { patch.apply(&result) }
+        return result
+    }
+    private var confirmedOverview: SettingsOverview?
+    /// A write's effect on the overview, shown until a read that started after the server accepted the write lands, and
+    /// dropped as soon as the write is refused or its outcome is unknown.
+    private var overviewPatches: [UUID: (accepted: Bool, apply: (inout SettingsOverview) -> Void)] = [:]
     public private(set) var errorMessage: String?
     public private(set) var isLoading = false
 
@@ -87,8 +96,10 @@ public final class ServerSettingsStore {
     public func loadOverview() async {
         overviewGeneration += 1
         let current = overviewGeneration
+        let confirming = overviewPatches.filter(\.value.accepted).keys
         guard let result = try? await client.settingsOverview(), overviewGeneration == current else { return }
-        overview = result
+        confirmedOverview = result
+        for id in confirming { overviewPatches[id] = nil }
     }
 
     private func loadToolsets() async {
@@ -108,9 +119,14 @@ public final class ServerSettingsStore {
     @discardableResult
     public func setToolsetDefault(name: String, enabled: Bool) -> Task<Void, Never> {
         let id = UUID()
+        // The Tools row counts available toolsets that are on, as the server does.
+        let choice = toolsetCatalog?.toolsets.first { $0.name == name }
+        let delta = choice.map { $0.available == true && isToolsetEnabled($0) != enabled } == true ? (enabled ? 1 : -1) : 0
         toolsetOverrides[name] = (id, enabled)
         toolsetGeneration += 1
-        return enqueueWrite(id, snapshot: \.toolsetCatalog) {
+        return enqueueWrite(id, snapshot: \.toolsetCatalog, overview: delta == 0 ? nil : {
+            $0.toolsEnabled = $0.toolsEnabled.map { $0 + delta }
+        }) {
             try await self.client.setToolsetDefault(name: name, enabled: enabled)
         } reconcile: {
             try await self.client.toolsetDefaults()
@@ -136,7 +152,8 @@ public final class ServerSettingsStore {
     }
     @discardableResult
     public func setCheckForUpdates(_ value: Bool) -> Task<Void, Never> {
-        save("check_for_updates", \.checkForUpdates, value)
+        // With checks off the server reports no pending update.
+        save("check_for_updates", \.checkForUpdates, value, overview: value ? nil : { $0.updatePending = false })
     }
     @discardableResult
     public func setAutoApplyUpdates(_ value: Bool) -> Task<Void, Never> {
@@ -198,13 +215,14 @@ public final class ServerSettingsStore {
     }
 
     private func save<Value: Encodable>(
-        _ key: String, _ path: WritableKeyPath<SettingsResponse, Value>, _ value: Value
+        _ key: String, _ path: WritableKeyPath<SettingsResponse, Value>, _ value: Value,
+        overview: ((inout SettingsOverview) -> Void)? = nil
     ) -> Task<Void, Never> {
         let id = UUID()
         overrides[key] = (id, { $0[keyPath: path] = value })
         generation += 1
         isLoading = false
-        return enqueueWrite(id, snapshot: \.confirmedSettings) {
+        return enqueueWrite(id, snapshot: \.confirmedSettings, overview: overview) {
             try await self.client.send(endpoint: .settings, method: "POST", body: [key: value])
         } reconcile: {
             try await self.client.settings()
@@ -213,20 +231,24 @@ public final class ServerSettingsStore {
 
     private func enqueueWrite<Snapshot>(
         _ id: UUID, snapshot: ReferenceWritableKeyPath<ServerSettingsStore, Snapshot>,
+        overview patch: ((inout SettingsOverview) -> Void)? = nil,
         write: @escaping () async throws -> Snapshot,
         reconcile: @escaping () async throws -> Snapshot
     ) -> Task<Void, Never> {
         errorMessage = nil
         pendingWrites += 1
+        if let patch { overviewPatches[id] = (false, patch) }
         let previous = writeTask
         let task = Task {
             await previous?.value
             defer { pendingWrites -= 1 }
             do {
                 self[keyPath: snapshot] = try await write()
+                overviewPatches[id]?.accepted = true
                 clearOverride(id)
                 clearResolvedOverrides(for: snapshot)
             } catch {
+                overviewPatches[id] = nil
                 if APIError.isDefinitiveWriteFailure(error) {
                     clearOverride(id)
                 } else {
@@ -239,6 +261,9 @@ public final class ServerSettingsStore {
                 }
                 errorMessage = error.localizedDescription
             }
+            // The overview converges on the server's once the write settles: this read confirms an accepted write's
+            // effect, and a refused or unknown write's effect was dropped above.
+            if patch != nil { await loadOverview() }
         }
         writeTask = task
         return task
@@ -257,8 +282,8 @@ public final class ServerSettingsStore {
 
 /// TAL-2845: `GET /api/settings/overview`. Every field is optional, so a missing one shows no value.
 public struct SettingsOverview: Decodable, Equatable, Sendable {
-    public let defaultModelLabel: String?
-    public let providersConfigured: Int?
-    public let toolsEnabled: Int?
-    public let updatePending: Bool?
+    public var defaultModelLabel: String?
+    public var providersConfigured: Int?
+    public var toolsEnabled: Int?
+    public var updatePending: Bool?
 }
