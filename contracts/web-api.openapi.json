@@ -124882,6 +124882,76 @@
         }
       }
     },
+    "/api/settings/overview": {
+      "get": {
+        "operationId": "settings.overview",
+        "summary": "TAL-2845: the Settings root rows' state for the active profile: default model, configured providers, enabled toolsets and a pending update.",
+        "tags": [
+          "settings"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "default_model_label": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "The active profile's default model as the model picker names it; null when none is set."
+                    },
+                    "providers_configured": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "How many providers the active profile has configured, as `/api/providers` groups them; null when the provider list cannot be read."
+                    },
+                    "tools_enabled": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "How many available toolsets the active profile's new chats start with, as `/api/toolsets/defaults` selects them; null when the Agent cannot list them."
+                    },
+                    "update_pending": {
+                      "type": "boolean",
+                      "description": "Whether the last update check found a Web or Agent update this server can install. Reads the cached check and never starts one; false while update checks are off."
+                    }
+                  },
+                  "required": [
+                    "default_model_label",
+                    "providers_configured",
+                    "tools_enabled",
+                    "update_pending"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/settings/link-check": {
       "post": {
         "operationId": "settings.linkCheck",

@@ -42,7 +42,7 @@ import { gitBadge } from '../workspace/git.js'
 import { sanitizeError } from '../workspace/media.js'
 import { MeshyError } from '../tools/meshy.js'
 import { dashboardScope } from '../tools/dashboard-plugins.js'
-import { isWebChannel, normalizeWebChannel, updatesCheckView, type UpdateProgress, type WebChannel } from '../tools/updates.js'
+import { cachedUpdateCheck, isWebChannel, normalizeWebChannel, updatesCheckView, type UpdateProgress, type WebChannel } from '../tools/updates.js'
 import { pyBool } from '../settings.js'
 import { filterAsync, str } from '../util.js'
 import { redactString } from '../redact.js'
@@ -1109,8 +1109,7 @@ export const toolsRouter = os.router({
   updates: {
     check: os.updates.check.handler(({ context: { ctx } }) => run(async () => {
       const [settings, down] = await Promise.all([ctx.deps.settings.load(), gatewayDown(ctx)])
-      if (settings.check_for_updates === false) return updatesCheckView({ disabled: true }, down) as never
-      return updatesCheckView(ctx.deps.updates.cachedStatus(!pyBool(settings.ignore_agent_updates)), down) as never
+      return updatesCheckView(cachedUpdateCheck(ctx.deps.updates, settings), down) as never
     })),
     checkNow: os.updates.checkNow.handler(({ input, context: { ctx } }) => run(async () => {
       const down = gatewayDown(ctx)

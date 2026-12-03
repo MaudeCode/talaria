@@ -72,6 +72,14 @@ export const FeedbackErrorSchema = z.discriminatedUnion('error', [
   ErrorSchema.extend({ error: z.enum(['feedback_unavailable', 'relay_unreachable', 'invalid']) }),
 ])
 
+/** TAL-2845: the state each server-owned Settings root row shows at its trailing edge. */
+export const SettingsOverviewSchema = z.object({
+  default_model_label: z.string().nullable().describe("The active profile's default model as the model picker names it; null when none is set."),
+  providers_configured: z.number().int().nonnegative().nullable().describe('How many providers the active profile has configured, as `/api/providers` groups them; null when the provider list cannot be read.'),
+  tools_enabled: z.number().int().nonnegative().nullable().describe("How many available toolsets the active profile's new chats start with, as `/api/toolsets/defaults` selects them; null when the Agent cannot list them."),
+  update_pending: z.boolean().describe("Whether the last update check found a Web or Agent update this server can install. Reads the cached check and never starts one; false while update checks are off."),
+})
+
 export const ReasoningUnsupportedSchema = ErrorSchema.extend({ code: z.enum(['reasoning_unsupported', 'speed_unsupported']) })
 
 const AdvancedBody = z.object({ advanced: Loose.nullable().optional() })
@@ -85,6 +93,7 @@ export const settingsContract = {
   settings: {
     get: oc.route({ method: 'GET', path: '/api/settings', tags, summary: 'Server settings plus auth-state, max_tokens, and version badges.' }).output(SettingsSchema),
     save: oc.route({ method: 'POST', path: '/api/settings', tags, summary: 'Save settings; `_set_password`, `_clear_password`, `_passwordless`, `_current_password`, and `max_tokens` are handled specially.' }).input(z.object({ kanban_pinned_boards: KanbanPinnedBoardsSchema.optional() }).catchall(Json)).output(SettingsSchema),
+    overview: oc.route({ method: 'GET', path: '/api/settings/overview', tags, summary: 'TAL-2845: the Settings root rows\' state for the active profile: default model, configured providers, enabled toolsets and a pending update.' }).output(SettingsOverviewSchema),
     linkCheck: oc.route({ method: 'POST', path: '/api/settings/link-check', tags, summary: 'Whether a clicked chat link opens without the confirmation dialog (only absolute HTTP(S) URLs, when `confirm_external_links` is off or the exact hostname is in `trusted_link_hosts`), and the hostname that dialog names (null when the URL has none).' }).input(z.object({ url: z.string().max(16384) })).output(z.object({ opens_directly: z.boolean(), host: z.string().nullable() })),
   },
   profileImport: {

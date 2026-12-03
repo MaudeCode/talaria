@@ -26,6 +26,7 @@ import type { Dict } from '../config/agent-config.js'
 import { dict } from '../config/agent-config.js'
 import { agentWindow, compareVersions, installedAgentSupport, SUPPORT_LABELS, supportedAgents, validateReleaseInfo, type AgentSupport, type SupportedAgent } from '../release.js'
 import { str } from '../util.js'
+import { pyBool } from '../settings.js'
 import { atomicWriteText } from '../fs/atomic.js'
 import { readUpdateRollback, rollbackPaths } from './update-rollback.js'
 import type { VerifiedUpdateIdentity } from './update-notifications.js'
@@ -2737,6 +2738,17 @@ export function updateTargetView(name: 'webui' | 'agent', target: Dict, off: boo
  * `/api/updates/check`: every present target carries its view; disabled checks report both targets off. TAL-2162: the Agent
  * target's `figure_tone` warns while it has an update to apply or the gateway probe (`agentHealth`) reports it down.
  */
+/** `GET /api/updates/check`'s status: the cached check, or `disabled` while update checks are off. Never starts a check. */
+export function cachedUpdateCheck(updates: Pick<UpdateService, 'cachedStatus'>, settings: Dict): Dict {
+  return settings.check_for_updates === false ? { disabled: true } : updates.cachedStatus(!pyBool(settings.ignore_agent_updates))
+}
+
+/** TAL-2845: whether the cached check found a Web or Agent update this server can install. */
+export function updatePending(status: Dict): boolean {
+  const view = updatesCheckView(status)
+  return [view.webui, view.agent].some((target) => dict(target).can_apply === true)
+}
+
 export function updatesCheckView(status: Dict, gatewayDown = false): Dict {
   const off = status.disabled === true
   const view = (name: 'webui' | 'agent'): Dict | null => {
