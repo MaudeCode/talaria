@@ -28,6 +28,7 @@ import { agentWindow, compareVersions, installedAgentSupport, SUPPORT_LABELS, su
 import { str } from '../util.js'
 import { atomicWriteText } from '../fs/atomic.js'
 import { readUpdateRollback, rollbackPaths } from './update-rollback.js'
+import type { VerifiedUpdateIdentity } from './update-notifications.js'
 import { claimContinuation, readContinuation, restoreContinuation, writeContinuation, type ContinuationEntry, type ContinuationRun, type ContinueOutcome } from './update-continuation.js'
 import { isWithin, resolvePathLikePython } from '../workspace/paths.js'
 
@@ -283,7 +284,7 @@ export function githubJson(fetchImpl: typeof fetch, env: Record<string, string |
 /** One completed release set's Web component. */
 export interface WebRelease {
   tag: string; version: string; sourceRevision: string; releaseSet: string; image: string; npm: string | null; npmIntegrity: string | null; manifestReleaseSet: string; runtime: Dict; release_url: string
-  /** TAL-2835: the Agent releases this Web verifies (the manifest's `agentSupport`); null for sets published before it. */
+  /** TAL-2835: the Agent releases this Web verifies (the manifest's `agentSupport`); empty for sets published before it. */
   supportedAgents?: readonly SupportedAgent[] | null
 }
 export interface PublishedRelease extends WebRelease {
@@ -298,9 +299,6 @@ export interface PublishedRelease extends WebRelease {
 /** One release's published notes, for update summaries. */
 export interface ReleaseNote { tag: string; body: string }
 const PUBLICATION_MARKER = /<!--\s*talaria-publication:[\s\S]*?-->/g
-
-/** TAL-2835: a release's published Agent window; null when it publishes none or an invalid one. */
-const publishedWindow = (releases: unknown): SupportedAgent[] | null => { const window = agentWindow(releases); return window.length ? window : null }
 
 const completeManifest = (m: Dict | null, tag: string): m is Dict => m?.schemaVersion === 1 && m.status === 'complete' && m.releaseSet === tag.slice('release-set-'.length)
 
@@ -371,7 +369,7 @@ export async function publishedWebRelease(channel: Channel, getJson: GetJson, no
       manifestReleaseSet: str(m.releaseSet),
       runtime: { tag: componentTag, version: component.version, sourceRevision: source, releaseSet: source, contracts: supported, compatibleAgent: agent },
       release_url: `${REPOSITORY_URL}/releases/tag/${tag}`,
-      supportedAgents: publishedWindow(m.agentSupport),
+      supportedAgents: agentWindow(m.agentSupport),
     }
   }
   /**
@@ -432,7 +430,7 @@ const EXPERIMENTAL_VERSION = new RegExp(`^${VERSION}-exp\\.([a-f0-9]{12})$`)
 /** The `experimental` tag of the public GHCR artifact: identity from its annotations, content by digest. */
 export interface ExperimentalRelease {
   tag: string; version: string; sourceRevision: string; digest: string; size: number
-  /** TAL-2835: the build's `io.github.maudecode.talaria.agent-support` annotation; null when it carries none. */
+  /** TAL-2835: the build's `io.github.maudecode.talaria.agent-support` annotation; empty when it carries none. */
   supportedAgents?: readonly SupportedAgent[] | null
 }
 
@@ -481,7 +479,7 @@ export function ghcrExperimental(fetchImpl: typeof fetch): ExperimentalRegistry 
       }
       let window: unknown = null
       try { window = JSON.parse(str(annotations[EXPERIMENTAL_AGENT_SUPPORT])) } catch { /* published before TAL-2834 */ }
-      return { tag: `web-exp-v${version}`, version, sourceRevision, digest: layer.digest, size, supportedAgents: publishedWindow(window) }
+      return { tag: `web-exp-v${version}`, version, sourceRevision, digest: layer.digest, size, supportedAgents: agentWindow(window) }
     },
     builds: async () => {
       const body = await json(await send(`${GHCR}/v2/${EXPERIMENTAL_REPOSITORY}/tags/list?n=1000`, { headers: { Authorization: `Bearer ${await token()}` }, signal: AbortSignal.timeout(5000) }), 'tag list')
@@ -1026,22 +1024,20 @@ function agentWarning(info: Dict, policy: AgentUpdatePolicy): Dict {
 }
 /** TAL-2835: a Web candidate's support for the installed Agent; `unknown` when the candidate publishes no Agent window. */
 export type WebAgentSupport = AgentSupport | 'unknown'
-/** The Agent the sidecar runs (`describe`), which a Web candidate's window classifies. */
-export interface InstalledAgent { revision: string | null; version: string | null }
-export function webAgentSupport(window: readonly SupportedAgent[] | null | undefined, agent: InstalledAgent | null): { agent_support: WebAgentSupport; agent_support_label: string | null; range: string | null } {
+export function webAgentSupport(window: readonly SupportedAgent[] | null | undefined, agent: VerifiedUpdateIdentity | null): { agent_support: WebAgentSupport; agent_support_label: string | null; range: string | null } {
   if (!window?.length) return { agent_support: 'unknown', agent_support_label: null, range: null }
   const { support, range } = installedAgentSupport(window, agent?.revision, agent?.version)
   return { agent_support: support, agent_support_label: support === 'unsupported' ? `Needs Agent ${String(range)}` : support === 'unchecked' ? 'Not tested with your Agent' : null, range }
 }
-const installedAgentLabel = (agent: InstalledAgent | null): string => agent?.version ? `Hermes Agent v${agent.version.replace(/^v/, '')}` : 'an older Hermes Agent'
+const installedAgentLabel = (agent: VerifiedUpdateIdentity | null): string => agent?.version ? `Hermes Agent v${agent.version.replace(/^v/, '')}` : 'an older Hermes Agent'
 /** TAL-2835: why a Web candidate needs a newer Agent, worded once for the confirmation and the held automatic update. */
-const agentBoundaryMessage = (version: string, range: string | null, agent: InstalledAgent | null): string =>
+const agentBoundaryMessage = (version: string, range: string | null, agent: VerifiedUpdateIdentity | null): string =>
   `Talaria Web ${version} needs Hermes Agent ${String(range)}, and this server runs ${installedAgentLabel(agent)}.`
 /**
  * TAL-2835: the Web target's candidate and each listed version against the installed Agent, and the newest listed version
  * that keeps it supported when the candidate drops it. Only a pending update (`behind`, or a channel switch) is classified.
  */
-function withAgentSupport(info: Dict, agent: InstalledAgent | null): Dict {
+function withAgentSupport(info: Dict, agent: VerifiedUpdateIdentity | null): Dict {
   const pending = Number(info.behind) > 0 || info.channel_switch === true
   const classify = (v: Dict): { agent_support: WebAgentSupport; agent_support_label: string | null } => {
     const { agent_support, agent_support_label } = webAgentSupport(pending ? v.agent_window as readonly SupportedAgent[] | null : null, agent)
@@ -1588,8 +1584,8 @@ export interface UpdateServiceDeps {
   continuationRuns?: (runs: readonly string[]) => Promise<ContinuationRun[]>
   /** TAL-1990: continue one recorded chat (`continueChat`), claiming its entry first and restoring it after a passing refusal. */
   continueChat?: (run: ContinuationRun, entry: ContinuationEntry) => Promise<ContinueOutcome>
-  /** TAL-2835: the Agent the sidecar runs, which each Web candidate's window classifies; null while unknown. */
-  installedAgent?: () => InstalledAgent | null
+  /** TAL-2835: the Agent the sidecar runs (`describe`), which each Web candidate's window classifies; null while unknown. */
+  installedAgent?: () => VerifiedUpdateIdentity | null
   /** Re-exec the server once active work drains (`restartWhenSafe`). */
   scheduleRestart: () => void
   /** TAL-953: a post-update `hermes gateway restart` is running; Agent source must not change under it. */
@@ -2066,10 +2062,17 @@ export class UpdateService {
       const latest = str(web.latest_version).replace(/^web-(?:exp-)?v/, '')
       if (readUpdateRollback(this.deps.stateDir)?.failedVersion === latest) return web
       // TAL-2835: never past the installed Agent: Stable takes the newest version that keeps it supported, otherwise the update holds.
+      // A candidate with a window waits while the Agent cannot be read (web/AGENTS.md: unknown is not allowed).
+      if (web.agent_support !== 'unknown' && this.deps.installedAgent && !this.deps.installedAgent()) {
+        this.deps.log('[updates] automatic Web update waits: the installed Hermes Agent is not known yet.')
+        return web
+      }
       const compatible = web.agent_support === 'unsupported' ? web.agent_compatible_ref : undefined
       if (web.agent_support === 'unsupported' && typeof compatible !== 'string') return await this.holdAtAgentBoundary(web, latest)
       notificationId = (await this.deps.autoNotification?.begin()) ?? null
       const result = await this.apply('webui', channel, stillEnabled, { skipFailedVersion: true, ...(typeof compatible === 'string' ? { version: compatible } : {}) })
+      // The release moved past the Agent between check and install: later ticks hold silently for this candidate.
+      if (result.confirmation_required === true) this.heldWeb = this.heldKey(web, latest)
       if (notificationId) {
         if (result.restart_blocked === true || result.confirmation_required === true) await this.deps.autoNotification?.transition(notificationId, 'blocked', null, undefined, result.message)
         else if (result.ok !== true) await this.deps.autoNotification?.transition(notificationId, 'failed', null, undefined, result.message || result.error)
@@ -2089,7 +2092,7 @@ export class UpdateService {
   /** TAL-2835: an automatic update held because its candidate drops the installed Agent, announced once per candidate and Agent. */
   private async holdAtAgentBoundary(web: Dict, version: string): Promise<Dict> {
     const agent = this.deps.installedAgent?.() ?? null
-    const key = canon([web.latest_sha ?? version, agent?.revision ?? null, agent?.version ?? null])
+    const key = this.heldKey(web, version)
     const message = `${agentBoundaryMessage(version, webAgentSupport(web.agent_window as readonly SupportedAgent[] | null, agent).range, agent)} Update the Agent to continue automatic updates.`
     this.deps.log(`[updates] automatic Web update held: ${message}`)
     if (this.heldWeb !== key) {
@@ -2098,6 +2101,12 @@ export class UpdateService {
       if (id) await this.deps.autoNotification?.transition(id, 'blocked', null, undefined, message)
     }
     return { ...web, ok: false, agent_hold: true, message }
+  }
+
+  /** TAL-2835: one held candidate for one installed Agent. */
+  private heldKey(web: Dict, version: string): string {
+    const agent = this.deps.installedAgent?.() ?? null
+    return canon([web.latest_sha ?? version, agent?.revision ?? null, agent?.version ?? null])
   }
 
   /** TAL-2835: refuses a Web candidate that drops the installed Agent unless the request confirmed that exact version, then runs `next`. */

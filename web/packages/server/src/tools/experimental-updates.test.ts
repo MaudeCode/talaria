@@ -265,29 +265,42 @@ describe('Experimental npm updates (TAL-378)', () => {
     expect(readFileSync(join(stateDir, 'update-summaries.json'), 'utf8')).not.toBe(checkpoint)
   })
 
-  it('classifies the Experimental build against the installed Agent and holds automatic updates that drop it (TAL-2835)', async () => {
+  /** TAL-2835: an Experimental install behind a build whose window starts above the installed Agent v0.23.1. */
+  function agentBoundary(annotations: Dict = { 'io.github.maudecode.talaria.agent-support': JSON.stringify([{ releaseTag: 'v0.23.4', version: '0.23.4', sourceRevision: '4'.repeat(40) }]) }) {
     const running = release(`web-exp-v${expVersion('2.0.0', OLD_EXP)}`, expVersion('2.0.0', OLD_EXP), OLD_EXP)
     const n = npmInstall(running, { [tgzKey]: EXPERIMENTAL })
-    const annotations: Dict = { 'io.github.maudecode.talaria.agent-support': JSON.stringify([{ releaseTag: 'v0.23.4', version: '0.23.4', sourceRevision: '4'.repeat(40) }]) }
-    const g = fakeGhcr(TARBALL, { annotations })
     const notices: unknown[][] = []
     const svc = new UpdateService({
-      webRoot: n.packageRoot, git: runGit, npm: n.npm, getJson: stableGetJson, experimental: g.registry, identity: identity(running), webuiVersion: 'web-exp', stateDir: tmp(),
+      webRoot: n.packageRoot, git: runGit, npm: n.npm, getJson: stableGetJson, experimental: fakeGhcr(TARBALL, { annotations }).registry, identity: identity(running), webuiVersion: 'web-exp', stateDir: tmp(),
       agentDir: () => null, channel: () => 'experimental', includeAgent: () => false, autoApply: () => true, summarizeAutomatically: () => false,
       installedAgent: () => ({ revision: '1'.repeat(40), version: '0.23.1' }),
       autoNotification: { begin: () => Promise.resolve('held'), transition: (...args: unknown[]) => { notices.push(args) } },
       blockers: () => ({ active_streams: 0, active_runs: 0, blocking_stream_ids: [], blocking_run_ids: [], restart_blocked: false }),
       scheduleRestart: () => undefined, log: () => undefined,
     })
-    expect(updatesCheckView(await svc.check(true)).webui).toMatchObject({ agent_support: 'unsupported', agent_support_label: 'Needs Agent v0.23.4', agent_compatible_ref: null })
+    return { svc, n, notices }
+  }
+
+  it('holds automatic updates to an Experimental build that drops the installed Agent and announces the hold once (TAL-2835)', async () => {
+    const b = agentBoundary()
+    expect(updatesCheckView(await b.svc.check(true)).webui).toMatchObject({ agent_support: 'unsupported', agent_support_label: 'Needs Agent v0.23.4', agent_compatible_ref: null })
     const message = `Talaria Web ${String(EXPERIMENTAL.version)} needs Hermes Agent v0.23.4, and this server runs Hermes Agent v0.23.1. Update the Agent to continue automatic updates.`
-    expect(await svc.autoApplyOnce()).toMatchObject({ ok: false, agent_hold: true, message })
-    expect(await svc.autoApplyOnce()).toMatchObject({ agent_hold: true })
-    expect(n.installs).toEqual([])
-    expect(notices).toEqual([['held', 'blocked', null, undefined, message]])
-    // A build published before TAL-2834 carries no window.
-    delete annotations['io.github.maudecode.talaria.agent-support']
-    expect(updatesCheckView(await svc.check(true)).webui).toMatchObject({ agent_support: 'unknown', agent_support_label: null })
+    expect(await b.svc.autoApplyOnce()).toMatchObject({ ok: false, agent_hold: true, message })
+    expect(await b.svc.autoApplyOnce()).toMatchObject({ agent_hold: true })
+    expect(b.n.installs).toEqual([])
+    expect(b.notices).toEqual([['held', 'blocked', null, undefined, message]])
+  })
+
+  it('reports an Experimental build published without an Agent window as unknown (TAL-2835)', async () => {
+    expect(updatesCheckView(await agentBoundary({}).svc.check(true)).webui).toMatchObject({ agent_support: 'unknown', agent_support_label: null })
+  })
+
+  it('installs an Experimental build that drops the installed Agent only once its version is confirmed (TAL-2835)', async () => {
+    const b = agentBoundary()
+    expect(await b.svc.apply('webui', 'experimental')).toMatchObject({ ok: false, confirmation_required: true, agent_support_confirmation: { version: EXPERIMENTAL.version, supported_range: 'v0.23.4' } })
+    expect(b.n.installs).toEqual([])
+    expect(await b.svc.apply('webui', 'experimental', () => true, { confirmedWebVersion: String(EXPERIMENTAL.version) })).toMatchObject({ ok: true, sourceRevision: NEW_EXP })
+    expect(b.n.version()).toBe(EXPERIMENTAL.version)
   })
 
   it('reports an Experimental npm install current at the tag revision and behind otherwise', async () => {

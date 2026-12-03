@@ -1905,7 +1905,7 @@ export const UpdateStateSchema = z.enum(['up_to_date', 'release_ready', 'commits
 export type UpdateState = z.infer<typeof UpdateStateSchema>
 const AgentSupportSchema = z.enum(['supported', 'unchecked', 'unsupported'])
 /** TAL-2835: a Web candidate's Agent window against the installed Agent; `unknown` when the release publishes no window. */
-const WebAgentSupportSchema = z.enum(['supported', 'unchecked', 'unsupported', 'unknown'])
+const WebAgentSupportSchema = z.enum([...AgentSupportSchema.options, 'unknown'])
 const webAgentSupport = {
   agent_support: WebAgentSupportSchema.optional().describe('Web only (TAL-2835): the installed Hermes Agent against this release\'s published Agent window. `unsupported`: the Agent is older than the window, so installing it needs `confirmed_web_version`; `unchecked`: newer or unknown Agent; `unknown` (target only; a version entry omits both fields): no published window, or no pending update.'),
   agent_support_label: z.string().nullable().optional().describe('Web only (TAL-2835): `agent_support` worded to fit one phone line, such as `Needs Agent v0.23.4–v0.23.6`; null when `supported` or `unknown`.'),
