@@ -101,6 +101,8 @@ final class UpdateSummaryTests: APIClientTestCase {
         defer { system.close(window) }
 
         XCTAssertNotNil(HostedAccessibility.element(in: window, label: "Update Hermes Agent"))
+        // Without a server agent_compatible_ref there is no install-by-version button (TAL-2836).
+        XCTAssertFalse(HostedAccessibility.elements(in: window).contains { $0.accessibilityLabel?.hasPrefix("Install ") == true })
         attachHostedScreenshot(window, name: "agent-update-settings")
     }
 
@@ -400,6 +402,54 @@ final class UpdateSummaryTests: APIClientTestCase {
             }
             system.close(window)
         }
+    }
+
+    @MainActor
+    func testSystemLabelsAWebUpdateThatDropsTheAgentAndInstallsTheCompatibleVersion() async throws {
+        let bodies = LockedTestValue<[[String: String]]>([])
+        let system = try SystemSettingsFixture(test: self, check: agentBoundaryCheck) { request in
+            bodies.value.append(apiTestBodyData(from: request.request).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: String] } ?? [:])
+            request.complete(withJSON: #"{"ok":false,"message":"Synthetic refusal"}"#)
+        }
+        let (window, _) = try await system.present(size: HostedSize.phone)
+        defer { system.close(window) }
+        let status = try XCTUnwrap(HostedAccessibility.element(in: window, identifier: "settings-system-status-web")?.accessibilityValue)
+        XCTAssertTrue(status.contains("Needs Agent v0.23.4–v0.23.6"), status)
+        attachHostedScreenshot(window, name: "web-agent-boundary")
+        let install = try await requireElement(in: window, label: "Install 1.18.0")
+        XCTAssertTrue(HostedAccessibility.activate(install))
+        _ = await awaitCondition { !bodies.value.isEmpty }
+
+        XCTAssertEqual(bodies.value.map { $0["version"] }, ["1.18.0"])
+    }
+
+    @MainActor
+    func testSystemConfirmsAWebUpdateThatDropsTheAgentWithTheServerMessage() async throws {
+        let message = "Talaria Web 1.19.0 needs Hermes Agent v0.23.4–v0.23.6, and this server runs Hermes Agent v0.23.1."
+        let offer = #"{"ok":false,"confirmation_required":true,"message":"\#(message)","agent_support_confirmation":{"version":"1.19.0","installed_agent_version":"0.23.1","supported_range":"v0.23.4–v0.23.6","message":"\#(message)"}}"#
+        let bodies = LockedTestValue<[[String: String]]>([])
+        let system = try SystemSettingsFixture(test: self, check: agentBoundaryCheck) { request in
+            bodies.value.append(apiTestBodyData(from: request.request).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: String] } ?? [:])
+            request.complete(withJSON: bodies.value.count == 1 ? offer : #"{"ok":false,"message":"Synthetic refusal"}"#)
+        }
+        let (window, settings) = try await system.present(size: HostedSize.phone)
+        defer { system.close(window) }
+        let update = try await requireElement(in: window, label: SettingsIndex.systemUpdate.title)
+        XCTAssertTrue(HostedAccessibility.activate(update))
+        let start = await presentedAlert(in: window)
+        XCTAssertTrue(HostedAccessibility.tap("Update", in: try XCTUnwrap(start)))
+        _ = await awaitCondition { (settings.presentedViewController as? UIAlertController)?.title == "Install Talaria Web update?" }
+        let consent = try XCTUnwrap(settings.presentedViewController as? UIAlertController)
+        XCTAssertEqual(consent.message, message)
+        attachHostedScreenshot(window, name: "web-agent-boundary-consent")
+        XCTAssertTrue(HostedAccessibility.tap("Update anyway", in: consent))
+        _ = await awaitCondition { bodies.value.count == 2 }
+
+        XCTAssertEqual(bodies.value.map { $0["confirmed_web_version"] }, [nil, "1.19.0"])
+    }
+
+    private var agentBoundaryCheck: String {
+        get throws { String(decoding: try sharedContractFixture("web-update-agent-boundary"), as: UTF8.self) }
     }
 
     @MainActor

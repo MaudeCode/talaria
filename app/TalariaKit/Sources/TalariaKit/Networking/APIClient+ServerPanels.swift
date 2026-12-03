@@ -307,14 +307,15 @@ extension APIClient {
 
     /// Starts or rejoins an update. The tab ID lets reads recover an apply whose response was lost during a restart.
     public func applyUpdate(
-        target: String = "webui", interruptToken: String? = nil, tabID: String? = nil,
-        confirmedAgentRevision: String? = nil, agentRefreshToken: String? = nil
+        target: String = "webui", version: String? = nil, interruptToken: String? = nil, tabID: String? = nil,
+        confirmedAgentRevision: String? = nil, agentRefreshToken: String? = nil, confirmedWebVersion: String? = nil
     ) async throws -> UpdatesApplyResponse {
         try await send(
             endpoint: .updatesApply,
             method: "POST",
-            body: UpdateTargetRequest(target: target, interruptToken: interruptToken, tabId: tabID,
-                                      confirmedAgentRevision: confirmedAgentRevision, agentRefreshToken: agentRefreshToken)
+            body: UpdateTargetRequest(target: target, version: version, interruptToken: interruptToken, tabId: tabID,
+                                      confirmedAgentRevision: confirmedAgentRevision, agentRefreshToken: agentRefreshToken,
+                                      confirmedWebVersion: confirmedWebVersion)
         )
     }
 
@@ -343,6 +344,11 @@ extension APIClient {
 
     public func dismissUpdateNotification(id: String) async throws -> UpdateNotificationDismissResponse {
         try await send(endpoint: .updateNotificationDismiss(id: id), method: "POST", body: UpdateNotificationDismissRequest(dismiss: true))
+    }
+
+    /// Withdraws an update that waits for a consent the user declined.
+    public func cancelUpdateNotification(id: String) async throws -> UpdateNotificationRecord {
+        try await send(endpoint: .updateNotificationCancel(id: id), method: "POST", body: UpdateNotificationCancelRequest(cancel: true))
     }
 
     public func performUpdateNotificationAction(id: String, actionID: String) async throws -> UpdateNotificationRecord {
@@ -409,6 +415,7 @@ private struct UpdateNotificationsClearRequest: Encodable {
     let cronCompletions: String?
 }
 private struct UpdateNotificationDismissRequest: Encodable { let dismiss: Bool }
+private struct UpdateNotificationCancelRequest: Encodable { let cancel: Bool }
 private struct UpdateNotificationActionRequest: Encodable { let perform: Bool }
 
 private struct ReasoningDisplayRequest: Encodable {
@@ -436,10 +443,12 @@ private struct ProfileCreateRequest: Encodable {
 
 private struct UpdateTargetRequest: Encodable {
     let target: String
+    var version: String?
     var interruptToken: String?
     var tabId: String?
     var confirmedAgentRevision: String?
     var agentRefreshToken: String?
+    var confirmedWebVersion: String?
 }
 
 private struct UpdatesCheckForceRequest: Encodable {

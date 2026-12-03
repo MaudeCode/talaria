@@ -35,11 +35,20 @@ public final class ServerUpdateModel {
     public private(set) var updateTargets: UpdatesCheckResponse?
     public private(set) var applyPhase: ApplyPhase = .idle
     public private(set) var lastTarget: UpdateTarget?
+    /// The version the last apply asked for, so only the control that started it shows its busy state (TAL-2836).
+    public private(set) var lastVersion: String?
     public private(set) var isCheckingForUpdates = false
     public private(set) var forcedCheckOutcome: UpdatesCheckResponse.ForcedCheckOutcome?
     @ObservationIgnored private var loadGeneration = 0
     @ObservationIgnored private var confirmationGeneration = 0
-    @ObservationIgnored private var offeredConfirmation: (profileSwitch: Int, confirmedAgentRevision: String?)?
+    /// What a confirmation resends from the request the server refused, besides its own token.
+    private struct ConfirmedRequest {
+        var version: String?
+        var confirmedAgentRevision: String?
+        var confirmedWebVersion: String?
+    }
+
+    @ObservationIgnored private var offeredConfirmation: (profileSwitch: Int, request: ConfirmedRequest, notificationID: String?)?
     @ObservationIgnored private let client: APIClient
     public init(client: APIClient) {
         self.client = client
@@ -108,8 +117,21 @@ public final class ServerUpdateModel {
         }
     }
 
+    /// Declining an Agent or Web version consent withdraws the notice the server posted while it waits (TAL-2836).
+    public func declineConfirmation(onAPIError: (Error) -> Void = { _ in }) async {
+        let notificationID = offeredConfirmation?.notificationID
+        discardConfirmation()
+        guard let notificationID else { return }
+        do {
+            _ = try await client.cancelUpdateNotification(id: notificationID)
+        } catch {
+            onAPIError(error)
+        }
+    }
+
     public func apply(
         target: UpdateTarget = .webui,
+        version: String? = nil,
         interrupting confirmation: UpdatesApplyResponse.InterruptConfirmation? = nil,
         confirming agentConfirmation: UpdatesApplyResponse.AgentConfirmation? = nil,
         notifications: UpdateNotificationCenterViewModel,
@@ -125,29 +147,34 @@ public final class ServerUpdateModel {
             }
         }
         if let agentConfirmation {
-            guard target == .agent, case let .agentConfirmation(offered, _) = applyPhase, offered == agentConfirmation else { return }
+            guard target == agentConfirmation.target, case let .agentConfirmation(offered, _) = applyPhase,
+                  offered == agentConfirmation else { return }
             guard offeredConfirmation?.profileSwitch == profileSwitch else { discardConfirmation(); return }
         }
-        let confirmedRevision: String?
-        let refreshToken: String?
+        var request = confirmation == nil && agentConfirmation == nil ? ConfirmedRequest() : offeredConfirmation?.request ?? ConfirmedRequest()
+        if let version { request.version = version }
+        var refreshToken: String?
         switch agentConfirmation {
-        case let .revision(revision): (confirmedRevision, refreshToken) = (revision, nil)
-        case let .refresh(token, _, _): (confirmedRevision, refreshToken) = (offeredConfirmation?.confirmedAgentRevision, token)
-        case nil: (confirmedRevision, refreshToken) = (nil, nil)
+        case let .revision(revision): request.confirmedAgentRevision = revision
+        case let .refresh(token, _, _): refreshToken = token
+        case let .webVersion(webVersion): request.confirmedWebVersion = webVersion
+        case nil: break
         }
         let generation = confirmationGeneration
         offeredConfirmation = nil
         loadGeneration += 1
         isLoading = false
         lastTarget = target
+        lastVersion = request.version
         applyPhase = .applying
         let tabID = notifications.beginUpdate()
 
         let response: UpdatesApplyResponse
         do {
             response = try await client.applyUpdate(
-                target: target.rawValue, interruptToken: confirmation?.token, tabID: tabID,
-                confirmedAgentRevision: confirmedRevision, agentRefreshToken: refreshToken
+                target: target.rawValue, version: request.version, interruptToken: confirmation?.token, tabID: tabID,
+                confirmedAgentRevision: request.confirmedAgentRevision, agentRefreshToken: refreshToken,
+                confirmedWebVersion: request.confirmedWebVersion
             )
         } catch {
             guard profileSwitch == ActiveServerProfile.switchCount(for: client.baseURL) else {
@@ -182,7 +209,7 @@ public final class ServerUpdateModel {
             break
         case .needsAgentConfirmation:
             if generation == confirmationGeneration, let offered = response.agentConfirmation {
-                offeredConfirmation = (profileSwitch, confirmedRevision)
+                offeredConfirmation = (profileSwitch, request, response.notificationId)
                 applyPhase = .agentConfirmation(offered, message: response.displayMessage(default: ""))
             } else {
                 applyPhase = .idle
@@ -192,7 +219,7 @@ public final class ServerUpdateModel {
             if generation == confirmationGeneration,
                profileSwitch == ActiveServerProfile.switchCount(for: client.baseURL),
                let offered = response.interruptConfirmation, offered.token != confirmation?.token {
-                offeredConfirmation = (profileSwitch, nil)
+                offeredConfirmation = (profileSwitch, request, nil)
                 applyPhase = .blocked(message: message, confirmation: offered)
             } else {
                 applyPhase = .blocked(message: message)

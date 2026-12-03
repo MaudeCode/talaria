@@ -138,6 +138,11 @@ public struct UpdateTargetInfo: Decodable, Equatable, Sendable {
     let latestReleaseTagDistinct: Bool?
     /// TAL-759: the server offers "Summarize with AI" for this target; nil from older servers.
     let summaryAvailable: Bool?
+    /// TAL-2836: whether this Web update keeps the installed Agent supported, its label, and the newest Web
+    /// version that does when the newest does not; nil from older servers and for the Agent target.
+    public let agentSupport: String?
+    public let agentSupportLabel: String?
+    public let agentCompatibleRef: String?
 
     public var offersSummary: Bool { summaryAvailable == true }
     public var distinctLatestReleaseTag: String? { latestReleaseTagDistinct == true ? latestReleaseTag : nil }
@@ -255,6 +260,17 @@ public struct UpdatesApplyResponse: Decodable, Equatable, Sendable {
     public enum AgentConfirmation: Equatable, Sendable {
         case revision(String)
         case refresh(token: String, services: [String], revision: String?)
+        /// TAL-2836: the Web version that needs a newer Agent than the server runs; resent as `confirmed_web_version`.
+        case webVersion(String)
+
+        public var target: UpdateTarget {
+            if case .webVersion = self { return .webui }
+            return .agent
+        }
+    }
+
+    private struct WebVersionConfirmation: Decodable {
+        let version: String
     }
 
     private struct RefreshConfirmation: Decodable {
@@ -273,7 +289,7 @@ public struct UpdatesApplyResponse: Decodable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case ok, status, message, restartBlocked, recoveryPending, notificationId, interruptConfirmation
-        case confirmationRequired, candidateRevision, refreshConfirmation
+        case confirmationRequired, candidateRevision, refreshConfirmation, agentSupportConfirmation
     }
 
     public init(from decoder: Decoder) throws {
@@ -289,7 +305,9 @@ public struct UpdatesApplyResponse: Decodable, Equatable, Sendable {
             $0.runs > 0 && $0.token.range(of: "^[a-f0-9]{32}$", options: .regularExpression) != nil ? $0 : nil
         }
         let revision = try values.decodeIfPresent(String.self, forKey: .candidateRevision)
-        if let refresh = try? values.decode(RefreshConfirmation.self, forKey: .refreshConfirmation) {
+        if let web = try? values.decode(WebVersionConfirmation.self, forKey: .agentSupportConfirmation) {
+            agentConfirmation = .webVersion(web.version)
+        } else if let refresh = try? values.decode(RefreshConfirmation.self, forKey: .refreshConfirmation) {
             agentConfirmation = .refresh(token: refresh.token, services: refresh.services, revision: revision)
         } else if try values.decodeIfPresent(Bool.self, forKey: .confirmationRequired) == true, let revision {
             agentConfirmation = .revision(revision)

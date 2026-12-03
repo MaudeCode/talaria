@@ -662,6 +662,68 @@ describe('SystemSection version list (TAL-946)', () => {
   })
 })
 
+describe('SystemSection Web versions and the installed Agent (TAL-2836)', () => {
+  /** The server's view where Web 1.19.0 needs a newer Agent, 1.18.0 keeps it (served unfolded) and 1.17.0 folds. */
+  const fixture = () => UpdatesCheckSchema.parse(JSON.parse(readFileSync(resolve(import.meta.dirname, '../../../../../../contracts/fixtures/web-update-agent-boundary.json'), 'utf8')))
+  const message = 'Talaria Web 1.19.0 needs Hermes Agent v0.23.4–v0.23.6, and this server runs Hermes Agent v0.23.1. Update the Agent first, or update anyway.'
+  const refusal = { ok: false, confirmation_required: true, message, notification_id: '00000000-0000-4000-8000-000000000002',
+    agent_support_confirmation: { version: '1.19.0', installed_agent_version: '0.23.1', supported_range: 'v0.23.4–v0.23.6', message } }
+  beforeEach(() => {
+    settingsState = { ...SERVER_FIELDS, bot_name: 'Hermes', check_for_updates: true, update_channel: 'stable', agent_update_channel: 'stable' }
+    vi.mocked(api.applyUpdates).mockReset()
+    vi.mocked(api.cancelUpdateNotification).mockClear()
+    vi.mocked(api.fetchUpdatesCheck).mockResolvedValue(fixture())
+  })
+  const web = async () => within(await screen.findByRole('region', { name: 'Talaria Web' }))
+
+  it('shows the server label on the newest Web version that drops the installed Agent, with a warning', async () => {
+    renderSystem()
+    const label = await (await web()).findByTitle('Needs Agent v0.23.4–v0.23.6')
+    expect(label).toHaveTextContent('Needs Agent v0.23.4–v0.23.6')
+  })
+
+  it('shows the newest Web version that keeps the installed Agent unfolded and installs it by version', async () => {
+    vi.mocked(api.applyUpdates).mockResolvedValue({ ok: true })
+    renderSystem()
+    const path = await web()
+    expect(await path.findByRole('button', { name: '1 more version' })).toHaveAttribute('aria-expanded', 'false')
+    expect(path.queryByText('web-v1.17.0')).not.toBeInTheDocument()
+    await userEvent.click(path.getByRole('button', { name: 'Install web-v1.18.0' }))
+    await waitFor(() => expect(api.applyUpdates).toHaveBeenCalledWith('apply', 'stable', 'webui', { version: '1.18.0' }))
+  })
+
+  it('shows a Web version the server has not tested with the installed Agent without a warning', async () => {
+    const data = fixture()
+    const unchecked = { agent_support: 'unchecked' as const, agent_support_label: 'Not tested with your Agent' }
+    data.webui = { ...data.webui!, ...unchecked, agent_compatible_ref: null, versions: data.webui!.versions.map((v) => (v.latest ? { ...v, ...unchecked } : v)) }
+    vi.mocked(api.fetchUpdatesCheck).mockResolvedValue(data)
+    renderSystem()
+    const path = await web()
+    expect(await path.findByText('Not tested with your Agent')).toBeVisible()
+    expect(path.queryByTitle('Not tested with your Agent')).not.toBeInTheDocument()
+  })
+
+  it('confirms a Web update that drops the installed Agent with the server message and resends its version', async () => {
+    vi.mocked(api.applyUpdates).mockResolvedValueOnce(refusal).mockResolvedValueOnce({ ok: true })
+    renderSystem()
+    await userEvent.click(await (await web()).findByRole('button', { name: 'Update Web' }))
+    expect(await screen.findByRole('alertdialog')).toHaveTextContent(message)
+    await userEvent.click(screen.getByRole('button', { name: 'Update anyway' }))
+    await waitFor(() => expect(api.applyUpdates).toHaveBeenLastCalledWith('apply', 'stable', 'webui', { confirmed_web_version: '1.19.0' }))
+    expect(api.cancelUpdateNotification).not.toHaveBeenCalled()
+  })
+
+  it('cancelling a Web update that drops the installed Agent sends nothing more and withdraws its notice', async () => {
+    vi.mocked(api.applyUpdates).mockResolvedValue(refusal)
+    renderSystem()
+    await userEvent.click(await (await web()).findByRole('button', { name: 'Update Web' }))
+    await screen.findByRole('alertdialog')
+    await userEvent.click(screen.getByRole('button', { name: /cancel/i }))
+    expect(api.applyUpdates).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(api.cancelUpdateNotification).toHaveBeenCalledWith('00000000-0000-4000-8000-000000000002'))
+  })
+})
+
 describe('Access passkeys (TAL-1179)', () => {
   it('removes a deleted passkey at once and restores it with the error on refusal', async () => {
     let refuse!: (error: unknown) => void

@@ -140,6 +140,7 @@ public enum Endpoint: Sendable {
     case updateNotificationsClear
     case updateNotificationRead(id: String)
     case updateNotificationDismiss(id: String)
+    case updateNotificationCancel(id: String)
     case updateNotificationAction(id: String, actionID: String)
     case logs(file: String, tail: Int)
     case insights(days: Int, start: String? = nil, end: String? = nil)
@@ -474,6 +475,8 @@ public enum Endpoint: Sendable {
             return "/api/update-notifications/\(id)/read"
         case let .updateNotificationDismiss(id):
             return "/api/update-notifications/\(id)/dismiss"
+        case let .updateNotificationCancel(id):
+            return "/api/update-notifications/\(id)/cancel"
         case let .updateNotificationAction(id, actionID):
             return "/api/update-notifications/\(id)/actions/\(actionID)"
         case .insights:
@@ -887,6 +890,8 @@ public enum Endpoint: Sendable {
             url = updateNotificationURL(relativeTo: baseURL, id: id, suffix: "/read")
         case let .updateNotificationDismiss(id):
             url = updateNotificationURL(relativeTo: baseURL, id: id, suffix: "/dismiss")
+        case let .updateNotificationCancel(id):
+            url = updateNotificationURL(relativeTo: baseURL, id: id, suffix: "/cancel")
         case let .updateNotificationAction(id, actionID):
             url = updateNotificationURL(relativeTo: baseURL, id: id, actionID: actionID)
         case let .connectorOperation(opID, _):

@@ -67,6 +67,7 @@ struct ServerUpdateSettingsSection: View {
                 } confirm: { restoreConfirmation = $0 }
                 serverUpdateCheckAction
                 serverUpdateNote
+                compatibleWebInstall
                 UpdateSummaryButton(info: model.updateTargets?.webui) {
                     summaryRequest = UpdateSummaryRequest(target: .webui)
                 }
@@ -164,12 +165,17 @@ struct ServerUpdateSettingsSection: View {
                 Text("This pulls the latest Hermes server version and restarts it. Active chats may be interrupted briefly; the app reconnects when the server is back.")
             }
         }
-        .alert("Install Hermes Agent update?", isPresented: isConfirmingAgent(refresh: false), presenting: agentConfirmation) { confirmation in
+        .alert("Install Hermes Agent update?", isPresented: isConfirmingAgent { if case .revision = $0 { true } else { false } }, presenting: agentConfirmation) { confirmation in
             agentConsentActions(confirmation, title: "Install")
         } message: { _ in
             Text(agentConfirmationMessage)
         }
-        .alert("Refresh dashboards and update?", isPresented: isConfirmingAgent(refresh: true), presenting: agentConfirmation) { confirmation in
+        .alert("Install Talaria Web update?", isPresented: isConfirmingAgent { $0.target == .webui }, presenting: agentConfirmation) { confirmation in
+            agentConsentActions(confirmation, title: "Update anyway")
+        } message: { _ in
+            Text(agentConfirmationMessage)
+        }
+        .alert("Refresh dashboards and update?", isPresented: isConfirmingAgent { if case .refresh = $0 { true } else { false } }, presenting: agentConfirmation) { confirmation in
             agentConsentActions(confirmation, title: "Refresh and update")
         } message: { confirmation in
             Text(agentConsentMessage(confirmation))
@@ -211,24 +217,18 @@ struct ServerUpdateSettingsSection: View {
         Binding(get: { updateTarget != nil }, set: { if !$0 { updateTarget = nil } })
     }
 
-    private func isConfirmingAgent(refresh: Bool) -> Binding<Bool> {
-        func isThisOffer() -> Bool {
-            switch agentConfirmation {
-            case .refresh: refresh
-            case .revision: !refresh
-            case nil: false
-            }
-        }
+    private func isConfirmingAgent(_ offers: @escaping (UpdatesApplyResponse.AgentConfirmation) -> Bool) -> Binding<Bool> {
+        func isThisOffer() -> Bool { agentConfirmation.map(offers) ?? false }
         // The revision alert can be dismissing as the server offers a dashboard refresh.
         return Binding(get: isThisOffer, set: { if !$0, isThisOffer() { agentConfirmation = nil } })
     }
 
     @ViewBuilder
     private func agentConsentActions(_ confirmation: UpdatesApplyResponse.AgentConfirmation, title: LocalizedStringKey) -> some View {
-        Button("Cancel", role: .cancel) { model.discardConfirmation() }
+        Button("Cancel", role: .cancel) { Task { await model.declineConfirmation(onAPIError: handleAPIError) } }
         Button(title, role: .destructive) {
             agentConfirmation = nil
-            Task { await applyServerUpdate(target: .agent, confirming: confirmation) }
+            Task { await applyServerUpdate(target: confirmation.target, confirming: confirmation) }
         }
     }
 
@@ -322,11 +322,29 @@ private extension ServerUpdateSettingsSection {
         case .upToDate:
             updateNoteRow(systemImage: "checkmark.circle", tint: .secondary, text: String(localized: "Up to date"), detail: detail)
         case let .updateAvailable(behind):
-            updateNoteRow(systemImage: "arrow.up.circle", tint: .blue, text: Self.updateAvailableText(behind: behind), detail: detail)
+            let webui = model.updateTargets?.webui
+            let dropsAgent = webui?.agentSupport == "unsupported"
+            let details = [webui?.agentSupportLabel, detail].compactMap { $0 }
+            updateNoteRow(systemImage: dropsAgent ? "exclamationmark.triangle" : "arrow.up.circle", tint: dropsAgent ? .orange : .blue,
+                          text: Self.updateAvailableText(behind: behind),
+                          detail: details.isEmpty ? nil : details.joined(separator: "\n"))
         case .unavailable, nil:
             if let detail {
                 updateNoteRow(systemImage: "tag", tint: .secondary, text: detail)
             }
+        }
+    }
+
+    /// TAL-2836: the newest Web version that keeps the installed Agent supported, when the newest does not.
+    @ViewBuilder
+    private var compatibleWebInstall: some View {
+        if webUpdateAvailable, let ref = model.updateTargets?.webui?.agentCompatibleRef {
+            SettingsButton(String(localized: "Install \(ref)"), systemImage: "arrow.down.circle",
+                           isLoading: model.isApplying && model.lastTarget == .webui && model.lastVersion == ref) {
+                Task { await applyServerUpdate(version: ref) }
+            }
+            .disabled(model.isCheckingForUpdates || model.isApplying || notifications.isFollowingUpdate)
+            .padding(.top, 4)
         }
     }
 
@@ -423,7 +441,8 @@ private extension ServerUpdateSettingsSection {
 
     @ViewBuilder
     private func updateActionButton(title: String, target: UpdateTarget) -> some View {
-        let button = SettingsButton(title, systemImage: "arrow.up.circle", isLoading: model.isApplying && model.lastTarget == target) {
+        let isLoading = model.isApplying && model.lastTarget == target && model.lastVersion == nil
+        let button = SettingsButton(title, systemImage: "arrow.up.circle", isLoading: isLoading) {
             updateTarget = target
         }
         .disabled(model.isCheckingForUpdates || model.isApplying || notifications.isFollowingUpdate)
@@ -460,10 +479,11 @@ private extension ServerUpdateSettingsSection {
 
     private func applyServerUpdate(
         target: UpdateTarget = .webui,
+        version: String? = nil,
         interrupting confirmation: UpdatesApplyResponse.InterruptConfirmation? = nil,
         confirming agentConsent: UpdatesApplyResponse.AgentConfirmation? = nil
     ) async {
-        await model.apply(target: target, interrupting: confirmation, confirming: agentConsent,
+        await model.apply(target: target, version: version, interrupting: confirmation, confirming: agentConsent,
                           notifications: notifications, onAPIError: handleAPIError)
         if case let .agentConfirmation(offer, message) = model.applyPhase {
             agentConfirmationMessage = message

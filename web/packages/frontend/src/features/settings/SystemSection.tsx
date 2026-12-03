@@ -72,6 +72,14 @@ export function SystemSection() {
   const acceptedAgentConfirmation = useRef(false)
   // TAL-1629: the server's one-shot Update anyway for a Web update blocked only by this server's running chats.
   const [webInterrupt, setWebInterrupt] = useState<{ token: string; runs: number; request: ApplyRequest } | null>(null)
+  // TAL-2835: a Web version that drops the installed Agent installs only once its own version is confirmed.
+  const [webConfirmation, setWebConfirmation] = useState<{ result: z.infer<typeof UpdateApplySchema>; request: ApplyRequest } | null>(null)
+  const acceptedWebConfirmation = useRef(false)
+  /** A consent dialog closed without accepting withdraws the notice the server posted while it waits. */
+  const closeConsent = (accepted: { current: boolean }, result: z.infer<typeof UpdateApplySchema>) => {
+    if (accepted.current) { accepted.current = false; return }
+    if (result.notification_id) void api.cancelUpdateNotification(result.notification_id).catch(fail).finally(() => { void qc.invalidateQueries({ queryKey: keys.updateNotifications }) })
+  }
   // The server reads persisted settings (channel, ignore-agent) for the forced check, so let every
   // in-flight settings save settle first; the cache then holds whatever actually persisted.
   const settledChannel = () => { const v = qc.getQueryData<Record<string, unknown>>(keys.settings)?.update_channel; return typeof v === 'string' ? v : undefined }
@@ -92,7 +100,7 @@ export function SystemSection() {
     mutationFn: async (request: ApplyRequest) => {
       await waitForSettings()
       const version = request.version ? { version: request.version } : {}
-      return target === 'webui' ? api.applyUpdates('apply', settledChannel() ?? channel, 'webui', { ...version, ...(request.interruptToken ? { interrupt_token: request.interruptToken } : {}) })
+      return target === 'webui' ? api.applyUpdates('apply', settledChannel() ?? channel, 'webui', { ...version, ...(request.interruptToken ? { interrupt_token: request.interruptToken } : {}), ...(request.confirmedWebVersion ? { confirmed_web_version: request.confirmedWebVersion } : {}) })
         : api.applyUpdates('apply', undefined, 'agent', { agent_channel: request.agentChannel ?? settledAgentChannel(), ...(request.confirmedRevision ? { confirmed_agent_revision: request.confirmedRevision } : {}), ...(request.refreshToken ? { agent_refresh_token: request.refreshToken } : {}), ...version })
     },
     onMutate: () => { progress?.begin(target) },
@@ -101,6 +109,10 @@ export function SystemSection() {
         progress?.dismiss()
         acceptedAgentConfirmation.current = false
         setAgentConfirmation({ result: r, request: { ...request, agentChannel: r.agent_channel } })
+      } else if (target === 'webui' && r.confirmation_required && r.agent_support_confirmation) {
+        progress?.dismiss()
+        acceptedWebConfirmation.current = false
+        setWebConfirmation({ result: r, request })
       } else if (target === 'webui' && r.interrupt_confirmation) {
         progress?.dismiss()
         setWebInterrupt({ token: r.interrupt_confirmation.token, runs: r.interrupt_confirmation.runs, request })
@@ -151,7 +163,8 @@ export function SystemSection() {
               {webChannels.map((c) => <option key={c} value={c}>{CHANNEL_LABELS[c]()}</option>)}
             </Select>}
             action={canManage && webUpdate?.can_apply ? <IconButton variant="default" label={applyWeb.isPending && !applyWeb.variables.version ? m.update_updating() : webUpdate.state === 'finish' ? m.system_finish_update() : m.system_apply_web_update()} onClick={() => applyWeb.mutate({})} disabled={applyWeb.isPending}><CircleArrowUp aria-hidden="true" /></IconButton> : null}
-            folded={canManage ? webUpdate?.versions.filter((v) => v.folded) : undefined} install={install(applyWeb)}
+            older={canManage ? webUpdate?.versions.filter((v) => !v.latest) : undefined} install={install(applyWeb)}
+            support={webUpdate?.can_apply ? supportOf(webUpdate) : null}
             manualLink={webUpdate?.manual_link === true}
             summary={webUpdate?.summary_available ? <UpdateSummary target="webui" name={WEB} info={webUpdate} /> : null} />
           <UpdatePath id="systemAgentPath" title={AGENT} icon={Bot} installed={agentInstalled} status={agentStatus}
@@ -160,7 +173,7 @@ export function SystemSection() {
               <option value="experimental">{m.settings_update_channel_experimental()}</option>
             </Select>}
             action={canManage && agentUpdate?.can_apply ? <IconButton variant="default" label={applyAgent.isPending && !applyAgent.variables.version ? m.update_updating() : m.system_apply_agent_update()} onClick={() => applyAgent.mutate({})} disabled={applyAgent.isPending}><CircleArrowUp aria-hidden="true" /></IconButton> : null}
-            folded={canManage ? agentUpdate?.versions.filter((v) => v.folded) : undefined} install={install(applyAgent)}
+            older={canManage ? agentUpdate?.versions.filter((v) => !v.latest) : undefined} install={install(applyAgent)}
             support={agentUpdate?.can_apply ? supportOf(agentUpdate) : null}
             installedNote={agentUpdate?.current_support_label ?? null}
             summary={agentUpdate?.summary_available ? <UpdateSummary target="agent" name={AGENT} info={agentUpdate} /> : null} />
@@ -199,7 +212,9 @@ export function SystemSection() {
       <ConfirmDialog open={confirmShutdown} onOpenChange={setConfirmShutdown} title={m.system_shutdown()} description={m.system_shutdown_confirm()} confirmLabel={m.system_shutdown()} cancelLabel={m.cancel()} danger onConfirm={() => shutdown.mutate()} />
       {/* Cancel sends nothing; the confirmation is sent once, with the same update. */}
       <ConfirmDialog open={webInterrupt !== null} onOpenChange={(open) => { if (!open) setWebInterrupt(null) }} title={m.system_web_interrupt_title()} description={webInterrupt ? m.system_web_interrupt_warning({ n: webInterrupt.runs }) : ''} confirmLabel={m.system_agent_update_anyway()} cancelLabel={m.cancel()} danger onConfirm={() => { if (webInterrupt) applyWeb.mutate({ ...webInterrupt.request, interruptToken: webInterrupt.token }) }} />
-      <ConfirmDialog open={agentConfirmation !== null} onOpenChange={(open) => { if (!open && agentConfirmation) { const pending = agentConfirmation; setAgentConfirmation(null); if (acceptedAgentConfirmation.current) { acceptedAgentConfirmation.current = false; return } if (pending.result.notification_id) void api.cancelUpdateNotification(pending.result.notification_id).catch(fail).finally(() => { void qc.invalidateQueries({ queryKey: keys.updateNotifications }) }) } }} title={agentConfirmation?.result.refresh_confirmation ? m.system_agent_refresh_title() : m.system_agent_unsupported_title()} description={agentConfirmation ? agentConfirmation.result.refresh_confirmation ? m.system_agent_refresh_warning({ services: agentConfirmation.result.refresh_confirmation.services.join(', '), revision: agentConfirmation.result.candidate_revision?.slice(0, 12) ?? '' }) : `${m.system_agent_unsupported_warning()} ${m.system_agent_unsupported_identity({ version: agentConfirmation.result.supported_version ?? '—', supported: (agentConfirmation.result.supported_revision ?? '—').slice(0, 12), candidate: (agentConfirmation.result.candidate_revision ?? '').slice(0, 12) })}` : ''} confirmLabel={agentConfirmation?.result.refresh_confirmation ? m.system_agent_refresh_confirm() : m.system_agent_update_anyway()} cancelLabel={m.cancel()} danger onConfirm={() => { if (agentConfirmation) { const pending = agentConfirmation; acceptedAgentConfirmation.current = true; setAgentConfirmation(null); applyAgent.mutate({ ...pending.request, ...(pending.result.refresh_confirmation ? { refreshToken: pending.result.refresh_confirmation.token } : pending.result.candidate_revision ? { confirmedRevision: pending.result.candidate_revision } : {}) }) } }} />
+      {/* TAL-2836: the server's own words; Cancel withdraws the waiting notice, and Update anyway resends with this exact version. */}
+      <ConfirmDialog open={webConfirmation !== null} onOpenChange={(open) => { if (!open && webConfirmation) { setWebConfirmation(null); closeConsent(acceptedWebConfirmation, webConfirmation.result) } }} title={m.system_web_agent_unsupported_title()} description={webConfirmation?.result.agent_support_confirmation?.message ?? ''} confirmLabel={m.system_agent_update_anyway()} cancelLabel={m.cancel()} danger onConfirm={() => { const offer = webConfirmation?.result.agent_support_confirmation; if (webConfirmation && offer) { const pending = webConfirmation; acceptedWebConfirmation.current = true; setWebConfirmation(null); applyWeb.mutate({ ...pending.request, confirmedWebVersion: offer.version }) } }} />
+      <ConfirmDialog open={agentConfirmation !== null} onOpenChange={(open) => { if (!open && agentConfirmation) { setAgentConfirmation(null); closeConsent(acceptedAgentConfirmation, agentConfirmation.result) } }} title={agentConfirmation?.result.refresh_confirmation ? m.system_agent_refresh_title() : m.system_agent_unsupported_title()} description={agentConfirmation ? agentConfirmation.result.refresh_confirmation ? m.system_agent_refresh_warning({ services: agentConfirmation.result.refresh_confirmation.services.join(', '), revision: agentConfirmation.result.candidate_revision?.slice(0, 12) ?? '' }) : `${m.system_agent_unsupported_warning()} ${m.system_agent_unsupported_identity({ version: agentConfirmation.result.supported_version ?? '—', supported: (agentConfirmation.result.supported_revision ?? '—').slice(0, 12), candidate: (agentConfirmation.result.candidate_revision ?? '').slice(0, 12) })}` : ''} confirmLabel={agentConfirmation?.result.refresh_confirmation ? m.system_agent_refresh_confirm() : m.system_agent_update_anyway()} cancelLabel={m.cancel()} danger onConfirm={() => { if (agentConfirmation) { const pending = agentConfirmation; acceptedAgentConfirmation.current = true; setAgentConfirmation(null); applyAgent.mutate({ ...pending.request, ...(pending.result.refresh_confirmation ? { refreshToken: pending.result.refresh_confirmation.token } : pending.result.candidate_revision ? { confirmedRevision: pending.result.candidate_revision } : {}) }) } }} />
     </div>
   )
 }
@@ -208,12 +223,18 @@ const WEB = 'Talaria Web'
 const AGENT = 'Hermes Agent'
 type Target = z.infer<typeof UpdateTargetSchema>
 type UpdateVersion = z.infer<typeof UpdateVersionSchema>
-interface ApplyRequest { refreshToken?: string; version?: string; confirmedRevision?: string; agentChannel?: 'stable' | 'experimental'; interruptToken?: string }
+interface ApplyRequest { refreshToken?: string; version?: string; confirmedRevision?: string; agentChannel?: 'stable' | 'experimental'; interruptToken?: string; confirmedWebVersion?: string }
 type Tone = 'update' | 'ok' | 'warn' | 'quiet'
-interface Support { label: string; unchecked: boolean }
+interface Support { label: string; warn: boolean }
 
-/** An Agent target's or version's one-line support status, as the server words it (TAL-946). */
-const supportOf = (v: Pick<UpdateVersion, 'support' | 'support_label'>): Support | null => (v.support_label ? { label: v.support_label, unchecked: v.support === 'unchecked' } : null)
+/**
+ * A version's or target's one-line support status, as the server words it: an Agent release against this Talaria
+ * (TAL-946), or a Web release against the installed Agent (TAL-2835). Either warns when the server says it needs attention.
+ */
+const supportOf = (v: Pick<UpdateVersion, 'support' | 'support_label' | 'agent_support' | 'agent_support_label'>): Support | null => {
+  const label = v.support_label ?? v.agent_support_label
+  return label ? { label, warn: v.support === 'unchecked' || v.agent_support === 'unsupported' } : null
+}
 interface PathStatus { tone: Tone; text: string; target?: string | undefined; detail?: string | undefined; latestReleaseTag?: string | undefined }
 
 /** One component's update state in the words its channel uses: Stable names releases, Experimental counts commits. */
@@ -295,18 +316,19 @@ function PathNode({ tone, children }: { tone: Tone | 'installed'; children: Reac
 }
 
 function SupportLine({ support }: { support: Support | null }) {
-  return support ? <p className="mt-0.5 flex min-w-0 text-xs text-muted">{support.unchecked ? <StatusDot state="warning" title={support.label}>{support.label}</StatusDot> : support.label}</p> : null
+  return support ? <p className="mt-0.5 flex min-w-0 text-xs text-muted">{support.warn ? <StatusDot state="warning" title={support.label}>{support.label}</StatusDot> : support.label}</p> : null
 }
 
 /**
  * A component's update path: installed version, then where its channel leads. Older installable releases (TAL-946)
  * fold into one node between them; opening it is this device's choice.
  */
-function UpdatePath({ id, title, icon, installed, installedNote, status, channel, action, folded = [], install, support, manualLink, summary }: {
+function UpdatePath({ id, title, icon, installed, installedNote, status, channel, action, older = [], install, support, manualLink, summary }: {
   id: string; title: string; icon: RowIconSource; installed: string; installedNote?: string | null; status: PathStatus; channel: ReactNode; action: ReactNode
-  folded?: UpdateVersion[] | undefined; install: (version: UpdateVersion) => ReactNode; support?: Support | null; manualLink?: unknown; summary?: ReactNode
+  older?: UpdateVersion[] | undefined; install: (version: UpdateVersion) => ReactNode; support?: Support | null; manualLink?: unknown; summary?: ReactNode
 }) {
   const [open, setOpen] = useState(false)
+  const folded = older.filter((v) => v.folded)
   const next = status.tone !== 'ok'
   const statusLines = (
     <>
@@ -336,8 +358,8 @@ function UpdatePath({ id, title, icon, installed, installedNote, status, channel
 
           </PathNode>
         ) : null}
-        {/* Oldest first, so the path reads down toward the newest release. */}
-        {next && open ? [...folded].reverse().map((v) => (
+        {/* Oldest first, so the path reads down toward the newest release; the server keeps some versions unfolded (TAL-2835). */}
+        {next ? [...older].reverse().filter((v) => open || !v.folded).map((v) => (
           <PathNode key={v.ref} tone="quiet">
             <div className="font-mono text-sm text-text break-all">{v.version}</div>
             <SupportLine support={supportOf(v)} />
