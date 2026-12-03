@@ -67,14 +67,14 @@ function StepTime({ step }: { step: Step }) {
   return time === null ? null : <span className="shrink-0 text-xs text-muted tabular-nums" data-step-time="">{time}</span>
 }
 
-/** The header line under the title: the versions the server resolved and the time since the update started. */
+/** The header line under the title: the versions the server resolved and the update's time from `started_at` to `finished_at`. */
 function Summary({ row }: { row: UpdateNotification }) {
   const locale = useLocale()
   if (!row.started_at && !row.from_version && !row.to_version) return null
-  const running = row.steps.some((step) => step.state === 'active')
-  const ended = row.steps.reduce<string | null>((last, step) => step.finished_at && (!last || step.finished_at > last) ? step.finished_at : last, null) ?? row.updated_at
   const versions = row.from_version && row.to_version ? `${row.from_version} → ${row.to_version}` : row.to_version ?? null
-  const elapsed = !row.started_at ? null : running ? <RunElapsed since={Date.parse(row.started_at)} showSeconds /> : formatElapsed(locale, seconds(row.started_at, ended))
+  // The server says when the operation ended (`finished_at`); null means it still runs or waits.
+  const elapsed = !row.started_at || row.finished_at === undefined ? null
+    : row.finished_at === null ? <RunElapsed since={Date.parse(row.started_at)} showSeconds /> : formatElapsed(locale, seconds(row.started_at, row.finished_at))
   return <p className="-mt-3 mb-4 text-sm text-muted tabular-nums" data-update-summary="">
     {versions}{versions && elapsed !== null && ' · '}{elapsed}
   </p>

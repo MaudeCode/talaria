@@ -1022,7 +1022,7 @@ export class UpdateNotificationStore {
       requires_interaction: row.requires_acknowledgement && row.acknowledged_at === null,
       can_dismiss: isDismissible(row),
       steps: job ? steps.map((step) => this.timedStep(row, step)) : steps,
-      ...(job ? { output_tail: [...(row.output_tail ?? [])], from_version: row.from_version ?? null, to_version: row.to_version ?? null, started_at: row.created_at } : {}),
+      ...(job ? { output_tail: [...(row.output_tail ?? [])], from_version: row.from_version ?? null, to_version: row.to_version ?? null, started_at: row.created_at, finished_at: operationFinishedAt(row) } : {}),
       ...(waiting ? { restart_waiting_for: webPending ? this.webRestartWaits.map((wait) => visibleWait(this.personAccess(), wait)) : row.phase === 'waiting_for_idle' ? gatewayWaits(row.gateway_tasks ?? 0) : [] } : {}),
       presents_dialog: presents,
       dialog_close: presents ? 'none' : row.kind !== 'update' ? 'close' : row.phase === 'waiting_for_idle' ? 'restart_later' : row.phase === 'succeeded' ? 'auto' : 'close',
@@ -1227,6 +1227,12 @@ const failureSummary = (reasons: RecoveryFailureReason[]): string => {
   if (reasons.length === 1) return safeText(`${label.charAt(0).toUpperCase()}${label.slice(1)} ${first.reason}`, '', 200)
   const noun = reasons.every((entry) => serviceLabel(entry.subject).startsWith('gateway')) ? 'gateway services' : 'services'
   return safeText(new Set(reasons.map((entry) => entry.reason)).size === 1 ? `${String(reasons.length)} ${noun}: ${first.reason}` : `${String(reasons.length)} ${noun} could not recover`, '', 200)
+}
+/** TAL-2843: when an update operation ended, the finish of its last stamped step; null while it runs or waits. */
+const operationFinishedAt = (row: StoredUpdateNotification): string | null => {
+  if (row.phase !== 'succeeded' && !TERMINAL_FAILURE.has(row.phase)) return null
+  const ends = Object.values(row.step_times ?? {}).flatMap((time) => time.finished_at ?? [])
+  return ends.length ? ends.reduce((last, end) => end > last ? end : last) : row.updated_at
 }
 /** TAL-2840: a running attempt keeps the last reasons; every finished attempt replaces them with its own, which may be none. */
 const recordFailureReasons = (row: StoredUpdateNotification, state: AgentRecoveryState): void => {

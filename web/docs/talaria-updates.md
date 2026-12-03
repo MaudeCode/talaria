@@ -324,8 +324,10 @@ so a deferred gateway restart reopens it in each open tab. `dialog_close` says h
 success shows briefly, then the dialog closes). A dialog opens only for a presenting record or a Settings click,
 so a closed or finished operation never reopens after a reload.
 
-The Web dialog renders those fields and formats only times and sizes (TAL-2843): `from_version → to_version` and the
-time since `started_at` under its title; each finished step's duration and the active step's running time; the active
+The record also publishes `finished_at`, when the operation ended (`succeeded`, `failed`, `blocked` or `unknown`): the
+finish of its last step, null while it runs or waits (TAL-2843). The Web dialog renders those fields and formats only
+times and sizes: `from_version → to_version` and the time from `started_at` to `finished_at` (a running time while it
+is null) under its title; each finished step's duration and the active step's running time; the active
 step's `detail` line, a bar for its `progress` (sizes for bytes, a percent for objects), its `restart_waiting_for`
 entries as chips, and `output_tail` in a collapsed **Output** box under the active or failed step. A failed step shows
 `failure_summary` with one row per `failure_reasons` entry when the server sends them, else `detail`. **Restart now**

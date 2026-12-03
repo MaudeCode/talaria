@@ -59,6 +59,11 @@ describe('UpdatingDialog step details (TAL-2843)', () => {
     expect(within(dialog).queryByText('Output')).toBeNull()
   })
 
+  it('times the whole update by the server\'s finish, not by its steps', () => {
+    const { dialog } = show({ ...FIXTURES.succeeded, finished_at: '2026-12-03T10:00:50.000Z' })
+    expect(dialog.querySelector('[data-update-summary]')).toHaveTextContent('1.25.2 → 1.25.3 · 50s')
+  })
+
   it('shows a failed step\'s explanation and output', () => {
     const { dialog } = show(FIXTURES.failed)
     const failed = step(dialog, 'Fetching')
