@@ -102,6 +102,35 @@ def test_repair_obligation_releases_worker(native, monkeypatch):
     assert events == ["start", ("stop", None)]
 
 
+def _load_under_obligation(native, monkeypatch):
+    runtime, _, events = native
+    obligation = {"state": "present"}
+    monkeypatch.setattr("talaria_sidecar.runtime.read_agent_revision", lambda *args: "a" * 40)
+    monkeypatch.setattr(runtime, "web_repair_state", lambda: obligation["state"])
+    runtime.load()
+    with pytest.raises(AgentRuntimeStale):
+        runtime.ensure_current()
+    return runtime, events, obligation
+
+
+def test_runtime_loaded_under_repair_obligation_stays_acknowledgeable(native, monkeypatch):
+    runtime, events, obligation = _load_under_obligation(native, monkeypatch)
+    assert events == [], "native handoff ran while recovery was owed"
+    described = runtime.describe()
+    assert (described["compatible"], described["stale"]) == (True, False), "the refusal retired the runtime recovery must acknowledge"
+    obligation["state"] = "absent"
+    runtime.ensure_current()
+    assert events == ["start"]
+
+
+def test_retiring_a_held_worker_keeps_it_stopped(native, monkeypatch):
+    runtime, events, obligation = _load_under_obligation(native, monkeypatch)
+    runtime.retire()
+    obligation["state"] = "absent"
+    runtime.ensure_current()
+    assert events == []
+
+
 @pytest.mark.parametrize("boundary", ["dependencies", "recovery"])
 def test_mutation_releases_worker_before_starting_writer(native, monkeypatch, tmp_path, boundary):
     from talaria_sidecar import agent_mutation
