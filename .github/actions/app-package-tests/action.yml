@@ -1,8 +1,8 @@
 # Interface (app-tests.yml's two package-test callers share it):
 #   uses: ./.github/actions/app-package-tests   (after checkout and setup-xcode; the job grants actions: read)
 #   with:
-#     contracts: "true" also waits for this run's "Web contract probe" job and runs the live decoding test against each
-#       fixture in its contract-fixture artifact: the current Web's and each retained Web release's.
+#     contracts: "true" also waits for this run's "Web contract probe" job and runs the live decoding test against the
+#       fixture in its contract-fixture artifact, the current Web's live responses.
 #     plan: an App test plan (scripts/changed-components.py --app-plan) whose TalariaKitTests lane is explicit: only those
 #       identifiers run, with a SwiftPM filter, and the run must match them exactly (ci/hosted-test-shard check). Its
 #       coverage is partial and uploads as app-package-coverage-partial. Empty (the default) runs every test.
@@ -73,8 +73,7 @@ runs:
           selection=(--filter "$(ci/hosted-test-shard filter package-plan.json)")
           echo "Selected package tests: ${selection[1]}"
         fi
-        fixtures="${RUNNER_TEMP}/contract-fixture"
-        fixture="${fixtures}/live-responses.json"
+        fixture="${RUNNER_TEMP}/contract-fixture/live-responses.json"
         # A missing fixture makes the live test skip, so require an explicit pass.
         require_live_pass() {
           grep -qF -- "Test Case '-[${LIVE_CONTRACT_TEST}]' passed" "$1" ||
@@ -97,19 +96,6 @@ runs:
         fi
         if [[ "${CONTRACTS_SELECTED}" == "true" ]]; then
           require_live_pass package-tests.log "the fixture"
-          # A release pairs this App with each retained Web release: its live responses and its session fixture, which
-          # SharedContractTests reads from the checkout (TAL-2345). "Class test" becomes swift test's "Class/test".
-          for retained in "${fixtures}"/retained/*/; do
-            [[ -d "${retained}" ]] || continue
-            cp "${retained}web-session.json" ../contracts/fixtures/web-session.json
-            TALARIA_LIVE_CONTRACT_RESPONSES="${retained}responses.json" swift test --package-path TalariaKit --skip-build \
-              --enable-code-coverage --filter "^TalariaKitTests\.SharedContractTests/|^${LIVE_CONTRACT_TEST/ //}$" 2>&1 |
-              tee retained-tests.log
-            git checkout -- ../contracts/fixtures/web-session.json
-            grep -qF "Test Suite 'SharedContractTests' passed" retained-tests.log ||
-              { echo "SharedContractTests did not pass against $(basename "${retained}")" >&2; exit 1; }
-            require_live_pass retained-tests.log "retained Web $(basename "${retained}")"
-          done
         fi
         {
           echo "### Package tests${PLAN:+ (selected: partial, not full-suite evidence)}"

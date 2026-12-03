@@ -22,16 +22,20 @@ at its sorted position, not at the end; the i18n gate (run by the frontend `lint
 `npm run i18n:fix -w packages/frontend` puts keys there and normalises formatting; run it after
 resolving a catalog conflict.
 
-CI (`.github/workflows/web-verify.yml`) runs the server, sidecar (one job per supported Agent release
-in `sidecar/agent_support.json` and shard of its suite, each provisioned with
+CI (`.github/workflows/web-verify.yml`) runs the server, sidecar (one job per Agent release and
+shard of its suite, each provisioned with
 `scripts/check-agent-compatibility.py --skip-docker --release TAG --shard N/M`, then a join that
-requires each release's shards to run every case exactly once, with the release gate's shard count
+requires each release's shards to run every case exactly once, with the shard count
 and proof from `scripts/check-release-agent.py`), and frontend jobs selected by
-`scripts/changed-components.py`. Its `web_sidecar` suite selects the sidecar jobs for `sidecar/`, the
+`scripts/changed-components.py`. A pull request and a `main` push run the lean set (TAL-2828): the
+server suite on the JSON storage backend without its latency shard, the sidecar suite on the active
+Agent pin, and only a pull request's changed Playwright specs. The daily full run GitHub Scheduler
+dispatches on `main` runs every storage backend, every supported Agent release in
+`sidecar/agent_support.json` and every Playwright shard. Its `web_sidecar` suite selects the sidecar jobs for `sidecar/`, the
 contracts, the workspace build files, the Agent compatibility tooling, the CI workflows, and only the
 server files the sidecar suite loads (`src/sidecar/`, `src/app.ts`, `src/runtime.ts`,
 `src/tools/updates.ts`, the `local-reset.json` fixture, and the server's package and TypeScript
-configuration). Other server changes skip them on a pull request and run them on the push to `main`.
+configuration). Other server changes skip them.
 Sidecar test changes skip the server job, except `sidecar/tests/fixtures/`, which server tests read.
 Each Agent job first runs the synthetic runner checks so isolation and cleanup failures surface
 before the longer real-Agent suite.
@@ -48,8 +52,8 @@ frontend changes are Vitest tests (`src/**/*.test.ts(x)`) starts no Playwright j
 inputs are spec files under `e2e/`, at most ten and none imported by another file, runs those files on desktop and
 mobile in one job, `frontend / e2e (changed specs)`, which fails unless every selected file reported test cases on
 both projects and no other file did. Anything else, including application code, e2e helpers, fixtures, global
-setup, configuration, lockfiles, contracts and server code, runs all six shards, as do pushes to `main` and manual
-runs. `python3 ../scripts/changed-components.py --local --browser-plan` prints the plan for local changes, and
+setup, configuration, lockfiles, contracts and server code, starts no Playwright job on a pull request or a push
+to `main`; the daily full run and any manual run of CI run all six shards (TAL-2828). `python3 ../scripts/changed-components.py --local --browser-plan` prints the plan for local changes, and
 `../scripts/check-web-browser --spec=e2e/NAME.spec.ts` runs the same selection locally.
 
 ## Server tests
@@ -141,10 +145,9 @@ the active Agent even when a narrow selector happens to contain no native cases.
 `scripts/check-agent-compatibility.py --skip-docker --release TAG`
 passes the release identity to this same entry point. The active pin runs fast,
 process and compatibility work; the other supported releases run compatibility
-work. The Agent promotion probes still run for every release. CI and
-`scripts/check-release-agent.py` use these entry points without copying selectors.
-The release runner retains its one host-wide worker budget across concurrent
-releases; the default local budget stays capped at four. Synthetic orchestration
+work. The Agent promotion probes still run for every release. CI uses these
+entry points without copying selectors.
+The default local worker budget stays capped at four. Synthetic orchestration
 checks run with `python3 scripts/test-check-agent-compatibility.py` and
 `python3 scripts/test-check-release-agent.py` from the repository root.
 

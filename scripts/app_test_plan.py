@@ -33,8 +33,8 @@ HOSTED_DIR = "app/TalariaTests/"
 PROJECT = "app/Talaria.xcodeproj/project.pbxproj"
 OWNERSHIP = "app/ci/test-ownership.json"
 PRODUCTION_DIRS = ("app/Talaria/", "app/TalariaKit/Sources/", "app/TalariaLiveActivityWidget/", "app/TalariaShareExtension/")
-# The live Web contract proof (app-package-tests): the current fixture's decoding test, and SharedContractTests beside it
-# for each retained Web release. A selected contracts suite runs them whatever else the package lane holds.
+# The live Web contract proof (app-package-tests): the current fixture's decoding test, and SharedContractTests beside it.
+# A selected contracts suite runs them whatever else the package lane holds.
 CONTRACT_PROOF = (f"{PACKAGE}/APIClientSessionListTests/testLiveUpstreamContractResponsesDecodeWhenSupplied",
                   f"{PACKAGE}/SharedContractTests")
 # Members that run without their name at the call site; a change to one reaches every user of its type instead.

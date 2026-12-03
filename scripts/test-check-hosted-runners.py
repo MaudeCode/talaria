@@ -171,8 +171,6 @@ RUN apt-get update \\
                   # A focused diagnostic repeats TalariaKit tests with swift test (TAL-2390).
                   ("app-test-diagnostics.yml", "package"): "scripts/test-package",
                   ("ios-release-build.yml", "build"): "xcodebuild archive",
-                  # Both App contract gates share one runner (TAL-414).
-                  ("release-set.yml", "contracts"): "check-previous-app.py --app-ref",
                   ("release-set.yml", "app-dry-build"): "build.py app",
                   # The shared ios-publish action verifies the IPA with codesign, plutil and security cms before it
                   # uploads, in a release and in its recovery.

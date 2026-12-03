@@ -10,7 +10,7 @@ from copy import deepcopy
 from pathlib import Path
 
 from plan import assemble, resolve
-from release_set import COMMON_GATES, COMPONENTS
+from release_set import COMPONENTS
 from test_release_set import BRIDGE_IMAGE
 
 
@@ -50,7 +50,7 @@ class PlanTests(unittest.TestCase):
         def receipt(gate, **values):
             return {"gate": gate, "sourceRevision": plan["releaseSet"], "result": "success",
                     "runUrl": "https://github.com/MaudeCode/talaria/actions/runs/1", **values}
-        result = [receipt(gate) for gate in sorted(COMMON_GATES)]
+        result = []
         for name in COMPONENTS:
             if plan["changed"][name]:
                 values = {"tag": plan["components"][name]["tag"]}

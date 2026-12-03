@@ -78,28 +78,6 @@ def previous(args):
     write(args.output, published_set(args.source))
 
 
-def supported_web_sources(plan, previous, published):
-    """Keep the latest completed Web release in each published channel usable.
-
-    Without a plan, only lists them: CI probes each with its own harness, as a release's contract gate does (TAL-2345)."""
-    retained = {}
-    for release in sorted(published, key=lambda item: item["published_at"], reverse=True):
-        if len(retained) == 2:
-            break
-        if not re.fullmatch(r"release-set-[a-f0-9]{40}", release.get("tag_name", "")):
-            continue
-        document = (previous if previous and release["tag_name"] == "release-set-" + previous["releaseSet"]
-                    else published_manifest(release))
-        channel = document["components"]["web"]["tag"].rsplit("-v", 1)[0]
-        if channel in retained:
-            continue
-        for contract, consumer in (("appWeb", "app"), ("webRelay", "relay")) if plan else ():
-            if not set(document["contracts"][contract]["web"]) & set(plan["contracts"][contract][consumer]):
-                raise ValueError(f"retained {channel} is incompatible with {contract}")
-        retained[channel] = document["components"]["web"]["sourceRevision"]
-    return sorted(set(retained.values()))
-
-
 def published_releases():
     pages = json.loads(subprocess.check_output([
         "gh", "api", "--paginate", "--slurp", f"repos/{REPOSITORY}/releases?per_page=100",
@@ -147,7 +125,7 @@ def prepare(args):
     run_url()  # Fail before doing work if provenance cannot be recorded.
     published = require_latest_predecessor(previous)
     require_component_versions(request["tags"], previous, published)
-    # No wait for main CI (TAL-2396): the release reuses a check main CI passed on this commit or runs it itself.
+    # No wait for main CI and no test suite here (TAL-2396, TAL-2828): CI owns verification.
     git(ROOT, "merge-base", "--is-ancestor", source, "origin/main")
     for name in COMPONENTS:
         if previous is None or request["tags"][name] != previous["components"][name]["tag"]:
@@ -155,7 +133,6 @@ def prepare(args):
     # Tags last (TAL-2342): the release is authorized by its dispatch on main, and no tag of this version exists yet.
     plan = resolve(ROOT, request, previous)
     plan["releaseTag"] = release_tag(args.release_tag, plan) if args.release_tag else None
-    plan["supportedWebSources"] = supported_web_sources(plan, previous, published)
     plan["dryRun"] = args.dry_run
     if previous:
         plan["previousAppSource"] = previous["components"]["app"]["sourceRevision"]
@@ -191,18 +168,6 @@ def prepare(args):
     print(json.dumps(plan))
 
 
-def gate(args):
-    plan = load(args.plan)
-    if git(ROOT, "rev-parse", "HEAD") != plan["releaseSet"]:
-        raise ValueError("gate must run from the immutable release-set checkout")
-    run_url()
-    command = args.command[1:] if args.command[:1] == ["--"] else args.command
-    if not command:
-        raise ValueError("gate requires its actual validation command")
-    subprocess.run(command, cwd=ROOT, check=True)
-    write(args.output, receipt(args.name, plan["releaseSet"]))
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="action", required=True)
@@ -215,12 +180,6 @@ def main():
     resolve_parser.add_argument("--output", type=Path, required=True)
     resolve_parser.add_argument("--dry-run", action="store_true")
     resolve_parser.add_argument("--release-tag", help="The root vX.Y.Z tag a production release creates last.")
-    gate_parser = commands.add_parser("gate")
-    gate_parser.add_argument("--plan", type=Path, required=True)
-    gate_parser.add_argument("--name", choices=("currentContracts", "previousAppContracts", "agentCompatibility"), required=True)
-    gate_parser.add_argument("--output", type=Path, required=True)
-    gate_parser.add_argument("command", nargs=argparse.REMAINDER)
-    commands.add_parser("retained-webs", help="Print each retained Web release's source revision.")
     assembly = commands.add_parser("assemble")
     assembly.add_argument("--plan", type=Path, required=True)
     assembly.add_argument("--previous", type=Path)
@@ -233,10 +192,6 @@ def main():
         previous(args)
     elif args.action == "prepare":
         prepare(args)
-    elif args.action == "gate":
-        gate(args)
-    elif args.action == "retained-webs":
-        print("\n".join(supported_web_sources(None, None, published_releases())))
     else:
         plan = load(args.plan)
         if args.complete and plan.get("dryRun"):

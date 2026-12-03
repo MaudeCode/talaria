@@ -101,11 +101,9 @@ SCRIPTS = {
     "test-check-test-durations.py": {"tooling"},
     "test-durations.json": {"tooling"},
     "test-check-committed-images.py": {"tooling"},
-    "check-previous-app.py": {"contracts", "tooling"},
-    "check-release-contracts.py": {"contracts", "tooling"},
     "check": {"tooling"},
     "generate-brand-icons.py": {"web_frontend", "tooling"},
-    # The release gate and the PR sidecar matrix and join (TAL-1776).
+    # CI's sidecar matrix and join (TAL-1776).
     "check-release-agent.py": {"web_sidecar", "tooling"},
     "test-check-release-agent.py": {"tooling"},
     # The daily Agent main canary (TAL-211).
@@ -191,8 +189,6 @@ def path_suites(path):
         return CONSUMERS
     if path == "releases/agent_probe.py":
         return {"web_server", "web_sidecar", "docker", "tooling"}
-    if path == "releases/cli.py":
-        return {"contracts", "tooling"}  # The Web contract probe lists the retained Web releases with it (TAL-2345).
     if path.startswith(".github/workflows/"):
         return WORKFLOWS.get(local.removeprefix("workflows/"), SUITES)
     if path == ".github/actions/docker-plugins/action.yml":
@@ -253,7 +249,7 @@ def path_suites(path):
             return {"web_server", "web_sidecar", "web_agent_image", "contracts"}
         if local == "sidecar/agent_shims.json":
             return {"web_sidecar"}  # The Agent matrix validates the ledger against its source markers.
-        # The sidecar's pytest harness runs only the sidecar suite, here and in the release's Agent gate (TAL-1599).
+        # The sidecar's pytest harness runs only the sidecar suite, (TAL-1599).
         if local in ("sidecar/scripts/suite_runner.py", "sidecar/scripts/test.sh"):
             return {"web_sidecar", "tooling"}
         # Native lifecycle and recovery run on the Agent sidecar. Browser and contract jobs replay its RPC boundary.
@@ -371,14 +367,13 @@ def git_deleted_workflows(base, head):
     return {os.fsdecode(path) for path in data.split(b"\0") if path}
 
 
-# What each part of ci.yml can break, so a change runs only those suites (TAL-2461). Path detection, the gate and the
-# failure report run in full on every pull request, which the tooling checks join; concurrency only schedules runs
+# What each part of ci.yml can break, so a change runs only those suites (TAL-2461). Path detection and the gate
+# run in full on every pull request, which the tooling checks join; concurrency only schedules runs
 # (scripts/test-ci-concurrency.py), and a removed job only stops running. The contract probe's fixture feeds the App
 # package tests. Unmapped parts keep the whole ci.yml route.
 CI_PARTS = {
     ("key", "concurrency"): {"tooling"},
     ("job", "changes"): {"tooling"},
-    ("job", "report"): {"tooling"},
     ("job", "gate"): {"tooling"},
     ("job", "tooling"): {"tooling"},
     ("job", "app-tooling"): {"app_tooling", "tooling"},

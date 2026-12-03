@@ -3,7 +3,7 @@
 from copy import deepcopy
 import hashlib
 import io
-from itertools import combinations, product
+from itertools import product
 import json
 import re
 import os
@@ -24,7 +24,6 @@ import publish
 from test_release_set import ROOT, candidate, complete, workflow
 
 # The release's gate and build jobs, which build-gate joins.
-RELEASE_GATES = ("contracts", "component-contracts", "agent-release", "agent", "app-hosted-tests", "web-tests", "relay-tests")
 RELEASE_BUILDS = ("relay-build", "bridge-build", "web-build", "app-dry-build", "app-signed-build")
 from cli import require_latest_predecessor
 
@@ -447,7 +446,6 @@ class PublicationTests(unittest.TestCase):
         release = workflow("production-cutover.yml")["jobs"]["release"]
         self.assertEqual(release["secrets"], "inherit")
         self.assertEqual(release["permissions"]["id-token"], "write")
-        self.assertEqual(release["permissions"]["statuses"], "write")
 
     def test_recovery_publishes_the_app_then_the_set_from_main_only(self):
         document, recovery = workflow("release-set.yml"), workflow("recover-cutover.yml")
@@ -595,110 +593,14 @@ class PublicationTests(unittest.TestCase):
                 with self.subTest(path=path.name, action=action):
                     self.assertGreaterEqual(int(version), 7)
 
-    def test_gates_and_builds_start_after_prepare_and_join_at_build_gate(self):
-        # Builds consume only the release plan, so they start after prepare; build-gate joins every gate and build.
-        # Both App contract gates share the contracts runner (TAL-414). The Agent join waits for its release jobs, and
-        # the hosted tests for the other macOS jobs (TAL-2396).
+    def test_builds_start_after_prepare_and_build_gate_joins_exactly_them(self):
+        # A release runs no test suite and no compatibility gate (TAL-2828): CI owns verification. Builds consume only
+        # the release plan, so nothing delays them, and build-gate joins exactly them before anything publishes.
         jobs = workflow("release-set.yml")["jobs"]
-        joins = {"agent": ["prepare", "agent-release"],
-                 "app-hosted-tests": ["prepare", "contracts", "app-dry-build", "app-signed-build"]}
-        for name in (*RELEASE_GATES, *RELEASE_BUILDS):
+        for name in RELEASE_BUILDS:
             with self.subTest(job=name):
-                self.assertEqual(jobs[name]["needs"], joins.get(name, "prepare"))
-        self.assertEqual(set(jobs["build-gate"]["needs"]), {"prepare", *RELEASE_GATES, *RELEASE_BUILDS})
-
-    def test_agent_gate_runs_one_job_per_supported_release_shard_and_joins_their_receipts(self):
-        # One job per supported Agent release and shard, listed by prepare from the selected source (TAL-1599); each
-        # writes its own receipts through cli.py gate and uploads them, and agent downloads them all and writes the
-        # manifest's receipt once every shard passed and each release's shards ran its suite exactly once.
-        jobs = workflow("release-set.yml")["jobs"]
-        agent_steps = jobs["agent-release"]["steps"]
-        node = [(index, step) for index, step in enumerate(agent_steps) if step.get("uses", "").startswith("actions/setup-node@")]
-        self.assertEqual(len(node), 1, "the Agent gate must provision Node for its selected server build")
-        self.assertEqual(node[0][1]["with"]["node-version-file"], "web/.nvmrc")
-        self.assertLess(node[0][0], next(index for index, step in enumerate(agent_steps) if "check-release-agent.py" in step.get("run", "")))
-        self.assertEqual(jobs["agent-release"]["strategy"], {"fail-fast": False,
-                                                             "matrix": {"include": "${{ fromJSON(needs.prepare.outputs.agent_jobs) }}"}})
-        self.assertEqual(jobs["prepare"]["outputs"]["agent_jobs"], "${{ steps.agents.outputs.jobs }}")
-        listing = next(step["run"] for step in jobs["prepare"]["steps"] if step.get("id") == "agents")
-        self.assertIn('scripts/check-release-agent.py --plan "$RUNNER_TEMP/release-plan/plan.json" --list', listing)
-        leg = next(step for step in agent_steps if "check-release-agent.py" in step.get("run", ""))
-        self.assertIn('releases/cli.py gate --plan "$RUNNER_TEMP/release-plan/plan.json" --name agentCompatibility '
-                      '--output "$RUNNER_TEMP/agent-compatibility/${RELEASE}.shard-${SHARD}.gate.json"', leg["run"])
-        self.assertIn('--release "$RELEASE" --shard "${SHARD}/${SHARDS}" --receipts "$RUNNER_TEMP/agent-compatibility"', leg["run"])
-        self.assertEqual({key: leg["env"][key] for key in ("RELEASE", "SHARD", "SHARDS")},
-                         {"RELEASE": "${{ matrix.release }}", "SHARD": "${{ matrix.shard }}", "SHARDS": "${{ matrix.shards }}"})
-        upload = next(step for step in agent_steps if step.get("name") == "Retain Agent compatibility receipts")
-        self.assertEqual((upload["if"], upload["with"]["path"], upload["with"]["name"]),
-                         ("always()", "${{ runner.temp }}/agent-compatibility",
-                          "agent-compatibility-${{ matrix.release }}-shard-${{ matrix.shard }}-${{ github.run_attempt }}"))
-        join_steps = jobs["agent"]["steps"]
-        download = next(index for index, step in enumerate(join_steps) if "artifacts.py gather" in step.get("run", ""))
-        self.assertEqual(join_steps[download]["run"], '"$RELEASE_PYTHON" releases/artifacts.py gather agent-compatibility "$RUNNER_TEMP/agent-shards"')
-        self.assertEqual(join_steps[download]["env"], {"GH_TOKEN": "${{ github.token }}"})
-        join = next(index for index, step in enumerate(join_steps) if "check-release-agent.py" in step.get("run", ""))
-        self.assertLess(download, join)
-        self.assertIn('--output "$RUNNER_TEMP/agent-receipts/agentCompatibility.json"', join_steps[join]["run"])
-        self.assertIn('--expect "$JOBS" --receipts "$RUNNER_TEMP/agent-shards"', join_steps[join]["run"])
-        self.assertEqual(join_steps[join]["env"]["JOBS"], "${{ needs.prepare.outputs.agent_jobs }}")
-        self.assertNotIn("if", jobs["agent"])
-
-    def test_each_suite_main_ci_passed_is_reused_and_any_other_runs_on_the_release_source(self):
-        # prepare turns release-preflight's report of main CI's passed jobs into one answer per suite, which selects
-        # whether the release runs that suite (TAL-2396).
-        document = workflow("release-set.yml")
-        jobs = document["jobs"]
-        lookup = next(step for step in jobs["prepare"]["steps"] if step.get("id") == "reuse")
-        self.assertEqual((lookup["run"], lookup["env"]), ('python3 releases/check_results.py reused >> "$GITHUB_OUTPUT"',
-                                                         {"CHECKS": "${{ inputs.checks }}", "RUNS": "${{ inputs.runs }}",
-                                                          "RELEASE_PLAN": "${{ runner.temp }}/release-plan/plan.json"}))
-        self.assertEqual(document["on"]["workflow_call"]["inputs"]["checks"]["default"], "{}")
-        self.assertEqual(document["on"]["workflow_call"]["inputs"]["runs"]["default"], "{}")
-        for job, component, output in (("app-hosted-tests", "app", "hosted_tests"), ("web-tests", "web", "web_tests"),
-                                        ("relay-tests", "relay", "relay_tests")):
-            with self.subTest(suite=job):
-                self.assertEqual(jobs["prepare"]["outputs"][output], "${{ steps.reuse.outputs.%s }}" % output)
-                self.assertIn(f"needs.prepare.outputs.{output} != 'true'", jobs[job]["if"])
-                self.assertIn(f"needs.prepare.outputs.{component}_changed == 'true'", jobs[job]["if"])
-                self.assertEqual(jobs[job]["with"]["ref"], "${{ needs.prepare.outputs.source }}")
-        # The release's Web suite leaves the sidecar matrix to the Agent gate, which covers every supported Agent release.
-        self.assertEqual(jobs["web-tests"]["uses"], "./.github/workflows/web-verify.yml")
-        self.assertEqual(jobs["web-tests"]["with"], {"ref": "${{ needs.prepare.outputs.source }}", "server": True,
-                                                     "frontend": True, "sidecar": False})
-        self.assertEqual(jobs["relay-tests"]["uses"], "./.github/workflows/relay-verify.yml")
-        # Called workflows check out the requested commit, and the triggering one when none is given, as CI calls them.
-        for name in ("web-verify.yml", "relay-verify.yml"):
-            for job_name, job in workflow(name)["jobs"].items():
-                for step in job.get("steps", []):
-                    if step.get("uses", "").startswith("actions/checkout@"):
-                        with self.subTest(workflow=name, job=job_name):
-                            self.assertEqual(step["with"]["ref"], "${{ inputs.ref || github.sha }}")
-
-    def test_app_contracts_and_hosted_tests_run_on_the_release_source(self):
-        # The App's hosted unit tests run on the release source whenever the App ships, dry runs included, through
-        # app-tests.yml's hosted mode: the App build and the TalariaTests shards. The contracts job runs the
-        # package tests (--package-suite, owned by test_contract_runner).
-        jobs = workflow("release-set.yml")["jobs"]
-        gate = next(step["run"] for step in jobs["contracts"]["steps"] if "cli.py gate" in step.get("run", ""))
-        for name in ("currentContracts", "previousAppContracts"):
-            self.assertIn(f"--name {name}", gate)
-        hosted = jobs["app-hosted-tests"]
-        self.assertEqual(hosted["uses"], "./.github/workflows/app-tests.yml")
-        self.assertEqual(hosted["with"], {"mode": "hosted", "ref": "${{ needs.prepare.outputs.source }}",
-                                          "package_tests": False, "shards_at_once": 2})
-        condition = " ".join(hosted["if"].split())
-        for clause in ("needs.prepare.outputs.app_changed == 'true'", "needs.prepare.outputs.hosted_tests != 'true'",
-                       "needs.contracts.result == 'success'",
-                       "(needs.app-dry-build.result == 'success' || needs.app-signed-build.result == 'success')"):
-            self.assertIn(clause, condition)
-        # The test job posts failing tests as commit statuses while it runs (TAL-673).
-        self.assertEqual(hosted["permissions"], {"contents": "read", "actions": "read", "statuses": "write"})
-        app_tests = workflow("app-tests.yml")
-        self.assertEqual(app_tests["jobs"]["app-test"]["if"], "inputs.mode == 'hosted'")
-        # The release's hosted call leaves out the package tests hosted mode runs in the build job (TAL-1891).
-        self.assertEqual(app_tests["jobs"]["app-build"]["steps"][-1]["uses"], "./.github/actions/app-package-tests")
-        self.assertEqual(app_tests["jobs"]["app-build"]["steps"][-1]["if"],
-                         "${{ !cancelled() && inputs.mode == 'hosted' && inputs.hosted_lane == 'full' && inputs.package_tests }}")
+                self.assertEqual(jobs[name]["needs"], "prepare")
+        self.assertEqual(set(jobs["build-gate"]["needs"]), {"prepare", *RELEASE_BUILDS})
 
     def test_publication_waits_for_build_gate_and_deploys_relay_first(self):
         # Nothing publishes before build-gate joined every gate and build, and the alternate dry/signed App build is
@@ -735,86 +637,6 @@ class PublicationTests(unittest.TestCase):
                          "needs.build-gate.result == 'success'", "needs.relay-publish.result == 'success'"):
             self.assertIn(required, bridge_condition)
 
-    def test_the_timeline_reads_the_run_last_without_credentials(self):
-        # Measurement only: the timeline job reads the run after everything else and holds no credentials.
-        timeline = workflow("release-set.yml")["jobs"]["timeline"]
-        self.assertEqual((set(timeline["needs"]), timeline["if"], timeline["permissions"]),
-                         ({"candidate", "tag"}, "always()", {"contents": "read", "actions": "read"}))
-        self.assertTrue(all(step.get("continue-on-error") for step in timeline["steps"] if "run" in step))
-
-    def test_a_release_runs_at_most_three_macos_jobs_at_once(self):
-        # The organization has five hosted macOS slots, shared with other work: a release holds at most three at any
-        # moment, on every route (TAL-2396). Only the jobs' needs and the shards' matrix width enforce it, so two macOS
-        # jobs may overlap exactly when neither needs the other, directly or not.
-
-
-        def macos(job):
-            return str(job.get("runs-on", "")).startswith(("xcode-", "macos-"))
-
-        # The called workflows' macOS jobs. app-tests.yml in hosted mode without package tests runs its build beside the
-        # shards it lets run at once; its package-test job needs another mode or a selective hosted lane.
-        app_tests, ios_build = workflow("app-tests.yml")["jobs"], workflow("ios-release-build.yml")["jobs"]
-        self.assertEqual({name for name, job in app_tests.items() if macos(job)},
-                         {"app-build", "package-test", "app-test"})
-        self.assertEqual(app_tests["package-test"]["if"],
-                         "(inputs.mode != 'hosted' || inputs.hosted_lane != 'full') && inputs.package_tests")
-        self.assertEqual(app_tests["app-test"]["strategy"]["max-parallel"], "${{ inputs.shards_at_once }}")
-        self.assertEqual({name for name, job in ios_build.items() if macos(job)}, {"build"})
-
-        jobs = workflow("release-set.yml")["jobs"]
-        hosted = jobs["app-hosted-tests"]["with"]
-        self.assertEqual((hosted["mode"], hosted["package_tests"]), ("hosted", False))
-        width = {"app-hosted-tests": 1 + hosted["shards_at_once"], "app-signed-build": 1}
-        width.update({name: 1 for name, job in jobs.items() if macos(job)})
-        for name, job in jobs.items():
-            if macos(job):
-                self.assertNotIn("strategy", job, name)
-        self.assertEqual(set(width), {"contracts", "app-dry-build", "app-signed-build", "app-hosted-tests", "app-publish"})
-
-        def needs(name):
-            direct = jobs[name].get("needs", [])
-            direct = [direct] if isinstance(direct, str) else direct
-            return set(direct).union(*(needs(parent) for parent in direct))
-
-        for dry, app, reused in product((False, True), repeat=3):
-            active = {"contracts"} | ({"app-dry-build" if dry else "app-signed-build"} if app else set())
-            active |= ({"app-hosted-tests"} if app and not reused else set()) | ({"app-publish"} if app and not dry else set())
-            peak = 0
-            for size in range(1, len(active) + 1):
-                for group in combinations(sorted(active), size):
-                    if all(a not in needs(b) and b not in needs(a) for a, b in combinations(group, 2)):
-                        peak = max(peak, sum(width[name] for name in group))
-            with self.subTest(dry=dry, app=app, reused=reused):
-                self.assertLessEqual(peak, 3)
-
-    def test_timeline_orders_jobs_by_start_from_the_attempt_start(self):
-        from timeline import table
-        # A second attempt, re-run 40 minutes after the dispatch: its jobs count from its own start, and the release's
-        # end points from the dispatch, the manifest's readbacks apart from the final tag (TAL-2396).
-        run = {"created_at": "2025-12-31T23:20:00Z", "run_started_at": "2026-01-01T00:00:00Z", "run_attempt": 2}
-        jobs = [{"name": "release / publish-set", "created_at": "2026-01-01T00:17:00Z", "started_at": "2026-01-01T00:17:05Z",
-                 "completed_at": "2026-01-01T00:17:40Z", "conclusion": "success"},
-                {"name": "release / contracts", "created_at": "2026-01-01T00:00:50Z", "started_at": "2026-01-01T00:01:00Z",
-                 "completed_at": "2026-01-01T00:06:00Z", "conclusion": "success"},
-                {"name": "release / candidate", "created_at": "2026-01-01T00:10:00Z", "started_at": "2026-01-01T00:10:00Z",
-                 "completed_at": "2026-01-01T00:10:00Z", "conclusion": "skipped"},
-                {"name": "release / tag", "created_at": "2026-01-01T00:17:41Z", "started_at": "2026-01-01T00:17:45Z",
-                 "completed_at": "2026-01-01T00:19:00Z", "conclusion": "success",
-                 "steps": [{"name": "Tag and release the components that shipped", "conclusion": "success",
-                            "completed_at": "2026-01-01T00:18:30Z"},
-                           {"name": "Tag the release", "conclusion": "success", "completed_at": "2026-01-01T00:18:50Z"}]}]
-        lines = table(run, jobs).splitlines()
-        self.assertEqual(lines[2], "Attempt 2, dispatched 2025-12-31T23:20:00Z: manifest published with its readbacks at 57:40, "
-                                   "final version tag at 58:50 from the dispatch.")
-        self.assertIn("the last job finished at 19:00", lines[4])
-        self.assertEqual(lines[8:11], ["| release / contracts | 0:50 | 0:10 | 1:00 | 5:00 | 6:00 | success |",
-                                       "| release / publish-set | 17:00 | 0:05 | 17:05 | 0:35 | 17:40 | success |",
-                                       "| release / tag | 17:41 | 0:04 | 17:45 | 1:15 | 19:00 | success |"])
-        # A run that never tagged, such as a dry run or a failed attempt, says so.
-        failed = [job for job in jobs if job["name"] != "release / tag"]
-        failed[0] = {**failed[0], "conclusion": "failure"}
-        self.assertIn("published with its readbacks at never, final version tag at never", table(run, failed))
-
     def test_linux_jobs_running_ruby_tooling_set_up_ruby(self):
         # The TestFlight inspection runs Ruby, so every Linux job that runs it pins it first instead of relying on
         # whatever the runner image ships.
@@ -835,12 +657,11 @@ class PublicationTests(unittest.TestCase):
     def test_selected_jobs_must_succeed(self):
         for dry, app, web, relay_changed in product((False, True), repeat=4):
             for stage in ("build", "publication"):
-                needs = {name: {"result": "success"} for name in ("prepare", "contracts", "component-contracts", "agent-release", "agent",
-                                                                  "build-gate")}
+                needs = {name: {"result": "success"} for name in ("prepare", "build-gate")}
                 needs["prepare"]["outputs"] = {
                     name + "_changed": str(changed).lower()
                     for name, changed in zip(("app", "web", "relay"), (app, web, relay_changed))
-                } | {"hosted_tests": "false", "web_tests": "false", "relay_tests": "false"}
+                }
                 jobs = []
                 # The bridge image builds and publishes exactly when Relay does.
                 for name, changed in zip(("app", "web", "relay", "bridge"), (app, web, relay_changed, relay_changed)):
@@ -850,16 +671,12 @@ class PublicationTests(unittest.TestCase):
                     needs[job] = {"result": "success" if changed else "skipped"}
                 if stage == "build":
                     needs["app-signed-build" if dry else "app-dry-build"] = {"result": "skipped"}
-                    for job, changed in (("app-hosted-tests", app), ("web-tests", web), ("relay-tests", relay_changed)):
-                        needs[job] = {"result": "success" if changed else "skipped"}
-                        jobs.append(job)
                 if stage == "publication" and dry:
                     with self.assertRaises(ValueError):
                         check(needs, stage, dry)
                     continue
                 check(needs, stage, dry)
-                for job in jobs + (["prepare", "contracts", "component-contracts", "agent-release", "agent"] if stage == "build"
-                                   else ["prepare", "build-gate"]):
+                for job in jobs + (["prepare"] if stage == "build" else ["prepare", "build-gate"]):
                     for result in ("failure", "cancelled", "skipped", "success"):
                         if result == needs[job]["result"]:
                             continue
@@ -868,109 +685,6 @@ class PublicationTests(unittest.TestCase):
                         with self.subTest(stage=stage, dry=dry, job=job, result=result):
                             with self.assertRaisesRegex(ValueError, re.escape(job)):
                                 check(broken, stage, dry)
-
-    def test_each_changed_components_suite_is_reused_or_run(self):
-        # Each component that ships needs its suite passed on the exact source, dry runs included: main CI's, which
-        # release-preflight reported passed (this run's skipped), or this run's (TAL-1550, TAL-2396). Unchanged ones run
-        # none.
-        from check_results import reused
-        for component, job, output in (("app", "app-hosted-tests", "hosted_tests"), ("web", "web-tests", "web_tests"),
-                                       ("relay", "relay-tests", "relay_tests")):
-            builds = {"app": "app-dry-build", "web": "web-build", "relay": "relay-build"}
-            base = {name: {"result": "success"} for name in ("prepare", "contracts", "component-contracts", "agent-release", "agent")}
-            base["prepare"]["outputs"] = {name + "_changed": str(name == component).lower() for name in ("app", "web", "relay")}
-            base.update({name: {"result": "skipped"} for name in ("relay-build", "bridge-build", "web-build", "app-dry-build",
-                                                                   "app-signed-build", "app-hosted-tests", "web-tests", "relay-tests")})
-            base[builds[component]] = {"result": "success"}
-            if component == "relay":
-                base["bridge-build"] = {"result": "success"}
-
-            def needs(reuse, suite):
-                result = deepcopy(base)
-                result["prepare"]["outputs"][output] = reuse
-                result[job] = {"result": suite}
-                return result
-
-            with self.subTest(component=component):
-                check(needs("true", "skipped"), "build", True)
-                check(needs("false", "success"), "build", True)
-            # Reused evidence never runs the suite, a run suite must have passed, and an answer is required.
-            for reuse, suite in [*(("true", result) for result in ("success", "failure", "cancelled")),
-                                 *(("false", result) for result in ("failure", "cancelled", "skipped")),
-                                 (None, "skipped"), (None, "success"), ("", "skipped")]:
-                with self.subTest(component=component, reuse=reuse, suite=suite), self.assertRaisesRegex(ValueError, job):
-                    check(needs(reuse, suite), "build", True)
-            # An unchanged component runs no suite, whatever main CI passed.
-            if component != "app":
-                unchanged = needs("true", "skipped")
-                unchanged["prepare"]["outputs"].update({component + "_changed": "false", "app_changed": "true", "hosted_tests": "false"})
-                unchanged.update({"app-dry-build": {"result": "success"}, "app-hosted-tests": {"result": "success"},
-                                  builds[component]: {"result": "skipped"}, "bridge-build": {"result": "skipped"}})
-                check(unchanged, "build", True)
-                with self.subTest(component=component, unchanged="run"), self.assertRaisesRegex(ValueError, job):
-                    check({**unchanged, job: {"result": "success"}}, "build", True)
-        # A suite is reused only when release-preflight reported every one of its named jobs passed; a dry run names none.
-        hosted, web, relay = "ci.yml: App / App hosted tests", "ci.yml: web / frontend / checks", "ci.yml: relay / check"
-        server = "ci.yml: web / server (*"
-        self.assertEqual(reused({hosted: True, web: True, server: False, relay: True, "ci.yml: Unrelated": False}),
-                         {"hosted_tests": True, "web_tests": False, "relay_tests": True})
-        self.assertEqual(reused({}), {"hosted_tests": False, "web_tests": False, "relay_tests": False})
-
-    def test_preflight_suite_prefixes_select_only_the_full_web_matrices(self):
-        check = workflow("production-cutover.yml")["jobs"]["preflight"]["steps"][0]
-        named = check["with"]["checks"].splitlines()
-        verify = workflow("web-verify.yml")["jobs"]
-        matrix = verify["server"]["strategy"]["matrix"]
-        server = {(storage, shard) for storage in matrix["storage"] for shard in matrix["shard"]} - {
-            (item["storage"], item["shard"]) for item in matrix["exclude"]}
-        shards = verify["frontend-e2e"]["strategy"]["matrix"]["shard"]
-        server_names = {f"server ({storage} storage, {shard})" for storage, shard in server}
-        browser_names = {f"frontend / e2e ({shard}/6)" for shard in shards}
-        server_template = verify["server"]["name"]
-        browser_template = verify["frontend-e2e"]["name"]
-        # Other jobs' names retain their literal prefixes, including the dynamic sidecar matrix.
-        web_jobs = [job.get("name", key) for key, job in verify.items() if key not in ("server", "frontend-e2e")]
-        web_jobs.extend(server_template.replace("${{ matrix.storage }}", storage).replace("${{ matrix.shard }}", shard)
-                        for storage, shard in server)
-        web_jobs.extend(browser_template.replace("${{ matrix.shard }}", str(shard)) for shard in shards)
-        suites = {"server (*": server_names, "frontend / e2e (*": browser_names}
-        for prefix, expected in suites.items():
-            with self.subTest(prefix=prefix):
-                self.assertCountEqual([job for job in web_jobs if job.startswith(prefix[:-1])], expected)
-
-        self.assertCountEqual(named, ["ci.yml: App / App hosted tests", "ci.yml: relay / check",
-                                      f"ci.yml: web / {verify['frontend-checks']['name']}",
-                                      *(f"ci.yml: web / {prefix}" for prefix in suites)])
-        self.assertEqual(set(workflow("relay-verify.yml")["jobs"]), {"check"})
-        ci = workflow("ci.yml")["jobs"]
-        self.assertEqual({name: ci[name]["uses"] for name in ("web", "relay")},
-                         {"web": "./.github/workflows/web-verify.yml", "relay": "./.github/workflows/relay-verify.yml"})
-        self.assertEqual(ci["app"]["name"], "App")
-        self.assertEqual(workflow("app-tests.yml")["jobs"]["app-test-gate"]["name"], "App hosted tests")
-
-    def test_reuse_summary_links_each_changed_suites_ci_runs(self):
-        app = "ci.yml: App / App hosted tests"
-        server = "ci.yml: web / server (*"
-        browser = "ci.yml: web / frontend / e2e (*"
-        frontend = "ci.yml: web / frontend / checks"
-        relay = "ci.yml: relay / check"
-        push = "https://github.com/MaudeCode/talaria/actions/runs/1"
-        daily = "https://github.com/MaudeCode/talaria/actions/runs/2"
-        with TemporaryDirectory() as directory:
-            plan = Path(directory) / "plan.json"
-            plan.write_text(json.dumps({"changed": {"app": True, "web": True, "relay": False}}))
-            summary = Path(directory) / "summary.md"
-            env = {**os.environ, "CHECKS": json.dumps(dict.fromkeys((app, server, browser, frontend, relay), True)),
-                   "RUNS": json.dumps({app: daily, server: daily, browser: daily, frontend: push, relay: push}),
-                   "GITHUB_STEP_SUMMARY": str(summary), "RELEASE_PLAN": str(plan)}
-            result = subprocess.run([sys.executable, "releases/check_results.py", "reused"],
-                                    cwd=ROOT, env=env, capture_output=True, text=True)
-            self.assertEqual(result.returncode, 0, result.stderr)
-            actual = summary.read_text() if summary.exists() else ""
-            self.assertIn(f"- App: [CI run]({daily})", actual)
-            self.assertIn(f"- Web: [CI run 1]({daily}), [CI run 2]({push})", actual)
-            self.assertNotIn("Relay:", actual)
-            self.assertEqual(result.stdout.splitlines(), ["hosted_tests=true", "web_tests=true", "relay_tests=true"])
 
     def test_production_requires_trusted_main_dispatch_and_exact_source(self):
         plan = {"dryRun": False, "releaseSet": "a" * 40}
@@ -1078,12 +792,12 @@ class PublicationTests(unittest.TestCase):
     def test_receipt_collection_rejects_unknown_and_duplicate_gates(self):
         with TemporaryDirectory() as temporary:
             root = Path(temporary)
-            source = root / "artifacts/contract-receipts"
+            source = root / "artifacts/web-build"
             source.mkdir(parents=True)
-            first = source / "first.json"
-            first.write_text(json.dumps({"gate": "currentContracts"}))
+            first = source / "receipt.json"
+            first.write_text(json.dumps({"gate": "buildWeb"}))
             collect(root / "artifacts", root / "receipts")
-            self.assertEqual(json.loads((root / "receipts/currentContracts.json").read_text()), {"gate": "currentContracts"})
+            self.assertEqual(json.loads((root / "receipts/buildWeb.json").read_text()), {"gate": "buildWeb"})
             with self.assertRaises(FileExistsError):
                 collect(root / "artifacts", root / "receipts")
             for bucket, gate in (("bridge-build", "buildBridge"), ("bridge-publish", "publishBridge")):
@@ -1091,7 +805,7 @@ class PublicationTests(unittest.TestCase):
                 (root / "artifacts" / bucket / "receipt.json").write_text(json.dumps({"gate": gate}))
             collect(root / "artifacts", root / "bridge")
             self.assertEqual({path.name for path in (root / "bridge").iterdir()},
-                             {"currentContracts.json", "buildBridge.json", "publishBridge.json"})
+                             {"buildWeb.json", "buildBridge.json", "publishBridge.json"})
             first.write_text(json.dumps({"gate": "not-a-gate"}))
             with self.assertRaises(ValueError):
                 collect(root / "artifacts", root / "other")

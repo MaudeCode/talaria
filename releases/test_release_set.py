@@ -13,7 +13,7 @@ import unittest
 
 from jsonschema import ValidationError
 
-from release_set import COMMON_GATES, COMPONENTS, PUBLISH_GATES, validate
+from release_set import COMPONENTS, PUBLISH_GATES, validate
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -43,7 +43,7 @@ def candidate(sha="a" * 40):
                                bridgeImage={"ref": f"{BRIDGE_IMAGE}:3.0.0", "digest": "sha256:" + "c" * 64})
     notes = {name: f"{name} release notes" for name in COMPONENTS}
     notes["combined"] = "\n\n".join(f"## {name.title()}\n\n{notes[name]}" for name in COMPONENTS)
-    gates = COMMON_GATES | {f"build{name.title()}" for name in COMPONENTS} | {"buildBridge"}
+    gates = {f"build{name.title()}" for name in COMPONENTS} | {"buildBridge"}
     return {
         "schemaVersion": 1, "releaseSet": sha, "status": "candidate", "previousReleaseSet": None,
         "components": components, "agent": {"releaseTag": "v2026.9.21", "version": "0.21.4", "sourceRevision": "d" * 40},
@@ -97,7 +97,6 @@ class ReleaseSetTests(unittest.TestCase):
         self.assertRegex(check["uses"], r"^MaudeCode/\.github/actions/release-preflight@[0-9a-f]{40}$")
         self.assertEqual({key: check["with"][key] for key in ("tag", "sha")}, {"tag": "${{ inputs.tag }}", "sha": "${{ inputs.sha }}"})
         self.assertEqual(jobs["preflight"]["outputs"]["sha"], "${{ steps.%s.outputs.sha }}" % check["id"])
-        self.assertEqual(jobs["preflight"]["outputs"]["runs"], "${{ steps.%s.outputs.runs }}" % check["id"])
         for name, job in jobs.items():
             if name != "preflight":
                 self.assertIn("preflight", job["needs"] if isinstance(job["needs"], list) else [job["needs"]], name)
@@ -109,17 +108,16 @@ class ReleaseSetTests(unittest.TestCase):
         self.assertEqual(checkout["with"], {"fetch-depth": 0})
         commands = "\n".join(step.get("run", "") for step in steps)
         self.assertIn('releases/autorelease.py --tag "$RELEASE_TAG" --sha "$SOURCE"', commands)
-        # Preflight only reads the repository and main CI's runs, so a release that fails before publication leaves
-        # nothing behind (TAL-2396).
-        self.assertEqual(jobs["preflight"]["permissions"], {"contents": "read", "actions": "read"})
+        # Preflight only reads the repository, so a release that fails before publication leaves nothing behind
+        # (TAL-2396); it names no checks and reads no CI run (TAL-2828).
+        self.assertEqual(jobs["preflight"]["permissions"], {"contents": "read"})
         self.assertEqual(document["permissions"], {"contents": "read"})
         for job in jobs.values():
             self.assertNotIn("environment", job)
         self.assertEqual(jobs["release"]["uses"], "./.github/workflows/release-set.yml")
         self.assertEqual(jobs["release"]["with"], {
             "request": "${{ needs.preflight.outputs.request }}", "previous_release_set": "${{ needs.preflight.outputs.previous }}",
-            "dry_run": False, "release_tag": "${{ needs.preflight.outputs.tag }}",
-            "checks": "${{ needs.preflight.outputs.checks }}", "runs": "${{ needs.preflight.outputs.runs }}"})
+            "dry_run": False, "release_tag": "${{ needs.preflight.outputs.tag }}"})
 
     def test_release_holds_workflow_changes_until_it_ends(self):
         # RELEASES.md rule 6 (TAL-2516): the release freezes open pull requests that change a workflow file before it
