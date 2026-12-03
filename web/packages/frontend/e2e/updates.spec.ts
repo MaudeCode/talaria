@@ -325,3 +325,37 @@ test('a Web update blocked by running chats offers Update anyway, and Cancel sen
   await closeUpdating(page, 'Talaria Web', 'Synthetic update complete')
   expect(bodies.map((body) => body.interrupt_token)).toEqual([undefined, undefined, 'd'.repeat(32)])
 })
+
+test('a Web update that drops the installed Agent names the range, offers the newest supported version and confirms with the server message (TAL-2836)', async ({ page }, testInfo) => {
+  // The shared fixture is the server's own view (its server test re-derives it with updatesCheckView).
+  const fixture = JSON.parse(readFileSync(new URL('../../../../contracts/fixtures/web-update-agent-boundary.json', import.meta.url), 'utf8')) as Record<string, unknown>
+  const message = 'Talaria Web 1.19.0 needs Hermes Agent v0.23.4–v0.23.6, and this server runs Hermes Agent v0.23.1. Update the Agent first, or update anyway.'
+  const bodies: Record<string, unknown>[] = []
+  await page.route('**/api/updates/check', (route) => route.fulfill({ json: fixture }))
+  await page.route('**/api/updates/apply', (route) => {
+    const body = route.request().postDataJSON() as Record<string, unknown>
+    bodies.push(body)
+    return route.fulfill({ json: body.version || body.confirmed_web_version ? { ok: true, message: 'Synthetic update complete' }
+      : { ok: false, confirmation_required: true, message, agent_support_confirmation: { version: '1.19.0', installed_agent_version: '0.23.1', supported_range: 'v0.23.4–v0.23.6', message } } })
+  })
+  await page.goto('/settings/system')
+  await settle(page)
+  const web = page.getByRole('region', { name: 'Talaria Web', exact: true })
+  await expect(web.getByText('Needs Agent v0.23.4–v0.23.6', { exact: true })).toBeVisible()
+  await expect(web.getByRole('button', { name: '1 more version', exact: true })).toHaveAttribute('aria-expanded', 'false')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await page.screenshot({ path: testInfo.outputPath('agent-boundary.png'), fullPage: true })
+  await web.getByRole('button', { name: 'Install web-v1.18.0', exact: true }).click()
+  await closeUpdating(page, 'Talaria Web', 'Synthetic update complete')
+  await web.getByRole('button', { name: 'Update Web', exact: true }).click()
+  const confirm = page.getByRole('alertdialog', { name: 'Install Talaria Web update?' })
+  await expect(confirm).toContainText(message)
+  await page.screenshot({ path: testInfo.outputPath('agent-boundary-confirm.png') })
+  await confirm.getByRole('button', { name: 'Update anyway', exact: true }).click()
+  await closeUpdating(page, 'Talaria Web', 'Synthetic update complete')
+  expect(bodies).toEqual([
+    { target: 'webui', channel: 'stable', version: '1.18.0', tab_id: expect.any(String) },
+    { target: 'webui', channel: 'stable', tab_id: expect.any(String) },
+    { target: 'webui', channel: 'stable', confirmed_web_version: '1.19.0', tab_id: expect.any(String) },
+  ])
+})

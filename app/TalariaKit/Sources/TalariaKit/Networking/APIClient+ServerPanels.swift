@@ -307,14 +307,15 @@ extension APIClient {
 
     /// Starts or rejoins an update. The tab ID lets reads recover an apply whose response was lost during a restart.
     public func applyUpdate(
-        target: String = "webui", interruptToken: String? = nil, tabID: String? = nil,
-        confirmedAgentRevision: String? = nil, agentRefreshToken: String? = nil
+        target: String = "webui", version: String? = nil, interruptToken: String? = nil, tabID: String? = nil,
+        confirmedAgentRevision: String? = nil, agentRefreshToken: String? = nil, confirmedWebVersion: String? = nil
     ) async throws -> UpdatesApplyResponse {
         try await send(
             endpoint: .updatesApply,
             method: "POST",
-            body: UpdateTargetRequest(target: target, interruptToken: interruptToken, tabId: tabID,
-                                      confirmedAgentRevision: confirmedAgentRevision, agentRefreshToken: agentRefreshToken)
+            body: UpdateTargetRequest(target: target, version: version, interruptToken: interruptToken, tabId: tabID,
+                                      confirmedAgentRevision: confirmedAgentRevision, agentRefreshToken: agentRefreshToken,
+                                      confirmedWebVersion: confirmedWebVersion)
         )
     }
 
@@ -436,10 +437,12 @@ private struct ProfileCreateRequest: Encodable {
 
 private struct UpdateTargetRequest: Encodable {
     let target: String
+    var version: String?
     var interruptToken: String?
     var tabId: String?
     var confirmedAgentRevision: String?
     var agentRefreshToken: String?
+    var confirmedWebVersion: String?
 }
 
 private struct UpdatesCheckForceRequest: Encodable {

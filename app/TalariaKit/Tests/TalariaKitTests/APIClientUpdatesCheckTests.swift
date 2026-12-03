@@ -80,6 +80,14 @@ final class APIClientUpdatesCheckTests: APIClientTestCase {
         }
     }
 
+    func testWebUpdateThatDropsTheAgentDecodesTheServerLabelAndCompatibleVersion() throws {
+        let response = try decodeUpdatesCheck(String(decoding: sharedContractFixture("web-update-agent-boundary"), as: UTF8.self))
+
+        XCTAssertEqual(response.webui?.agentSupport, "unsupported")
+        XCTAssertEqual(response.webui?.agentSupportLabel, "Needs Agent v0.23.4–v0.23.6")
+        XCTAssertEqual(response.webui?.agentCompatibleRef, "1.18.0")
+    }
+
     func testWebUIUpdateStateIsUpToDateWhenTheServerSaysSo() throws {
         let response = try decodeUpdatesCheck("""
         { "webui": { "name": "webui", "behind": 0, "state": "up_to_date", "can_apply": false }, "checked_at": 1 }

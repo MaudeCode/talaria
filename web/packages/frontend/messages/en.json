@@ -3417,6 +3417,7 @@
 	"system_up_to_date_named": "{name} is up to date",
 	"system_updates": "Updates",
 	"system_updates_intro": "Talaria Web and Hermes Agent update separately. Each follows its own channel.",
+	"system_web_agent_unsupported_title": "Install Talaria Web update?",
 	"system_web_interrupt_title": "Update anyway?",
 	"system_web_interrupt_warning": [
 		{

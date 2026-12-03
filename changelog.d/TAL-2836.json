@@ -1,0 +1,18 @@
+{
+  "entries": [
+    {
+      "category": "Added",
+      "summary": "Settings names the Hermes Agent versions a Talaria Web update needs, offers the newest Web version that still supports your Agent, and asks before installing one that does not.",
+      "highlight": false,
+      "components": [
+        "app",
+        "web"
+      ],
+      "announcement": {
+        "title": "Updates keep your Agent supported",
+        "description": "Talaria warns before an update drops your Hermes Agent and offers the newest version that still supports it.",
+        "icon": "settings"
+      }
+    }
+  ]
+}

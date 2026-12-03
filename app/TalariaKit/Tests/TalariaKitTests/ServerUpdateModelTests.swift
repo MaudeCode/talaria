@@ -12,6 +12,43 @@ final class ServerUpdateModelTests: APIClientTestCase {
     }
 
     @MainActor
+    func testWebVersionConsentRetriesWithTheOfferedVersion() async throws {
+        try await assertAgentConfirmationRetry(reply: webVersionOffer, field: "confirmed_web_version", value: "1.19.0", target: .webui)
+    }
+
+    @MainActor
+    func testInterruptConsentKeepsTheRequestTheServerRefused() async throws {
+        let fixture = try InterruptFixture()
+        let writes = LockedTestValue<[[String: String]]>([])
+        let client = makeClient { request in
+            let body = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(apiTestBodyData(from: request))) as? [String: String])
+            writes.value.append(body)
+            let reply = body["interrupt_token"] != nil ? #"{"ok":false,"message":"Synthetic refusal"}"#
+                : body["confirmed_web_version"] == nil && body["version"] == nil ? String(decoding: self.webVersionOffer, as: UTF8.self)
+                : fixture.offer
+            return apiTestJSONResponse(reply, for: request)
+        }
+        let notifications = UpdateNotificationCenterViewModel(server: client.baseURL, client: client)
+        let model = ServerUpdateModel(client: client)
+        await model.apply(target: .webui, version: "1.18.0", notifications: notifications)
+        await model.apply(target: .webui, interrupting: try interruptOffer(in: model), notifications: notifications)
+        await model.apply(target: .webui, notifications: notifications)
+        guard case let .agentConfirmation(consent, _) = model.applyPhase else { return XCTFail("Expected Web version consent") }
+        await model.apply(target: .webui, confirming: consent, notifications: notifications)
+        await model.apply(target: .webui, interrupting: try interruptOffer(in: model), notifications: notifications)
+
+        XCTAssertEqual(writes.value.map { $0["version"] }, ["1.18.0", "1.18.0", nil, nil, nil])
+        XCTAssertEqual(writes.value.map { $0["confirmed_web_version"] }, [nil, nil, nil, "1.19.0", "1.19.0"])
+        XCTAssertEqual(writes.value.map { $0["interrupt_token"] }, [nil, fixture.token, nil, nil, fixture.token])
+    }
+
+    /// The server's refusal of a Web version that needs a newer Agent than it runs (TAL-2835).
+    private var webVersionOffer: Data {
+        let message = "Talaria Web 1.19.0 needs Hermes Agent v0.23.4–v0.23.6, and this server runs Hermes Agent v0.23.1."
+        return Data(#"{"ok":false,"target":"webui","confirmation_required":true,"message":"\#(message)","agent_support_confirmation":{"version":"1.19.0","installed_agent_version":"0.23.1","supported_range":"v0.23.4–v0.23.6","message":"\#(message)"}}"#.utf8)
+    }
+
+    @MainActor
     func testAgentDashboardRefreshRetriesWithTheOfferedToken() async throws {
         let reply = try sharedContractFixture("agent-update-refresh")
         let wire = try XCTUnwrap(JSONSerialization.jsonObject(with: reply) as? [String: Any])
@@ -57,7 +94,7 @@ final class ServerUpdateModelTests: APIClientTestCase {
     }
 
     @MainActor
-    private func assertAgentConfirmationRetry(reply: Data, field: String, value: String) async throws {
+    private func assertAgentConfirmationRetry(reply: Data, field: String, value: String, target: UpdateTarget = .agent) async throws {
         let writes = LockedTestValue<[[String: String]]>([])
         let client = makeClient { request in
             XCTAssertEqual(request.httpMethod, "POST")
@@ -70,14 +107,15 @@ final class ServerUpdateModelTests: APIClientTestCase {
         }
         let notifications = UpdateNotificationCenterViewModel(server: client.baseURL, client: client)
         let model = ServerUpdateModel(client: client)
-        await model.apply(target: .agent, notifications: notifications)
-        guard case let .agentConfirmation(confirmation, _) = model.applyPhase else { return XCTFail("Expected Agent consent") }
-        await model.apply(target: .agent, confirming: confirmation, notifications: notifications)
+        await model.apply(target: target, notifications: notifications)
+        guard case let .agentConfirmation(confirmation, _) = model.applyPhase else { return XCTFail("Expected consent") }
+        await model.apply(target: target, confirming: confirmation, notifications: notifications)
 
-        XCTAssertEqual(writes.value.map { $0["target"] }, ["agent", "agent"])
+        XCTAssertEqual(writes.value.map { $0["target"] }, [target.rawValue, target.rawValue])
         XCTAssertEqual(writes.value.map { $0[field] }, [nil, value])
-        let otherField = field == "confirmed_agent_revision" ? "agent_refresh_token" : "confirmed_agent_revision"
-        XCTAssertEqual(writes.value.map { $0[otherField] }, [nil, nil])
+        for otherField in ["confirmed_agent_revision", "agent_refresh_token", "confirmed_web_version"] where otherField != field {
+            XCTAssertEqual(writes.value.map { $0[otherField] }, [nil, nil], otherField)
+        }
     }
 
     @MainActor
