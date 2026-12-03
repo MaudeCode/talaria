@@ -6,7 +6,8 @@ import { tmpdir } from 'node:os'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { bootTestServer, type TestServer } from '../test/harness.js'
 import { fakeRelay } from '../test/notifications.js'
-import { UpdateNotificationStore, type UpdateNotificationScope } from './update-notifications.js'
+import { UpdateNotificationSchema } from '@maudecode/talaria-web-contracts'
+import { describeRestartBlockers, UpdateNotificationStore, type UpdateNotificationScope } from './update-notifications.js'
 import { gatewayDrainDetail } from './updates.js'
 
 const roots: string[] = []
@@ -279,7 +280,7 @@ describe('UpdateNotificationStore', () => {
     await store.watch({ ...scope, tab: 'tab-secondclient' }, original.id)
     const expected = { id: original.id, phase: 'recovering', active: true, presents_dialog: true, dialog_close: 'none', can_dismiss: false }
     expect((await store.list(scope)).tab_update).toMatchObject(expected)
-    expect((await store.list(scope)).tab_update?.steps).toContainEqual({ id: 'recovery', label: 'Attempting recovery', state: 'active' })
+    expect((await store.list(scope)).tab_update?.steps).toContainEqual(expect.objectContaining({ id: 'recovery', label: 'Attempting recovery', state: 'active' }))
     expect(await store.dismiss(scope, original.id)).toBe('acknowledgement_required')
     const restarted = await initializeStore(new UpdateNotificationStore(new JsonDocuments(root)))
     await restarted.reconcileInterruptedUpdates(null)
@@ -305,7 +306,7 @@ describe('UpdateNotificationStore', () => {
     for (const phase of ['running', 'waiting'] as const) {
       await store.agentRecovery({ phase, attempt: 1, retry_at: null, detail: 'Synthetic bounded retry.', operation_id: original.id, operation })
       expect((await store.list(scope)).tab_update).toMatchObject({ id: original.id, phase: 'recovering', active: true, dialog_close: 'none', recovery: { attempt_error: 'Synthetic resume failed.', operation: { failed_stage: 'gateway_restart' } } })
-      expect((await store.list(scope)).tab_update?.steps).toContainEqual({ id: 'gateway_restart', label: 'Restarting gateway', state: 'failed' })
+      expect((await store.list(scope)).tab_update?.steps).toContainEqual(expect.objectContaining({ id: 'gateway_restart', label: 'Restarting gateway', state: 'failed' }))
     }
     await store.agentRecovery({ phase: outcome === 'blocked' ? 'blocked' : 'complete', attempt: 3, retry_at: null, detail: 'Synthetic supervisor is unavailable.', operation_id: original.id,
       ...(outcome === 'missing-target' ? {} : { operation }), verified_revision: revision, runtime_revision: outcome === 'wrong-runtime' ? baseline : revision, verified_version: 'v2.0.0' })
@@ -544,14 +545,163 @@ describe('UpdateNotificationStore', () => {
     expect((await store.transition(web.id, 'restarting', null, undefined, 'ignored'))?.detail).toBeNull()
   })
 
-  it('TAL-1429: an applying Agent update shows what it waits for, keeps the step and phase, and drops it on the outcome', async () => {
+  it('TAL-1429: an applying Agent update shows what it waits for on its Applying step, and drops it on the outcome', async () => {
     const store = (await initializeStore(new UpdateNotificationStore(new JsonDocuments(temp()))))
     const agent = (await store.begin(alice, 'agent'))
     const detail = gatewayDrainDetail(['ai.hermes.gateway'], 1875)
     expect(detail).toBe('Waiting for ai.hermes.gateway to finish in-flight work before installing (up to 32 min).')
-    const waiting = (await store.transition(agent.id, 'applying', null, undefined, detail))
-    expect(waiting).toMatchObject({ phase: 'applying', detail, title: agent.title, message: agent.message, steps: agent.steps })
+    await store.progress(agent.id, { step: 'merge', detail })
+    const waiting = (await store.list(alice)).notifications[0]
+    expect(waiting).toMatchObject({ phase: 'applying', detail, title: agent.title, message: agent.message })
+    expect(waiting?.steps.map(({ id, state, detail: line }) => [id, state, line])).toEqual([['fetch', 'done', undefined], ['merge', 'active', detail], ['dependencies', 'pending', undefined], ['web_restart', 'pending', undefined], ['gateway_restart', 'pending', undefined], ['agent_ready', 'pending', undefined]])
     expect((await store.transition(agent.id, 'verifying'))?.detail).toBeNull()
+  })
+
+  /** TAL-2841: what a running update publishes beyond its phase. */
+  describe('update progress', () => {
+    const at = (iso: string) => new Date(`2026-12-03T10:${iso}Z`)
+
+    it('times each step from start to finish and shows the active step\'s status and progress', async () => {
+      let now = at('00:00')
+      const store = await initializeStore(new UpdateNotificationStore(new JsonDocuments(temp()), () => now))
+      const row = await store.begin(alice, 'webui')
+      now = at('00:02')
+      await store.progress(row.id, { from_version: '1.25.2', to_version: '1.25.3' })
+      await store.progress(row.id, { step: 'download' })
+      await store.progress(row.id, { progress: { done: 512, total: 2048, unit: 'bytes' } })
+      const downloading = (await store.list(alice)).notifications[0]!
+      expect(downloading).toMatchObject({ from_version: '1.25.2', to_version: '1.25.3', started_at: at('00:00').toISOString() })
+      expect(downloading.steps[0]).toEqual({ id: 'download', label: 'Downloading', state: 'active', started_at: at('00:00').toISOString(), finished_at: null, progress: { done: 512, total: 2048, unit: 'bytes' } })
+      expect(downloading.steps[1]).toEqual({ id: 'verify', label: 'Checking the package', state: 'pending', started_at: null, finished_at: null })
+      now = at('00:09')
+      await store.progress(row.id, { step: 'dependencies' })
+      await store.progress(row.id, { output: 'added 412 packages in 6s', detail: 'added 412 packages in 6s' })
+      const installing = (await store.list(alice)).notifications[0]!
+      expect(installing.steps.slice(0, 3)).toEqual([
+        { id: 'download', label: 'Downloaded', state: 'done', started_at: at('00:00').toISOString(), finished_at: at('00:09').toISOString() },
+        { id: 'verify', label: 'Checked the package', state: 'done', started_at: at('00:09').toISOString(), finished_at: at('00:09').toISOString() },
+        { id: 'dependencies', label: 'Installing dependencies', state: 'active', started_at: at('00:09').toISOString(), finished_at: null, detail: 'added 412 packages in 6s' },
+      ])
+      now = at('00:30')
+      await store.transition(row.id, 'failed', null, undefined, 'npm update failed.')
+      const failed = (await store.list(alice)).notifications[0]!
+      expect(failed.steps[2]).toEqual({ id: 'dependencies', label: 'Installing dependencies', state: 'failed', started_at: at('00:09').toISOString(), finished_at: at('00:30').toISOString() })
+      expect(failed.steps.slice(3).map((step) => [step.state, step.started_at])).toEqual([['pending', null], ['pending', null], ['pending', null]])
+      // A progress report after the outcome changes nothing.
+      await store.progress(row.id, { step: 'switch' })
+      expect((await store.list(alice)).notifications[0]).toEqual(failed)
+    })
+
+    it('keeps the last six output lines, each one redacted and at most 160 characters', async () => {
+      const store = await initializeStore(new UpdateNotificationStore(new JsonDocuments(temp())))
+      const row = await store.begin(alice, 'webui')
+      await store.progress(row.id, { step: 'dependencies' })
+      const token = `ghp_${'S'.repeat(36)}`
+      for (const line of ['line 1', 'line 2', 'line 3', 'line 4', `npm http fetch GET 200 https://x-access-token:${token}@registry.example/pkg`, 'x'.repeat(400), 'line 7', `npm notice ${token}`]) await store.progress(row.id, { output: line })
+      const tail = (await store.list(alice)).notifications[0]!.output_tail!
+      expect(tail).toHaveLength(6)
+      expect(tail[0]).toBe('line 3')
+      expect(tail.every((line) => line.length <= 160)).toBe(true)
+      expect(tail.join('\n')).not.toContain(token)
+      expect(tail.at(-1)).toMatch(/^npm notice \S+$/)
+    })
+
+    it('writes progress alone at most twice a second, and each new step at once', async () => {
+      let now = at('00:00')
+      const documents = new JsonDocuments(temp())
+      const store = await initializeStore(new UpdateNotificationStore(documents, () => now))
+      const row = await store.begin(alice, 'webui')
+      const put = vi.spyOn(documents, 'put')
+      await store.progress(row.id, { step: 'download' })
+      for (let done = 1; done <= 20; done += 1) await store.progress(row.id, { progress: { done, total: 20, unit: 'bytes' } })
+      expect(put).toHaveBeenCalledTimes(1)
+      // Every poll still reads the newest count.
+      expect((await store.list(alice)).notifications[0]!.steps[0]!.progress).toEqual({ done: 20, total: 20, unit: 'bytes' })
+      now = new Date(at('00:00').valueOf() + 499)
+      await store.progress(row.id, { progress: { done: 20, total: 20, unit: 'bytes' } })
+      expect(put).toHaveBeenCalledTimes(1)
+      now = new Date(at('00:00').valueOf() + 500)
+      await store.progress(row.id, { progress: { done: 20, total: 20, unit: 'bytes' } })
+      expect(put).toHaveBeenCalledTimes(2)
+      await store.progress(row.id, { step: 'verify' })
+      expect(put).toHaveBeenCalledTimes(3)
+    })
+
+    it('names what a Web restart waits for, chats by title, and what a gateway restart waits for', async () => {
+      const store = await initializeStore(new UpdateNotificationStore(new JsonDocuments(temp())))
+      const web = await store.begin(alice, 'webui')
+      await store.transition(web.id, 'restarting', 'd'.repeat(40))
+      const titles: Record<string, { session_id: string; title: string | null }> = { 'stream-1': { session_id: 'session-1', title: 'Plan the launch' }, 'stream-2': { session_id: 'session-2', title: 'Fix the build' } }
+      const blockers = { active_streams: 2, active_runs: 3, active_terminals: 1, active_cron_jobs: 1, blocking_stream_ids: ['stream-1', 'stream-2'], blocking_run_ids: ['stream-1', 'stream-2', 'api-run'], restart_blocked: true }
+      store.restartWaiting(await describeRestartBlockers(blockers, (id) => Promise.resolve(titles[id] ?? null)))
+      expect((await store.list(alice)).notifications[0]!.restart_waiting_for).toEqual([
+        { kind: 'chat', label: 'Plan the launch', session_id: 'session-1' },
+        { kind: 'chat', label: 'Fix the build', session_id: 'session-2' },
+        { kind: 'run', label: 'Agent run', session_id: null },
+        { kind: 'terminal', label: 'Terminal', session_id: null },
+        { kind: 'scheduled', label: 'Scheduled task', session_id: null },
+      ])
+      store.restartWaiting([])
+      expect((await store.list(alice)).notifications[0]!.restart_waiting_for).toEqual([])
+      const agent = await store.begin(alice, 'agent')
+      await store.transition(agent.id, 'waiting_for_idle')
+      await store.gatewayWaiting(agent.id, 2, [])
+      expect((await store.list(alice)).notifications.find((entry) => entry.id === agent.id)!.restart_waiting_for).toEqual([{ kind: 'run', label: 'Gateway task', session_id: null }, { kind: 'run', label: 'Gateway task', session_id: null }])
+      // Outside a wait the record names nothing.
+      await store.transition(agent.id, 'verifying')
+      expect((await store.list(alice)).notifications.find((entry) => entry.id === agent.id)).not.toHaveProperty('restart_waiting_for')
+    })
+
+    it('publishes the shared fixture record for each phase', async () => {
+      let now = at('00:00')
+      const root = temp()
+      const scope = { ...alice, tab: 'tab-fixture1' }
+      const store = await initializeStore(new UpdateNotificationStore(new JsonDocuments(root), () => now))
+      const id = (row: { id: string }, n: number) => ({ ...row, id: `00000000-0000-4000-8000-${String(n).padStart(12, '0')}` })
+      const record = async (row: { id: string }, n: number) => id((await store.list(scope)).notifications.find((entry) => entry.id === row.id)!, n)
+      const web = await store.begin(scope, 'webui')
+      now = at('00:01')
+      await store.progress(web.id, { from_version: '1.25.2', to_version: '1.25.3' })
+      await store.progress(web.id, { step: 'download' })
+      await store.progress(web.id, { progress: { done: 3_145_728, total: 8_388_608, unit: 'bytes' } })
+      const installing = await record(web, 1)
+      now = at('00:20')
+      await store.progress(web.id, { step: 'dependencies' })
+      for (const line of ['npm warn deprecated inflight@1.0.6', 'added 618 packages in 14s']) await store.progress(web.id, { output: line, detail: line })
+      await store.progress(web.id, { step: 'self_check' })
+      await store.progress(web.id, { step: 'switch' })
+      now = at('00:40')
+      await store.transition(web.id, 'restarting', 'd'.repeat(40))
+      store.restartWaiting([{ kind: 'chat', label: 'Plan the launch', session_id: 'session-1' }, { kind: 'terminal', label: 'Terminal', session_id: null }])
+      const restarting = await record(web, 1)
+      now = at('01:10')
+      const restarted = await initializeStore(new UpdateNotificationStore(new JsonDocuments(root), () => now))
+      await restarted.reconcileInterruptedUpdates('d'.repeat(40), 'web-v1.25.3')
+      const succeeded = id((await restarted.list(scope)).notifications.find((entry) => entry.id === web.id)!, 1)
+      now = at('02:00')
+      const agent = await restarted.begin(scope, 'agent')
+      await restarted.progress(agent.id, { step: 'fetch' })
+      await restarted.progress(agent.id, { from_version: 'v0.23.4', to_version: 'v0.23.5' })
+      now = at('02:05')
+      await restarted.progress(agent.id, { step: 'merge' })
+      await restarted.progress(agent.id, { step: 'dependencies' })
+      now = at('02:30')
+      await restarted.transition(agent.id, 'waiting_for_idle')
+      await restarted.gatewayWaiting(agent.id, 1, [{ dir: '/home/hermes', pid: 41, start_time: 7 }])
+      const waiting = id((await restarted.list(scope)).notifications.find((entry) => entry.id === agent.id)!, 2)
+      now = at('03:00')
+      const failedAgent = await restarted.begin(scope, 'agent')
+      await restarted.progress(failedAgent.id, { step: 'fetch' })
+      await restarted.progress(failedAgent.id, { output: 'fatal: unable to access the remote' })
+      now = at('03:15')
+      await restarted.transition(failedAgent.id, 'failed', null, undefined, 'fetch failed: Could not reach the remote repository.')
+      const failed = id((await restarted.list(scope)).notifications.find((entry) => entry.id === failedAgent.id)!, 3)
+      const phases = { installing, waiting, restarting, succeeded, failed }
+      for (const value of Object.values(phases)) expect(UpdateNotificationSchema.safeParse(value).error).toBeUndefined()
+      const path = join(import.meta.dirname, '../../../../../contracts/fixtures/update-progress.json')
+      if (process.env.RECORD_TAL2841) writeFileSync(path, `${JSON.stringify(phases, null, 2)}\n`)
+      expect(phases).toEqual(JSON.parse(readFileSync(path, 'utf8')))
+    })
   })
 
   it('follows the operation a tab rejoined most recently, not the newest one', async () => {
@@ -780,17 +930,20 @@ describe('UpdateNotificationStore', () => {
     const tabA = { ...alice, tab: 'tab-aaaaaaaa' }
     const tabB = { ...alice, tab: 'tab-bbbbbbbb' }
     const states = (row: { steps: { label: string; state: string }[] } | null | undefined) => row?.steps.map((step) => `${step.label}:${step.state}`)
+    /** TAL-2841: the job steps an update this server started lists in place of Installing. */
+    const WEB_DONE = ['Downloaded:done', 'Checked the package:done', 'Installed dependencies:done', 'Checked the new build:done', 'Switched over:done']
+    const AGENT_DONE = ['Fetched:done', 'Applied:done', 'Synced dependencies:done']
 
     it('runs a Web update to Ready with Reload in the starting tab, and the refresh notice only in other tabs', async () => {
       const root = temp()
       const store = (await initializeStore(new UpdateNotificationStore(new JsonDocuments(root))))
       const row = (await store.begin(tabA, 'webui'))
       expect((await store.list(tabA)).tab_update).toMatchObject({ presents_dialog: true, dialog_close: 'none' })
-      expect(states((await store.list(tabA)).tab_update)).toEqual(['Installing:active', 'Restarting Talaria Web:pending', 'Ready:pending'])
+      expect(states((await store.list(tabA)).tab_update)).toEqual(['Downloading:active', 'Checking the package:pending', 'Installing dependencies:pending', 'Checking the new build:pending', 'Switching over:pending', 'Restarting Talaria Web:pending', 'Ready:pending'])
       // Another tab of the owner sees the same operation's dialog while it runs.
       expect((await store.list(tabB)).notifications.find((entry) => entry.id === row.id)).toMatchObject({ presents_dialog: true })
       await store.transition(row.id, 'restarting', revision)
-      expect(states((await store.list(tabA)).tab_update)).toEqual(['Installing:done', 'Restarting Talaria Web:active', 'Ready:pending'])
+      expect(states((await store.list(tabA)).tab_update)).toEqual([...WEB_DONE, 'Restarting Talaria Web:active', 'Ready:pending'])
 
       const restarted = (await initializeStore(new UpdateNotificationStore(new JsonDocuments(root))))
       await restarted.reconcileInterruptedUpdates(revision, 'web-v1.4.0')
@@ -798,7 +951,7 @@ describe('UpdateNotificationStore', () => {
       const starting = (await restarted.list(tabA, true))
       expect(starting.notifications.map((entry) => entry.kind)).toEqual(['update'])
       expect(starting.tab_update).toMatchObject({ phase: 'succeeded', presents_dialog: true, dialog_close: 'none', actions: [{ id: 'reload', label: 'Reload', style: 'primary' }] })
-      expect(states(starting.tab_update)).toEqual(['Installing:done', 'Restarting Talaria Web:done', 'Talaria Web 1.4.0 is ready:done'])
+      expect(states(starting.tab_update)).toEqual([...WEB_DONE, 'Restarting Talaria Web:done', 'Talaria Web 1.4.0 is ready:done'])
 
       const other = (await restarted.syncTabBuild(tabB, oldBuild, newBuild))
       expect(other.notification_id).not.toBeNull()
@@ -861,14 +1014,14 @@ describe('UpdateNotificationStore', () => {
       await store.transition(row.id, 'verifying', null, { revision: null, version: 'v0.22.1' })
       await store.markWebRestart(row.id)
       expect((await store.list(tabA)).tab_update).toMatchObject({ phase: 'verifying', active: true, presents_dialog: true, dialog_close: 'none' })
-      expect(states((await store.list(tabA)).tab_update)).toEqual(['Installing:done', 'Restarting Talaria Web:active', 'Restarting gateway:pending', 'Agent responding:pending'])
+      expect(states((await store.list(tabA)).tab_update)).toEqual([...AGENT_DONE, 'Restarting Talaria Web:active', 'Restarting gateway:pending', 'Agent responding:pending'])
       const restarted = (await initializeStore(new UpdateNotificationStore(new JsonDocuments(root))))
       await restarted.reconcileInterruptedUpdates(revision)
-      expect(states((await restarted.list(tabA)).tab_update)).toEqual(['Installing:done', 'Restarting Talaria Web:done', 'Restarting gateway:done', 'Agent responding:active'])
+      expect(states((await restarted.list(tabA)).tab_update)).toEqual([...AGENT_DONE, 'Restarting Talaria Web:done', 'Restarting gateway:done', 'Agent responding:active'])
       expect((await restarted.list(tabB)).notifications.find((entry) => entry.id === row.id)).toMatchObject({ presents_dialog: true })
       await restarted.transition(row.id, 'succeeded')
       expect((await restarted.list(tabA)).tab_update).toMatchObject({ presents_dialog: false, dialog_close: 'auto', can_dismiss: true })
-      expect(states((await restarted.list(tabA)).tab_update)).toEqual(['Installing:done', 'Restarting Talaria Web:done', 'Restarting gateway:done', 'Hermes Agent v0.22.1 is running:done'])
+      expect(states((await restarted.list(tabA)).tab_update)).toEqual([...AGENT_DONE, 'Restarting Talaria Web:done', 'Restarting gateway:done', 'Hermes Agent v0.22.1 is running:done'])
     })
 
     it('lists the gateway restart but no Web restart for a native Agent update that did not restart Web', async () => {
@@ -876,9 +1029,9 @@ describe('UpdateNotificationStore', () => {
       const row = (await store.begin(tabA, 'agent'))
       await store.recordGatewayBaseline(row.id, [{ dir: '/home', pid: 41, start_time: 7 }])
       await store.transition(row.id, 'verifying', null, { revision: null, version: 'v0.22.1' })
-      expect(states((await store.list(tabA)).tab_update)).toEqual(['Installing:done', 'Restarting gateway:done', 'Agent responding:active'])
+      expect(states((await store.list(tabA)).tab_update)).toEqual([...AGENT_DONE, 'Restarting gateway:done', 'Agent responding:active'])
       await store.transition(row.id, 'succeeded')
-      expect(states((await store.list(tabA)).tab_update)).toEqual(['Installing:done', 'Restarting gateway:done', 'Hermes Agent v0.22.1 is running:done'])
+      expect(states((await store.list(tabA)).tab_update)).toEqual([...AGENT_DONE, 'Restarting gateway:done', 'Hermes Agent v0.22.1 is running:done'])
     })
 
     it('waits for gateway tasks with Restart now and Restart later, reopens for the deferred restart, and marks its failed step', async () => {
@@ -894,18 +1047,18 @@ describe('UpdateNotificationStore', () => {
       await restarted.gatewayWaiting(row.id, 2, [])
       const waiting = (await restarted.list(tabA)).tab_update
       expect(waiting).toMatchObject({ presents_dialog: false, dialog_close: 'restart_later', actions: [{ id: expect.stringMatching(/^restart_gateway_now-[a-f0-9]{12}-2$/) as string }] })
-      expect(states(waiting)).toEqual(['Installing:done', 'Restarting Talaria Web:done', 'Waiting for 2 gateway tasks:active', 'Restarting gateway:pending', 'Agent responding:pending'])
+      expect(states(waiting)).toEqual([...AGENT_DONE, 'Restarting Talaria Web:done', 'Waiting for 2 gateway tasks:active', 'Restarting gateway:pending', 'Agent responding:pending'])
       await restarted.gatewayWaiting(row.id, 1, [])
-      expect(states((await restarted.list(tabA)).tab_update)?.[2]).toBe('Waiting for 1 gateway task:active')
+      expect(states((await restarted.list(tabA)).tab_update)?.[4]).toBe('Waiting for 1 gateway task:active')
       await restarted.transition(row.id, 'restarting')
       await restarted.recordGatewayBaseline(row.id, [])
       expect((await restarted.list(tabB)).notifications.find((entry) => entry.id === row.id)).toMatchObject({ presents_dialog: true, dialog_close: 'none' })
-      expect(states((await restarted.list(tabA)).tab_update)).toEqual(['Installing:done', 'Restarting Talaria Web:done', 'Waiting for 1 gateway task:done', 'Restarting gateway:active', 'Agent responding:pending'])
+      expect(states((await restarted.list(tabA)).tab_update)).toEqual([...AGENT_DONE, 'Restarting Talaria Web:done', 'Waiting for 1 gateway task:done', 'Restarting gateway:active', 'Agent responding:pending'])
       await restarted.transition(row.id, 'verifying')
       await restarted.transition(row.id, 'failed', null, undefined, 'Hermes Agent was updated, but the gateway did not come back. Run `hermes gateway restart` manually.')
       const failed = (await (await initializeStore(new UpdateNotificationStore(new JsonDocuments(root)))).list(tabA)).tab_update
       expect(failed).toMatchObject({ presents_dialog: false, dialog_close: 'close', detail: expect.stringContaining('did not come back') as string })
-      expect(states(failed)).toEqual(['Installing:done', 'Restarting Talaria Web:done', 'Waiting for 1 gateway task:done', 'Restarting gateway:done', 'Agent responding:failed'])
+      expect(states(failed)).toEqual([...AGENT_DONE, 'Restarting Talaria Web:done', 'Waiting for 1 gateway task:done', 'Restarting gateway:done', 'Agent responding:failed'])
     })
 
     it('lists only the steps an update ran, and fails the step an interrupted update stopped at', async () => {
@@ -913,16 +1066,16 @@ describe('UpdateNotificationStore', () => {
       const store = (await initializeStore(new UpdateNotificationStore(new JsonDocuments(root))))
       const current = (await store.begin(tabA, 'agent'))
       await store.transition(current.id, 'succeeded')
-      expect(states((await store.list(tabA)).tab_update)).toEqual(['Installing:done', 'Hermes Agent is running:done'])
+      expect(states((await store.list(tabA)).tab_update)).toEqual([...AGENT_DONE, 'Hermes Agent is running:done'])
       const web = (await store.begin(tabA, 'webui'))
       await store.transition(web.id, 'failed', null, undefined, 'Build failed.')
-      expect(states((await store.list(tabA)).tab_update)).toEqual(['Installing:failed', 'Ready:pending'])
+      expect(states((await store.list(tabA)).tab_update)).toEqual(['Downloading:failed', 'Checking the package:pending', 'Installing dependencies:pending', 'Checking the new build:pending', 'Switching over:pending', 'Ready:pending'])
       const restart = (await store.begin(tabB, 'agent'))
       await store.transition(restart.id, 'restarting')
       await (await initializeStore(new UpdateNotificationStore(new JsonDocuments(root)))).reconcileInterruptedUpdates(revision)
       const interrupted = (await (await initializeStore(new UpdateNotificationStore(new JsonDocuments(root)))).list(tabB)).tab_update
       expect(interrupted).toMatchObject({ phase: 'unknown', dialog_close: 'close', presents_dialog: false })
-      expect(states(interrupted)).toEqual(['Installing:done', 'Restarting gateway:failed', 'Agent responding:pending'])
+      expect(states(interrupted)).toEqual([...AGENT_DONE, 'Restarting gateway:failed', 'Agent responding:pending'])
       // Records without steps (system notices, recovery) close normally and never present a dialog.
       const notice = (await (await initializeStore(new UpdateNotificationStore(new JsonDocuments(temp())))).create(alice, { kind: 'system', phase: 'notice', title: 'Notice', message: 'Hello.' }))
       expect(notice).toMatchObject({ steps: [], presents_dialog: false, dialog_close: 'close' })

@@ -12,11 +12,11 @@
  */
 import { backupPersistedStores } from '../sessions/storage/json-installation.js'
 export { backupPersistedStores, CHANNEL_SWITCH_BACKUPS } from '../sessions/storage/json-installation.js'
-import { UpdatesSummarySchema, WebUpdateChannelSchema, type AgentRecoveryState, type WebUpdateChannel, type RuntimeDescribe, type SidecarResult } from '@maudecode/talaria-web-contracts'
+import { UpdatesSummarySchema, WebUpdateChannelSchema, type AgentRecoveryState, type WebUpdateChannel, type RuntimeDescribe, type SidecarResult, type UpdateStepProgress } from '@maudecode/talaria-web-contracts'
 import { z } from 'zod'
 import { readCapped } from '../http/capped.js'
 import { SidecarError } from '../sidecar/client.js'
-import { execFile } from 'node:child_process'
+import { execFile, type ChildProcess } from 'node:child_process'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { readdir, rm } from 'node:fs/promises'
@@ -81,44 +81,87 @@ function selectVersion<T extends { ref: string }>(versions: readonly T[], versio
 // ── git ──────────────────────────────────────────────────────────────────────
 
 export interface GitOutcome { out: string; ok: boolean }
-export type GitRun = (args: string[], cwd: string, timeoutMs?: number) => Promise<GitOutcome>
+/** `onOutput` (TAL-2841) receives each stdout and stderr line as the command prints it. */
+export type GitRun = (args: string[], cwd: string, timeoutMs?: number, onOutput?: (line: string) => void) => Promise<GitOutcome>
+
+/**
+ * TAL-2841: the job steps an update reports as it runs. `step` starts that step, which finishes every earlier one;
+ * `detail` is its one-line status, `output` one line of npm or Git output, and the versions name the update once resolved.
+ */
+export type UpdateJobStep = 'download' | 'verify' | 'dependencies' | 'self_check' | 'switch' | 'fetch' | 'merge'
+export interface UpdateProgress { step?: UpdateJobStep; detail?: string; progress?: UpdateStepProgress; output?: string; from_version?: string | null; to_version?: string | null }
+export type UpdateProgressReport = (event: UpdateProgress) => void
+
+/** TAL-2841: Git's own progress meter (`Receiving objects:  45% (450/1000)`), redrawn with carriage returns. */
+const GIT_PROGRESS_LINE = /^(?:remote: )?[A-Z][A-Za-z ]+:\s+\d+% \(\d+\/\d+\)/
+const GIT_RECEIVING = /^Receiving objects:\s+\d+% \((\d+)\/(\d+)\)/
+/** TAL-2841: the object count a `git fetch --progress` line reports, or null for any other line. */
+export function parseGitFetchProgress(line: string): UpdateStepProgress | null {
+  const match = GIT_RECEIVING.exec(line.trim())
+  const done = Number(match?.[1])
+  const total = Number(match?.[2])
+  return match && total > 0 && done <= total ? { done, total, unit: 'objects' } : null
+}
+/** A fetch's lines as progress: its object count, or a line of output; Git's other meters are left out. */
+const fetchOutput = (report: UpdateProgressReport) => (line: string): void => {
+  const progress = parseGitFetchProgress(line)
+  if (progress) report({ progress })
+  else if (!GIT_PROGRESS_LINE.test(line.trim())) report({ output: line })
+}
+const withoutProgress = (text: string): string => text.split(/[\r\n]+/).filter((line) => !GIT_PROGRESS_LINE.test(line.trim())).join('\n')
+
+/** Each complete line a child prints, carriage-return redraws included, while it runs. */
+function streamLines(child: ChildProcess, onOutput: ((line: string) => void) | undefined): void {
+  if (!onOutput) return
+  for (const stream of [child.stdout, child.stderr]) {
+    let rest = ''
+    stream?.on('data', (chunk: string | Buffer) => {
+      const lines = (rest + String(chunk)).split(/[\r\n]+/)
+      rest = lines.pop() ?? ''
+      for (const line of lines) if (line.trim()) onOutput(line)
+    })
+    stream?.on('end', () => { if (rest.trim()) onOutput(rest); rest = '' })
+  }
+}
 
 /** Python `_run_git`: stdout on success, else stderr/stdout/a status line, never a throw. */
-export const runGit: GitRun = (args, cwd, timeoutMs = 10_000) =>
+export const runGit: GitRun = (args, cwd, timeoutMs = 10_000, onOutput) =>
   new Promise((done) => {
-    execFile('git', args, { cwd, encoding: 'utf8', timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } }, (error, stdout, stderr) => {
+    const child = execFile('git', args, { cwd, encoding: 'utf8', timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } }, (error, stdout, stderr) => {
       const out = stdout.trim()
-      const err = stderr.trim()
+      const err = withoutProgress(stderr).trim()
       if (!error) { done({ out, ok: true }); return }
       const e = error as NodeJS.ErrnoException & { killed?: boolean; code?: number | string }
       if (e.code === 'ENOENT') { done({ out: 'git executable not found', ok: false }); return }
       if (e.killed) { done({ out: err || `git ${args.join(' ')} timed out after ${String(timeoutMs / 1000)}s`, ok: false }); return }
       done({ out: err || out || `git exited with status ${String(e.code)}`, ok: false })
     })
+    streamLines(child, onOutput)
   })
 
 /** Runs one `npm` command in `cwd`; same outcome shape as `GitRun`. */
-export type BuildRun = (args: string[], cwd: string, timeoutMs: number) => Promise<GitOutcome>
+export type BuildRun = (args: string[], cwd: string, timeoutMs: number, onOutput?: (line: string) => void) => Promise<GitOutcome>
 
 export const WEB_BUILD_TIMEOUT_MS = 10 * 60_000
 /** Source checkouts are contributor-only: they update with git, and the updater never mutates them (TAL-379). */
 export const CONTRIBUTOR_CHECKOUT_MESSAGE = 'This is a contributor source checkout. Update it with git and rebuild Web (see web/README.md); only npm installs update automatically.'
 
-const runNpmCommand = (args: string[], cwd: string, timeoutMs: number, env: NodeJS.ProcessEnv): Promise<GitOutcome> =>
+const runNpmCommand = (args: string[], cwd: string, timeoutMs: number, env: NodeJS.ProcessEnv, onOutput?: (line: string) => void): Promise<GitOutcome> =>
   new Promise((done) => {
     // Prefer the npm beside the running node so a supervisor started with an absolute node path still finds it.
     const beside = join(dirname(process.execPath), 'npm')
     const cli = resolve(dirname(process.execPath), '../lib/node_modules/npm/bin/npm-cli.js')
-    execFile(existsSync(cli) ? process.execPath : existsSync(beside) ? beside : 'npm', existsSync(cli) ? [cli, ...args] : args, { cwd, encoding: 'utf8', timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024, env: { ...env, PATH: `${dirname(process.execPath)}${delimiter}${env.PATH ?? ''}` } }, (error, stdout, stderr) => {
+    const child = execFile(existsSync(cli) ? process.execPath : existsSync(beside) ? beside : 'npm', existsSync(cli) ? [cli, ...args] : args, { cwd, encoding: 'utf8', timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024, env: { ...env, PATH: `${dirname(process.execPath)}${delimiter}${env.PATH ?? ''}` } }, (error, stdout, stderr) => {
       if (!error) { done({ out: stdout.trim(), ok: true }); return }
       const e = error as NodeJS.ErrnoException & { killed?: boolean; code?: number | string }
       if (e.code === 'ENOENT') { done({ out: 'npm executable not found', ok: false }); return }
       if (e.killed) { done({ out: `npm ${args.join(' ')} timed out after ${String(timeoutMs / 1000)}s`, ok: false }); return }
       done({ out: (stderr.trim() || stdout.trim() || `npm exited with status ${String(e.code)}`).slice(-4000), ok: false })
     })
+    streamLines(child, onOutput)
   })
 
-export const runPackageNpm: BuildRun = (args, cwd, timeoutMs) => runNpmCommand(args, cwd, timeoutMs, process.env)
+export const runPackageNpm: BuildRun = (args, cwd, timeoutMs, onOutput) => runNpmCommand(args, cwd, timeoutMs, process.env, onOutput)
 
 const SELF_CHECK_TIMEOUT_MS = 30_000
 
@@ -188,11 +231,14 @@ const isOriginRefCollision = (out: string): boolean => !isGitLockError(out) && (
  * TAL-1026: a remote-tracking name collision gets one prune of the default origin mapping only, keeping tags,
  * local branches, and the worktree; any other refspec is left for the user to prune.
  */
-async function fetchOrigin(git: GitRun, cwd: string): Promise<GitOutcome> {
-  let fetched = await git(ORIGIN_FETCH, cwd, 15_000)
+async function fetchOrigin(git: GitRun, cwd: string, report?: UpdateProgressReport): Promise<GitOutcome> {
+  // TAL-2841: a reported fetch prints Git's progress meter in place of staying quiet.
+  const args = report ? ORIGIN_FETCH.map((arg) => arg === '--quiet' ? '--progress' : arg) : ORIGIN_FETCH
+  const onOutput = report ? fetchOutput(report) : undefined
+  let fetched = await git(args, cwd, 15_000, onOutput)
   if (!fetched.ok && !isGitLockError(fetched.out) && !isOriginRefCollision(fetched.out)) {
     await new Promise((r) => setTimeout(r, FETCH_RETRY_MS))
-    fetched = await git(ORIGIN_FETCH, cwd, 15_000)
+    fetched = await git(args, cwd, 15_000, onOutput)
   }
   if (fetched.ok || !isOriginRefCollision(fetched.out)) return fetched
   const mapping = await git(['config', '--get-all', 'remote.origin.fetch'], cwd)
@@ -200,7 +246,7 @@ async function fetchOrigin(git: GitRun, cwd: string): Promise<GitOutcome> {
     return { ok: false, out: "A renamed origin branch conflicts with a stale tracking ref, and the custom fetch refspec is not pruned automatically. In the Agent checkout, run 'git remote prune --dry-run origin', delete only the stale branch with 'git update-ref -d refs/remotes/origin/<branch>', then retry." }
   }
   const pruned = await git(['fetch', 'origin', '--quiet', '--prune', '--no-prune-tags', ORIGIN_TRACKING], cwd, 15_000)
-  return pruned.ok ? git(ORIGIN_FETCH, cwd, 15_000) : pruned
+  return pruned.ok ? git(args, cwd, 15_000, onOutput) : pruned
 }
 
 function normalizeRemoteUrl(remote: string): string {
@@ -547,8 +593,8 @@ export async function npmInstallInfo(webRoot: string | null, npm: BuildRun = run
 /** TAL-1692: an install's global npm root cannot move while it runs, so one success answers the process; a failure asks again. Package identity stays checked on every call. */
 function memoizeNpmRoot(npm: BuildRun): BuildRun {
   let root: GitOutcome | null = null
-  return async (args, cwd, timeoutMs) => {
-    if (args.join(' ') !== 'root --global') return npm(args, cwd, timeoutMs)
+  return async (args, cwd, timeoutMs, onOutput) => {
+    if (args.join(' ') !== 'root --global') return npm(args, cwd, timeoutMs, onOutput)
     if (root) return root
     const answer = await npm(args, cwd, timeoutMs)
     if (answer.ok) root = answer
@@ -706,6 +752,8 @@ export interface PackagedUpdateOptions {
   registry?: ExperimentalRegistry | undefined; stateDir?: string | undefined; selfCheckTimeoutMs?: number | undefined; skipFailedVersion?: boolean | undefined
   /** TAL-1629: runs once the target is resolved and before anything is replaced or restarted; a result refuses the update. */
   beforeReplace?: ((target: { sourceRevision: string; version: string; supportedAgents?: readonly SupportedAgent[] | null }) => Promise<Dict | null>) | undefined
+  /** TAL-2841: each step of the replacement as it starts, with the download's bytes and npm's output lines. */
+  onProgress?: UpdateProgressReport | undefined
 }
 
 async function applyNpmWebUpdate(webRoot: string | null, channel: WebChannel, getJson: GetJson, id: ReleaseIdentity, npmRun: BuildRun, canApply: () => boolean, packaged: PackagedUpdateOptions, version?: string): Promise<Dict> {
@@ -745,6 +793,8 @@ async function applyNpmWebUpdate(webRoot: string | null, channel: WebChannel, ge
     // validateReleaseInfo (in diskRelease) already applies Stable's contract and Agent-pin checks to the packaged files.
     target = { tag: release.tag, version: release.version, sourceRevision: release.sourceRevision, label: `${name} ${release.version}`, matches: (r) => r !== null && same({ tag: r.tag, version: r.version, sourceRevision: r.sourceRevision, releaseSet: r.releaseSet }, identity), experimental: release, supportedAgents: release.supportedAgents ?? null }
   }
+  const report = packaged.onProgress
+  report?.({ from_version: installed.version, to_version: target.version })
   const priorRollback = readUpdateRollback(packaged.stateDir)
   if (packaged.skipFailedVersion && priorRollback?.failedVersion === target.version) return { ok: false, target: 'webui', channel, message: `Automatic update skipped: ${target.version} previously failed to start.` }
   const current = !switching && target.matches(onDisk)
@@ -762,11 +812,15 @@ async function applyNpmWebUpdate(webRoot: string | null, channel: WebChannel, ge
   const backup = paths.previous
   let keepBackup = false
   let stores: string | null = null
+  // npm prints no running package count, so the dependencies step shows its latest output line.
+  const npmOutput = report ? (line: string) => { report({ output: line, detail: line }) } : undefined
   try {
     let tarball: Buffer
+    report?.({ step: 'download' })
     try {
       if (target.experimental) {
         tarball = await packaged.registry!.download(target.experimental)
+        report?.({ step: 'verify' })
       } else {
         if (!target.npmIntegrity) throw new ReleaseUnavailable('The Stable release manifest lacks npm tarball integrity')
         const metadata = await npmRun(['view', target.npm!, 'dist.tarball', '--json', '--prefer-online'], staging, WEB_BUILD_TIMEOUT_MS)
@@ -779,9 +833,11 @@ async function applyNpmWebUpdate(webRoot: string | null, channel: WebChannel, ge
           await response.body?.cancel()
           throw new ReleaseUnavailable('Cannot download the Stable npm tarball')
         }
-        const bytes = await readCapped(response, NPM_TARBALL_CAP)
+        const total = Number(response.headers.get('content-length'))
+        const bytes = await readCapped(response, NPM_TARBALL_CAP, report && Number.isSafeInteger(total) && total > 0 ? (done) => { report({ progress: { done: Math.min(done, total), total, unit: 'bytes' } }) } : undefined)
         if (!bytes) throw new ReleaseUnavailable('Stable npm tarball exceeds the download limit')
         tarball = bytes
+        report?.({ step: 'verify' })
         if (`sha512-${createHash('sha512').update(tarball).digest('base64')}` !== target.npmIntegrity) {
           throw new ReleaseUnavailable('Stable npm tarball integrity verification failed')
         }
@@ -791,7 +847,8 @@ async function applyNpmWebUpdate(webRoot: string | null, channel: WebChannel, ge
     }
     const spec = join(staging, 'talaria-web.tgz')
     writeFileSync(spec, tarball)
-    const update = await npmRun(['install', '--global', '--prefix', staging, '--no-audit', '--no-fund', '--ignore-scripts', spec], staging, WEB_BUILD_TIMEOUT_MS)
+    report?.({ step: 'dependencies' })
+    const update = await npmRun(['install', '--global', '--prefix', staging, '--no-audit', '--no-fund', '--ignore-scripts', spec], staging, WEB_BUILD_TIMEOUT_MS, npmOutput)
     if (!update.ok) return { ok: false, install_failed: true, target: 'webui', channel, message: `npm update failed: ${sanitizeGitDiagnostic(update.out, 1000) || 'unknown error'}` }
     const metadata = dict(JSON.parse(readFileSync(join(candidate, 'package.json'), 'utf8')))
     const bins = dict(metadata.bin)
@@ -803,12 +860,14 @@ async function applyNpmWebUpdate(webRoot: string | null, channel: WebChannel, ge
     const missing = Object.keys(dict(metadata.dependencies)).filter((name) => !existsSync(join(candidate, 'node_modules', name, 'package.json')))
     if (missing.length) return { ok: false, verification_failed: true, target: 'webui', channel, message: `The downloaded npm package is missing ${missing.join(', ')}. The installed package was preserved.` }
     if (Object.hasOwn(dict(metadata.dependencies), 'node-pty')) {
-      const rebuilt = await npmRun(['rebuild', 'node-pty', '--prefix', candidate, '--ignore-scripts=false'], candidate, WEB_BUILD_TIMEOUT_MS)
+      const rebuilt = await npmRun(['rebuild', 'node-pty', '--prefix', candidate, '--ignore-scripts=false'], candidate, WEB_BUILD_TIMEOUT_MS, npmOutput)
       if (!rebuilt.ok) return { ok: false, install_failed: true, target: 'webui', channel, message: `node-pty rebuild failed: ${sanitizeGitDiagnostic(rebuilt.out, 1000)}. The installed package was preserved.` }
     }
     // Metadata checks cannot see a broken nested dependency, native binding, or dist file; loading the server code can (TAL-1012).
+    report?.({ step: 'self_check' })
     const selfCheck = await runSelfCheck(candidate, packaged.selfCheckTimeoutMs ?? SELF_CHECK_TIMEOUT_MS)
     if (!selfCheck.ok) return { ok: false, verification_failed: true, target: 'webui', channel, message: `The downloaded npm package failed its self-check: ${sanitizeGitDiagnostic(selfCheck.out, 1000)}. The installed package was preserved.` }
+    report?.({ step: 'switch' })
     const recheck = await npmInstallInfo(webRoot, npmRun)
     if (!canApply() || recheck?.packageRoot !== installed.packageRoot || recheck.version !== installed.version) return { ok: false, message: 'The npm installation or update settings changed; retry the update.' }
     if (switching) {
@@ -971,6 +1030,8 @@ async function agentTarget(path: string, git: GitRun, channel: Channel, version?
 }
 
 export interface AgentUpdatePolicy {
+  /** TAL-2841: the fetch, merge and dependency steps as they start. */
+  onProgress?: UpdateProgressReport | undefined
   /** `sourceRevision`s of the verified Agent window (`sidecar/agent_support.json`). */
   supportedRevisions: readonly string[]
   /** TAL-2833: the same window with versions, which name an installed Agent older than it as unsupported. */
@@ -992,7 +1053,8 @@ export interface UpdateOptions {
   operationId?: string | undefined
   onTransaction?: ((baseline: string, target: string) => Promise<void>) | undefined
   onFailure?: ((detail: unknown, identity?: { revision: string | null; version: string | null }) => Promise<boolean>) | undefined
-  onProgress?: ((detail: string) => void) | undefined
+  /** TAL-2841: each job step as it starts, with its status line, progress, output and the versions. */
+  onProgress?: UpdateProgressReport | undefined
   /** TAL-1629: the requesting operator and profile; only their own Web update may be offered Update anyway. */
   operator?: string | undefined
   /** TAL-1629: the one-shot `interrupt_confirmation.token` a blocked Web update offered this operator. */
@@ -1155,6 +1217,8 @@ async function prepareAgentMutation(path: string, info: Dict, git: GitRun, polic
 async function withAgentMutation(path: string, info: Dict, git: GitRun, policy: AgentUpdatePolicy | undefined, mutate: (git: GitRun) => Promise<Dict>, mode: 'source' | 'repair' | 'local-recovery' = 'source'): Promise<Dict> {
   const warning = mode === 'source' ? confirmAgent(info, policy) : null
   if (warning) return warning
+  // TAL-2841: a confirmed target is applied; the writer pause and its gateway drain belong to that step.
+  if (mode === 'source') policy?.onProgress?.({ step: 'merge' })
   const guarded = async (leasedGit: GitRun): Promise<Dict> => {
     const current = await leasedGit(['rev-parse', 'HEAD'], path)
     if (!current.ok || current.out !== info.current_sha) return { ok: false, target: 'agent', message: 'Agent source changed while its writers were being quiesced. Check for updates and retry.' }
@@ -1174,7 +1238,9 @@ async function withAgentMutation(path: string, info: Dict, git: GitRun, policy: 
 /** Fetch, confirm the immutable Agent target, stash, fast-forward, and restore the stash. */
 export async function applyAgentUpdate(path: string | null, git: GitRun, channel: Channel = DEFAULT_CHANNEL, policy?: AgentUpdatePolicy, version?: string, published?: PublishedAgentTag): Promise<Dict> {
   if (!path || !existsSync(join(path, '.git'))) return { ok: false, message: 'Not a git repository' }
-  const fetched = await fetchOrigin(git, path)
+  const report = policy?.onProgress
+  report?.({ step: 'fetch' })
+  const fetched = await fetchOrigin(git, path, report)
   if (!fetched.ok) return { ok: false, ...gitFailure('fetch failed', fetched.out, 'Could not reach the remote repository. Check your internet connection and try again.') }
   let info: Dict
   try { ({ info } = await agentTarget(path, git, channel, version, published)) } catch (error) { return { ok: false, message: (error as Error).message } }
@@ -1194,6 +1260,7 @@ export async function applyAgentUpdate(path: string | null, git: GitRun, channel
     return held ?? verify(git)
   }
   if (info.manual_update || info.error) return { ...info, ok: false, message: info.message ?? info.error }
+  report?.({ from_version: str(info.current_version) || null, to_version: str(info.latest_version) || null })
   return withAgentMutation(path, info, git, policy, async (git) => {
     const ref = str(info.branch)
     const revision = str(info.latest_sha)
@@ -1575,6 +1642,8 @@ export interface UpdateServiceDeps {
   autoNotification?: {
     begin: () => Promise<string>
     transition: (id: string, phase: 'restarting' | 'succeeded' | 'blocked' | 'failed', expectedIdentity?: string | null, verifiedIdentity?: { revision: string | null; version: string | null }, detail?: unknown) => void | Promise<void>
+    /** TAL-2841: the automatic update's steps as they start. */
+    progress?: (id: string, event: UpdateProgress) => void
   }
   blockers: () => RestartBlockers
   /** TAL-1629: the local chat runs blocking a restart, sorted, or null when any blocker is other work (terminal, cron, Gateway or unknown-owner run). */
@@ -1734,13 +1803,14 @@ export class UpdateService {
     return {
       supportedRevisions: window.map((agent) => agent.sourceRevision), supportedAgents: window,
       supportedRevision: str(supported.sourceRevision), supportedVersion: str(supported.version), ...(options.confirmedRevision ? { confirmedRevision: options.confirmedRevision } : {}),
+      ...(options.onProgress ? { onProgress: options.onProgress } : {}),
       ...(this.deps.agentHomes ? { retainedStateHomes: this.deps.agentHomes } : {}),
       repairPending: Boolean(marker && existsSync(marker)),
       ...(this.deps.agentMutation ? { withMutation: async (path: string, revision: string, mutate: (git: GitRun) => Promise<Dict>, baseline: string) => {
         await options.onTransaction?.(baseline, revision)
         const result = await this.deps.agentMutation!(path, revision, async (git, sync) => {
           const applied = await mutate(git)
-          return applied.ok ? this.finishAgent(applied, path, sync, false) : applied
+          return applied.ok ? this.finishAgent(applied, path, sync, false, options.onProgress) : applied
         }, { operationId: options.operationId, baseline, refreshToken: options.refreshToken, onProgress: options.onProgress, mutationIntent: options.mutationIntent ? JSON.stringify([options.mutationIntent, force, options.agentChannel ?? this.agentChannel(), options.version ?? '', options.confirmedRevision ?? '']) : undefined })
         if (result.ok && !retainRuntimeIntent) {
           const intent = agentSyncMarker(path, this.deps.stateDir)
@@ -2076,7 +2146,9 @@ export class UpdateService {
       const compatible = web.agent_support === 'unsupported' ? web.agent_compatible_ref : undefined
       if (web.agent_support === 'unsupported' && typeof compatible !== 'string') return await this.holdAtAgentBoundary(web, latest)
       notificationId = (await this.deps.autoNotification?.begin()) ?? null
-      const result = await this.apply('webui', channel, stillEnabled, { skipFailedVersion: true, ...(typeof compatible === 'string' ? { version: compatible } : {}) })
+      const id = notificationId
+      const progress = this.deps.autoNotification?.progress
+      const result = await this.apply('webui', channel, stillEnabled, { skipFailedVersion: true, ...(typeof compatible === 'string' ? { version: compatible } : {}), ...(id && progress ? { onProgress: (event: UpdateProgress) => { progress(id, event) } } : {}) })
       // The release moved past the Agent between check and install: later ticks hold silently for this candidate.
       if (result.confirmation_required === true) this.heldWeb = this.heldKey(web, latest)
       if (notificationId) {
@@ -2306,7 +2378,7 @@ export class UpdateService {
   private async applyInner(target: string, channel: WebChannel, canApply: () => boolean = () => true, options: UpdateOptions = {}): Promise<Dict> {
     if (target === 'webui') {
       const lifecycle = this.lifecycle
-      const result = await applyWebUpdate(this.deps.webRoot, channel, this.git, this.deps.getJson, this.deps.identity, this.npm, canApply, { registry: this.deps.experimental, stateDir: this.deps.stateDir, skipFailedVersion: options.skipFailedVersion, beforeReplace: options.beforeReplace }, options.version)
+      const result = await applyWebUpdate(this.deps.webRoot, channel, this.git, this.deps.getJson, this.deps.identity, this.npm, canApply, { registry: this.deps.experimental, stateDir: this.deps.stateDir, skipFailedVersion: options.skipFailedVersion, beforeReplace: options.beforeReplace, onProgress: options.onProgress }, options.version)
       // Settings can cancel before mutation, but a committed replacement must finish restarting unless shutting down.
       if (result.ok && !result.up_to_date && lifecycle === this.lifecycle) { await this.invalidate('webui', result); this.autoRestartScheduled = true; this.stopAutoApply(); this.deps.scheduleRestart(); result.restart_scheduled = true }
       return result
@@ -2350,16 +2422,17 @@ export class UpdateService {
     if (result.ok !== true && result.recovery_required !== false && !result.confirmation_required && await options.onFailure?.(result.message || result.error, typeof result.verified_revision === 'string' ? { revision: result.verified_revision, version: typeof result.verified_version === 'string' ? result.verified_version : null } : undefined)) result.recovery_pending = true
     if (this.deps.agentMutation) {
       if (result.ok && result.restart_scheduled) { this.autoRestartScheduled = true; this.stopAutoApply(); this.deps.scheduleRestart() }
-    } else if (result.ok) result = await this.finishAgent(result, path)
+    } else if (result.ok) result = await this.finishAgent(result, path, this.deps.agentSync, true, options.onProgress)
     // A failure can still leave Git advanced (a failed dependency sync), so the next check refetches.
     if (result.ok) await this.invalidate('agent')
     else this.cache.checked_at = 0
     return result
   }
 
-  private async finishAgent(result: Dict, path: string | null, sync = this.deps.agentSync, restart = true): Promise<Dict> {
+  private async finishAgent(result: Dict, path: string | null, sync = this.deps.agentSync, restart = true, report?: UpdateProgressReport): Promise<Dict> {
     const marker = agentSyncMarker(path, this.deps.stateDir)
     if (result.up_to_date === true && (!marker || !existsSync(marker))) return result
+    report?.({ step: 'dependencies' })
     // A failed sync leaves Git advanced: an explicit retry still owes the sync and restart.
     const synced = await syncAgentDependencies(path, str(result.verified_revision), sync, this.deps.stateDir, this.git, restart)
     if (synced && !synced.ok) return { ...result, ok: false, up_to_date: false, message: `Agent source updated, but dependency sync failed: ${synced.out}` }

@@ -13,7 +13,7 @@ import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { z } from 'zod'
-import { CronBlueprintsSchema, CronBlueprintFillSchema, AgentHealthSchema, SystemHealthSchema, ErrorBodySchema, ChatEventSchema, ClarifyPendingEnvelopeSchema, MemoryWriteRefusalSchema, ModelsSchema, SettingsModelPickerSchema, ProviderQuotasSchema, SkillsSchema, SpeechPrepareSchema, TranscribeResponseSchema, TranscribeStreamEndSchema, TranscribeStreamEventSchema, TranscribeStreamStartSchema, UpdatesCheckSchema, UpdateNotificationsSchema, UpdateApplySchema, SteerSendNowResponseSchema, TALARIA_TOOL_NAMES, WhatsNewAnnouncementSchema, WhatsNewStateSchema } from './index.js'
+import { CronBlueprintsSchema, CronBlueprintFillSchema, AgentHealthSchema, SystemHealthSchema, ErrorBodySchema, ChatEventSchema, ClarifyPendingEnvelopeSchema, MemoryWriteRefusalSchema, ModelsSchema, SettingsModelPickerSchema, ProviderQuotasSchema, SkillsSchema, SpeechPrepareSchema, TranscribeResponseSchema, TranscribeStreamEndSchema, TranscribeStreamEventSchema, TranscribeStreamStartSchema, UpdatesCheckSchema, UpdateNotificationsSchema, UpdateNotificationSchema, UpdateApplySchema, SteerSendNowResponseSchema, TALARIA_TOOL_NAMES, WhatsNewAnnouncementSchema, WhatsNewStateSchema } from './index.js'
 
 const shared = (path: string): unknown => JSON.parse(readFileSync(resolve(import.meta.dirname, '../../../../contracts', path), 'utf8'))
 
@@ -467,6 +467,15 @@ describe('contracts package', () => {
     expect(parsed.notifications[2]).toMatchObject({ verified_revision: 'a'.repeat(40), verified_version: 'web-v1.2.3', dialog_close: 'auto' })
     expect(parsed.notifications[3]).toMatchObject({ target: 'agent', phase: 'waiting_for_idle', can_dismiss: false, actions: [{ id: 'restart_gateway_now-5e1f0a7c3b92-2', style: 'destructive', acknowledges: false }], dialog_close: 'restart_later' })
     expect(UpdateNotificationsSchema.safeParse({ ...parsed, tab_update: { ...parsed.tab_update, steps: [{ id: 'install', label: 'Installing', state: 'running' }] } }).success).toBe(false)
+  })
+
+  it('parses the shared update progress record of each phase (TAL-2841)', () => {
+    const fixture = shared('fixtures/update-progress.json') as Record<string, unknown>
+    const parsed = Object.fromEntries(Object.entries(fixture).map(([phase, row]) => [phase, UpdateNotificationSchema.parse(row)]))
+    expect(Object.fromEntries(Object.entries(parsed).map(([name, row]) => [name, row.phase]))).toEqual({ installing: 'applying', waiting: 'waiting_for_idle', restarting: 'restarting', succeeded: 'succeeded', failed: 'failed' })
+    expect(parsed.installing?.steps[0]).toMatchObject({ id: 'download', state: 'active', finished_at: null, progress: { unit: 'bytes' } })
+    expect(parsed.restarting?.restart_waiting_for?.[0]).toMatchObject({ kind: 'chat', session_id: 'session-1' })
+    expect(UpdateNotificationSchema.safeParse({ ...parsed.succeeded, output_tail: Array.from({ length: 7 }, () => 'line') }).success).toBe(false)
   })
 })
 

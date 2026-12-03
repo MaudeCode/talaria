@@ -1,0 +1,435 @@
+{
+  "installing": {
+    "id": "00000000-0000-4000-8000-000000000001",
+    "kind": "update",
+    "target": "webui",
+    "phase": "applying",
+    "severity": "info",
+    "persistent": false,
+    "requires_acknowledgement": false,
+    "actions": [],
+    "destination": {
+      "key": "settings.system",
+      "label": "Open System settings"
+    },
+    "title": "Talaria Web update",
+    "message": "Installing the selected Talaria Web update.",
+    "created_at": "2026-12-03T10:00:00.000Z",
+    "updated_at": "2026-12-03T10:00:01.000Z",
+    "read_at": null,
+    "acknowledged_at": null,
+    "acknowledged_action_id": null,
+    "verified_revision": null,
+    "verified_version": null,
+    "detail": null,
+    "unread": true,
+    "active": true,
+    "requires_interaction": false,
+    "can_dismiss": true,
+    "steps": [
+      {
+        "id": "download",
+        "label": "Downloading",
+        "state": "active",
+        "started_at": "2026-12-03T10:00:00.000Z",
+        "finished_at": null,
+        "progress": {
+          "done": 3145728,
+          "total": 8388608,
+          "unit": "bytes"
+        }
+      },
+      {
+        "id": "verify",
+        "label": "Checking the package",
+        "state": "pending",
+        "started_at": null,
+        "finished_at": null
+      },
+      {
+        "id": "dependencies",
+        "label": "Installing dependencies",
+        "state": "pending",
+        "started_at": null,
+        "finished_at": null
+      },
+      {
+        "id": "self_check",
+        "label": "Checking the new build",
+        "state": "pending",
+        "started_at": null,
+        "finished_at": null
+      },
+      {
+        "id": "switch",
+        "label": "Switching over",
+        "state": "pending",
+        "started_at": null,
+        "finished_at": null
+      },
+      {
+        "id": "web_restart",
+        "label": "Restarting Talaria Web",
+        "state": "pending",
+        "started_at": null,
+        "finished_at": null
+      },
+      {
+        "id": "ready",
+        "label": "Ready",
+        "state": "pending",
+        "started_at": null,
+        "finished_at": null
+      }
+    ],
+    "output_tail": [],
+    "from_version": "1.25.2",
+    "to_version": "1.25.3",
+    "started_at": "2026-12-03T10:00:00.000Z",
+    "presents_dialog": true,
+    "dialog_close": "none"
+  },
+  "waiting": {
+    "id": "00000000-0000-4000-8000-000000000002",
+    "kind": "update",
+    "target": "agent",
+    "phase": "waiting_for_idle",
+    "severity": "info",
+    "persistent": false,
+    "requires_acknowledgement": false,
+    "actions": [
+      {
+        "id": "restart_gateway_now-1efb6078db48-1",
+        "label": "Restart now",
+        "style": "destructive",
+        "acknowledges": false
+      }
+    ],
+    "destination": {
+      "key": "settings.system",
+      "label": "Open System settings"
+    },
+    "title": "Hermes Agent update",
+    "message": "Waiting for 1 running gateway task to finish before restarting the gateway.",
+    "created_at": "2026-12-03T10:02:00.000Z",
+    "updated_at": "2026-12-03T10:02:30.000Z",
+    "read_at": null,
+    "acknowledged_at": null,
+    "acknowledged_action_id": null,
+    "verified_revision": null,
+    "verified_version": null,
+    "detail": null,
+    "unread": true,
+    "active": false,
+    "requires_interaction": false,
+    "can_dismiss": false,
+    "steps": [
+      {
+        "id": "fetch",
+        "label": "Fetched",
+        "state": "done",
+        "started_at": "2026-12-03T10:02:00.000Z",
+        "finished_at": "2026-12-03T10:02:05.000Z"
+      },
+      {
+        "id": "merge",
+        "label": "Applied",
+        "state": "done",
+        "started_at": "2026-12-03T10:02:05.000Z",
+        "finished_at": "2026-12-03T10:02:05.000Z"
+      },
+      {
+        "id": "dependencies",
+        "label": "Synced dependencies",
+        "state": "done",
+        "started_at": "2026-12-03T10:02:05.000Z",
+        "finished_at": "2026-12-03T10:02:30.000Z"
+      },
+      {
+        "id": "gateway_wait",
+        "label": "Waiting for 1 gateway task",
+        "state": "active",
+        "started_at": "2026-12-03T10:02:30.000Z",
+        "finished_at": null
+      },
+      {
+        "id": "gateway_restart",
+        "label": "Restarting gateway",
+        "state": "pending",
+        "started_at": null,
+        "finished_at": null
+      },
+      {
+        "id": "agent_ready",
+        "label": "Agent responding",
+        "state": "pending",
+        "started_at": null,
+        "finished_at": null
+      }
+    ],
+    "output_tail": [],
+    "from_version": "v0.23.4",
+    "to_version": "v0.23.5",
+    "started_at": "2026-12-03T10:02:00.000Z",
+    "restart_waiting_for": [
+      {
+        "kind": "run",
+        "label": "Gateway task",
+        "session_id": null
+      }
+    ],
+    "presents_dialog": false,
+    "dialog_close": "restart_later"
+  },
+  "restarting": {
+    "id": "00000000-0000-4000-8000-000000000001",
+    "kind": "update",
+    "target": "webui",
+    "phase": "restarting",
+    "severity": "info",
+    "persistent": false,
+    "requires_acknowledgement": false,
+    "actions": [],
+    "destination": {
+      "key": "settings.system",
+      "label": "Open System settings"
+    },
+    "title": "Talaria Web update",
+    "message": "The update is installed. Talaria Web is restarting.",
+    "created_at": "2026-12-03T10:00:00.000Z",
+    "updated_at": "2026-12-03T10:00:40.000Z",
+    "read_at": null,
+    "acknowledged_at": null,
+    "acknowledged_action_id": null,
+    "verified_revision": null,
+    "verified_version": null,
+    "detail": null,
+    "unread": true,
+    "active": true,
+    "requires_interaction": false,
+    "can_dismiss": true,
+    "steps": [
+      {
+        "id": "download",
+        "label": "Downloaded",
+        "state": "done",
+        "started_at": "2026-12-03T10:00:00.000Z",
+        "finished_at": "2026-12-03T10:00:20.000Z"
+      },
+      {
+        "id": "verify",
+        "label": "Checked the package",
+        "state": "done",
+        "started_at": "2026-12-03T10:00:20.000Z",
+        "finished_at": "2026-12-03T10:00:20.000Z"
+      },
+      {
+        "id": "dependencies",
+        "label": "Installed dependencies",
+        "state": "done",
+        "started_at": "2026-12-03T10:00:20.000Z",
+        "finished_at": "2026-12-03T10:00:20.000Z"
+      },
+      {
+        "id": "self_check",
+        "label": "Checked the new build",
+        "state": "done",
+        "started_at": "2026-12-03T10:00:20.000Z",
+        "finished_at": "2026-12-03T10:00:20.000Z"
+      },
+      {
+        "id": "switch",
+        "label": "Switched over",
+        "state": "done",
+        "started_at": "2026-12-03T10:00:20.000Z",
+        "finished_at": "2026-12-03T10:00:40.000Z"
+      },
+      {
+        "id": "web_restart",
+        "label": "Restarting Talaria Web",
+        "state": "active",
+        "started_at": "2026-12-03T10:00:40.000Z",
+        "finished_at": null
+      },
+      {
+        "id": "ready",
+        "label": "Ready",
+        "state": "pending",
+        "started_at": null,
+        "finished_at": null
+      }
+    ],
+    "output_tail": [
+      "npm warn deprecated inflight@1.0.6",
+      "added 618 packages in 14s"
+    ],
+    "from_version": "1.25.2",
+    "to_version": "1.25.3",
+    "started_at": "2026-12-03T10:00:00.000Z",
+    "restart_waiting_for": [
+      {
+        "kind": "chat",
+        "label": "Plan the launch",
+        "session_id": "session-1"
+      },
+      {
+        "kind": "terminal",
+        "label": "Terminal",
+        "session_id": null
+      }
+    ],
+    "presents_dialog": true,
+    "dialog_close": "none"
+  },
+  "succeeded": {
+    "id": "00000000-0000-4000-8000-000000000001",
+    "kind": "update",
+    "target": "webui",
+    "phase": "succeeded",
+    "severity": "info",
+    "persistent": false,
+    "requires_acknowledgement": false,
+    "actions": [],
+    "destination": {
+      "key": "settings.system",
+      "label": "Open System settings"
+    },
+    "title": "Talaria Web update",
+    "message": "Talaria Web was updated successfully.",
+    "created_at": "2026-12-03T10:00:00.000Z",
+    "updated_at": "2026-12-03T10:01:10.000Z",
+    "read_at": null,
+    "acknowledged_at": null,
+    "acknowledged_action_id": null,
+    "verified_revision": "dddddddddddddddddddddddddddddddddddddddd",
+    "verified_version": "web-v1.25.3",
+    "detail": null,
+    "unread": true,
+    "active": false,
+    "requires_interaction": false,
+    "can_dismiss": true,
+    "steps": [
+      {
+        "id": "download",
+        "label": "Downloaded",
+        "state": "done",
+        "started_at": "2026-12-03T10:00:00.000Z",
+        "finished_at": "2026-12-03T10:00:20.000Z"
+      },
+      {
+        "id": "verify",
+        "label": "Checked the package",
+        "state": "done",
+        "started_at": "2026-12-03T10:00:20.000Z",
+        "finished_at": "2026-12-03T10:00:20.000Z"
+      },
+      {
+        "id": "dependencies",
+        "label": "Installed dependencies",
+        "state": "done",
+        "started_at": "2026-12-03T10:00:20.000Z",
+        "finished_at": "2026-12-03T10:00:20.000Z"
+      },
+      {
+        "id": "self_check",
+        "label": "Checked the new build",
+        "state": "done",
+        "started_at": "2026-12-03T10:00:20.000Z",
+        "finished_at": "2026-12-03T10:00:20.000Z"
+      },
+      {
+        "id": "switch",
+        "label": "Switched over",
+        "state": "done",
+        "started_at": "2026-12-03T10:00:20.000Z",
+        "finished_at": "2026-12-03T10:00:40.000Z"
+      },
+      {
+        "id": "web_restart",
+        "label": "Restarting Talaria Web",
+        "state": "done",
+        "started_at": "2026-12-03T10:00:40.000Z",
+        "finished_at": "2026-12-03T10:01:10.000Z"
+      },
+      {
+        "id": "ready",
+        "label": "Talaria Web 1.25.3 is ready",
+        "state": "done",
+        "started_at": "2026-12-03T10:01:10.000Z",
+        "finished_at": "2026-12-03T10:01:10.000Z"
+      }
+    ],
+    "output_tail": [
+      "npm warn deprecated inflight@1.0.6",
+      "added 618 packages in 14s"
+    ],
+    "from_version": "1.25.2",
+    "to_version": "1.25.3",
+    "started_at": "2026-12-03T10:00:00.000Z",
+    "presents_dialog": false,
+    "dialog_close": "auto"
+  },
+  "failed": {
+    "id": "00000000-0000-4000-8000-000000000003",
+    "kind": "update",
+    "target": "agent",
+    "phase": "failed",
+    "severity": "info",
+    "persistent": false,
+    "requires_acknowledgement": false,
+    "actions": [],
+    "destination": null,
+    "title": "Hermes Agent update",
+    "message": "The update could not be completed.",
+    "created_at": "2026-12-03T10:03:00.000Z",
+    "updated_at": "2026-12-03T10:03:15.000Z",
+    "read_at": null,
+    "acknowledged_at": null,
+    "acknowledged_action_id": null,
+    "verified_revision": null,
+    "verified_version": null,
+    "detail": "fetch failed: Could not reach the remote repository.",
+    "unread": true,
+    "active": false,
+    "requires_interaction": false,
+    "can_dismiss": true,
+    "steps": [
+      {
+        "id": "fetch",
+        "label": "Fetching",
+        "state": "failed",
+        "started_at": "2026-12-03T10:03:00.000Z",
+        "finished_at": "2026-12-03T10:03:15.000Z"
+      },
+      {
+        "id": "merge",
+        "label": "Applying",
+        "state": "pending",
+        "started_at": null,
+        "finished_at": null
+      },
+      {
+        "id": "dependencies",
+        "label": "Syncing dependencies",
+        "state": "pending",
+        "started_at": null,
+        "finished_at": null
+      },
+      {
+        "id": "agent_ready",
+        "label": "Agent responding",
+        "state": "pending",
+        "started_at": null,
+        "finished_at": null
+      }
+    ],
+    "output_tail": [
+      "fatal: unable to access the remote"
+    ],
+    "from_version": null,
+    "to_version": null,
+    "started_at": "2026-12-03T10:03:00.000Z",
+    "presents_dialog": false,
+    "dialog_close": "close"
+  }
+}

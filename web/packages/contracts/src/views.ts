@@ -2011,11 +2011,31 @@ export const UpdateNotificationDestinationSchema = z.union([CronHistoryDestinati
   label: z.string().min(1).max(80),
 })])
 export type UpdateNotificationDestination = z.infer<typeof UpdateNotificationDestinationSchema>
-/** TAL-1138: one step of an update as its Updating dialog lists it; the server derives every label and state. */
+/** TAL-2841: how far the active step has come, such as bytes of the package downloaded or Git objects received. */
+export const UpdateStepProgressSchema = z.object({
+  done: z.number().int().nonnegative(),
+  total: z.number().int().positive(),
+  unit: z.enum(['bytes', 'objects']),
+})
+/**
+ * TAL-1138: one step of an update as its Updating dialog lists it; the server derives every label and state. TAL-2841: an
+ * update started by this server lists the job's own steps (Web: `download` to `switch`; Agent: `fetch`, `merge`,
+ * `dependencies`) in place of the single `install` step older records keep.
+ */
 export const UpdateStepSchema = z.object({
-  id: z.enum(['install', 'web_restart', 'ready', 'gateway_wait', 'gateway_restart', 'agent_ready', 'recovery']),
+  id: z.enum(['install', 'download', 'verify', 'dependencies', 'self_check', 'switch', 'fetch', 'merge', 'web_restart', 'ready', 'gateway_wait', 'gateway_restart', 'agent_ready', 'recovery']),
   label: z.string().min(1).max(80),
   state: z.enum(['done', 'active', 'pending', 'failed']),
+  started_at: z.iso.datetime().nullable().optional().describe('TAL-2841: when the step started; null while pending, absent on records from before step timings.'),
+  finished_at: z.iso.datetime().nullable().optional().describe('TAL-2841: when the step finished or failed; null until then.'),
+  detail: z.string().max(160).nullable().optional().describe('TAL-2841: the active step\'s current one-line status, such as the latest npm output line or what the Agent waits for.'),
+  progress: UpdateStepProgressSchema.nullable().optional().describe('TAL-2841: the active step\'s measured progress, when the job can count it.'),
+})
+/** TAL-2841: one piece of running work a waiting restart waits for. A chat is named by its title. */
+export const UpdateRestartWaitSchema = z.object({
+  kind: z.enum(['chat', 'run', 'terminal', 'scheduled']),
+  label: z.string().min(1).max(160),
+  session_id: z.string().max(128).nullable(),
 })
 export const AgentUpdateRecoverySchema = z.object({
   operation: AgentUpdateOperationSchema, attempt_error: z.string().max(2000).nullable(), runtime_revision: z.string().regex(/^[a-f0-9]{40}$/).nullable(),
@@ -2053,7 +2073,12 @@ export const UpdateNotificationSchema = z.object({
   requires_interaction: z.boolean(),
   can_dismiss: z.boolean(),
   /** TAL-1138: the update's steps in order; empty for records that are not updates. */
-  steps: z.array(UpdateStepSchema).max(8),
+  steps: z.array(UpdateStepSchema).max(12),
+  output_tail: z.array(z.string().max(160)).max(6).optional().describe('TAL-2841: the last lines of npm and Git output while an update runs, redacted, oldest first.'),
+  restart_waiting_for: z.array(UpdateRestartWaitSchema).max(24).optional().describe('TAL-2841: while the phase is `waiting_for_idle` or `restarting`, the running work the restart waits for; empty once nothing blocks it.'),
+  from_version: z.string().min(1).max(80).nullable().optional().describe('TAL-2841: the version installed when the update started, once the job resolved it.'),
+  to_version: z.string().min(1).max(80).nullable().optional().describe('TAL-2841: the version the update installs, once the job resolved it.'),
+  started_at: z.iso.datetime().optional().describe('TAL-2841: when the update operation started.'),
   /** TAL-1138: every client that sees this record opens its Updating dialog, which cannot be closed while this holds. */
   presents_dialog: z.boolean(),
   /** TAL-1138: how an open Updating dialog for this record closes: not at all, with Close, with Restart later (the wait goes on), or by itself after showing the outcome. */
@@ -2082,6 +2107,8 @@ export const UpdateNotificationsSchema = z.object({
 })
 export type UpdateNotification = z.infer<typeof UpdateNotificationSchema>
 export type UpdateNotifications = z.infer<typeof UpdateNotificationsSchema>
+export type UpdateStepProgress = z.infer<typeof UpdateStepProgressSchema>
+export type UpdateRestartWait = z.infer<typeof UpdateRestartWaitSchema>
 /** TAL-806: a plugin setting as Settings shows it; `locked` marks a secret the server's launch environment supplies, so an edit would not take effect. */
 export const PluginSettingViewSchema = PluginSettingFieldSchema.extend({ locked: z.boolean().optional() })
 export type PluginSettingView = z.infer<typeof PluginSettingViewSchema>

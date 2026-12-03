@@ -156715,13 +156715,20 @@
                           },
                           "steps": {
                             "type": "array",
-                            "maxItems": 8,
+                            "maxItems": 12,
                             "items": {
                               "type": "object",
                               "properties": {
                                 "id": {
                                   "enum": [
                                     "install",
+                                    "download",
+                                    "verify",
+                                    "dependencies",
+                                    "self_check",
+                                    "switch",
+                                    "fetch",
+                                    "merge",
                                     "web_restart",
                                     "ready",
                                     "gateway_wait",
@@ -156744,6 +156751,78 @@
                                     "failed"
                                   ],
                                   "type": "string"
+                                },
+                                "started_at": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "format": "date-time"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ],
+                                  "description": "TAL-2841: when the step started; null while pending, absent on records from before step timings."
+                                },
+                                "finished_at": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "format": "date-time"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ],
+                                  "description": "TAL-2841: when the step finished or failed; null until then."
+                                },
+                                "detail": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "maxLength": 160
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ],
+                                  "description": "TAL-2841: the active step's current one-line status, such as the latest npm output line or what the Agent waits for."
+                                },
+                                "progress": {
+                                  "anyOf": [
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "done": {
+                                          "type": "integer",
+                                          "minimum": 0,
+                                          "maximum": 9007199254740991
+                                        },
+                                        "total": {
+                                          "type": "integer",
+                                          "minimum": -9007199254740991,
+                                          "maximum": 9007199254740991,
+                                          "exclusiveMinimum": 0
+                                        },
+                                        "unit": {
+                                          "enum": [
+                                            "bytes",
+                                            "objects"
+                                          ],
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "done",
+                                        "total",
+                                        "unit"
+                                      ]
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ],
+                                  "description": "TAL-2841: the active step's measured progress, when the job can count it."
                                 }
                               },
                               "required": [
@@ -156752,6 +156831,86 @@
                                 "state"
                               ]
                             }
+                          },
+                          "output_tail": {
+                            "type": "array",
+                            "maxItems": 6,
+                            "items": {
+                              "type": "string",
+                              "maxLength": 160
+                            },
+                            "description": "TAL-2841: the last lines of npm and Git output while an update runs, redacted, oldest first."
+                          },
+                          "restart_waiting_for": {
+                            "type": "array",
+                            "maxItems": 24,
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "enum": [
+                                    "chat",
+                                    "run",
+                                    "terminal",
+                                    "scheduled"
+                                  ],
+                                  "type": "string"
+                                },
+                                "label": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 160
+                                },
+                                "session_id": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "maxLength": 128
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "kind",
+                                "label",
+                                "session_id"
+                              ]
+                            },
+                            "description": "TAL-2841: while the phase is `waiting_for_idle` or `restarting`, the running work the restart waits for; empty once nothing blocks it."
+                          },
+                          "from_version": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 80
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "TAL-2841: the version installed when the update started, once the job resolved it."
+                          },
+                          "to_version": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 80
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "TAL-2841: the version the update installs, once the job resolved it."
+                          },
+                          "started_at": {
+                            "type": "string",
+                            "format": "date-time",
+                            "description": "TAL-2841: when the update operation started."
                           },
                           "presents_dialog": {
                             "type": "boolean"
@@ -157194,13 +157353,20 @@
                             },
                             "steps": {
                               "type": "array",
-                              "maxItems": 8,
+                              "maxItems": 12,
                               "items": {
                                 "type": "object",
                                 "properties": {
                                   "id": {
                                     "enum": [
                                       "install",
+                                      "download",
+                                      "verify",
+                                      "dependencies",
+                                      "self_check",
+                                      "switch",
+                                      "fetch",
+                                      "merge",
                                       "web_restart",
                                       "ready",
                                       "gateway_wait",
@@ -157223,6 +157389,78 @@
                                       "failed"
                                     ],
                                     "type": "string"
+                                  },
+                                  "started_at": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "format": "date-time"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ],
+                                    "description": "TAL-2841: when the step started; null while pending, absent on records from before step timings."
+                                  },
+                                  "finished_at": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "format": "date-time"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ],
+                                    "description": "TAL-2841: when the step finished or failed; null until then."
+                                  },
+                                  "detail": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "maxLength": 160
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ],
+                                    "description": "TAL-2841: the active step's current one-line status, such as the latest npm output line or what the Agent waits for."
+                                  },
+                                  "progress": {
+                                    "anyOf": [
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "done": {
+                                            "type": "integer",
+                                            "minimum": 0,
+                                            "maximum": 9007199254740991
+                                          },
+                                          "total": {
+                                            "type": "integer",
+                                            "minimum": -9007199254740991,
+                                            "maximum": 9007199254740991,
+                                            "exclusiveMinimum": 0
+                                          },
+                                          "unit": {
+                                            "enum": [
+                                              "bytes",
+                                              "objects"
+                                            ],
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "done",
+                                          "total",
+                                          "unit"
+                                        ]
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ],
+                                    "description": "TAL-2841: the active step's measured progress, when the job can count it."
                                   }
                                 },
                                 "required": [
@@ -157231,6 +157469,86 @@
                                   "state"
                                 ]
                               }
+                            },
+                            "output_tail": {
+                              "type": "array",
+                              "maxItems": 6,
+                              "items": {
+                                "type": "string",
+                                "maxLength": 160
+                              },
+                              "description": "TAL-2841: the last lines of npm and Git output while an update runs, redacted, oldest first."
+                            },
+                            "restart_waiting_for": {
+                              "type": "array",
+                              "maxItems": 24,
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "enum": [
+                                      "chat",
+                                      "run",
+                                      "terminal",
+                                      "scheduled"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  "label": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 160
+                                  },
+                                  "session_id": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "maxLength": 128
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "label",
+                                  "session_id"
+                                ]
+                              },
+                              "description": "TAL-2841: while the phase is `waiting_for_idle` or `restarting`, the running work the restart waits for; empty once nothing blocks it."
+                            },
+                            "from_version": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 80
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "TAL-2841: the version installed when the update started, once the job resolved it."
+                            },
+                            "to_version": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 80
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "TAL-2841: the version the update installs, once the job resolved it."
+                            },
+                            "started_at": {
+                              "type": "string",
+                              "format": "date-time",
+                              "description": "TAL-2841: when the update operation started."
                             },
                             "presents_dialog": {
                               "type": "boolean"
@@ -157761,13 +158079,20 @@
                     },
                     "steps": {
                       "type": "array",
-                      "maxItems": 8,
+                      "maxItems": 12,
                       "items": {
                         "type": "object",
                         "properties": {
                           "id": {
                             "enum": [
                               "install",
+                              "download",
+                              "verify",
+                              "dependencies",
+                              "self_check",
+                              "switch",
+                              "fetch",
+                              "merge",
                               "web_restart",
                               "ready",
                               "gateway_wait",
@@ -157790,6 +158115,78 @@
                               "failed"
                             ],
                             "type": "string"
+                          },
+                          "started_at": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "date-time"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "TAL-2841: when the step started; null while pending, absent on records from before step timings."
+                          },
+                          "finished_at": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "date-time"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "TAL-2841: when the step finished or failed; null until then."
+                          },
+                          "detail": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "maxLength": 160
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "TAL-2841: the active step's current one-line status, such as the latest npm output line or what the Agent waits for."
+                          },
+                          "progress": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "done": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "total": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991,
+                                    "exclusiveMinimum": 0
+                                  },
+                                  "unit": {
+                                    "enum": [
+                                      "bytes",
+                                      "objects"
+                                    ],
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "done",
+                                  "total",
+                                  "unit"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "TAL-2841: the active step's measured progress, when the job can count it."
                           }
                         },
                         "required": [
@@ -157798,6 +158195,86 @@
                           "state"
                         ]
                       }
+                    },
+                    "output_tail": {
+                      "type": "array",
+                      "maxItems": 6,
+                      "items": {
+                        "type": "string",
+                        "maxLength": 160
+                      },
+                      "description": "TAL-2841: the last lines of npm and Git output while an update runs, redacted, oldest first."
+                    },
+                    "restart_waiting_for": {
+                      "type": "array",
+                      "maxItems": 24,
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "enum": [
+                              "chat",
+                              "run",
+                              "terminal",
+                              "scheduled"
+                            ],
+                            "type": "string"
+                          },
+                          "label": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 160
+                          },
+                          "session_id": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "maxLength": 128
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "label",
+                          "session_id"
+                        ]
+                      },
+                      "description": "TAL-2841: while the phase is `waiting_for_idle` or `restarting`, the running work the restart waits for; empty once nothing blocks it."
+                    },
+                    "from_version": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 80
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "TAL-2841: the version installed when the update started, once the job resolved it."
+                    },
+                    "to_version": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 80
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "TAL-2841: the version the update installs, once the job resolved it."
+                    },
+                    "started_at": {
+                      "type": "string",
+                      "format": "date-time",
+                      "description": "TAL-2841: when the update operation started."
                     },
                     "presents_dialog": {
                       "type": "boolean"
@@ -158401,13 +158878,20 @@
                           },
                           "steps": {
                             "type": "array",
-                            "maxItems": 8,
+                            "maxItems": 12,
                             "items": {
                               "type": "object",
                               "properties": {
                                 "id": {
                                   "enum": [
                                     "install",
+                                    "download",
+                                    "verify",
+                                    "dependencies",
+                                    "self_check",
+                                    "switch",
+                                    "fetch",
+                                    "merge",
                                     "web_restart",
                                     "ready",
                                     "gateway_wait",
@@ -158430,6 +158914,78 @@
                                     "failed"
                                   ],
                                   "type": "string"
+                                },
+                                "started_at": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "format": "date-time"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ],
+                                  "description": "TAL-2841: when the step started; null while pending, absent on records from before step timings."
+                                },
+                                "finished_at": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "format": "date-time"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ],
+                                  "description": "TAL-2841: when the step finished or failed; null until then."
+                                },
+                                "detail": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "maxLength": 160
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ],
+                                  "description": "TAL-2841: the active step's current one-line status, such as the latest npm output line or what the Agent waits for."
+                                },
+                                "progress": {
+                                  "anyOf": [
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "done": {
+                                          "type": "integer",
+                                          "minimum": 0,
+                                          "maximum": 9007199254740991
+                                        },
+                                        "total": {
+                                          "type": "integer",
+                                          "minimum": -9007199254740991,
+                                          "maximum": 9007199254740991,
+                                          "exclusiveMinimum": 0
+                                        },
+                                        "unit": {
+                                          "enum": [
+                                            "bytes",
+                                            "objects"
+                                          ],
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "done",
+                                        "total",
+                                        "unit"
+                                      ]
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ],
+                                  "description": "TAL-2841: the active step's measured progress, when the job can count it."
                                 }
                               },
                               "required": [
@@ -158438,6 +158994,86 @@
                                 "state"
                               ]
                             }
+                          },
+                          "output_tail": {
+                            "type": "array",
+                            "maxItems": 6,
+                            "items": {
+                              "type": "string",
+                              "maxLength": 160
+                            },
+                            "description": "TAL-2841: the last lines of npm and Git output while an update runs, redacted, oldest first."
+                          },
+                          "restart_waiting_for": {
+                            "type": "array",
+                            "maxItems": 24,
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "enum": [
+                                    "chat",
+                                    "run",
+                                    "terminal",
+                                    "scheduled"
+                                  ],
+                                  "type": "string"
+                                },
+                                "label": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 160
+                                },
+                                "session_id": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "maxLength": 128
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "kind",
+                                "label",
+                                "session_id"
+                              ]
+                            },
+                            "description": "TAL-2841: while the phase is `waiting_for_idle` or `restarting`, the running work the restart waits for; empty once nothing blocks it."
+                          },
+                          "from_version": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 80
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "TAL-2841: the version installed when the update started, once the job resolved it."
+                          },
+                          "to_version": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 80
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "TAL-2841: the version the update installs, once the job resolved it."
+                          },
+                          "started_at": {
+                            "type": "string",
+                            "format": "date-time",
+                            "description": "TAL-2841: when the update operation started."
                           },
                           "presents_dialog": {
                             "type": "boolean"
@@ -158880,13 +159516,20 @@
                             },
                             "steps": {
                               "type": "array",
-                              "maxItems": 8,
+                              "maxItems": 12,
                               "items": {
                                 "type": "object",
                                 "properties": {
                                   "id": {
                                     "enum": [
                                       "install",
+                                      "download",
+                                      "verify",
+                                      "dependencies",
+                                      "self_check",
+                                      "switch",
+                                      "fetch",
+                                      "merge",
                                       "web_restart",
                                       "ready",
                                       "gateway_wait",
@@ -158909,6 +159552,78 @@
                                       "failed"
                                     ],
                                     "type": "string"
+                                  },
+                                  "started_at": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "format": "date-time"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ],
+                                    "description": "TAL-2841: when the step started; null while pending, absent on records from before step timings."
+                                  },
+                                  "finished_at": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "format": "date-time"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ],
+                                    "description": "TAL-2841: when the step finished or failed; null until then."
+                                  },
+                                  "detail": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "maxLength": 160
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ],
+                                    "description": "TAL-2841: the active step's current one-line status, such as the latest npm output line or what the Agent waits for."
+                                  },
+                                  "progress": {
+                                    "anyOf": [
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "done": {
+                                            "type": "integer",
+                                            "minimum": 0,
+                                            "maximum": 9007199254740991
+                                          },
+                                          "total": {
+                                            "type": "integer",
+                                            "minimum": -9007199254740991,
+                                            "maximum": 9007199254740991,
+                                            "exclusiveMinimum": 0
+                                          },
+                                          "unit": {
+                                            "enum": [
+                                              "bytes",
+                                              "objects"
+                                            ],
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "done",
+                                          "total",
+                                          "unit"
+                                        ]
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ],
+                                    "description": "TAL-2841: the active step's measured progress, when the job can count it."
                                   }
                                 },
                                 "required": [
@@ -158917,6 +159632,86 @@
                                   "state"
                                 ]
                               }
+                            },
+                            "output_tail": {
+                              "type": "array",
+                              "maxItems": 6,
+                              "items": {
+                                "type": "string",
+                                "maxLength": 160
+                              },
+                              "description": "TAL-2841: the last lines of npm and Git output while an update runs, redacted, oldest first."
+                            },
+                            "restart_waiting_for": {
+                              "type": "array",
+                              "maxItems": 24,
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "enum": [
+                                      "chat",
+                                      "run",
+                                      "terminal",
+                                      "scheduled"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  "label": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 160
+                                  },
+                                  "session_id": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "maxLength": 128
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "label",
+                                  "session_id"
+                                ]
+                              },
+                              "description": "TAL-2841: while the phase is `waiting_for_idle` or `restarting`, the running work the restart waits for; empty once nothing blocks it."
+                            },
+                            "from_version": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 80
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "TAL-2841: the version installed when the update started, once the job resolved it."
+                            },
+                            "to_version": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 80
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "TAL-2841: the version the update installs, once the job resolved it."
+                            },
+                            "started_at": {
+                              "type": "string",
+                              "format": "date-time",
+                              "description": "TAL-2841: when the update operation started."
                             },
                             "presents_dialog": {
                               "type": "boolean"
@@ -159443,13 +160238,20 @@
                     },
                     "steps": {
                       "type": "array",
-                      "maxItems": 8,
+                      "maxItems": 12,
                       "items": {
                         "type": "object",
                         "properties": {
                           "id": {
                             "enum": [
                               "install",
+                              "download",
+                              "verify",
+                              "dependencies",
+                              "self_check",
+                              "switch",
+                              "fetch",
+                              "merge",
                               "web_restart",
                               "ready",
                               "gateway_wait",
@@ -159472,6 +160274,78 @@
                               "failed"
                             ],
                             "type": "string"
+                          },
+                          "started_at": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "date-time"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "TAL-2841: when the step started; null while pending, absent on records from before step timings."
+                          },
+                          "finished_at": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "date-time"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "TAL-2841: when the step finished or failed; null until then."
+                          },
+                          "detail": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "maxLength": 160
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "TAL-2841: the active step's current one-line status, such as the latest npm output line or what the Agent waits for."
+                          },
+                          "progress": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "done": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "total": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991,
+                                    "exclusiveMinimum": 0
+                                  },
+                                  "unit": {
+                                    "enum": [
+                                      "bytes",
+                                      "objects"
+                                    ],
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "done",
+                                  "total",
+                                  "unit"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "TAL-2841: the active step's measured progress, when the job can count it."
                           }
                         },
                         "required": [
@@ -159480,6 +160354,86 @@
                           "state"
                         ]
                       }
+                    },
+                    "output_tail": {
+                      "type": "array",
+                      "maxItems": 6,
+                      "items": {
+                        "type": "string",
+                        "maxLength": 160
+                      },
+                      "description": "TAL-2841: the last lines of npm and Git output while an update runs, redacted, oldest first."
+                    },
+                    "restart_waiting_for": {
+                      "type": "array",
+                      "maxItems": 24,
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "enum": [
+                              "chat",
+                              "run",
+                              "terminal",
+                              "scheduled"
+                            ],
+                            "type": "string"
+                          },
+                          "label": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 160
+                          },
+                          "session_id": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "maxLength": 128
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "label",
+                          "session_id"
+                        ]
+                      },
+                      "description": "TAL-2841: while the phase is `waiting_for_idle` or `restarting`, the running work the restart waits for; empty once nothing blocks it."
+                    },
+                    "from_version": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 80
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "TAL-2841: the version installed when the update started, once the job resolved it."
+                    },
+                    "to_version": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 80
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "TAL-2841: the version the update installs, once the job resolved it."
+                    },
+                    "started_at": {
+                      "type": "string",
+                      "format": "date-time",
+                      "description": "TAL-2841: when the update operation started."
                     },
                     "presents_dialog": {
                       "type": "boolean"
@@ -159979,13 +160933,20 @@
                     },
                     "steps": {
                       "type": "array",
-                      "maxItems": 8,
+                      "maxItems": 12,
                       "items": {
                         "type": "object",
                         "properties": {
                           "id": {
                             "enum": [
                               "install",
+                              "download",
+                              "verify",
+                              "dependencies",
+                              "self_check",
+                              "switch",
+                              "fetch",
+                              "merge",
                               "web_restart",
                               "ready",
                               "gateway_wait",
@@ -160008,6 +160969,78 @@
                               "failed"
                             ],
                             "type": "string"
+                          },
+                          "started_at": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "date-time"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "TAL-2841: when the step started; null while pending, absent on records from before step timings."
+                          },
+                          "finished_at": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "date-time"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "TAL-2841: when the step finished or failed; null until then."
+                          },
+                          "detail": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "maxLength": 160
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "TAL-2841: the active step's current one-line status, such as the latest npm output line or what the Agent waits for."
+                          },
+                          "progress": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "done": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "total": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991,
+                                    "exclusiveMinimum": 0
+                                  },
+                                  "unit": {
+                                    "enum": [
+                                      "bytes",
+                                      "objects"
+                                    ],
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "done",
+                                  "total",
+                                  "unit"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "TAL-2841: the active step's measured progress, when the job can count it."
                           }
                         },
                         "required": [
@@ -160016,6 +161049,86 @@
                           "state"
                         ]
                       }
+                    },
+                    "output_tail": {
+                      "type": "array",
+                      "maxItems": 6,
+                      "items": {
+                        "type": "string",
+                        "maxLength": 160
+                      },
+                      "description": "TAL-2841: the last lines of npm and Git output while an update runs, redacted, oldest first."
+                    },
+                    "restart_waiting_for": {
+                      "type": "array",
+                      "maxItems": 24,
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "enum": [
+                              "chat",
+                              "run",
+                              "terminal",
+                              "scheduled"
+                            ],
+                            "type": "string"
+                          },
+                          "label": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 160
+                          },
+                          "session_id": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "maxLength": 128
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "label",
+                          "session_id"
+                        ]
+                      },
+                      "description": "TAL-2841: while the phase is `waiting_for_idle` or `restarting`, the running work the restart waits for; empty once nothing blocks it."
+                    },
+                    "from_version": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 80
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "TAL-2841: the version installed when the update started, once the job resolved it."
+                    },
+                    "to_version": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 80
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "TAL-2841: the version the update installs, once the job resolved it."
+                    },
+                    "started_at": {
+                      "type": "string",
+                      "format": "date-time",
+                      "description": "TAL-2841: when the update operation started."
                     },
                     "presents_dialog": {
                       "type": "boolean"
