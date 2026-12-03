@@ -3317,7 +3317,6 @@
 	"system_agent_backup_scanning": "Collecting files",
 	"system_agent_backup_start": "Back up Agent home",
 	"system_agent_backup_unavailable": "Backup unavailable",
-	"system_agent_installed_unchecked": "Not tested with this Talaria release.",
 	"system_agent_manual_hint": "Stops checking Hermes Agent. Agent updates always wait for you to apply them here.",
 	"system_agent_refresh_confirm": "Refresh and update",
 	"system_agent_refresh_title": "Refresh legacy dashboard?",

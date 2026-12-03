@@ -24,7 +24,7 @@ import { tmpdir } from 'node:os'
 import { delimiter, dirname, isAbsolute, join, resolve } from 'node:path'
 import type { Dict } from '../config/agent-config.js'
 import { dict } from '../config/agent-config.js'
-import { supportedAgents, validateReleaseInfo } from '../release.js'
+import { compareVersions, installedAgentSupport, SUPPORT_LABELS, supportedAgents, validateReleaseInfo, type AgentSupport, type SupportedAgent } from '../release.js'
 import { str } from '../util.js'
 import { atomicWriteText } from '../fs/atomic.js'
 import { readUpdateRollback, rollbackPaths } from './update-rollback.js'
@@ -538,13 +538,6 @@ function memoizeNpmRoot(npm: BuildRun): BuildRun {
   }
 }
 
-function compareVersions(installed: string, latest: string): number {
-  const a = installed.split('.').map(Number)
-  const b = latest.split('.').map(Number)
-  for (let i = 0; i < 3; i += 1) if (a[i] !== b[i]) return Math.sign((a[i] ?? 0) - (b[i] ?? 0))
-  return 0
-}
-
 /** The completed Stable npm releases an npm install at `installed` can move to, newest first. */
 const npmVersions = (release: PublishedRelease, installed: string): (WebRelease & { ref: string })[] =>
   release.versions.filter((v) => v.npm && compareVersions(v.version, installed) > 0).map((v) => ({ ...v, ref: v.version }))
@@ -962,6 +955,8 @@ async function agentTarget(path: string, git: GitRun, channel: Channel, version?
 export interface AgentUpdatePolicy {
   /** `sourceRevision`s of the verified Agent window (`sidecar/agent_support.json`). */
   supportedRevisions: readonly string[]
+  /** TAL-2833: the same window with versions, which name an installed Agent older than it as unsupported. */
+  supportedAgents?: readonly SupportedAgent[]
   /** The deployment pin, named in the confirmation identity. */
   supportedRevision: string
   supportedVersion: string
@@ -993,11 +988,9 @@ interface InterruptConsent { operator: string; channel: WebChannel; version: str
 /** TAL-1429: the Agent update waits for the gateways' own native drain instead of interrupting their work. */
 export const gatewayDrainDetail = (services: string[], seconds: number): string =>
   `Waiting for ${services.length ? services.join(', ') : 'the gateway'} to finish in-flight work before installing (up to ${String(Math.max(1, Math.ceil(seconds / 60)))} min).`
-type AgentSupport = 'supported' | 'unchecked'
 /** Only an exact verified revision is supported: a moved tag, a non-tag HEAD, Experimental `main` and a missing record are all unchecked. */
-const agentSupport = (sha: unknown, policy: AgentUpdatePolicy): AgentSupport =>
+const agentSupport = (sha: unknown, policy: AgentUpdatePolicy): Exclude<AgentSupport, 'unsupported'> =>
   typeof sha === 'string' && SHA.test(sha) && policy.supportedRevisions.includes(sha) ? 'supported' : 'unchecked'
-const SUPPORT_LABELS: Record<AgentSupport, string> = { supported: 'Supported', unchecked: 'Not tested with this Talaria' }
 /** One Agent revision's support and its one-line wording (TAL-946). */
 const supportOf = (sha: unknown, policy: AgentUpdatePolicy): { support: AgentSupport; support_label: string } => {
   const support = agentSupport(sha, policy)
@@ -1005,8 +998,10 @@ const supportOf = (sha: unknown, policy: AgentUpdatePolicy): { support: AgentSup
 }
 function agentWarning(info: Dict, policy: AgentUpdatePolicy): Dict {
   const { support, support_label } = supportOf(info.latest_sha, policy)
+  const window = policy.supportedAgents ?? policy.supportedRevisions.map((sourceRevision) => ({ releaseTag: '', version: '', sourceRevision }))
+  const installed = installedAgentSupport(window, info.current_sha, info.current_version)
   return { candidate_revision: info.latest_sha, supported_revision: policy.supportedRevision, supported_version: policy.supportedVersion,
-    support, support_label, current_support: agentSupport(info.current_sha, policy), unsupported: support === 'unchecked' }
+    support, support_label, current_support: installed.support, current_support_label: installed.label, unsupported: support === 'unchecked' }
 }
 function confirmAgent(info: Dict, policy?: AgentUpdatePolicy): Dict | null {
   // Ordinary apply handles its non-mutating no-op; force still cleans files at the same revision.
@@ -1681,8 +1676,9 @@ export class UpdateService {
   private agentPolicy(options: UpdateOptions = {}, force = false, retainRuntimeIntent = false): AgentUpdatePolicy {
     const supported = dict(this.deps.identity.release().compatibleAgent)
     const marker = agentSyncMarker(this.deps.agentDir(), this.deps.stateDir)
+    const window = supportedAgents(this.deps.webRoot)
     return {
-      supportedRevisions: supportedAgents(this.deps.webRoot).map((agent) => agent.sourceRevision),
+      supportedRevisions: window.map((agent) => agent.sourceRevision), supportedAgents: window,
       supportedRevision: str(supported.sourceRevision), supportedVersion: str(supported.version), ...(options.confirmedRevision ? { confirmedRevision: options.confirmedRevision } : {}),
       ...(this.deps.agentHomes ? { retainedStateHomes: this.deps.agentHomes } : {}),
       repairPending: Boolean(marker && existsSync(marker)),

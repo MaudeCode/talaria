@@ -419,6 +419,13 @@
         "[exec-True]"
       ]
     },
+    "tests/test_agent_services.py::test_lifecycle_session_verifies_on_an_agent_before_credential_binding": {
+      "layer": "compatibility",
+      "reason": "The release's secret scope, env_loader and dashboard_procs must resolve the owner's credentials into a session that a dashboard predating credential-bound sessions verifies, so Talaria can update off that Agent.",
+      "cases": [
+        ""
+      ]
+    },
     "tests/test_agent_services.py::test_native_lifecycle_credentials_are_scoped_and_preserve_decoding": {
       "layer": "compatibility",
       "reason": "The release's plugins.dashboard_auth.basic provider, env_loader and agent.secret_scope must give the owner's credentials precedence with native secret decoding, without leaking updater credentials across thread-scoped secret scopes.",

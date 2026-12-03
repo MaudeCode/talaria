@@ -1,5 +1,6 @@
 {
   "schemaVersion": 1,
+  "updateFrom": "0.23.0",
   "nativeContracts": {
     "served-local-policy-v1": [
       "8fc0374447313e276f6b9a2764bfc750190c966a",

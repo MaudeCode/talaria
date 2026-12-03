@@ -1903,7 +1903,7 @@ export const SystemHealthSchema = z.looseObject({
 })
 export const UpdateStateSchema = z.enum(['up_to_date', 'release_ready', 'commits_behind', 'local_changes', 'finish', 'manual', 'check_failed', 'off', 'unknown'])
 export type UpdateState = z.infer<typeof UpdateStateSchema>
-const AgentSupportSchema = z.enum(['supported', 'unchecked'])
+const AgentSupportSchema = z.enum(['supported', 'unchecked', 'unsupported'])
 export const UpdateVersionSchema = z.object({
   version: z.string().describe('The release as shown: the Agent tag or the Web release tag.'),
   ref: z.string().describe('What `updates.apply`/`updates.force` accept back as `version`: the Agent tag or the Web semver.'),
@@ -1921,7 +1921,8 @@ export const UpdateTargetSchema = z.looseObject({
   unsupported: z.boolean().optional().describe('Deprecated (TAL-350): `support === \'unchecked\'`, kept for older clients.'),
   support: AgentSupportSchema.optional().describe('Agent target only (TAL-350): `supported` when the target revision is exactly a release in the verified Agent window, else `unchecked`; an `unchecked` apply requires `confirmed_agent_revision`.'),
   support_label: z.string().optional().describe('Agent target only (TAL-946): `support` worded to fit one phone line.'),
-  current_support: AgentSupportSchema.optional().describe('Agent target only: the same classification for the installed Agent revision.'),
+  current_support: AgentSupportSchema.optional().describe('Agent target only: the installed Agent revision against the verified window; `unsupported` (TAL-2833) when it is a release older than the window\'s oldest, which only `current_support` reports.'),
+  current_support_label: z.string().nullable().optional().describe('Agent target only (TAL-2833): the note shown beside the installed Agent, null when `current_support` is `supported`.'),
   supported_revision: z.string().optional(), supported_version: z.string().optional(), candidate_revision: z.string().optional(), behind: z.number().nullable().optional(), current_sha: z.string().nullable().optional(), latest_sha: z.string().nullable().optional(), compare_url: z.string().optional(), repo_url: z.string().optional(), error: z.string().optional(), ok: z.boolean().optional(), manual_update: z.boolean().optional(), no_git: z.boolean().optional(), install_kind: z.literal('npm').optional(), npm: z.string().optional(), channel_switch: z.boolean().optional(), dirty: z.boolean().optional(), metadata_repair: z.boolean().optional(), release_url: z.string().optional(), ignored: z.boolean().optional(), stale_check: z.boolean().optional(), current_version: z.string().optional(),
   state: UpdateStateSchema.describe('TAL-559: the status clients word; `off` when checks are disabled or Agent updates are ignored.'),
   can_apply: z.boolean().describe('The apply action is available for this target.'),

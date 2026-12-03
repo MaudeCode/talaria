@@ -9,6 +9,7 @@ import base64
 import contextlib
 import hashlib
 import http.client
+import inspect
 import ipaddress
 import json
 import math
@@ -582,6 +583,10 @@ def _local_session(entry):
                 pass
         if len(key) < 16:
             return None  # The native provider refuses such a key, so no session can verify.
+        # Updating off an Agent older than credential-bound sessions authenticates to its dashboard here, so this
+        # outlives the support window until updateFrom passes it.  # agent-shim: dashboard-credential-binding
+        if 'credential_id' not in inspect.signature(basic.BasicAuthProvider).parameters:
+            return basic._sign({'sub': username, 'kind': 'access', 'exp': int(time.time()) + 60}, key)
         # The Agent derives the key from the configured credential; native _settings precedence:
         # an env password wins, then a password_hash, then a config-only plaintext password.
         password_hash = setting('PASSWORD_HASH', 'password_hash')

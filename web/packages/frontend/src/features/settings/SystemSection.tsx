@@ -162,7 +162,7 @@ export function SystemSection() {
             action={canManage && agentUpdate?.can_apply ? <IconButton variant="default" label={applyAgent.isPending && !applyAgent.variables.version ? m.update_updating() : m.system_apply_agent_update()} onClick={() => applyAgent.mutate({})} disabled={applyAgent.isPending}><CircleArrowUp aria-hidden="true" /></IconButton> : null}
             folded={canManage ? agentUpdate?.versions.filter((v) => v.folded) : undefined} install={install(applyAgent)}
             support={agentUpdate?.can_apply ? supportOf(agentUpdate) : null}
-            installedNote={agentUpdate?.current_support === 'unchecked' ? m.system_agent_installed_unchecked() : null}
+            installedNote={agentUpdate?.current_support_label ?? null}
             summary={agentUpdate?.summary_available ? <UpdateSummary target="agent" name={AGENT} info={agentUpdate} /> : null} />
         </div></div>
       </SettingsGroup>

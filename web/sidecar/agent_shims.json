@@ -2,6 +2,15 @@
   "schemaVersion": 1,
   "shims": [
     {
+      "id": "dashboard-credential-binding",
+      "lastRequired": "0.23.1",
+      "path": "update",
+      "summary": "Agent v0.23.1 and older sign dashboard sessions with the secret alone; the update's lifecycle session must verify there to update off it.",
+      "tests": [
+        "web/sidecar/tests/test_agent_services.py"
+      ]
+    },
+    {
       "id": "pre-module-move-test-imports",
       "lastRequired": "0.23.5",
       "summary": "The approval queue, consent prompt, delegation config and bridge dispatch test probes use their old module paths on Agent v0.23.4 and v0.23.5.",
