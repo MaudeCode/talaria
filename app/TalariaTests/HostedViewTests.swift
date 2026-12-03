@@ -1516,6 +1516,45 @@ final class SettingsRootHostedTests: XCTestCase {
         let covered = await awaitCondition { self.element("settings-category-appearance", in: window) == nil }
         XCTAssertTrue(covered, "The page replaces the list")
     }
+
+    func testFoldingKeepsAPageOpenedWithoutARoute() async throws {
+        let window = try hostWindow(SettingsNavigationHarness(), size: HostedSize.duoInner)
+        let link = try await requireElement(in: window) { $0.accessibilityLabel == "Open nested" }
+        XCTAssertTrue(HostedAccessibility.activate(link))
+        let token = try await requireElement(in: window) { HostedAccessibility.identifier(of: $0) == "nested-token" }.accessibilityLabel
+        for (sizeClass, name) in [(UIUserInterfaceSizeClass.compact, "compact"), (.regular, "regular")] {
+            window.traitOverrides.horizontalSizeClass = sizeClass
+            let laidOut = await awaitCondition {
+                HostedAccessibility.element(in: window, identifier: "harness-width")?.accessibilityLabel == name
+            }
+            XCTAssertTrue(laidOut, "Settings lays out for \(name) width")
+            XCTAssertEqual(HostedAccessibility.element(in: window, identifier: "nested-token")?.accessibilityLabel, token,
+                           "The nested page and its state survive the change to \(name) width")
+        }
+    }
+}
+
+/// `SettingsNavigation` with a category page that pushes a page without a route, as Models pushes its default-model
+/// picker; the pushed page keeps a token in its own state, so a rebuilt page shows a new one.
+private struct SettingsNavigationHarness: View {
+    @State private var path: [SettingsPane] = []
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+
+    var body: some View {
+        SettingsNavigation(path: $path, close: {}) { _ in
+            Text("Settings list")
+        } page: { _ in
+            NavigationLink("Open nested") { NestedPage() }
+        }
+        .overlay(alignment: .bottom) {
+            Text(horizontalSizeClass == .compact ? "compact" : "regular").accessibilityIdentifier("harness-width")
+        }
+    }
+
+    private struct NestedPage: View {
+        @State private var token = UUID().uuidString
+        var body: some View { Text(token).accessibilityIdentifier("nested-token") }
+    }
 }
 
 extension XCTestCase {

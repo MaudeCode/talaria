@@ -15,27 +15,48 @@ struct SettingsNavigation<Root: View, Page: View>: View {
     static var firstPane: SettingsPane { .category(SettingsCategory.rootCategories[0]) }
 
     var body: some View {
-        if horizontalSizeClass == .regular {
-            let selection = path.first ?? Self.firstPane
-            // Two stacks side by side rather than NavigationSplitView: in a sheet as narrow as the unfolded Duo's,
-            // the split view overlays its list on the page or collapses it behind a sidebar button.
-            HStack(spacing: 0) {
-                NavigationStack {
-                    closable(root(Binding { selection } set: { path = [$0 ?? Self.firstPane] }))
-                }
-                .frame(width: 300)
+        let regular = horizontalSizeClass == .regular
+        // One page stack in one place at both widths, so a fold keeps every open page, including those a page pushes
+        // without a route (a picker and its draft). At regular width the list moves out of that stack into a column
+        // beside it. Two stacks rather than NavigationSplitView: in a sheet as narrow as the unfolded Duo's, the split
+        // view overlays its list on the page or collapses it behind a sidebar button.
+        HStack(spacing: 0) {
+            if regular {
+                NavigationStack { closable(root(selection(regular: true))) }
+                    .frame(width: 300)
                 Divider().ignoresSafeArea()
-                NavigationStack(path: Binding { Array(path.dropFirst()) } set: { path = [selection] + $0 }) {
-                    pushed(selection)
-                        .navigationDestination(for: SettingsPane.self) { pushed($0) }
+            }
+            NavigationStack(path: regular ? Binding { openPath } set: { path = $0.isEmpty ? [openPath[0]] : $0 } : $path) {
+                Group {
+                    if regular { Color.clear } else { closable(root(selection(regular: false))) }
                 }
-                .id(selection)
+                .navigationDestination(for: SettingsPane.self) { pane in
+                    if regular {
+                        // The list beside the page is the way back from a category's own page.
+                        pushed(pane).navigationBarBackButtonHidden(pane == openPath[0])
+                    } else {
+                        closable(pushed(pane))
+                    }
+                }
             }
-        } else {
-            NavigationStack(path: $path) {
-                closable(root(Binding { path.first } set: { path = $0.map { [$0] } ?? [] }))
-                    .navigationDestination(for: SettingsPane.self) { closable(pushed($0)) }
-            }
+        }
+        // The page open at regular width stays in `path`, so a fold to compact width keeps it pushed over the list.
+        .onChange(of: regular, initial: true) { _, isRegular in
+            if isRegular, path.isEmpty { path = [Self.firstPane] }
+        }
+    }
+
+    /// The route at regular width, which always has a page open.
+    private var openPath: [SettingsPane] { path.isEmpty ? [Self.firstPane] : path }
+
+    /// The list's selection: picking a category opens its page in place of the last one, without a push animation.
+    private func selection(regular: Bool) -> Binding<SettingsPane?> {
+        Binding {
+            regular ? openPath[0] : path.first
+        } set: { pane in
+            var transaction = Transaction()
+            transaction.disablesAnimations = regular
+            withTransaction(transaction) { path = pane.map { [$0] } ?? (regular ? [Self.firstPane] : []) }
         }
     }
 
