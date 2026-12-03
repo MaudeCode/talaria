@@ -429,9 +429,13 @@ save. The Agent owns account proof, locks, backoff and credential cleanup. On 0.
 record to its profile rather than an account, the status read shows a claimed result only when its
 account email matches the signed-in one; a missing email on either side hides it. Sidecar
 shutdown, source drift and dependency/source mutation retirement join the worker before releasing
-custody; retained work remains resumable by a fresh process. Missing modules on older Agents are
+custody; retained work remains resumable by a fresh process. A runtime loaded while a repair obligation
+is owed holds its worker and refuses Agent work but stays loaded for recovery to acknowledge; the worker
+starts on the first Agent call after the obligation clears. An obligation that appears under a running
+worker still retires the runtime. Missing modules on older Agents are
 supported and skip worker retirement. Recovery acknowledges a matching ready runtime after reconnect
-before starting another repair. A present worker that fails startup makes the Agent import incompatible.
+before starting another repair. A present worker that fails startup makes the Agent import incompatible;
+a held worker that fails to start retires the runtime.
 OAuth and connector status reads do not dispatch retries.
 
 ## 5. Frontend

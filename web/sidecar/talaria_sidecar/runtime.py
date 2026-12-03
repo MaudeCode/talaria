@@ -367,6 +367,7 @@ class AgentRuntime:
         self.import_error: str | None = None
         self._lock = threading.Lock()
         self._handoff = None
+        self._held_handoff = None
         self._retired = False
 
     # ── loading ───────────────────────────────────────────────────────────
@@ -401,10 +402,10 @@ class AgentRuntime:
                     # Retain custody even when startup raises after creating its thread.
                     if not callable(handoff.start_worker) or not callable(handoff.stop_worker):
                         raise RuntimeError("Native handoff lifecycle API is incomplete")
-                    self._handoff = handoff
-                    if not handoff.start_worker().is_alive():
-                        raise RuntimeError("Native handoff worker did not start")
-                    _start_profile_handoffs(handoff)
+                    if self.web_repair_state() == "absent":
+                        self._start_handoff(handoff)
+                    else:
+                        self._held_handoff = handoff  # No native writes until recovery is acknowledged.
             except Exception as exc:  # noqa: BLE001 - reported as a handshake condition
                 self._stop_handoff()
                 self.import_error = f"{type(exc).__name__}: {exc}"
@@ -423,6 +424,29 @@ class AgentRuntime:
                 except Exception:  # noqa: BLE001 - the Agent stays usable without Talaria's own tools
                     log.warning("%s toolset registration failed", toolset.TOOLSET, exc_info=True)
 
+    def _start_handoff(self, handoff) -> None:
+        self._handoff = handoff
+        if not handoff.start_worker().is_alive():
+            raise RuntimeError("Native handoff worker did not start")
+        _start_profile_handoffs(handoff)
+
+    def _release_held_handoff(self) -> None:
+        """Start the worker a runtime loaded under a repair obligation held back, once nothing is owed."""
+        if self._held_handoff is None:
+            return
+        with self._lock:
+            if self._held_handoff is None or self.web_repair_state() != "absent":
+                return
+            handoff, self._held_handoff = self._held_handoff, None
+            try:
+                self._start_handoff(handoff)
+            except Exception:
+                # Like a failed load: only a fresh process may try again.
+                self._stop_handoff()
+                self._retired = True
+                self.loaded = False
+                raise
+
     def _stop_handoff(self) -> None:
         _stop_profile_handoffs()
         if self._handoff is not None:
@@ -433,10 +457,11 @@ class AgentRuntime:
     def retire(self) -> None:
         """Release native background writes; only a fresh process may own them again."""
         with self._lock:
-            if self._handoff is None:
+            if self._handoff is None and self._held_handoff is None:
                 return
             self._retired = True
             self.loaded = False
+            self._held_handoff = None
             self._stop_handoff()
 
     @property
@@ -520,10 +545,14 @@ class AgentRuntime:
         """Refuse Agent work until source drift or a durable Web update obligation is reconciled."""
         repair = self.web_repair_state()
         if repair != "absent":
-            self.retire()
+            # A runtime loaded under the obligation holds its worker and stays loaded for recovery to acknowledge;
+            # one whose native work was already running when the obligation appeared is retired.
+            if self._held_handoff is None:
+                self.retire()
             raise AgentRuntimeStale("unknown" if repair == "unknown" else self.update_transaction_state())
         if self.is_stale():
             raise AgentRuntimeStale(self.update_transaction_state(), source_changed=self._source_changed)
+        self._release_held_handoff()
 
     # ── handshake ─────────────────────────────────────────────────────────
     def describe(self) -> dict:

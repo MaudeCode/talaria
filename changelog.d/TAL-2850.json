@@ -1,0 +1,10 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Automatic recovery after an Agent update now finishes instead of restarting the Agent connection over and over, so chat comes back.",
+      "highlight": false,
+      "components": ["web"]
+    }
+  ]
+}
