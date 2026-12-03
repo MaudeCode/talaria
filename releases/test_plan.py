@@ -25,7 +25,7 @@ class PlanTests(unittest.TestCase):
         self.git("commit", "-m", "synthetic base")
         base = self.git("rev-parse", "HEAD")
         repository = Path(__file__).resolve().parents[1]
-        for name in ("app/Talaria/Resources/Info.plist", "web/sidecar/agent_dependency.json",
+        for name in ("app/Talaria/Resources/Info.plist", "web/sidecar/agent_dependency.json", "web/sidecar/agent_support.json",
                      "web/contract_versions.json", "relay/convex/releaseInfo.json"):
             target = self.root / name
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -115,6 +115,42 @@ class PlanTests(unittest.TestCase):
         self.git("tag", "-f", "web-v2.0.0", source)
         with self.assertRaisesRegex(ValueError, "tag moved"):
             resolve(self.root, request, previous)
+
+    def support_record(self):
+        return json.loads((self.root / "web/sidecar/agent_support.json").read_text())
+
+    def test_a_plan_publishes_the_agent_window_of_the_web_source_it_releases(self):
+        """TAL-2834: release metadata names the Agent releases its Web verifies, read at that Web's own source, beside `agent`."""
+        window = [{key: entry[key] for key in ("releaseTag", "version", "sourceRevision")} for entry in self.support_record()["releases"]]
+        first = resolve(self.root, self.request)
+        previous = assemble(first, self.receipts(first, published=True), self.notes, complete=True)
+        self.assertEqual(previous["agentSupport"], window)
+        # Servers compare `agent` with an installed package's compatibleAgent, so it stays the pin alone.
+        pin = json.loads((self.root / "web/sidecar/agent_dependency.json").read_text())
+        self.assertEqual(previous["agent"], {**pin["x-talaria"], "image": pin["services"]["hermes-agent"]["image"]})
+        record = self.support_record()
+        record["releases"] = record["releases"][1:]
+        (self.root / "web/sidecar/agent_support.json").write_text(json.dumps(record))
+        self.git("commit", "-am", "narrower window on a later source")
+        source = self.git("rev-parse", "HEAD")
+        self.git("tag", "-a", "app-v1.1.0", "-m", "synthetic App tag")
+        request = {**self.request, "sourceRevision": source, "tags": {**self.tags, "app": "app-v1.1.0"}}
+        legacy = deepcopy(previous)
+        del legacy["agentSupport"]
+        for prior in (previous, legacy):
+            plan = resolve(self.root, request, prior)
+            self.assertFalse(plan["changed"]["web"])
+            self.assertEqual(assemble(plan, self.receipts(plan), self.notes, prior)["agentSupport"], window)
+
+    def test_a_plan_refuses_a_web_source_without_a_valid_agent_window(self):
+        for attempt, releases in enumerate(([], [{"releaseTag": "v0.23.4", "version": "0.23", "sourceRevision": "a" * 40}]), 1):
+            record = self.support_record()
+            record["releases"] = releases
+            (self.root / "web/sidecar/agent_support.json").write_text(json.dumps(record))
+            self.git("commit", "-qam", "broken window")
+            with self.subTest(releases=releases), self.assertRaisesRegex(ValueError, "Agent window"):
+                tags = {name: f"{name}-v9.{attempt}.0" for name in COMPONENTS}
+                resolve(self.root, {**self.request, "sourceRevision": self.git("rev-parse", "HEAD"), "tags": tags})
 
     def test_publication_readback_cannot_substitute_other_artifacts(self):
         plan = resolve(self.root, self.request)

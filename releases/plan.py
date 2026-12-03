@@ -33,6 +33,17 @@ def read_at(root, source, path):
     return plistlib.loads(raw) if path.endswith(".plist") else json.loads(raw)
 
 
+def agent_window(root, source):
+    """TAL-2834: the Agent releases the Web at `source` verifies, as release metadata publishes them: its
+    `web/sidecar/agent_support.json` `releases`, read at that source and never copied from an earlier manifest."""
+    window = [{key: entry.get(key) for key in ("releaseTag", "version", "sourceRevision")}
+              for entry in read_at(root, source, "web/sidecar/agent_support.json").get("releases") or []]
+    errors = list(Draft202012Validator({"$defs": SCHEMA["$defs"], "$ref": "#/$defs/agentWindow"}).iter_errors(window))
+    if errors:
+        raise ValueError(f"the Web source {source} must name a valid Agent window: {errors[0].message}")
+    return window
+
+
 def validate_request(request):
     required = {"sourceRevision", "tags", "relayDeploymentId"}
     if not isinstance(request, dict) or set(request) != required:
@@ -118,6 +129,8 @@ def resolve(root, request, previous=None):
                 plan["contracts"][contract][name] = deepcopy(capabilities[contract])
     if not any(plan["changed"].values()):
         raise ValueError("select at least one changed component")
+    # TAL-2834: beside `agent`, never in it: servers compare `agent` with an installed package's compatibleAgent.
+    plan["agentSupport"] = agent_window(root, plan["components"]["web"]["sourceRevision"])
     for key in ("contracts", "agent"):
         Draft202012Validator({"$defs": SCHEMA["$defs"], **SCHEMA["properties"][key]}).validate(plan[key])
     require_compatible_contracts(plan["contracts"], previous)
@@ -127,7 +140,7 @@ def resolve(root, request, previous=None):
 def assemble(plan, receipts, notes, previous=None, *, complete=False):
     """Combine job outputs; missing/failed gates cannot become a completed set."""
     document = {"schemaVersion": 1, "status": "complete" if complete else "candidate",
-                **{key: deepcopy(plan[key]) for key in ("releaseSet", "previousReleaseSet", "components", "contracts", "agent")},
+                **{key: deepcopy(plan[key]) for key in ("releaseSet", "previousReleaseSet", "components", "contracts", "agent", "agentSupport")},
                 "notes": deepcopy(notes), "evidence": []}
     document["notes"]["combined"] = "\n\n".join(f"## {name.title()}\n\n{notes[name].strip()}" for name in COMPONENTS)
     # Artifact download order is not job execution order. Build identities must

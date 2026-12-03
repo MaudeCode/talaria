@@ -13,7 +13,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from build import CONTRACTS, bundled_peers, experimental_component, require_bundled_contracts
-from experimental import MOVING, NIGHTLY, moves_forward, newest_published, pruned, publish_base
+from experimental import AGENT_SUPPORT, MOVING, NIGHTLY, moves_forward, newest_published, pruned, publish_base, push
 from plan import git
 
 REPOSITORY = Path(__file__).resolve().parents[1]
@@ -205,6 +205,31 @@ class ExperimentalTests(unittest.TestCase):
             publish_base(before)
         with fetched(stdout="{}"), self.assertRaisesRegex(ValueError, "annotation"):
             publish_base(before)
+
+    def test_push_annotates_the_agent_window_the_build_verified(self):
+        """TAL-2834: a server reads a candidate's Agent window from the artifact before installing it."""
+        build = self.root / "build"
+        (build / "npm").mkdir(parents=True)
+        window = [{"releaseTag": "v0.23.4", "version": "0.23.4", "sourceRevision": "a" * 40}]
+        result = {"sourceRevision": "b" * 40, "version": "1.2.3-exp.bbbbbbbbbbbb", "tarball": "web.tgz"}
+        for extra, pushed in (({"agentSupport": window}, True), ({}, False), ({"agentSupport": []}, False)):
+            (build / "build-result.json").write_text(json.dumps({**result, **extra}))
+            calls = []
+            def run(args, **kwargs):
+                calls.append(args)
+                return subprocess.CompletedProcess(args, 1)
+            with self.subTest(pushed=pushed), patch("experimental.subprocess.run", side_effect=run):
+                if not pushed:
+                    with self.assertRaisesRegex(ValueError, "Agent window"):
+                        push(build)
+                    self.assertEqual(calls, [])
+                    continue
+                push(build)
+                oras = calls[-1]
+                self.assertEqual(oras[:2], ["oras", "push"])
+                self.assertIn(f"{AGENT_SUPPORT}={json.dumps(window, separators=(',', ':'))}", oras)
+                self.assertIn(f"org.opencontainers.image.revision={'b' * 40}", oras)
+                self.assertIn("org.opencontainers.image.version=1.2.3-exp.bbbbbbbbbbbb", oras)
 
     def test_retention_keeps_the_newest_fifty_and_the_experimental_target(self):
         def versions(moving, nightly=None):

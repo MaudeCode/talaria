@@ -16,6 +16,7 @@ PACKAGE = "orgs/MaudeCode/packages/container/talaria-web-experimental"
 ARTIFACT_TYPE = "application/vnd.maudecode.talaria-web.experimental.v1"
 LAYER_TYPE = "application/vnd.maudecode.talaria-web.npm.tgz"
 REVISION = "org.opencontainers.image.revision"
+AGENT_SUPPORT = "io.github.maudecode.talaria.agent-support"
 MOVING = "experimental"
 NIGHTLY = "nightly"
 RETAINED = 50
@@ -77,11 +78,16 @@ def publish_base(fallback):
 def push(build):
     result = load(build / "build-result.json")
     source, version = result["sourceRevision"], result["version"]
+    # TAL-2834: a server reads a candidate's Agent window from this annotation before it installs the build.
+    window = result.get("agentSupport")
+    if not isinstance(window, list) or not window:
+        raise ValueError("an Experimental build must carry its Agent window")
     reference = f"{REGISTRY}:sha-{source}"
     # sha- tags are immutable: a rerun keeps the first artifact rather than replacing it.
     if subprocess.run(["oras", "resolve", reference], capture_output=True, check=False).returncode:
         subprocess.run(["oras", "push", reference, "--artifact-type", ARTIFACT_TYPE,
                         "--annotation", f"{REVISION}={source}", "--annotation", f"org.opencontainers.image.version={version}",
+                        "--annotation", f"{AGENT_SUPPORT}={json.dumps(window, separators=(',', ':'))}",
                         f"{result['tarball']}:{LAYER_TYPE}"], cwd=build / "npm", check=True)
 
 
