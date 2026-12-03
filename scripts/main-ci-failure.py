@@ -39,7 +39,7 @@ MAX_NAME = 200
 # The first segment of a job name routes it to the component check that reproduces it.
 COMPONENTS = {"App": "app", "App tooling": "app", "web": "web", "web-docker": "docker", "relay": "relay",
               "Web contract probe": "contracts", "tooling": "tooling", CHANGES: "tooling",
-              GATE: "tooling"}
+              GATE: "tooling", "Experimental Web": "tooling"}
 
 
 class GitHub:
@@ -142,7 +142,7 @@ GATES = {GATE, "release / build-gate"}
 # own templates, filled only with values that passed cross(). A field SHAPES does not list never leaves.
 TEST_ID = r"(?:TalariaTests|TalariaKitTests)/[A-Za-z_]\w*/test\w*|e2e/(?!.*\.\.)[\w./-]+\.spec\.ts(?::[1-9][0-9]{0,5})?"
 KNOWN_JOBS = {*COMPONENTS, *GATES, "tooling / Repository Tooling", "App / App build", "App / App package tests",
-              "relay / check"}
+              "relay / check", "Experimental Web / Publish Experimental Web", "Experimental Web / Advance experimental"}
 RELEASE_JOBS = {f"release / {name}" for name in (
     "prepare", "candidate", "tag", "publish-set", "web-build", "web-publish", "relay-build", "relay-publish",
     "bridge-build", "bridge-publish", "app-dry-build", "Publish iOS app", "app-signed-build / Build signed iOS release")}

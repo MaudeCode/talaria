@@ -344,18 +344,43 @@ class RoutingTests(unittest.TestCase):
                      "tooling": {"result": "success"}}
             needs.update({job: {"result": "success" if suites & selected else "skipped"} for job, suites in job_suites.items()})
             routing.check_results(needs)
+            web = ("changes", "tooling", *routing.WEB_ARTIFACT_JOBS)
+            # Experimental Web waits on its own jobs only: the App, App tooling and Relay may fail or be absent.
+            routing.check_results({job: needs[job] for job in web}, routing.WEB_ARTIFACT_JOBS)
             for job in needs:
                 for result in ("failure", "cancelled"):
                     broken = deepcopy(needs)
                     broken[job]["result"] = result
                     with self.subTest(selected=selected, failed_job=job, result=result), self.assertRaises(ValueError):
                         routing.check_results(broken)
+                    with self.subTest(selected=selected, failed_job=job, result=result, jobs="web"):
+                        if job in web:
+                            with self.assertRaises(ValueError):
+                                routing.check_results(broken, routing.WEB_ARTIFACT_JOBS)
+                        else:
+                            routing.check_results(broken, routing.WEB_ARTIFACT_JOBS)
             for job, suites in job_suites.items():
                 if suites & selected:
                     broken = deepcopy(needs)
                     broken[job]["result"] = "skipped"
                     with self.assertRaises(ValueError):
                         routing.check_results(broken)
+                    if job in routing.WEB_ARTIFACT_JOBS:
+                        with self.assertRaises(ValueError):
+                            routing.check_results(broken, routing.WEB_ARTIFACT_JOBS)
+        # CI's Experimental Web job hands the called workflow exactly the results this set checks; a job missing from its
+        # needs would make every check an error, never a pass.
+        ci = (SCRIPT.parents[1] / ".github/workflows/ci.yml").read_text()
+        needs_line = re.search(r"needs: \[(.*)\]", routing.workflow_parts(ci)[("job", "experimental")])
+        self.assertEqual(set(needs_line[1].split(", ")), {"changes", "tooling", *routing.WEB_ARTIFACT_JOBS})
+        # The publish step skips on status 3, the checks' verdict, and fails on any other status, the checker's own error.
+        failed = deepcopy(needs)
+        failed["web"]["result"] = "failure"
+        for ci_needs, status in ((needs, 0), (failed, routing.CHECKS_FAILED), ({"changes": needs["changes"]}, 1)):
+            with self.subTest(status=status):
+                run = subprocess.run([sys.executable, SCRIPT, "--check-results=web"], capture_output=True,
+                                     env={**os.environ, "CI_NEEDS": json.dumps(ci_needs)})
+                self.assertEqual(run.returncode, status, run.stderr)
         # Missing classifier outputs must require the full set, never silently skip.
         needs["changes"]["outputs"] = {}
         needs["app"]["result"] = "skipped"
@@ -649,6 +674,8 @@ class RealDiffTests(unittest.TestCase):
                                           "      web_agent_image_base: z"), {"web_agent_image", "tooling"}),
             ("the Agent image call", ("  gate:", "  web-agent-image:\n    uses: ./.github/workflows/web-verify.yml\n"
                                       "  gate:"), {"web_agent_image", "tooling"}),
+            ("the Experimental Web call", ("  gate:", "  experimental:\n    uses: ./.github/workflows/web-experimental.yml\n"
+                                          "    with:\n      needs: x\n  gate:"), {"tooling"}),
             ("the trigger", ("on: push", "on: pull_request"), ci),
             ("a job's name", ("  app-tooling:", "  renamed-tooling:"), ci),
             ("an added job", ("  gate:", "  extra:\n    runs-on: ubuntu-latest\n  gate:"), ci),
