@@ -1408,8 +1408,11 @@ describe('Web source updates (test_tal203_source_update.py)', () => {
     expect(h.version()).toBe('2.0.0')
   })
 
-  it('waits to install automatically while the installed Agent is unknown (TAL-2835)', async () => {
-    let agent: VerifiedUpdateIdentity | null = null
+  it.each([
+    ['no describe', null],
+    ['a describe without an Agent identity', { revision: null, version: null }],
+  ] as const)('waits to install automatically while the installed Agent is unknown: %s (TAL-2835)', async (_case, unknown) => {
+    let agent: VerifiedUpdateIdentity | null = unknown
     const n = notices()
     const h = stableHistory({ windows: WINDOWS, agent: () => agent, autoApply: () => true, autoNotification: n.autoNotification })
     expect(await h.svc.autoApplyOnce()).toMatchObject({ agent_support: 'unchecked' })

@@ -2063,7 +2063,8 @@ export class UpdateService {
       if (readUpdateRollback(this.deps.stateDir)?.failedVersion === latest) return web
       // TAL-2835: never past the installed Agent: Stable takes the newest version that keeps it supported, otherwise the update holds.
       // A candidate with a window waits while the Agent cannot be read (web/AGENTS.md: unknown is not allowed).
-      if (web.agent_support !== 'unknown' && this.deps.installedAgent && !this.deps.installedAgent()) {
+      const installed = this.deps.installedAgent?.()
+      if (web.agent_support !== 'unknown' && this.deps.installedAgent && !installed?.revision && !installed?.version) {
         this.deps.log('[updates] automatic Web update waits: the installed Hermes Agent is not known yet.')
         return web
       }
