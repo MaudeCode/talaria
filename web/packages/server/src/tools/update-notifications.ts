@@ -3,7 +3,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { readDocument } from '../sessions/storage/document.js'
 import type { DocumentBackend } from '../sessions/storage/backend.js'
 import type { SessionInfo } from '../auth/store.js'
-import { personIdentity } from '../auth/person.js'
+import { personIdentity, personMaySee, type PersonAccess } from '../auth/person.js'
 import { str } from '../util.js'
 import type { GatewayProcess } from './health.js'
 import type { ServerNotice } from '../sessions/notify/channel.js'
@@ -181,18 +181,24 @@ const JOB_PLANS: Record<UpdateNotificationTarget, [UpdateStepId, string, string]
 const PROGRESS_WRITE_MS = 500
 const OUTPUT_TAIL_LINES = 6
 const LINE_LIMIT = 160
+const AGENT_RUN: UpdateRestartWait = { kind: 'run', label: 'Agent run', session_id: null }
+/** TAL-2841: a chat the viewer may not see (person isolation, TAL-48) is shown as running work, without its title or id. */
+const visibleWait = (access: PersonAccess | undefined, { owner_person_id: owner, ...wait }: RestartWaitEntry): UpdateRestartWait =>
+  wait.kind !== 'chat' || personMaySee(access, owner) ? wait : { ...AGENT_RUN }
 /** TAL-2841: one line of job output or status as clients may see it: secrets redacted, one line, bounded. */
 const safeLine = (value: string): string => safeText(sanitizeGitDiagnostic(redactString(value), 2000), '', LINE_LIMIT)
 const safeVersion = (value: unknown): string | null => safeText(value, '', 80) || null
+/** TAL-2841: a restart wait with the person who owns its chat, which decides who may see the chat's title. */
+export type RestartWaitEntry = UpdateRestartWait & { owner_person_id?: string | null }
 /** TAL-2841: the running Web work a Talaria Web restart waits for. A chat is named by its title; other work by its kind. */
-export async function describeRestartBlockers(blockers: RestartBlockers, chat: (streamId: string) => Promise<{ session_id: string; title: string | null } | null>): Promise<UpdateRestartWait[]> {
-  const waits: UpdateRestartWait[] = []
+export async function describeRestartBlockers(blockers: RestartBlockers, chat: (streamId: string) => Promise<{ session_id: string; title: string | null; owner_person_id?: string | null } | null>): Promise<RestartWaitEntry[]> {
+  const waits: RestartWaitEntry[] = []
   const sessions = new Set<string>()
   for (const id of new Set([...blockers.blocking_stream_ids, ...blockers.blocking_run_ids])) {
     const found = await chat(id).catch(() => null)
     if (found && sessions.has(found.session_id)) continue
     if (found) sessions.add(found.session_id)
-    waits.push(found ? { kind: 'chat', label: safeText(found.title, 'Untitled chat', LINE_LIMIT), session_id: found.session_id.slice(0, 128) } : { kind: 'run', label: 'Agent run', session_id: null })
+    waits.push(found ? { kind: 'chat', label: safeText(found.title, 'Untitled chat', LINE_LIMIT), session_id: found.session_id.slice(0, 128), owner_person_id: found.owner_person_id ?? null } : AGENT_RUN)
   }
   const others = (count: number | undefined, wait: UpdateRestartWait): UpdateRestartWait[] => Array.from({ length: Math.min(8, Math.max(0, count ?? 0)) }, () => wait)
   return [...waits, ...others(blockers.active_terminals, { kind: 'terminal', label: 'Terminal', session_id: null }), ...others(blockers.active_cron_jobs, { kind: 'scheduled', label: 'Scheduled task', session_id: null })].slice(0, 24)
@@ -289,9 +295,10 @@ export class UpdateNotificationStore {
   /** TAL-2841: when each update's progress last reached the document store. */
   private readonly progressWrites = new Map<string, number>()
   /** TAL-2841: what this server's pending Talaria Web restart waits for, as its wait last read it. */
-  private webRestartWaits: UpdateRestartWait[] = []
+  private webRestartWaits: RestartWaitEntry[] = []
 
-  constructor(private readonly documents: DocumentBackend, private readonly now: () => Date = () => new Date()) {
+  /** `personAccess` reads the current request's session authority (TAL-48); undefined while isolation is off. */
+  constructor(private readonly documents: DocumentBackend, private readonly now: () => Date = () => new Date(), private readonly personAccess: () => PersonAccess | undefined = () => undefined) {
     this.loadedAt = this.now().valueOf()
   }
 
@@ -506,7 +513,7 @@ export class UpdateNotificationStore {
   }
 
   /** TAL-2841: what this server's Talaria Web restart waits for; kept in memory, since the restart ends this process. */
-  restartWaiting(waits: UpdateRestartWait[]): void { this.webRestartWaits = waits.slice(0, 24) }
+  restartWaiting(waits: RestartWaitEntry[]): void { this.webRestartWaits = waits.slice(0, 24) }
 
   /** Saved before the native lease can change source; the row ID is the operation ID. */
   async bindAgentOperation(id: string, baseline: string, target: string): Promise<void> {
@@ -1016,7 +1023,7 @@ export class UpdateNotificationStore {
       can_dismiss: isDismissible(row),
       steps: job ? steps.map((step) => this.timedStep(row, step)) : steps,
       ...(job ? { output_tail: [...(row.output_tail ?? [])], from_version: row.from_version ?? null, to_version: row.to_version ?? null, started_at: row.created_at } : {}),
-      ...(waiting ? { restart_waiting_for: webPending ? [...this.webRestartWaits] : row.phase === 'waiting_for_idle' ? gatewayWaits(row.gateway_tasks ?? 0) : [] } : {}),
+      ...(waiting ? { restart_waiting_for: webPending ? this.webRestartWaits.map((wait) => visibleWait(this.personAccess(), wait)) : row.phase === 'waiting_for_idle' ? gatewayWaits(row.gateway_tasks ?? 0) : [] } : {}),
       presents_dialog: presents,
       dialog_close: presents ? 'none' : row.kind !== 'update' ? 'close' : row.phase === 'waiting_for_idle' ? 'restart_later' : row.phase === 'succeeded' ? 'auto' : 'close',
     }

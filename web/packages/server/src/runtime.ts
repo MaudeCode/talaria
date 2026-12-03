@@ -194,7 +194,7 @@ export async function createDeps(opts: CreateDepsOptions): Promise<AppDeps> {
   const runningSourceRevision = checkoutRevision(config.webRoot)
   // Container images bake `TALARIA_WEB_VERSION` (Python `api/_version.py`) because .git is not shipped.
   const version = opts.version ?? detectWebuiVersion(release, config.webRoot, (env.TALARIA_WEB_VERSION ?? '').trim() || packageVersion())
-  const updateNotifications = new UpdateNotificationStore(storage.documents, () => new Date(now() * 1000))
+  const updateNotifications = new UpdateNotificationStore(storage.documents, () => new Date(now() * 1000), () => requestScope.getStore()?.personAccess)
   await updateNotifications.initialize()
   const verifiedRunningVersion = /^web-(?:exp-)?v\d+\.\d+\.\d+$/.test(version) ? version : null
   await updateNotifications.reconcileInterruptedUpdates(runningSourceRevision ?? release.sourceRevision, verifiedRunningVersion)
@@ -1238,14 +1238,16 @@ export async function createDeps(opts: CreateDepsOptions): Promise<AppDeps> {
     const crons = runningCronJobs.size
     return { active_streams: streams.length, active_runs: runs.length, active_terminals: terminals, active_cron_jobs: crons, blocking_stream_ids: streams.slice(0, 10), blocking_run_ids: runs.slice(0, 10), restart_blocked: streams.length > 0 || runs.length > 0 || terminals > 0 || crons > 0 }
   }
-  const restartChat = async (streamId: string): Promise<{ session_id: string; title: string | null } | null> => {
+  const restartChat = async (streamId: string): Promise<{ session_id: string; title: string | null; owner_person_id?: string | null } | null> => {
     const sessionId = registry.activeRuns.get(streamId)?.session_id ?? registry.sessionOf(streamId)
     if (!sessionId) return null
-    try { return { session_id: sessionId, title: (await store.get(sessionId, { metadataOnly: true })).title ?? null } } catch { return { session_id: sessionId, title: null } }
+    // The owner decides which viewers see the title (TAL-48); an unreadable chat stays generic for everyone.
+    try { const chat = await store.get(sessionId, { metadataOnly: true }); return { session_id: sessionId, title: chat.title ?? null, owner_person_id: chat.owner_person_id } } catch { return null }
   }
   const publishedRestartBlockers = async (): Promise<RestartBlockers> => {
     const blockers = restartBlockers()
-    updateNotifications.restartWaiting(blockers.restart_blocked ? await describeRestartBlockers(blockers, restartChat) : [])
+    // Read every chat as the server, not as the request that scheduled the restart; each viewer is filtered on publish.
+    updateNotifications.restartWaiting(blockers.restart_blocked ? await requestScope.exit(() => describeRestartBlockers(blockers, restartChat)) : [])
     return blockers
   }
   const purgeAgentPycache = async (): Promise<void> => { const dir = sidecar?.describe?.agent_dir; if (dir) await purgePycache(dir) }

@@ -9,6 +9,7 @@ import { fakeRelay } from '../test/notifications.js'
 import { UpdateNotificationSchema } from '@maudecode/talaria-web-contracts'
 import { describeRestartBlockers, UpdateNotificationStore, type UpdateNotificationScope } from './update-notifications.js'
 import { gatewayDrainDetail } from './updates.js'
+import type { PersonAccess } from '../auth/person.js'
 
 const roots: string[] = []
 const temp = () => { const path = mkdtempSync(join(tmpdir(), 'talaria-notifications-')); roots.push(path); return path }
@@ -628,10 +629,11 @@ describe('UpdateNotificationStore', () => {
     })
 
     it('names what a Web restart waits for, chats by title, and what a gateway restart waits for', async () => {
-      const store = await initializeStore(new UpdateNotificationStore(new JsonDocuments(temp())))
+      const viewer: { access?: PersonAccess } = {}
+      const store = await initializeStore(new UpdateNotificationStore(new JsonDocuments(temp()), undefined, () => viewer.access))
       const web = await store.begin(alice, 'webui')
       await store.transition(web.id, 'restarting', 'd'.repeat(40))
-      const titles: Record<string, { session_id: string; title: string | null }> = { 'stream-1': { session_id: 'session-1', title: 'Plan the launch' }, 'stream-2': { session_id: 'session-2', title: 'Fix the build' } }
+      const titles = { 'stream-1': { session_id: 'session-1', title: 'Plan the launch', owner_person_id: 'person-a' }, 'stream-2': { session_id: 'session-2', title: 'Fix the build', owner_person_id: 'person-b' } } as Record<string, { session_id: string; title: string; owner_person_id: string }>
       const blockers = { active_streams: 2, active_runs: 3, active_terminals: 1, active_cron_jobs: 1, blocking_stream_ids: ['stream-1', 'stream-2'], blocking_run_ids: ['stream-1', 'stream-2', 'api-run'], restart_blocked: true }
       store.restartWaiting(await describeRestartBlockers(blockers, (id) => Promise.resolve(titles[id] ?? null)))
       expect((await store.list(alice)).notifications[0]!.restart_waiting_for).toEqual([
@@ -640,6 +642,12 @@ describe('UpdateNotificationStore', () => {
         { kind: 'run', label: 'Agent run', session_id: null },
         { kind: 'terminal', label: 'Terminal', session_id: null },
         { kind: 'scheduled', label: 'Scheduled task', session_id: null },
+      ])
+      // Under person isolation another person's chat is running work, without its title or id (TAL-48).
+      viewer.access = { personId: 'person-a', serverOwner: true }
+      expect((await store.list(alice)).notifications[0]!.restart_waiting_for!.slice(0, 2)).toEqual([
+        { kind: 'chat', label: 'Plan the launch', session_id: 'session-1' },
+        { kind: 'run', label: 'Agent run', session_id: null },
       ])
       store.restartWaiting([])
       expect((await store.list(alice)).notifications[0]!.restart_waiting_for).toEqual([])
