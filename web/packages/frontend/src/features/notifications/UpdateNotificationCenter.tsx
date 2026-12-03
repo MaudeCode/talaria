@@ -283,6 +283,10 @@ export function UpdateNotificationProvider({ children }: { children: ReactNode }
   // The read endpoint is the dialog's connection probe: a failing or paused poll, or a lost apply not yet answered by a later read.
   const reconnecting = notifications.isError || notifications.failureCount > 0 || notifications.fetchStatus === 'paused'
     || (tracking?.lostAt != null && notifications.dataUpdatedAt <= tracking.lostAt)
+  // TAL-2843: reads that failed since the last answer; the line names the attempt in progress.
+  const [answeredAt, setAnsweredAt] = useState({ at: notifications.dataUpdatedAt, errors: notifications.errorUpdateCount })
+  if (answeredAt.at !== notifications.dataUpdatedAt) setAnsweredAt({ at: notifications.dataUpdatedAt, errors: notifications.errorUpdateCount })
+  const failedReads = notifications.errorUpdateCount - answeredAt.errors
   const dialogTarget = dialogRow?.target ?? tracking?.target ?? null
 
   return <CenterContext.Provider value={{ unread, show }}><ProgressContext.Provider value={progress}>
@@ -293,6 +297,7 @@ export function UpdateNotificationProvider({ children }: { children: ReactNode }
       message={tracking?.message ?? null}
       lost={tracking?.lostAt != null}
       reconnecting={reconnecting}
+      reconnectAttempt={failedReads > 0 ? failedReads + 1 : 0}
       checking={notifications.isFetching}
       actionPending={action.isPending && action.variables?.id === dialogRowId}
       onAction={(actionId) => { if (dialogRow) action.mutate({ id: dialogRow.id, actionId }) }}

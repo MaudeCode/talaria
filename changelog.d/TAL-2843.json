@@ -1,0 +1,13 @@
+{
+  "entries": [
+    {
+      "category": "Changed",
+      "summary": "The Updating dialog in Talaria Web shows how long each step took, the download progress, the latest install output and the chats or tasks a restart waits for, and lists each reason a stopped recovery gives once.",
+      "highlight": false,
+      "components": [
+        "web"
+      ],
+      "announce": false
+    }
+  ]
+}

@@ -156912,6 +156912,18 @@
                             "format": "date-time",
                             "description": "TAL-2841: when the update operation started."
                           },
+                          "finished_at": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "date-time"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "TAL-2843: when the update operation ended (`succeeded`, `failed`, `blocked` or `unknown`), the finish of its last step; null while it runs or waits. Clients show the time from `started_at` to it, or a running time while it is null."
+                          },
                           "presents_dialog": {
                             "type": "boolean"
                           },
@@ -157549,6 +157561,18 @@
                               "type": "string",
                               "format": "date-time",
                               "description": "TAL-2841: when the update operation started."
+                            },
+                            "finished_at": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "format": "date-time"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "TAL-2843: when the update operation ended (`succeeded`, `failed`, `blocked` or `unknown`), the finish of its last step; null while it runs or waits. Clients show the time from `started_at` to it, or a running time while it is null."
                             },
                             "presents_dialog": {
                               "type": "boolean"
@@ -158275,6 +158299,18 @@
                       "type": "string",
                       "format": "date-time",
                       "description": "TAL-2841: when the update operation started."
+                    },
+                    "finished_at": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "TAL-2843: when the update operation ended (`succeeded`, `failed`, `blocked` or `unknown`), the finish of its last step; null while it runs or waits. Clients show the time from `started_at` to it, or a running time while it is null."
                     },
                     "presents_dialog": {
                       "type": "boolean"
@@ -159075,6 +159111,18 @@
                             "format": "date-time",
                             "description": "TAL-2841: when the update operation started."
                           },
+                          "finished_at": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "date-time"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "TAL-2843: when the update operation ended (`succeeded`, `failed`, `blocked` or `unknown`), the finish of its last step; null while it runs or waits. Clients show the time from `started_at` to it, or a running time while it is null."
+                          },
                           "presents_dialog": {
                             "type": "boolean"
                           },
@@ -159712,6 +159760,18 @@
                               "type": "string",
                               "format": "date-time",
                               "description": "TAL-2841: when the update operation started."
+                            },
+                            "finished_at": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "format": "date-time"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "TAL-2843: when the update operation ended (`succeeded`, `failed`, `blocked` or `unknown`), the finish of its last step; null while it runs or waits. Clients show the time from `started_at` to it, or a running time while it is null."
                             },
                             "presents_dialog": {
                               "type": "boolean"
@@ -160435,6 +160495,18 @@
                       "format": "date-time",
                       "description": "TAL-2841: when the update operation started."
                     },
+                    "finished_at": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "TAL-2843: when the update operation ended (`succeeded`, `failed`, `blocked` or `unknown`), the finish of its last step; null while it runs or waits. Clients show the time from `started_at` to it, or a running time while it is null."
+                    },
                     "presents_dialog": {
                       "type": "boolean"
                     },
@@ -161129,6 +161201,18 @@
                       "type": "string",
                       "format": "date-time",
                       "description": "TAL-2841: when the update operation started."
+                    },
+                    "finished_at": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "TAL-2843: when the update operation ended (`succeeded`, `failed`, `blocked` or `unknown`), the finish of its last step; null while it runs or waits. Clients show the time from `started_at` to it, or a running time while it is null."
                     },
                     "presents_dialog": {
                       "type": "boolean"
