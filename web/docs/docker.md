@@ -5,9 +5,10 @@ This is the comprehensive Docker reference. For a 5-minute quickstart, see the [
 Talaria's multi-container files use the tested Agent image digest from
 [`sidecar/agent_dependency.json`](../sidecar/agent_dependency.json), shared by the gateway
 and dashboard. When copying a multi-container setup, also include
-`docker-compose.agent-source.yml`, `docker_agent_entrypoint.bash`, and the pin file
-at its relative path. Agent startup refreshes the shared source volume from the
-image before WebUI starts; user state stays in the separate `hermes-home` volume.
+`docker-compose.agent-home.yml`, `docker-compose.agent-source.yml`,
+`docker_agent_entrypoint.bash`, and the pin file at its relative path. Agent startup
+refreshes the shared source volume from the image before WebUI starts. User state
+stays in the separate `hermes-home` volume.
 
 Published images carry the same release metadata as `/health` (signed in, or with sign-in off) in the
 `dev.talaria.provenance` label. The build rejects a label that differs from its
@@ -425,6 +426,13 @@ CA.
 ## Multi-container architecture
 
 The two- and three-container setups use **named Docker volumes** (not bind mounts) by default for a reason: named volumes solve the UID/GID problem by construction. Docker creates the volume's root directory with the correct ownership, all containers reading/writing to it see the same files, no host-side permission setup required.
+
+The Gateway and dashboard inherit `HERMES_HOME` and `HERMES_WRITE_SAFE_ROOT`
+from `docker-compose.agent-home.yml`. Both settings point to the `hermes-home`
+mount at `/home/hermes/.hermes`, so the Agent's guarded file tools can write
+ordinary files there. The guard still blocks writes outside that root and to
+protected files such as `.env`. If you customize the container mount path, set
+both values to that path.
 
 ```
                  ┌─────────────────────────────────┐

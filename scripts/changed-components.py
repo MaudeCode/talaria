@@ -285,6 +285,8 @@ def path_suites(path):
             return {"web_server", "web_frontend"}
         if local.startswith("static/"):
             return {"web_frontend", "web_server"}
+        if local.startswith("docker-compose.") and local.endswith((".yml", ".yaml")):
+            return {"docker"}
         if local.startswith(("Dockerfile", "docker", ".docker", ".env.docker", "scripts/lib/")):
             # The tooling job's image pin check reads the Dockerfile and entrypoint (TAL-2215).
             return {"docker", "web_server"} | ({"tooling"} if local in IMAGE_PIN_INPUTS else set())

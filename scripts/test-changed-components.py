@@ -117,7 +117,9 @@ class RoutingTests(unittest.TestCase):
             (["web/packages/contracts/tsconfig.build.json"], {"web_server", "web_frontend", "web_sidecar", "docker", "contracts"}),
             (["web/skills/runtime/SKILL.md"], {"web_server", "web_frontend", "web_sidecar", "docker", "contracts"}),
             (["web/packages/frontend/src/guide.md"], {"web_frontend"}),
-            (["web/docker-compose.yml", "web/scripts/lib/health_probe.sh"], {"docker", "web_server"}),
+            (["web/docker-compose.yml"], {"docker"}),
+            (["web/docker-compose.agent-home.yml"], {"docker"}),
+            (["web/scripts/lib/health_probe.sh"], {"docker", "web_server"}),
             # The tooling job checks the release images' digest pins (TAL-2215).
             (["web/Dockerfile"], {"docker", "web_server", "tooling"}),
             (["web/docker_init.bash"], {"docker", "web_server", "tooling"}),

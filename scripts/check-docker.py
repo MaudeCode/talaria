@@ -18,6 +18,14 @@ import uuid
 ROOT = Path(__file__).resolve().parent.parent
 
 
+def render_compose(variant, env):
+    suffix = "" if variant == "single" else f".{variant}"
+    return json.loads(subprocess.check_output([
+        "docker", "compose", "--env-file", os.devnull, "-f", str(ROOT / "web" / f"docker-compose{suffix}.yml"),
+        "config", "--format", "json",
+    ], env=env))
+
+
 def build(image):
     """Build the Web image, reusing layers from the BuildKit cache CI configures (TALARIA_DOCKER_CACHE)."""
     cache = os.environ.get("TALARIA_DOCKER_CACHE")
@@ -69,10 +77,7 @@ def upgrade_smoke(releases):
             project = "talaria-upgrade-" + uuid.uuid4().hex[:12]
             env = {"PATH": os.environ["PATH"], "HOME": str(Path.home()),
                    "HERMES_WORKSPACE": temporary, "UID": "1000", "GID": "1000"}
-            config = json.loads(subprocess.check_output([
-                "docker", "compose", "--env-file", os.devnull, "-f",
-                str(ROOT / "web" / f"docker-compose.{variant}.yml"), "config", "--format", "json",
-            ], env=env))
+            config = render_compose(variant, env)
             agent = config["services"]["hermes-agent"]
             config["services"] = {"hermes-agent": agent}
             config.pop("name", None)
@@ -186,6 +191,45 @@ def check_identity(compose, env, expected_uid):
         assert not stale, f"{stale} kept the build-time UID 1024"
 
 
+def check_guarded_writes(variant, service_name, service, env):
+    """Exercise the Agent's real write tool with the resolved service's image, home mount, and environment."""
+    settings = service["environment"]
+    home_mount = next(mount for mount in service["volumes"] if mount["source"] == "hermes-home")
+    home = home_mount["target"]
+    assert home == settings["HERMES_HOME"] and not home_mount.get("read_only"), home_mount
+    environment = []
+    for key in ("HERMES_HOME", "HERMES_WRITE_SAFE_ROOT"):
+        if key in settings:
+            environment.extend(["--env", f"{key}={settings[key]}"])
+    # Mount empty writable state at the service's actual target. Keep /tmp writable so an outside-root
+    # rejection proves the guard made the decision, even with the rest of the container read-only.
+    subprocess.run([
+        "docker", "run", "--rm", "-i", "--network", "none", "--read-only",
+        "--user", f"{settings['HERMES_UID']}:{settings['HERMES_GID']}",
+        "--tmpfs", f"{home}:mode=1777", "--tmpfs", "/tmp:mode=1777",
+        "--env", "PYTHONPATH=/opt/hermes", *environment,
+        "--entrypoint", "/opt/hermes/.venv/bin/python", service["image"], "-",
+    ], env=env, text=True, check=True, timeout=180, input="""\
+import json
+import os
+from pathlib import Path
+
+from tools.file_tools import write_file_tool
+
+home = Path(os.environ["HERMES_HOME"])
+marker = "talaria-guarded-write-smoke"
+allowed = home / "smoke-write.txt"
+result = json.loads(write_file_tool(str(allowed), marker))
+assert "error" not in result, result
+assert allowed.read_text() == marker
+for denied in (Path("/tmp/talaria-smoke-outside.txt"), home / ".env"):
+    result = json.loads(write_file_tool(str(denied), marker))
+    assert result.get("error") and not denied.exists(), (denied, result)
+assert os.environ.get("HERMES_WRITE_SAFE_ROOT") == str(home)
+""")
+    print(f"PASS Docker {variant} {service_name} guarded home write and protected paths", flush=True)
+
+
 def smoke(variant, image, agent_image=None):
     with tempfile.TemporaryDirectory(prefix="talaria-docker-") as temporary:
         state = Path(temporary)
@@ -224,11 +268,7 @@ def smoke(variant, image, agent_image=None):
                 "volumes": mounts,
             }}}
         else:
-            suffix = "" if variant == "single" else f".{variant}"
-            config = json.loads(subprocess.check_output([
-                "docker", "compose", "--env-file", os.devnull, "-f", str(ROOT / "web" / f"docker-compose{suffix}.yml"),
-                "config", "--format", "json",
-            ], env=env))
+            config = render_compose(variant, env)
         config.pop("name", None)
         for service_name, service in config["services"].items():
             if agent_image and service_name in ("hermes-agent", "hermes-dashboard"):
@@ -249,6 +289,9 @@ def smoke(variant, image, agent_image=None):
         configured.write_text(json.dumps(config))
         compose = ["docker", "compose", "--env-file", os.devnull, "-p", project, "-f", str(configured)]
         try:
+            for service_name in ("hermes-agent", "hermes-dashboard"):
+                if service_name in config["services"]:
+                    check_guarded_writes(variant, service_name, config["services"][service_name], env)
             # A cold Agent install downloads its full dependency set before Web can become healthy.
             subprocess.run([*compose, "up", "-d", "--wait", "--wait-timeout", "600"], env=env, check=True)
             address = subprocess.check_output([*compose, "port", "hermes-webui", "8787"], env=env, text=True).strip()
