@@ -379,7 +379,6 @@ private struct AdaptiveSoftScrollEdgeModifier: ViewModifier {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     let edges: Edge.Set
-    var emphasizesTop = false
 
     @ViewBuilder
     func body(content: Content) -> some View {
@@ -388,20 +387,16 @@ private struct AdaptiveSoftScrollEdgeModifier: ViewModifier {
                softScrollEdgesAvailable: true,
                reduceTransparency: reduceTransparency
            ) == .soft {
-            if emphasizesTop {
-                content.scrollEdgeEffectStyle(.soft, for: edges.subtracting(.top))
-                    .scrollEdgeEffectStyle(.hard, for: .top)
-            } else {
-                content.scrollEdgeEffectStyle(.soft, for: edges)
-            }
+            content.scrollEdgeEffectStyle(.soft, for: edges)
         } else {
             content
         }
     }
 }
 
-/// A navigation bar background that does not rely on the bar detecting the scroll view under it: material where the
-/// soft scroll edge applies, opaque under Reduce Transparency and before iOS 26.
+/// A navigation bar background for a screen whose scroll view the bar does not track: clear where the soft scroll edge
+/// fades content out under the bar, opaque under Reduce Transparency and before iOS 26 (TAL-968). A material here
+/// drew a grey band over the soft edge (TAL-2829). Only the style changes, so the screen keeps its identity.
 private struct AdaptiveNavigationBarBackgroundModifier: ViewModifier {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
@@ -411,12 +406,12 @@ private struct AdaptiveNavigationBarBackgroundModifier: ViewModifier {
             .toolbarBackground(.visible, for: .navigationBar)
     }
 
-    private var background: AnyShapeStyle {
+    private var background: Color {
         guard #available(iOS 26, *), AdaptiveScrollEdgeTreatment.resolve(
             softScrollEdgesAvailable: true, reduceTransparency: reduceTransparency) == .soft else {
-            return AnyShapeStyle(Color(.systemBackground))
+            return Color(.systemBackground)
         }
-        return AnyShapeStyle(.regularMaterial)
+        return .clear
     }
 }
 
@@ -479,8 +474,8 @@ extension View {
         ))
     }
 
-    func adaptiveSoftScrollEdges(_ edges: Edge.Set = [.top, .bottom], emphasizesTop: Bool = false) -> some View {
-        modifier(AdaptiveSoftScrollEdgeModifier(edges: edges, emphasizesTop: emphasizesTop))
+    func adaptiveSoftScrollEdges(_ edges: Edge.Set = [.top, .bottom]) -> some View {
+        modifier(AdaptiveSoftScrollEdgeModifier(edges: edges))
     }
 
     func adaptiveNavigationBarBackground() -> some View {

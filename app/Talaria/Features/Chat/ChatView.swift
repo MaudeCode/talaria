@@ -1016,7 +1016,7 @@ struct ChatView: View {
             // Two chats show their titles inline, so neither offers the bar a title.
             .navigationTitle(isSplitPane ? "" : displayTitle)
             .navigationBarTitleDisplayMode(.inline)
-            // The transcript scrolls inside the chat, so the bar never sees content under it to draw its own (TAL-968).
+            // The bar never tracks the transcript's scroll view: clear over its soft edge, opaque otherwise (TAL-968, TAL-2829).
             .adaptiveNavigationBarBackground()
             .onToolbarVerticalEdgeChange { observedVerticalToolbar = $0 }
             .toolbarTitleMenu { if !isSplitPane { sessionMenuContent } }

@@ -3433,7 +3433,12 @@ final class ChatHostedTests: XCTestCase {
         XCTAssertTrue(arrived, "The requested reader must finish navigation and realization before fixture interaction; navigating \(controller.isNavigating), preserving \(controller.isPreservingPosition), realizing \(controller.isRealizingRows), top \(String(describing: controller.viewportTop))")
     }
 
-    private func transcriptScrollView(in window: UIWindow) throws -> UIScrollView {
+}
+
+extension XCTestCase {
+    /// The transcript's native scroll view, once its message rows attach to it.
+    @MainActor
+    func transcriptScrollView(in window: UIWindow) throws -> UIScrollView {
         var scroll: UIScrollView?
         waitUntil {
             scroll = window.firstView(ofType: ChatMessageMenuHostView.self)?.superview.flatMap {
@@ -3592,17 +3597,19 @@ final class ApprovalRequestContentTests: XCTestCase {
     }
 }
 
-/// TAL-968: the chat's bar draws its own background, so transcript text scrolled under the title never shows through.
-/// The transcript scrolls inside the chat, so the bar stays in its scroll-edge appearance whatever is under it.
+/// TAL-968: transcript text scrolled under the title never shows through it. On iOS 26 the transcript's soft top edge
+/// fades it out under a bar that draws nothing of its own, since a material there drew a grey band over the soft edge
+/// (TAL-2829). Under Reduce Transparency, and before iOS 26, the bar is opaque.
 @MainActor
 final class ChatNavigationBackgroundTests: XCTestCase {
-    func testChatBarDrawsMaterialBehindTheTitle() async throws {
-        let bar = try await chatBar(reduceTransparency: false)
-        if #available(iOS 26, *) {
-            XCTAssertTrue(bar.appearance.backgroundEffect != nil, "The chat bar must draw a material behind its title")
-        } else {
-            XCTAssertEqual(bar.background, bar.systemBackground, "Before iOS 26 the chat bar is opaque")
-        }
+    @available(iOS 26, *)
+    func testChatBarLeavesTheTitleToTheTranscriptsSoftEdge() async throws {
+        let chat = try await chatBar(reduceTransparency: false)
+        XCTAssertNil(chat.appearance.backgroundEffect, "A material over the soft edge draws a grey band behind the title")
+        XCTAssertEqual(chat.background?.cgColor.alpha ?? 0, 0, "The chat bar draws no background over the transcript's soft edge")
+        let transcript = try transcriptScrollView(in: chat.window)
+        XCTAssertEqual(transcript.topEdgeEffect.style, .soft, "Text scrolled under the title fades out")
+        XCTAssertFalse(transcript.topEdgeEffect.isHidden, "Text scrolled under the title fades out")
     }
 
     func testChatBarIsOpaqueWithReduceTransparency() async throws {
@@ -3612,9 +3619,9 @@ final class ChatNavigationBackgroundTests: XCTestCase {
     }
 
     /// The appearance the chat's bar shows at the scroll edge once a long transcript fills the chat, with its
-    /// background and the system background resolved for the window.
+    /// background and the system background resolved for the window that hosts the chat.
     private func chatBar(reduceTransparency: Bool) async throws
-        -> (appearance: UINavigationBarAppearance, background: UIColor?, systemBackground: UIColor) {
+        -> (appearance: UINavigationBarAppearance, background: UIColor?, systemBackground: UIColor, window: UIWindow) {
         let fixture = try FixtureApp(["--ui-test-long-bodies"], for: self)
         let session = try await fixture.session()
         let window = try hostWindow(fixture.chat(session).environment(\._accessibilityReduceTransparency, reduceTransparency))
@@ -3625,7 +3632,8 @@ final class ChatNavigationBackgroundTests: XCTestCase {
         let appearance = page.navigationItem.scrollEdgeAppearance ?? navigation.navigationBar.scrollEdgeAppearance
             ?? navigation.navigationBar.standardAppearance
         let traits = window.traitCollection
-        return (appearance, appearance.backgroundColor?.resolvedColor(with: traits), UIColor.systemBackground.resolvedColor(with: traits))
+        return (appearance, appearance.backgroundColor?.resolvedColor(with: traits),
+                UIColor.systemBackground.resolvedColor(with: traits), window)
     }
 
     private static func navigationController(under controller: UIViewController?) -> UINavigationController? {
