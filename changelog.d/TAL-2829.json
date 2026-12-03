@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "The top of a chat no longer shows a grey bar: text you scroll under the title fades out over the chat's own background.",
+      "highlight": false,
+      "components": [
+        "app"
+      ]
+    }
+  ]
+}

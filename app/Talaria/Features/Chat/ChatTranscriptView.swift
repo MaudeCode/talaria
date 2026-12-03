@@ -355,7 +355,7 @@ struct ChatTranscriptView: View {
                     .scrollDismissesKeyboard(.interactively)
                     .contentMargins(.bottom, transcriptBottomInsetHeight, for: .scrollContent)
                     .ignoresSafeArea(.container, edges: confinesToDivisionPane ? [] : .bottom)
-                    .adaptiveSoftScrollEdges(emphasizesTop: true)
+                    .adaptiveSoftScrollEdges()
                     .simultaneousGesture(
                         TapGesture().onEnded {
                             guard clarificationPrompt == nil else { return }
