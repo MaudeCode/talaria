@@ -185,5 +185,8 @@ export const AgentUpdateOperationSchema = z.object({
   attempt_error: z.string().max(2000).optional(), failed_stage: AgentUpdateStageSchema.optional(),
 })
 export type AgentUpdateOperation = z.infer<typeof AgentUpdateOperationSchema>
+/** TAL-2840: one service a failed Agent recovery could not finish (`subject`, its service name) and why, as a short clause (`reason`). */
+export const RecoveryFailureReasonSchema = z.object({ subject: z.string(), reason: z.string() })
+export type RecoveryFailureReason = z.infer<typeof RecoveryFailureReasonSchema>
 /** A single-use interruption consent; the sidecar binds it to the operator intent and attested services. */
 export const AgentRefreshConfirmationSchema = z.object({ token: z.string().regex(/^[a-f0-9]{32}$/), services: z.array(z.string().min(1)).min(1) })

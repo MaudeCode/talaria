@@ -265,14 +265,14 @@ describe('Web source updates (test_tal203_source_update.py)', () => {
           signal = abort
           if (fingerprint === 'second') await new Promise<void>((resolve) => { finish = resolve })
         }
-        return { ok: false, owed: true, fingerprint, detail: 'synthetic supervisor identity is unverified' }
+        return { ok: false, owed: true, fingerprint, detail: 'synthetic supervisor identity is unverified', failure_reasons: [{ subject: 'ai.hermes.gateway', reason: 'supervisor identity is unverified' }] }
       },
     })
     try {
       svc.startAutoApply(1000)
       await vi.advanceTimersByTimeAsync(300000)
       expect(attempts).toBe(6)
-      expect(svc.cachedStatus().agent_recovery).toMatchObject({ phase: 'blocked', detail: 'synthetic supervisor identity is unverified' })
+      expect(svc.cachedStatus().agent_recovery).toMatchObject({ phase: 'blocked', detail: 'synthetic supervisor identity is unverified', failure_reasons: [{ subject: 'ai.hermes.gateway', reason: 'supervisor identity is unverified' }] })
       await vi.advanceTimersByTimeAsync(10000)
       expect(attempts).toBe(6)
       reconnect?.({ ...new FakeSidecar().describe!, compatible: false })

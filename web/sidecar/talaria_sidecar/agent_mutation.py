@@ -1260,7 +1260,8 @@ def main():
         with contextlib.redirect_stdout(sys.stderr):
             _worker(Path(sys.argv[1]).resolve(), sys.argv[2], {Path(h).resolve() for h in json.loads(sys.argv[3])}, requests, stopped, send, sys.argv[4] if len(sys.argv) > 4 else None, json.loads(sys.argv[5]) if len(sys.argv) > 5 and sys.argv[5] else None)
     except BaseException as exc:
-        send({"ok": False, "detail": str(exc)})
+        reasons = getattr(exc, 'failure_reasons', None)
+        send({"ok": False, "detail": str(exc), **({"failure_reasons": reasons} if reasons else {})})
 
 
 if __name__ == "__main__":

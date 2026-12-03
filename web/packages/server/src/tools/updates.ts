@@ -1941,6 +1941,7 @@ export class UpdateService {
     let publish = true
     let operationId = this.deps.pendingRecoveryOperation?.()
     let operation: AgentRecoveryState['operation']
+    let failureReasons: AgentRecoveryState['failure_reasons']
     const waitWithoutSpending = (detail: string, delay = 1000): void => {
       retry = true
       retryDelay = delay
@@ -1990,7 +1991,10 @@ export class UpdateService {
         if (!restored.ok) throw new Error(str(restored.message))
         throw new Error('Retained local edits were recovered; verifying runtime admission.')
       }
-      if (!result.ok || result.owed) throw new Error(result.detail || 'Agent recovery remains unverified.')
+      if (!result.ok || result.owed) {
+        failureReasons = result.failure_reasons
+        throw new Error(result.detail || 'Agent recovery remains unverified.')
+      }
       await this.invalidate('agent')
       this.recovery = { phase: 'complete', attempt: this.recoveryAttempt, detail: 'Agent service and runtime recovery is verified.', retry_at: null, ...(result.operation ? { operation: result.operation } : {}), ...(result.revision ? { verified_revision: result.revision } : {}), ...(result.runtime_revision ? { runtime_revision: result.runtime_revision } : {}), ...(result.verified_version ? { verified_version: result.verified_version } : {}) }
       this.resumeDeferredSummaries()
@@ -2000,7 +2004,7 @@ export class UpdateService {
       // A failed discovery also consumes the bounded sequence; an exhausted probe's failure does not extend it.
       if (!ran && this.recoveryAttempt < RECOVERY_DELAYS.length) this.recoveryAttempt += 1
       const exhausted = this.recoveryAttempt >= RECOVERY_DELAYS.length
-      this.recovery = { phase: exhausted ? 'blocked' : 'waiting', attempt: this.recoveryAttempt, detail: sanitizeGitDiagnostic((error as Error).message), retry_at: null }
+      this.recovery = { phase: exhausted ? 'blocked' : 'waiting', attempt: this.recoveryAttempt, detail: sanitizeGitDiagnostic((error as Error).message), retry_at: null, ...(failureReasons?.length ? { failure_reasons: failureReasons } : {}) }
       retry = true
       probeOnly = exhausted
       retryDelay = exhausted ? RECOVERY_PROBE_MS : RECOVERY_DELAYS[this.recoveryAttempt] ?? 1000

@@ -155,6 +155,13 @@ def _name(entry):
     return entry.get('label') or entry.get('unit') or f"PID {entry['pid']}"
 
 
+def _failure_reason(entry, exc):
+    """TAL-2840: one service's failure as clients list it: the clause after its name, without the owed tail."""
+    text, name = str(exc).strip(), _name(entry)
+    clause = (text[len(name) + 1:] if text.startswith(name + ' ') else text).split('; ', 1)[0].rstrip('.')
+    return {'subject': name, 'reason': clause.removeprefix('service ').replace(' remains owed', ' unfinished')}
+
+
 def _service_key(entry):
     return (entry['kind'], entry.get('domain') or entry.get('scope'), entry.get('label') or entry.get('unit'))
 
@@ -1230,7 +1237,7 @@ class ServiceRecovery:
         if not whole or self.state.get('sync_failed'):
             raise RuntimeError('Backend recovery remains owed until source/dependency repair completes: ' + why)
         self.settle_launch_refresh()  # A refresh interrupted before it settled.
-        failures, draining = [], True
+        failures, reasons, draining = [], [], True
         for entry in list(self.state['entries']):
             try:
                 if (entry['purpose'] == 'gateway' and entry['phase'] == 'retiring' and entry.get('settle_attempts')
@@ -1277,9 +1284,13 @@ class ServiceRecovery:
             except Exception as exc:
                 draining = draining and isinstance(exc, GatewayDraining)
                 failures.append(str(exc))
+                reasons.append(_failure_reason(entry, exc))
         if failures:
             # Sibling obligations recover independently; only an all-draining remainder is progress.
-            raise (GatewayDraining if draining else RuntimeError)('; '.join(failures))
+            # The joined text stays for servers that predate `failure_reasons`.
+            error = (GatewayDraining if draining else RuntimeError)('; '.join(failures))
+            error.failure_reasons = reasons
+            raise error
 
     def _wait_ready(self, entry, ledger):
         deadline = time.monotonic() + READY_SECONDS

@@ -1,4 +1,4 @@
-import { UpdateNotificationPhaseSchema, UpdateNotificationDestinationSchema, UpdateStepSchema, AgentUpdateOperationSchema, AgentUpdateRecoverySchema, type UpdateNotification, type UpdateNotificationDestination, type CronCompletionNotice, type CronHistoryDestination, type AgentUpdateOperation, type AgentRecoveryState } from '@maudecode/talaria-web-contracts'
+import { UpdateNotificationPhaseSchema, UpdateNotificationDestinationSchema, UpdateStepSchema, AgentUpdateOperationSchema, AgentUpdateRecoverySchema, type UpdateNotification, type UpdateNotificationDestination, type CronCompletionNotice, type CronHistoryDestination, type AgentUpdateOperation, type AgentRecoveryState, type RecoveryFailureReason } from '@maudecode/talaria-web-contracts'
 import { createHash, randomUUID } from 'node:crypto'
 import { readDocument } from '../sessions/storage/document.js'
 import type { DocumentBackend } from '../sessions/storage/backend.js'
@@ -79,6 +79,8 @@ interface StoredUpdateNotification {
   failed_step: UpdateStepId | null
   agent_operation?: AgentUpdateOperation
   recovery?: UpdateNotification['recovery']
+  /** TAL-2840: each service the last failed Agent recovery attempt could not finish, once; absent once recovery completes. */
+  failure_reasons?: RecoveryFailureReason[]
 }
 
 interface UpdateWatcher { tab: string; at: string }
@@ -98,6 +100,7 @@ export type PublicUpdateNotification = Omit<StoredUpdateNotification, 'notice_ke
   presents_dialog: boolean
   dialog_close: UpdateDialogClose
   show_toast?: boolean
+  failure_summary?: string
 }
 export interface FrontendBuildState { current_build: string | null; loaded_build: string | null; refresh_required: boolean; notification_id: string | null }
 /** `tab_update` is the update operation the requesting tab most recently started or rejoined, even once dismissed; automatic updates never set it. */
@@ -483,11 +486,12 @@ export class UpdateNotificationStore {
       } else if (state.phase === 'blocked') {
         recovery.outcome = 'blocked'
         await this.transition(original.id, 'blocked', null, identity, [recovery.attempt_error, state.detail].filter(Boolean).join('\n'))
-        original.message = 'Automatic recovery could not finish. ' + (state.verified_version ? `Current version: ${state.verified_version}. ` : '') + 'Check the recovery details before retrying.'
+        original.message = `Automatic recovery could not finish${state.verified_version ? ` on Hermes Agent ${state.verified_version}` : ''}.`
         original.failed_step = 'recovery'
       } else {
         await this.transition(original.id, 'recovering', null, identity, [recovery.attempt_error, state.detail].filter(Boolean).join('\n'))
       }
+      recordFailureReasons(original, state)
       if (state.phase === 'complete' || state.phase === 'blocked') original.detail = safeDetail([original.message, original.detail, recovery.attempt_error].filter((value, index, values) => Boolean(value) && values.indexOf(value) === index).join('\n'))
       await this.save()
       if (state.phase === 'complete' && this.rows.some((row) => row.kind === 'agent_recovery' && row.phase !== 'succeeded')) {
@@ -510,7 +514,9 @@ export class UpdateNotificationStore {
       })
       return this.agentRecovery(state)
     }
-    if (row.phase === phase && row.message === message && row.detail === safeDetail(state.detail)) return
+    const reasons = JSON.stringify(row.failure_reasons)
+    recordFailureReasons(row, state)
+    if (row.phase === phase && row.message === message && row.detail === safeDetail(state.detail) && JSON.stringify(row.failure_reasons) === reasons) return
     row.phase = phase
     row.title = title
     row.message = message
@@ -913,6 +919,7 @@ export class UpdateNotificationStore {
       acknowledged_at: row.acknowledged_at, acknowledged_action_id: row.acknowledged_action_id,
       verified_revision: row.verified_revision, verified_version: row.verified_version, detail: row.detail,
       ...(row.recovery ? { recovery: row.recovery } : {}),
+      ...(row.failure_reasons?.length ? { failure_summary: failureSummary(row.failure_reasons), failure_reasons: row.failure_reasons } : {}),
       unread: row.read_at === null,
       active: ['update', 'agent_recovery'].includes(row.kind) && PRESENTING.has(row.phase),
       requires_interaction: row.requires_acknowledgement && row.acknowledged_at === null,
@@ -1001,6 +1008,7 @@ export class UpdateNotificationStore {
           gateway_baseline: Array.isArray(row.gateway_baseline) ? row.gateway_baseline.slice(0, 8).flatMap((entry): GatewayProcess[] => isRecord(entry) && typeof entry.dir === 'string' && typeof entry.pid === 'number' && Number.isInteger(entry.pid) && entry.pid > 0 && (entry.start_time === null || typeof entry.start_time === 'number') ? [{ dir: entry.dir, pid: entry.pid, start_time: entry.start_time }] : []) : null,
           ...(AgentUpdateOperationSchema.safeParse(row.agent_operation).success ? { agent_operation: AgentUpdateOperationSchema.parse(row.agent_operation) } : {}),
           ...(AgentUpdateRecoverySchema.safeParse(row.recovery).success ? { recovery: AgentUpdateRecoverySchema.parse(row.recovery) } : {}),
+          ...(failureReasons(row.failure_reasons).length ? { failure_reasons: failureReasons(row.failure_reasons) } : {}),
           failed_step: typeof row.failed_step === 'string' && STEP_IDS.has(row.failed_step) ? row.failed_step as UpdateStepId : null,
         }]
       })
@@ -1052,8 +1060,34 @@ export class UpdateNotificationStore {
 const safeToken = (value: unknown, fallback: string): string => typeof value === 'string' && /^[a-z0-9][a-z0-9_-]{0,63}$/.test(value) ? value : fallback
 const isRecord = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value)
 const safeText = (value: unknown, fallback: string, limit: number): string => typeof value === 'string' && value.trim() ? value.trim().replace(/[\x00-\x1f\x7f]+/g, ' ').slice(0, limit) : fallback
-/** Keeps line breaks (build output, recovery commands); drops other control characters. */
-const safeDetail = (value: unknown): string | null => typeof value === 'string' && value.trim() ? value.trim().replace(/\r\n?/g, '\n').replace(/[\x00-\x09\x0b-\x1f\x7f]+/g, ' ').slice(0, 2000) : null
+/** Keeps line breaks (build output, recovery commands), each distinct line once (TAL-2840); drops other control characters. */
+const safeDetail = (value: unknown): string | null => typeof value === 'string' && value.trim()
+  ? [...new Set(value.trim().replace(/\r\n?/g, '\n').replace(/[\x00-\x09\x0b-\x1f\x7f]+/g, ' ').split('\n'))].join('\n').slice(0, 2000) : null
+/** TAL-2840: each (service, reason) pair once, in first-reported order, bounded like the contract. */
+const failureReasons = (value: unknown): RecoveryFailureReason[] => {
+  const unique = new Map<string, RecoveryFailureReason>()
+  for (const raw of Array.isArray(value) ? value : []) {
+    const subject = isRecord(raw) ? safeText(raw.subject, '', 160) : ''
+    const reason = isRecord(raw) ? safeText(raw.reason, '', 300) : ''
+    if (subject && reason && !unique.has(JSON.stringify([subject, reason]))) unique.set(JSON.stringify([subject, reason]), { subject, reason })
+  }
+  return [...unique.values()].slice(0, 16)
+}
+const serviceLabel = (subject: string): string => subject.replace(/^ai\.hermes\./, '').replace(/^hermes-/, '').replace(/\.service$/, '')
+/** TAL-2840: one line for the Updating dialog: the single service and its reason, or how many services stopped and why. */
+const failureSummary = (reasons: RecoveryFailureReason[]): string => {
+  const [first] = reasons as [RecoveryFailureReason]
+  const label = serviceLabel(first.subject)
+  if (reasons.length === 1) return safeText(`${label.charAt(0).toUpperCase()}${label.slice(1)} ${first.reason}`, '', 200)
+  const noun = reasons.every((entry) => serviceLabel(entry.subject).startsWith('gateway')) ? 'gateway services' : 'services'
+  return safeText(new Set(reasons.map((entry) => entry.reason)).size === 1 ? `${String(reasons.length)} ${noun}: ${first.reason}` : `${String(reasons.length)} ${noun} could not recover`, '', 200)
+}
+/** TAL-2840: an attempt's reported reasons replace the previous attempt's; a completed recovery has none. */
+const recordFailureReasons = (row: StoredUpdateNotification, state: AgentRecoveryState): void => {
+  const reasons = state.phase === 'complete' ? [] : state.failure_reasons ? failureReasons(state.failure_reasons) : row.failure_reasons ?? []
+  if (reasons.length) row.failure_reasons = reasons
+  else delete row.failure_reasons
+}
 const safeActions = (value: unknown): UpdateNotificationAction[] => !Array.isArray(value) ? [] : value.slice(0, 4).flatMap((raw): UpdateNotificationAction[] => {
   if (!raw || typeof raw !== 'object') return []
   const action = raw as Partial<UpdateNotificationAction>
