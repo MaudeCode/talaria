@@ -571,7 +571,7 @@ describe('UpdateNotificationStore', () => {
       await store.progress(row.id, { step: 'download' })
       await store.progress(row.id, { progress: { done: 512, total: 2048, unit: 'bytes' } })
       const downloading = (await store.list(alice)).notifications[0]!
-      expect(downloading).toMatchObject({ from_version: '1.25.2', to_version: '1.25.3', started_at: at('00:00').toISOString() })
+      expect(downloading).toMatchObject({ from_version: '1.25.2', to_version: '1.25.3', started_at: at('00:00').toISOString(), finished_at: null })
       expect(downloading.steps[0]).toEqual({ id: 'download', label: 'Downloading', state: 'active', started_at: at('00:00').toISOString(), finished_at: null, progress: { done: 512, total: 2048, unit: 'bytes' } })
       expect(downloading.steps[1]).toEqual({ id: 'verify', label: 'Checking the package', state: 'pending', started_at: null, finished_at: null })
       now = at('00:09')
@@ -587,6 +587,8 @@ describe('UpdateNotificationStore', () => {
       await store.transition(row.id, 'failed', null, undefined, 'npm update failed.')
       const failed = (await store.list(alice)).notifications[0]!
       expect(failed.steps[2]).toEqual({ id: 'dependencies', label: 'Installing dependencies', state: 'failed', started_at: at('00:09').toISOString(), finished_at: at('00:30').toISOString() })
+      // TAL-2842: the update's clock stops at its outcome, whatever later touches the record.
+      expect(failed).toMatchObject({ finished_at: at('00:30').toISOString() })
       expect(failed.steps.slice(3).map((step) => [step.state, step.started_at])).toEqual([['pending', null], ['pending', null], ['pending', null]])
       // A progress report after the outcome changes nothing.
       await store.progress(row.id, { step: 'switch' })

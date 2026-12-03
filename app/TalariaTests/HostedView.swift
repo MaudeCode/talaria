@@ -22,6 +22,9 @@ enum HostedSize {
     static let duoOuterLandscape = CGSize(width: 678, height: 466)
     static let duoInner = CGSize(width: 669, height: 951)
     static let duoInnerLandscape = CGSize(width: 951, height: 669)
+    /// A sheet's safe area on the Duo outer screen, measured on the phone: its status column at the right edge
+    /// narrows every row (TAL-2173 phone check).
+    static let duoOuterSheetInsets = UIEdgeInsets(top: 8, left: 0, bottom: 35, right: 77)
 }
 
 /// Shared page matrix, including the four layouts used by What's New.

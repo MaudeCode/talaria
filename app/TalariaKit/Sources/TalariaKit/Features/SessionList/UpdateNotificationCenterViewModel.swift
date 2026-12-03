@@ -25,6 +25,8 @@ public final class UpdateNotificationCenterViewModel {
     public private(set) var updateTimedOut = false
     public private(set) var completedUpdateID: String?
     public private(set) var updateActionError: String?
+    /// Polls that failed in a row while an update runs, for the Updating sheet's reconnecting line. Device-local.
+    public private(set) var reconnectAttempts = 0
 
     private let client: APIClient
     private var trackedUpdate: TrackedUpdate?
@@ -58,6 +60,11 @@ public final class UpdateNotificationCenterViewModel {
         trackedUpdate != nil || updating?.presentsDialog == true
     }
 
+    /// The user started an update and the server has not published its record yet: the Updating sheet shows it starting.
+    public var isStartingUpdate: Bool {
+        trackedUpdate != nil && updating == nil && !updateTimedOut
+    }
+
     public var needsFastPolling: Bool {
         isFollowingUpdate || notifications.contains(where: \.active)
     }
@@ -66,6 +73,7 @@ public final class UpdateNotificationCenterViewModel {
         let update = TrackedUpdate(deadline: now().advanced(by: Self.updateTrackingTimeout))
         trackedUpdate = update
         updateTimedOut = false
+        reconnectAttempts = 0
         return update.tabID
     }
 
@@ -92,6 +100,7 @@ public final class UpdateNotificationCenterViewModel {
         if trackedUpdate?.notificationID == updating.id { trackedUpdate = nil }
         self.updating = nil
         updateActionError = nil
+        reconnectAttempts = 0
     }
 
     public func resetProfile() {
@@ -106,6 +115,7 @@ public final class UpdateNotificationCenterViewModel {
         updating = nil
         updateTimedOut = false
         updateActionError = nil
+        reconnectAttempts = 0
         completedUpdateID = nil
         errorMessage = nil
         lastError = nil
@@ -125,6 +135,7 @@ public final class UpdateNotificationCenterViewModel {
             apply(response)
             errorMessage = nil
             lastError = nil
+            reconnectAttempts = 0
             return true
         } catch {
             guard generation == readGeneration, profile == ActiveServerProfile.switchCount(for: client.baseURL) else { return true }
@@ -142,6 +153,7 @@ public final class UpdateNotificationCenterViewModel {
             guard !APIError.isCancellation(error) else { return false }
             errorMessage = error.localizedDescription
             lastError = error
+            if isFollowingUpdate || updating?.active == true { reconnectAttempts += 1 }
             return true
         }
     }
@@ -329,11 +341,13 @@ public final class UpdateNotificationCenterViewModel {
         if let tracked, trackedUpdate != nil {
             trackedUpdate?.notificationID = tracked.id
         }
-        if let tracked, trackedUpdate?.requestSettled == true {
+        // The sheet follows the record from the first poll; the apply request stays open for the whole install.
+        if let tracked, trackedUpdate != nil {
             updating = tracked
             switch tracked.closeBehavior {
             case .auto, .close:
-                trackedUpdate = nil
+                // Until the apply request returns, its handler owns the outcome: a confirmation it shows stops tracking.
+                if trackedUpdate?.requestSettled == true { trackedUpdate = nil }
             case .none, .restartLater:
                 // The server still knows where the update is. Only a loss of that evidence can time out.
                 trackedUpdate?.deadline = now().advanced(by: Self.updateTrackingTimeout)
