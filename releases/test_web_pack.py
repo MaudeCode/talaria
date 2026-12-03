@@ -6,8 +6,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from build import CONTRACTS, pack_stable_web
-from cli import write
+from build import CONTRACTS, pack_stable_web, web_shrinkwrap
+from cli import ROOT, load, write
 
 
 class WebPackTests(unittest.TestCase):
@@ -45,3 +45,10 @@ class WebPackTests(unittest.TestCase):
             self.assertEqual(set(lock["packages"]), {"", f"node_modules/{CONTRACTS}", "node_modules/child"})
             self.assertEqual(lock["packages"]["node_modules/child"], child)
             self.assertNotIn("devDependencies", lock["packages"][""])
+
+    def test_the_server_approves_every_install_script_its_production_graph_runs(self):
+        # npm 12 skips an unapproved install script, so node-pty never builds on Linux (TAL-2827).
+        web = ROOT / "web"
+        with tempfile.NamedTemporaryFile(prefix="maudecode-talaria-web-contracts-") as contracts:
+            lock = web_shrinkwrap(load(web / "package-lock.json"), load(web / "packages/server/package.json"), Path(contracts.name))
+        self.assertTrue(lock["packages"]["node_modules/node-pty"]["hasInstallScript"])

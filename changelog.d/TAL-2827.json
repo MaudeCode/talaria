@@ -1,0 +1,10 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Talaria Web installs and updates build their terminal support again when the machine uses npm 12.",
+      "highlight": false,
+      "components": ["web"]
+    }
+  ]
+}

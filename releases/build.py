@@ -113,6 +113,13 @@ def web_shrinkwrap(lock, server, contracts_tarball):
                 pending.append((path, package))
             package.pop("dev", None)
             pinned[target] = package
+    # npm 12 skips a dependency's install script unless the installed package's `allowScripts` approves it, and
+    # node-pty has no Linux prebuilds to fall back on (TAL-2827). Fail the build, never the published install.
+    allowed = server.get("allowScripts", {})
+    scripted = {path.rsplit("node_modules/", 1)[-1] for path, package in pinned.items() if package.get("hasInstallScript")}
+    blocked = sorted(name for name in scripted if allowed.get(name) is not True)
+    if blocked:
+        raise ValueError(f"package.json allowScripts must approve the install scripts of {', '.join(blocked)}")
     return {"name": server["name"], "version": server["version"], "lockfileVersion": 3, "requires": True, "packages": pinned}
 
 
