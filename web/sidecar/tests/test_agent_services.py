@@ -443,6 +443,39 @@ print(json.dumps(_generated_launch_files(Path(sys.argv[1]), [{'home': home, 'kin
     assert all(re.fullmatch(r'[0-9a-f]{64}', item['sha256']) for item in (root, profile))
 
 
+def test_native_launch_file_attestation_matches_the_refresh_through_a_symlinked_home(tmp_path):
+    """TAL-2839: the ledger records resolved homes, while the Agent's refresh writes through its own home paths (a
+    symlinked ~/.hermes), and those paths reach the definition's log paths."""
+    from conftest import isolated_env, SIDECAR_ROOT
+    home = tmp_path / 'volume' / 'home'
+    (home / 'profiles' / 'named').mkdir(parents=True)
+    alias = tmp_path / 'dot-hermes'
+    alias.symlink_to(home, target_is_directory=True)
+    # The release's own refresh picks each home and binds it; only the service-manager write is replaced by a
+    # recorder of what it would write.
+    script = '''import hashlib, json, sys
+from pathlib import Path
+from hermes_cli import gateway, update_fleet_scope, update_launch_files
+from hermes_cli.update_receipt import _profile_homes
+from talaria_sidecar.agent_services import _generated_launch_files
+kind = 'launchd' if sys.platform == 'darwin' else 'systemd'
+written = []
+def record():
+    text = gateway.generate_launchd_plist() if kind == 'launchd' else gateway.generate_systemd_unit(system=False)
+    written.append(hashlib.sha256(text.encode()).hexdigest())
+update_launch_files._refreshers = lambda: [('launchd plist' if kind == 'launchd' else 'systemd user unit', record)]
+update_fleet_scope.update_scope_homes = lambda: {h.resolve() for _, h in _profile_homes()}
+update_launch_files.refresh_launch_files()
+attested = _generated_launch_files(Path(sys.argv[1]), [{'home': str(h.resolve()), 'kind': kind, 'scope': 'user'} for _, h in _profile_homes()])
+print(json.dumps([written, [item and item['sha256'] for item in attested]]))
+'''
+    env = isolated_env(alias, PYTHONPATH=str(SIDECAR_ROOT) + os.pathsep + str(AGENT_DIR))
+    result = subprocess.run([AGENT_PYTHON, '-c', script, str(AGENT_DIR)], cwd=AGENT_DIR, env=env, capture_output=True, text=True, timeout=60)
+    assert result.returncode == 0, result.stderr[-5000:]
+    written, attested = json.loads(result.stdout.splitlines()[-1])
+    assert len(written) == 2 and attested == written
+
+
 @pytest.mark.parametrize('named', [False, True])
 def test_native_legacy_backend_identity_resolves_scoped_profile(tmp_path, named):
     from conftest import isolated_env, SIDECAR_ROOT
@@ -2657,7 +2690,8 @@ def test_systemd_start_past_its_client_timeout_is_left_to_readiness(gateway_succ
         assert recovery.state['entries'] == []
 
 
-@pytest.mark.parametrize('case', ['agent', 'edited-before', 'edited-during', 'crash', 'unit-retires-replace-dropin', 'unit-gains-foreign-dropin',
+@pytest.mark.parametrize('case', ['agent', 'edited-before', 'edited-during', 'crash', 'unmarked-agent', 'unmarked-foreign',
+                                  'unit-unmarked-with-dropins', 'unit-retires-replace-dropin', 'unit-gains-foreign-dropin',
                                   'unit-spoofs-dropin-boundary', 'unit-fragment-differs-from-file'])
 def test_start_accepts_only_the_launch_file_the_agent_regenerated(gateway_successor, monkeypatch, case):
     import hashlib
@@ -2716,11 +2750,16 @@ def test_start_accepts_only_the_launch_file_the_agent_regenerated(gateway_succes
         recovery = services.ServiceRecovery(recovery.root, Path(entry['home']), records, recovery.identity, pause)
         entry = recovery.state['entries'][0]
         recovery.settle_launch_refresh()
+    elif 'unmarked' in case:
+        # An earlier attestation that disagreed with the refresh dropped the mark; the next resume settles it.
+        target.write_bytes(b'edited by someone else' if case == 'unmarked-foreign' else generated)
+        recovery.settle_launch_refresh()
     else:
         assert recovery.refresh_launch_files(refresh) == ''
     monkeypatch.setattr(services, '_service_pid', lambda entry: (False, None))
     monkeypatch.setattr(subprocess, 'run', lambda argv, **kwargs: subprocess.CompletedProcess(argv, 0, '', ''))
-    if case in {'agent', 'crash', 'unit-retires-replace-dropin'}:
+    # edited-before: the refresh overwrote the edit with the Agent's own definition, which is what starts.
+    if case in {'agent', 'edited-before', 'crash', 'unmarked-agent', 'unit-retires-replace-dropin'}:
         services._start(entry, pause)
         assert json.loads(recovery.path.read_text())['entries'][0]['config_stamp'] == services._config_stamp(entry)
     else:

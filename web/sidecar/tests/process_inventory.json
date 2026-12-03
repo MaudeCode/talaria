@@ -349,6 +349,13 @@
         ""
       ]
     },
+    "tests/test_agent_services.py::test_native_launch_file_attestation_matches_the_refresh_through_a_symlinked_home": {
+      "layer": "compatibility",
+      "reason": "The release's update_launch_files refresh writes each profile's launch file under the Agent's own unresolved home, so Talaria's attestation child must regenerate the same bytes when HERMES_HOME is a symlink.",
+      "cases": [
+        ""
+      ]
+    },
     "tests/test_agent_services.py::test_native_launch_file_attestation_names_each_profiles_own_definition": {
       "layer": "compatibility",
       "reason": "The release's hermes_cli.gateway launch-file generators, run in the fresh child Talaria uses to attest a launch-file refresh, must name a distinct generated definition for the root and a named profile home.",

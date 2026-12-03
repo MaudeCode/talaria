@@ -36,20 +36,22 @@ RECOVERY_DRAIN_SECONDS = 300.0
 
 
 @contextlib.contextmanager
-def _native_home(home):
-    """Resolve native per-profile configuration for one home in this single-purpose worker."""
+def _native_home(home, environ=True):
+    """Resolve native per-profile configuration for one home in this single-purpose worker; ``environ=False``
+    binds only the Agent's home override, as its launch-file refresh does."""
     from hermes_constants import reset_hermes_home_override, set_hermes_home_override
 
     previous = os.environ.get('HERMES_HOME')
-    os.environ['HERMES_HOME'] = str(home)
+    if environ:
+        os.environ['HERMES_HOME'] = str(home)
     token = set_hermes_home_override(home)
     try:
         yield
     finally:
         reset_hermes_home_override(token)
-        if previous is None:
+        if environ and previous is None:
             os.environ.pop('HERMES_HOME', None)
-        else:
+        elif environ:
             os.environ['HERMES_HOME'] = previous
 
 
@@ -740,16 +742,23 @@ def _dropins(entry, text):
 
 
 def _print_generated_launch_files(request):
-    """Child of ``_generated_launch_files``: the target Agent's definition for each requested home."""
+    """Child of ``_generated_launch_files``: the target Agent's definition for each requested home, generated
+    as its refresh does. Per-profile files bind only the override, to the Agent's own home object (unresolved:
+    a symlinked home's paths are written through the link). The system unit keeps its environment-bound home."""
     from hermes_cli import gateway
+    try:
+        from hermes_cli.update_receipt import _profile_homes
+        agent_homes = {home.resolve(): home for _, home in _profile_homes()}
+    except Exception:
+        agent_homes = {}  # The requested home then stands in: right wherever it is not a symlink.
     out = []
     for entry in json.loads(request):
         try:
-            with _native_home(Path(entry['home'])):
+            home, system = Path(entry['home']), entry.get('scope') == 'system'
+            with _native_home(home if system else agent_homes.get(home.resolve(), home), environ=system):
                 if entry['kind'] == 'launchd':
                     path, text = gateway.get_launchd_plist_path(), gateway.generate_launchd_plist()
                 else:
-                    system = entry['scope'] == 'system'
                     path = gateway.get_systemd_unit_path(system=system)
                     text = gateway.generate_systemd_unit(system=system, run_as_user=gateway._read_systemd_user_from_unit(path) if system else None)
             out.append({'path': str(path), 'sha256': hashlib.sha256(text.encode('utf-8')).hexdigest()})
@@ -941,26 +950,31 @@ class ServiceRecovery:
         return detail
 
     def settle_launch_refresh(self):
+        # Unmarked entries are attested too: a changed file that is exactly the Agent's own definition (an
+        # earlier attestation that disagreed with its refresh dropped the mark) must not refuse recovery forever.
         changed = []
-        for entry in [entry for entry in self.state['entries'] if 'launch_refresh' in entry]:
+        for entry in self.state['entries']:
             try:
+                if 'launch_refresh' not in entry and _config_stamp(entry) == entry['config_stamp']:
+                    continue
                 text = _config_text(entry)
             except (OSError, RuntimeError):
-                continue  # The mark stays for the next resume, which refuses meanwhile.
+                continue  # Unsettled until the next resume, which refuses meanwhile.
             if hashlib.sha256(text).hexdigest() == entry['config_stamp']:
-                del entry['launch_refresh']
+                entry.pop('launch_refresh', None)
             else:
                 changed.append((entry, text))
         for (entry, text), generated in zip(changed, _generated_launch_files(self.root, [e for e, _ in changed]) if changed else []):
             if generated is None:
-                continue  # Unattested: the mark stays for the next resume.
+                continue  # Unattested: unsettled until the next resume.
             try:
-                accepted = _agent_rewrite(entry, text, entry['launch_refresh']['dropins'], generated)
+                # Without a mark there is no drop-in baseline, so a unit with any drop-in stays refused.
+                accepted = _agent_rewrite(entry, text, entry.get('launch_refresh', {}).get('dropins', {}), generated)
             except (OSError, RuntimeError):
                 continue
             if accepted:
                 entry['config_stamp'] = hashlib.sha256(text).hexdigest()
-            del entry['launch_refresh']
+            entry.pop('launch_refresh', None)
         self.save()
 
     def verify_processes(self, entry, **permissions):
