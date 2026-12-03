@@ -41,118 +41,7 @@ struct RelayLiveActivitySettingsSection: View {
     }
 }
 
-struct RelayNotificationSettingsRow: View {
-    @Bindable var authManager: AuthManager
-    let services: NotificationSettingsServices
-    let permissionStatus: UNAuthorizationStatus?
-    let authorizationChanged: @MainActor (UNAuthorizationStatus) -> Void
-    let completionAlertsEnabled: Bool
-    @Binding var notificationsEnabled: Bool
-
-    @State private var permissionRequestFailed = false
-    @AppStorage(TalariaRelayNotifications.backgroundAlertsEnabledKey) private var backgroundAlertsEnabled = false
-
-    var body: some View {
-        let registrationID = relayCredentials?.deviceRegistrationID
-        Group {
-            SettingsToggleRow(
-                title: SettingsIndex.notificationsApprovalInputAlerts.title,
-                systemImage: "bell.badge",
-                isOn: notificationBinding
-            )
-            .disabled(registrationID == nil)
-
-            SettingsToggleRow(
-                title: SettingsIndex.notificationsBackgroundAlerts.title,
-                systemImage: "arrow.triangle.branch",
-                isOn: $backgroundAlertsEnabled
-            )
-            .disabled(registrationID == nil || !completionAlertsEnabled)
-
-            Group {
-                RelayRegistrationPreferenceToggle(
-                    .sessionAlertSounds, registrationID: registrationID, resolveCredentials: { relayCredentials }
-                )
-                RelayRegistrationPreferenceToggle(
-                    .updateAvailableAlerts, registrationID: registrationID, resolveCredentials: { relayCredentials }
-                )
-
-                SettingsFootnote(
-                    permissionMessage
-                        ?? (registrationID != nil
-                            ? String(localized: "Delivered for servers connected to Talaria Relay.")
-                            : String(localized: "Connect a server to Talaria Relay to enable remote alerts."))
-                )
-                if permissionStatus == .denied {
-                    NotificationSettingsLink(setting: .notificationsApprovalInputAlerts)
-                }
-
-                RelayTestNotificationRow(
-                    registrationID: registrationID, resolveCredentials: { relayCredentials },
-                    isAuthorized: permissionStatus?.allowsSettingsToggleOn == true,
-                    approvalInputAlertsEnabled: notificationsEnabled, completionAlertsEnabled: completionAlertsEnabled
-                )
-            }
-            .id(registrationID)
-        }
-        .onChange(of: backgroundAlertsEnabled) {
-            Task { try? await TalariaAggregateLiveActivityManager.shared.refresh() }
-        }
-    }
-
-    private var permissionMessage: String? {
-        if permissionStatus == .denied {
-            return String(localized: "Notifications are off in iOS Settings.")
-        }
-        if permissionRequestFailed, permissionStatus?.allowsSettingsToggleOn != true {
-            return String(localized: "Notification permission is required for relay alerts.")
-        }
-        return nil
-    }
-
-    private var notificationBinding: Binding<Bool> {
-        Binding(
-            get: { notificationsEnabled },
-            set: { enabled in
-                if enabled {
-                    Task { await enableNotifications() }
-                } else {
-                    notificationsEnabled = false
-                    Task { await services.refreshRelay() }
-                }
-            }
-        )
-    }
-
-    private var relayCredentials: TalariaRelayCredentials? {
-        for account in authManager.servers {
-            if let server = URL(string: account.urlString),
-               let credentials = TalariaRelayConfigurationStore.operationalCredentials(for: server) {
-                return credentials
-            }
-        }
-        return nil
-    }
-
-    @MainActor
-    private func enableNotifications() async {
-        guard relayCredentials != nil else {
-            notificationsEnabled = false
-            return
-        }
-        let granted = await ResponseCompletionNotificationService.requestAuthorization()
-        let status = await services.readAuthorization()
-        let enabled = granted && status.allowsSettingsToggleOn
-        notificationsEnabled = enabled
-        permissionRequestFailed = !enabled
-        authorizationChanged(status)
-        if enabled {
-            await TalariaAggregateLiveActivityManager.shared.refreshAfterNotificationPreferenceChange(registerForRemoteNotifications: true)
-        }
-    }
-}
-
-private struct RelayTestNotificationRow: View {
+struct RelayTestNotificationRow: View {
     let registrationID: String?
     let resolveCredentials: @MainActor () -> TalariaRelayCredentials?
     let isAuthorized: Bool
@@ -226,7 +115,7 @@ private struct RelayTestNotificationRow: View {
     }
 }
 
-private struct RelayRegistrationPreferenceToggle: View {
+struct RelayRegistrationPreferenceToggle: View {
     private let preference: TalariaRelayNotifications.RegistrationPreference
     private let registrationID: String?
     private let resolveCredentials: @MainActor () -> TalariaRelayCredentials?

@@ -51,10 +51,10 @@ public enum SettingsIndex: String, CaseIterable, Identifiable, Sendable {
     case navigationProviderIcons = "settings-navigation-provider-icons"
     case navigationQuotaPercentage = "settings-navigation-quota-percentage"
     case navigationQuotaRefresh = "settings-navigation-quota-refresh"
+    case notificationsPushNotifications = "settings-notifications-push-notifications"
     case notificationsHapticFeedback = "settings-notifications-haptic-feedback"
     case notificationsResponseCompleteAlerts = "settings-notifications-response-complete-alerts"
     case notificationsApprovalAndQuestionAlerts = "settings-notifications-approval-and-question-alerts"
-    case notificationsApprovalInputAlerts = "settings-notifications-approval-input-alerts"
     case notificationsBackgroundAlerts = "settings-notifications-background-alerts"
     case notificationsSessionAlertSounds = "settings-notifications-session-alert-sounds"
     case notificationsUpdateAvailable = "settings-notifications-update-available"
@@ -288,14 +288,14 @@ public enum SettingsIndex: String, CaseIterable, Identifiable, Sendable {
         case .navigationProviderIcons: .init(category: .navigation, section: "Quota display", title: "Provider icons", scope: .synced)
         case .navigationQuotaPercentage: .init(category: .navigation, section: "Quota display", title: "Quota percentage", scope: .synced)
         case .navigationQuotaRefresh: .init(category: .navigation, section: "Quota display", title: "Quota refresh", scope: .synced)
-        case .notificationsHapticFeedback: .init(category: .notificationsAndHaptics, section: "Alerts & haptics", title: "Haptic feedback", scope: .synced)
-        case .notificationsResponseCompleteAlerts: .init(category: .notificationsAndHaptics, section: "Alerts & haptics", title: "Response complete alerts", scope: .device)
-        case .notificationsApprovalAndQuestionAlerts: .init(category: .notificationsAndHaptics, section: "Alerts & haptics", title: "Approval and question alerts", scope: .device)
-        case .notificationsApprovalInputAlerts: .init(category: .notificationsAndHaptics, section: "Alerts & haptics", title: "Approval & input alerts", scope: .device)
-        case .notificationsBackgroundAlerts: .init(category: .notificationsAndHaptics, section: "Alerts & haptics", title: "Sub-agent and background alerts", scope: .device)
-        case .notificationsSessionAlertSounds: .init(category: .notificationsAndHaptics, section: "Alerts & haptics", title: "Session alert sounds", scope: .device)
-        case .notificationsUpdateAvailable: .init(category: .notificationsAndHaptics, section: "Alerts & haptics", title: "Update available", scope: .device)
-        case .notificationsTestNotification: .init(category: .notificationsAndHaptics, section: "Alerts & haptics", title: "Test notification", scope: .device)
+        case .notificationsPushNotifications: .init(category: .notificationsAndHaptics, section: "Push notifications", title: "Push notifications", scope: .device)
+        case .notificationsTestNotification: .init(category: .notificationsAndHaptics, section: "Push notifications", title: "Test notification", scope: .device)
+        case .notificationsResponseCompleteAlerts: .init(category: .notificationsAndHaptics, section: "Alert me when", title: "A reply finishes", scope: .device)
+        case .notificationsApprovalAndQuestionAlerts: .init(category: .notificationsAndHaptics, section: "Alert me when", title: "Approval or question", scope: .device)
+        case .notificationsBackgroundAlerts: .init(category: .notificationsAndHaptics, section: "Alert me when", title: "Sub-agent or background work", scope: .device)
+        case .notificationsUpdateAvailable: .init(category: .notificationsAndHaptics, section: "Alert me when", title: "An update is available", scope: .device)
+        case .notificationsHapticFeedback: .init(category: .notificationsAndHaptics, section: "Feel", title: "Haptics", scope: .synced)
+        case .notificationsSessionAlertSounds: .init(category: .notificationsAndHaptics, section: "Feel", title: "Alert sounds", scope: .device)
         case .notificationsProviderQuotaAlerts: .init(category: .notificationsAndHaptics, section: "Provider quotas", title: "Provider quota alerts", scope: .synced)
         case .notificationsWarningAlerts: .init(category: .notificationsAndHaptics, section: "Provider quotas", title: "Warning alerts", scope: .synced)
         case .notificationsCriticalAlerts: .init(category: .notificationsAndHaptics, section: "Provider quotas", title: "Critical alerts", scope: .synced)

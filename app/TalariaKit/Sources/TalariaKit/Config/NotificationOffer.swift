@@ -56,7 +56,9 @@ public enum NotificationOffer: Identifiable, Sendable {
         defaults.set(true, forKey: ResponseCompletionNotifications.hasRequestedPermissionKey)
         guard await requestAuthorization(), whileCurrent() else { return false }
         defaults.set(true, forKey: ResponseCompletionNotifications.isEnabledKey)
-        defaults.set(true, forKey: self == .relay ? TalariaRelayNotifications.isEnabledKey : ApprovalNotifications.isEnabledKey)
+        // Settings shows one Approval or question switch over the local and Relay keys (TAL-2846).
+        defaults.set(true, forKey: ApprovalNotifications.isEnabledKey)
+        defaults.set(true, forKey: TalariaRelayNotifications.isEnabledKey)
         return true
     }
 }

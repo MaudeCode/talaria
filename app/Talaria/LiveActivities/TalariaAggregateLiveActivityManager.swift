@@ -111,15 +111,22 @@ final class TalariaAggregateLiveActivityManager {
         guard TalariaLiveActivityMode.current == .allRunning, let credentials else {
             stopObservers()
             let client = credentials.map { TalariaRelayClient(credentials: $0) }
+            // Report a refused registration after the cleanup below, as the all-running path does (TAL-2846).
+            var registrationError: (any Error)?
             if let client {
                 let perSessionEnabled = TalariaLiveActivityMode.current == .perSession
-                try? await client.configureDevice(
-                    liveActivitiesEnabled: perSessionEnabled,
-                    pushToStartEnabled: false
-                )
+                do {
+                    try await client.configureDevice(
+                        liveActivitiesEnabled: perSessionEnabled,
+                        pushToStartEnabled: false
+                    )
+                } catch {
+                    registrationError = error
+                }
                 await AppIconBadge.shared.refresh()
             }
             await endAggregateActivities(client: client, preserveCompleted: credentials != nil)
+            if let registrationError { throw registrationError }
             return
         }
 

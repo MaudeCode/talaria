@@ -42,18 +42,13 @@ final class NotificationOfferTests: XCTestCase {
                                              relayConnected: true, defaults: defaults))
     }
 
-    @MainActor func testNotifyMeEnablesResponseCompleteAndLocalApprovalAlerts() async {
-        let defaults = UserDefaults.ephemeral("notification-offer-local")
-        let granted = await NotificationOffer.local.enable(defaults: defaults, requestAuthorization: { true })
-        XCTAssertTrue(granted)
-        assertPreferences(defaults, completion: true, localApproval: true, relayApproval: false)
-    }
-
-    @MainActor func testTurnOnEnablesResponseCompleteAndRelayApprovalAlerts() async {
-        let defaults = UserDefaults.ephemeral("notification-offer-relay")
-        let granted = await NotificationOffer.relay.enable(defaults: defaults, requestAuthorization: { true })
-        XCTAssertTrue(granted)
-        assertPreferences(defaults, completion: true, localApproval: false, relayApproval: true)
+    @MainActor func testEitherOfferEnablesResponseCompleteAndBothApprovalAlertKeys() async {
+        for offer in [NotificationOffer.local, .relay] {
+            let defaults = UserDefaults.ephemeral("notification-offer-\(offer)")
+            let granted = await offer.enable(defaults: defaults, requestAuthorization: { true })
+            XCTAssertTrue(granted)
+            assertPreferences(defaults, completion: true, localApproval: true, relayApproval: true)
+        }
     }
 
     @MainActor func testRefusedAuthorizationLeavesAlertPreferencesOff() async {

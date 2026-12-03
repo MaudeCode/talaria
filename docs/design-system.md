@@ -274,7 +274,9 @@ keep their capitals (`SettingsNavigationTests`).
 | The one choice a page is about (the main model) | `SettingsItemRow` for the selected model | `SettingHeadline`: the provider's `Monogram`, the name in `text-xl font-semibold text-strong`, a muted second line, and its change action (a `default` `IconButton`) at the right |
 | Many items that share one setting (task models) | `SettingsItemRow` for each item and its choice | A two-column `<table>` (Insights' model table): one line per item, the name led by a `Dot` (`changed` accent when set apart from its default, else `idle`), the value right-aligned and truncating first; the item's button in the first cell carries `aria-expanded` and its editor opens in the table row under it |
 
-On the App, a status uses `SettingsStatusRow`. Explanations go in the section's
+On the App, a status uses `SettingsStatusRow`: one chip word, and its one next step as an `action`, a
+`SettingsButton` icon with the step as its accessible name (Notifications' Push notifications row:
+Allow notifications, Open iOS Settings, Retry). Explanations go in the section's
 "?" help through `SettingsSectionHeader` and `settingsSectionHelp`, never under
 a row. `SettingsFootnote` is for status, errors and live data only. Modal editors
 (`*Sheet`, `*EditorView`, `AddServerView`) may use a form layout; pages may not.

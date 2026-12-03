@@ -10,6 +10,7 @@ private final class NotificationSettingsScenario {
     var phase: ScenePhase = .active
     var status: UNAuthorizationStatus
     var relayRefreshes = 0
+    var refreshFails = false
 
     init(status: UNAuthorizationStatus) { self.status = status }
 }
@@ -52,36 +53,93 @@ final class ScreenGalleryHostedTests: XCTestCase {
     func testNotificationsAndHapticsSettingsPage() async throws {
         let category = SettingsCategory.notificationsAndHaptics
         try await page("settings-\(category.id)", title: category.title, prepare: { window in
-            _ = try await self.requireElement(in: window, label: "iOS notifications disabled.")
+            _ = try await self.requireElement(in: window, label: "Open iOS Settings")
         }) {
             NotificationsHapticsSettingsView(
                 authManager: fixture.environment.authManager,
-                services: NotificationSettingsServices(readAuthorization: { .denied }, refreshRelay: {})
+                services: NotificationSettingsServices(readAuthorization: { .denied }, refreshRelay: { _ in })
             )
         }
     }
 
-    func testDeniedNotificationSettingsOfferTheIOSSettingsLink() async throws {
-        let scenario = NotificationSettingsScenario(status: .denied)
-        let window = try notificationSettingsWindow(scenario)
-        _ = try await requireElement(in: window, label: "iOS notifications disabled.")
-        attachHostedScreenshot(window, name: "notification-settings-denied-overview")
-
-        for setting in [SettingsIndex.notificationsResponseCompleteAlerts, .notificationsApprovalInputAlerts] {
-            let id = "open-ios-notification-\(setting.id)"
-            let link = try await requireElementScrolling(in: window, "\(setting.title) is missing its iOS Settings link") {
-                HostedAccessibility.identifier(of: $0) == id
+    /// TAL-2846: one Push notifications row names the state and its one next step, and the alert switches wait for Ready.
+    func testPushNotificationsRowShowsEachStateAndItsNextStep() async throws {
+        let cases: [(name: String, status: UNAuthorizationStatus, refreshFails: Bool, word: String, action: String?)] = [
+            ("ready", .authorized, false, "Ready", nil),
+            ("off", .notDetermined, false, "Off", "Allow notifications"),
+            ("denied", .denied, false, "Off", "Open iOS Settings"),
+            ("error", .authorized, true, "Error", "Retry"),
+        ]
+        _ = try pairRelayForSettings()
+        let actions = Set(cases.compactMap(\.action))
+        for state in cases {
+            let scenario = NotificationSettingsScenario(status: state.status)
+            scenario.refreshFails = state.refreshFails
+            let window = try notificationSettingsWindow(scenario)
+            _ = try await requireElement(in: window, "Push notifications must read \(state.word)") {
+                $0.accessibilityLabel == "Push notifications" && $0.accessibilityValue == state.word
             }
-            XCTAssertEqual(link.accessibilityLabel, "Open iOS notification settings")
-            attachHostedScreenshot(window, name: "notification-link-\(setting.id)")
+            let labels = HostedAccessibility.labels(in: window)
+            XCTAssertEqual(labels.filter { $0 == "Push notifications" }.count, 1, state.name)
+            XCTAssertEqual(labels.filter(actions.contains), state.action.map { [$0] } ?? [], state.name)
+            for removed in ["iOS notifications", "Open iOS notification settings", "Notifications are off in iOS Settings"] {
+                XCTAssertFalse(labels.contains { $0.contains(removed) }, "\(state.name) still shows \(removed)")
+            }
+            for title in ["A reply finishes", "Approval or question"] {
+                let control = try settingsSwitch(title, in: window)
+                XCTAssertEqual(control.isEnabled, state.word == "Ready", "\(state.name): \(title)")
+            }
+            attachHostedScreenshot(window, name: "push-notifications-\(state.name)")
+            window.isHidden = true
         }
     }
 
-    func testAuthorizedNotificationSettingsHideTheIOSSettingsLink() async throws {
+    func testRetryClearsAFailedRelayRegistration() async throws {
+        _ = try pairRelayForSettings()
+        let scenario = NotificationSettingsScenario(status: .authorized)
+        scenario.refreshFails = true
+        let window = try notificationSettingsWindow(scenario)
+        let retry = try await requireElement(in: window, label: "Retry")
+        scenario.refreshFails = false
+        XCTAssertTrue(HostedAccessibility.activate(retry))
+        _ = try await requireElement(in: window, "Retry must clear the Error") {
+            $0.accessibilityLabel == "Push notifications" && $0.accessibilityValue == "Ready"
+        }
+        XCTAssertEqual(scenario.relayRefreshes, 2)
+    }
+
+    func testAlertSwitchesSitUnderAlertMeWhenAndFeelHoldsHapticsAndSounds() async throws {
+        let window = try notificationSettingsWindow(NotificationSettingsScenario(status: .authorized))
+        _ = try await requireElement(in: window, label: "Feel")
+        func top(_ label: String) throws -> CGFloat {
+            let element = try XCTUnwrap(HostedAccessibility.element(in: window, label: label), "Missing \(label)")
+            return element.accessibilityFrame.minY
+        }
+        let alertMeWhen = try top("Alert me when")
+        let feel = try top("Feel")
+        for title in ["A reply finishes", "Approval or question", "Sub-agent or background work", "An update is available"] {
+            XCTAssertTrue((alertMeWhen..<feel).contains(try top(title)), "\(title) is outside Alert me when")
+        }
+        for title in ["Haptics", "Alert sounds"] {
+            XCTAssertGreaterThan(try top(title), feel, "\(title) is outside Feel")
+        }
+    }
+
+    /// TAL-2846: one switch covers local approval banners and Relay approval and input pushes.
+    func testApprovalOrQuestionSwitchWritesTheLocalAndRelayKeys() async throws {
         let scenario = NotificationSettingsScenario(status: .authorized)
         let window = try notificationSettingsWindow(scenario)
-        _ = try await requireElement(in: window, label: "iOS notifications allowed.")
-        XCTAssertFalse(HostedAccessibility.labels(in: window).contains("Open iOS notification settings"))
+        _ = try await requireElement(in: window) {
+            $0.accessibilityLabel == "Push notifications" && $0.accessibilityValue == "Ready"
+        }
+        let control = try settingsSwitch("Approval or question", in: window)
+        let keys = [ApprovalNotifications.isEnabledKey, TalariaRelayNotifications.isEnabledKey]
+        for enabled in [true, false] {
+            control.setOn(enabled, animated: false)
+            control.sendActions(for: .valueChanged)
+            let written = await awaitCondition { keys.allSatisfy { self.defaults.bool(forKey: $0) == enabled } }
+            XCTAssertTrue(written, "Turning the switch \(enabled ? "on" : "off") must write \(keys)")
+        }
     }
 
     func testRelayTestNotificationQueuesAnAlert() async throws {
@@ -138,7 +196,9 @@ final class ScreenGalleryHostedTests: XCTestCase {
         if connected { _ = try pairRelayForSettings() }
         if hasToken { defaults.set("fixture-push-token", forKey: TalariaRelayNotifications.pushTokenKey) }
         let window = try notificationSettingsWindow(NotificationSettingsScenario(status: status), relayAlertsEnabled: alertsEnabled)
-        _ = try await requireElement(in: window, label: status == .denied ? "iOS notifications disabled." : "iOS notifications allowed.")
+        _ = try await requireElement(in: window) {
+            $0.accessibilityLabel == "Push notifications" && $0.accessibilityValue == (status == .denied ? "Off" : "Ready")
+        }
         let button = try await relayTestNotificationButton(in: window)
         XCTAssertTrue(button.accessibilityTraits.contains(.notEnabled))
     }
@@ -188,7 +248,9 @@ final class ScreenGalleryHostedTests: XCTestCase {
         }
 
         let window = try notificationSettingsWindow(NotificationSettingsScenario(status: .authorized), relayAlertsEnabled: true)
-        _ = try await requireElement(in: window, label: "iOS notifications allowed.")
+        _ = try await requireElement(in: window) {
+            $0.accessibilityLabel == "Push notifications" && $0.accessibilityValue == "Ready"
+        }
         attachHostedScreenshot(window, name: "relay-test-notification-before-send")
         let button = try await relayTestNotificationButton(in: window)
         XCTAssertFalse(button.accessibilityTraits.contains(.notEnabled))
@@ -216,8 +278,11 @@ final class ScreenGalleryHostedTests: XCTestCase {
         let key = TalariaRelayNotifications.isEnabledKey
         _ = try pairRelayForSettings()
         let window = try notificationSettingsWindow(scenario, relayAlertsEnabled: true)
-        _ = try await requireElement(in: window, label: "iOS notifications allowed.")
+        _ = try await requireElement(in: window) {
+            $0.accessibilityLabel == "Push notifications" && $0.accessibilityValue == "Ready"
+        }
         XCTAssertTrue(defaults.bool(forKey: key))
+        let refreshesBefore = scenario.relayRefreshes
         attachHostedScreenshot(window, name: "notification-settings-before-revocation")
 
         scenario.phase = .background
@@ -226,10 +291,10 @@ final class ScreenGalleryHostedTests: XCTestCase {
         scenario.phase = .active
 
         let switchedOff = await awaitCondition { !self.defaults.bool(forKey: key) }
-        XCTAssertTrue(switchedOff, "Returning with denied permission must turn off Approval & Input Alerts")
+        XCTAssertTrue(switchedOff, "Returning with denied permission must turn off Approval or question")
         guard switchedOff else { return }
-        _ = try await requireElement(in: window, label: "Notifications are off in iOS Settings.")
-        XCTAssertEqual(scenario.relayRefreshes, 1)
+        _ = try await requireElement(in: window, label: "Open iOS Settings")
+        XCTAssertEqual(scenario.relayRefreshes, refreshesBefore + 1)
         attachHostedScreenshot(window, name: "notification-settings-after-revocation")
     }
 
@@ -238,9 +303,10 @@ final class ScreenGalleryHostedTests: XCTestCase {
     ) throws -> UIWindow {
         defaults.set(relayAlertsEnabled, forKey: TalariaRelayNotifications.isEnabledKey)
         let manager = fixture.environment.authManager
-        let services = NotificationSettingsServices(
-            readAuthorization: { scenario.status }, refreshRelay: { scenario.relayRefreshes += 1 }
-        )
+        let services = NotificationSettingsServices(readAuthorization: { scenario.status }, refreshRelay: { _ in
+            scenario.relayRefreshes += 1
+            if scenario.refreshFails { throw URLError(.cannotConnectToHost) }
+        })
         let window = try hostWindow(GeometryReader { _ in
             NavigationStack { NotificationsHapticsSettingsView(authManager: manager, services: services) }
                 .environment(\.scenePhase, scenario.phase)
@@ -265,7 +331,7 @@ final class ScreenGalleryHostedTests: XCTestCase {
         }
         UserDefaults.standard.removeObject(forKey: key)
         UserDefaults.standard.removeObject(forKey: unconfirmedKey)
-        let (window, control) = try await relaySettingsSwitch("Session alert sounds")
+        let (window, control) = try await relaySettingsSwitch("Alert sounds")
         XCTAssertTrue(control.isOn)
         attachHostedScreenshot(window, name: "session-alert-sounds-on")
 
@@ -287,7 +353,7 @@ final class ScreenGalleryHostedTests: XCTestCase {
         defer { UserDefaults.standard.set(previous, forKey: key) }
         UserDefaults.standard.set(true, forKey: key)
         _ = try pairRelayForSettings()
-        let (window, control) = try await relaySettingsSwitch("Update available")
+        let (window, control) = try await relaySettingsSwitch("An update is available")
         XCTAssertTrue(control.isOn)
         attachHostedScreenshot(window, name: "update-available-alerts-on")
         control.setOn(false, animated: false)
@@ -316,16 +382,25 @@ final class ScreenGalleryHostedTests: XCTestCase {
     }
 
     private func relaySettingsSwitch(_ title: String) async throws -> (UIWindow, UISwitch) {
-        let window = try hostWindow(NavigationStack { NotificationsHapticsSettingsView(authManager: fixture.environment.authManager) })
-        let row = try await requireElement(in: window, label: title)
-        let rowBounds = window.convert(row.accessibilityFrame, from: window.screen.coordinateSpace)
-        let control = try XCTUnwrap(window.firstView(ofType: UISwitch.self) { toggle in
-            let bounds = window.convert(toggle.bounds, from: toggle)
-            return (rowBounds.minY...rowBounds.maxY).contains(bounds.midY)
+        let services = NotificationSettingsServices(readAuthorization: { .authorized }, refreshRelay: { _ in })
+        let window = try hostWindow(NavigationStack {
+            NotificationsHapticsSettingsView(authManager: fixture.environment.authManager, services: services)
         })
+        _ = try await requireElement(in: window, label: title)
+        let control = try settingsSwitch(title, in: window)
         let available = await awaitCondition { control.isEnabled }
         XCTAssertTrue(available, "The fixture's paired Relay must enable the switch")
         return (window, control)
+    }
+
+    /// The switch drawn in the row labelled `title`.
+    private func settingsSwitch(_ title: String, in window: UIWindow) throws -> UISwitch {
+        let row = try XCTUnwrap(HostedAccessibility.element(in: window, label: title), "Missing \(title)")
+        let rowBounds = window.convert(row.accessibilityFrame, from: window.screen.coordinateSpace)
+        return try XCTUnwrap(window.firstView(ofType: UISwitch.self) { toggle in
+            let bounds = window.convert(toggle.bounds, from: toggle)
+            return (rowBounds.minY...rowBounds.maxY).contains(bounds.midY)
+        }, "\(title) has no switch")
     }
 
     func testSpeechSettingsPage() async throws { try await category(.speech) }
@@ -1000,10 +1075,9 @@ final class ScreenGalleryHostedTests: XCTestCase {
             case "settings-default-model", "settings-auxiliary-model-picker": controlIDs = ["settings-model-visibility-fixture-model"]
             case "settings-notifications":
                 controlIDs = [
-                    "open-ios-notification-\(SettingsIndex.notificationsResponseCompleteAlerts.id)",
-                    SettingsIndex.notificationsSessionAlertSounds.id,
-                    "open-ios-notification-\(SettingsIndex.notificationsApprovalInputAlerts.id)",
+                    SettingsIndex.notificationsPushNotifications.id,
                     "send-relay-test-notification",
+                    SettingsIndex.notificationsSessionAlertSounds.id,
                 ]
             case "settings-system":
                 let updateRows = keepsHostedScreenshots ? ["settings-system-status-web", "settings-system-status-agent"] : []
@@ -1018,7 +1092,7 @@ final class ScreenGalleryHostedTests: XCTestCase {
                         let frame = window.convert($0.accessibilityFrame, from: window.screen.coordinateSpace)
                         let visible = window.convert(scroll.bounds.inset(by: scroll.adjustedContentInset), from: scroll)
                         // At accessibility sizes tall rows can straddle a viewport boundary while scrolling.
-                        let tallRow = name == "settings-system" || identifier.hasPrefix("open-ios-notification-")
+                        let tallRow = name == "settings-system"
                         let isVisible = tallRow && variant.textSize.isAccessibilityCategory
                             ? visible.contains(CGPoint(x: frame.midX, y: frame.midY))
                             : visible.contains(frame)
