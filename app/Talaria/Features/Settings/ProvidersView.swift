@@ -40,7 +40,7 @@ struct ProvidersView: View {
                 viewModel.cancelLoads()
             }
             .ownsReads(reads)
-            .alert("Rename Provider", isPresented: renameAlertIsPresented) {
+            .alert("Rename provider", isPresented: renameAlertIsPresented) {
                 TextField("Provider name", text: $providerRenameText)
                 Button("Cancel", role: .cancel) {
                     providerPendingRenameID = nil
@@ -79,7 +79,7 @@ struct ProvidersView: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .lineLimit(3)
-                Button("Try Again") {
+                Button("Try again") {
                     reads.start { await viewModel.load() }
                 }
                 .font(.subheadline.weight(.medium))

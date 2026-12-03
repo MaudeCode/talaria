@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
 
 /// Uses the same native form presentation as CreateProfileSheet; submission stays in the draft owner.
 struct FeedbackSheet: View {
-    static var title: String { String(localized: "Send Feedback") }
+    static var title: String { String(localized: "Send feedback") }
     static let systemImage = "bubble.and.pencil"
     @Bindable var model: FeedbackComposer
     @State private var diagnosticsExpanded = false
@@ -21,13 +21,13 @@ struct FeedbackSheet: View {
                 Section {
                     Picker("Kind", selection: field(\.kind)) {
                         Text("Bug").tag("bug")
-                        Text("Feature Request").tag("feature")
+                        Text("Feature request").tag("feature")
                         Text("Other").tag("other")
                     }
                     TextField("Title (optional)", text: field(\.title))
                         .accessibilityIdentifier("feedback-title")
                     detailsEditor
-                    Toggle("Include Diagnostics", isOn: field(\.includeDiagnostics))
+                    Toggle("Include diagnostics", isOn: field(\.includeDiagnostics))
                 }
                 .disabled(model.hasUnknownOutcome)
 
@@ -61,8 +61,8 @@ struct FeedbackSheet: View {
                             Button { confirmNewReport = true } label: {
                                 Image(systemName: "square.and.pencil")
                             }
-                            .accessibilityLabel("Start New Report")
-                            .help("Start New Report")
+                            .accessibilityLabel("Start new report")
+                            .help("Start new report")
                         }
                     }
                 }
@@ -84,7 +84,7 @@ struct FeedbackSheet: View {
             }
             .task { await model.loadAttachmentOptions() }
             .confirmationDialog("Start a new report?", isPresented: $confirmNewReport) {
-                Button("Start New Report", role: .destructive) { model.startNewReportAfterDiagnosticsExpired() }
+                Button("Start new report", role: .destructive) { model.startNewReportAfterDiagnosticsExpired() }
             } message: {
                 Text("The previous report may already have been sent.")
             }
@@ -117,10 +117,10 @@ struct FeedbackSheet: View {
 
     private func diagnosticTitle(_ kind: FeedbackDiagnosticReport.Kind) -> String {
         switch kind {
-        case .crash: String(localized: "Crash Report")
-        case .hang: String(localized: "Hang Report")
-        case .cpuException: String(localized: "CPU Exception Report")
-        case .diskWrite: String(localized: "Disk Write Report")
+        case .crash: String(localized: "Crash report")
+        case .hang: String(localized: "Hang report")
+        case .cpuException: String(localized: "CPU exception report")
+        case .diskWrite: String(localized: "Disk write report")
         }
     }
 
@@ -150,7 +150,7 @@ struct FeedbackSheet: View {
                 let videoAllowed = model.videoAllowed
                 PhotosPicker(selection: $pickedItems, maxSelectionCount: model.remainingAttachmentSlots,
                              matching: videoAllowed ? .any(of: [.images, .videos]) : .images) {
-                    Label(videoAllowed ? "Add Photo or Video" : "Add Photo", systemImage: "photo.on.rectangle")
+                    Label(videoAllowed ? "Add photo or video" : "Add photo", systemImage: "photo.on.rectangle")
                 }
                 .accessibilityIdentifier("feedback-add-attachment")
             }

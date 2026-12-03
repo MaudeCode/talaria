@@ -21,7 +21,7 @@ struct AgentBackupSettingsRow: View {
                 Image(systemName: "externaldrive").accessibilityHidden(true)
             } accessory: {
                 if isDownloading {
-                    action("Cancel Download", icon: "xmark", id: "cancel-download", archiveDownload.stop)
+                    action("Cancel download", icon: "xmark", id: "cancel-download", archiveDownload.stop)
                 } else if backup.write == nil, backup.readback == nil {
                     controls(for: status)
                 }
@@ -39,12 +39,12 @@ struct AgentBackupSettingsRow: View {
         if let job = status.job {
             switch job.knownState {
             case .running:
-                action("Cancel Backup", icon: "xmark", id: "cancel") {
+                action("Cancel backup", icon: "xmark", id: "cancel") {
                     Task { await backup.apply(.cancel(job.id), on: server) }
                 }
             case .ready:
                 if job.downloadUrl != nil {
-                    action("Download Backup", icon: "arrow.down.to.line", id: "download") {
+                    action("Download backup", icon: "arrow.down.to.line", id: "download") {
                         backup.download(job, from: server, using: archiveDownload)
                     }
                 }
@@ -59,7 +59,7 @@ struct AgentBackupSettingsRow: View {
     }
 
     private func createButton(_ status: AgentBackupStatus) -> some View {
-        action("Create Backup", icon: "archivebox", id: "create") { confirm(status) }
+        action("Create backup", icon: "archivebox", id: "create") { confirm(status) }
     }
 
     private func action(_ title: LocalizedStringKey, icon: String, id: String, _ run: @escaping () -> Void) -> some View {

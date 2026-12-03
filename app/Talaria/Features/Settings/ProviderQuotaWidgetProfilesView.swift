@@ -9,9 +9,9 @@ struct ProviderQuotaWidgetProfilesView: View {
     @State private var newProfileName = ""
 
     var body: some View {
-        SettingsPage(title: String(localized: "Widget Profiles"), indexPage: .widgetProfiles) {
+        SettingsPage(title: String(localized: "Widget profiles"), indexPage: .widgetProfiles) {
             SettingsSection(
-                title: String(localized: "Widget Profiles"),
+                title: String(localized: "Widget profiles"),
                 help: String(localized: """
                 Profiles are named snapshots of the current Widget Appearance settings. Load one to edit it, then \
                 update the snapshot.
@@ -56,9 +56,9 @@ struct ProviderQuotaWidgetProfilesView: View {
                 .indexedSettingsRow(title: SettingsIndex.widgetProfilesSaveCurrent.title)
             }
         }
-        .navigationTitle("Widget Profiles")
-        .alert("Save Widget Profile", isPresented: $isNamingProfile) {
-            TextField("Profile Name", text: $newProfileName)
+        .navigationTitle("Widget profiles")
+        .alert("Save widget profile", isPresented: $isNamingProfile) {
+            TextField("Profile name", text: $newProfileName)
             Button("Cancel", role: .cancel) {}
             Button("Save") {
                 _ = ProviderQuotaWidgetProfileStore.saveCurrent(name: newProfileName)
@@ -78,17 +78,17 @@ struct ProviderQuotaWidgetProfilesView: View {
     private func profileMenu(_ profile: ProviderQuotaWidgetSavedProfile) -> some View {
         Menu {
             if selectedDefaultProfileID != profile.id {
-                Button("Set as Default", systemImage: "checkmark.circle") {
+                Button("Set as default", systemImage: "checkmark.circle") {
                     ProviderQuotaWidgetProfileStore.setDefault(id: profile.id)
                     reload()
                 }
             }
-            Button("Load into Editor", systemImage: "square.and.arrow.down") {
+            Button("Load into editor", systemImage: "square.and.arrow.down") {
                 ProviderQuotaWidgetProfileStore.apply(profile)
                 ProviderQuotaWidgetSnapshotStore.reloadTimelines()
                 dismiss()
             }
-            Button("Update from Current", systemImage: "arrow.triangle.2.circlepath") {
+            Button("Update from current", systemImage: "arrow.triangle.2.circlepath") {
                 _ = ProviderQuotaWidgetProfileStore.saveCurrent(name: profile.name, id: profile.id)
                 reload()
             }

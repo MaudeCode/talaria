@@ -27,7 +27,7 @@ final class FeedbackHostedTests: XCTestCase {
         attachHostedScreenshot(window, name: "feedback-before-screenshot")
         NotificationCenter.default.post(name: UIApplication.userDidTakeScreenshotNotification, object: nil)
         _ = try await requireElement(in: window, label: "Screenshot taken")
-        let action = try await requireElement(in: window, label: "Send Feedback")
+        let action = try await requireElement(in: window, label: "Send feedback")
         attachHostedScreenshot(window, name: "feedback-screenshot-prompt")
         XCTAssertTrue(model.attachments.isEmpty, "The screenshot belongs to the draft only after the user taps")
 
@@ -151,7 +151,7 @@ final class FeedbackHostedTests: XCTestCase {
         let model = model(attachments: true)
         await model.loadAttachmentOptions()
         let window = try hostWindow(FeedbackSheet(model: model))
-        _ = try await requireElement(in: window, label: "Add Photo or Video")
+        _ = try await requireElement(in: window, label: "Add photo or video")
         attachHostedScreenshot(window, name: "feedback-before-paste")
         try paste(1, in: window)
         let uploaded = await awaitCondition { model.attachments.first?.attachmentId != nil }
@@ -174,7 +174,7 @@ final class FeedbackHostedTests: XCTestCase {
         let previousItems = UIPasteboard.general.items
         defer { UIPasteboard.general.items = previousItems }
         let window = try hostWindow(FeedbackSheet(model: model))
-        _ = try await requireElement(in: window, label: "Add Photo or Video")
+        _ = try await requireElement(in: window, label: "Add photo or video")
         let text = "  Copied text & punctuation!  "
         UIPasteboard.general.string = text
         let title = try XCTUnwrap(window.firstView(ofType: UITextField.self) { $0.placeholder == "Title (optional)" })
@@ -214,8 +214,8 @@ final class FeedbackHostedTests: XCTestCase {
     func testOpeningTheSheetOffersNoScreenCapture() async throws {
         let model = model(attachments: true)
         let window = try hostWindow(aboutSettings(feedback: model))
-        HostedAccessibility.activate(try await requireElement(in: window, label: "Send Feedback"))
-        _ = try await requireElement(in: window, label: "Add Photo or Video")
+        HostedAccessibility.activate(try await requireElement(in: window, label: "Send feedback"))
+        _ = try await requireElement(in: window, label: "Add photo or video")
         attachHostedScreenshot(window, name: "feedback-no-screen-offer")
         let offer = await awaitElement(in: window, timeout: 1) {
             $0.accessibilityLabel == "Add Current screen" || HostedAccessibility.identifier(of: $0) == "composer-attachment-strip"
@@ -227,12 +227,12 @@ final class FeedbackHostedTests: XCTestCase {
     func testAttachingIsHiddenWhenTheServerDisablesIt() async throws {
         let model = model(attachments: false)
         let window = try hostWindow(aboutSettings(feedback: model))
-        HostedAccessibility.activate(try await requireElement(in: window, label: "Send Feedback"))
-        _ = try await requireElement(in: window, label: "Include Diagnostics")
+        HostedAccessibility.activate(try await requireElement(in: window, label: "Send feedback"))
+        _ = try await requireElement(in: window, label: "Include diagnostics")
         let loaded = await awaitCondition { model.attachmentOptions != nil }
         XCTAssertTrue(loaded)
         let attachControl = await awaitElement(in: window, timeout: 1) {
-            ($0.accessibilityLabel ?? "").hasPrefix("Add Photo")
+            ($0.accessibilityLabel ?? "").hasPrefix("Add photo")
         }
         XCTAssertNil(attachControl)
         let acceptsPhoto = try details(in: window).canPaste?(photoProviders(1))
@@ -245,7 +245,7 @@ final class FeedbackHostedTests: XCTestCase {
         await model.addImage(syntheticPhoto())?.value
         let original = model.attachments
         let window = try hostWindow(FeedbackSheet(model: model))
-        _ = try await requireElement(in: window, label: "Add Photo or Video")
+        _ = try await requireElement(in: window, label: "Add photo or video")
         try paste(5, in: window)
         _ = try await requireElement(in: window, label: "Attach up to 5 files.")
         XCTAssertEqual(model.attachments, original, "An oversized paste must not partially add its images")
@@ -273,7 +273,7 @@ final class FeedbackHostedTests: XCTestCase {
         let model = model(attachments: true)
         await model.loadAttachmentOptions()
         let window = try hostWindow(FeedbackSheet(model: model))
-        _ = try await requireElement(in: window, label: "Add Photo or Video")
+        _ = try await requireElement(in: window, label: "Add photo or video")
         let provider = NSItemProvider()
         provider.registerDataRepresentation(forTypeIdentifier: UTType.image.identifier, visibility: .all) { completion in
             completion(nil, CocoaError(.fileReadCorruptFile))
@@ -290,7 +290,7 @@ final class FeedbackHostedTests: XCTestCase {
         await model.loadAttachmentOptions()
         await model.addImage(syntheticPhoto())?.value
         let window = try hostWindow(aboutSettings(feedback: model))
-        HostedAccessibility.activate(try await requireElement(in: window, label: "Send Feedback"))
+        HostedAccessibility.activate(try await requireElement(in: window, label: "Send feedback"))
         HostedAccessibility.activate(try await requireElement(in: window, label: "Open attachment Photo"))
         _ = try await requireElement(in: window, label: "Photo")
         let done = await awaitCondition { HostedAccessibility.toolbarItem("Done", in: window) != nil }
@@ -307,7 +307,7 @@ final class FeedbackHostedTests: XCTestCase {
         await model.addImage(syntheticPhoto())?.value
         model.edit { $0.title = "Synthetic report"; $0.body = "Synthetic details" }
         let window = try hostWindow(aboutSettings(feedback: model))
-        HostedAccessibility.activate(try await requireElement(in: window, label: "Send Feedback"))
+        HostedAccessibility.activate(try await requireElement(in: window, label: "Send feedback"))
         _ = try await requireElement(in: window, label: "Remove attachment Photo")
         attachHostedScreenshot(window, name: "feedback-photo-attached")
         HostedAccessibility.activate(try XCTUnwrap(HostedAccessibility.toolbarItem("Send", in: window)))
@@ -330,7 +330,7 @@ final class FeedbackHostedTests: XCTestCase {
 
     func testDisconnectedAboutDisablesFeedback() async throws {
         let window = try hostWindow(aboutSettings(feedback: model(connected: false)))
-        let row = try await requireElement(in: window, label: "Send Feedback")
+        let row = try await requireElement(in: window, label: "Send feedback")
         XCTAssertTrue(row.accessibilityTraits.contains(.notEnabled))
     }
 
@@ -382,8 +382,8 @@ final class FeedbackHostedTests: XCTestCase {
         model.edit { $0.title = "Synthetic report"; $0.body = "Synthetic details" }
         let id = model.draft.requestId
         let window = try hostWindow(aboutSettings(feedback: model))
-        HostedAccessibility.activate(try await requireElement(in: window, label: "Send Feedback"))
-        _ = try await requireElement(in: window, label: "Include Diagnostics")
+        HostedAccessibility.activate(try await requireElement(in: window, label: "Send feedback"))
+        _ = try await requireElement(in: window, label: "Include diagnostics")
         let send = try XCTUnwrap(HostedAccessibility.toolbarItem("Send", in: window))
         HostedAccessibility.activate(send)
         XCTAssertFalse(model.isPresented)
@@ -394,7 +394,7 @@ final class FeedbackHostedTests: XCTestCase {
         let started = await awaitCondition { finish != nil }
         XCTAssertTrue(started)
         finish?.resume(throwing: APIError.http(statusCode: 429, body: "{\"error\":\"rate_limited\",\"retryAfterSeconds\":60}"))
-        _ = try await requireElement(in: window, label: "Include Diagnostics")
+        _ = try await requireElement(in: window, label: "Include diagnostics")
         XCTAssertTrue(model.isPresented)
         XCTAssertEqual(model.draft.requestId, id)
         XCTAssertEqual(model.draft.title, "Synthetic report")
@@ -415,8 +415,8 @@ final class FeedbackHostedTests: XCTestCase {
                 $0.userInterfaceStyle = variant.style
                 $0.preferredContentSizeCategory = variant.textSize
             }
-            HostedAccessibility.activate(try await requireElement(in: window, label: "Send Feedback"))
-            _ = try await requireElement(in: window, label: "Include Diagnostics")
+            HostedAccessibility.activate(try await requireElement(in: window, label: "Send feedback"))
+            _ = try await requireElement(in: window, label: "Include diagnostics")
             attachHostedScreenshot(window, name: "feedback-form-\(variant.name)")
             HostedAccessibility.activate(try await requireElementScrolling(in: window, "Diagnostics") { $0.accessibilityLabel == "Diagnostics" })
             _ = try await requireElementScrolling(in: window, "Diagnostics preview") { $0.accessibilityLabel == "Web: synthetic\n  Exact diagnostics <redacted>" }
@@ -439,13 +439,13 @@ final class FeedbackHostedTests: XCTestCase {
         let model = model(deviceDiagnostics: true)
         let window = try hostWindow(FeedbackSheet(model: model))
         HostedAccessibility.activate(try await requireElement(in: window, label: "Diagnostics"))
-        _ = try await requireElementScrolling(in: window, "Hang Report") { $0.accessibilityLabel?.contains("Hang Report") == true }
+        _ = try await requireElementScrolling(in: window, "Hang report") { $0.accessibilityLabel?.contains("Hang report") == true }
         let toggle = try XCTUnwrap(window.firstView(ofType: UISwitch.self))
         toggle.setOn(false, animated: false)
         toggle.sendActions(for: .valueChanged)
         commitDisplay(of: window)
         XCTAssertFalse(model.draft.includeDiagnostics)
-        XCTAssertFalse(HostedAccessibility.elements(in: window).contains { $0.accessibilityLabel?.contains("Hang Report") == true })
+        XCTAssertFalse(HostedAccessibility.elements(in: window).contains { $0.accessibilityLabel?.contains("Hang report") == true })
         attachHostedScreenshot(window, name: "feedback-device-diagnostics-opt-out")
     }
 
@@ -457,7 +457,7 @@ final class FeedbackHostedTests: XCTestCase {
             $0.preferredContentSizeCategory = variant.textSize
         }
         HostedAccessibility.activate(try await requireElementScrolling(in: window, "Diagnostics") { $0.accessibilityLabel == "Diagnostics" })
-        _ = try await requireElementScrolling(in: window, "Hang Report") { $0.accessibilityLabel?.contains("Hang Report") == true }
+        _ = try await requireElementScrolling(in: window, "Hang report") { $0.accessibilityLabel?.contains("Hang report") == true }
         _ = try await requireElementScrolling(in: window, "Build 42") { element in
             element.accessibilityLabel?.contains("Build 42") == true
                 && window.bounds.contains(window.convert(element.accessibilityFrame, from: window.screen.coordinateSpace))

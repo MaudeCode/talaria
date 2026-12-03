@@ -1653,7 +1653,7 @@ extension TranscriptHostedTests {
         XCTAssertEqual(HostedAccessibility.elements(in: window, labelContaining: "input tokens").count, 1)
         attachHostedScreenshot(window, name: "turn-usage-header")
 
-        let details = try XCTUnwrap(header.accessibilityCustomActions?.first { $0.name == "Token Usage" }, "The header offers no usage details")
+        let details = try XCTUnwrap(header.accessibilityCustomActions?.first { $0.name == "Token usage" }, "The header offers no usage details")
         XCTAssertTrue(details.actionHandler?(details) ?? false)
         for row in ["Input, 1,200 tokens", "Output, 134 tokens", "Cache read, 900 tokens", "Cache write, 12 tokens", "Cache hit, 75%", "Estimated cost, $0.0042"] {
             _ = try await requireElement(in: window, label: row, "The usage details never read \(row)")
@@ -1666,7 +1666,7 @@ extension TranscriptHostedTests {
         showingTokenUsage(true)
         let window = try hostWindow(historyTranscript(messages: try usageTurns(unpriced), hasOlderMessages: false) { _ in false })
         let header = try await requireElement(in: window, label: "Assistant, 1,200 input tokens, 134 output tokens")
-        let details = try XCTUnwrap(header.accessibilityCustomActions?.first { $0.name == "Token Usage" })
+        let details = try XCTUnwrap(header.accessibilityCustomActions?.first { $0.name == "Token usage" })
         XCTAssertTrue(details.actionHandler?(details) ?? false)
         _ = try await requireElement(in: window, label: "Cache read, 0 tokens")
         XCTAssertTrue(HostedAccessibility.elements(in: window, labelContaining: "Estimated cost").isEmpty, "An unpriced reply shows a cost")

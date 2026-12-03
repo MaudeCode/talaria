@@ -12,8 +12,8 @@ struct ProviderQuotaSidebarDisplayView: View {
     @Environment(\.settingsScrollAnchor) private var scrollAnchor
 
     var body: some View {
-        SettingsPage(title: String(localized: "Sidebar Quotas"), indexPage: .sidebarQuotas) {
-            SettingsSection(title: String(localized: "Quotas Group")) {
+        SettingsPage(title: String(localized: "Sidebar quotas"), indexPage: .sidebarQuotas) {
+            SettingsSection(title: String(localized: "Quotas group")) {
                 SettingsPickerRow(title: SettingsIndex.sidebarQuotasDetail.title, systemImage: "list.bullet", selection: $detailRawValue) {
                     ForEach(ProviderQuotaSidebarDetail.allCases) { detail in
                         Text(detail.title).tag(detail.rawValue)
@@ -32,8 +32,8 @@ struct ProviderQuotaSidebarDisplayView: View {
                 .sidebarRowPadding()
                 .sidebarRow(isSelected: false)
         }
-        .navigationTitle("Sidebar Quotas")
-        .adaptiveSecondaryNavigationTitle(title: String(localized: "Sidebar Quotas"))
+        .navigationTitle("Sidebar quotas")
+        .adaptiveSecondaryNavigationTitle(title: String(localized: "Sidebar quotas"))
         .navigationBarTitleDisplayMode(.inline)
     }
 }

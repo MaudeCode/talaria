@@ -12,12 +12,12 @@ struct CustomHeadersSettingsView: View {
     }
 
     var body: some View {
-        SettingsPage(title: String(localized: "Connection Headers")) {
-            SettingsSection(title: String(localized: "Connection Headers"), help: CustomHeadersEditor.helpText) {
+        SettingsPage(title: String(localized: "Connection headers")) {
+            SettingsSection(title: String(localized: "Connection headers"), help: CustomHeadersEditor.helpText) {
                 CustomHeadersEditor(headers: $headers, showsHelpHeader: false)
             }
         }
-        .navigationTitle("Connection Headers")
+        .navigationTitle("Connection headers")
         .navigationBarTitleDisplayMode(.inline)
         // Live-refresh the network clients on every edit (cheap, in-memory only)
         // but defer the slow Keychain write until the editor is dismissed so

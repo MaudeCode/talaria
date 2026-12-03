@@ -20,11 +20,11 @@ struct ProfileDetailView: View {
             SettingsPage(title: profile?.displayName ?? name) {
                 if let profile {
                     SettingsSection(title: String(localized: "Identity")) {
-                        value("Display Name", profile.botDisplayName, "display-name")
+                        value("Display name", profile.botDisplayName, "display-name")
                         value("Name", profile.name, "name")
                         value("Description", profile.description, "description")
                         if profile.isDefault == true, let botName = store.settings?.botName {
-                            SettingsTextFieldRow(title: String(localized: "Assistant Name"),
+                            SettingsTextFieldRow(title: String(localized: "Assistant name"),
                                                  text: Binding(get: { store.settings?.botName ?? botName },
                                                                set: { store.setBotName($0) }),
                                                  placeholder: "Hermes")
@@ -33,20 +33,20 @@ struct ProfileDetailView: View {
                     }
                     if profile.modelLabel != nil || profile.providerLabel != nil {
                         SettingsSection(title: String(localized: "Model")) {
-                            value("Default Model", profile.modelLabel, "model")
+                            value("Default model", profile.modelLabel, "model")
                             value("Provider", profile.providerLabel, "provider")
                         }
                     }
                     if profile.gatewayMode != nil || profile.formattedSkills != nil || profile.hasEnv != nil
                         || (profile.pendingWrites ?? 0) > 0 {
                         SettingsSection(title: String(localized: "Agent")) {
-                            value("Gateway Mode", profile.gatewayMode?.title, "gateway-mode")
+                            value("Gateway mode", profile.gatewayMode?.title, "gateway-mode")
                             value("Skills", profile.formattedSkills, "skills")
                             if let configured = profile.hasEnv {
-                                value("API Keys", configured ? String(localized: "Configured") : String(localized: "Not configured"), "api-keys")
+                                value("API keys", configured ? String(localized: "Configured") : String(localized: "Not configured"), "api-keys")
                             }
                             if let pending = profile.pendingWrites, pending > 0 {
-                                value("Pending Writes", pending.formatted(), "pending-writes")
+                                value("Pending writes", pending.formatted(), "pending-writes")
                             }
                         }
                     }
@@ -58,7 +58,7 @@ struct ProfileDetailView: View {
                     }
                     if let error = model.errorMessage ?? store.errorMessage { SettingsErrorFootnote(SettingsErrorText(error)) }
                     if model.canDelete(profile) {
-                        SettingsButton(String(localized: "Delete Profile"), role: .destructive) { deleting = true }
+                        SettingsButton(String(localized: "Delete profile"), role: .destructive) { deleting = true }
                     }
                 }
             }
@@ -119,9 +119,9 @@ struct ProfileActions: View {
     let delete: () -> Void
 
     var body: some View {
-        Button("Use This Profile", systemImage: "arrow.left.arrow.right") { use(profile, false) }
+        Button("Use this profile", systemImage: "arrow.left.arrow.right") { use(profile, false) }
         if profile.canonicalSession != nil {
-            Button("Open Bot Chat", systemImage: "arrow.up.right") { use(profile, true) }
+            Button("Open bot chat", systemImage: "arrow.up.right") { use(profile, true) }
                 .accessibilityIdentifier("profile-open-bot-chat-\(profile.name ?? "")")
         }
         if canDelete { Button("Delete", systemImage: "trash", role: .destructive, action: delete) }
@@ -145,10 +145,10 @@ struct EditProfileSheet: View {
 
     var body: some View {
         NavigationStack {
-            SettingsPage(title: String(localized: "Edit Profile")) {
+            SettingsPage(title: String(localized: "Edit profile")) {
                 SettingsSection(title: String(localized: "Identity"), help: profile.displayNameOverridden == true
                                 ? String(localized: "Bot Mode's title is shown instead.") : nil) {
-                    SettingsTextFieldRow(title: String(localized: "Display Name"), text: $displayName, placeholder: profile.name ?? "")
+                    SettingsTextFieldRow(title: String(localized: "Display name"), text: $displayName, placeholder: profile.name ?? "")
                         .disabled(profile.displayNameOverridden == true)
                         .accessibilityIdentifier("settings-profile-edit-name")
                     SettingsTextFieldRow(title: String(localized: "Description"), text: $description, placeholder: "")

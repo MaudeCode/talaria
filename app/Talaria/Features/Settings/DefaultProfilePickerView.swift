@@ -34,7 +34,7 @@ struct DefaultProfilePickerView: View {
             if model.isLoading && model.profiles.isEmpty {
                 ProgressView("Loading profiles...")
             } else if model.profiles.isEmpty && model.errorMessage != nil {
-                Label("Could Not Load Profiles", systemImage: "exclamationmark.triangle")
+                Label("Could not load profiles", systemImage: "exclamationmark.triangle")
             } else {
                 SettingsSection(title: String(localized: "Profiles")) {
                     ForEach(filteredProfiles, id: \.name) { profile in
@@ -55,7 +55,7 @@ struct DefaultProfilePickerView: View {
                         .contextMenu { profileActions(profile) }
                         .swipeActions(edge: .trailing, allowsFullSwipe: false) { profileActions(profile) }
                     }
-                    if filteredProfiles.isEmpty { Text("No Matching Profiles").foregroundStyle(.secondary) }
+                    if filteredProfiles.isEmpty { Text("No matching profiles").foregroundStyle(.secondary) }
                 }
             }
             if !model.isSingleProfileMode {

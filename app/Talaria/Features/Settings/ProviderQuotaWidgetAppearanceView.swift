@@ -70,7 +70,7 @@ private enum ProviderQuotaWidgetPreviewSurface: String, CaseIterable, Identifiab
         switch self {
         case .home: String(localized: "Home")
         case .lockPercentage: String(localized: "Lock %")
-        case .lockPace: String(localized: "Lock Pace")
+        case .lockPace: String(localized: "Lock pace")
         }
     }
 }
@@ -259,7 +259,7 @@ struct ProviderQuotaWidgetAppearanceView: View {
                     }
                 }
 
-                if arcColor == .automatic || scrollAnchor?.entry?.section == String(localized: "Automatic Colors") {
+                if arcColor == .automatic || scrollAnchor?.entry?.section == String(localized: "Automatic colors") {
                     ProviderQuotaWidgetAutomaticSettingsSections(
                         healthyColor: $healthyColorRawValue,
                         warningColor: $warningColorRawValue,

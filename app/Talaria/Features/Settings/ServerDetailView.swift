@@ -45,21 +45,21 @@ struct ServerDetailView: View {
 
             if !isActive {
                 SettingsSection(
-                    title: String(localized: "Active Server"),
+                    title: String(localized: "Active server"),
                     help: String(localized: "Makes this the active server. Sessions, chats, and settings reload for it.")
                 ) {
-                    SettingsButton(String(localized: "Switch to This Server")) {
+                    SettingsButton(String(localized: "Switch to this server")) {
                         authManager.switchActiveServer(to: account)
                     }
                 }
             }
 
-            SettingsSection(title: isActive ? String(localized: "Account") : String(localized: "Remove Server"),
+            SettingsSection(title: isActive ? String(localized: "Account") : String(localized: "Remove server"),
                             help: removeFootnote) {
                 // TAL-48: a server that keeps sessions per person names who is signed in.
                 if isActive, let person = authManager.activePerson {
-                    SettingsInfoRow(title: String(localized: "Signed In As"), value: personName(person))
-                    SettingsButton(String(localized: "Sign In Again")) {
+                    SettingsInfoRow(title: String(localized: "Signed in as"), value: personName(person))
+                    SettingsButton(String(localized: "Sign in again")) {
                         authManager.reauthenticateActivePerson()
                     }
                 }
@@ -137,7 +137,7 @@ struct ServerDetailView: View {
     }
 
     private var removeButtonTitle: String {
-        isActive ? String(localized: "Sign Out of This Server") : String(localized: "Remove Server")
+        isActive ? String(localized: "Sign out of this server") : String(localized: "Remove server")
     }
 
     private var removeAlertTitle: String {

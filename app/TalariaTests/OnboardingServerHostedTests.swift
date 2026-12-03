@@ -61,7 +61,7 @@ final class OnboardingServerHostedTests: XCTestCase {
         try await expectSidebar(in: window, lists: secondServerTitle, notListing: firstServerTitle)
 
         let detail = try hostWindow(NavigationStack { ServerDetailView(authManager: fixture.environment.authManager, account: first) })
-        try await press("Switch to This Server", in: detail)
+        try await press("Switch to this server", in: detail)
 
         try await expectSidebar(in: window, lists: firstServerTitle, notListing: secondServerTitle)
         XCTAssertEqual(fixture.environment.authManager.activeServerID, first.id)
@@ -75,13 +75,13 @@ final class OnboardingServerHostedTests: XCTestCase {
         let second = try XCTUnwrap(auth.servers.first { $0.id == auth.activeServerID })
         let detail = try hostWindow(NavigationStack { ServerDetailView(authManager: auth, account: second) })
 
-        try await confirm("Sign Out of This Server", alertTitle: "Sign out of this server?", answer: "Cancel", in: detail)
+        try await confirm("Sign out of this server", alertTitle: "Sign out of this server?", answer: "Cancel", in: detail)
         XCTAssertEqual(auth.servers.map(\.id), [first.id, second.id], "Cancel signed out")
         XCTAssertEqual(auth.activeServerID, second.id, "Cancel switched servers")
         try await expectSidebar(in: window, lists: secondServerTitle, notListing: firstServerTitle)
 
-        try await confirm("Sign Out of This Server", alertTitle: "Sign out of this server?",
-                          answer: "Sign Out of This Server", in: detail)
+        try await confirm("Sign out of this server", alertTitle: "Sign out of this server?",
+                          answer: "Sign out of this server", in: detail)
         // The App tears this page down with the signed-out server's screens, so it never resets its button's spinner.
         // Left up, the spinner commits every frame, which grew a CI runner's render server past a gigabyte over
         // repeated attempts.
@@ -99,11 +99,11 @@ final class OnboardingServerHostedTests: XCTestCase {
         let secondID = try XCTUnwrap(auth.activeServerID)
         let detail = try hostWindow(NavigationStack { ServerDetailView(authManager: auth, account: first) })
 
-        try await confirm("Remove Server", alertTitle: "Remove this server?", answer: "Cancel", in: detail)
+        try await confirm("Remove server", alertTitle: "Remove this server?", answer: "Cancel", in: detail)
         XCTAssertEqual(auth.servers.map(\.id), [first.id, secondID], "Cancel removed the server")
         try await expectSidebar(in: window, lists: secondServerTitle, notListing: firstServerTitle)
 
-        try await confirm("Remove Server", alertTitle: "Remove this server?", answer: "Remove Server", in: detail)
+        try await confirm("Remove server", alertTitle: "Remove this server?", answer: "Remove server", in: detail)
         let removed = await awaitCondition { auth.servers.map(\.id) == [secondID] }
         XCTAssertTrue(removed, "The removed server is still listed: \(auth.servers.map(\.id))")
         XCTAssertEqual(auth.activeServerID, secondID, "Removing another server changed the active one")

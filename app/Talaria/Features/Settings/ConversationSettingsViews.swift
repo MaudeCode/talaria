@@ -28,12 +28,12 @@ struct ChatsSettingsView: View {
             SettingsSection(
                 title: String(localized: "Composer"),
                 help: [
-                    String(localized: "Send With") + ": " + String(localized: """
+                    String(localized: "Send with") + ": " + String(localized: """
                     Hardware keyboard only. While a reply runs, Control-Return queues the message, or steers it if \
                     Send While Responding queues.
                     """),
-                    [String(localized: "Workspace"), String(localized: "Profile"), String(localized: "Git Branch"),
-                     String(localized: "Context Usage")].joined(separator: ", ") + ": " + String(localized: """
+                    [String(localized: "Workspace"), String(localized: "Profile"), String(localized: "Git branch"),
+                     String(localized: "Context usage")].joined(separator: ", ") + ": " + String(localized: """
                     Choose which session controls appear below the composer. They hide while you type or read older messages.
                     """)
                 ].joined(separator: "\n\n")
@@ -118,7 +118,7 @@ struct ChatsSettingsView: View {
             }
 
             // What each reply's header line shows beside its glyph (TAL-1077 split it from Transcript at nine rows).
-            SettingsSection(title: String(localized: "Response Details")) {
+            SettingsSection(title: String(localized: "Response details")) {
                 SettingsToggleRow(
                     title: SettingsIndex.chatResponseTimestamps.title,
                     systemImage: "clock",
@@ -141,11 +141,11 @@ struct ChatsSettingsView: View {
             SettingsSection(
                 title: String(localized: "Conversation"),
                 help: [
-                    String(localized: "Right-to-Left Chat Layout") + ": " + String(localized: """
+                    String(localized: "Right-to-left chat layout") + ": " + String(localized: """
                     Lays out messages and the composer right-to-left for Arabic, Hebrew, Persian, and Urdu. Code, math, \
                     tables, and tool output stay left-to-right. Other screens are unaffected.
                     """),
-                    String(localized: "Git Actions") + ": " + String(localized: """
+                    String(localized: "Git actions") + ": " + String(localized: """
                     Covers the git menu, composer branch picker, and the turn-end Commit & Push button and File changes recap.
                     """)
                 ].joined(separator: "\n\n")

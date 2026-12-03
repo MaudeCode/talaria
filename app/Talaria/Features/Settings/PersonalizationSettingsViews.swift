@@ -79,7 +79,7 @@ struct NotificationsHapticsSettingsView: View {
 
     var body: some View {
         SettingsCategoryPage(category: .notificationsAndHaptics) {
-            SettingsSection(title: String(localized: "Alerts & Haptics")) {
+            SettingsSection(title: String(localized: "Alerts & haptics")) {
                 SettingsToggleRow(
                     title: SettingsIndex.notificationsHapticFeedback.title,
                     systemImage: "iphone.radiowaves.left.and.right",
@@ -98,7 +98,7 @@ struct NotificationsHapticsSettingsView: View {
             }
 
             SettingsSection(
-                title: String(localized: "Provider Quotas"),
+                title: String(localized: "Provider quotas"),
                 help: String(localized: "Time Sensitive applies to critical quota alerts only.")
             ) {
                 permissionToggle(.providerQuota, isEnabled: $providerQuotaEnabled)
@@ -280,7 +280,7 @@ struct NotificationSettingsLink: View {
 
     var body: some View {
         if let url = URL(string: UIApplication.openNotificationSettingsURLString) {
-            let title = String(localized: "Open iOS Notification Settings")
+            let title = String(localized: "Open iOS notification settings")
             let identifier = "open-ios-notification-\(setting.id)"
             Button {
                 UIApplication.shared.open(url)

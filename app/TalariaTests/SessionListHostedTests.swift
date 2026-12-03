@@ -622,7 +622,7 @@ final class SessionListHostedTests: XCTestCase {
         if name == "phone" { XCTAssertTrue(opened, "The phone's sidebar must be the open overlay drawer") }
         attachHostedScreenshot(window, name: "sidebar-feedback-\(name)")
         HostedAccessibility.activate(button)
-        _ = try await requireElement(in: window, label: "Include Diagnostics")
+        _ = try await requireElement(in: window, label: "Include diagnostics")
         settle(0.1)
         XCTAssertEqual(drawerOpen(), opened, "Presenting feedback must leave the drawer open under the sheet")
         XCTAssertNotNil(HostedAccessibility.toolbarItem("Send", in: window))
@@ -773,7 +773,7 @@ final class SessionListHostedTests: XCTestCase {
         let window = try hostWindow(fixture.sessionList(), animationsEnabled: true)
         try await openSidebar(in: window)
         settle(0.6)
-        let feedback = try XCTUnwrap(HostedAccessibility.toolbarItem("Send Feedback", in: window))
+        let feedback = try XCTUnwrap(HostedAccessibility.toolbarItem("Send feedback", in: window))
         let drawer = try XCTUnwrap(window.rootViewController?.firstDescendant(ofType: AppSidebarController.self))
         let navigation = try XCTUnwrap(drawer.children.first?.firstDescendant(ofType: UINavigationController.self))
         let toolbar = try XCTUnwrap(navigation.toolbar)

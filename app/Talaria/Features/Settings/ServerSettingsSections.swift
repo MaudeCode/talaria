@@ -78,11 +78,11 @@ struct ServerSettingsSections: View {
                 }
             case .toolCalls:
                 // TAL-2341: the switches the server applies to transcripts, split by what they affect.
-                toolCallsSection(String(localized: "Tool Rows"), settings, [
+                toolCallsSection(String(localized: "Tool rows"), settings, [
                     (.formattedToolResults, "text.alignleft"), (.inlineToolMedia, "photo"), (.toolRowOutcomes, "checkmark.circle"),
                     (.mergeRepeatedToolCalls, "square.stack"), (.liveToolProgress, "timer"), (.showToolLookups, "text.magnifyingglass")
                 ])
-                toolCallsSection(String(localized: "Around the Chat"), settings, [
+                toolCallsSection(String(localized: "Around the chat"), settings, [
                     (.statusChipCurrentAction, "ellipsis.bubble"), (.turnSummary, "text.badge.checkmark"), (.explainApprovals, "text.bubble")
                 ])
             case .liveActivity:
@@ -141,7 +141,7 @@ struct ServerSettingsSections: View {
             }
         }
         if let entry = requestedUnavailableSetting {
-            let row = SettingsInfoRow(title: entry.title, value: String(localized: "Not Available on This Server"))
+            let row = SettingsInfoRow(title: entry.title, value: String(localized: "Not available on this server"))
             switch page {
             case .titles, .liveActivity: row
             default: SettingsSection(title: entry.section) { row }

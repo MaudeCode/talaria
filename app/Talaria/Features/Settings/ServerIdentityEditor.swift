@@ -29,12 +29,12 @@ struct ServerIdentityEditor: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            SettingsItemRow(title: String(localized: "Server Avatar")) {
+            SettingsItemRow(title: String(localized: "Server avatar")) {
                 ServerAvatarBadge(initials: previewInitials, colorHex: colorHex, size: 36)
             }
 
             SettingsTextFieldRow(
-                title: String(localized: "Display Name"),
+                title: String(localized: "Display name"),
                 text: $displayName,
                 placeholder: fallbackName.isEmpty ? String(localized: "Server") : fallbackName
             )

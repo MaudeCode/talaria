@@ -25,13 +25,13 @@ struct LogsSettingsView: View {
             if model.response != nil, let error = model.errorMessage {
                 ToolbarItem(placement: .primaryAction) {
                     Button { showsError = true } label: {
-                        Label("Could Not Load Logs", systemImage: "exclamationmark.triangle")
+                        Label("Could not load logs", systemImage: "exclamationmark.triangle")
                     }
                     .tint(.orange)
                     .popover(isPresented: $showsError) {
                         VStack {
                             SettingsErrorFootnote(SettingsErrorText(error))
-                            Button("Try Again") { showsError = false; Task { await model.load() } }
+                            Button("Try again") { showsError = false; Task { await model.load() } }
                         }
                         .padding()
                         .presentationCompactAdaptation(.popover)
@@ -86,11 +86,11 @@ struct LogsSettingsView: View {
     private func logContent(height: CGFloat) -> some View {
         if model.response == nil, let error = model.errorMessage {
             ContentUnavailableView {
-                Label("Could Not Load Logs", systemImage: "exclamationmark.triangle")
+                Label("Could not load logs", systemImage: "exclamationmark.triangle")
             } description: {
                 Text(error)
             } actions: {
-                Button("Try Again") { Task { await model.load() } }
+                Button("Try again") { Task { await model.load() } }
             }
             .listRowSeparator(.hidden)
         }

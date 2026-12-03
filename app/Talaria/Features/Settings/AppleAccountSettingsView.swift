@@ -9,7 +9,7 @@ struct AppleAccountSettingsRow: View {
 
     var body: some View {
         SettingsItemRow(
-            title: String(localized: "Apple Account"),
+            title: String(localized: "Apple account"),
             subtitle: coordinator.isSignedInWithApple ? coordinator.status.summary
                 : String(localized: "Sign in for iCloud sync, remote Live Activities, and alerts")
         ) {
@@ -49,7 +49,7 @@ struct AppleAccountSettingsView: View {
     }
 
     var body: some View {
-        SettingsPage(title: String(localized: "Apple Account"), indexPage: .appleAccount) {
+        SettingsPage(title: String(localized: "Apple account"), indexPage: .appleAccount) {
             accountSection
             syncSection
             if coordinator.isSignedInWithApple {
@@ -71,7 +71,7 @@ struct AppleAccountSettingsView: View {
                     .sidebarRow(isSelected: false)
             }
         }
-        .navigationTitle("Apple Account")
+        .navigationTitle("Apple account")
         .navigationBarTitleDisplayMode(.inline)
         .task {
             coordinator.adoptRelayIdentityIfNeeded()
@@ -136,9 +136,9 @@ struct AppleAccountSettingsView: View {
                 .accessibilityIdentifier("settings-sign-in-with-apple")
             }
         } header: {
-            SettingsSectionHeader(title: String(localized: "Apple Account")) {
+            SettingsSectionHeader(title: String(localized: "Apple account")) {
                 help = SettingsSectionHelp(
-                    title: String(localized: "Apple Account"),
+                    title: String(localized: "Apple account"),
                     message: String(localized: "One sign-in covers iCloud sync of your servers and settings and Talaria Relay for remote Live Activities and alerts. Disconnecting keeps everything on this iPhone.")
                 )
             }
@@ -246,16 +246,16 @@ struct AppleAccountSettingsView: View {
                     subtitle: URL(string: account.urlString)?.host ?? account.urlString,
                     containsActions: true
                 ) { Image(systemName: "server.rack").accessibilityHidden(true) } accessory: {
-                    Button("Add Password") { passwordAccount = account }
+                    Button("Add password") { passwordAccount = account }
                         .buttonStyle(.borderless)
                         .font(.subheadline.weight(.semibold))
                 }
                 .accessibilityIdentifier("settings-icloud-sync-password-\(account.id)")
             }
         } header: {
-            SettingsSectionHeader(title: String(localized: "Passwords to Sync")) {
+            SettingsSectionHeader(title: String(localized: "Passwords to sync")) {
                 help = SettingsSectionHelp(
-                    title: String(localized: "Passwords to Sync"),
+                    title: String(localized: "Passwords to sync"),
                     message: String(localized: "These servers were signed in with a password before Talaria kept it. Add it once, or sign in to the server again, and it syncs from then on.")
                 )
             }
@@ -430,7 +430,7 @@ private struct ServerPasswordSheet: View {
                 } header: {
                     SettingsSectionHeader(title: account.displayName.isEmpty ? account.urlString : account.displayName) {
                         help = SettingsSectionHelp(
-                            title: String(localized: "Add Password"),
+                            title: String(localized: "Add password"),
                             message: String(localized: "Talaria signs in to check the password before saving it.")
                         )
                     }
@@ -441,7 +441,7 @@ private struct ServerPasswordSheet: View {
                     }
                 }
             }
-            .navigationTitle("Add Password")
+            .navigationTitle("Add password")
             .navigationBarTitleDisplayMode(.inline)
             .settingsSectionHelp($help)
             .toolbar {

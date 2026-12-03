@@ -34,7 +34,7 @@ public final class ProvidersViewModel {
     private let quotaServerLabel: String
 
     /// Monotonic token identifying the most recent `load()` call. `load()` has
-    /// three overlapping entry points (`.task`, `.refreshable`, "Try Again"), so
+    /// three overlapping entry points (`.task`, `.refreshable`, "Try again"), so
     /// an older in-flight request must not overwrite a newer response or clear
     /// `isLoading` while the newer request is still pending (#42 Codex review).
     private var loadGeneration = 0

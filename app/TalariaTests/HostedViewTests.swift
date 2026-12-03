@@ -327,14 +327,14 @@ final class SettingsPlacementHostedTests: XCTestCase {
         for size in [DynamicTypeSize.large, .accessibility5] {
             let window = try hostWindow(
                 VStack {
-                    SettingsPickerRow(title: "Send While Responding", systemImage: "paperplane",
+                    SettingsPickerRow(title: "Send while responding", systemImage: "paperplane",
                                       selection: .constant("Queue after response")) {
                         Text("Queue after response").tag("Queue after response")
                     }
                     Spacer()
                 }.padding(.horizontal, 16).dynamicTypeSize(size), size: CGSize(width: 390, height: 844))
             let found = await awaitElement(in: window) {
-                $0.accessibilityLabel?.contains("Send While Responding") == true
+                $0.accessibilityLabel?.contains("Send while responding") == true
             }
             let value = try XCTUnwrap(found, "Picker missing: \(HostedAccessibility.labels(in: window))")
             if !size.isAccessibilitySize {
@@ -360,7 +360,7 @@ final class SettingsPlacementHostedTests: XCTestCase {
         try XCTSkipUnless(UIApplication.shared.supportsAlternateIcons)
         let window = try hostWindow(NavigationStack {
             SettingsPage(title: "Appearance") {
-                SettingsSection(title: "App Icon") { AppIconSettingsSection() }
+                SettingsSection(title: "App icon") { AppIconSettingsSection() }
             }
         }, size: CGSize(width: 390, height: 844))
         func header() -> NSObject? {
@@ -529,16 +529,16 @@ final class SettingsPlacementHostedTests: XCTestCase {
                     }
                 }
                 let helpSections = [
-                    "chat": ["Composer", "Conversation"], "notifications": ["Provider Quotas"], "speech": ["Speech"],
-                    "servers": ["Server Access"], "navigation": ["Quota Display"],
-                    "providers": ["Pace Breakpoints", "Overall Breakpoints"],
-                    "providers-offline": ["Pace Breakpoints", "Overall Breakpoints"],
+                    "chat": ["Composer", "Conversation"], "notifications": ["Provider quotas"], "speech": ["Speech"],
+                    "servers": ["Server access"], "navigation": ["Quota display"],
+                    "providers": ["Pace breakpoints", "Overall breakpoints"],
+                    "providers-offline": ["Pace breakpoints", "Overall breakpoints"],
                     "liveActivitiesAndWidgets": ["Live Activities"], "siriAndShortcuts": ["Siri & Shortcuts"],
-                    "dataAndStorage": ["Offline Data"], "developer": ["Developer"],
-                    "relay": ["Talaria Relay"], "widget-profiles": ["Widget Profiles"],
+                    "dataAndStorage": ["Offline data"], "developer": ["Developer"],
+                    "relay": ["Talaria Relay"], "widget-profiles": ["Widget profiles"],
                     "providers-list": ["Providers"], "auxiliary-models": ["Tasks"],
-                    "user-profile": ["User Profile"], "server-detail": ["Identity", "Account"],
-                    "connection-headers": ["Connection Headers"], "default-model": ["Custom"]
+                    "user-profile": ["User profile"], "server-detail": ["Identity", "Account"],
+                    "connection-headers": ["Connection headers"], "default-model": ["Custom"]
                 ]
                 // A page that loads its rows shows no "Loading" row first (auxiliary models), so wait for the help the
                 // page owns before reading its rows once (rule `snapshot`).
@@ -640,8 +640,8 @@ final class SettingsPlacementHostedTests: XCTestCase {
         let beta = try await requireElement(in: window) { HostedAccessibility.identifier(of: $0) == "settings-profile-row-beta" }
         XCTAssertTrue(HostedAccessibility.activate(beta))
         _ = try await requireElement(in: window) { HostedAccessibility.identifier(of: $0) == "settings-profile-detail-name" }
-        let actions = try await hostedMenuActions("Actions", readyAction: "Use This Profile", in: window)
-        let useAction = try XCTUnwrap(actions.first { $0.title == "Use This Profile" })
+        let actions = try await hostedMenuActions("Actions", readyAction: "Use this profile", in: window)
+        let useAction = try XCTUnwrap(actions.first { $0.title == "Use this profile" })
         XCTAssertTrue(HostedAccessibility.activate(useAction))
         let saved = await awaitCondition { saves.value == 1 }
         XCTAssertTrue(saved, "The profile switch must complete before an external change")
@@ -722,14 +722,14 @@ final class SettingsPlacementHostedTests: XCTestCase {
         attachHostedScreenshot(window, name: "profiles-bot-identity")
         for name in ["beta", "gamma"] {
             try await openDetail(name, in: window)
-            let actions = try await hostedMenuActions("Actions", readyAction: "Use This Profile", in: window)
-            XCTAssertFalse(actions.contains { $0.title == "Open Bot Chat" })
+            let actions = try await hostedMenuActions("Actions", readyAction: "Use this profile", in: window)
+            XCTAssertFalse(actions.contains { $0.title == "Open bot chat" })
             let navigation = try XCTUnwrap(window.navigationStacks.first { $0.viewControllers.count > 1 })
             navigation.popToRootViewController(animated: false)
         }
         try await openDetail("alpha", in: window)
-        let actions = try await hostedMenuActions("Actions", readyAction: "Use This Profile", in: window)
-        let action = try XCTUnwrap(actions.first { $0.title == "Open Bot Chat" }, "Missing Open Bot Chat for a canonical profile")
+        let actions = try await hostedMenuActions("Actions", readyAction: "Use this profile", in: window)
+        let action = try XCTUnwrap(actions.first { $0.title == "Open bot chat" }, "Missing Open Bot Chat for a canonical profile")
         let labels = HostedAccessibility.labels(in: window).joined(separator: " | ")
         for text in ["Research Bot", "alpha", "Finds primary sources."] {
             XCTAssertTrue(labels.contains(text), "The detail must expose its server identity: \(labels)")
@@ -749,14 +749,14 @@ final class SettingsPlacementHostedTests: XCTestCase {
 
         // The canonical chat can disappear between listing and switching. Never reuse the list's old tip.
         returnedTip.value = nil
-        let retryActions = try await hostedMenuActions("Actions", readyAction: "Use This Profile", in: window)
-        let retry = try XCTUnwrap(retryActions.first { $0.title == "Open Bot Chat" })
+        let retryActions = try await hostedMenuActions("Actions", readyAction: "Use this profile", in: window)
+        let retry = try XCTUnwrap(retryActions.first { $0.title == "Open bot chat" })
         XCTAssertTrue(HostedAccessibility.activate(retry))
         _ = try await requireElement(in: window, label: "Bot Chat is no longer available for this profile.")
         XCTAssertEqual(opened.value.count, 1)
         XCTAssertEqual(saves.value, 2, "The successful profile switch still updates Settings")
-        let remainingActions = try await hostedMenuActions("Actions", readyAction: "Use This Profile", in: window)
-        XCTAssertFalse(remainingActions.contains { $0.title == "Open Bot Chat" })
+        let remainingActions = try await hostedMenuActions("Actions", readyAction: "Use this profile", in: window)
+        XCTAssertFalse(remainingActions.contains { $0.title == "Open bot chat" })
         attachHostedScreenshot(window, name: "profiles-bot-no-longer-available")
         window.isHidden = true
         window.rootViewController = nil
@@ -772,8 +772,8 @@ final class SettingsPlacementHostedTests: XCTestCase {
         for (name, size, type, style) in layouts {
             let layout = try hostWindow(screen().dynamicTypeSize(type), size: size) { $0.userInterfaceStyle = style }
             try await openDetail("alpha", in: layout)
-            let actions = try await hostedMenuActions("Actions", readyAction: "Use This Profile", in: layout)
-            XCTAssertTrue(actions.contains { $0.title == "Open Bot Chat" })
+            let actions = try await hostedMenuActions("Actions", readyAction: "Use this profile", in: layout)
+            XCTAssertTrue(actions.contains { $0.title == "Open bot chat" })
             attachHostedScreenshot(layout, name: "profiles-bot-\(name)")
             layout.isHidden = true
             layout.rootViewController = nil
@@ -843,11 +843,11 @@ final class SettingsPlacementHostedTests: XCTestCase {
         _ = try await requireElement(in: window) { HostedAccessibility.identifier(of: $0) == "settings-user-profile" }
         field.text = "git actions"
         field.sendActions(for: .editingChanged)
-        _ = try await requireElement(in: window, label: "Git Actions")
+        _ = try await requireElement(in: window, label: "Git actions")
         let result = try await requireElement(in: window) {
             HostedAccessibility.identifier(of: $0) == "settings-search-settings-chat-git-actions"
         }
-        XCTAssertEqual(result.accessibilityLabel, "Git Actions")
+        XCTAssertEqual(result.accessibilityLabel, "Git actions")
         XCTAssertEqual(result.accessibilityValue, "Chats")
         XCTAssertTrue(result.accessibilityTraits.contains(.button))
         XCTAssertTrue(HostedAccessibility.activate(result), "VoiceOver must activate a search result")
@@ -989,7 +989,7 @@ final class SettingsPlacementHostedTests: XCTestCase {
     func testDefaultModelPickerUsesSettingsNavigationAndKeepsSelection() async throws {
         let fixture = try FixtureApp(for: self)
         let window = try await hostDefaultModelPicker(fixture: fixture)
-        XCTAssertNotNil(HostedAccessibility.element(in: window, label: "Filter Models"),
+        XCTAssertNotNil(HostedAccessibility.element(in: window, label: "Filter models"),
                         "Both Settings model pickers must expose provider and Favorites filters")
         let heading = try await requireElement(in: window) {
             $0.accessibilityTraits.contains(.header) && $0.accessibilityLabel?.hasPrefix("Fixture Provider") == true
@@ -1016,11 +1016,11 @@ final class SettingsPlacementHostedTests: XCTestCase {
                      "Default Model must push inside Settings, never present a sheet")
         let navigation = try XCTUnwrap(window.navigationStacks.first { $0.viewControllers.count > 1 },
                                       "The model picker must share Settings' back stack")
-        XCTAssertEqual(navigation.topViewController?.navigationItem.title, "Default Model")
+        XCTAssertEqual(navigation.topViewController?.navigationItem.title, "Default model")
         XCTAssertNil(HostedAccessibility.toolbarItem("Cancel", in: window))
         navigation.popViewController(animated: false)
         _ = try await requireElement(in: window) {
-            $0.accessibilityLabel?.hasPrefix("Default Model") == true
+            $0.accessibilityLabel?.hasPrefix("Default model") == true
         }
     }
 
@@ -1030,18 +1030,18 @@ final class SettingsPlacementHostedTests: XCTestCase {
         let hide = try await requireElement(in: window) {
             HostedAccessibility.identifier(of: $0) == "settings-model-visibility-fixture-model"
         }
-        XCTAssertEqual(hide.accessibilityLabel, "Hide Model")
+        XCTAssertEqual(hide.accessibilityLabel, "Hide model")
         XCTAssertEqual(hide.accessibilityValue, "Fixture Model")
         XCTAssertNil(HostedAccessibility.element(in: window, label: "Actions for Fixture Model, Fixture Provider"))
         XCTAssertTrue(HostedAccessibility.activate(hide))
         let hidden = await awaitCondition { HostedAccessibility.element(in: window, identifier: "settings-model-option-fixture-model") == nil }
         XCTAssertTrue(hidden, "Hide must remove the model from the visible catalog")
-        let filters = try await hostedMenuActions("Filter Models", readyAction: "Show Hidden", in: window)
-        XCTAssertTrue(HostedAccessibility.activate(try XCTUnwrap(filters.first { $0.title == "Show Hidden" })))
+        let filters = try await hostedMenuActions("Filter models", readyAction: "Show hidden", in: window)
+        XCTAssertTrue(HostedAccessibility.activate(try XCTUnwrap(filters.first { $0.title == "Show hidden" })))
         let restored = try await requireElement(in: window) { HostedAccessibility.identifier(of: $0) == "settings-model-option-fixture-model" }
         XCTAssertTrue(restored.accessibilityLabel?.contains("Hidden") == true)
         let unhide = try await requireElement(in: window) {
-            HostedAccessibility.identifier(of: $0) == "settings-model-visibility-fixture-model" && $0.accessibilityLabel == "Unhide Model"
+            HostedAccessibility.identifier(of: $0) == "settings-model-visibility-fixture-model" && $0.accessibilityLabel == "Unhide model"
         }
         XCTAssertTrue(HostedAccessibility.activate(unhide))
         _ = try await requireElement(in: window) {
@@ -1053,7 +1053,7 @@ final class SettingsPlacementHostedTests: XCTestCase {
         let fixture = try FixtureApp(for: self)
         let window = try await hostServerSettings(.models, fixture: fixture)
         let auxiliary = try await requireElement(in: window) {
-            $0.accessibilityLabel?.hasPrefix("Auxiliary Models") == true
+            $0.accessibilityLabel?.hasPrefix("Auxiliary models") == true
         }
         XCTAssertTrue(HostedAccessibility.activate(auxiliary))
         let vision = try await requireElement(in: window) { $0.accessibilityLabel?.hasPrefix("Vision") == true }
@@ -1203,10 +1203,10 @@ final class SettingsPlacementHostedTests: XCTestCase {
     private func hostDefaultModelPicker(fixture: FixtureApp) async throws -> UIWindow {
         let window = try await hostServerSettings(.models, fixture: fixture)
         let row = try await requireElement(in: window) {
-            $0.accessibilityLabel?.hasPrefix("Default Model") == true
+            $0.accessibilityLabel?.hasPrefix("Default model") == true
         }
         XCTAssertTrue(HostedAccessibility.activate(row))
-        _ = try await requireElement(in: window, label: "Save Custom Model")
+        _ = try await requireElement(in: window, label: "Save custom model")
         return window
     }
 
@@ -1230,7 +1230,7 @@ final class SettingsPlacementHostedTests: XCTestCase {
             HostedAccessibility.identifier(of: $0) == SettingsIndex.chatToolCalls.id
         }
         let read = [link.accessibilityLabel, link.accessibilityValue].compactMap { $0 }.joined(separator: " ")
-        XCTAssertTrue(read.contains("Tool Calls") && read.contains("9"), read)
+        XCTAssertTrue(read.contains("Tool calls") && read.contains("9"), read)
         attachHostedScreenshot(window, name: "settings-chats-tool-calls-link")
     }
 
@@ -1243,7 +1243,7 @@ final class SettingsPlacementHostedTests: XCTestCase {
         defer { window.isHidden = true; window.rootViewController = nil }
         _ = try await requireElement(in: window) { HostedAccessibility.identifier(of: $0) == SettingsIndex.toolCallsTurnSummary.id }
         let rows = allSettingsRows(in: window)
-        XCTAssertTrue(rows.labels.isSuperset(of: ["Tool Rows", "Around the Chat"]), "\(rows.labels)")
+        XCTAssertTrue(rows.labels.isSuperset(of: ["Tool rows", "Around the chat"]), "\(rows.labels)")
         XCTAssertEqual(rows.identifiers.filter { $0.hasPrefix("settings-tool-calls-") }, Set(ToolCallSetting.allCases.map(\.index.id)))
         attachHostedScreenshot(window, name: "settings-tool-calls")
     }
@@ -1277,7 +1277,7 @@ final class SettingsPlacementHostedTests: XCTestCase {
         try await assertIndexedRowsAtOneHome(.providerQuotaWidget) { $0.section == "Surface" }
     }
     func testProviderQuotaWidgetKeepsItsStateRowsAtOneHome() async throws {
-        try await assertIndexedRowsAtOneHome(.providerQuotaWidget) { $0.section == "Automatic Colors" && !$0.title.hasPrefix("Custom") }
+        try await assertIndexedRowsAtOneHome(.providerQuotaWidget) { $0.section == "Automatic colors" && !$0.title.hasPrefix("Custom") }
     }
     func testProviderQuotaWidgetKeepsItsCustomHealthyAndWarningColorRowsAtOneHome() async throws {
         try await assertIndexedRowsAtOneHome(.providerQuotaWidget) { [.widgetCustomHealthyColor, .widgetCustomWarningColor].contains($0) }
@@ -1288,7 +1288,7 @@ final class SettingsPlacementHostedTests: XCTestCase {
         }
     }
     func testProviderQuotaWidgetKeepsItsOtherRowsAtOneHome() async throws {
-        try await assertIndexedRowsAtOneHome(.providerQuotaWidget) { !["Gauge", "Surface", "Automatic Colors"].contains($0.section) }
+        try await assertIndexedRowsAtOneHome(.providerQuotaWidget) { !["Gauge", "Surface", "Automatic colors"].contains($0.section) }
     }
     func testUserProfileKeepsItsIndexedRowsAtOneHome() async throws { try await assertIndexedRowsAtOneHome(.userProfile) }
     func testAppleAccountKeepsItsIndexedRowsAtOneHome() async throws { try await assertIndexedRowsAtOneHome(.appleAccount) }

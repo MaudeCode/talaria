@@ -10,7 +10,7 @@ struct UserProfileSettingsRow: View {
 
     var body: some View {
         SettingsItemRow(
-            title: displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? String(localized: "User Profile") : displayName,
+            title: displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? String(localized: "User profile") : displayName,
             subtitle: server.host ?? server.absoluteString
         ) {
             ServerAvatarBadge(initials: previewInitials, colorHex: headerLogoColorHex, size: 48, font: .headline)
@@ -36,8 +36,8 @@ struct UserProfileSettingsView: View {
     @AppStorage(HeaderLogoColor.storageKey) private var headerLogoColorHex = HeaderLogoColor.defaultHex
 
     var body: some View {
-        SettingsPage(title: String(localized: "User Profile"), indexPage: .userProfile) {
-            SettingsSection(title: String(localized: "User Profile"), help: SettingsSectionHelp.identityMessage) {
+        SettingsPage(title: String(localized: "User profile"), indexPage: .userProfile) {
+            SettingsSection(title: String(localized: "User profile"), help: SettingsSectionHelp.identityMessage) {
                 SessionIdentitySettingsEditor(
                     displayName: $displayName,
                     initials: initialsBinding,
@@ -91,7 +91,7 @@ struct ServersSettingsView: View {
         SettingsCategoryPage(category: .servers) {
             serversSection
 
-            SettingsSection(title: String(localized: "Server Access"), help: signOutFootnote) {
+            SettingsSection(title: String(localized: "Server access"), help: signOutFootnote) {
                 SettingsButton(SettingsIndex.serversSignOutOfThisServer.title, role: .destructive) {
                     isConfirmingSignOut = true
                 }
@@ -102,7 +102,7 @@ struct ServersSettingsView: View {
         }
         .alert("Sign out of this server?", isPresented: $isConfirmingSignOut) {
             Button("Cancel", role: .cancel) {}
-            Button("Sign Out", role: .destructive) {
+            Button("Sign out", role: .destructive) {
                 Task {
                     await authManager.signOut()
                     dismiss()
@@ -199,7 +199,7 @@ struct ProviderQuotaDisplaySettingsSection: View {
 
     var body: some View {
         SettingsSection(
-            title: String(localized: "Quota Display"),
+            title: String(localized: "Quota display"),
             help: String(localized: """
             Controls refresh while Talaria is active. Background and widget refreshes request the same interval, \
             but iOS controls when they run.
