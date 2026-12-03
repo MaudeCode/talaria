@@ -344,7 +344,17 @@ describe('UpdateNotificationStore', () => {
     const lines = blocked.detail!.split('\n')
     expect(lines).toEqual([...new Set(lines)])
 
-    const summary = async (failures: typeof reasons): Promise<string | undefined> => {
+    // A running attempt keeps the last reasons; a finished attempt that names no service clears them.
+    const later = await store.begin(scope, 'agent')
+    await store.bindAgentOperation(later.id, 'a'.repeat(40), 'b'.repeat(40))
+    await store.handoffAgentRecovery(later.id, 'Synthetic resume failed.')
+    await store.agentRecovery({ phase: 'waiting', attempt: 1, retry_at: null, detail: joined, operation_id: later.id, failure_reasons: reasons.slice(0, 1) })
+    await store.agentRecovery({ phase: 'running', attempt: 2, retry_at: null, detail: '', operation_id: later.id })
+    expect((await store.list(scope)).tab_update).toMatchObject({ failure_reasons: reasons.slice(0, 1) })
+    await store.agentRecovery({ phase: 'waiting', attempt: 2, retry_at: null, detail: 'Recovered source identity changed before readiness was verified; its evidence is retained.', operation_id: later.id })
+    expect((await store.list(scope)).tab_update).not.toHaveProperty('failure_reasons')
+
+    const summary =async (failures: typeof reasons): Promise<string | undefined> => {
       const row = await store.begin(scope, 'agent')
       await store.bindAgentOperation(row.id, 'a'.repeat(40), 'b'.repeat(40))
       await store.handoffAgentRecovery(row.id, 'Synthetic resume failed.')

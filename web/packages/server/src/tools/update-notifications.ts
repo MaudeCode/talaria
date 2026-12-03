@@ -1082,9 +1082,9 @@ const failureSummary = (reasons: RecoveryFailureReason[]): string => {
   const noun = reasons.every((entry) => serviceLabel(entry.subject).startsWith('gateway')) ? 'gateway services' : 'services'
   return safeText(new Set(reasons.map((entry) => entry.reason)).size === 1 ? `${String(reasons.length)} ${noun}: ${first.reason}` : `${String(reasons.length)} ${noun} could not recover`, '', 200)
 }
-/** TAL-2840: an attempt's reported reasons replace the previous attempt's; a completed recovery has none. */
+/** TAL-2840: a running attempt keeps the last reasons; every finished attempt replaces them with its own, which may be none. */
 const recordFailureReasons = (row: StoredUpdateNotification, state: AgentRecoveryState): void => {
-  const reasons = state.phase === 'complete' ? [] : state.failure_reasons ? failureReasons(state.failure_reasons) : row.failure_reasons ?? []
+  const reasons = state.phase === 'running' ? row.failure_reasons ?? [] : failureReasons(state.failure_reasons)
   if (reasons.length) row.failure_reasons = reasons
   else delete row.failure_reasons
 }
