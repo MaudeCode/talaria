@@ -1,0 +1,10 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Automatic recovery after an Agent update now restarts macOS gateways instead of leaving them stopped.",
+      "highlight": false,
+      "components": ["web"]
+    }
+  ]
+}
