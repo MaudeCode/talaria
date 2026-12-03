@@ -1259,6 +1259,8 @@ export async function createDeps(opts: CreateDepsOptions): Promise<AppDeps> {
     webuiVersion: version,
     refreshWebuiVersion: () => { refreshVersionLabel(); return deps.version },
     agentDir: () => sidecar?.describe?.agent_dir ?? null,
+    // TAL-2835: each offered Web version is classified against the Agent the sidecar runs.
+    installedAgent: () => { const describe = sidecar?.describe; return describe ? { revision: describe.agent_revision ?? null, version: describe.agent_version ?? null } : null },
     agentHomes,
     ...(sidecar?.onHandshake ? { onAgentReconnect: (listener: (runtime: RuntimeDescribe) => void) => sidecar.onHandshake!(listener) } : {}),
     recoverAgent: async (probe = false, signal) => {

@@ -1,0 +1,13 @@
+{
+  "entries": [
+    {
+      "category": "Changed",
+      "summary": "Talaria Web no longer updates itself past the Hermes Agent it runs: automatic updates install the newest release that still supports the Agent or wait with a notice, and a manual update to a release that drops the Agent asks for confirmation first.",
+      "highlight": false,
+      "components": [
+        "web"
+      ],
+      "announce": false
+    }
+  ]
+}

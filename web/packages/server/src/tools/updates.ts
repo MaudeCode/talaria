@@ -24,7 +24,7 @@ import { tmpdir } from 'node:os'
 import { delimiter, dirname, isAbsolute, join, resolve } from 'node:path'
 import type { Dict } from '../config/agent-config.js'
 import { dict } from '../config/agent-config.js'
-import { compareVersions, installedAgentSupport, SUPPORT_LABELS, supportedAgents, validateReleaseInfo, type AgentSupport, type SupportedAgent } from '../release.js'
+import { agentWindow, compareVersions, installedAgentSupport, SUPPORT_LABELS, supportedAgents, validateReleaseInfo, type AgentSupport, type SupportedAgent } from '../release.js'
 import { str } from '../util.js'
 import { atomicWriteText } from '../fs/atomic.js'
 import { readUpdateRollback, rollbackPaths } from './update-rollback.js'
@@ -62,7 +62,11 @@ const webFamily = (channel: WebChannel): Channel => (channel === 'stable' ? 'sta
 const familyVersion = (channel: WebChannel, label: string): RegExpExecArray | null => new RegExp(`^${webFamily(channel) === 'experimental' ? 'web-exp-v' : 'web-v'}${VERSION}$`).exec(label)
 
 /** TAL-946: one Stable release newer than the installed one; an apply names it by `ref`. */
-export interface UpdateVersion { version: string; ref: string; sha?: string; release_url: string | null }
+export interface UpdateVersion {
+  version: string; ref: string; sha?: string; release_url: string | null
+  /** TAL-2835: Web only, the Agent window this release publishes; classified against the installed Agent and never served. */
+  agent_window?: readonly SupportedAgent[] | null
+}
 export const ONLY_STABLE_VERSIONS = 'Choosing a version is available only on the Stable channel.'
 
 /** TAL-946: the release an update installs: the listed `version` (a `ref`), else the newest listed release (none when nothing is listed). */
@@ -277,7 +281,11 @@ export function githubJson(fetchImpl: typeof fetch, env: Record<string, string |
 }
 
 /** One completed release set's Web component. */
-export interface WebRelease { tag: string; version: string; sourceRevision: string; releaseSet: string; image: string; npm: string | null; npmIntegrity: string | null; manifestReleaseSet: string; runtime: Dict; release_url: string }
+export interface WebRelease {
+  tag: string; version: string; sourceRevision: string; releaseSet: string; image: string; npm: string | null; npmIntegrity: string | null; manifestReleaseSet: string; runtime: Dict; release_url: string
+  /** TAL-2835: the Agent releases this Web verifies (the manifest's `agentSupport`); null for sets published before it. */
+  supportedAgents?: readonly SupportedAgent[] | null
+}
 export interface PublishedRelease extends WebRelease {
   /** Completed channel releases newer than the `installed` version passed to `publishedWebRelease`, this one included; 1 when it was not passed. */
   releasesBehind: number
@@ -290,6 +298,9 @@ export interface PublishedRelease extends WebRelease {
 /** One release's published notes, for update summaries. */
 export interface ReleaseNote { tag: string; body: string }
 const PUBLICATION_MARKER = /<!--\s*talaria-publication:[\s\S]*?-->/g
+
+/** TAL-2835: a release's published Agent window; null when it publishes none or an invalid one. */
+const publishedWindow = (releases: unknown): SupportedAgent[] | null => { const window = agentWindow(releases); return window.length ? window : null }
 
 const completeManifest = (m: Dict | null, tag: string): m is Dict => m?.schemaVersion === 1 && m.status === 'complete' && m.releaseSet === tag.slice('release-set-'.length)
 
@@ -360,6 +371,7 @@ export async function publishedWebRelease(channel: Channel, getJson: GetJson, no
       manifestReleaseSet: str(m.releaseSet),
       runtime: { tag: componentTag, version: component.version, sourceRevision: source, releaseSet: source, contracts: supported, compatibleAgent: agent },
       release_url: `${REPOSITORY_URL}/releases/tag/${tag}`,
+      supportedAgents: publishedWindow(m.agentSupport),
     }
   }
   /**
@@ -414,10 +426,15 @@ const EXPERIMENTAL_ARTIFACT_TYPE = 'application/vnd.maudecode.talaria-web.experi
 const EXPERIMENTAL_LAYER_TYPE = 'application/vnd.maudecode.talaria-web.npm.tgz'
 /** GHCR serves blobs by redirecting here; the pull token never follows. */
 const EXPERIMENTAL_BLOB_HOST = 'pkg-containers.githubusercontent.com'
+const EXPERIMENTAL_AGENT_SUPPORT = 'io.github.maudecode.talaria.agent-support'
 const EXPERIMENTAL_VERSION = new RegExp(`^${VERSION}-exp\\.([a-f0-9]{12})$`)
 
 /** The `experimental` tag of the public GHCR artifact: identity from its annotations, content by digest. */
-export interface ExperimentalRelease { tag: string; version: string; sourceRevision: string; digest: string; size: number }
+export interface ExperimentalRelease {
+  tag: string; version: string; sourceRevision: string; digest: string; size: number
+  /** TAL-2835: the build's `io.github.maudecode.talaria.agent-support` annotation; null when it carries none. */
+  supportedAgents?: readonly SupportedAgent[] | null
+}
 
 export interface ExperimentalRegistry {
   /** The artifact the channel's moving tag (`experimental` or `nightly`) names. */
@@ -462,7 +479,9 @@ export function ghcrExperimental(fetchImpl: typeof fetch): ExperimentalRegistry 
         || typeof layer.digest !== 'string' || !/^sha256:[a-f0-9]{64}$/.test(layer.digest) || typeof size !== 'number' || !Number.isInteger(size) || size < 1 || size > NPM_TARBALL_CAP) {
         throw new ReleaseUnavailable('The Experimental artifact has malformed provenance')
       }
-      return { tag: `web-exp-v${version}`, version, sourceRevision, digest: layer.digest, size }
+      let window: unknown = null
+      try { window = JSON.parse(str(annotations[EXPERIMENTAL_AGENT_SUPPORT])) } catch { /* published before TAL-2834 */ }
+      return { tag: `web-exp-v${version}`, version, sourceRevision, digest: layer.digest, size, supportedAgents: publishedWindow(window) }
     },
     builds: async () => {
       const body = await json(await send(`${GHCR}/v2/${EXPERIMENTAL_REPOSITORY}/tags/list?n=1000`, { headers: { Authorization: `Bearer ${await token()}` }, signal: AbortSignal.timeout(5000) }), 'tag list')
@@ -541,7 +560,7 @@ function memoizeNpmRoot(npm: BuildRun): BuildRun {
 /** The completed Stable npm releases an npm install at `installed` can move to, newest first. */
 const npmVersions = (release: PublishedRelease, installed: string): (WebRelease & { ref: string })[] =>
   release.versions.filter((v) => v.npm && compareVersions(v.version, installed) > 0).map((v) => ({ ...v, ref: v.version }))
-const publicWebVersion = (v: WebRelease): UpdateVersion => ({ version: v.tag, ref: v.version, release_url: v.release_url })
+const publicWebVersion = (v: WebRelease): UpdateVersion => ({ version: v.tag, ref: v.version, release_url: v.release_url, agent_window: v.supportedAgents ?? null })
 
 function diskRelease(webRoot: string): Dict | null {
   try { return validateReleaseInfo(JSON.parse(readFileSync(join(webRoot, '_release.json'), 'utf8')), webRoot) } catch { return null }
@@ -620,7 +639,7 @@ async function checkNpmExperimental(result: Dict, installed: NpmInstallInfo, id:
     const unavailable = error instanceof ReleaseUnavailable ? error : new ReleaseUnavailable(`The ${name} artifact is unavailable`)
     return { ...result, install_kind: 'npm', manual_update: true, error: unavailable.message, ...(unavailable.transient ? { stale_check: true } : {}) }
   }
-  Object.assign(result, { latest_version: release.tag, latest_sha: release.sourceRevision, branch: channel, release_based: true, no_git: true, install_kind: 'npm', manual_update: false })
+  Object.assign(result, { latest_version: release.tag, latest_sha: release.sourceRevision, branch: channel, release_based: true, no_git: true, install_kind: 'npm', manual_update: false, agent_window: release.supportedAgents ?? null })
   if (switching) return { ...result, current_sha: current, behind: await experimentalBuildsBehind(current, release.sourceRevision, registry, getJson), channel_switch: true, message: `Switching to ${name} installs ${release.version}.` }
   if (ahead) return { ...result, current_sha: current, behind: 0, manual_update: true, message: AHEAD_OF_NIGHTLY }
   if (disk?.sourceRevision !== release.sourceRevision) return { ...result, current_sha: current, behind: await experimentalBuildsBehind(current, release.sourceRevision, registry, getJson), message: `${name} update ${release.version} is available.` }
@@ -653,7 +672,7 @@ export async function checkWebUpdate(webRoot: string | null, currentVersion: str
     if (error instanceof ReleaseUnavailable) return { ...result, manual_update: true, error: error.message, ...(error.transient ? { stale_check: true } : {}) }
     return { ...result, manual_update: true, error: 'Talaria release metadata is unavailable. Private repositories require TALARIA_RELEASE_TOKEN with Contents read access.' }
   }
-  Object.assign(result, { latest_version: release.tag, latest_sha: release.sourceRevision, branch: release.tag, release_based: true, release_url: release.release_url, image: release.image })
+  Object.assign(result, { latest_version: release.tag, latest_sha: release.sourceRevision, branch: release.tag, release_based: true, release_url: release.release_url, image: release.image, agent_window: release.supportedAgents ?? null })
   // The release-set fallback has no Nightly publication identity. Nightly's own check reads its registry artifact.
   if (channel !== 'nightly') result.latest_release_tag = release.tag
   {
@@ -687,7 +706,7 @@ export async function checkWebUpdate(webRoot: string | null, currentVersion: str
 export interface PackagedUpdateOptions {
   registry?: ExperimentalRegistry | undefined; stateDir?: string | undefined; selfCheckTimeoutMs?: number | undefined; skipFailedVersion?: boolean | undefined
   /** TAL-1629: runs once the target is resolved and before anything is replaced or restarted; a result refuses the update. */
-  beforeReplace?: ((target: { sourceRevision: string; version: string }) => Promise<Dict | null>) | undefined
+  beforeReplace?: ((target: { sourceRevision: string; version: string; supportedAgents?: readonly SupportedAgent[] | null }) => Promise<Dict | null>) | undefined
 }
 
 async function applyNpmWebUpdate(webRoot: string | null, channel: WebChannel, getJson: GetJson, id: ReleaseIdentity, npmRun: BuildRun, canApply: () => boolean, packaged: PackagedUpdateOptions, version?: string): Promise<Dict> {
@@ -697,7 +716,7 @@ async function applyNpmWebUpdate(webRoot: string | null, channel: WebChannel, ge
   const switching = npmInstallChannel(installed, id) !== webFamily(channel)
   if (version !== undefined && (channel !== 'stable' || switching)) return { ok: false, target: 'webui', channel, message: ONLY_STABLE_VERSIONS }
   const onDisk = diskRelease(installed.packageRoot)
-  let target: { tag: string; version: string; sourceRevision: string; label: string; matches: (release: Dict | null) => boolean; npm?: string; npmIntegrity?: string | null; experimental?: ExperimentalRelease }
+  let target: { tag: string; version: string; sourceRevision: string; label: string; matches: (release: Dict | null) => boolean; npm?: string; npmIntegrity?: string | null; experimental?: ExperimentalRelease; supportedAgents: readonly SupportedAgent[] | null }
   if (channel === 'stable') {
     const stableInstalled = new RegExp(`^${VERSION}$`).test(installed.version) ? installed.version : undefined
     let release: PublishedRelease
@@ -706,7 +725,7 @@ async function applyNpmWebUpdate(webRoot: string | null, channel: WebChannel, ge
     try { chosen = (switching ? undefined : selectVersion(stableInstalled ? npmVersions(release, stableInstalled) : [], version, 'Talaria Web')) ?? release }
     catch (error) { return { ok: false, target: 'webui', channel, message: (error as Error).message } }
     if (!chosen.npm) return { ok: false, manual_update: true, message: 'The completed Stable release does not include an npm package identity.' }
-    target = { tag: chosen.tag, version: chosen.version, sourceRevision: chosen.sourceRevision, label: `npm release ${chosen.version}`, matches: (r) => same(r, chosen.runtime), npm: chosen.npm, npmIntegrity: chosen.npmIntegrity }
+    target = { tag: chosen.tag, version: chosen.version, sourceRevision: chosen.sourceRevision, label: `npm release ${chosen.version}`, matches: (r) => same(r, chosen.runtime), npm: chosen.npm, npmIntegrity: chosen.npmIntegrity, supportedAgents: chosen.supportedAgents ?? null }
     if (!switching) {
       if (!canApply()) return { ok: false, message: 'Web update deferred because its settings or lifecycle changed.' }
       const comparison = compareVersions(installed.version, chosen.version)
@@ -725,13 +744,13 @@ async function applyNpmWebUpdate(webRoot: string | null, channel: WebChannel, ge
     } catch (error) { return { ok: false, message: error instanceof ReleaseUnavailable ? error.message : `The ${name} artifact is unavailable.` } }
     const identity = { tag: release.tag, version: release.version, sourceRevision: release.sourceRevision, releaseSet: release.sourceRevision }
     // validateReleaseInfo (in diskRelease) already applies Stable's contract and Agent-pin checks to the packaged files.
-    target = { tag: release.tag, version: release.version, sourceRevision: release.sourceRevision, label: `${name} ${release.version}`, matches: (r) => r !== null && same({ tag: r.tag, version: r.version, sourceRevision: r.sourceRevision, releaseSet: r.releaseSet }, identity), experimental: release }
+    target = { tag: release.tag, version: release.version, sourceRevision: release.sourceRevision, label: `${name} ${release.version}`, matches: (r) => r !== null && same({ tag: r.tag, version: r.version, sourceRevision: r.sourceRevision, releaseSet: r.releaseSet }, identity), experimental: release, supportedAgents: release.supportedAgents ?? null }
   }
   const priorRollback = readUpdateRollback(packaged.stateDir)
   if (packaged.skipFailedVersion && priorRollback?.failedVersion === target.version) return { ok: false, target: 'webui', channel, message: `Automatic update skipped: ${target.version} previously failed to start.` }
   const current = !switching && target.matches(onDisk)
   if (current && same(id.release(), onDisk)) return { ok: true, up_to_date: true, target: 'webui', channel, message: channel === 'stable' ? 'Talaria Web already contains the selected npm release.' : `Talaria Web already contains ${target.label}.` }
-  const refused = await packaged.beforeReplace?.({ sourceRevision: target.sourceRevision, version: target.version })
+  const refused = await packaged.beforeReplace?.({ sourceRevision: target.sourceRevision, version: target.version, supportedAgents: target.supportedAgents })
   if (refused) return refused
   if (current) return { ok: true, target: 'webui', channel, tag: target.tag, sourceRevision: target.sourceRevision, ...(target.npm ? { npm: target.npm } : {}), message: `Restarting Talaria Web with ${target.label}.` }
   if (!canApply()) return { ok: false, message: 'Web update deferred because its settings or lifecycle changed.' }
@@ -979,6 +998,8 @@ export interface UpdateOptions {
   operator?: string | undefined
   /** TAL-1629: the one-shot `interrupt_confirmation.token` a blocked Web update offered this operator. */
   interruptToken?: string | undefined
+  /** TAL-2835: the `agent_support_confirmation.version` the operator confirmed installing although it drops the installed Agent. */
+  confirmedWebVersion?: string | undefined
   beforeReplace?: PackagedUpdateOptions['beforeReplace']
 }
 /** TAL-1629: how long an offered Update anyway confirmation stays valid. */
@@ -1002,6 +1023,38 @@ function agentWarning(info: Dict, policy: AgentUpdatePolicy): Dict {
   const installed = installedAgentSupport(window, info.current_sha, info.current_version)
   return { candidate_revision: info.latest_sha, supported_revision: policy.supportedRevision, supported_version: policy.supportedVersion,
     support, support_label, current_support: installed.support, current_support_label: installed.label, unsupported: support === 'unchecked' }
+}
+/** TAL-2835: a Web candidate's support for the installed Agent; `unknown` when the candidate publishes no Agent window. */
+export type WebAgentSupport = AgentSupport | 'unknown'
+/** The Agent the sidecar runs (`describe`), which a Web candidate's window classifies. */
+export interface InstalledAgent { revision: string | null; version: string | null }
+export function webAgentSupport(window: readonly SupportedAgent[] | null | undefined, agent: InstalledAgent | null): { agent_support: WebAgentSupport; agent_support_label: string | null; range: string | null } {
+  if (!window?.length) return { agent_support: 'unknown', agent_support_label: null, range: null }
+  const { support, range } = installedAgentSupport(window, agent?.revision, agent?.version)
+  return { agent_support: support, agent_support_label: support === 'unsupported' ? `Needs Agent ${String(range)}` : support === 'unchecked' ? 'Not tested with your Agent' : null, range }
+}
+const installedAgentLabel = (agent: InstalledAgent | null): string => agent?.version ? `Hermes Agent v${agent.version.replace(/^v/, '')}` : 'an older Hermes Agent'
+/** TAL-2835: why a Web candidate needs a newer Agent, worded once for the confirmation and the held automatic update. */
+const agentBoundaryMessage = (version: string, range: string | null, agent: InstalledAgent | null): string =>
+  `Talaria Web ${version} needs Hermes Agent ${String(range)}, and this server runs ${installedAgentLabel(agent)}.`
+/**
+ * TAL-2835: the Web target's candidate and each listed version against the installed Agent, and the newest listed version
+ * that keeps it supported when the candidate drops it. Only a pending update (`behind`, or a channel switch) is classified.
+ */
+function withAgentSupport(info: Dict, agent: InstalledAgent | null): Dict {
+  const pending = Number(info.behind) > 0 || info.channel_switch === true
+  const classify = (v: Dict): { agent_support: WebAgentSupport; agent_support_label: string | null } => {
+    const { agent_support, agent_support_label } = webAgentSupport(pending ? v.agent_window as readonly SupportedAgent[] | null : null, agent)
+    return { agent_support, agent_support_label }
+  }
+  const latest = classify(info)
+  // A listed release that publishes no window carries no support fields.
+  const versions: Dict[] | null = Array.isArray(info.versions) ? info.versions.map((v) => {
+    const support = classify(dict(v))
+    return { ...dict(v), ...(support.agent_support === 'unknown' ? {} : support) }
+  }) : null
+  const compatible = latest.agent_support === 'unsupported' ? versions?.find((v) => v.agent_support === 'supported')?.ref : undefined
+  return { ...info, ...latest, agent_compatible_ref: typeof compatible === 'string' ? compatible : null, ...(versions ? { versions } : {}) }
 }
 function confirmAgent(info: Dict, policy?: AgentUpdatePolicy): Dict | null {
   // Ordinary apply handles its non-mutating no-op; force still cleans files at the same revision.
@@ -1535,6 +1588,8 @@ export interface UpdateServiceDeps {
   continuationRuns?: (runs: readonly string[]) => Promise<ContinuationRun[]>
   /** TAL-1990: continue one recorded chat (`continueChat`), claiming its entry first and restoring it after a passing refusal. */
   continueChat?: (run: ContinuationRun, entry: ContinuationEntry) => Promise<ContinueOutcome>
+  /** TAL-2835: the Agent the sidecar runs, which each Web candidate's window classifies; null while unknown. */
+  installedAgent?: () => InstalledAgent | null
   /** Re-exec the server once active work drains (`restartWhenSafe`). */
   scheduleRestart: () => void
   /** TAL-953: a post-update `hermes gateway restart` is running; Agent source must not change under it. */
@@ -1571,6 +1626,8 @@ export class UpdateService {
   private lifecycle = 0
   private autoRunning = false
   private autoRestartScheduled = false
+  /** TAL-2835: the Web candidate and installed Agent whose held automatic update was last announced. */
+  private heldWeb: string | null = null
   private readonly summaries = new Map<string, Dict>()
   private readonly pendingSummaries = new Map<'webui' | 'agent', PendingSummary>()
   private readonly summaryQueues = new Map<'webui' | 'agent', Promise<unknown>>()
@@ -1758,7 +1815,7 @@ export class UpdateService {
         const policy = this.agentPolicy()
         if (agent.latest_sha) Object.assign(agent, agentWarning(agent, policy))
         if (Array.isArray(agent.versions)) agent.versions = agent.versions.map((v) => ({ ...dict(v), ...supportOf(dict(v).sha, policy) }))
-        Object.assign(this.cache, { webui: this.installedWeb ? reanchored(webui, this.installedWeb) : webui, agent, checked_at: this.now(), include_agent: includeAgent, channel, agent_channel: agentChannel })
+        Object.assign(this.cache, { webui: withAgentSupport(this.installedWeb ? reanchored(webui, this.installedWeb) : webui, this.deps.installedAgent?.() ?? null), agent, checked_at: this.now(), include_agent: includeAgent, channel, agent_channel: agentChannel })
         await this.notifyAvailable()
         this.preGenerateSummaries(this.cache)
         return this.statusSnapshot()
@@ -2006,23 +2063,55 @@ export class UpdateService {
       if (!stillEnabled()) return web
       if (web.error || web.manual_update) { this.deps.log(`[updates] automatic Web update unavailable: ${str(web.error || web.message)}`); return web }
       if (!(Number(web.behind) > 0 || web.metadata_repair === true)) return web
-      if (readUpdateRollback(this.deps.stateDir)?.failedVersion === str(web.latest_version).replace(/^web-(?:exp-)?v/, '')) return web
+      const latest = str(web.latest_version).replace(/^web-(?:exp-)?v/, '')
+      if (readUpdateRollback(this.deps.stateDir)?.failedVersion === latest) return web
+      // TAL-2835: never past the installed Agent: Stable takes the newest version that keeps it supported, otherwise the update holds.
+      const compatible = web.agent_support === 'unsupported' ? web.agent_compatible_ref : undefined
+      if (web.agent_support === 'unsupported' && typeof compatible !== 'string') return await this.holdAtAgentBoundary(web, latest)
       notificationId = (await this.deps.autoNotification?.begin()) ?? null
-      const result = await this.apply('webui', channel, stillEnabled, { skipFailedVersion: true })
+      const result = await this.apply('webui', channel, stillEnabled, { skipFailedVersion: true, ...(typeof compatible === 'string' ? { version: compatible } : {}) })
       if (notificationId) {
-        if (result.restart_blocked === true) await this.deps.autoNotification?.transition(notificationId, 'blocked', null, undefined, result.message)
+        if (result.restart_blocked === true || result.confirmation_required === true) await this.deps.autoNotification?.transition(notificationId, 'blocked', null, undefined, result.message)
         else if (result.ok !== true) await this.deps.autoNotification?.transition(notificationId, 'failed', null, undefined, result.message || result.error)
         else if (result.restart_scheduled === true) await this.deps.autoNotification?.transition(notificationId, 'restarting', str(result.sourceRevision || result.candidate_revision))
         else await this.deps.autoNotification?.transition(notificationId, 'succeeded')
       }
       this.deps.log(`[updates] automatic Web update: ${str(result.message || (result.ok ? 'applied' : 'failed'))}`)
-      if (!result.ok) this.cache.webui = { ...web, message: result.message, error: result.restart_blocked ? undefined : result.message }
+      if (!result.ok) this.cache.webui = { ...web, message: result.message, error: result.restart_blocked || result.confirmation_required ? undefined : result.message }
       return result
     } catch (error) {
       if (notificationId) await this.deps.autoNotification?.transition(notificationId, 'failed', null, undefined, (error as Error).message)
       this.deps.log(`[updates] automatic Web update failed: ${(error as Error).message}`)
       return { ok: false, error: (error as Error).message }
     } finally { this.autoRunning = false }
+  }
+
+  /** TAL-2835: an automatic update held because its candidate drops the installed Agent, announced once per candidate and Agent. */
+  private async holdAtAgentBoundary(web: Dict, version: string): Promise<Dict> {
+    const agent = this.deps.installedAgent?.() ?? null
+    const key = canon([web.latest_sha ?? version, agent?.revision ?? null, agent?.version ?? null])
+    const message = `${agentBoundaryMessage(version, webAgentSupport(web.agent_window as readonly SupportedAgent[] | null, agent).range, agent)} Update the Agent to continue automatic updates.`
+    this.deps.log(`[updates] automatic Web update held: ${message}`)
+    if (this.heldWeb !== key) {
+      this.heldWeb = key
+      const id = await this.deps.autoNotification?.begin()
+      if (id) await this.deps.autoNotification?.transition(id, 'blocked', null, undefined, message)
+    }
+    return { ...web, ok: false, agent_hold: true, message }
+  }
+
+  /** TAL-2835: refuses a Web candidate that drops the installed Agent unless the request confirmed that exact version, then runs `next`. */
+  private agentBoundary(options: UpdateOptions, next: UpdateOptions['beforeReplace']): NonNullable<UpdateOptions['beforeReplace']> {
+    return async (target) => {
+      const agent = this.deps.installedAgent?.() ?? null
+      const { agent_support, range } = webAgentSupport(target.supportedAgents, agent)
+      if (agent_support === 'unsupported' && options.confirmedWebVersion !== target.version) {
+        const message = `${agentBoundaryMessage(target.version, range, agent)} Update the Agent first, or update anyway.`
+        return { ok: false, target: 'webui', confirmation_required: true, message,
+          agent_support_confirmation: { version: target.version, installed_agent_version: agent?.version ?? null, supported_range: range, message } }
+      }
+      return (await next?.(target)) ?? null
+    }
   }
 
   blockedResponse(target: string): Dict | null {
@@ -2059,7 +2148,8 @@ export class UpdateService {
     }
     const lifecycle = this.lifecycle
     const recorded = { continuation: false }
-    const result = await this.locked(() => this.applyInner(target, resolved, () => lifecycle === this.lifecycle && canApply(), consent ? { ...options, beforeReplace: this.interruptBeforeReplace(consent, resolved, options, recorded) } : options))
+    const next = consent ? this.interruptBeforeReplace(consent, resolved, options, recorded) : options.beforeReplace
+    const result = await this.locked(() => this.applyInner(target, resolved, () => lifecycle === this.lifecycle && canApply(), { ...options, beforeReplace: this.agentBoundary(options, next) }))
     // TAL-1990: no restart follows a failed install, so this server continues the chats it interrupted, once admission reopens.
     if (recorded.continuation && result.ok !== true) await this.resumeContinuations()
     return result
@@ -2519,6 +2609,7 @@ export function updateTargetView(name: 'webui' | 'agent', target: Dict, off: boo
   // Release notes feed the server's summary only; clients get `summary_available`.
   const info = { ...target }
   delete info.release_notes
+  delete info.agent_window
   const behind = typeof info.behind === 'number' ? info.behind : null
   // Web refuses dirty checkouts; Agent updates stash local changes and restore them, so only Web dirt blocks.
   const state: UpdateState = off || info.ignored === true ? 'off'
@@ -2536,11 +2627,15 @@ export function updateTargetView(name: 'webui' | 'agent', target: Dict, off: boo
   const latestReleaseTag = str(info.latest_release_tag)
   const canApply = ['release_ready', 'commits_behind', 'finish'].includes(state) && info.manual_update !== true && (info.no_git !== true || info.install_kind === 'npm')
   // TAL-946: every installable Stable release, newest first; all but the newest fold behind one disclosure.
-  const versions = state === 'release_ready' && canApply && Array.isArray(info.versions) ? info.versions.map((v, i) => ({ ...dict(v), latest: i === 0, folded: i > 0 })) : []
+  // TAL-2835: the newest version that keeps the installed Agent supported stays unfolded beside the newest.
+  const versions = state === 'release_ready' && canApply && Array.isArray(info.versions) ? info.versions.map((v, i) => {
+    const { agent_window: _window, ...version } = dict(v)
+    return { ...version, latest: i === 0, folded: i > 0 && version.ref !== info.agent_compatible_ref }
+  }) : []
   return {
     ...info, state,
     can_apply: canApply,
-    versions, folded_count: Math.max(0, versions.length - 1),
+    versions, folded_count: versions.filter((v) => v.folded).length,
     // Stable Agent reports a bare 12-hex revision when its checkout sits on no release tag.
     installed_unverified: state === 'release_ready' && (!current || /^[0-9a-f]{12}$/.test(current)),
     manual_link: name === 'webui' && state !== 'off' && info.manual_update === true && Boolean(info.error || info.dirty || info.behind !== 0),

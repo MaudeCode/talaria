@@ -110,11 +110,11 @@ describe('release info', () => {
 
   it('names an installed Agent older than the window unsupported and leaves newer or unreadable ones unchecked (TAL-2833)', () => {
     const window = [{ releaseTag: 'v0.23.10', version: '0.23.10', sourceRevision: 'c'.repeat(40) }, { releaseTag: 'v0.23.4', version: '0.23.4', sourceRevision: 'a'.repeat(40) }]
-    expect(installedAgentSupport(window, 'a'.repeat(40), '0.1.0')).toEqual({ support: 'supported', label: null, reason: null })
-    expect(installedAgentSupport(window, 'f'.repeat(40), 'v0.23.1')).toEqual({ support: 'unsupported', label: 'Unsupported: needs v0.23.4–v0.23.10', reason: 'Hermes Agent v0.23.1 is older than this Talaria supports (v0.23.4–v0.23.10). Update the Agent.' })
-    expect(installedAgentSupport(window.slice(1), null, '0.9.9')).toEqual({ support: 'unsupported', label: 'Unsupported: needs v0.23.4', reason: 'Hermes Agent v0.9.9 is older than this Talaria supports (v0.23.4). Update the Agent.' })
+    expect(installedAgentSupport(window, 'a'.repeat(40), '0.1.0')).toEqual({ support: 'supported', label: null, reason: null, range: null })
+    expect(installedAgentSupport(window, 'f'.repeat(40), 'v0.23.1')).toEqual({ support: 'unsupported', label: 'Unsupported: needs v0.23.4–v0.23.10', range: 'v0.23.4–v0.23.10', reason: 'Hermes Agent v0.23.1 is older than this Talaria supports (v0.23.4–v0.23.10). Update the Agent.' })
+    expect(installedAgentSupport(window.slice(1), null, '0.9.9')).toEqual({ support: 'unsupported', label: 'Unsupported: needs v0.23.4', range: 'v0.23.4', reason: 'Hermes Agent v0.9.9 is older than this Talaria supports (v0.23.4). Update the Agent.' })
     for (const [revision, version] of [['f'.repeat(40), '0.23.5'], ['f'.repeat(40), '0.24.0'], [null, null], [null, 'main']] as const) {
-      expect(installedAgentSupport(window, revision, version)).toEqual({ support: 'unchecked', label: 'Not tested with this Talaria', reason: null })
+      expect(installedAgentSupport(window, revision, version)).toEqual({ support: 'unchecked', label: 'Not tested with this Talaria', reason: null, range: null })
     }
     expect(installedAgentSupport([], null, '0.1.0').support).toBe('unchecked')
   })

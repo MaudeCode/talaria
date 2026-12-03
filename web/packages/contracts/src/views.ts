@@ -1904,6 +1904,12 @@ export const SystemHealthSchema = z.looseObject({
 export const UpdateStateSchema = z.enum(['up_to_date', 'release_ready', 'commits_behind', 'local_changes', 'finish', 'manual', 'check_failed', 'off', 'unknown'])
 export type UpdateState = z.infer<typeof UpdateStateSchema>
 const AgentSupportSchema = z.enum(['supported', 'unchecked', 'unsupported'])
+/** TAL-2835: a Web candidate's Agent window against the installed Agent; `unknown` when the release publishes no window. */
+const WebAgentSupportSchema = z.enum(['supported', 'unchecked', 'unsupported', 'unknown'])
+const webAgentSupport = {
+  agent_support: WebAgentSupportSchema.optional().describe('Web only (TAL-2835): the installed Hermes Agent against this release\'s published Agent window. `unsupported`: the Agent is older than the window, so installing it needs `confirmed_web_version`; `unchecked`: newer or unknown Agent; `unknown` (target only; a version entry omits both fields): no published window, or no pending update.'),
+  agent_support_label: z.string().nullable().optional().describe('Web only (TAL-2835): `agent_support` worded to fit one phone line, such as `Needs Agent v0.23.4–v0.23.6`; null when `supported` or `unknown`.'),
+}
 export const UpdateVersionSchema = z.object({
   version: z.string().describe('The release as shown: the Agent tag or the Web release tag.'),
   ref: z.string().describe('What `updates.apply`/`updates.force` accept back as `version`: the Agent tag or the Web semver.'),
@@ -1913,6 +1919,7 @@ export const UpdateVersionSchema = z.object({
   folded: z.boolean().describe('Shown behind the folded "more versions" node: every entry except the newest.'),
   support: AgentSupportSchema.optional().describe('Agent only: this release\'s classification against the verified Agent window.'),
   support_label: z.string().optional().describe('Agent only: `support` worded to fit one phone line.'),
+  ...webAgentSupport,
 }).describe('TAL-946: one installable Stable release newer than the installed one.')
 export type UpdateVersion = z.infer<typeof UpdateVersionSchema>
 export const UpdateTargetSchema = z.looseObject({
@@ -1923,6 +1930,8 @@ export const UpdateTargetSchema = z.looseObject({
   support_label: z.string().optional().describe('Agent target only (TAL-946): `support` worded to fit one phone line.'),
   current_support: AgentSupportSchema.optional().describe('Agent target only: the installed Agent revision against the verified window; `unsupported` (TAL-2833) when it is a release older than the window\'s oldest, which only `current_support` reports.'),
   current_support_label: z.string().nullable().optional().describe('Agent target only (TAL-2833): the note shown beside the installed Agent, null when `current_support` is `supported`.'),
+  ...webAgentSupport,
+  agent_compatible_ref: z.string().nullable().optional().describe('Web target only (TAL-2835): when the newest release is `unsupported`, the `ref` of the newest listed version that still supports the installed Agent (served unfolded); else null. Automatic updates install it instead of the newest.'),
   supported_revision: z.string().optional(), supported_version: z.string().optional(), candidate_revision: z.string().optional(), behind: z.number().nullable().optional(), current_sha: z.string().nullable().optional(), latest_sha: z.string().nullable().optional(), compare_url: z.string().optional(), repo_url: z.string().optional(), error: z.string().optional(), ok: z.boolean().optional(), manual_update: z.boolean().optional(), no_git: z.boolean().optional(), install_kind: z.literal('npm').optional(), npm: z.string().optional(), channel_switch: z.boolean().optional(), dirty: z.boolean().optional(), metadata_repair: z.boolean().optional(), release_url: z.string().optional(), ignored: z.boolean().optional(), stale_check: z.boolean().optional(), current_version: z.string().optional(),
   state: UpdateStateSchema.describe('TAL-559: the status clients word; `off` when checks are disabled or Agent updates are ignored.'),
   can_apply: z.boolean().describe('The apply action is available for this target.'),
@@ -1966,7 +1975,13 @@ export const UpdateApplySchema = z.looseObject({
     .describe('Whether the target Agent can reconcile retained manual execution and pending Bot Chat records. A false value blocks the update before any source or repair-intent change.'),
   ok: z.boolean().optional(), status: z.string().optional(), error: z.string().optional(), message: z.string().optional(), lock: Json.optional(), confirmation_required: z.boolean().optional(), refresh_confirmation: AgentRefreshConfirmationSchema.optional(), candidate_revision: z.string().optional(), supported_revision: z.string().optional(), supported_version: z.string().optional(), agent_channel: z.enum(['stable', 'experimental']).optional(), notification_id: z.uuid().optional(), channel_switch: z.boolean().optional(), backup_dir: z.string().nullable().optional(), backup_failed: z.boolean().optional(), stash_conflict: z.boolean().optional(), gateway_restart: z.string().optional().describe('TAL-953: `waiting_for_idle` when an Agent update left the gateway restart to wait for the gateway\'s running work; the update notification reports its outcome.'),
   interrupt_failed: z.boolean().optional().describe('TAL-1629: a confirmed Update anyway stopped, but could not save every interrupted chat, so nothing was installed.'),
-  interrupt_confirmation: UpdateInterruptConfirmationSchema.optional() })
+  interrupt_confirmation: UpdateInterruptConfirmationSchema.optional(),
+  agent_support_confirmation: z.object({
+    version: z.string().describe('Send back as `confirmed_web_version` to install it anyway.'),
+    installed_agent_version: z.string().nullable(),
+    supported_range: z.string().nullable().describe('The Agent releases this Web version supports, such as `v0.23.4–v0.23.6`.'),
+    message: z.string(),
+  }).optional().describe('TAL-2835: with `confirmation_required`, the Web update would drop the installed Hermes Agent; nothing was installed.') })
 /** `verifying` (TAL-1138): the gateway restarted, and the server is checking that the new gateway process and the Agent runtime answer. */
 export const UpdateNotificationPhaseSchema = z.enum(['applying', 'awaiting_confirmation', 'waiting_for_idle', 'restarting', 'verifying', 'recovering', 'succeeded', 'blocked', 'failed', 'unknown'])
 export const UpdateNotificationActionSchema = z.object({

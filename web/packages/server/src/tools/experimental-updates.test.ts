@@ -14,7 +14,7 @@ vi.mock('node:fs', async (original) => {
 })
 import type { Dict } from '../config/agent-config.js'
 import {
-  applyWebUpdate, backupPersistedStores, checkWebUpdate, ghcrExperimental, runGit, UpdateService, type BuildRun, type ExperimentalRegistry, type GetJson, type ReleaseIdentity,
+  applyWebUpdate, backupPersistedStores, checkWebUpdate, ghcrExperimental, runGit, UpdateService, updatesCheckView, type BuildRun, type ExperimentalRegistry, type GetJson, type ReleaseIdentity,
 } from './updates.js'
 
 const PIN = { 'x-talaria': { version: '0.0.1', sourceRevision: 'd'.repeat(40) }, services: { 'hermes-agent': { image: `docker.io/nousresearch/hermes-agent@sha256:${'e'.repeat(64)}` } } }
@@ -103,7 +103,7 @@ function githubHistory(main: HistoryCommit[], fallback: GetJson = stableGetJson)
   }
 }
 
-interface Ghcr { artifactType?: string; redirect?: string; served?: Buffer; version?: string; source?: string; tags?: string[]; tag?: string }
+interface Ghcr { artifactType?: string; redirect?: string; served?: Buffer; version?: string; source?: string; tags?: string[]; tag?: string; annotations?: Dict }
 /** A fake GHCR speaking the token, manifest, and redirected-blob protocol for one artifact under the moving `tag` (default `experimental`). */
 function fakeGhcr(tarball: Buffer, opts: Ghcr = {}) {
   const digest = `sha256:${createHash('sha256').update(tarball).digest('hex')}`
@@ -118,7 +118,7 @@ function fakeGhcr(tarball: Buffer, opts: Ghcr = {}) {
         schemaVersion: 2, mediaType: 'application/vnd.oci.image.manifest.v1+json', artifactType: opts.artifactType ?? 'application/vnd.maudecode.talaria-web.experimental.v1',
         config: { mediaType: 'application/vnd.oci.empty.v1+json', digest: `sha256:${'4'.repeat(64)}`, size: 2 },
         layers: [{ mediaType: 'application/vnd.maudecode.talaria-web.npm.tgz', digest, size: tarball.length }],
-        annotations: { 'org.opencontainers.image.revision': opts.source ?? NEW_EXP, 'org.opencontainers.image.version': opts.version ?? EXPERIMENTAL.version },
+        annotations: { ...opts.annotations, 'org.opencontainers.image.revision': opts.source ?? NEW_EXP, 'org.opencontainers.image.version': opts.version ?? EXPERIMENTAL.version },
       }))
     }
     if (url === 'https://ghcr.io/v2/maudecode/talaria-web-experimental/tags/list?n=1000') return Promise.resolve(Response.json({ name: 'maudecode/talaria-web-experimental', tags: opts.tags ?? ['experimental', `sha-${NEW_EXP}`] }))
@@ -263,6 +263,31 @@ describe('Experimental npm updates (TAL-378)', () => {
     expect(paths.filter((path) => path.includes('path=web'))).toHaveLength(1)
     expect(paths).toContain(`/compare/${NEW_EXP}...${next}`)
     expect(readFileSync(join(stateDir, 'update-summaries.json'), 'utf8')).not.toBe(checkpoint)
+  })
+
+  it('classifies the Experimental build against the installed Agent and holds automatic updates that drop it (TAL-2835)', async () => {
+    const running = release(`web-exp-v${expVersion('2.0.0', OLD_EXP)}`, expVersion('2.0.0', OLD_EXP), OLD_EXP)
+    const n = npmInstall(running, { [tgzKey]: EXPERIMENTAL })
+    const annotations: Dict = { 'io.github.maudecode.talaria.agent-support': JSON.stringify([{ releaseTag: 'v0.23.4', version: '0.23.4', sourceRevision: '4'.repeat(40) }]) }
+    const g = fakeGhcr(TARBALL, { annotations })
+    const notices: unknown[][] = []
+    const svc = new UpdateService({
+      webRoot: n.packageRoot, git: runGit, npm: n.npm, getJson: stableGetJson, experimental: g.registry, identity: identity(running), webuiVersion: 'web-exp', stateDir: tmp(),
+      agentDir: () => null, channel: () => 'experimental', includeAgent: () => false, autoApply: () => true, summarizeAutomatically: () => false,
+      installedAgent: () => ({ revision: '1'.repeat(40), version: '0.23.1' }),
+      autoNotification: { begin: () => Promise.resolve('held'), transition: (...args: unknown[]) => { notices.push(args) } },
+      blockers: () => ({ active_streams: 0, active_runs: 0, blocking_stream_ids: [], blocking_run_ids: [], restart_blocked: false }),
+      scheduleRestart: () => undefined, log: () => undefined,
+    })
+    expect(updatesCheckView(await svc.check(true)).webui).toMatchObject({ agent_support: 'unsupported', agent_support_label: 'Needs Agent v0.23.4', agent_compatible_ref: null })
+    const message = `Talaria Web ${String(EXPERIMENTAL.version)} needs Hermes Agent v0.23.4, and this server runs Hermes Agent v0.23.1. Update the Agent to continue automatic updates.`
+    expect(await svc.autoApplyOnce()).toMatchObject({ ok: false, agent_hold: true, message })
+    expect(await svc.autoApplyOnce()).toMatchObject({ agent_hold: true })
+    expect(n.installs).toEqual([])
+    expect(notices).toEqual([['held', 'blocked', null, undefined, message]])
+    // A build published before TAL-2834 carries no window.
+    delete annotations['io.github.maudecode.talaria.agent-support']
+    expect(updatesCheckView(await svc.check(true)).webui).toMatchObject({ agent_support: 'unknown', agent_support_label: null })
   })
 
   it('reports an Experimental npm install current at the tag revision and behind otherwise', async () => {
