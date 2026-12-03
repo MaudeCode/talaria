@@ -93,7 +93,7 @@ def resolve(root, request, previous=None):
             capabilities = {contract: previous["contracts"][contract][name]
                             for contract, peers in CONTRACT_PEERS.items() if name in peers}
             if name == "web":
-                plan["agent"] = {**deepcopy(previous["agent"]), "supported": agent_window(root, component["sourceRevision"])}
+                plan["agent"] = deepcopy(previous["agent"])
             if name == "relay" and deployment != component["deploymentId"]:
                 raise ValueError("unchanged Relay cannot move deployments")
         else:
@@ -119,7 +119,7 @@ def resolve(root, request, previous=None):
                 versions = read_at(root, source, "web/contract_versions.json")
                 capabilities = {"appWeb": [versions["appWeb"]["fixtureVersion"]], "webRelay": [versions["webRelay"]["protocolVersion"]]}
                 pin = read_at(root, source, "web/sidecar/agent_dependency.json")
-                plan["agent"] = {**pin["x-talaria"], "image": pin["services"]["hermes-agent"]["image"], "supported": agent_window(root, source)}
+                plan["agent"] = {**pin["x-talaria"], "image": pin["services"]["hermes-agent"]["image"]}
             else:
                 capabilities = read_at(root, source, "relay/convex/releaseInfo.json")["contracts"]
                 component.update(deploymentId=deployment, deployedRevision=None)
@@ -129,6 +129,8 @@ def resolve(root, request, previous=None):
                 plan["contracts"][contract][name] = deepcopy(capabilities[contract])
     if not any(plan["changed"].values()):
         raise ValueError("select at least one changed component")
+    # TAL-2834: beside `agent`, never in it: servers compare `agent` with an installed package's compatibleAgent.
+    plan["agentSupport"] = agent_window(root, plan["components"]["web"]["sourceRevision"])
     for key in ("contracts", "agent"):
         Draft202012Validator({"$defs": SCHEMA["$defs"], **SCHEMA["properties"][key]}).validate(plan[key])
     require_compatible_contracts(plan["contracts"], previous)
@@ -138,7 +140,7 @@ def resolve(root, request, previous=None):
 def assemble(plan, receipts, notes, previous=None, *, complete=False):
     """Combine job outputs; missing/failed gates cannot become a completed set."""
     document = {"schemaVersion": 1, "status": "complete" if complete else "candidate",
-                **{key: deepcopy(plan[key]) for key in ("releaseSet", "previousReleaseSet", "components", "contracts", "agent")},
+                **{key: deepcopy(plan[key]) for key in ("releaseSet", "previousReleaseSet", "components", "contracts", "agent", "agentSupport")},
                 "notes": deepcopy(notes), "evidence": []}
     document["notes"]["combined"] = "\n\n".join(f"## {name.title()}\n\n{notes[name].strip()}" for name in COMPONENTS)
     # Artifact download order is not job execution order. Build identities must

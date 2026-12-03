@@ -76,9 +76,7 @@ def validate(document, previous=None):
             for contract, peers in document["contracts"].items():
                 if name in peers and peers[name] != previous["contracts"][contract][name]:
                     raise ValueError(f"reused {name} cannot change advertised contracts")
-            # A set published before TAL-2834 lacks `supported`; the reused Web's window is then read at its own source.
-            agent = {k: v for k, v in document["agent"].items() if k != "supported" or "supported" in previous["agent"]}
-            if name == "web" and agent != previous["agent"]:
+            if name == "web" and document["agent"] != previous["agent"]:
                 raise ValueError("reused Web cannot change its compatible Agent identity")
             continue
         if prior and component["tag"] == prior["tag"]:
