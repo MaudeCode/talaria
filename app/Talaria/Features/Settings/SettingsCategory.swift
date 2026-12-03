@@ -22,13 +22,16 @@ struct SettingsCategoryPage<Content: View>: View {
 struct SettingsPage<Content: View>: View {
     let title: String
     let indexPage: SettingsPane?
+    /// The Settings root's leading title; every other page keeps the inline title beside its back button.
+    var largeTitle = false
     @ViewBuilder let content: Content
     @Environment(\.settingsScrollAnchor) private var scrollAnchor
     @State private var revealedTarget: String?
 
-    init(title: String, indexPage: SettingsPane? = nil, @ViewBuilder content: () -> Content) {
+    init(title: String, indexPage: SettingsPane? = nil, largeTitle: Bool = false, @ViewBuilder content: () -> Content) {
         self.title = title
         self.indexPage = indexPage
+        self.largeTitle = largeTitle
         self.content = content()
     }
 
@@ -52,7 +55,20 @@ struct SettingsPage<Content: View>: View {
             }
         }
         .navigationTitle(title)
-        .adaptiveSecondaryNavigationTitle(title: title)
+        .modifier(SettingsPageTitle(title: title, isLarge: largeTitle))
+    }
+}
+
+private struct SettingsPageTitle: ViewModifier {
+    let title: String
+    let isLarge: Bool
+
+    func body(content: Content) -> some View {
+        if isLarge {
+            content.navigationBarTitleDisplayMode(.large)
+        } else {
+            content.adaptiveSecondaryNavigationTitle(title: title)
+        }
     }
 }
 

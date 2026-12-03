@@ -7,6 +7,8 @@ struct SettingsItemRow<Leading: View, Badges: View, Accessory: View>: View {
     var subtitle: String?
     var detail: String?
     var detailLineLimit: Int?
+    /// A short trailing state, such as a count or the chosen value (TAL-2845).
+    var value: String?
     var accessibilityIdentifier: String?
     var containsActions = false
     var isSelected = false
@@ -18,7 +20,8 @@ struct SettingsItemRow<Leading: View, Badges: View, Accessory: View>: View {
     @ViewBuilder var accessory: Accessory
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-    init(title: String, subtitle: String? = nil, detail: String? = nil, detailLineLimit: Int? = 1, accessibilityIdentifier: String? = nil,
+    init(title: String, subtitle: String? = nil, detail: String? = nil, detailLineLimit: Int? = 1, value: String? = nil,
+         accessibilityIdentifier: String? = nil,
          containsActions: Bool = false, isSelected: Bool = false, isLoading: Bool = false,
          selectedSystemImage: String = "checkmark",
          accessorySystemImage: String? = nil,
@@ -29,6 +32,7 @@ struct SettingsItemRow<Leading: View, Badges: View, Accessory: View>: View {
         self.subtitle = subtitle
         self.detail = detail
         self.detailLineLimit = detailLineLimit
+        self.value = value
         self.accessibilityIdentifier = accessibilityIdentifier
         self.containsActions = containsActions
         self.isSelected = isSelected
@@ -45,12 +49,13 @@ struct SettingsItemRow<Leading: View, Badges: View, Accessory: View>: View {
             if dynamicTypeSize.isAccessibilitySize {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(spacing: 10) { leading.foregroundStyle(.secondary); itemText }
-                    HStack(spacing: 8) { badges; itemAccessory }
+                    HStack(spacing: 8) { valueText; badges; itemAccessory }
                 }
             } else {
                 HStack(spacing: 10) {
                     leading.foregroundStyle(.secondary)
                     itemText
+                    valueText
                     badges
                     itemAccessory
                 }
@@ -62,6 +67,17 @@ struct SettingsItemRow<Leading: View, Badges: View, Accessory: View>: View {
         .accessibilityElement(children: containsActions ? .contain : .combine)
         .indexedSettingsRow(title: title, identifier: accessibilityIdentifier)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    @ViewBuilder
+    private var valueText: some View {
+        if let value, !value.isEmpty {
+            Text(value)
+                .font(AppFont.subheadline())
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+        }
     }
 
     private var itemAccessory: some View {
@@ -98,5 +114,22 @@ struct SettingsItemRow<Leading: View, Badges: View, Accessory: View>: View {
                 .foregroundStyle(.secondary)
                 .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : lineLimit)
         }
+    }
+}
+
+/// TAL-2845: the one icon a Settings root row leads with: a 17pt glyph on a 30pt rounded square at the default text
+/// size, the same frame for every glyph, so wide and narrow symbols line their titles up.
+struct SettingsIconTile: View {
+    let systemImage: String
+    /// One side for every tile, scaled with Dynamic Type so the glyph keeps pace with the row's title.
+    @ScaledMetric(relativeTo: .body) private var side: CGFloat = 30
+
+    var body: some View {
+        Image(systemName: systemImage)
+            .font(.system(size: side * 17 / 30))
+            .foregroundStyle(.primary)
+            .frame(width: side, height: side)
+            .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .accessibilityHidden(true)
     }
 }

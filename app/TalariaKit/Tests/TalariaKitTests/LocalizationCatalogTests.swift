@@ -159,7 +159,6 @@ final class LocalizationCatalogTests: XCTestCase {
         "Not Connected",
         "Nothing is running and nothing needs you.",
         "Nothing needs you",
-        "Notifications & haptics",
         "On-device first",
         "On-device only keeps composer dictation audio off your Hermes server.",
         "On-device only",

@@ -2623,19 +2623,14 @@ struct SessionListView: View {
 
     private var settingsNavigationStack: some View {
         ServerSettingsScope(server: server) { _ in
-            NavigationStack(path: $settingsPath) {
-                settingsModalPage(SettingsView(server: server, profileName: viewModel.activeProfileDisplayName,
+            SettingsNavigation(path: $settingsPath, close: { isPresentingSettings = false }) { selection in
+                SettingsView(server: server, profileName: viewModel.activeProfileDisplayName,
                     serverName: authManager.servers.first { $0.id == authManager.activeServerID }?.displayName,
-                    selection: Binding {
-                    settingsPath.first
-                } set: { pane in
-                    settingsPath = pane.map { [$0] } ?? []
-                }))
-                .navigationDestination(for: SettingsPane.self) { pane in
-                    settingsModalPage(SettingsPaneView(authManager: authManager, server: server, pane: pane,
-                        feedback: feedback,
-                        onProfileChanged: { await viewModel.loadActiveProfile() }))
-                }
+                    selection: selection)
+            } page: { pane in
+                SettingsPaneView(authManager: authManager, server: server, pane: pane,
+                    feedback: feedback,
+                    onProfileChanged: { await viewModel.loadActiveProfile() })
             }
         }
         .id("\(server.absoluteString)|\(viewModel.activeProfileName ?? "")")
@@ -2643,17 +2638,6 @@ struct SessionListView: View {
         .feedbackPresentation(feedback, isEnabled: isPresentingSettings && authManager.pendingReauthentication == nil)
         .updatingPresentation(updateNotificationViewModel, isEnabled: authManager.pendingReauthentication == nil,
                               onAPIError: handleUpdateNotificationError(_:))
-    }
-
-    /// NavigationStack does not install a toolbar on its hosted pages; the root and pushed pages share this wrapper.
-    private func settingsModalPage<Content: View>(_ content: Content) -> some View {
-        content.adaptiveSecondaryNavigationTitle().toolbar {
-            ToolbarItem(placement: .topBarLeading) {
-                Button { isPresentingSettings = false } label: { Image(systemName: "xmark") }
-                    .accessibilityLabel("Close")
-            }
-            .overflowPriority(.done, includesHorizontal: true)
-        }
     }
 
     private func openNewChat(_ route: PendingNewChatRoute) {

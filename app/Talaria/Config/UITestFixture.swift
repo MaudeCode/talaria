@@ -1557,6 +1557,11 @@ final class UITestFixtureURLProtocol: URLProtocol {
                     : ["state": "up_to_date", "current_version": "0.0.1-fixture", "summary_available": false,
                        "latest_release_tag": "v0.0.3-fixture", "latest_release_tag_distinct": true]
             ])
+        case "/api/settings/overview":
+            // TAL-2845: the Settings root rows' state, agreeing with the fixture's update check and provider list.
+            let installed = serverUpdate.withLock { $0?.stage == .finished ? $0?.target : nil }
+            return json(["default_model_label": "Fixture Model", "providers_configured": 1, "tools_enabled": 3,
+                         "update_pending": installed != "webui"])
         case "/api/settings":
             let installed = serverUpdate.withLock { $0?.stage == .finished ? $0?.target : nil }
             return serverSettings.withLock { settings in

@@ -1345,6 +1345,154 @@ final class SettingsPlacementHostedTests: XCTestCase {
     }
 }
 
+/// TAL-2845: the Settings root's icon tiles, each row's state and the regular-width columns.
+@MainActor
+final class SettingsRootHostedTests: XCTestCase {
+    /// Tall enough that every root row is on screen at once.
+    private static let tall = CGSize(width: 390, height: 1900)
+    private static let overviewFixture: Data = {
+        var root = URL(fileURLWithPath: #filePath)
+        for _ in 0..<3 { root.deleteLastPathComponent() }
+        return (try? Data(contentsOf: root.appendingPathComponent("contracts/fixtures/settings-overview.json"))) ?? Data()
+    }()
+
+    /// The Settings root over a server that answers `/api/settings/overview` with `overview`; nil answers 404, as an
+    /// older server does.
+    private func root(overview: Data?) throws -> (UIWindow, ServerSettingsStore) {
+        _ = try FixtureApp(for: self)
+        let host = "settings-root-\(UUID().uuidString).test"
+        DeferredMockURLProtocol.setOnRequest({ request in
+            switch request.request.url?.path {
+            case "/api/settings": request.complete(withJSON: #"{"agent_approvals":false}"#)
+            case "/api/settings/overview" where overview != nil: request.complete(withJSON: String(decoding: overview!, as: UTF8.self))
+            default: request.complete(withJSON: "{}", statusCode: 404)
+            }
+        }, forHost: host)
+        addTeardownBlock { DeferredMockURLProtocol.setOnRequest(nil, forHost: host) }
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [DeferredMockURLProtocol.self]
+        let server = try XCTUnwrap(URL(string: "https://\(host)"))
+        let store = ServerSettingsStore(client: APIClient(baseURL: server, session: URLSession(configuration: config)))
+        let window = try hostWindow(NavigationStack {
+            SettingsView(server: server, selection: .constant(nil)).environment(store)
+        }, size: Self.tall)
+        return (window, store)
+    }
+
+    private func value(of id: String, in window: UIWindow) -> String? {
+        HostedAccessibility.element(in: window, identifier: "settings-category-\(id)")?.accessibilityValue
+    }
+
+    /// The rows the server's overview decides, as the fixture says they read.
+    private func expectedValues(_ overview: [String: Any]) -> [String: String] {
+        var expected: [String: String] = ["system": overview["update_pending"] as? Bool == true ? "Update" : ""]
+        if let label = overview["default_model_label"] as? String { expected["models"] = label }
+        if let count = overview["providers_configured"] as? Int { expected["providers"] = "\(count)" }
+        if let count = overview["tools_enabled"] as? Int { expected["tools"] = "\(count) on" }
+        return expected
+    }
+
+    private func assertRows(show overview: Data, in window: UIWindow, file: StaticString = #filePath, line: UInt = #line) async throws {
+        let expected = expectedValues(try XCTUnwrap(JSONSerialization.jsonObject(with: overview) as? [String: Any]))
+        let shown = await awaitCondition { expected.allSatisfy { self.value(of: $0.key, in: window) == $0.value } }
+        XCTAssertTrue(shown, "Rows show \(expected.keys.sorted().map { "\($0)=\(value(of: $0, in: window) ?? "missing")" }), expected \(expected)",
+                      file: file, line: line)
+    }
+
+    func testRootRowsShowTheServerOverviewWithAnUpdateChip() async throws {
+        let (window, _) = try root(overview: Self.overviewFixture)
+        try await assertRows(show: Self.overviewFixture, in: window)
+        attachHostedScreenshot(window, name: "settings-root-overview")
+    }
+
+    func testSystemRowShowsNoUpdateChipWithoutAPendingUpdate() async throws {
+        var overview = try XCTUnwrap(JSONSerialization.jsonObject(with: Self.overviewFixture) as? [String: Any])
+        overview["update_pending"] = false
+        let data = try JSONSerialization.data(withJSONObject: overview)
+        let (window, _) = try root(overview: data)
+        try await assertRows(show: data, in: window)
+    }
+
+    func testOlderServerLeavesTheRowValuesEmptyWithoutAnError() async throws {
+        let (window, store) = try root(overview: nil)
+        _ = try await requireElement(in: window) { HostedAccessibility.identifier(of: $0) == "settings-category-tools" }
+        await store.loadOverview()
+        XCTAssertNil(store.overview)
+        XCTAssertNil(store.errorMessage, "A missing overview is not an error")
+        for id in ["models", "providers", "tools", "system"] {
+            XCTAssertEqual(value(of: id, in: window), "", "\(id) shows no value on an older server")
+        }
+    }
+
+    /// Every root icon sits on one 30pt tile: the run of non-background pixels across each tile's centre is the same
+    /// width and height, however wide its glyph.
+    func testEveryRootIconSharesOneTileFrame() async throws {
+        let (window, _) = try root(overview: nil)
+        let ids = SettingsCategory.rootCategories.map { "settings-category-\($0.id)" } + ["settings-apple-account"]
+        let listed = await awaitCondition { ids.allSatisfy { HostedAccessibility.element(in: window, identifier: $0) != nil } }
+        XCTAssertTrue(listed, "Every root row must be on screen")
+        let rows = ids.compactMap { id in
+            HostedAccessibility.element(in: window, identifier: id).map { (id, window.convert($0.accessibilityFrame, from: window.screen.coordinateSpace)) }
+        }
+        attachHostedScreenshot(window, name: "settings-root-tiles")
+        // One committed frame: each row's leading 60×50pt box. The tile is the bounding box of every pixel that differs
+        // from the page background at the window's edge, so the glyph inside it cannot split the measurement.
+        let box = (0..<50).flatMap { y in (0..<60).map { x in (x, y) } }
+        let points = rows.flatMap { _, frame in
+            [CGPoint(x: 1, y: frame.midY.rounded(.down))]
+                + box.map { CGPoint(x: frame.minX + CGFloat($0.0), y: frame.midY.rounded(.down) - 25 + CGFloat($0.1)) }
+        }
+        let pixels = windowPixels(window, at: points)
+        let stride = box.count + 1
+        for (index, (id, _)) in rows.enumerated() {
+            let background = pixels[index * stride]
+            let marked = box.indices.filter { offset in
+                zip(pixels[index * stride + 1 + offset], background).contains { abs(Int($0) - Int($1)) > 4 }
+            }.map { box[$0] }
+            let width = (marked.map(\.0).max() ?? -1) - (marked.map(\.0).min() ?? 0) + 1
+            let height = (marked.map(\.1).max() ?? -1) - (marked.map(\.1).min() ?? 0) + 1
+            XCTAssertTrue((29...31).contains(width) && (29...31).contains(height), "\(id)'s icon is \(width)×\(height), not a 30pt tile")
+        }
+    }
+
+    /// Opens Settings from the sidebar at `size`.
+    private func openSettings(size: CGSize) async throws -> (FixtureApp, UIWindow) {
+        let fixture = try FixtureApp(for: self)
+        let window = try hostWindow(fixture.sessionList(), size: size)
+        try await openSidebar(in: window)
+        let offered = await awaitCondition { self.settingsAvatar(in: window) != nil }
+        XCTAssertTrue(offered, "The sidebar must offer Settings")
+        XCTAssertTrue(HostedAccessibility.activate(try XCTUnwrap(settingsAvatar(in: window))))
+        return (fixture, window)
+    }
+
+    private func element(_ id: String, in window: UIWindow) -> NSObject? {
+        HostedAccessibility.element(in: window, identifier: id)
+    }
+
+    func testSettingsOpensItsFirstPageBesideTheListOnTheUnfoldedDuo() async throws {
+        let (_, window) = try await openSettings(size: HostedSize.duoInner)
+        let row = try await requireElement(in: window) { HostedAccessibility.identifier(of: $0) == "settings-category-appearance" }
+        let page = try await requireElement(in: window, "Appearance must open beside the list") {
+            HostedAccessibility.identifier(of: $0) == SettingsIndex.appearanceTheme.id
+        }
+        let frame = { (element: NSObject) in window.convert(element.accessibilityFrame, from: window.screen.coordinateSpace) }
+        XCTAssertGreaterThanOrEqual(frame(page).minX, frame(row).maxX, "The open page sits beside the list")
+        XCTAssertTrue(row.accessibilityTraits.contains(.selected), "The list marks the open page")
+        attachHostedScreenshot(window, name: "settings-duo-inner-columns")
+    }
+
+    func testSettingsPushesItsPagesOnPhone() async throws {
+        let (_, window) = try await openSettings(size: HostedSize.phone)
+        let row = try await requireElement(in: window) { HostedAccessibility.identifier(of: $0) == "settings-category-appearance" }
+        XCTAssertNil(element(SettingsIndex.appearanceTheme.id, in: window), "Compact width opens on the list alone")
+        XCTAssertTrue(HostedAccessibility.activate(row))
+        _ = try await requireElement(in: window) { HostedAccessibility.identifier(of: $0) == SettingsIndex.appearanceTheme.id }
+        let covered = await awaitCondition { self.element("settings-category-appearance", in: window) == nil }
+        XCTAssertTrue(covered, "The page replaces the list")
+    }
+}
+
 extension XCTestCase {
     /// The sidebar's Settings avatar, or the toolbar item that stands in for it; the hidden drawer's Settings row is not it.
     @MainActor

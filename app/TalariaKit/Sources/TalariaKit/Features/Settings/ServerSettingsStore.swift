@@ -8,6 +8,8 @@ import Observation
 public final class ServerSettingsStore {
     public private(set) var confirmedSettings: SettingsResponse?
     public private(set) var toolsetCatalog: ToolsetsCatalog?
+    /// TAL-2845: the Settings root rows' server state; nil until read and on an older server.
+    public private(set) var overview: SettingsOverview?
     public private(set) var errorMessage: String?
     public private(set) var isLoading = false
 
@@ -15,6 +17,7 @@ public final class ServerSettingsStore {
     private var toolsetOverrides: [String: (id: UUID, enabled: Bool)] = [:]
     private var unresolved: [UUID: PartialKeyPath<ServerSettingsStore>] = [:]
     private var toolsetGeneration = 0
+    private var overviewGeneration = 0
     private var generation = 0
     private var pendingWrites = 0
     private var didLoad = false
@@ -77,6 +80,15 @@ public final class ServerSettingsStore {
         }
         await toolsets
         return response
+    }
+
+    /// The root reads this on appear and on return from a page. A failed read keeps the last values and shows no error:
+    /// they decorate rows that still open their pages.
+    public func loadOverview() async {
+        overviewGeneration += 1
+        let current = overviewGeneration
+        guard let result = try? await client.settingsOverview(), overviewGeneration == current else { return }
+        overview = result
     }
 
     private func loadToolsets() async {
@@ -241,4 +253,12 @@ public final class ServerSettingsStore {
     private func clearResolvedOverrides(for snapshot: PartialKeyPath<ServerSettingsStore>) {
         for (id, source) in unresolved where source == snapshot { clearOverride(id) }
     }
+}
+
+/// TAL-2845: `GET /api/settings/overview`. Every field is optional, so a missing one shows no value.
+public struct SettingsOverview: Decodable, Equatable, Sendable {
+    public let defaultModelLabel: String?
+    public let providersConfigured: Int?
+    public let toolsEnabled: Int?
+    public let updatePending: Bool?
 }

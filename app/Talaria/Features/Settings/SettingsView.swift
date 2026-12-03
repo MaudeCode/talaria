@@ -1,5 +1,59 @@
 import SwiftUI
 import TalariaKit
+import UserNotifications
+
+/// The Settings modal's navigation: pages push over the category list at compact width; at regular width (the unfolded
+/// Duo, iPad) the list sits in a leading column beside the open page, the first category open by default (TAL-2845).
+/// `path` is the modal's route either way: its first pane is the list's selection, the rest the open page's stack.
+struct SettingsNavigation<Root: View, Page: View>: View {
+    @Binding var path: [SettingsPane]
+    let close: () -> Void
+    @ViewBuilder let root: (Binding<SettingsPane?>) -> Root
+    @ViewBuilder let page: (SettingsPane) -> Page
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+
+    static var firstPane: SettingsPane { .category(SettingsCategory.rootCategories[0]) }
+
+    var body: some View {
+        if horizontalSizeClass == .regular {
+            let selection = path.first ?? Self.firstPane
+            // Two stacks side by side rather than NavigationSplitView: in a sheet as narrow as the unfolded Duo's,
+            // the split view overlays its list on the page or collapses it behind a sidebar button.
+            HStack(spacing: 0) {
+                NavigationStack {
+                    closable(root(Binding { selection } set: { path = [$0 ?? Self.firstPane] }))
+                }
+                .frame(width: 300)
+                Divider().ignoresSafeArea()
+                NavigationStack(path: Binding { Array(path.dropFirst()) } set: { path = [selection] + $0 }) {
+                    pushed(selection)
+                        .navigationDestination(for: SettingsPane.self) { pushed($0) }
+                }
+                .id(selection)
+            }
+        } else {
+            NavigationStack(path: $path) {
+                closable(root(Binding { path.first } set: { path = $0.map { [$0] } ?? [] }))
+                    .navigationDestination(for: SettingsPane.self) { closable(pushed($0)) }
+            }
+        }
+    }
+
+    /// NavigationStack does not install a toolbar on its hosted pages; the list and pushed pages carry Close.
+    private func closable(_ content: some View) -> some View {
+        content.toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                Button(action: close) { Image(systemName: "xmark") }
+                    .accessibilityLabel("Close")
+            }
+            .overflowPriority(.done, includesHorizontal: true)
+        }
+    }
+
+    private func pushed(_ pane: SettingsPane) -> some View {
+        page(pane).adaptiveSecondaryNavigationTitle()
+    }
+}
 
 /// The category directory at the root of the Settings modal.
 struct SettingsView: View {
@@ -8,6 +62,8 @@ struct SettingsView: View {
     var serverName: String?
     @Binding var selection: SettingsPane?
     @State private var search = SidebarSearchPull()
+    @State private var notificationStatus: UNAuthorizationStatus?
+    @AppStorage(AppTheme.storageKey) private var appThemeRawValue = AppTheme.system.rawValue
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     var body: some View {
@@ -33,21 +89,21 @@ struct SettingsView: View {
             SearchToolbarItem(pull: search, usesBottomBar: horizontalSizeClass == .compact,
                               label: "Search settings", identifier: "settings-search-button")
         }
+        // The rows' state is read on appear and again each time a page closes or another opens beside the list.
+        .task(id: selection) {
+            async let overview: Void = settingsStore.loadOverview()
+            notificationStatus = await NotificationSettingsServices.system.readAuthorization()
+            await overview
+        }
     }
 
     private func categories(_ settingsStore: ServerSettingsStore) -> some View {
-        SettingsPage(title: String(localized: "Settings")) {
+        SettingsPage(title: String(localized: "Settings"), largeTitle: true) {
             if search.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 SectionSelectionRow(item: .userProfile, selection: $selection) {
-                    UserProfileSettingsRow(server: server)
+                    UserProfileSettingsRow(subtitle: accountSubtitle)
                 }
                 .accessibilityIdentifier("settings-user-profile")
-
-                SectionSelectionRow(item: .appleAccount, selection: $selection) {
-                    AppleAccountSettingsRow()
-                }
-                .accessibilityHint("Opens Apple account, iCloud sync, and Talaria Relay settings.")
-                .accessibilityIdentifier("settings-apple-account")
 
                 ForEach(SettingsCategory.Group.allCases) { group in
                     SidebarSectionHeader(title: group.title) {
@@ -58,18 +114,17 @@ struct SettingsView: View {
                                 .lineLimit(1)
                         }
                     }
+                    if group == .device {
+                        SectionSelectionRow(item: .appleAccount, selection: $selection) {
+                            AppleAccountSettingsRow()
+                        }
+                        .accessibilityHint("Opens Apple account, iCloud sync, and Talaria Relay settings.")
+                        .accessibilityIdentifier("settings-apple-account")
+                    }
                     ForEach(SettingsCategory.rootCategories.filter {
                         $0.group == group && ($0 != .tools || settingsStore.showsTools)
                     }) { category in
-                        SectionSelectionRow(item: .category(category), selection: $selection) {
-                            Label {
-                                Text(category.title)
-                            } icon: {
-                                Image(systemName: category.systemImage)
-                                    .foregroundStyle(.tint)
-                            }
-                        }
-                        .accessibilityIdentifier("settings-category-\(category.id)")
+                        categoryRow(category, overview: settingsStore.overview)
                     }
                 }
             } else {
@@ -91,6 +146,49 @@ struct SettingsView: View {
             }
             if let error = settingsStore.errorMessage { SettingsErrorFootnote(SettingsErrorText(error)) }
         }
+    }
+
+    private func categoryRow(_ category: SettingsCategory, overview: SettingsOverview?) -> some View {
+        let state = rowState(category, overview: overview)
+        return SectionSelectionRow(item: .category(category), selection: $selection) {
+            SettingsItemRow(title: category.title, value: state?.isChip == false ? state?.text : nil) {
+                SettingsIconTile(systemImage: category.systemImage)
+            } badges: {
+                if let state, state.isChip { SettingsStatusPill(label: state.text, tint: state.tint) }
+            }
+        }
+        .accessibilityLabel(category.title)
+        .accessibilityValue(state?.text ?? "")
+        .accessibilityIdentifier("settings-category-\(category.id)")
+    }
+
+    /// One trailing state per row, only where it says something: device state for Appearance and Notifications, the
+    /// server's overview for the Profile rows and System (TAL-2845).
+    private func rowState(_ category: SettingsCategory, overview: SettingsOverview?) -> (text: String, isChip: Bool, tint: Color)? {
+        switch category {
+        case .appearance:
+            return AppTheme(rawValue: appThemeRawValue).map { ($0.title, false, .secondary) }
+        case .notificationsAndHaptics:
+            return notificationStatus == .denied || notificationStatus == .notDetermined
+                ? (String(localized: "Off"), true, .orange) : nil
+        case .models:
+            return overview?.defaultModelLabel.map { ($0, false, .secondary) }
+        case .providers:
+            return overview?.providersConfigured.map { ($0.formatted(), false, .secondary) }
+        case .tools:
+            return overview?.toolsEnabled.map { (String(localized: "\($0) on"), false, .secondary) }
+        case .system:
+            return overview?.updatePending == true ? (String(localized: "Update"), true, .accentColor) : nil
+        default:
+            return nil
+        }
+    }
+
+    /// "<server> · <profile>" under the user's name.
+    private var accountSubtitle: String {
+        let host = groupDetail(.server) ?? server.absoluteString
+        guard let profileName, !profileName.isEmpty else { return host }
+        return "\(host) · \(profileName)"
     }
 
     private func groupDetail(_ group: SettingsCategory.Group) -> String? {
