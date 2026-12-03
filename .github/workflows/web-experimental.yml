@@ -1,15 +1,22 @@
-# Publishes every main commit that changes the Web artifact and passes CI as the
+# Publishes every main commit that changes the Web artifact and passes the Web checks as the
 # Experimental Web OCI artifact (TAL-343): ghcr.io/maudecode/talaria-web-experimental
 # gets an immutable sha-<commit> tag, and the forward-only `experimental` tag moves
 # to it only when it descends from the commit `experimental` names.
+#
+# CI calls it on each main push once the Web artifact's jobs finish, without waiting on the App or Relay (TAL-2848).
+# A newer push cancels the run it supersedes, publish and advance included. The next run diffs from the revision
+# `experimental` names, so the cancelled commit's Web changes still ship, and its advance moves the tag to the newest
+# published commit.
 
 name: Web Experimental
 
 on:
-  workflow_run:
-    workflows: [CI]
-    types: [completed]
-    branches: [main]
+  workflow_call:
+    inputs:
+      needs:
+        description: The calling CI job's toJSON(needs), checked with changed-components.py --check-results=web.
+        type: string
+        required: true
 
 permissions:
   contents: read
@@ -20,7 +27,6 @@ jobs:
   # replaces it, which would drop a queued commit's immutable artifact.
   publish:
     name: Publish Experimental Web
-    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     outputs:
@@ -28,7 +34,6 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.workflow_run.head_sha }}
           # Stable web-v* tags set the version; history orders the forward-only tag.
           fetch-depth: 0
 
@@ -39,18 +44,25 @@ jobs:
       - name: Select Web changes
         id: changes
         env:
-          GH_TOKEN: ${{ github.token }}
           REGISTRY_TOKEN: ${{ github.token }}
-          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          HEAD_SHA: ${{ github.sha }}
+          PUSH_BASE: ${{ github.event.before }}
+          CI_NEEDS: ${{ inputs.needs }}
         run: |
           set -euo pipefail
+          # Status 3 is the checks' own verdict; any other failure is the checker's and fails this job.
+          status=0
+          python3 scripts/changed-components.py --check-results=web || status=$?
+          if [[ "$status" == 3 ]]; then
+            echo "::notice::The Web checks did not pass; the next green Web change publishes instead."
+            exit 0
+          fi
+          [[ "$status" == 0 ]] || exit "$status"
           printf '%s' "$REGISTRY_TOKEN" | oras login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-          # Diff from the commit `experimental` names, so a Web change whose own CI failed ships with the next green
-          # commit (TAL-1986). Only a missing tag falls back to the push base from the activity feed, since
-          # workflow_run carries none. An unknown base counts as a Web change, which publishes.
-          before=$(gh api "repos/${GITHUB_REPOSITORY}/activity?ref=refs/heads/main&per_page=100" \
-            --jq "[.[] | select(.after == \"${HEAD_SHA}\") | .before][0] // \"\"") || before=""
-          base=$("$RELEASE_PYTHON" releases/experimental.py base --fallback "$before")
+          # Diff from the commit `experimental` names, so a Web change whose own checks failed ships with the next
+          # green commit (TAL-1986). Only a missing tag falls back to the push's base. An unknown base counts as a Web
+          # change, which publishes.
+          base=$("$RELEASE_PYTHON" releases/experimental.py base --fallback "$PUSH_BASE")
           echo "Diffing ${base:-an unknown base}..${HEAD_SHA}."
           # Release fragments and the What's New stamp change the artifact without selecting a web_* suite.
           artifact=$(python3 scripts/changed-components.py --web-artifact --base="$base" --head="$HEAD_SHA")
@@ -92,7 +104,6 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.workflow_run.head_sha }}
           fetch-depth: 0
 
       - uses: ./.github/actions/release-python
@@ -103,7 +114,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REGISTRY_TOKEN: ${{ github.token }}
-          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          HEAD_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
           printf '%s' "$REGISTRY_TOKEN" | oras login ghcr.io --username "$GITHUB_ACTOR" --password-stdin

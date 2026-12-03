@@ -55,6 +55,12 @@ FIXTURE_READERS = {
 JOBS = {"app": {"app", "contracts"}, "app-tooling": {"app_tooling"}, "web": {"web_server", "web_frontend", "web_sidecar"},
         "web-agent-image": {"web_agent_image"},
         "web-docker": {"docker"}, "relay": {"relay"}, "contracts": {"contracts"}}
+# The jobs the Experimental Web artifact depends on: CI publishes it once these pass, without waiting on the App or Relay.
+WEB_ARTIFACT_JOBS = ("web", "web-agent-image", "web-docker", "contracts")
+# --check-results: the jobs each mode checks and what it prints when they pass.
+RESULT_CHECKS = {"all": (tuple(JOBS), "CI Gate passed."), "web": (WEB_ARTIFACT_JOBS, "Web checks passed.")}
+# The exit status of a check whose jobs did not pass; any other failure is this script's own error.
+CHECKS_FAILED = 3
 WORKFLOWS = {
     # CI owns the App jobs and the Web contract probe's fixture handoff; workflow_overrides narrows a change to the
     # jobs it touches.
@@ -390,6 +396,8 @@ CI_PARTS = {
     ("output", "changes", "web_agent_image_base"): JOBS["web-agent-image"],
     ("job", "web-docker"): WORKFLOWS["web-docker-smoke.yml"],
     ("job", "relay"): WORKFLOWS["relay-verify.yml"],
+    # Runs only on main pushes; the tooling tests check its results rule and web-experimental.yml (TAL-2848).
+    ("job", "experimental"): {"tooling"},
 }
 
 
@@ -512,11 +520,12 @@ def web_check_fingerprint():
     return digest.hexdigest()
 
 
-def check_results(needs):
+def check_results(needs, jobs=tuple(JOBS)):
     if needs["changes"]["result"] != "success" or needs["tooling"]["result"] != "success":
         raise ValueError("Path detection and release metadata validation must succeed")
     outputs = needs["changes"].get("outputs", {})
-    for job, suites in JOBS.items():
+    for job in jobs:
+        suites = JOBS[job]
         required = any(outputs.get(suite) != "false" for suite in suites)
         allowed = {"success"} if required else {"success", "skipped"}
         if needs[job]["result"] not in allowed:
@@ -528,7 +537,8 @@ def main():
     parser.add_argument("--base")
     parser.add_argument("--head", default="HEAD")
     parser.add_argument("--merge-base", action="store_true")
-    parser.add_argument("--check-results", action="store_true")
+    parser.add_argument("--check-results", nargs="?", const="all", choices=tuple(RESULT_CHECKS),
+                        help="Check CI_NEEDS: every job (the CI Gate) or only the Experimental Web artifact's.")
     parser.add_argument("--check-diff", action="store_true")
     parser.add_argument("--web-artifact", action="store_true", help="Print whether the diff changes the packed Web artifact.")
     parser.add_argument("--web-check-fingerprint", action="store_true",
@@ -561,8 +571,13 @@ def main():
         print(web_check_fingerprint())
         return
     if args.check_results:
-        check_results(json.loads(os.environ["CI_NEEDS"]))
-        print("CI Gate passed.")
+        jobs, passed = RESULT_CHECKS[args.check_results]
+        try:
+            check_results(json.loads(os.environ["CI_NEEDS"]), jobs)
+        except ValueError as error:
+            print(error, file=sys.stderr)
+            sys.exit(CHECKS_FAILED)
+        print(passed)
         return
     if args.web_artifact:
         try:
