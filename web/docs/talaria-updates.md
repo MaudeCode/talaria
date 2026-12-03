@@ -301,10 +301,22 @@ changes only that time, so the dialog still recognizes its operation. Automatic
 updates carry no tab and never open the dialog.
 
 The server owns everything the dialog shows. Each update record carries `steps`, each with an id, a label, and a
-`done`, `active`, `pending`, or `failed` state. A Web update lists Installing, Restarting Talaria Web, Ready. An
-Agent update lists Installing, Restarting Talaria Web, Waiting for N gateway tasks (only once the gateway was busy),
-Restarting gateway, Agent responding. An update that finished without a restart lists only the steps it ran, and a
-failure marks the step it stopped at. `presents_dialog` is true while an operation a tab started is in `applying`,
+`done`, `active`, `pending`, or `failed` state. A Web update lists Downloading, Checking the package, Installing
+dependencies, Checking the new build, Switching over, Restarting Talaria Web, Ready. An Agent update lists Fetching,
+Applying (which includes the writer pause and the gateways' drain), Syncing dependencies, Restarting Talaria Web,
+Waiting for N gateway tasks (only once the gateway was busy), Restarting gateway, Agent responding. Records written
+before TAL-2841 keep a single Installing step in place of the job steps. An update that finished without a restart
+lists only the steps it ran, and a failure marks the step it stopped at.
+
+The job reports each step as it starts (`UpdateOptions.onProgress`, stored by `UpdateNotificationStore.progress`), and
+the record publishes (TAL-2841): each step's `started_at` and `finished_at`; the active step's one-line `detail` (the
+latest npm output line, or what the Agent waits for) and its `progress` (tarball bytes against `Content-Length`, or
+Git objects parsed from `git fetch --progress`); `output_tail`, the last six redacted npm and Git output lines;
+`from_version`, `to_version` and `started_at`; and, while the phase is `waiting_for_idle` or `restarting`,
+`restart_waiting_for`, the chats (by title), runs, terminals and scheduled tasks the Talaria Web restart waits for, or
+the gateway tasks a gateway restart waits for. Progress alone reaches the document store at most every 500 ms; every
+poll reads the newest value. The active step's `detail` also stands as the record's `detail` while it applies, for
+clients that do not read step details. `presents_dialog` is true while an operation a tab started is in `applying`,
 `restarting`, `verifying`, or `recovering`, or waits for its Web restart. Every tab that can see such a record opens the dialog,
 so a deferred gateway restart reopens it in each open tab. `dialog_close` says how an open dialog closes: `none`
 (the update is still running), `close` (failures), `restart_later` (the gateway wait: **Restart now** or

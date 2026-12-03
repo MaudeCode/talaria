@@ -2098,7 +2098,7 @@ describe('skills, memory, prompts, commands, mcp, health, updates, diagnostics',
       const waiting = await json(await post(s, '/api/updates/apply', { target: 'agent', tab_id: 'tab-deferred' }))
       const waitingRow = (await json(await s.get('/api/update-notifications?tab_id=tab-deferred'))).tab_update as Json
       expect(waitingRow).toMatchObject({ id: waiting.notification_id, phase: 'waiting_for_idle', actions: [], presents_dialog: true, dialog_close: 'none' })
-      expect(steps(waitingRow)).toEqual(['Installing:done', 'Restarting Talaria Web:active', 'Restarting gateway:pending', 'Agent responding:pending'])
+      expect(steps(waitingRow)).toEqual(['Fetched:done', 'Applied:done', 'Synced dependencies:done', 'Restarting Talaria Web:active', 'Restarting gateway:pending', 'Agent responding:pending'])
       expect(s.deps.gatewayRestarts.pendingId()).toBeNull()
       // The native updater restarted the gateways itself; the restarted server checks that they and the Agent answer.
       s.deps.updates.apply = () => Promise.resolve({ ok: true, target: 'agent', verified_revision: 'e'.repeat(40), verified_version: 'v0.23.0', restart_scheduled: true, gateway_restart: 'resumed' })
@@ -2115,7 +2115,7 @@ describe('skills, memory, prompts, commands, mcp, health, updates, diagnostics',
       expect(order).toEqual(['baseline', 'verifying'])
       const resumedRow = (await json(await s.get('/api/update-notifications?tab_id=tab-native'))).tab_update as Json
       expect(resumedRow).toMatchObject({ id: resumed.notification_id, phase: 'verifying', active: true, presents_dialog: true, dialog_close: 'none' })
-      expect(steps(resumedRow)).toEqual(['Installing:done', 'Restarting Talaria Web:active', 'Restarting gateway:pending', 'Agent responding:pending'])
+      expect(steps(resumedRow)).toEqual(['Fetched:done', 'Applied:done', 'Synced dependencies:done', 'Restarting Talaria Web:active', 'Restarting gateway:pending', 'Agent responding:pending'])
       expect(s.deps.gatewayRestarts.restarting()).toBe(false)
       expect(s.deps.updateNotifications.pendingGatewayRestarts().map((row) => [row.id, row.phase])).toEqual(expect.arrayContaining([[waiting.notification_id, 'waiting_for_idle'], [resumed.notification_id, 'verifying']]))
       expect(restarts).toBe(0)

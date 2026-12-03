@@ -26,8 +26,32 @@ import { initializeStore } from '../test/storage.js'
 import { JsonDocuments } from '../sessions/storage/json-documents.js'
 import {
   applyAgentUpdate, applyWebUpdate, AUTO_UPDATE_INTERVAL_MS, CACHE_TTL_S, checkAgentUpdate, checkWebUpdate, FETCH_RETRY_MS, forceAgentUpdate, githubJson, inventoryLocks, npmInstallInfo, publishedWebRelease, purgePycache, ReleaseUnavailable,
-  REPOSITORY_URL, runGit, sanitizeGitDiagnostic, UpdateService, updatesCheckView, updateTargetView, waitUntilRestartSafe, type BuildRun, type GetJson, type GitOutcome, type GitRun, type PublishedRelease, type ReleaseIdentity, type RestartBlockers, type UpdateServiceDeps,
+  parseGitFetchProgress, REPOSITORY_URL, runGit, sanitizeGitDiagnostic, UpdateService, updatesCheckView, updateTargetView, waitUntilRestartSafe, type BuildRun, type GetJson, type GitOutcome, type GitRun, type PublishedRelease, type ReleaseIdentity, type RestartBlockers, type UpdateProgress, type UpdateServiceDeps,
 } from './updates.js'
+import type { UpdateNotificationScope } from './update-notifications.js'
+
+/** TAL-2841: an update's published records, one per distinct step list, as the job reports each event in order. */
+function followUpdate(store: UpdateNotificationStore, scope: UpdateNotificationScope, id: string) {
+  const records: Dict[] = []
+  const events: UpdateProgress[] = []
+  let chain = Promise.resolve()
+  const capture = async () => {
+    const row = (await store.list(scope)).notifications.find((entry) => entry.id === id) as unknown as Dict
+    const states = (row.steps as Dict[]).map((step) => `${String(step.label)}:${String(step.state)}`)
+    if (JSON.stringify(states) !== JSON.stringify(records.at(-1)?.states)) records.push({ ...row, states })
+  }
+  const onProgress = (event: UpdateProgress) => { events.push(event); chain = chain.then(() => store.progress(id, event)).then(capture) }
+  return { records, events, onProgress, settled: () => chain, capture }
+}
+/** The step lists of an update walking `plan` ([label while pending or running, label once done]) one step at a time. */
+const walk = (plan: [string, string?][]): string[][] => plan.map((_, at) => plan.map(([label, done], index) => index < at ? `${done ?? label}:done` : `${label}:${index === at ? 'active' : 'pending'}`))
+/** Every started step carries when it started, and every finished one when it finished. */
+function expectTimedSteps(records: Dict[]): void {
+  for (const step of records.flatMap((record) => record.steps as Dict[])) {
+    expect(typeof step.started_at === 'string').toBe(step.state !== 'pending')
+    expect(typeof step.finished_at === 'string').toBe(step.state === 'done' || step.state === 'failed')
+  }
+}
 
 const GIT_ENV = { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 'Synthetic', GIT_COMMITTER_NAME: 'Synthetic', GIT_AUTHOR_EMAIL: 'synthetic@example.invalid', GIT_COMMITTER_EMAIL: 'synthetic@example.invalid' }
 const saved: Record<string, string | undefined> = {}
@@ -737,6 +761,36 @@ describe('Web source updates (test_tal203_source_update.py)', () => {
     const version = (): string => (JSON.parse(readFileSync(join(n.packageRoot, 'package.json'), 'utf8')) as { version: string }).version
     return { s, n, svc, restarts, installs, version }
   }
+
+  it('TAL-2841: publishes each step of a Web npm update in order, with the download\'s bytes and npm\'s output', async () => {
+    const scope = { owner: 'oidc:owner', profile: 'work', serverOwner: true }
+    const root = tmp()
+    const store = await initializeStore(new UpdateNotificationStore(new JsonDocuments(root)))
+    const row = await store.begin(scope, 'webui')
+    const { svc } = npmService({ npm: (inner) => (args, cwd, timeout, onOutput) => {
+      if (args[0] === 'install') { onOutput?.('npm warn deprecated inflight@1.0.6'); onOutput?.('added 1 package in 1s') }
+      return inner(args, cwd, timeout)
+    } })
+    // The registry streams the tarball in two chunks against its Content-Length.
+    const chunks = ['2.0.', '0'].map((text) => new TextEncoder().encode(text))
+    vi.stubGlobal('fetch', () => Promise.resolve(new Response(new ReadableStream({ start(controller) { for (const chunk of chunks) controller.enqueue(chunk); controller.close() } }), { headers: { 'content-length': '5' } })))
+    const follow = followUpdate(store, scope, row.id)
+    await follow.capture()
+    expect(await svc.apply('webui', 'stable', () => true, { onProgress: follow.onProgress })).toMatchObject({ ok: true, restart_scheduled: true })
+    await follow.settled()
+    await store.transition(row.id, 'restarting', 'c'.repeat(40))
+    await follow.capture()
+    const restarted = await initializeStore(new UpdateNotificationStore(new JsonDocuments(root)))
+    await restarted.reconcileInterruptedUpdates('c'.repeat(40), 'web-v2.0.0')
+    const done = (await restarted.list(scope)).notifications.find((entry) => entry.id === row.id)!
+    const plan: [string, string?][] = [['Downloading', 'Downloaded'], ['Checking the package', 'Checked the package'], ['Installing dependencies', 'Installed dependencies'], ['Checking the new build', 'Checked the new build'], ['Switching over', 'Switched over'], ['Restarting Talaria Web'], ['Ready', 'Talaria Web 2.0.0 is ready']]
+    expect([...follow.records.map((record) => record.states), done.steps.map((step) => `${step.label}:${step.state}`)]).toEqual([...walk(plan).slice(0, 6), plan.map(([label, label2]) => `${label2 ?? label}:done`)])
+    expectTimedSteps([...follow.records, done])
+    expect(follow.events.filter((event) => event.progress).map((event) => event.progress)).toEqual([{ done: 4, total: 5, unit: 'bytes' }, { done: 5, total: 5, unit: 'bytes' }])
+    const installing = follow.records.find((record) => (record.states as string[])[2] === 'Installing dependencies:active')!
+    expect(installing).toMatchObject({ from_version: '1.0.0', to_version: '2.0.0', started_at: row.created_at })
+    expect(done).toMatchObject({ phase: 'succeeded', from_version: '1.0.0', to_version: '2.0.0', output_tail: ['npm warn deprecated inflight@1.0.6', 'added 1 package in 1s'] })
+  })
 
   it('mirrors every completed check in the inbox, except automatic Web updates and turned-off checks (TAL-2001)', async () => {
     const store = await initializeStore(new UpdateNotificationStore(new JsonDocuments(tmp())))
@@ -2518,6 +2572,39 @@ describe('Agent checkout updates', () => {
     expect(readFileSync(join(a.agent, 'README'), 'utf8')).toBe('local note\n') // stash popped back over the update
     expect(readFileSync(join(a.agent, 'VERSION'), 'utf8')).toBe('2.0.0\n')
     expect((await checkAgentUpdate(a.agent, runGit)).behind).toBe(0)
+  })
+
+  it('TAL-2841: publishes the fetch, apply and dependency steps of an Agent update before its gateway steps', async () => {
+    const a = agentInstall()
+    const scope = { owner: 'oidc:owner', profile: 'work', serverOwner: true }
+    const store = await initializeStore(new UpdateNotificationStore(new JsonDocuments(tmp())))
+    const row = await store.begin(scope, 'agent')
+    const svc = updateService({
+      webRoot: join(tmp(), 'web'), getJson: noReleases, identity: { release: () => DEV, stamped: () => DEV, runningSourceRevision: () => null }, webuiVersion: 'x',
+      agentDir: () => a.agent, channel: () => 'stable', includeAgent: () => true, blockers: () => ({ active_streams: 0, active_runs: 0, blocking_stream_ids: [], blocking_run_ids: [], restart_blocked: false }),
+      scheduleRestart: () => undefined, log: () => undefined,
+    })
+    const follow = followUpdate(store, scope, row.id)
+    await follow.capture()
+    expect(await svc.apply('agent', null, () => true, { confirmedRevision: a.v2, onProgress: follow.onProgress })).toMatchObject({ ok: true, gateway_restart: 'waiting_for_idle' })
+    await follow.settled()
+    await store.transition(row.id, 'waiting_for_idle')
+    await follow.capture()
+    const applying: [string, string?][] = [['Fetching', 'Fetched'], ['Applying', 'Applied'], ['Syncing dependencies', 'Synced dependencies'], ['Restarting Talaria Web'], ['Restarting gateway'], ['Agent responding']]
+    expect(follow.records.map((record) => record.states)).toEqual([...walk(applying).slice(0, 3),
+      ['Fetched:done', 'Applied:done', 'Synced dependencies:done', 'Waiting for gateway tasks:active', 'Restarting gateway:pending', 'Agent responding:pending']])
+    expectTimedSteps(follow.records)
+    expect(follow.records.at(-1)).toMatchObject({ from_version: 'v1.0.0', to_version: 'v2.0.0', started_at: row.created_at })
+  })
+
+  it('TAL-2841: reads the object count from real git fetch progress lines and nothing else', () => {
+    // Recorded from `git fetch --progress` (Git 2.54); each meter line is padded and redrawn with a carriage return.
+    expect(parseGitFetchProgress('Receiving objects:   0% (1/5905)        ')).toEqual({ done: 1, total: 5905, unit: 'objects' })
+    expect(parseGitFetchProgress('Receiving objects:  40% (2362/5905)        ')).toEqual({ done: 2362, total: 5905, unit: 'objects' })
+    expect(parseGitFetchProgress('Receiving objects: 100% (5905/5905), 23.89 MiB | 81.81 MiB/s, done.')).toEqual({ done: 5905, total: 5905, unit: 'objects' })
+    for (const line of ['remote: Counting objects:  12% (4/32)        ', 'remote: Compressing objects:   3% (1/32)        ', 'Resolving deltas: 100% (221/221), done.', 'remote: Total 32 (delta 0), reused 0 (delta 0), pack-reused 0 (from 0)', ' * branch            HEAD       -> FETCH_HEAD']) {
+      expect(parseGitFetchProgress(line)).toBeNull()
+    }
   })
 
   /** TAL-350: a service whose Web root owns this test's `sidecar/agent_support.json` (`undefined` leaves it missing). */

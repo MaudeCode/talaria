@@ -42,7 +42,7 @@ import { gitBadge } from '../workspace/git.js'
 import { sanitizeError } from '../workspace/media.js'
 import { MeshyError } from '../tools/meshy.js'
 import { dashboardScope } from '../tools/dashboard-plugins.js'
-import { isWebChannel, normalizeWebChannel, updatesCheckView, type WebChannel } from '../tools/updates.js'
+import { isWebChannel, normalizeWebChannel, updatesCheckView, type UpdateProgress, type WebChannel } from '../tools/updates.js'
 import { pyBool } from '../settings.js'
 import { filterAsync, str } from '../util.js'
 import { redactString } from '../redact.js'
@@ -393,8 +393,8 @@ async function applyWithNotification(
       agentChannel: input.agent_channel, confirmedRevision: input.confirmed_agent_revision, version: input.version, refreshToken: input.agent_refresh_token, mutationIntent: principalHash(scope.owner, scope.profile, notification.id),
       // TAL-1629: an Update anyway confirmation belongs to the operator and profile it was offered to.
       operator: principalHash(scope.owner, scope.profile), interruptToken: input.interrupt_token, confirmedWebVersion: input.confirmed_web_version,
-      // TAL-1429: the Updating dialog shows what the running update waits for; a lost refresh only delays that wording.
-      onProgress: (detail: string) => { ctx.deps.updateNotifications.transition(notification.id, 'applying', null, undefined, detail).catch(() => undefined) } }
+      // TAL-1429, TAL-2841: the Updating dialog follows each job step and what it waits for; a lost write only delays that.
+      onProgress: (event: UpdateProgress) => { ctx.deps.updateNotifications.progress(notification.id, event).catch(() => undefined) } }
     const result = action === 'apply' ? await ctx.deps.updates.apply(target, bodyChannel(input.channel), () => true, options)
       : action === 'force' ? await ctx.deps.updates.force(target, bodyChannel(input.channel), options)
         : await ctx.deps.updates.clearLock(target, options)

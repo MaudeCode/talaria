@@ -42,7 +42,7 @@ import type { AppDeps, RequestScope } from './http/context.js'
 import { checkoutRevision, detectWebuiVersion, installedAgentSupport, loadReleaseInfo, loadWhatsNew, supportedAgents, whenDescribeInputsChange } from './release.js'
 import { loadInstanceId } from './instance.js'
 import { gatewayDrainDetail, ghcrExperimental, githubJson, normalizeChannel, normalizeWebChannel, purgePycache, sanitizeGitDiagnostic, UpdateService, waitUntilRestartSafe, type RestartBlockers } from './tools/updates.js'
-import { UpdateNotificationStore } from './tools/update-notifications.js'
+import { describeRestartBlockers, UpdateNotificationStore } from './tools/update-notifications.js'
 import { appendContinuation, continueChat, UPDATE_CONTINUATION_PROMPT, UPDATE_CONTINUATION_SOURCE, type ContinuationRun } from './tools/update-continuation.js'
 import { RESTART_EXIT_CODE, RUN_SETTLE_MS } from './cli/supervise.js'
 import { displayBotName, pyBool, SettingsStore } from './settings.js'
@@ -194,7 +194,7 @@ export async function createDeps(opts: CreateDepsOptions): Promise<AppDeps> {
   const runningSourceRevision = checkoutRevision(config.webRoot)
   // Container images bake `TALARIA_WEB_VERSION` (Python `api/_version.py`) because .git is not shipped.
   const version = opts.version ?? detectWebuiVersion(release, config.webRoot, (env.TALARIA_WEB_VERSION ?? '').trim() || packageVersion())
-  const updateNotifications = new UpdateNotificationStore(storage.documents, () => new Date(now() * 1000))
+  const updateNotifications = new UpdateNotificationStore(storage.documents, () => new Date(now() * 1000), () => requestScope.getStore()?.personAccess)
   await updateNotifications.initialize()
   const verifiedRunningVersion = /^web-(?:exp-)?v\d+\.\d+\.\d+$/.test(version) ? version : null
   await updateNotifications.reconcileInterruptedUpdates(runningSourceRevision ?? release.sourceRevision, verifiedRunningVersion)
@@ -1238,6 +1238,18 @@ export async function createDeps(opts: CreateDepsOptions): Promise<AppDeps> {
     const crons = runningCronJobs.size
     return { active_streams: streams.length, active_runs: runs.length, active_terminals: terminals, active_cron_jobs: crons, blocking_stream_ids: streams.slice(0, 10), blocking_run_ids: runs.slice(0, 10), restart_blocked: streams.length > 0 || runs.length > 0 || terminals > 0 || crons > 0 }
   }
+  const restartChat = async (streamId: string): Promise<{ session_id: string; title: string | null; owner_person_id?: string | null } | null> => {
+    const sessionId = registry.activeRuns.get(streamId)?.session_id ?? registry.sessionOf(streamId)
+    if (!sessionId) return null
+    // The owner decides which viewers see the title (TAL-48); an unreadable chat stays generic for everyone.
+    try { const chat = await store.get(sessionId, { metadataOnly: true }); return { session_id: sessionId, title: chat.title ?? null, owner_person_id: chat.owner_person_id } } catch { return null }
+  }
+  const publishedRestartBlockers = async (): Promise<RestartBlockers> => {
+    const blockers = restartBlockers()
+    // Read every chat as the server, not as the request that scheduled the restart; each viewer is filtered on publish.
+    updateNotifications.restartWaiting(blockers.restart_blocked ? await requestScope.exit(() => describeRestartBlockers(blockers, restartChat)) : [])
+    return blockers
+  }
   const purgeAgentPycache = async (): Promise<void> => { const dir = sidecar?.describe?.agent_dir; if (dir) await purgePycache(dir) }
   const agentDrain = (frame: { event: string; data: unknown }) => {
     const parsed = SIDECAR_METHODS['runtime.agent_mutation'].stream.safeParse({ event: frame.event, data: frame.data })
@@ -1315,7 +1327,7 @@ export async function createDeps(opts: CreateDepsOptions): Promise<AppDeps> {
         timeoutMs: 330_000,
         // TAL-1429: the lease declares its bounded native gateway drain; custody lasts that long plus the ordinary lease margin.
         renewTimeout: (frame) => { const drain = agentDrain(frame); return drain ? drain.deadline_seconds * 1000 + 330_000 : undefined },
-        onStream: (frame) => { const drain = agentDrain(frame); if (drain) consent?.onProgress?.(gatewayDrainDetail(drain.services, drain.deadline_seconds)) },
+        onStream: (frame) => { const drain = agentDrain(frame); if (drain) consent?.onProgress?.({ step: 'merge', detail: gatewayDrainDetail(drain.services, drain.deadline_seconds) }) },
       })
       if (begin.refresh_confirmation) return { ok: false, refresh_confirmation: begin.refresh_confirmation, message: begin.detail }
       if (!begin.ok || !begin.token) return { ok: false, recovery_required: begin.recovery_required, message: `Agent update could not safely quiesce or resume its writers: ${sanitizeGitDiagnostic(begin.detail || 'Agent writer quiescence was not verified.', 1000)}` }
@@ -1357,6 +1369,7 @@ export async function createDeps(opts: CreateDepsOptions): Promise<AppDeps> {
     autoNotification: {
       begin: async () => (await updateNotifications.begin({ owner: '*', profile: 'default', serverOwner: true }, 'webui')).id,
       transition: async (id, phase, expectedIdentity, verifiedIdentity, detail) => { (await updateNotifications.transition(id, phase, expectedIdentity, verifiedIdentity, detail)) },
+      progress: (id, event) => { updateNotifications.progress(id, event).catch(() => undefined) },
     },
     blockers: restartBlockers,
     // TAL-1629: an Update anyway may interrupt only this server's own local chats; a terminal or cron run keeps refusing.
@@ -1376,7 +1389,8 @@ export async function createDeps(opts: CreateDepsOptions): Promise<AppDeps> {
         : { msg: UPDATE_CONTINUATION_PROMPT, source: UPDATE_CONTINUATION_SOURCE }),
       log,
     }),
-    scheduleRestart: () => { setTimeout(() => { void waitUntilRestartSafe(restartBlockers, { maxWaitMs: Infinity, log }).then(() => { deps.requestRestart() }) }, 2000).unref() },
+    // TAL-2841: each read of the blockers also tells the update records what the restart waits for, chats by title.
+    scheduleRestart: () => { setTimeout(() => { void waitUntilRestartSafe(publishedRestartBlockers, { maxWaitMs: Infinity, log }).then(() => { deps.requestRestart() }) }, 2000).unref() },
     gatewayRestarting: () => deps.gatewayRestarts.restarting(),
     llm: async (system, user) => {
       if (!sidecar) return ''

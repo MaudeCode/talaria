@@ -1,12 +1,14 @@
-import { UpdateNotificationPhaseSchema, UpdateNotificationDestinationSchema, UpdateStepSchema, AgentUpdateOperationSchema, AgentUpdateRecoverySchema, type UpdateNotification, type UpdateNotificationDestination, type CronCompletionNotice, type CronHistoryDestination, type AgentUpdateOperation, type AgentRecoveryState, type RecoveryFailureReason } from '@maudecode/talaria-web-contracts'
+import { UpdateNotificationPhaseSchema, UpdateNotificationDestinationSchema, UpdateStepSchema, UpdateStepProgressSchema, AgentUpdateOperationSchema, AgentUpdateRecoverySchema, type UpdateNotification, type UpdateNotificationDestination, type CronCompletionNotice, type CronHistoryDestination, type AgentUpdateOperation, type AgentRecoveryState, type RecoveryFailureReason, type UpdateRestartWait, type UpdateStepProgress } from '@maudecode/talaria-web-contracts'
 import { createHash, randomUUID } from 'node:crypto'
 import { readDocument } from '../sessions/storage/document.js'
 import type { DocumentBackend } from '../sessions/storage/backend.js'
 import type { SessionInfo } from '../auth/store.js'
-import { personIdentity } from '../auth/person.js'
+import { personIdentity, personMaySee, type PersonAccess } from '../auth/person.js'
 import { str } from '../util.js'
 import type { GatewayProcess } from './health.js'
 import type { ServerNotice } from '../sessions/notify/channel.js'
+import { redactString } from '../redact.js'
+import { sanitizeGitDiagnostic, type RestartBlockers, type UpdateProgress } from './updates.js'
 
 export function updateNotificationOwner(session: SessionInfo | null): string {
   const authType = str(session?.auth_type).trim()
@@ -81,7 +83,18 @@ interface StoredUpdateNotification {
   recovery?: UpdateNotification['recovery']
   /** TAL-2840: each service the last failed Agent recovery attempt could not finish, once; absent once recovery completes. */
   failure_reasons?: RecoveryFailureReason[]
+  /** TAL-2841: an update this server started reports its job's steps; records without it keep the single `install` step. */
+  job?: UpdateJob
+  /** TAL-2841: when each step was first seen started and finished. */
+  step_times?: Partial<Record<UpdateStepId, StepTime>>
+  output_tail?: string[]
+  from_version?: string | null
+  to_version?: string | null
 }
+
+/** TAL-2841: the job step under way, its one-line status and its measured progress. */
+interface UpdateJob { step: UpdateStepId | null; detail: string | null; progress: UpdateStepProgress | null }
+interface StepTime { started_at: string; finished_at: string | null }
 
 interface UpdateWatcher { tab: string; at: string }
 export interface UpdateNotificationAction { id: string; label: string; style: 'default' | 'primary' | 'destructive'; acknowledges: boolean }
@@ -91,7 +104,7 @@ export type UpdateStep = UpdateNotification['steps'][number]
 export type UpdateStepId = UpdateStep['id']
 /** How an Updating dialog showing this record may close: not at all, with Close, with Restart later, or by itself. */
 export type UpdateDialogClose = 'none' | 'close' | 'restart_later' | 'auto'
-export type PublicUpdateNotification = Omit<StoredUpdateNotification, 'notice_key' | 'notice_text_hash' | 'relay_notice' | 'owner' | 'profile' | 'visibility' | 'dismissed_at' | 'expected_identity' | 'performed_action_ids' | 'tab_id' | 'watchers' | 'web_restart_boot' | 'gateway_tasks' | 'gateway_baseline' | 'failed_step' | 'agent_operation'> & {
+export type PublicUpdateNotification = Omit<StoredUpdateNotification, 'notice_key' | 'notice_text_hash' | 'relay_notice' | 'owner' | 'profile' | 'visibility' | 'dismissed_at' | 'expected_identity' | 'performed_action_ids' | 'tab_id' | 'watchers' | 'web_restart_boot' | 'gateway_tasks' | 'gateway_baseline' | 'failed_step' | 'agent_operation' | 'job' | 'step_times'> & {
   unread: boolean
   active: boolean
   requires_interaction: boolean
@@ -101,6 +114,8 @@ export type PublicUpdateNotification = Omit<StoredUpdateNotification, 'notice_ke
   dialog_close: UpdateDialogClose
   show_toast?: boolean
   failure_summary?: string
+  restart_waiting_for?: UpdateRestartWait[]
+  started_at?: string
 }
 export interface FrontendBuildState { current_build: string | null; loaded_build: string | null; refresh_required: boolean; notification_id: string | null }
 /** `tab_update` is the update operation the requesting tab most recently started or rejoined, even once dismissed; automatic updates never set it. */
@@ -157,6 +172,37 @@ const STEP_IDS = new Set<string>(UpdateStepSchema.shape.id.options)
 /** Phases in which an update the user started presents its Updating dialog to every tab that can see it. */
 const PRESENTING = new Set(['applying', 'restarting', 'verifying', 'recovering'])
 const TERMINAL_FAILURE = new Set(['failed', 'blocked', 'unknown'])
+/** TAL-2841: the job steps each update runs before its restarts, as [id, label while pending or running, label once done]. */
+const JOB_PLANS: Record<UpdateNotificationTarget, [UpdateStepId, string, string][]> = {
+  webui: [['download', 'Downloading', 'Downloaded'], ['verify', 'Checking the package', 'Checked the package'], ['dependencies', 'Installing dependencies', 'Installed dependencies'], ['self_check', 'Checking the new build', 'Checked the new build'], ['switch', 'Switching over', 'Switched over']],
+  agent: [['fetch', 'Fetching', 'Fetched'], ['merge', 'Applying', 'Applied'], ['dependencies', 'Syncing dependencies', 'Synced dependencies']],
+}
+/** TAL-2841: progress-only reports reach the document store at most this often; a new step is written at once. */
+const PROGRESS_WRITE_MS = 500
+const OUTPUT_TAIL_LINES = 6
+const LINE_LIMIT = 160
+const AGENT_RUN: UpdateRestartWait = { kind: 'run', label: 'Agent run', session_id: null }
+/** TAL-2841: a chat the viewer may not see (person isolation, TAL-48) is shown as running work, without its title or id. */
+const visibleWait = (access: PersonAccess | undefined, { owner_person_id: owner, ...wait }: RestartWaitEntry): UpdateRestartWait =>
+  wait.kind !== 'chat' || personMaySee(access, owner) ? wait : { ...AGENT_RUN }
+/** TAL-2841: one line of job output or status as clients may see it: secrets redacted, one line, bounded. */
+const safeLine = (value: string): string => safeText(sanitizeGitDiagnostic(redactString(value), 2000), '', LINE_LIMIT)
+const safeVersion = (value: unknown): string | null => safeText(value, '', 80) || null
+/** TAL-2841: a restart wait with the person who owns its chat, which decides who may see the chat's title. */
+export type RestartWaitEntry = UpdateRestartWait & { owner_person_id?: string | null }
+/** TAL-2841: the running Web work a Talaria Web restart waits for. A chat is named by its title; other work by its kind. */
+export async function describeRestartBlockers(blockers: RestartBlockers, chat: (streamId: string) => Promise<{ session_id: string; title: string | null; owner_person_id?: string | null } | null>): Promise<RestartWaitEntry[]> {
+  const waits: RestartWaitEntry[] = []
+  const sessions = new Set<string>()
+  for (const id of new Set([...blockers.blocking_stream_ids, ...blockers.blocking_run_ids])) {
+    const found = await chat(id).catch(() => null)
+    if (found && sessions.has(found.session_id)) continue
+    if (found) sessions.add(found.session_id)
+    waits.push(found ? { kind: 'chat', label: safeText(found.title, 'Untitled chat', LINE_LIMIT), session_id: found.session_id.slice(0, 128), owner_person_id: found.owner_person_id ?? null } : AGENT_RUN)
+  }
+  const others = (count: number | undefined, wait: UpdateRestartWait): UpdateRestartWait[] => Array.from({ length: Math.min(8, Math.max(0, count ?? 0)) }, () => wait)
+  return [...waits, ...others(blockers.active_terminals, { kind: 'terminal', label: 'Terminal', session_id: null }), ...others(blockers.active_cron_jobs, { kind: 'scheduled', label: 'Scheduled task', session_id: null })].slice(0, 24)
+}
 
 /** TAL-953: the waiting gateway restart's message, with the running task count once one is known. */
 const gatewayWaitingMessage = (tasks: number): string => tasks > 0
@@ -186,13 +232,19 @@ const shownVersion = (version: string | null): string => version ? ` ${version.r
 
 /** TAL-1138: the step an update is on, or null once it succeeded. `webPending`: its Talaria Web restart has not happened yet. */
 function currentStep(row: StoredUpdateNotification, webPending: boolean): UpdateStepId | null {
-  if (TERMINAL_FAILURE.has(row.phase)) return row.failed_step ?? 'install'
+  if (TERMINAL_FAILURE.has(row.phase)) return planStep(row, row.failed_step ?? 'install')
   if (row.phase === 'succeeded') return null
   if (row.phase === 'recovering') return 'recovery'
   if (row.phase === 'restarting') return row.target === 'webui' ? 'web_restart' : 'gateway_restart'
   if (row.phase === 'waiting_for_idle') return webPending ? 'web_restart' : 'gateway_wait'
   if (row.phase === 'verifying') return webPending ? 'web_restart' : 'agent_ready'
-  return 'install'
+  return planStep(row, 'install')
+}
+
+/** TAL-2841: in a record that reports its job, `install` (a failure stage the Agent names) is the job step under way. */
+function planStep(row: StoredUpdateNotification, id: UpdateStepId): UpdateStepId {
+  if (id !== 'install' || !row.job || !row.target) return id
+  return row.job.step ?? JOB_PLANS[row.target][0]![0]
 }
 
 /**
@@ -210,10 +262,11 @@ function updateSteps(row: StoredUpdateNotification, webPending: boolean): Update
   const succeeded = row.phase === 'succeeded'
   const recovered = row.recovery && ['target_installed', 'baseline_restored', 'other_revision'].includes(row.recovery.outcome)
   const tasks = row.gateway_tasks ?? 0
-  const plan: [UpdateStepId, string][] = row.target === 'webui'
-    ? [['install', 'Installing'], ...(webRestarts ? [['web_restart', 'Restarting Talaria Web'] as [UpdateStepId, string]] : []), ['ready', succeeded ? `Talaria Web${shownVersion(row.verified_version)} is ready` : 'Ready']]
+  const install: [UpdateStepId, string, string?][] = row.job ? JOB_PLANS[row.target] : [['install', 'Installing']]
+  const plan: [UpdateStepId, string, string?][] = row.target === 'webui'
+    ? [...install, ...(webRestarts ? [['web_restart', 'Restarting Talaria Web'] as [UpdateStepId, string]] : []), ['ready', succeeded ? `Talaria Web${shownVersion(row.verified_version)} is ready` : 'Ready']]
     : [
-      ['install', 'Installing'],
+      ...install,
       ...(webRestarts ? [['web_restart', 'Restarting Talaria Web'] as [UpdateStepId, string]] : []),
       ...(row.gateway_tasks !== null || current === 'gateway_wait' ? [['gateway_wait', tasks > 0 ? `Waiting for ${String(tasks)} gateway task${tasks === 1 ? '' : 's'}` : 'Waiting for gateway tasks'] as [UpdateStepId, string]] : []),
       ...(gatewayRestarts ? [['gateway_restart', 'Restarting gateway'] as [UpdateStepId, string]] : []),
@@ -221,8 +274,10 @@ function updateSteps(row: StoredUpdateNotification, webPending: boolean): Update
       ['agent_ready', succeeded || recovered ? `Hermes Agent${shownVersion(row.verified_version)} is running` : 'Agent responding'],
     ]
   const at = current === null ? plan.length : plan.findIndex(([id]) => id === current)
-  if (recovered && !succeeded) return plan.map(([id, label]) => ({ id, label, state: id === (row.recovery?.operation.failed_stage ?? 'install') ? 'failed' : 'done' }))
-  return plan.map(([id, label], index) => ({ id, label, state: row.phase === 'recovering' && id === row.recovery?.operation.failed_stage ? 'failed' : index < at ? 'done' : index > at ? 'pending' : TERMINAL_FAILURE.has(row.phase) ? 'failed' : 'active' }))
+  const failedStage = row.recovery?.operation.failed_stage
+  const step = (id: UpdateStepId, label: string, done: string | undefined, state: UpdateStep['state']): UpdateStep => ({ id, label: state === 'done' && done ? done : label, state })
+  if (recovered && !succeeded) return plan.map(([id, label, done]) => step(id, label, done, id === planStep(row, failedStage ?? 'install') ? 'failed' : 'done'))
+  return plan.map(([id, label, done], index) => step(id, label, done, row.phase === 'recovering' && failedStage && id === planStep(row, failedStage) ? 'failed' : index < at ? 'done' : index > at ? 'pending' : TERMINAL_FAILURE.has(row.phase) ? 'failed' : 'active'))
 }
 
 export class UpdateNotificationStore {
@@ -237,8 +292,13 @@ export class UpdateNotificationStore {
   private readonly loadedAt: number
   /** This server process; an update whose Web restart another process scheduled has restarted Web. */
   private readonly boot = randomUUID()
+  /** TAL-2841: when each update's progress last reached the document store. */
+  private readonly progressWrites = new Map<string, number>()
+  /** TAL-2841: what this server's pending Talaria Web restart waits for, as its wait last read it. */
+  private webRestartWaits: RestartWaitEntry[] = []
 
-  constructor(private readonly documents: DocumentBackend, private readonly now: () => Date = () => new Date()) {
+  /** `personAccess` reads the current request's session authority (TAL-48); undefined while isolation is off. */
+  constructor(private readonly documents: DocumentBackend, private readonly now: () => Date = () => new Date(), private readonly personAccess: () => PersonAccess | undefined = () => undefined) {
     this.loadedAt = this.now().valueOf()
   }
 
@@ -412,14 +472,48 @@ export class UpdateNotificationStore {
 
   async begin(scope: UpdateNotificationScope, target: UpdateNotificationTarget): Promise<PublicUpdateNotification> {
     const text = wording(target, 'applying')
-    const created = (await this.create(scope, {
+    const created = this.publish(await this.createRow(scope, {
       kind: 'update', target, phase: 'applying', ...text,
       destination: { key: 'settings.system', label: 'Open System settings' },
       visibility: 'server',
-    }))
+    }, { job: { step: null, detail: null, progress: null } }))
     await this.watch(scope, created.id)
     return created
   }
+
+  /**
+   * TAL-2841: the running update reports a job step, its status line, progress, output or versions. A new step or version
+   * is written at once; progress alone reaches the document store at most every `PROGRESS_WRITE_MS`, while every poll
+   * already reads it. The active step's status also stands as the record's `detail` for clients without step details.
+   */
+  async progress(id: string, event: UpdateProgress): Promise<void> {
+    const row = this.rows.find((entry) => entry.id === id && entry.kind === 'update' && entry.phase === 'applying')
+    if (!row?.job || !row.target) return
+    let boundary = false
+    if (event.step && event.step !== row.job.step && JOB_PLANS[row.target].some(([step]) => step === event.step)) {
+      row.job = { step: event.step, detail: null, progress: null }
+      row.detail = null
+      boundary = true
+    }
+    if (event.from_version !== undefined || event.to_version !== undefined) {
+      if (event.from_version !== undefined) row.from_version = safeVersion(event.from_version)
+      if (event.to_version !== undefined) row.to_version = safeVersion(event.to_version)
+      boundary = true
+    }
+    if (event.detail !== undefined) row.detail = row.job.detail = safeLine(event.detail) || null
+    const progress = UpdateStepProgressSchema.safeParse(event.progress)
+    if (progress.success) row.job.progress = progress.data
+    const line = event.output === undefined ? '' : safeLine(event.output)
+    if (line) row.output_tail = [...(row.output_tail ?? []), line].slice(-OUTPUT_TAIL_LINES)
+    const now = this.now().valueOf()
+    row.updated_at = new Date(now).toISOString()
+    if (!boundary && now - (this.progressWrites.get(id) ?? -Infinity) < PROGRESS_WRITE_MS) return
+    this.progressWrites.set(id, now)
+    await this.save()
+  }
+
+  /** TAL-2841: what this server's Talaria Web restart waits for; kept in memory, since the restart ends this process. */
+  restartWaiting(waits: RestartWaitEntry[]): void { this.webRestartWaits = waits.slice(0, 24) }
 
   /** Saved before the native lease can change source; the row ID is the operation ID. */
   async bindAgentOperation(id: string, baseline: string, target: string): Promise<void> {
@@ -597,7 +691,7 @@ export class UpdateNotificationStore {
     return this.publish(await this.createRow(scope, input))
   }
 
-  private async createRow(scope: UpdateNotificationScope, input: CreateUpdateNotificationInput, notice: Pick<StoredUpdateNotification, 'notice_key' | 'notice_text_hash' | 'relay_notice'> = {}): Promise<StoredUpdateNotification> {
+  private async createRow(scope: UpdateNotificationScope, input: CreateUpdateNotificationInput, notice: Pick<StoredUpdateNotification, 'notice_key' | 'notice_text_hash' | 'relay_notice' | 'job'> = {}): Promise<StoredUpdateNotification> {
     const row = this.newRow(scope, input, notice)
     if (!this.hasProtectedCapacity(row)) throw new Error('Update notification protected capacity reached')
     this.rows.push(row)
@@ -605,7 +699,7 @@ export class UpdateNotificationStore {
     return row
   }
 
-  private newRow(scope: UpdateNotificationScope, input: CreateUpdateNotificationInput, notice: Pick<StoredUpdateNotification, 'notice_key' | 'notice_text_hash' | 'relay_notice'> = {}): StoredUpdateNotification {
+  private newRow(scope: UpdateNotificationScope, input: CreateUpdateNotificationInput, notice: Pick<StoredUpdateNotification, 'notice_key' | 'notice_text_hash' | 'relay_notice' | 'job'> = {}): StoredUpdateNotification {
     const kind = safeToken(input.kind, '')
     const phase = safeToken(input.phase, '')
     const title = safeText(input.title, '', 160)
@@ -906,6 +1000,9 @@ export class UpdateNotificationStore {
     const webPending = this.webPending(row)
     const reload = this.reloadsInDialog(row, tab, stale)
     const presents = this.presentsDialog(row, tab, stale)
+    const steps = this.stampSteps(row)
+    const job = row.kind === 'update' && row.job
+    const waiting = row.kind === 'update' && (row.phase === 'waiting_for_idle' || row.phase === 'restarting')
     return {
       id: row.id, kind: row.kind, target: row.target, phase: row.phase, severity: row.severity,
       persistent: row.persistent, requires_acknowledgement: row.requires_acknowledgement,
@@ -924,10 +1021,37 @@ export class UpdateNotificationStore {
       active: ['update', 'agent_recovery'].includes(row.kind) && PRESENTING.has(row.phase),
       requires_interaction: row.requires_acknowledgement && row.acknowledged_at === null,
       can_dismiss: isDismissible(row),
-      steps: updateSteps(row, webPending),
+      steps: job ? steps.map((step) => this.timedStep(row, step)) : steps,
+      ...(job ? { output_tail: [...(row.output_tail ?? [])], from_version: row.from_version ?? null, to_version: row.to_version ?? null, started_at: row.created_at } : {}),
+      ...(waiting ? { restart_waiting_for: webPending ? this.webRestartWaits.map((wait) => visibleWait(this.personAccess(), wait)) : row.phase === 'waiting_for_idle' ? gatewayWaits(row.gateway_tasks ?? 0) : [] } : {}),
       presents_dialog: presents,
       dialog_close: presents ? 'none' : row.kind !== 'update' ? 'close' : row.phase === 'waiting_for_idle' ? 'restart_later' : row.phase === 'succeeded' ? 'auto' : 'close',
     }
+  }
+
+  /**
+   * TAL-2841: the record's steps, stamping when each was first seen started and finished. Saves and publishes both stamp,
+   * so a step another process finished is stamped by the first read that sees it.
+   */
+  private stampSteps(row: StoredUpdateNotification): UpdateStep[] {
+    const steps = updateSteps(row, this.webPending(row))
+    if (!row.job) return steps
+    const stamp = this.now().toISOString()
+    const times = row.step_times ??= {}
+    for (const step of steps) {
+      if (step.state === 'pending') continue
+      const time = times[step.id] ??= { started_at: stamp, finished_at: null }
+      if (step.state !== 'active') time.finished_at ??= stamp
+    }
+    return steps
+  }
+
+  /** TAL-2841: a step with its times, and for the active job step its status line and progress. */
+  private timedStep(row: StoredUpdateNotification, step: UpdateStep): UpdateStep {
+    const time = row.step_times?.[step.id]
+    const live = step.state === 'active' && row.job?.step === step.id
+    return { ...step, started_at: step.state === 'pending' ? null : time?.started_at ?? null, finished_at: step.state === 'pending' || step.state === 'active' ? null : time?.finished_at ?? null,
+      ...(live && row.job?.detail ? { detail: row.job.detail } : {}), ...(live && row.job?.progress ? { progress: row.job.progress } : {}) }
   }
 
   private visible(scope: UpdateNotificationScope, id: string): StoredUpdateNotification | null {
@@ -1010,6 +1134,7 @@ export class UpdateNotificationStore {
           ...(AgentUpdateRecoverySchema.safeParse(row.recovery).success ? { recovery: AgentUpdateRecoverySchema.parse(row.recovery) } : {}),
           ...(failureReasons(row.failure_reasons).length ? { failure_reasons: failureReasons(row.failure_reasons) } : {}),
           failed_step: typeof row.failed_step === 'string' && STEP_IDS.has(row.failed_step) ? row.failed_step as UpdateStepId : null,
+          ...loadJob(row),
         }]
       })
     } catch { return [] }
@@ -1040,6 +1165,7 @@ export class UpdateNotificationStore {
 
   private async save(retained = this.retained(this.rows)): Promise<void> {
     this.rows = retained
+    for (const row of this.rows) if (row.job) this.stampSteps(row)
     // TAL-1138 fields are written only once set, so records that never use them keep their stored bytes. A check in
     // progress is stored as `restarting`, which the current Stable release counts as active and reconciles on startup.
     const rows = structuredClone(this.rows).map(({ web_restart_boot, gateway_tasks, gateway_baseline, failed_step, ...row }) => ({
@@ -1057,6 +1183,26 @@ export class UpdateNotificationStore {
   }
 }
 
+/** TAL-2841: one update row's job progress as stored; a record from before it has none. */
+function loadJob(row: Record<string, unknown>): Pick<StoredUpdateNotification, 'job' | 'step_times' | 'output_tail' | 'from_version' | 'to_version'> {
+  const job = row.job
+  if (!isRecord(job)) return {}
+  const step = typeof job.step === 'string' && STEP_IDS.has(job.step) ? job.step as UpdateStepId : null
+  const times: Partial<Record<UpdateStepId, StepTime>> = {}
+  if (isRecord(row.step_times)) {
+    for (const [id, time] of Object.entries(row.step_times)) {
+      if (STEP_IDS.has(id) && isRecord(time) && typeof time.started_at === 'string') times[id as UpdateStepId] = { started_at: time.started_at, finished_at: typeof time.finished_at === 'string' ? time.finished_at : null }
+    }
+  }
+  return {
+    job: { step, detail: typeof job.detail === 'string' ? safeLine(job.detail) || null : null, progress: UpdateStepProgressSchema.safeParse(job.progress).data ?? null },
+    step_times: times,
+    output_tail: Array.isArray(row.output_tail) ? row.output_tail.filter((line): line is string => typeof line === 'string').map(safeLine).filter(Boolean).slice(-OUTPUT_TAIL_LINES) : [],
+    from_version: safeVersion(row.from_version), to_version: safeVersion(row.to_version),
+  }
+}
+/** TAL-2841: a waiting gateway restart waits for the gateway's own running tasks. */
+const gatewayWaits = (tasks: number): UpdateRestartWait[] => Array.from({ length: Math.min(24, tasks) }, () => ({ kind: 'run', label: 'Gateway task', session_id: null }))
 const safeToken = (value: unknown, fallback: string): string => typeof value === 'string' && /^[a-z0-9][a-z0-9_-]{0,63}$/.test(value) ? value : fallback
 const isRecord = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value)
 const safeText = (value: unknown, fallback: string, limit: number): string => typeof value === 'string' && value.trim() ? value.trim().replace(/[\x00-\x1f\x7f]+/g, ' ').slice(0, limit) : fallback
