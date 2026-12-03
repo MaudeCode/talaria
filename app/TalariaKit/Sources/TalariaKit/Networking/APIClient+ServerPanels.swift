@@ -238,13 +238,9 @@ extension APIClient {
         try await send(endpoint: .settings, method: "GET")
     }
 
-    /// TAL-2845: the Settings root rows' state. Nil means an older server lacks the overview.
-    public func settingsOverview() async throws -> SettingsOverview? {
-        do {
-            return try await send(endpoint: .settingsOverview, method: "GET")
-        } catch APIError.http(404, _) {
-            return nil
-        }
+    /// TAL-2845: the Settings root rows' state. An older server answers 404.
+    public func settingsOverview() async throws -> SettingsOverview {
+        try await send(endpoint: .settingsOverview, method: "GET")
     }
 
     public func updatesCheck() async throws -> UpdatesCheckResponse {

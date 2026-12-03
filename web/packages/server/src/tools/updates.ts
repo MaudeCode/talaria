@@ -2734,10 +2734,6 @@ export function updateTargetView(name: 'webui' | 'agent', target: Dict, off: boo
   }
 }
 
-/**
- * `/api/updates/check`: every present target carries its view; disabled checks report both targets off. TAL-2162: the Agent
- * target's `figure_tone` warns while it has an update to apply or the gateway probe (`agentHealth`) reports it down.
- */
 /** `GET /api/updates/check`'s status: the cached check, or `disabled` while update checks are off. Never starts a check. */
 export function cachedUpdateCheck(updates: Pick<UpdateService, 'cachedStatus'>, settings: Dict): Dict {
   return settings.check_for_updates === false ? { disabled: true } : updates.cachedStatus(!pyBool(settings.ignore_agent_updates))
@@ -2749,6 +2745,10 @@ export function updatePending(status: Dict): boolean {
   return [view.webui, view.agent].some((target) => dict(target).can_apply === true)
 }
 
+/**
+ * `/api/updates/check`: every present target carries its view; disabled checks report both targets off. TAL-2162: the Agent
+ * target's `figure_tone` warns while it has an update to apply or the gateway probe (`agentHealth`) reports it down.
+ */
 export function updatesCheckView(status: Dict, gatewayDown = false): Dict {
   const off = status.disabled === true
   const view = (name: 'webui' | 'agent'): Dict | null => {

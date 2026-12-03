@@ -2,6 +2,7 @@ import SwiftUI
 import SwiftData
 import UIKit
 import XCTest
+import os
 @testable import Talaria
 @testable import TalariaKit
 
@@ -1356,15 +1357,23 @@ final class SettingsRootHostedTests: XCTestCase {
         return (try? Data(contentsOf: root.appendingPathComponent("contracts/fixtures/settings-overview.json"))) ?? Data()
     }()
 
-    /// The Settings root over a server that answers `/api/settings/overview` with `overview`; nil answers 404, as an
-    /// older server does.
-    private func root(overview: Data?) throws -> (UIWindow, ServerSettingsStore) {
+    /// The Settings root over a server that answers `/api/settings/overview` with `overview`'s current value; nil answers
+    /// 404, as an older server does. `reads` counts the overview requests the root has sent.
+    private func root(
+        overview: OSAllocatedUnfairLock<Data?>, reads: OSAllocatedUnfairLock<Int> = .init(initialState: 0)
+    ) throws -> (UIWindow, ServerSettingsStore) {
         _ = try FixtureApp(for: self)
         let host = "settings-root-\(UUID().uuidString).test"
         DeferredMockURLProtocol.setOnRequest({ request in
             switch request.request.url?.path {
             case "/api/settings": request.complete(withJSON: #"{"agent_approvals":false}"#)
-            case "/api/settings/overview" where overview != nil: request.complete(withJSON: String(decoding: overview!, as: UTF8.self))
+            case "/api/settings/overview":
+                reads.withLock { $0 += 1 }
+                if let answer = overview.withLock({ $0 }) {
+                    request.complete(withJSON: String(decoding: answer, as: UTF8.self))
+                } else {
+                    request.complete(withJSON: "{}", statusCode: 404)
+                }
             default: request.complete(withJSON: "{}", statusCode: 404)
             }
         }, forHost: host)
@@ -1377,6 +1386,10 @@ final class SettingsRootHostedTests: XCTestCase {
             SettingsView(server: server, selection: .constant(nil)).environment(store)
         }, size: Self.tall)
         return (window, store)
+    }
+
+    private func root(overview: Data?) throws -> (UIWindow, ServerSettingsStore) {
+        try root(overview: OSAllocatedUnfairLock(initialState: overview))
     }
 
     private func value(of id: String, in window: UIWindow) -> String? {
@@ -1414,18 +1427,30 @@ final class SettingsRootHostedTests: XCTestCase {
     }
 
     func testOlderServerLeavesTheRowValuesEmptyWithoutAnError() async throws {
-        let (window, store) = try root(overview: nil)
-        _ = try await requireElement(in: window) { HostedAccessibility.identifier(of: $0) == "settings-category-tools" }
+        let reads = OSAllocatedUnfairLock(initialState: 0)
+        let (window, store) = try root(overview: OSAllocatedUnfairLock(initialState: nil), reads: reads)
+        let asked = await awaitCondition { reads.withLock { $0 } > 0 }
+        XCTAssertTrue(asked, "The root asks for the overview")
         await store.loadOverview()
-        XCTAssertNil(store.overview)
         XCTAssertNil(store.errorMessage, "A missing overview is not an error")
         for id in ["models", "providers", "tools", "system"] {
             XCTAssertEqual(value(of: id, in: window), "", "\(id) shows no value on an older server")
         }
     }
 
-    /// Every root icon sits on one 30pt tile: the run of non-background pixels across each tile's centre is the same
-    /// width and height, however wide its glyph.
+    func testRowsRereadTheOverviewAfterAWriteFromThePageBesideThem() async throws {
+        let overview = OSAllocatedUnfairLock<Data?>(initialState: Self.overviewFixture)
+        let (window, store) = try root(overview: overview)
+        try await assertRows(show: Self.overviewFixture, in: window)
+        // The page beside the list turns a tool on; the server's next overview counts it.
+        var changed = try XCTUnwrap(JSONSerialization.jsonObject(with: Self.overviewFixture) as? [String: Any])
+        changed["tools_enabled"] = (changed["tools_enabled"] as? Int ?? 0) + 1
+        let next = try JSONSerialization.data(withJSONObject: changed)
+        overview.withLock { $0 = next }
+        await store.setAgentApprovals(true).value
+        try await assertRows(show: next, in: window)
+    }
+
     func testEveryRootIconSharesOneTileFrame() async throws {
         let (window, _) = try root(overview: nil)
         let ids = SettingsCategory.rootCategories.map { "settings-category-\($0.id)" } + ["settings-apple-account"]

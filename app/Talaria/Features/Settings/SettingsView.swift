@@ -89,12 +89,23 @@ struct SettingsView: View {
             SearchToolbarItem(pull: search, usesBottomBar: horizontalSizeClass == .compact,
                               label: "Search settings", identifier: "settings-search-button")
         }
-        // The rows' state is read on appear and again each time a page closes or another opens beside the list.
-        .task(id: selection) {
-            async let overview: Void = settingsStore.loadOverview()
-            notificationStatus = await NotificationSettingsServices.system.readAuthorization()
-            await overview
+        // The rows' state is read on appear, each time a page closes or another opens beside the list, after each write
+        // this server accepts (a page beside the list edits what its row shows), and on return to the app (iOS
+        // notification permission changes in the Settings app).
+        .task(id: selection) { await readRowState(settingsStore) }
+        .onReceive(NotificationCenter.default.publisher(for: .talariaServerWriteCompleted)) { notification in
+            guard notification.object as? URL == server else { return }
+            Task { await readRowState(settingsStore) }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .talariaReturnedToForeground)) { _ in
+            Task { await readRowState(settingsStore) }
+        }
+    }
+
+    private func readRowState(_ settingsStore: ServerSettingsStore) async {
+        async let overview: Void = settingsStore.loadOverview()
+        notificationStatus = await NotificationSettingsServices.system.readAuthorization()
+        await overview
     }
 
     private func categories(_ settingsStore: ServerSettingsStore) -> some View {
