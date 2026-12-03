@@ -415,6 +415,25 @@
       },
       "draining": {
         "type": "boolean"
+      },
+      "failure_reasons": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "subject": {
+              "type": "string"
+            },
+            "reason": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "subject",
+            "reason"
+          ],
+          "additionalProperties": false
+        }
       }
     },
     "required": [

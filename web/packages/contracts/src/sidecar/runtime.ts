@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { AgentRefreshConfirmationSchema, AgentUpdateOperationSchema } from '../sidecar-shared.js'
+import { AgentRefreshConfirmationSchema, AgentUpdateOperationSchema, RecoveryFailureReasonSchema } from '../sidecar-shared.js'
 
 export const RuntimeHandshakeParamsSchema = z.object({
   rpc_version: z.number().int().positive(),
@@ -47,6 +47,8 @@ export const RuntimeAgentRecoveryResultSchema = z.object({
   operation: AgentUpdateOperationSchema.optional(), runtime_revision: z.string().regex(/^[a-f0-9]{40}$/).optional(), verified_version: z.string().nullable().optional(),
   /** An acknowledged native gateway drain is still within its native budget: progress, not a failed attempt. */
   draining: z.boolean().optional(),
+  /** TAL-2840: each service the attempt could not recover, once; `detail` keeps the joined text for older servers. */
+  failure_reasons: z.array(RecoveryFailureReasonSchema).optional(),
 })
 
 /** A held writer lease spans compatibility inspection, source mutation, repair, and durable resume. */

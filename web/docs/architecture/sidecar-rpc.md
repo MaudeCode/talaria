@@ -603,6 +603,10 @@ The existing companion and Web repair intent remain durable until
 lease. An old or mismatched acknowledgement cannot discharge that debt.
 The update status's optional `agent_recovery` projection and the shared
 notification store expose running, waiting, blocked and complete recovery.
+A failed step also returns `failure_reasons`: one `{subject, reason}` per
+service it could not finish, beside the joined `detail` older servers read. The
+notification keeps each pair once as `failure_reasons`, with a one-line
+`failure_summary`, until recovery completes (TAL-2840).
 Recovery does not overwrite the initiating update's result or claim that the
 requested revision was installed.
 

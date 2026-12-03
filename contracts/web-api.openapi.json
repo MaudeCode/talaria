@@ -153607,6 +153607,24 @@
                               "type": "null"
                             }
                           ]
+                        },
+                        "failure_reasons": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "subject": {
+                                "type": "string"
+                              },
+                              "reason": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "subject",
+                              "reason"
+                            ]
+                          }
                         }
                       },
                       "required": [
@@ -154495,6 +154513,24 @@
                               "type": "null"
                             }
                           ]
+                        },
+                        "failure_reasons": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "subject": {
+                                "type": "string"
+                              },
+                              "reason": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "subject",
+                              "reason"
+                            ]
+                          }
                         }
                       },
                       "required": [
@@ -156636,6 +156672,32 @@
                               "outcome"
                             ]
                           },
+                          "failure_summary": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200,
+                            "description": "TAL-2840: one line naming why automatic Agent recovery stopped and how many services it could not finish, such as `3 gateway services: configuration changed`; absent when nothing failed or from servers that predate it."
+                          },
+                          "failure_reasons": {
+                            "type": "array",
+                            "maxItems": 16,
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "subject": {
+                                  "type": "string"
+                                },
+                                "reason": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "subject",
+                                "reason"
+                              ]
+                            },
+                            "description": "TAL-2840: each service automatic Agent recovery could not finish, once, in the order recovery reported them: `subject` is the service name and `reason` a short clause. Clients list these instead of `detail`, which keeps the raw text for logs."
+                          },
                           "show_toast": {
                             "type": "boolean"
                           },
@@ -157088,6 +157150,32 @@
                                 "runtime_revision",
                                 "outcome"
                               ]
+                            },
+                            "failure_summary": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200,
+                              "description": "TAL-2840: one line naming why automatic Agent recovery stopped and how many services it could not finish, such as `3 gateway services: configuration changed`; absent when nothing failed or from servers that predate it."
+                            },
+                            "failure_reasons": {
+                              "type": "array",
+                              "maxItems": 16,
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "subject": {
+                                    "type": "string"
+                                  },
+                                  "reason": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "subject",
+                                  "reason"
+                                ]
+                              },
+                              "description": "TAL-2840: each service automatic Agent recovery could not finish, once, in the order recovery reported them: `subject` is the service name and `reason` a short clause. Clients list these instead of `detail`, which keeps the raw text for logs."
                             },
                             "show_toast": {
                               "type": "boolean"
@@ -157629,6 +157717,32 @@
                         "runtime_revision",
                         "outcome"
                       ]
+                    },
+                    "failure_summary": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "description": "TAL-2840: one line naming why automatic Agent recovery stopped and how many services it could not finish, such as `3 gateway services: configuration changed`; absent when nothing failed or from servers that predate it."
+                    },
+                    "failure_reasons": {
+                      "type": "array",
+                      "maxItems": 16,
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "subject": {
+                            "type": "string"
+                          },
+                          "reason": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "subject",
+                          "reason"
+                        ]
+                      },
+                      "description": "TAL-2840: each service automatic Agent recovery could not finish, once, in the order recovery reported them: `subject` is the service name and `reason` a short clause. Clients list these instead of `detail`, which keeps the raw text for logs."
                     },
                     "show_toast": {
                       "type": "boolean"
@@ -158244,6 +158358,32 @@
                               "outcome"
                             ]
                           },
+                          "failure_summary": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200,
+                            "description": "TAL-2840: one line naming why automatic Agent recovery stopped and how many services it could not finish, such as `3 gateway services: configuration changed`; absent when nothing failed or from servers that predate it."
+                          },
+                          "failure_reasons": {
+                            "type": "array",
+                            "maxItems": 16,
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "subject": {
+                                  "type": "string"
+                                },
+                                "reason": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "subject",
+                                "reason"
+                              ]
+                            },
+                            "description": "TAL-2840: each service automatic Agent recovery could not finish, once, in the order recovery reported them: `subject` is the service name and `reason` a short clause. Clients list these instead of `detail`, which keeps the raw text for logs."
+                          },
                           "show_toast": {
                             "type": "boolean"
                           },
@@ -158696,6 +158836,32 @@
                                 "runtime_revision",
                                 "outcome"
                               ]
+                            },
+                            "failure_summary": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200,
+                              "description": "TAL-2840: one line naming why automatic Agent recovery stopped and how many services it could not finish, such as `3 gateway services: configuration changed`; absent when nothing failed or from servers that predate it."
+                            },
+                            "failure_reasons": {
+                              "type": "array",
+                              "maxItems": 16,
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "subject": {
+                                    "type": "string"
+                                  },
+                                  "reason": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "subject",
+                                  "reason"
+                                ]
+                              },
+                              "description": "TAL-2840: each service automatic Agent recovery could not finish, once, in the order recovery reported them: `subject` is the service name and `reason` a short clause. Clients list these instead of `detail`, which keeps the raw text for logs."
                             },
                             "show_toast": {
                               "type": "boolean"
@@ -159234,6 +159400,32 @@
                         "outcome"
                       ]
                     },
+                    "failure_summary": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "description": "TAL-2840: one line naming why automatic Agent recovery stopped and how many services it could not finish, such as `3 gateway services: configuration changed`; absent when nothing failed or from servers that predate it."
+                    },
+                    "failure_reasons": {
+                      "type": "array",
+                      "maxItems": 16,
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "subject": {
+                            "type": "string"
+                          },
+                          "reason": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "subject",
+                          "reason"
+                        ]
+                      },
+                      "description": "TAL-2840: each service automatic Agent recovery could not finish, once, in the order recovery reported them: `subject` is the service name and `reason` a short clause. Clients list these instead of `detail`, which keeps the raw text for logs."
+                    },
                     "show_toast": {
                       "type": "boolean"
                     },
@@ -159743,6 +159935,32 @@
                         "runtime_revision",
                         "outcome"
                       ]
+                    },
+                    "failure_summary": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "description": "TAL-2840: one line naming why automatic Agent recovery stopped and how many services it could not finish, such as `3 gateway services: configuration changed`; absent when nothing failed or from servers that predate it."
+                    },
+                    "failure_reasons": {
+                      "type": "array",
+                      "maxItems": 16,
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "subject": {
+                            "type": "string"
+                          },
+                          "reason": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "subject",
+                          "reason"
+                        ]
+                      },
+                      "description": "TAL-2840: each service automatic Agent recovery could not finish, once, in the order recovery reported them: `subject` is the service name and `reason` a short clause. Clients list these instead of `detail`, which keeps the raw text for logs."
                     },
                     "show_toast": {
                       "type": "boolean"

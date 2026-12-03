@@ -1312,6 +1312,33 @@ def test_backend_stop_ack_does_not_authorize_mutation_or_force_kill(supervised_i
     assert json.loads(recovery.path.read_text())['entries'][0]['phase'] == 'retiring'
 
 
+def test_failed_recovery_reports_one_structured_reason_per_service(tmp_path, monkeypatch):
+    """TAL-2840: clients list each stopped service once; the joined sentence stays for older servers."""
+    from types import SimpleNamespace
+    from talaria_sidecar import agent_services as services
+    records = SimpleNamespace(tree_is_whole=lambda tree, root: (True, ''), identity_is_live=lambda process: False)
+    recovery = services.ServiceRecovery(tmp_path / 'agent', tmp_path / 'home', records, None, None)
+    def entry(purpose, label, pid):
+        return {'purpose': purpose, 'phase': 'stopped', 'kind': 'launchd', 'label': label, 'pid': pid, 'service_pid': pid,
+                'processes': {str(pid): {'ct': pid}}, 'config_stamp': 'recorded'}
+    recovery.state['entries'] = [entry('dashboard', 'ai.hermes.dashboard', 41001), entry('gateway', 'ai.hermes.gateway', 41002),
+                                 entry('gateway', 'ai.hermes.gateway-maggie', 41003)]
+    monkeypatch.setattr(recovery, 'settle_launch_refresh', lambda: None)
+    monkeypatch.setattr(services, '_config_stamp', lambda e: 'changed' if e['purpose'] == 'gateway' else 'recorded')
+    monkeypatch.setattr(services, '_service_pid', lambda e: (e['pid'], True))
+    monkeypatch.setattr(services, 'READY_SECONDS', 0)
+    ready = recovery._ready
+    monkeypatch.setattr(recovery, '_ready', lambda e, ledger: False if e['purpose'] == 'dashboard' else ready(e, ledger))
+    with pytest.raises(RuntimeError) as failed:
+        recovery.resume(lambda *args: [])
+    assert failed.value.failure_reasons == [
+        {'subject': 'ai.hermes.dashboard', 'reason': 'readiness is unverified at its original endpoint'},
+        {'subject': 'ai.hermes.gateway', 'reason': 'configuration changed'},
+        {'subject': 'ai.hermes.gateway-maggie', 'reason': 'configuration changed'},
+    ]
+    assert str(failed.value).count('remains owed') == 3
+
+
 def test_wrong_listener_never_discharges_backend_debt(supervised_inventory, monkeypatch):
     import types
     from unittest.mock import Mock

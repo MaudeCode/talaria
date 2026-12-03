@@ -322,6 +322,49 @@ describe('UpdateNotificationStore', () => {
     expect((await store.list(scope)).notifications.find((row) => row.id === original.id)).toEqual(final)
   })
 
+  it('lists each stopped recovery reason once under a one-line summary (TAL-2840)', async () => {
+    const scope = { ...alice, tab: 'tab-recovery' }
+    const store = await initializeStore(new UpdateNotificationStore(new JsonDocuments(temp())))
+    const original = await store.begin(scope, 'agent')
+    await store.bindAgentOperation(original.id, 'a'.repeat(40), 'b'.repeat(40))
+    const reasons = [
+      { subject: 'ai.hermes.dashboard', reason: 'readiness is unverified at its original endpoint' },
+      { subject: 'ai.hermes.gateway', reason: 'configuration changed' },
+      { subject: 'ai.hermes.gateway-homeassistant', reason: 'configuration changed' },
+      { subject: 'ai.hermes.gateway-maggie', reason: 'configuration changed' },
+    ]
+    // The owner's screenshot: four reasons, each a full "remains owed" sentence, joined and repeated by every attempt.
+    const joined = 'ai.hermes.dashboard readiness is unverified at its original endpoint; recovery remains owed.; ' + reasons.slice(1).map(({ subject }) => `${subject} service configuration changed; backend recovery remains owed.`).join('; ')
+    await store.handoffAgentRecovery(original.id, joined)
+    for (const attempt of [1, 2, 3]) {
+      await store.agentRecovery({ phase: attempt === 3 ? 'blocked' : 'waiting', attempt, retry_at: null, detail: joined, operation_id: original.id, failure_reasons: [...reasons, ...reasons, ...reasons] })
+    }
+    const blocked = (await store.list(scope)).tab_update!
+    expect(blocked).toMatchObject({ phase: 'blocked', failure_reasons: reasons, failure_summary: '4 services could not recover', message: 'Automatic recovery could not finish.' })
+    const lines = blocked.detail!.split('\n')
+    expect(lines).toEqual([...new Set(lines)])
+
+    // A running attempt keeps the last reasons; a finished attempt that names no service clears them.
+    const later = await store.begin(scope, 'agent')
+    await store.bindAgentOperation(later.id, 'a'.repeat(40), 'b'.repeat(40))
+    await store.handoffAgentRecovery(later.id, 'Synthetic resume failed.')
+    await store.agentRecovery({ phase: 'waiting', attempt: 1, retry_at: null, detail: joined, operation_id: later.id, failure_reasons: reasons.slice(0, 1) })
+    await store.agentRecovery({ phase: 'running', attempt: 2, retry_at: null, detail: '', operation_id: later.id })
+    expect((await store.list(scope)).tab_update).toMatchObject({ failure_reasons: reasons.slice(0, 1) })
+    await store.agentRecovery({ phase: 'waiting', attempt: 2, retry_at: null, detail: 'Recovered source identity changed before readiness was verified; its evidence is retained.', operation_id: later.id })
+    expect((await store.list(scope)).tab_update).not.toHaveProperty('failure_reasons')
+
+    const summary =async (failures: typeof reasons): Promise<string | undefined> => {
+      const row = await store.begin(scope, 'agent')
+      await store.bindAgentOperation(row.id, 'a'.repeat(40), 'b'.repeat(40))
+      await store.handoffAgentRecovery(row.id, 'Synthetic resume failed.')
+      await store.agentRecovery({ phase: 'blocked', attempt: 1, retry_at: null, detail: '', operation_id: row.id, failure_reasons: failures })
+      return (await store.list(scope)).tab_update!.failure_summary
+    }
+    expect(await summary(reasons.slice(1))).toBe('3 gateway services: configuration changed')
+    expect(await summary(reasons.slice(0, 1))).toBe('Dashboard readiness is unverified at its original endpoint')
+  })
+
   it('resumes a bound apply whose response was lost at server restart', async () => {
     const root = temp()
     const scope = { ...alice, tab: 'tab-recovery' }

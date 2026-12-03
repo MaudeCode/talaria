@@ -19,7 +19,7 @@ import { TerminalRefSchema } from './terminal.js'
 import { DiffLineSchema } from './diff-line.js'
 import { DisplayMediaSchema } from './display-media.js'
 import { ProviderPhaseSchema, RateLimitWaitSchema } from './run-status.js'
-import { AgentRefreshConfirmationSchema, AgentUpdateOperationSchema, CronRunNowRefusalSchema } from './sidecar-shared.js'
+import { AgentRefreshConfirmationSchema, AgentUpdateOperationSchema, CronRunNowRefusalSchema, RecoveryFailureReasonSchema } from './sidecar-shared.js'
 import { SpeedTierSchema } from './speed.js'
 import { TranscribeResultSchema } from './transcribe-stream.js'
 import { ExecutionModeSchema, OwnerAttachmentSchema, MessageReactionViewSchema, SideLaunchStateSchema } from './gateway-session.js'
@@ -1945,7 +1945,7 @@ export const UpdateTargetSchema = z.looseObject({
   folded_count: z.number().int().nonnegative().describe('How many `versions` are `folded`.'),
   figure_tone: z.literal('warning').nullable().optional().describe('TAL-2162, `/api/updates/check` Agent target only: `warning` while an update can be applied (`release_ready`, `commits_behind`, `finish`) or the gateway probe reports the Agent down.'),
 })
-export const AgentRecoveryStateSchema = z.object({ phase: z.enum(['idle', 'running', 'waiting', 'complete', 'blocked']), attempt: z.number().int().nonnegative(), detail: z.string(), retry_at: z.string().nullable(), operation_id: z.uuid().optional(), operation: AgentUpdateOperationSchema.optional(), verified_revision: z.string().regex(/^[a-f0-9]{40}$/).optional(), runtime_revision: z.string().regex(/^[a-f0-9]{40}$/).optional(), verified_version: z.string().nullable().optional() })
+export const AgentRecoveryStateSchema = z.object({ phase: z.enum(['idle', 'running', 'waiting', 'complete', 'blocked']), attempt: z.number().int().nonnegative(), detail: z.string(), retry_at: z.string().nullable(), operation_id: z.uuid().optional(), operation: AgentUpdateOperationSchema.optional(), verified_revision: z.string().regex(/^[a-f0-9]{40}$/).optional(), runtime_revision: z.string().regex(/^[a-f0-9]{40}$/).optional(), verified_version: z.string().nullable().optional(), failure_reasons: z.array(RecoveryFailureReasonSchema).optional() })
 export type AgentRecoveryState = z.infer<typeof AgentRecoveryStateSchema>
 export const UpdatesCheckSchema = z.looseObject({ agent_recovery: AgentRecoveryStateSchema.optional(), disabled: z.boolean().optional(), cached: z.boolean().optional(), channel: z.string().optional(), agent_channel: z.enum(['stable', 'experimental']).optional(), checked_at: z.number().optional(), include_agent: z.boolean().optional(), webui: UpdateTargetSchema.nullable().optional(), agent: UpdateTargetSchema.nullable().optional() })
 export const UpdatesSummarySchema = z.object({
@@ -2044,6 +2044,8 @@ export const UpdateNotificationSchema = z.object({
   /** The apply's own explanation of a failed or blocked attempt, or of a success that needs attention (an Agent update that kept local edits in the git stash), line breaks kept; null otherwise. */
   detail: z.string().max(2000).nullable(),
   recovery: AgentUpdateRecoverySchema.optional(),
+  failure_summary: z.string().min(1).max(200).optional().describe('TAL-2840: one line naming why automatic Agent recovery stopped and how many services it could not finish, such as `3 gateway services: configuration changed`; absent when nothing failed or from servers that predate it.'),
+  failure_reasons: z.array(RecoveryFailureReasonSchema).max(16).optional().describe('TAL-2840: each service automatic Agent recovery could not finish, once, in the order recovery reported them: `subject` is the service name and `reason` a short clause. Clients list these instead of `detail`, which keeps the raw text for logs.'),
   /** Whether this completion may interrupt the reader with a toast. Its inbox and task markers still show. */
   show_toast: z.boolean().optional(),
   unread: z.boolean(),

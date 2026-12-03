@@ -1,0 +1,10 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "An Agent update whose automatic recovery stops now reports each service it could not recover once, with a one-line summary, instead of repeating every reason.",
+      "highlight": false,
+      "components": ["web"]
+    }
+  ]
+}

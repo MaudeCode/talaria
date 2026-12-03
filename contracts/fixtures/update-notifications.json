@@ -70,7 +70,18 @@
         "attempt_error": "Synthetic gateway resume failed.",
         "runtime_revision": null,
         "outcome": "recovering"
-      }
+      },
+      "failure_summary": "2 gateway services: configuration changed",
+      "failure_reasons": [
+        {
+          "subject": "ai.hermes.gateway",
+          "reason": "configuration changed"
+        },
+        {
+          "subject": "ai.hermes.gateway-work",
+          "reason": "configuration changed"
+        }
+      ]
     },
     {
       "id": "00000000-0000-4000-8000-000000000001",
@@ -344,7 +355,18 @@
       "attempt_error": "Synthetic gateway resume failed.",
       "runtime_revision": null,
       "outcome": "recovering"
-    }
+    },
+    "failure_summary": "2 gateway services: configuration changed",
+    "failure_reasons": [
+      {
+        "subject": "ai.hermes.gateway",
+        "reason": "configuration changed"
+      },
+      {
+        "subject": "ai.hermes.gateway-work",
+        "reason": "configuration changed"
+      }
+    ]
   },
   "tab_joined_at": "2026-09-26T12:10:00Z",
   "unread_count": 5,
