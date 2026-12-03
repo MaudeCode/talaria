@@ -178,13 +178,14 @@ const ORIGIN_REF_CONFLICT = /cannot lock ref 'refs\/remotes\/origin\/[^']+': (?:
 const isOriginRefCollision = (out: string): boolean => !isGitLockError(out) && (out.toLowerCase().includes("'git remote prune origin'") || ORIGIN_REF_CONFLICT.test(out))
 
 /**
- * The one Agent origin fetch. `retry` spends one delayed attempt on a transient failure (never a lock or a collision).
+ * The one Agent origin fetch. Every caller gets one delayed retry on a transient failure (never a lock or a collision):
+ * a single stalled fetch must not fail an update (TAL-2837).
  * TAL-1026: a remote-tracking name collision gets one prune of the default origin mapping only, keeping tags,
  * local branches, and the worktree; any other refspec is left for the user to prune.
  */
-async function fetchOrigin(git: GitRun, cwd: string, retry = false): Promise<GitOutcome> {
+async function fetchOrigin(git: GitRun, cwd: string): Promise<GitOutcome> {
   let fetched = await git(ORIGIN_FETCH, cwd, 15_000)
-  if (retry && !fetched.ok && !isGitLockError(fetched.out) && !isOriginRefCollision(fetched.out)) {
+  if (!fetched.ok && !isGitLockError(fetched.out) && !isOriginRefCollision(fetched.out)) {
     await new Promise((r) => setTimeout(r, FETCH_RETRY_MS))
     fetched = await git(ORIGIN_FETCH, cwd, 15_000)
   }
@@ -1023,7 +1024,7 @@ const RETAINED_LOCAL_EDITS = { metadata_repair: true, message: 'Local Agent chan
 
 export async function checkAgentUpdate(path: string | null, git: GitRun, channel: Channel = DEFAULT_CHANNEL, published?: PublishedAgentTag): Promise<Dict> {
   if (!path || !existsSync(join(path, '.git'))) return { name: 'agent', behind: null, no_git: true }
-  const fetched = await fetchOrigin(git, path, true)
+  const fetched = await fetchOrigin(git, path)
   if (!fetched.ok) {
     return { name: 'agent', channel, behind: null, error: gitFailure('fetch failed', fetched.out).message, stale_check: true, dirty: await isDirty(path, git) }
   }

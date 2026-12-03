@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "A Hermes Agent update no longer fails with \"The update check timed out\" when one fetch from the Agent's repository stalls; Talaria retries the fetch once.",
+      "highlight": false,
+      "components": [
+        "web"
+      ]
+    }
+  ]
+}

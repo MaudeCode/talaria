@@ -2187,6 +2187,18 @@ describe('Agent checkout updates', () => {
     expect(git(a.agent, 'rev-parse', 'origin/topic/next')).toBe(a.v1)
   })
 
+  it.each(['apply', 'force'] as const)('%s retries one stalled origin fetch and completes the update (TAL-2837)', async (action) => {
+    const a = agentInstall()
+    const policy = { supportedRevisions: [a.v2], supportedRevision: a.v2, supportedVersion: '2.0.0' }
+    const fetches: string[][] = []
+    const stalledOnce: GitRun = (args, cwd, timeoutMs) => {
+      if (args[0] === 'fetch') fetches.push(args)
+      return fetches.length === 1 && args[0] === 'fetch' ? Promise.resolve({ ok: false, out: `git ${args.join(' ')} timed out after 15s` }) : runGit(args, cwd, timeoutMs)
+    }
+    expect(action === 'apply' ? await applyAgentUpdate(a.agent, stalledOnce, 'stable', policy) : await forceAgentUpdate(a.agent, stalledOnce, () => undefined, 'stable', policy)).toMatchObject({ ok: true, verified_revision: a.v2 })
+    expect(fetches.slice(0, 2)).toEqual([['fetch', 'origin', '--quiet', '--tags', '--force'], ['fetch', 'origin', '--quiet', '--tags', '--force']])
+  })
+
   it('refuses to prune a custom origin refspec and names the manual repair (TAL-1026)', async () => {
     const a = agentInstall()
     renameOriginBranch(a)
@@ -2217,8 +2229,14 @@ describe('Agent checkout updates', () => {
     expect(fetches).toEqual([['fetch', 'origin', '--quiet', '--tags', '--force'], ['fetch', 'origin', '--quiet', '--prune', '--no-prune-tags', '+refs/heads/*:refs/remotes/origin/*']])
     fetches.length = 0
     const offline: GitRun = (args) => { if (args[0] === 'fetch') fetches.push(args); return Promise.resolve({ ok: false, out: 'fatal: unable to access: Could not resolve host: example.invalid' }) }
-    expect(await forceAgentUpdate(agent, offline, () => undefined)).toEqual({ ok: false, message: 'Could not reach the remote repository. Check your connection.' })
-    expect(fetches).toHaveLength(1)
+    vi.useFakeTimers()
+    try {
+      const pending = forceAgentUpdate(agent, offline, () => undefined)
+      await vi.advanceTimersByTimeAsync(FETCH_RETRY_MS)
+      expect(await pending).toEqual({ ok: false, message: 'Could not reach the remote repository. Check your connection.' })
+    } finally { vi.useRealTimers() }
+    // TAL-2837: an offline fetch gets its one plain retry, never a prune.
+    expect(fetches).toEqual([['fetch', 'origin', '--quiet', '--tags', '--force'], ['fetch', 'origin', '--quiet', '--tags', '--force']])
     fetches.length = 0
     const locked: GitRun = (args) => { if (args[0] === 'fetch') fetches.push(args); return Promise.resolve({ ok: false, out: "error: cannot lock ref 'refs/remotes/origin/topic': Unable to create '/agent/.git/refs/remotes/origin/topic.lock': File exists." }) }
     expect(await applyAgentUpdate(agent, locked)).toMatchObject({ ok: false, lock_conflict: true })
@@ -2233,9 +2251,19 @@ describe('Agent checkout updates', () => {
   ])('reports a fetch failure from %s with its own wording (TAL-1149)', async (_case, out, applyMessage, forceMessage) => {
     const agent = tmp()
     mkdirSync(join(agent, '.git'))
-    const failing: GitRun = () => Promise.resolve({ ok: false, out })
-    expect(await applyAgentUpdate(agent, failing)).toEqual({ ok: false, message: applyMessage })
-    expect(await forceAgentUpdate(agent, failing, () => undefined)).toEqual({ ok: false, message: forceMessage })
+    let fetches = 0
+    const failing: GitRun = (args) => { if (args[0] === 'fetch') fetches += 1; return Promise.resolve({ ok: false, out }) }
+    vi.useFakeTimers()
+    try {
+      for (const [run, message] of [[() => applyAgentUpdate(agent, failing), applyMessage], [() => forceAgentUpdate(agent, failing, () => undefined), forceMessage]] as const) {
+        fetches = 0
+        const pending = run()
+        await vi.advanceTimersByTimeAsync(FETCH_RETRY_MS)
+        expect(await pending).toEqual({ ok: false, message })
+        // TAL-2837: the message reports the second failed attempt.
+        expect(fetches).toBe(2)
+      }
+    } finally { vi.useRealTimers() }
   })
 
   /** TAL-1025: synthetic secrets git echoes from a credentialed remote; none may survive into a returned payload. */
