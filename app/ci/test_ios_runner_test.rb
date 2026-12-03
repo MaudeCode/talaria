@@ -45,13 +45,11 @@ class TestIOSRunnerTest < Minitest::Test
                  shard["env"]["FAILURE_STATUS"])
     assert_equal("${{ github.token }}", test["env"]["GH_TOKEN"])
     assert_equal("write", shard["permissions"]["statuses"])
-    { "ci.yml" => "app", "release-set.yml" => "app-hosted-tests" }.each do |file, job|
-      assert_equal("write", workflow_jobs(file).fetch(job)["permissions"]["statuses"], "#{file} #{job}")
-    end
+    assert_equal("write", workflow_jobs("ci.yml").fetch("app")["permissions"]["statuses"])
     # A failed run keeps CoreSimulator's log beside its result bundle, for what shut a simulator down (TAL-869).
     assert_includes(test["run"], '[[ "${status}" == 0 ]] || cp "${HOME}/Library/Logs/CoreSimulator/CoreSimulator.log" CoreSimulator.log || true')
     assert_includes(shard["steps"].find { |step| step["name"] == "Upload test results on failure" }["with"]["path"], "app/CoreSimulator.log")
-    # Sized from measured shard test steps of up to 19.5 minutes (a release's two shards), the settle wait and one
+    # Sized from measured shard test steps of up to 19.5 minutes (two shards), the settle wait and one
     # launch recovery (TAL-2708); a focused diagnostic's many attempts keep longer limits (TAL-2544).
     assert_equal(["${{ inputs.diagnostic && 45 || 40 }}", "${{ inputs.diagnostic && 75 || 65 }}"],
                  [test["timeout-minutes"], shard["timeout-minutes"]])
@@ -334,11 +332,11 @@ class TestIOSRunnerTest < Minitest::Test
     assert_equal([selected_build] * 2, [build["name"], YAML.safe_load_file(File.join(WORKFLOWS, "app-tests.yml"), aliases: true)["env"]["BUILD_JOB"]])
     build_names = build["steps"].map { |step| step["name"] || step["uses"] }
     assert_equal("Upload the test build", build_names[-2], "The shards' download must never wait on the package tests")
-    # Every caller runs them but a release's hosted-tests call, whose contracts job runs the same suite (TAL-414).
+    # A diagnostic run leaves them out.
     assert_equal("${{ !cancelled() && inputs.mode == 'hosted' && inputs.hosted_lane == 'full' && inputs.package_tests }}", build["steps"].last["if"])
     [build["steps"].last, package["steps"].last].each do |caller|
       assert_equal("./.github/actions/app-package-tests", caller["uses"])
-      # Each failing test posts as a commit status while it runs, for the pull request's failure report (TAL-2395).
+      # Each failing test posts as a commit status while it runs (TAL-2395).
       assert_equal({ "contracts" => "${{ inputs.contracts }}", "plan" => "${{ inputs.package_lane == 'explicit' && inputs.plan || '' }}",
                      "failure_status" => "${{ inputs.package_lane == 'explicit' && 'App selected package test failures' || 'App package test failures' }}" },
                    caller["with"])
@@ -398,16 +396,14 @@ class TestIOSRunnerTest < Minitest::Test
     refute_match(/COMPILATION_CACHE|build-cache/, File.read(File.expand_path("build-for-testing", __dir__), encoding: "UTF-8"))
     # Hosted mode runs the package tests, the App build for testing and the simulator-hosted unit tests.
     app_tests = YAML.safe_load_file(File.join(WORKFLOWS, "app-tests.yml"), aliases: true)
-    assert_equal(%w[mode contracts ref package_tests shards_at_once package_lane hosted_lane plan repetitions diagnostic],
+    assert_equal(%w[mode contracts ref package_tests package_lane hosted_lane plan repetitions diagnostic],
                  app_tests[true]["workflow_call"]["inputs"].keys)
     jobs = app_tests["jobs"]
     shard = jobs.fetch("app-test")
     # One to four simulator jobs share the one build, each running the classes "App build started" planned for it;
-    # every shard runs to the end. A full run keeps the full-suite names; an explicit lane's are its own (TAL-2390). CI
-    # runs every shard at once; a release runs fewer at a time to stay within its macOS jobs (TAL-2396).
-    assert_equal({ "fail-fast" => false, "max-parallel" => "${{ inputs.shards_at_once }}",
-                   "matrix" => { "include" => "${{ fromJSON(needs.build-started.outputs.shards) }}" } }, shard["strategy"])
-    assert_equal({ "type" => "number", "default" => 4 }, app_tests[true]["workflow_call"]["inputs"]["shards_at_once"])
+    # every shard runs to the end. A full run keeps the full-suite names; an explicit lane's are its own (TAL-2390).
+    assert_equal({ "fail-fast" => false, "matrix" => { "include" => "${{ fromJSON(needs.build-started.outputs.shards) }}" } },
+                 shard["strategy"])
     # The repeat shard runs a pull request's added and changed tests under its own name (TAL-2402), and so does the
     # native Duo shard (TAL-1456).
     assert_equal("${{ matrix.duo && 'App native Duo tests' || format('{0} {1}', inputs.hosted_lane == 'explicit' && 'App selected hosted tests' || 'App hosted tests', matrix.shard) }}",
@@ -426,7 +422,7 @@ class TestIOSRunnerTest < Minitest::Test
     shard["steps"].select { |step| step["uses"].to_s.start_with?("actions/upload-artifact@") }.each do |upload|
       assert_match(/-\$\{\{ matrix\.shard \}\}\z/, upload["with"]["name"], "shards overwrite each other's #{upload["name"]}")
     end
-    # "App hosted tests" is the suite's one result, the job a release reuses: every shard passed and every planned
+    # "App hosted tests" is the suite's one result: every shard passed and every planned
     # identifier ran exactly once. A selected run's gate is its own job, "App selected hosted tests", with the same proof.
     gates = jobs.values_at("app-test-gate", "app-test-selected-gate")
     assert_equal([["App hosted tests", %w[build-started app-test], "inputs.mode == 'hosted' && inputs.hosted_lane == 'full'", "ubuntu-latest"],

@@ -1,10 +1,8 @@
 """Workflow command boundaries with synthetic Actions context and local Git."""
 
-import argparse
 import json
 import os
 import subprocess
-import sys
 import tempfile
 import unittest
 from copy import deepcopy
@@ -16,29 +14,6 @@ import cli
 
 
 class WorkflowCommandTests(unittest.TestCase):
-    def test_retained_web_channels_are_checked_and_deduplicated(self):
-        from test_release_set import candidate, complete
-
-        stable = complete(candidate("a" * 40))
-        stable["contracts"]["appWeb"]["web"] = [1]
-        experimental = complete(candidate("b" * 40))
-        experimental["components"]["web"]["tag"] = "web-exp-v2.0.0"
-        experimental["contracts"]["appWeb"]["web"] = [2]
-        plan = candidate("c" * 40)
-        plan["contracts"]["appWeb"] = {"app": [2], "web": [1, 2]}
-        published = [{"tag_name": "release-set-" + doc["releaseSet"], "published_at": date}
-                     for doc, date in ((stable, "2026-01-01"), (experimental, "2026-02-01"))]
-        with patch.object(cli, "published_manifest", return_value=stable):
-            with self.assertRaisesRegex(ValueError, "retained web is incompatible"):
-                cli.supported_web_sources(plan, experimental, published)
-            plan["contracts"]["appWeb"]["app"] = [1, 2]
-            self.assertEqual(cli.supported_web_sources(plan, experimental, published), ["a" * 40, "b" * 40])
-            plan["contracts"]["webRelay"]["relay"] = [3]
-            with self.assertRaisesRegex(ValueError, "webRelay"):
-                cli.supported_web_sources(plan, experimental, published)
-            # Without a plan, CI only lists them to probe (TAL-2345).
-            self.assertEqual(cli.supported_web_sources(None, experimental, published), ["a" * 40, "b" * 40])
-
     def test_prepare_writes_the_plan_and_notes_only_for_changed_components(self):
         # prepare writes the plan beside the previous set, generates notes only for a changed component from the
         # previous set's source, reports each component to the workflow, and records no receipt (TAL-2396).
@@ -137,32 +112,9 @@ class WorkflowCommandTests(unittest.TestCase):
             with patch.object(cli.subprocess, "run", return_value=result), self.assertRaises(ValueError):
                 cli.unused_release("web-v2.0.0")
 
-    def test_failed_command_cannot_write_a_success_receipt(self):
-        with tempfile.TemporaryDirectory(prefix="talaria-gate-fixture-") as directory:
-            root = Path(directory)
-            subprocess.run(["git", "init", "--quiet", str(root)], check=True)
-            subprocess.run(["git", "-C", str(root), "-c", "user.name=Synthetic", "-c", "user.email=synthetic@example.invalid",
-                            "-c", "commit.gpgsign=false", "commit", "--quiet", "--allow-empty", "-m", "fixture"], check=True)
-            source = subprocess.check_output(["git", "-C", str(root), "rev-parse", "HEAD"], text=True).strip()
-            plan = root / "plan.json"
-            plan.write_text(json.dumps({"releaseSet": source}))
-            output = root / "receipt.json"
-            args = argparse.Namespace(plan=plan, output=output, name="currentContracts",
-                                      command=[sys.executable, "-c", "raise SystemExit(7)"])
-            env = {"GITHUB_REPOSITORY": "MaudeCode/talaria", "GITHUB_RUN_ID": "1", "GITHUB_RUN_ATTEMPT": "1"}
-            with patch.object(cli, "ROOT", root), patch.dict(os.environ, env):
-                with self.assertRaises(subprocess.CalledProcessError):
-                    cli.gate(args)
-                self.assertFalse(output.exists())
-                args.command = [sys.executable, "-c", "pass"]
-                cli.gate(args)
-                self.assertEqual(json.loads(output.read_text())["result"], "success")
-                with self.assertRaises(FileExistsError):
-                    cli.gate(args)
-
     def test_receipts_require_run_identity(self):
         with patch.dict(os.environ, {}, clear=True), self.assertRaises(ValueError):
-            cli.receipt("currentContracts", "a" * 40)
+            cli.receipt("buildWeb", "a" * 40)
 
 
 if __name__ == "__main__":

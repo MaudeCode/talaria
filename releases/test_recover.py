@@ -37,7 +37,7 @@ class RecoveryTests(unittest.TestCase):
                 for name, conclusion in (("prepare", "success"), ("build-gate", "success"), ("relay-publish", "success"),
                                          ("bridge-publish", "success"), ("web-publish", "success"), ("Publish iOS app", "failure"), ("publish-set", "failure"))]
         refs = {name: {"run": "123", "attempt": "1", "source": "a" * 40, "name": name, "sha256": "b" * 64}
-                for name in ("release-plan", "contract-receipts", "previous-app-receipts", "agent-receipts", "relay-build", "bridge-build",
+                for name in ("release-plan", "relay-build", "bridge-build",
                              "web-build", "app-build", "ios-ipa", "ios-dsyms", "relay-publish", "bridge-publish", "web-publish")}
         needs = {name: {"result": "failure" if name == "app-publish" else "success", "outputs": {}}
                  for name in ("prepare", "build-gate", "relay-publish", "bridge-publish", "web-publish", "app-publish")}

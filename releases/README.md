@@ -5,17 +5,15 @@ Its identifier is the monorepo source SHA. Each changed component is built from
 that SHA; an unchanged component retains its previous tag, artifact, source and
 original release-set identifier. Versions are independent. Supported contract
 versions are explicit capability sets; peers must share a capability, and the
-new servers must still support the previously released App. App and Relay must
-support the latest completed Web release in both stable and experimental channels
-while installations upgrade. The selected App runs live contract tests against
-those retained Web sources; Relay checks their publisher fixtures. Changed components
+new servers must still support the previously released App. Changed components
 must advance beyond every published version in their namespace. Web stable and
 experimental versions advance independently; switching channels does not reset
 that channel's published version history.
 
-A new release set's evidence is its own run's gate receipts. Sets published
-before TAL-2396 also carry a `mainCI` receipt, which still validates but is no
-longer required. Reused components retain their authenticated release
+A new release set's evidence is its own run's build and publication receipts.
+Sets published before TAL-2828 also carry `currentContracts`,
+`previousAppContracts` and `agentCompatibility` receipts, and before TAL-2396 a
+`mainCI` one; they still validate but are no longer required. Reused components retain their authenticated release
 manifest's evidence when old Actions runs expire.
 
 `release_set.py MANIFEST --previous PREVIOUS --output DESTINATION` validates the
@@ -54,8 +52,8 @@ requires no accounts, credentials, tags or running services.
 
 The Web updater's publication contract is a GitHub release named
 `release-set-<releaseSet SHA>` with a `release-set.json` asset. Prepare it as a
-draft; publication of the completed manifest follows component build,
-compatibility and publication receipts, and only the version tags follow it. Never replace a published
+draft; publication of the completed manifest follows component build
+and publication receipts, and only the version tags follow it. Never replace a published
 manifest. Component notes and tags keep their own App/Web/Relay namespaces.
 See [Web update behavior](../web/docs/talaria-updates.md) for authentication and
 source-install safety boundaries.
@@ -76,39 +74,26 @@ dependency:
 
 | Workflow | Job | Native dependency |
 |---|---|---|
-| `app-tests.yml` | `app-build` | `app/ci/build-for-testing` once; in hosted mode, uploaded as the `app-test-build` artifact for the test job, then `swift test` for TalariaKit on the same runner (a release's hosted-tests call leaves that to `contracts`) |
-| `app-tests.yml` | `app-test` | `xcodebuild test-without-building` in the simulator: the hosted unit tests (TalariaTests) in four class shards (`app/ci/hosted-test-shard`) on main pushes, manual runs, at release and on pull requests labelled `hosted-tests`; a pull request's selected tests and repeats otherwise |
+| `app-tests.yml` | `app-build` | `app/ci/build-for-testing` once; in hosted mode, uploaded as the `app-test-build` artifact for the test job, then `swift test` for TalariaKit on the same runner |
+| `app-tests.yml` | `app-test` | `xcodebuild test-without-building` in the simulator: the hosted unit tests (TalariaTests) in four class shards (`app/ci/hosted-test-shard`) on manual runs and on pull requests labelled `hosted-tests`; the selected tests and a pull request's repeats otherwise |
 | `app-tests.yml` | `package-test` | `swift test` for TalariaKit (every native contract class and the live Web contract test) in build and contracts modes |
 | `ci.yml` | `app-tooling` | exercises the macOS `lockf`/`simctl` runner scripts with fakes |
 | `ios-release-build.yml` | `build` | `xcodebuild archive`, and signing, IPA export and verification through the shared `ios-signing` and `ios-publish` actions |
-| `release-set.yml` | `contracts` | both App contract gates at once: the selected App against every supported Web, plus its whole TalariaKit suite when it ships, and the previously released App against the selected Web; `swift test`, or the simulator for an App from before TAL-399 |
 | `release-set.yml` | `app-dry-build` | unsigned `xcodebuild archive` |
 | `release-set.yml` | `app-publish` | the shared `ios-publish` action, which verifies the IPA (`codesign`, `plutil`, `security cms`) before it uploads |
 | `recover-cutover.yml` | `app` | the same `ios-publish` verification and upload, resuming the original IPA |
 
-No release waits for main CI (TAL-2396). Each component a release ships needs
-its own suite to have passed on the exact release source, dry runs included: the
-App's simulator-hosted unit tests (TAL-1550), Web's server suite on every
-storage backend with its frontend checks and Playwright shards, and Relay's
-suite. `production-cutover.yml` names individual jobs and the Web server and
-full Playwright matrices in the shared `release-preflight` action's `checks`
-input. Each matrix uses a job-name prefix ending in `*`. A prefix must match
-at least one job, and every match must pass. The changed-specs Playwright job
-has its own name. The Agent gate runs the sidecar matrix against every supported
-Agent release. For each check, preflight looks at the newest run that ran it on
-the release commit. A release cut from the commit of main's daily full CI run
-can reuse its checks, as it can from a push run. A skipped or absent job leaves
-preflight looking for another run on the same commit. A failed or running job
-counts as not passed, and the release waits on nothing. `prepare` links the CI
-runs in the release summary when it reuses a suite and skips that suite's release
-job: `app-hosted-tests` (`app-tests.yml` in hosted mode: the App build and four
-TalariaTests shards), `web-tests` (`web-verify.yml` without the sidecar matrix)
-or `relay-tests` (`relay-verify.yml`), each at the selected commit. Otherwise
-the release runs it. A dry run of `release-set.yml` reuses nothing. `build-gate`
-requires, for each component that ships, exactly one of reuse (its suite
-skipped) or a successful suite run. Every other check runs in the release
-itself; a new dispatch repeats them, so compatibility is always verified against
-the peers that run's plan selected.
+A release runs no test suite and no compatibility gate (TAL-2828). CI owns
+verification: pull requests and main pushes run the fast checks their diff
+reaches, and a manual run of `ci.yml`, which GitHub Scheduler dispatches on main
+daily, runs every suite at full depth (every storage backend, every supported
+Agent release, every Playwright shard, both App targets). A release builds,
+signs and publishes the commit it was given and waits on nothing:
+`production-cutover.yml` names no `checks` to the shared `release-preflight`
+action. `prepare` plans, the builds start at once, `build-gate` requires every
+selected build, and then Relay, Web, the App and the manifest publish. To
+release a commit the full run tested, dispatch the release with that run's
+commit as `sha`.
 
 `app-tests.yml` splits TalariaTests by class into four simulator jobs that
 share the one build (`app/ci/hosted-test-shard`): three fixed, measured sets of
@@ -131,104 +116,24 @@ and the package tests, side by side, plus the selected hosted shards and its
 repeat jobs when its diff has them; the shard planner keeps the total within
 five (TAL-2402).
 
-The pinned Agent gate runs one `agent-release` job per supported Agent release
-of the selected Web source and shard of its sidecar suite: three shards each,
-nine jobs (TAL-1550, TAL-1599). `prepare` lists them
-(`scripts/check-release-agent.py --list`). A release that retains a Web release
-from before TAL-1599 checks the Agents against that source's own checker,
-which cannot shard, so each release then runs whole in one job and `agent`
-requires its one passing receipt. Each job provisions its release,
-runs the Agent probe, verifies the release image beside the tests, and runs
-its shard's cases with the runner's whole worker budget (`--release --shard`).
-The suite runner deals each layer's cases by their recorded duration
-(`web/sidecar/tests/case_durations.json`), so a release's shards take about the
-same time. Each job writes its gate receipt
-through `cli.py gate` and its compatibility receipt, with the cases it ran and
-the digest of the suite they were dealt from, and uploads both. `agent`
-gathers this run's receipts (`artifacts.py gather`; a rerun keeps the shards
-that passed before) and writes the one `agentCompatibility` receipt the
-manifest records only when the jobs are exactly the supported releases'
-shards (`--expect`), every shard's newest receipt in this run passed with the
-image verified on the selected source, and each release's shards ran every
-one of its sidecar test cases exactly once. A failed shard skips `agent`,
-which fails `build-gate`. The check prints each phase's start time to the job
-log as it runs. Before the shards, one release took 17 to 19.5 minutes (cutover
-run 40795594849): 16 minutes in the suite, with one diagnostic probe alone
-waiting about 4 minutes on its never-answering MCP server.
-
-The organization runs at most five macOS jobs at once, shared with other work,
-so a release runs at most three (TAL-2396). Job dependencies and the shards'
-matrix width enforce it; nothing watches the queue, and pull-request CI keeps its
-own selection and width. `test_publication.py` checks every route:
-
-- `contracts` runs both App contract gates on one runner, at once, each with its
-  own receipt. With `swift test` they took 9 minutes together in release run
-  40498046778; with an App from before TAL-399, which builds and tests in the
-  simulator, longer.
-- The package tests run in `contracts` instead of on another runner:
-  `contracts` already builds the release source's TalariaKit tests, so the whole
-  package suite adds about 30 seconds there (`--package-suite`).
-- The App build (signed, or `app-dry-build` on a dry run) starts with the gates:
-  two macOS jobs.
-- When the hosted tests run, they start once `contracts` and the App build both
-  succeeded: their build and two shards at a time (`shards_at_once: 2`), three
-  macOS jobs. A failed gate or build skips them, since the release fails anyway.
-- `app-publish` follows `build-gate`, alone.
-- The signed build cannot reuse the hosted tests' compiled work: one is a
-  Release archive for devices signed for distribution, the other a Debug build
-  for the simulator, signed ad hoc with the `.xctest` identifier suffix, so no
-  compiled file is valid for both.
-
-A pre-test runner fault is retried inside its shard (`scripts/xctest-launch`);
-a failing assertion fails the attempt. Nothing re-runs a release by itself: the
-operator may re-run its failed jobs on the same commit, and a source fix is a
-new commit and a new dispatch.
-
-The planned critical path of a release that reuses main CI's hosted tests, in
-minutes from the start of the release workflow's `prepare` job. The times come from the
-measured jobs of cutover run 40795594849 and the sharded Agent gate's plan;
-the `timeline` job measures each run:
-
-| Time | Event |
-|---|---|
-| 0:00-2:10 | `prepare` (plan and the Agent jobs) |
-| 2:10 | every gate and build starts; `prepare` already found main CI's hosted tests |
-| 8:50 | `contracts` done; the signed App build at 10:45 |
-| about 10:00 | the slowest `agent-release` shard done (setup, the selected server build, provisioning and the probe, then its third of the suite beside the image check); `agent` about 0:40 later |
-| 11:25 | `web-build` done, the last gate or build |
-| 11:40 | `build-gate` done; `relay-publish` starts (about 0:50) |
-| 12:35 | `web-publish` (about 7:45, npm publication and readback 5:55) and `app-publish` (about 5:15) start |
-| 21:25 | `publish-set` published the manifest (about 22 minutes after the tag push) |
-
-`web-build` and the publication jobs are now the critical path: the 20-minute
-target of TAL-414 also needs `web-build` or `web-publish` shortened. Queue time does not count
-toward a job's timeout. A release may overlap pull-request CI, and whichever
-macOS jobs then do not fit start as slots free up. A job that holds a macOS
-slot never waits for a queued macOS job, so the plan cannot deadlock. The
-`timeline` job writes every job's queue, start and finish time into the step
-summary, and the publication jobs and `contracts` record
-their phases (npm publish and readback, GHCR copy, TestFlight transfer and
-processing, Web probe, builds and simulator boot) there too, so each dry run
-and release measures this plan. Every simulator job uses the image's
-own iPhone 17 on the runtime matching the selected Xcode's SDK, as `ci.yml`
-does: the App hosted tests boot it with the pinned
-`futureware-tech/simulator-action` and run plain `xcodebuild`; the contract
-gates hand its identifier to the tested App's own `scripts/test-ios`
-(`IOS_SIMULATOR_ID`), which boots, uses and shuts down that one device for each
-App/Web pair, so no simulator pool is set up. No macOS job restores a build or
-package cache: CI measured hosted-macOS cache restores slower than cold builds.
+Nothing re-runs a release by itself: the operator may re-run its failed jobs on
+the same commit, and a source fix is a new commit and a new dispatch. The
+publication jobs record their phases (npm publish and readback, GHCR copy,
+TestFlight transfer and processing) in the step summary. No macOS job restores a
+build or package cache: CI measured hosted-macOS cache restores slower than cold
+builds.
 
 The signed build imports the distribution certificate into a keychain the job
 creates under `$RUNNER_TEMP` with a random, masked password, searches it first,
 and deletes it in an `always()` step. Provisioning profiles come from
 `apple-actions/download-provisioning-profiles`.
 
-CI's Web contract probe uploads its live responses, and each retained Web
-release's, as the run's `contract-fixture` artifact for the App package tests
-(see [contract validation](../CONTRACT_TESTS.md)); the Web end-to-end suite runs
-in six Playwright shards and the Docker smoke in one job per Compose variant
+CI's Web contract probe uploads its live responses as the run's
+`contract-fixture` artifact for the App package tests
+(see [contract validation](../CONTRACT_TESTS.md)); on a full run the Web end-to-end suite runs
+in six Playwright shards, and the Docker smoke in one job per Compose variant
 (six), beside a job that cross-builds the image's Node stage for arm64, as the
-release's two-platform build does. Release-plan preparation, Web/Relay fixture suites, Agent verification,
+release's two-platform build does. Release-plan preparation,
 Relay/Web builds, publication receipt jobs, manifest assembly, TestFlight
 inspection and cutover recovery run on Linux too.
 The Web image build caches its layers in the GitHub Actions cache
@@ -368,25 +273,9 @@ generator that `recover-cutover.yml` archives, against the older source. Dispatc
 commit and a version is a signing check: it builds, signs and verifies the IPA without an environment, a release plan
 or an upload. See [TestFlight What to Test](../app/docs/release-notes.md#testflight-what-to-test) for the text's format.
 
-`cli.py gate` writes a success receipt only after its supplied validation command
-succeeds. `cli.py assemble` combines receipts and notes; failed/missing gates,
-changed artifact identities, and attempted completion of dry-run plans fail.
-
-For previous-App verification, root `scripts/check-previous-app.py --app-ref REF
---web-ref REF --output NEW_DIRECTORY` starts the selected Web in isolated state,
-exports live responses, and compiles the actual older App from Git. It verifies
-the fixtures reached the test bundle and retains structured XCTest results. For an
-App revision with the TalariaKit package (TAL-399), the contract classes that live
-there run with `swift test` against the same responses, and the live decoding test
-must pass there instead; their build runs while the Web is probed (TAL-408).
-An older App with an explicit `IOS_SIMULATOR_ID` boots that simulator and
-compiles its hosted tests (the settings of its own `test-ios`, with a
-placeholder fixture) while the Web is probed; its `test-ios` then only rewrites
-the Info.plists with the live fixture and re-signs before testing (TAL-414).
-Measured locally on `fa370fac`, the gate took 80 s instead of 126 s, and
-`test-ios` 13 s instead of 61 s; on a hosted runner the build, about 7.5 of the
-13 minutes, no longer waits for the probe and the boot. `--package-suite` also
-runs every TalariaKit test against the live fixture.
+`cli.py assemble` combines receipts and notes; a missing build or publication
+receipt, a changed artifact identity, and attempted completion of a dry-run plan
+fail.
 
 ## Root workflow
 
@@ -428,9 +317,6 @@ manifest and tagged. The run, titled `Release v1.10.1`:
    `release-tag`. Nothing else creates a version tag, and each step accepts what
    an earlier attempt created.
 
-The `timeline` job's summary records the attempt, and from the dispatch the
-manifest's publication with its readbacks and the final version tag.
-
 No version tag exists until everything published. A release that fails before
 `publish-set` leaves its version unused: fix the cause and dispatch the same
 version again. A version that published anything (a Relay deployment, an npm
@@ -460,8 +346,7 @@ to success however the release ended, unless another release is still running.
 `release-freeze.yml` sets it on every pull request push, Dependabot's and
 forks' included: failure while a release runs and the pull request changes a
 workflow file, success otherwise. It runs on `pull_request_target` and checks
-out nothing. It is not part of CI, so `CI Gate` and the release's reuse of CI
-jobs ignore it. A red `release-freeze` means a release is running: wait for it
+out nothing. It is not part of CI, so `CI Gate` ignores it. A red `release-freeze` means a release is running: wait for it
 to finish. The status turns green by itself; nothing needs pushing or
 re-running.
 
@@ -479,24 +364,16 @@ The plan's request has this shape; `release-set.yml` dry runs take the same:
 published root releases and rejects a missing or stale predecessor once a
 release set exists.
 
-The cutover runs every gate (selected-source and previous-App contracts,
-the App's hosted unit tests on the release source when the App ships, reused
-from main CI when its job already passed them there, pinned Agent compatibility, one
-job per supported release, component builds), then deploys Relay, publishes Web,
+The cutover builds every changed component, then deploys Relay, publishes Web,
 the feedback bridge image and uploads the App at once, and publishes the manifest last. Nothing publishes
-before `build-gate` has every gate and build. The ordering keeps only the
+before `build-gate` has every build. The ordering keeps only the
 constraints that hold (TAL-414):
 
-- Relay deploys before Web and the App publish. Preparation checks that the new
-  Relay serves the previous Web and App, and the contract gates test the new
-  Web and App against the new Relay's fixtures, but nothing tests them against
-  the previous Relay, which serves them until the deployment succeeds.
+- Relay deploys before Web and the App publish: the new Web and App expect the
+  new Relay, and the previous Relay serves them until the deployment succeeds.
 - The feedback bridge image publishes after the Relay deployment it ships with,
   beside Web and the App; neither waits for it.
-- Web and the App publish at once. The App was tested live against every
-  supported Web, the latest completed Web releases included, and the Web
-  against the previous App (`previousAppContracts`); neither needs the other
-  published, and installations upgrade their Web on their own schedule anyway.
+- Web and the App publish at once; neither needs the other published.
   The TestFlight upload, whose processing to `VALID` is the longest publication,
   therefore starts right after the Relay deployment.
 - The manifest publishes after every selected publication read back

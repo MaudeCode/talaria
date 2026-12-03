@@ -60,7 +60,7 @@ def authenticate(run, attempt, metadata, jobs, log):
     # Recovery republishes only the App; the Web and bridge OCI images are authenticated above but never restored.
     references.pop("web-image", None)
     references.pop("bridge-image", None)
-    required = {"release-plan", "contract-receipts", "previous-app-receipts", "agent-receipts", "relay-build", "bridge-build",
+    required = {"release-plan", "relay-build", "bridge-build",
                 "web-build", "app-build", "ios-ipa", "ios-dsyms", "relay-publish", "bridge-publish", "web-publish"}
     outputs = needs["prepare"]["outputs"]
     if (set(references) != required or any(outputs.get(name + "_changed") != "true" for name in ("app", "web", "relay"))

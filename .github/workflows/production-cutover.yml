@@ -5,9 +5,8 @@ run-name: Release ${{ inputs.tag }}
 # (tag) and a commit (sha): any commit on main after the last release, frozen at preflight whatever merges afterwards.
 # Preflight refuses anything but a dispatch on main under an unused later version, a commit not after the last release,
 # or one whose workflow files differ from main's, and plans the components that changed since the last published
-# release set. The release reuses suites that main CI already passed on the exact commit and runs the rest without
-# waiting for CI (TAL-2396). The release job builds, gates and publishes Relay, Web, the App and the release-set
-# manifest. Its last job creates the changed components' tags and then the root vX.Y.Z tag. A release that fails
+# release set. A release runs no test suite (TAL-2828): CI owns verification, so preflight names no checks and waits
+# on nothing. The release job builds and publishes Relay, Web, the App and the release-set manifest. Its last job creates the changed components' tags and then the root vX.Y.Z tag. A release that fails
 # before then leaves no version tag, so the same version is dispatched again.
 # npm's trusted publisher, release-set.yml, publish.py, ios-release-build.yml and recover.py all authorize this file
 # by name: production-cutover.yml@refs/heads/main.
@@ -37,12 +36,9 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
-      actions: read # preflight looks up passed checks on the release commit, including main's daily full CI run
     outputs:
       tag: ${{ steps.check.outputs.tag }}
       sha: ${{ steps.check.outputs.sha }}
-      checks: ${{ steps.check.outputs.checks }}
-      runs: ${{ steps.check.outputs.runs }}
       request: ${{ steps.plan.outputs.request }}
       previous: ${{ steps.plan.outputs.previous }}
     env:
@@ -53,16 +49,6 @@ jobs:
         with:
           tag: ${{ inputs.tag }}
           sha: ${{ inputs.sha }}
-          # Each changed component's full suite in main CI (TAL-2396): the App's hosted tests, Web's server suite on
-          # every storage backend with its frontend checks and Playwright shards, Relay's. A suite whose every job
-          # already passed on the commit is reused; release-set.yml runs the others. Web's sidecar matrix is left out:
-          # the release's Agent gate runs it against every supported Agent release.
-          checks: |
-            ci.yml: App / App hosted tests
-            ci.yml: web / frontend / checks
-            ci.yml: web / frontend / e2e (*
-            ci.yml: web / server (*
-            ci.yml: relay / check
 
       # The workflow revision's release tooling plans the frozen commit, which its full history contains (TAL-2396).
       - uses: actions/checkout@v7
@@ -133,8 +119,6 @@ jobs:
     permissions:
       contents: write
       actions: read
-      # app-tests.yml's hosted tests post failing tests as commit statuses (TAL-673).
-      statuses: write
       packages: write
       id-token: write
     uses: ./.github/workflows/release-set.yml
@@ -144,8 +128,6 @@ jobs:
       previous_release_set: ${{ needs.preflight.outputs.previous }}
       dry_run: false
       release_tag: ${{ needs.preflight.outputs.tag }}
-      checks: ${{ needs.preflight.outputs.checks }}
-      runs: ${{ needs.preflight.outputs.runs }}
 
   thaw:
     needs: [preflight, freeze, release]

@@ -148,9 +148,9 @@ def needs_notifications(identifiers):
     )
 
 
-def plan(lane, repetitions=1, table=None, classes=None, at_once=MAX_SHARDS, reserved=0, native=None):
+def plan(lane, repetitions=1, table=None, classes=None, reserved=0, native=None):
     """The shard plan for a hosted lane. `table` defaults to hosted-test-weights.json and a full lane's `classes` to the
-    checkout's; `at_once` is how many shards the workflow runs at a time (a release runs two). `reserved` counts the
+    checkout's. `reserved` counts the
     run's other macOS jobs beside the build (the package test job), which leave the shards fewer of the five slots.
     `native` maps the lane's identifiers to the native Duo shard's (planned, {left out: ticket}); it defaults to `duo` at
     the checkout."""
@@ -168,12 +168,11 @@ def plan(lane, repetitions=1, table=None, classes=None, at_once=MAX_SHARDS, rese
     if repetitions > 1:
         limit = 1  # A focused investigation repeats its selection on one runner.
     grouped = groups(identifiers, table)
-    slots = min(limit, at_once)
     widths = range(1, min(limit, len(grouped)) + 1)
     candidates = []
     for width in widths:
         shards = assign(grouped, width)
-        candidates.append({"width": width, "finish": finish([shard["load"] for shard in shards], slots, table["timeline"]),
+        candidates.append({"width": width, "finish": finish([shard["load"] for shard in shards], limit, table["timeline"]),
                            "slowest_load": round(max(shard["load"] for shard in shards), 1)})
     fastest = min(candidate["finish"] for candidate in candidates)
     width = next(candidate["width"] for candidate in candidates if candidate["finish"] <= fastest * WITHIN)
@@ -441,7 +440,6 @@ def main(argv):
     if command == "plan":
         lane = json.loads(Path(values[0]).read_text())
         result = plan(lane, repetitions=int(os.environ.get("REPETITIONS", "1")),
-                      at_once=int(os.environ.get("SHARDS_AT_ONCE", str(MAX_SHARDS))),
                       reserved=int(os.environ.get("RESERVED_SLOTS", "0")))
         print(describe(result), file=sys.stderr)
         print(json.dumps(result, separators=(",", ":")))

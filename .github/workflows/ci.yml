@@ -1,25 +1,30 @@
-# Pull requests and main pushes run suites selected by the complete changed-path diff; a main push's diff starts at the
-# last main run that completed, because a newer push cancels the run it supersedes (TAL-2461). App changes run
-# the TalariaKit package tests with `swift test` and build the App, its extensions and test bundle for
-# testing. Main pushes, manual runs and pull requests labelled hosted-tests also run the simulator-hosted
-# unit tests (TalariaTests) in up to four simulator jobs split by class (TAL-1896); a failure on main reaches the repair
-# handoff (docs/main-ci-repair.md). A pull request or a main push runs only the App tests its diff reaches (TAL-2390,
-# TAL-2544): the router's App test plan narrows each target to explicit identifiers, or leaves it out, and anything it
-# cannot bound runs that target in full. A pull request's explicit hosted identifiers run without the label; a full
-# hosted target still needs it. The test methods a pull request adds or changes also run repeatedly within a time
-# budget, whatever the label (TAL-2402); a main push runs each planned test once. A main push with no completed earlier
-# run, and every manual run, run both targets in full. GitHub Scheduler dispatches that full run on main daily, ahead
-# of Nightly, and a release reuses its hosted tests on that commit. `gh workflow run ci.yml --ref <branch>` is the
-# one-command full run for a branch. A pull request also gets a Playwright plan (TAL-2391): no browser job when only Vitest tests
-# changed, only the changed spec files when they are all it touches, and every shard otherwise. No labeled trigger: a label event would start a run that cancels the PR's running
-# one through the concurrency group, so a label added after a run started takes effect on the next push.
-# Release metadata always validates; uncertain classification runs every suite.
-# The always-reporting CI Gate is the required check, including skipped jobs. On a pull request, the advisory "Report the
-# first failure" job keeps one PR comment on each failure as soon as it is known (TAL-2395).
+# Pull requests and main pushes run the fast checks of the suites their changed paths reach (TAL-2828); a main push's
+# diff starts at the last main run that completed, because a newer push cancels the run it supersedes (TAL-2461). A
+# manual run is the full run: every suite at full depth. GitHub Scheduler dispatches one on main daily, and
+# `gh workflow run ci.yml --ref <branch>` is the one-command full run for a branch.
+#
+#                      pull request / main push            full run (workflow_dispatch)
+# Web server suite     the default json storage backend    every storage backend, plus the latency project
+# Web sidecar suite    the active Agent pin                every supported Agent release
+# Web Playwright       only a pull request's changed specs every shard
+# App                  the tests its diff reaches          both targets in full
+#
+# App changes run the TalariaKit package tests with `swift test` and build the App, its extensions and test bundle for
+# testing. The simulator-hosted unit tests (TalariaTests) run in up to four simulator jobs split by class (TAL-1896) on
+# main pushes, a full run and pull requests labelled hosted-tests. A pull request or a main push runs only the App tests its diff
+# reaches (TAL-2390, TAL-2544): the router's App test plan narrows each target to explicit identifiers, or leaves it
+# out, and anything it cannot bound runs that target in full. A pull request's explicit hosted identifiers run without
+# the label; a full hosted target still needs it. The test methods a pull request adds or changes also run repeatedly
+# within a time budget, whatever the label (TAL-2402); a main push runs each planned test once. A pull request also gets
+# a Playwright plan (TAL-2391): its changed spec files run when they are all it touches. No labeled trigger: a label
+# event would start a run that cancels the PR's running one through the concurrency group, so a label added after a run
+# started takes effect on the next push. Release metadata always validates; uncertain classification selects every
+# suite. A failure on main reaches the repair handoff (docs/main-ci-repair.md).
+# The always-reporting CI Gate is the required check, including skipped jobs.
 #
 # Every job runs on GitHub-hosted runners and uses no repository secrets (TAL-380) except the main-only failure
 # handoff to T3 (TAL-1103); handoffs between jobs are Actions artifacts. Only Xcode work runs on hosted macOS: the App build, its hosted unit tests and the
-# TalariaKit package tests (app-tests.yml). A manual run exercises every suite.
+# TalariaKit package tests (app-tests.yml).
 
 name: CI
 
@@ -70,8 +75,8 @@ jobs:
       app_package: ${{ steps.filter.outputs.app_package }}
       app_hosted: ${{ steps.filter.outputs.app_hosted }}
       app_plan: ${{ steps.filter.outputs.app_plan }}
-      # A pull request's Playwright plan: none, specs (web_browser_specs) or full. Empty on other events, which run every
-      # shard.
+      # A pull request's Playwright plan: none, specs (web_browser_specs) or full. Only specs starts a browser job
+      # outside a full run.
       web_browser: ${{ steps.filter.outputs.web_browser }}
       web_browser_specs: ${{ steps.filter.outputs.web_browser_specs }}
     steps:
@@ -113,8 +118,8 @@ jobs:
               python3 scripts/changed-components.py --agent-image-plan >> "$GITHUB_OUTPUT"
             fi
           elif [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
-            # A manual run proves the whole pipeline: every suite runs. GitHub Scheduler dispatches one on main daily, the
-            # App's full suite (TAL-2544).
+            # A manual run is the full run: every suite at full depth. GitHub Scheduler dispatches one on main daily
+            # (TAL-2544, TAL-2828).
             python3 scripts/changed-components.py --agent-image-plan >> "$GITHUB_OUTPUT"
           else
             # Event base.sha can predate a merged parent PR. Checkout fetched
@@ -187,10 +192,10 @@ jobs:
     with:
       server: ${{ needs.changes.result != 'success' || needs.changes.outputs.web_server != 'false' }}
       frontend: ${{ needs.changes.result != 'success' || needs.changes.outputs.web_frontend != 'false' }}
-      # Pull requests run the sidecar matrix only for its own inputs. A main push with any server change runs it too, so
-      # a transitive break in the server the recovery proof loads fails main and reaches the repair handoff (TAL-1161).
-      sidecar: ${{ needs.changes.result != 'success' || needs.changes.outputs.web_sidecar != 'false' || (github.event_name == 'push' && needs.changes.outputs.web_server != 'false') }}
-      # Every shard unless a pull request's plan narrowed it.
+      sidecar: ${{ needs.changes.result != 'success' || needs.changes.outputs.web_sidecar != 'false' }}
+      # Every storage backend, every supported Agent release and every Playwright shard only on a full run (TAL-2828).
+      full: ${{ github.event_name == 'workflow_dispatch' }}
+      # A pull request's plan; `specs` runs its changed spec files outside a full run.
       browser: ${{ needs.changes.result == 'success' && needs.changes.outputs.web_browser || 'full' }}
       browser_specs: ${{ needs.changes.result == 'success' && needs.changes.outputs.web_browser_specs || '[]' }}
 
@@ -230,29 +235,9 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - name: Probe local Web HTTP and SSE contracts and record the live responses
         run: scripts/validate-upstream-contract --server-only --responses-output "$RUNNER_TEMP/contract-fixture/live-responses.json"
-      - uses: ./.github/actions/release-python
-      # A release checks the App against each retained Web release too: that Web's live responses, recorded by its own
-      # harness, and its session fixture. Record them here so an App that newly needs more fails the pull request, not
-      # the release (TAL-2345).
-      - name: Probe each retained Web release with its own harness
-        working-directory: .
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          # Assigned first: a failing command substitution in a for list would not stop the step.
-          retained=$("$RELEASE_PYTHON" releases/cli.py retained-webs)
-          # Harnesses from before TAL-2190 run under zsh.
-          command -v zsh >/dev/null || { sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends zsh; }
-          for sha in $retained; do
-            # A ref, not FETCH_HEAD: the probe's shared clone of this shallow checkout reaches the commit only through one.
-            git fetch --quiet --depth=1 origin "+$sha:refs/heads/retained-web-$sha"
-            "$RELEASE_PYTHON" scripts/check-previous-app.py --probe-only --web-ref "$sha" \
-              --output "$RUNNER_TEMP/contract-fixture/retained/$sha"
-          done
       # The App package tests start without waiting for this job. Before `swift test` they wait for it through the jobs
-      # API, download this artifact and run the native live decoding test against each fixture in it.
-      - name: Upload the live response fixtures
+      # API, download this artifact and run the native live decoding test against it.
+      - name: Upload the live response fixture
         uses: actions/upload-artifact@v7
         with:
           name: contract-fixture
@@ -260,36 +245,6 @@ jobs:
           retention-days: 1
           overwrite: true
           if-no-files-found: error
-
-  report:
-    # A pull request's failure report (TAL-2395, docs/main-ci-repair.md): from the first failed job or App test on, one
-    # PR comment names each failure with its tested commit, a local reproduction command and its evidence while the
-    # other jobs still run. It polls this run's jobs and the App test reporters' commit statuses. Advisory: CI Gate does
-    # not need it, so it never changes a suite's or the gate's result, and it dispatches nothing. It fails once it has
-    # reported a failure, so "Re-run failed jobs" reruns it and the report follows the new attempt. A fork's pull
-    # request gets a read-only token, so its report is this job's log and summary; only a same-repository pull request,
-    # whose author can push here already, runs it with a token that can comment.
-    name: Report the first failure
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    # Pull request runs have taken up to about 90 minutes; the gate's completion ends it sooner.
-    timeout-minutes: 120
-    permissions:
-      contents: read
-      actions: read
-      # Reads cancelled jobs' annotations for a timeout, and failed browser tests' file and line.
-      checks: read
-      statuses: read
-      pull-requests: write
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          sparse-checkout: scripts
-      - name: Keep the failure report current
-        working-directory: .
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 scripts/main-ci-failure.py watch
 
   gate:
     name: CI Gate

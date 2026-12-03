@@ -51,7 +51,6 @@ class RoutingTests(unittest.TestCase):
             # The Docker plugin action sets up Compose/Buildx for the smoke, so it runs the smoke too.
             ([".github/actions/docker-plugins/action.yml"], {"docker", "tooling"}),
             # Every script is mapped; an unmapped one would select the full suite.
-            (["scripts/check-release-contracts.py"], {"contracts", "tooling"}),
             (["scripts/check"], {"tooling"}),
             (["scripts/check-ui-rules.mjs"], {"app_tooling", "web_frontend", "tooling"}),
             (["app/ci/ui-rules.json"], {"app_tooling", "web_frontend", "tooling"}),
@@ -184,7 +183,6 @@ class RoutingTests(unittest.TestCase):
             (["web/sidecar/agent_support.json"], {"web_server", "web_sidecar", "contracts", "web_agent_image"}),
             (["web/sidecar/agent_shims.json"], {"web_sidecar"}),
             (["releases/publish.py"], {"tooling"}),
-            (["releases/cli.py"], {"contracts", "tooling"}),
             ([".github/workflows/release-set.yml"], {"tooling"}),
             ([".github/workflows/nightly.yml", "releases/README.md", "changelog.d/TAL-1615.json"], {"tooling"}),
             ([".github/workflows/unknown.yml"], ALL),
@@ -628,20 +626,20 @@ class RealDiffTests(unittest.TestCase):
 
     def test_a_ci_workflow_change_selects_the_suites_of_the_jobs_it_changes(self):
         # A ci.yml change runs the suites of the jobs and keys it changes (TAL-2461). Column-0 comments, concurrency and
-        # the jobs every pull request run executes in full (path detection, the gate and the failure report)
+        # the jobs every pull request run executes in full (path detection and the gate)
         # need only the tooling checks, as does a removed job, which only stops running. Path detection's outputs feed
         # every job, so unmapped outputs keep the whole ci.yml route, as do triggers, permissions and unknown jobs.
         original = ("# Header.\nname: CI\non: push\nconcurrency:\n  group: ci\njobs:\n  changes:\n    runs-on: ubuntu-latest\n"
                     "    outputs:\n      app: x\n      app_hosted_repeat: z\n    steps:\n      - run: classify\n"
                     "  app-tooling:\n    runs-on: macos-latest\n    steps:\n      - run: old-check\n"
                     "  app:\n    uses: ./.github/workflows/app-tests.yml\n    with:\n      mode: hosted\n"
-                    "  report:\n    if: always()\n    steps:\n      - run: watch\n")
+                    "  gate:\n    if: always()\n    steps:\n      - run: judge\n")
         ci = routing.WORKFLOWS["ci.yml"]
         cases = [
             ("a header comment", ("# Header.", "# Another header."), {"tooling"}),
             ("concurrency", ("group: ci", "group: ci-main"), {"tooling"}),
             ("path detection's steps", ("run: classify", "run: classify --since"), {"tooling"}),
-            ("the failure report", ("if: always()", "if: '!cancelled()'"), {"tooling"}),
+            ("the gate", ("if: always()", "if: '!cancelled()'"), {"tooling"}),
             ("the App tooling job", ("old-check", "catalog-check"), {"app_tooling", "tooling"}),
             ("the App job", ("uses: ./.github/workflows/app-tests.yml", "uses: ./.github/workflows/other.yml"), {"app", "contracts", "tooling"}),
             ("App lane selection", ("mode: hosted", "mode: build"), {"tooling"}),
@@ -649,12 +647,12 @@ class RealDiffTests(unittest.TestCase):
             ("remove the App hosted repeat output", ("      app_hosted_repeat: z\n", ""), {"tooling"}),
             ("the Agent image outputs", ("      app: x", "      app: x\n      web_agent_image: y\n"
                                           "      web_agent_image_base: z"), {"web_agent_image", "tooling"}),
-            ("the Agent image call", ("  report:", "  web-agent-image:\n    uses: ./.github/workflows/web-verify.yml\n"
-                                      "  report:"), {"web_agent_image", "tooling"}),
+            ("the Agent image call", ("  gate:", "  web-agent-image:\n    uses: ./.github/workflows/web-verify.yml\n"
+                                      "  gate:"), {"web_agent_image", "tooling"}),
             ("the trigger", ("on: push", "on: pull_request"), ci),
             ("a job's name", ("  app-tooling:", "  renamed-tooling:"), ci),
-            ("an added job", ("  report:", "  extra:\n    runs-on: ubuntu-latest\n  report:"), ci),
-            ("a removed job", ("  report:\n    if: always()\n    steps:\n      - run: watch\n", ""), {"tooling"}),
+            ("an added job", ("  gate:", "  extra:\n    runs-on: ubuntu-latest\n  gate:"), ci),
+            ("a removed job", ("  gate:\n    if: always()\n    steps:\n      - run: judge\n", ""), {"tooling"}),
             ("permissions", ("jobs:", "permissions:\n  contents: write\njobs:"), ci),
         ]
         workflow = ".github/workflows/ci.yml"

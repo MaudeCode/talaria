@@ -18,8 +18,8 @@ SCHEMA = json.loads(Path(__file__).with_name("release-set.schema.json").read_tex
 Draft202012Validator.check_schema(SCHEMA)
 VALIDATOR = Draft202012Validator(SCHEMA)
 COMPONENTS = ("app", "web", "relay")
-# Sets published before TAL-2396 also carry a "mainCI" receipt; it is still valid evidence, but no longer required.
-COMMON_GATES = {"currentContracts", "previousAppContracts", "agentCompatibility"}
+# Sets published before TAL-2828 also carry "currentContracts", "previousAppContracts" and "agentCompatibility"
+# receipts, and before TAL-2396 a "mainCI" one; they are still valid evidence, but a release no longer runs those gates.
 PUBLISH_GATES = {"app": "uploadApp", "web": "publishWeb", "relay": "deployRelay"}
 # The Relay release also builds and publishes the feedback bridge image, tagged with Relay's plain version.
 BRIDGE_IMAGE = "ghcr.io/maudecode/talaria-feedback-bridge"
@@ -97,7 +97,7 @@ def validate(document, previous=None):
         if gate in gates or receipt["sourceRevision"] != document["releaseSet"]:
             raise ValueError(f"duplicate or wrong-source evidence for {gate}")
         gates[gate] = receipt
-    required = COMMON_GATES | {f"build{name.title()}" for name in changed}
+    required = {f"build{name.title()}" for name in changed}
     relay = document["components"]["relay"]
     publication = set(PUBLISH_GATES.values()) | {"publishBridge"}
     if "relay" in changed:

@@ -13,18 +13,21 @@ on:
       sidecar:
         type: boolean
         default: true
-      # A pull request's Playwright plan (TAL-2391, scripts/web_browser_plan.py): `none` runs no browser job, `specs`
-      # runs browser_specs in one job, and any other value, the default, runs every shard.
+      # Full depth (TAL-2828): every storage backend with the latency project, every supported Agent release and every
+      # Playwright shard. ci.yml sets it on a manual run, which GitHub Scheduler dispatches on main daily. Without it the
+      # server suite runs on the default json backend, the sidecar suite against the active Agent pin, and Playwright
+      # only as a pull request's changed specs.
+      full:
+        type: boolean
+        default: false
+      # A pull request's Playwright plan (TAL-2391, scripts/web_browser_plan.py): `specs` runs browser_specs in one job.
+      # Every shard runs only on a full run.
       browser:
         type: string
         default: full
       browser_specs:
         type: string
         default: "[]"
-      # The commit to verify; empty for the triggering commit. A release verifies its selected commit (TAL-2396).
-      ref:
-        type: string
-        default: ""
       agent_image_base:
         description: Exact diff base, or 'all' when CI cannot bound the diff. Empty skips the image job.
         type: string
@@ -43,15 +46,15 @@ jobs:
     name: server (${{ matrix.storage }} storage, ${{ matrix.shard }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    # The server suite runs once per storage backend; postgres runs against an embedded PGlite the suite starts itself
-    # (TAL-1067). Its server project is split across three shards, and the state-db-latency project, which runs alone,
-    # gets a job of its own so its time never stacks on a shard's. The repository checks run once, in a json-backend job
-    # without the suite, so no shard carries them (TAL-1066, TAL-1774).
+    # The server suite runs on the default json storage backend, split across three shards. A full run adds every other
+    # backend (postgres runs against an embedded PGlite the suite starts itself, TAL-1067) and the state-db-latency
+    # project, which runs alone in a job of its own. The repository checks run once, in a json-backend job without the
+    # suite, so no shard carries them (TAL-1066, TAL-1774).
     strategy:
       fail-fast: false
       matrix:
-        storage: [json, jsonl, sqlite, postgres]
-        shard: [1/3, 2/3, 3/3, latency, checks]
+        storage: ${{ fromJSON(inputs.full && '["json", "jsonl", "sqlite", "postgres"]' || '["json"]') }}
+        shard: ${{ fromJSON(inputs.full && '["1/3", "2/3", "3/3", "latency", "checks"]' || '["1/3", "2/3", "3/3", "checks"]') }}
         exclude:
           - storage: jsonl
             shard: checks
@@ -73,8 +76,6 @@ jobs:
           - 9000:9000
     steps:
       - uses: actions/checkout@v7
-        with:
-          ref: ${{ inputs.ref || github.sha }}
 
       - name: Set up Node
         uses: actions/setup-node@v7
@@ -149,19 +150,22 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.ref || github.sha }}
           # web/packages/server/src: --list also checks the agent-shim markers there (TAL-351).
           sparse-checkout: |
             scripts
             web/sidecar
             web/packages/server/src
 
-      # The release gate's shard count (check-release-agent.py SHARDS), so PR and release CI shard alike (TAL-1776).
+      # The shard count is check-release-agent.py's SHARDS (TAL-1776).
       - name: Validate the support record and list its releases
         id: list
         working-directory: .
+        env:
+          FULL: ${{ inputs.full }}
         run: |
           tags=$(python3 scripts/check-agent-compatibility.py --list)
+          # Outside a full run, only the active pin of the validated record (TAL-2828).
+          if [[ "$FULL" != true ]]; then tags=$(jq -c '[.["x-talaria"].releaseTag]' web/sidecar/agent_dependency.json); fi
           shards=$(python3 scripts/check-release-agent.py --list-shards)
           {
             echo "tags=$tags"
@@ -169,8 +173,8 @@ jobs:
             echo "shard-count=$(jq length <<< "$shards")"
           } >> "$GITHUB_OUTPUT"
 
-  # Every supported release runs native compatibility in shards of its sidecar suite. The shared runner selects
-  # once-only work on the active pin.
+  # Each listed release runs native compatibility in shards of its sidecar suite: the active pin, or every supported
+  # release on a full run. The shared runner selects once-only work on the active pin.
   sidecar:
     needs: agent-releases
     name: Sidecar pytest against Agent ${{ matrix.release }} (${{ matrix.shard }}/${{ needs.agent-releases.outputs.shard-count }})
@@ -183,8 +187,6 @@ jobs:
         shard: ${{ fromJSON(needs.agent-releases.outputs.shards) }}
     steps:
       - uses: actions/checkout@v7
-        with:
-          ref: ${{ inputs.ref || github.sha }}
 
       - name: Set up Python
         uses: actions/setup-python@v7
@@ -235,9 +237,9 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
-  # Joins sidecar: a failed shard job skips this one, which fails the CI Gate. It passes only when every supported
+  # Joins sidecar: a failed shard job skips this one, which fails the CI Gate. It passes only when every listed
   # release's shards left passing receipts (a rerun keeps the shards that passed before) and together ran each of that
-  # release's sidecar test cases exactly once, the release gate's proof (TAL-1776).
+  # release's sidecar test cases exactly once (TAL-1776).
   sidecar-shards:
     needs: [agent-releases, sidecar]
     name: Sidecar shards ran every case once
@@ -246,7 +248,6 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.ref || github.sha }}
           sparse-checkout: |
             scripts
             web/sidecar/scripts
@@ -271,7 +272,6 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.ref || github.sha }}
           persist-credentials: false
 
       - uses: actions/setup-python@v7
@@ -321,8 +321,6 @@ jobs:
         working-directory: web/packages/frontend
     steps:
       - uses: actions/checkout@v7
-        with:
-          ref: ${{ inputs.ref || github.sha }}
 
       - name: Set up Node
         uses: actions/setup-node@v7
@@ -362,11 +360,10 @@ jobs:
         run: npm run build:fast
 
   # The e2e suite serves the frontend bundle, which its setup rebuilds on every run (static/dist is not committed, TAL-379).
-  # Playwright splits the spec files across the shards; each shard runs both projects for its files. Main, manual runs,
-  # releases and any pull request the browser plan cannot narrow run every shard; production-cutover.yml reuses these
-  # jobs by name, so a narrower run never carries it.
+  # Playwright splits the spec files across the shards; each shard runs both projects for its files. Only a full run
+  # runs them (TAL-2828).
   frontend-e2e:
-    if: inputs.frontend && inputs.browser != 'none' && inputs.browser != 'specs'
+    if: inputs.frontend && inputs.full
     name: frontend / e2e (${{ matrix.shard }}/6)
     runs-on: ubuntu-latest
     # With Playwright on one worker, a healthy shard takes about 8 to 10 minutes including the bundle build (green main
@@ -378,25 +375,21 @@ jobs:
         shard: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@v7
-        with:
-          ref: ${{ inputs.ref || github.sha }}
       - uses: ./.github/actions/web-browser
         with:
           shard: ${{ matrix.shard }}/6
           name: ${{ matrix.shard }}
 
   # A pull request whose only browser inputs are independent spec files runs those files on both projects in one job
-  # (TAL-2391), under a name of its own.
+  # (TAL-2391), under a name of its own. A full run's shards already cover them.
   frontend-e2e-specs:
-    if: inputs.frontend && inputs.browser == 'specs'
+    if: inputs.frontend && !inputs.full && inputs.browser == 'specs'
     name: frontend / changed e2e specs
     runs-on: ubuntu-latest
     # At most ten spec files after the same setup as a shard, which runs about thirty.
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
-        with:
-          ref: ${{ inputs.ref || github.sha }}
       - uses: ./.github/actions/web-browser
         with:
           specs: ${{ inputs.browser_specs }}

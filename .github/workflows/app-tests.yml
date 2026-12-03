@@ -1,4 +1,4 @@
-# Interface (stable; ci.yml and release-set.yml call it):
+# Interface (stable; ci.yml and app-test-diagnostics.yml call it):
 #   uses: ./.github/workflows/app-tests.yml   (the caller grants contents: read, actions: read and statuses: write)
 #   with:
 #     mode: hosted | build | contracts
@@ -9,24 +9,21 @@
 #       hosted: plus the App build for testing (App, extensions and the hosted test bundle) and four simulator
 #       jobs running the hosted unit tests (TalariaTests: UIKit views, App Intents and widget configuration types,
 #       visual references, performance budgets, App bundle resources), split by class (ci/hosted-test-shard,
-#       TAL-1550). Main pushes, manual runs, labelled pull requests and the release gate run it.
+#       TAL-1550). Manual runs and labelled pull requests run it in full.
 #       build: plus the App build for testing alone, beside the package tests: two macOS jobs. Other pull requests run
 #       it (TAL-1896).
 #       contracts: the package tests alone; a contract-only change leaves the App sources alone.
 #     contracts: true | false  - the package tests also wait for this run's "Web contract probe" job and run the
 #       live decoding test against its contract-fixture artifact.
 #     ref: optional commit to check out (default: the triggering commit).
-#     package_tests: false leaves out the full package suite (default true); a release runs the same suite in its
-#       contracts job instead (TAL-414).
-#     shards_at_once: how many hosted test shards run at a time (default 4, all of them). A release passes 2 to stay
-#       within its three macOS jobs (TAL-2396).
+#     package_tests: false leaves out the full package suite (default true).
 #     package_lane, hosted_lane: full | explicit | empty (default full), and plan: the App test plan JSON of
 #       `scripts/changed-components.py --app-plan` (default: none, both lanes full). A pull request or a main push runs
 #       only the tests its diff reaches (TAL-2390, TAL-2544): an explicit package lane runs only its identifiers with a
 #       filter, in the package job, then named "App selected package tests", or in hosted mode's build job, then named
 #       "App build and selected package tests"; an explicit hosted lane runs only its identifiers. ci.yml passes
-#       package_tests false for an empty package lane. Manual runs, including main's scheduled full run, and releases
-#       pass no plan, so they run both targets in full.
+#       package_tests false for an empty package lane. Manual runs, including main's scheduled full run, pass no plan,
+#       so they run both targets in full.
 #       A hosted lane that selects tests only a native iPhone Duo runs also gets the "App native Duo tests" shard
 #       (TAL-1456, ci/hosted-test-shard): those tests on an iPhone Duo at setup-xcode's IOS_SIMULATOR_DUO_OS, beside the
 #       lane's iPhone 17 shards. A runner image without a compatible Duo skips it with its reason in the summary.
@@ -37,8 +34,7 @@
 # Hosted mode's full-suite jobs are named "App build"/"App build started"/"App hosted tests N"/"App hosted tests"; an
 # explicit hosted lane's are "App selected hosted tests N"/"App selected hosted tests", so a subset never reports under a
 # full-suite name. The build artifact is app-test-build. "App hosted tests" passes only once every shard passed and each
-# planned class ran exactly once; a release reuses main CI's when release-preflight
-# reports it passed.
+# planned class ran exactly once.
 # Each test job boots its simulator while the build runs on another runner (TAL-380): hosted macOS allows five
 # concurrent jobs, and a simulator's first boot beside a build on one three-core runner slowed both. It polls the
 # jobs API for the build's upload from before its boot (TAL-405), and queues only once the build holds a runner
@@ -64,9 +60,6 @@ on:
       package_tests:
         type: boolean
         default: true
-      shards_at_once:
-        type: number
-        default: 4
       package_lane:
         type: string
         default: full
@@ -239,7 +232,6 @@ jobs:
           PLAN: ${{ inputs.plan }}
           HOSTED_LANE: ${{ inputs.hosted_lane }}
           REPETITIONS: ${{ inputs.repetitions }}
-          SHARDS_AT_ONCE: ${{ inputs.shards_at_once }}
           # The package tests' own job beside the build in a selective hosted run takes a slot (TAL-2402).
           PACKAGE_JOB: ${{ inputs.hosted_lane != 'full' && inputs.package_tests }}
         run: |
@@ -270,7 +262,6 @@ jobs:
     if: inputs.mode == 'hosted'
     strategy:
       fail-fast: false
-      max-parallel: ${{ inputs.shards_at_once }}
       matrix:
         include: ${{ fromJSON(needs.build-started.outputs.shards) }}
     runs-on: xcode-27
@@ -443,8 +434,8 @@ jobs:
       # Within it, XCTest's per-test limit fails a hung test by name, with a spindump, and the run goes on: one minute,
       # the shortest XCTest allows and the nearest to the 30 s run-time budget, not its default ten (TAL-2544). The
       # step's limit sits above the slowest measured shard with the one launch recovery the step performs: 14 minutes
-      # of testing at three shards beside the native Duo shard (main run 45094036482), 18 to 19.5 minutes at a
-      # release's two (release run 44252691504), up to about 6 minutes of the render server's settle wait before the
+      # of testing at three shards beside the native Duo shard (main run 45094036482), 18 to 19.5 minutes at two
+      # (run 44252691504), up to about 6 minutes of the render server's settle wait before the
       # first launch (TAL-2705; 11 on the native Duo shard, whose tests take 10), and about 13 minutes of a recovered
       # launch: the faulted launch's 2 to 4 minutes of connect and preparation limits, 4 minutes to reboot and prepare
       # the simulator, and 5 minutes of a starved relaunch before its first test. A shard that recovered once ran out
@@ -705,8 +696,7 @@ jobs:
 
   app-test-gate:
     # The suite's one result: every shard passed and every planned identifier ran exactly once, in its own shard, with
-    # nothing unplanned beside it. A release reuses main CI's "App / App hosted tests" job on the exact release source
-    # rather than testing again (TAL-1550). An explicit lane's gate is app-test-selected-gate, never this job.
+    # nothing unplanned beside it. An explicit lane's gate is app-test-selected-gate, never this job.
     name: App hosted tests
     needs: [build-started, app-test]
     if: inputs.mode == 'hosted' && inputs.hosted_lane == 'full'

@@ -19,17 +19,6 @@ name: Release set
         required: false
         default: ''
         type: string
-      checks:
-        description: release-preflight's checks output, the main CI checks and suites already passed on the source; a dry run
-          reuses none.
-        required: false
-        default: '{}'
-        type: string
-      runs:
-        description: release-preflight's runs output, keyed by the same checks and suites.
-        required: false
-        default: '{}'
-        type: string
   workflow_dispatch:
     inputs:
       request:
@@ -54,11 +43,11 @@ concurrency:
   cancel-in-progress: false
 # Handoffs are this run's Actions artifacts: `artifacts.py put` stages and digests them, the next step uploads
 # them, and `artifacts.py get` (job token, actions: read) downloads only forwarded producer outputs whose run,
-# attempt, source and SHA-256 match. Every gate and build starts as soon as prepare has the plan (TAL-414), except the
-# App's hosted tests, which wait for the other macOS jobs so a release holds at most three (TAL-2396); build-gate joins
-# them all before anything publishes. Relay
-# deploys first, then Web, the App and the feedback bridge image publish at once, then the manifest; the tag job
-# creates the version tags last (releases/README.md).
+# attempt, source and SHA-256 match. A release runs no test suite and no compatibility gate (TAL-2828): CI owns
+# verification, and a release builds, signs and publishes the commit it was given. Every build starts as soon as prepare
+# has the plan (TAL-414); build-gate joins them before anything publishes. Relay deploys first, then Web, the App and the
+# feedback bridge image publish at once, then the manifest; the tag job creates the version tags last
+# (releases/README.md).
 jobs:
   prepare:
     runs-on: ubuntu-latest
@@ -69,10 +58,6 @@ jobs:
       web_changed: ${{ steps.plan.outputs.web_changed }}
       relay_changed: ${{ steps.plan.outputs.relay_changed }}
       app_version: ${{ steps.plan.outputs.app_version }}
-      hosted_tests: ${{ steps.reuse.outputs.hosted_tests }}
-      web_tests: ${{ steps.reuse.outputs.web_tests }}
-      relay_tests: ${{ steps.reuse.outputs.relay_tests }}
-      agent_jobs: ${{ steps.agents.outputs.jobs }}
       artifacts: ${{ steps.store.outputs.artifacts }}
     steps:
     - name: Check publication authority
@@ -110,22 +95,6 @@ jobs:
         if [[ "$DRY_RUN" == true ]]; then options+=(--dry-run); fi
         if [[ -n "$RELEASE_TAG" ]]; then options+=(--release-tag "$RELEASE_TAG"); fi
         "$RELEASE_PYTHON" releases/cli.py prepare --request "$RUNNER_TEMP/request.json" --output "$RUNNER_TEMP/release-plan" "${options[@]}"
-    - name: Reuse main CI's passed suites on the release source, or run them
-      # release-preflight reports which checks passed in main CI on the release source, including daily full runs
-      # (TAL-2409). A suite whose checks all passed is reused; this release runs the others without waiting for CI.
-      id: reuse
-      env:
-        CHECKS: ${{ inputs.checks }}
-        RUNS: ${{ inputs.runs }}
-        RELEASE_PLAN: ${{ runner.temp }}/release-plan/plan.json
-      run: python3 releases/check_results.py reused >> "$GITHUB_OUTPUT"
-    - name: List the selected Web source's supported Agent releases and their shards
-      # One agent-release job per release and shard (TAL-1550, TAL-1599); agent requires exactly these jobs' receipts.
-      id: agents
-      run: |
-        set -euo pipefail
-        jobs=$("$RELEASE_PYTHON" scripts/check-release-agent.py --plan "$RUNNER_TEMP/release-plan/plan.json" --list)
-        echo "jobs=${jobs}" >> "$GITHUB_OUTPUT"
     - name: Stage release-plan for other jobs
       id: store
       run: '"$RELEASE_PYTHON" releases/artifacts.py put release-plan "$RUNNER_TEMP/release-plan"'
@@ -137,293 +106,9 @@ jobs:
         if-no-files-found: error
     env:
       RELEASE_NEEDS: ${{ toJSON(needs) }}
-  app-hosted-tests:
-    # The App's simulator-hosted unit tests (app-tests.yml in hosted mode: the App build and the TalariaTests
-    # shards) on the exact release source whenever the App ships, dry runs included, unless prepare found main CI's to
-    # reuse; build-gate requires one or the other. The contracts job runs the package tests instead (TAL-414).
-    # At most three macOS jobs run in a release (TAL-2396): contracts and the App build run first, two of them, and these
-    # tests start only once both are done, as their build and two shards at a time, three. app-publish follows
-    # build-gate, alone.
-    needs:
-    - prepare
-    - contracts
-    - app-dry-build
-    - app-signed-build
-    if: ${{ !cancelled() && needs.prepare.outputs.app_changed == 'true' && needs.prepare.outputs.hosted_tests != 'true' && needs.contracts.result
-      == 'success' && (needs.app-dry-build.result == 'success' || needs.app-signed-build.result == 'success') }}
-    permissions:
-      contents: read
-      actions: read
-      # app-tests.yml's test job posts failing tests as commit statuses (TAL-673).
-      statuses: write
-    uses: ./.github/workflows/app-tests.yml
-    with:
-      mode: hosted
-      ref: ${{ needs.prepare.outputs.source }}
-      package_tests: false
-      shards_at_once: 2
-  web-tests:
-    # Web's server suite on every storage backend, its frontend checks and its Playwright shards on the exact release
-    # source when Web ships, unless prepare found main CI's to reuse; build-gate requires one or the other (TAL-2396).
-    # The Agent gate runs the sidecar suite against every supported Agent release, so this call leaves it out.
-    needs: prepare
-    if: needs.prepare.outputs.web_changed == 'true' && needs.prepare.outputs.web_tests != 'true'
-    uses: ./.github/workflows/web-verify.yml
-    with:
-      ref: ${{ needs.prepare.outputs.source }}
-      server: true
-      frontend: true
-      sidecar: false
-  relay-tests:
-    # Relay's suite on the exact release source when Relay ships, unless prepare found main CI's to reuse (TAL-2396).
-    needs: prepare
-    if: needs.prepare.outputs.relay_changed == 'true' && needs.prepare.outputs.relay_tests != 'true'
-    uses: ./.github/workflows/relay-verify.yml
-    with:
-      ref: ${{ needs.prepare.outputs.source }}
-  contracts:
-    # macOS: both App contract gates on one runner (TAL-414), each writing its own receipt. currentContracts tests the
-    # selected App against every supported Web source and, when the App ships, runs its whole TalariaKit suite
-    # (app-tests.yml's package tests, which the release's hosted-tests call leaves out); previousAppContracts compiles
-    # the previously released App from Git and tests it against the selected Web. Both spend minutes probing Webs
-    # beside their builds, so they run at once, with `swift test` (TAL-399) or one of them in the simulator; two Apps
-    # from before TAL-399 would share the one simulator, so they take turns. One runner for both, beside the App build,
-    # leaves the hosted tests to follow within the release's three macOS jobs (releases/README.md).
-    needs: prepare
-    runs-on: xcode-27
-    timeout-minutes: 120
-    steps:
-    - uses: actions/checkout@v7
-      with:
-        ref: ${{ needs.prepare.outputs.source }}
-        fetch-depth: 0
-    - uses: ./.github/actions/setup-xcode
-    - uses: ./.github/actions/release-python
-    - uses: ./.github/actions/release-node
-    - name: Restore release-plan
-      env:
-        GH_TOKEN: ${{ github.token }}
-      run: '"$RELEASE_PYTHON" releases/artifacts.py get "$RUNNER_TEMP" release-plan'
-    - name: Select the image's iPhone 17
-      run: |
-        set -euo pipefail
-        hosted=0
-        for app in $(jq -er '.components.app.sourceRevision, .previousAppSource' "$RUNNER_TEMP/release-plan/plan.json"); do
-          git cat-file -e "${app}:app/TalariaKit/Package.swift" 2>/dev/null || hosted=$((hosted + 1))
-        done
-        if (( hosted == 0 )); then
-          echo "Both Apps test their contract classes with swift test; no simulator."
-          exit 0
-        fi
-        # The App's own scripts/test-ios leases, boots and shuts down exactly this simulator (IOS_SIMULATOR_ID; it
-        # never erases a named device), so no pool is set up. The runtime is setup-xcode's IOS_SIMULATOR_OS, as in CI.
-        runtime="com.apple.CoreSimulator.SimRuntime.iOS-${IOS_SIMULATOR_OS//./-}"
-        udid=$(xcrun simctl list devices available --json |
-          jq -er --arg runtime "$runtime" 'first(.devices[$runtime][]? | select(.name == "iPhone 17") | .udid)')
-        echo "Using iPhone 17 ${udid} on ${runtime} for ${hosted} App revision(s) from before TAL-399"
-        printf 'IOS_SIMULATOR_ID=%s\nIOS_SIMULATOR_RUNTIME=%s\nSIMULATOR_APPS=%s\n' "$udid" "$runtime" "$hosted" >> "$GITHUB_ENV"
-    - name: Verify the selected and the previously released App against the Web sources
-      env:
-        TALARIA_TEST_WORKER_COUNT: '1'
-      run: |
-        set -euo pipefail
-        plan="$RUNNER_TEMP/release-plan/plan.json"
-        previous=$(jq -er .previousAppSource "$plan")
-        web=$(jq -er .components.web.sourceRevision "$plan")
-        current() {
-          "$RELEASE_PYTHON" releases/cli.py gate --plan "$plan" --name currentContracts --output "$RUNNER_TEMP/contract-receipts/currentContracts.json" -- \
-            "$RELEASE_PYTHON" scripts/check-release-contracts.py --only app --plan "$plan" --output "$RUNNER_TEMP/current-contracts"
-        }
-        previous_app() {
-          "$RELEASE_PYTHON" releases/cli.py gate --plan "$plan" --name previousAppContracts --output "$RUNNER_TEMP/previous-app-receipts/previousAppContracts.json" -- \
-            "$RELEASE_PYTHON" scripts/check-previous-app.py --app-ref "$previous" --web-ref "$web" --output "$RUNNER_TEMP/previous-app"
-        }
-        failed=()
-        if [[ "${SIMULATOR_APPS:-0}" == 2 ]]; then
-          current > "$RUNNER_TEMP/current-contracts.log" 2>&1 || failed+=(currentContracts)
-          previous_app > "$RUNNER_TEMP/previous-app.log" 2>&1 || failed+=(previousAppContracts)
-        else
-          current > "$RUNNER_TEMP/current-contracts.log" 2>&1 &
-          current_pid=$!
-          previous_app > "$RUNNER_TEMP/previous-app.log" 2>&1 &
-          previous_pid=$!
-          wait "$current_pid" || failed+=(currentContracts)
-          wait "$previous_pid" || failed+=(previousAppContracts)
-        fi
-        for gate in current-contracts previous-app; do
-          echo "::group::${gate} log"
-          cat "$RUNNER_TEMP/${gate}.log"
-          echo "::endgroup::"
-        done
-        # Phase durations (seconds) of the selected Web's pair and the previous App (TAL-414).
-        for result in current-contracts/app-web-0 previous-app; do
-          phases=$(jq -c '.seconds // empty' "$RUNNER_TEMP/${result}/verification.json" 2>/dev/null || true)
-          [[ -z "$phases" ]] || echo "- ${result}: ${phases}" >> "$GITHUB_STEP_SUMMARY"
-        done
-        (( ${#failed[@]} == 0 )) || { echo "::error::${failed[*]} failed; see the log groups above."; exit 1; }
-    - name: Stage contract-receipts for other jobs
-      id: store-current
-      run: '"$RELEASE_PYTHON" releases/artifacts.py put contract-receipts "$RUNNER_TEMP/contract-receipts"'
-    - uses: actions/upload-artifact@v7
-      with:
-        name: ${{ steps.store-current.outputs.handoff_name }}
-        path: ${{ steps.store-current.outputs.handoff_path }}
-        retention-days: 30
-        if-no-files-found: error
-    - name: Stage previous-app-receipts for other jobs
-      id: store
-      run: '"$RELEASE_PYTHON" releases/artifacts.py put previous-app-receipts "$RUNNER_TEMP/previous-app-receipts"'
-    - uses: actions/upload-artifact@v7
-      with:
-        name: ${{ steps.store.outputs.handoff_name }}
-        path: ${{ steps.store.outputs.handoff_path }}
-        retention-days: 30
-        if-no-files-found: error
-    - name: Retain sanitized App contract diagnostics
-      if: always()
-      uses: actions/upload-artifact@v7
-      with:
-        name: release-contract-diagnostics-${{ github.run_attempt }}
-        path: ${{ runner.temp }}/current-contracts
-        retention-days: 30
-        if-no-files-found: ignore
-    - name: Retain sanitized previous App diagnostics
-      if: always()
-      uses: actions/upload-artifact@v7
-      with:
-        name: previous-app-contract-diagnostics-${{ github.run_attempt }}
-        path: ${{ runner.temp }}/previous-app
-        retention-days: 30
-        if-no-files-found: ignore
-    env:
-      RELEASE_NEEDS: ${{ toJSON(needs) }}
-    outputs:
-      artifacts: ${{ steps.store.outputs.artifacts }}
-  component-contracts:
-    # The Web contracts suite, the Web publisher body pin, and Relay publisher fixtures at their selected refs.
-    needs: prepare
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    steps:
-    - uses: actions/checkout@v7
-      with:
-        ref: ${{ needs.prepare.outputs.source }}
-        fetch-depth: 0
-    - uses: ./.github/actions/release-python
-    - uses: ./.github/actions/release-node
-    - name: Restore release-plan
-      env:
-        GH_TOKEN: ${{ github.token }}
-      run: '"$RELEASE_PYTHON" releases/artifacts.py get "$RUNNER_TEMP" release-plan'
-    - name: Verify selected Web and Relay fixture contracts
-      run: '"$RELEASE_PYTHON" scripts/check-release-contracts.py --only fixtures --plan "$RUNNER_TEMP/release-plan/plan.json" --output "$RUNNER_TEMP/component-contracts"'
-    - name: Retain component contract diagnostics
-      if: always()
-      uses: actions/upload-artifact@v7
-      with:
-        name: component-contract-diagnostics-${{ github.run_attempt }}
-        path: ${{ runner.temp }}/component-contracts
-        retention-days: 30
-        if-no-files-found: ignore
-    env:
-      RELEASE_NEEDS: ${{ toJSON(needs) }}
-  agent-release:
-    # One job per supported Agent release of the selected Web source and shard of its sidecar suite (TAL-1550,
-    # TAL-1599), so the gate takes about as long as its slowest shard instead of a whole release. Each runs its release's
-    # probe and image check and its shard's cases with the runner's whole worker budget, and writes its own receipts
-    # through `cli.py gate`; agent joins them.
-    name: agent ${{ matrix.release }} ${{ matrix.shard }}/${{ matrix.shards }}
-    needs: prepare
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        include: ${{ fromJSON(needs.prepare.outputs.agent_jobs) }}
-    steps:
-    - uses: actions/checkout@v7
-      with:
-        ref: ${{ needs.prepare.outputs.source }}
-        fetch-depth: 0
-    - uses: ./.github/actions/release-python
-    - name: Set up Node for the selected server compatibility build
-      uses: actions/setup-node@v7
-      with:
-        node-version-file: web/.nvmrc
-    - name: Install uv (the Agent's locked dependency resolver)
-      run: python3 -m pip install --disable-pip-version-check "uv==0.11.3"
-    - name: Restore release-plan
-      env:
-        GH_TOKEN: ${{ github.token }}
-      run: '"$RELEASE_PYTHON" releases/artifacts.py get "$RUNNER_TEMP" release-plan'
-    - name: Verify recorded Web and Agent identity and this supported Agent release's shard
-      env:
-        # Read-only, for the Agent release API's published-release check.
-        GITHUB_TOKEN: ${{ github.token }}
-        RELEASE: ${{ matrix.release }}
-        SHARD: ${{ matrix.shard }}
-        SHARDS: ${{ matrix.shards }}
-      run: |
-        "$RELEASE_PYTHON" releases/cli.py gate --plan "$RUNNER_TEMP/release-plan/plan.json" --name agentCompatibility --output "$RUNNER_TEMP/agent-compatibility/${RELEASE}.shard-${SHARD}.gate.json" -- \
-          "$RELEASE_PYTHON" scripts/check-release-agent.py --plan "$RUNNER_TEMP/release-plan/plan.json" --release "$RELEASE" --shard "${SHARD}/${SHARDS}" --receipts "$RUNNER_TEMP/agent-compatibility"
-    # The join reads these: each shard's gate receipt and compatibility receipt with the cases it ran.
-    - name: Retain Agent compatibility receipts
-      if: always()
-      uses: actions/upload-artifact@v7
-      with:
-        name: agent-compatibility-${{ matrix.release }}-shard-${{ matrix.shard }}-${{ github.run_attempt }}
-        path: ${{ runner.temp }}/agent-compatibility
-        retention-days: 30
-        if-no-files-found: ignore
-    env:
-      RELEASE_NEEDS: ${{ toJSON(needs) }}
-  agent:
-    # Joins agent-release: a failed shard job skips this one, which fails build-gate. It writes the release's one
-    # agentCompatibility receipt only once every supported release's shards left passing receipts in this run (a rerun
-    # keeps the shards that passed before) and together ran each of that release's sidecar test cases exactly once.
-    needs:
-    - prepare
-    - agent-release
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-    - uses: actions/checkout@v7
-      with:
-        ref: ${{ needs.prepare.outputs.source }}
-        fetch-depth: 0
-    - uses: ./.github/actions/release-python
-    - name: Restore release-plan
-      env:
-        GH_TOKEN: ${{ github.token }}
-      run: '"$RELEASE_PYTHON" releases/artifacts.py get "$RUNNER_TEMP" release-plan'
-    - name: Download every shard's Agent compatibility receipts
-      # The matrix legs share one set of job outputs, so they cannot forward a digest each: gather takes only this run's
-      # artifacts of this workflow source, and the next step checks every receipt's run, source and coverage.
-      env:
-        GH_TOKEN: ${{ github.token }}
-      run: '"$RELEASE_PYTHON" releases/artifacts.py gather agent-compatibility "$RUNNER_TEMP/agent-shards"'
-    - name: Require a passing receipt for every supported Agent release's shards
-      env:
-        JOBS: ${{ needs.prepare.outputs.agent_jobs }}
-      run: |
-        "$RELEASE_PYTHON" releases/cli.py gate --plan "$RUNNER_TEMP/release-plan/plan.json" --name agentCompatibility --output "$RUNNER_TEMP/agent-receipts/agentCompatibility.json" -- \
-          "$RELEASE_PYTHON" scripts/check-release-agent.py --plan "$RUNNER_TEMP/release-plan/plan.json" --expect "$JOBS" --receipts "$RUNNER_TEMP/agent-shards"
-    - name: Stage agent-receipts for other jobs
-      id: store
-      run: '"$RELEASE_PYTHON" releases/artifacts.py put agent-receipts "$RUNNER_TEMP/agent-receipts"'
-    - uses: actions/upload-artifact@v7
-      with:
-        name: ${{ steps.store.outputs.handoff_name }}
-        path: ${{ steps.store.outputs.handoff_path }}
-        retention-days: 30
-        if-no-files-found: error
-    env:
-      RELEASE_NEEDS: ${{ toJSON(needs) }}
-    outputs:
-      artifacts: ${{ steps.store.outputs.artifacts }}
   relay-build:
-    # Builds consume only the release plan, so they run alongside the gates and each other; build-gate
-    # joins every gate and build before anything publishes (TAL-319).
+    # Builds consume only the release plan, so they run alongside each other; build-gate joins every build before
+    # anything publishes (TAL-319).
     needs: prepare
     if: needs.prepare.outputs.relay_changed == 'true'
     runs-on: ubuntu-latest
@@ -455,7 +140,7 @@ jobs:
       artifacts: ${{ steps.store.outputs.artifacts }}
   bridge-build:
     # The Relay release's feedback bridge image, in its own job beside relay-build so it never lengthens it. Builds
-    # consume only the release plan; build-gate joins every gate and build before anything publishes.
+    # consume only the release plan; build-gate joins every build before anything publishes.
     needs: prepare
     if: needs.prepare.outputs.relay_changed == 'true'
     runs-on: ubuntu-latest
@@ -502,8 +187,8 @@ jobs:
     outputs:
       artifacts: ${{ steps.store.outputs.artifacts }}
   web-build:
-    # Builds consume only the release plan, so they run alongside the gates and each other; build-gate
-    # joins every gate and build before anything publishes (TAL-319).
+    # Builds consume only the release plan, so they run alongside each other; build-gate joins every build before
+    # anything publishes (TAL-319).
     needs: prepare
     if: needs.prepare.outputs.web_changed == 'true'
     runs-on: ubuntu-latest
@@ -573,8 +258,8 @@ jobs:
     outputs:
       artifacts: ${{ steps.store.outputs.artifacts }}
   app-dry-build:
-    # macOS: unsigned xcodebuild archive. Builds consume only the release plan; build-gate joins every gate and build
-    # before anything publishes.
+    # macOS: unsigned xcodebuild archive. Builds consume only the release plan; build-gate joins every build before
+    # anything publishes.
     needs: prepare
     if: inputs.dry_run && needs.prepare.outputs.app_changed == 'true'
     runs-on: xcode-27
@@ -653,7 +338,7 @@ jobs:
     env:
       RELEASE_NEEDS: ${{ toJSON(needs) }}
   app-signed-build:
-    # Builds consume only the release plan; build-gate joins every gate and build before anything publishes (TAL-319).
+    # Builds consume only the release plan; build-gate joins every build before anything publishes (TAL-319).
     needs: prepare
     if: ${{ !inputs.dry_run && needs.prepare.outputs.app_changed == 'true' }}
     uses: ./.github/workflows/ios-release-build.yml
@@ -710,7 +395,7 @@ jobs:
   web-publish:
     # npm first (trusted publishing needs this GitHub-hosted job's OIDC token), then GHCR once npm's readback
     # matches the built tarballs. A retry accepts npm versions already published with identical bytes. It follows the
-    # Relay deployment, since the new Web was never tested against the previous Relay, and runs beside app-publish.
+    # Relay deployment the new Web expects, and runs beside app-publish.
     needs:
     - prepare
     - build-gate
@@ -839,8 +524,7 @@ jobs:
       artifacts: ${{ steps.store.outputs.artifacts }}
   app-publish:
     name: Publish iOS app
-    # Beside web-publish, after the Relay deployment: the new App was tested against every supported Web, but never
-    # against the previous Relay (TAL-414).
+    # Beside web-publish, after the Relay deployment the new App expects (TAL-414).
     needs:
     - prepare
     - build-gate
@@ -1018,13 +702,6 @@ jobs:
   build-gate:
     needs:
     - prepare
-    - contracts
-    - component-contracts
-    - agent-release
-    - agent
-    - app-hosted-tests
-    - web-tests
-    - relay-tests
     - relay-build
     - bridge-build
     - web-build
@@ -1036,7 +713,7 @@ jobs:
     # The workflow revision's tooling joins the jobs (TAL-2396).
     - uses: actions/checkout@v7
     - uses: ./.github/actions/release-python
-    - name: Require every selected build and compatibility gate
+    - name: Require every selected build
       env:
         RELEASE_NEEDS: ${{ toJSON(needs) }}
         DRY_RUN: ${{ inputs.dry_run }}
@@ -1052,24 +729,3 @@ jobs:
       RELEASE_NEEDS: ${{ toJSON(needs) }}
     outputs:
       artifacts: ${{ steps.store.outputs.artifacts }}
-  timeline:
-    # Measurement only (TAL-414): every job's queue, run and finish time from the run's start, in the step summary,
-    # after the candidate or the release's tags. It reads the run's jobs and never gates anything.
-    needs:
-    - candidate
-    - tag
-    if: always()
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read
-      actions: read
-    steps:
-    - uses: actions/checkout@v7
-      with:
-        sparse-checkout: releases
-    - name: Record the run's job timeline
-      continue-on-error: true
-      env:
-        GH_TOKEN: ${{ github.token }}
-      run: python3 releases/timeline.py | tee -a "$GITHUB_STEP_SUMMARY"

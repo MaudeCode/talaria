@@ -1,0 +1,3 @@
+{
+  "skip": "CI and release workflow only: pull requests run a lean test set and a release only builds and publishes."
+}
