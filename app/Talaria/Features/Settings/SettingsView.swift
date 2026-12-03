@@ -5,12 +5,14 @@ import UserNotifications
 /// The Settings modal's navigation: pages push over the category list at compact width; at regular width (the unfolded
 /// Duo, iPad) the list sits in a leading column beside the open page, the first category open by default (TAL-2845).
 /// `path` is the modal's route either way: its first pane is the list's selection, the rest the open page's stack.
+/// The list's search lives here too, so the query survives the list moving between layouts.
 struct SettingsNavigation<Root: View, Page: View>: View {
     @Binding var path: [SettingsPane]
     let close: () -> Void
-    @ViewBuilder let root: (Binding<SettingsPane?>) -> Root
+    @ViewBuilder let root: (Binding<SettingsPane?>, SidebarSearchPull) -> Root
     @ViewBuilder let page: (SettingsPane) -> Page
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @State private var search = SidebarSearchPull()
 
     static var firstPane: SettingsPane { .category(SettingsCategory.rootCategories[0]) }
 
@@ -22,13 +24,13 @@ struct SettingsNavigation<Root: View, Page: View>: View {
         // view overlays its list on the page or collapses it behind a sidebar button.
         HStack(spacing: 0) {
             if regular {
-                NavigationStack { closable(root(selection(regular: true))) }
+                NavigationStack { closable(root(selection(regular: true), search)) }
                     .frame(width: 300)
                 Divider().ignoresSafeArea()
             }
             NavigationStack(path: regular ? Binding { openPath } set: { path = $0.isEmpty ? [openPath[0]] : $0 } : $path) {
                 Group {
-                    if regular { Color.clear } else { closable(root(selection(regular: false))) }
+                    if regular { Color.clear } else { closable(root(selection(regular: false), search)) }
                 }
                 .navigationDestination(for: SettingsPane.self) { pane in
                     if regular {
@@ -82,12 +84,16 @@ struct SettingsView: View {
     var profileName: String?
     var serverName: String?
     @Binding var selection: SettingsPane?
-    @State private var search = SidebarSearchPull()
+    /// The search `SettingsNavigation` keeps across layouts; a list hosted on its own keeps its own.
+    var navigationSearch: SidebarSearchPull?
+    @State private var ownSearch = SidebarSearchPull()
     @State private var notificationStatus: UNAuthorizationStatus?
     /// The rereads a write or a return to the app starts; closing Settings cancels them.
     @State private var reads = ScreenReads()
     @AppStorage(AppTheme.storageKey) private var appThemeRawValue = AppTheme.system.rawValue
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+
+    private var search: SidebarSearchPull { navigationSearch ?? ownSearch }
 
     var body: some View {
         ServerSettingsScope(server: server) { store in directory(store) }.id(server)
@@ -96,7 +102,7 @@ struct SettingsView: View {
     private func directory(_ settingsStore: ServerSettingsStore) -> some View {
         VStack(spacing: 0) {
             if search.isSearchPresented {
-                SettingsPickerSearchField(text: $search.text, prompt: "Search settings", clearLabel: "Close search",
+                SettingsPickerSearchField(text: Bindable(search).text, prompt: "Search settings", clearLabel: "Close search",
                                           autofocus: true) {
                     search.text = ""
                     search.isSearchPresented = false

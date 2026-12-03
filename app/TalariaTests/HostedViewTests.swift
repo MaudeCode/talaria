@@ -1517,6 +1517,24 @@ final class SettingsRootHostedTests: XCTestCase {
         XCTAssertTrue(covered, "The page replaces the list")
     }
 
+    func testFoldingKeepsTheSettingsSearch() async throws {
+        let (_, window) = try await openSettings(size: HostedSize.duoInner)
+        let field = try await openSettingsSearch(in: window)
+        field.insertText("theme")
+        let result = "settings-search-\(SettingsIndex.appearanceTheme.id)"
+        _ = try await requireElement(in: window) { HostedAccessibility.identifier(of: $0) == result }
+        window.traitOverrides.horizontalSizeClass = .compact
+        // At compact width the open page covers the list and its search.
+        let covered = await awaitCondition { window.firstView(ofType: UITextField.self) { $0.placeholder == "Search settings" } == nil }
+        XCTAssertTrue(covered, "The open page covers the list at compact width")
+        window.traitOverrides.horizontalSizeClass = .regular
+        let kept = await awaitCondition {
+            window.firstView(ofType: UITextField.self) { $0.placeholder == "Search settings" }?.text == "theme"
+                && HostedAccessibility.element(in: window, identifier: result) != nil
+        }
+        XCTAssertTrue(kept, "The list returns beside the page with its query and results")
+    }
+
     func testFoldingKeepsAPageOpenedWithoutARoute() async throws {
         let window = try hostWindow(SettingsNavigationHarness(), size: HostedSize.duoInner)
         let link = try await requireElement(in: window) { $0.accessibilityLabel == "Open nested" }
@@ -1541,7 +1559,7 @@ private struct SettingsNavigationHarness: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     var body: some View {
-        SettingsNavigation(path: $path, close: {}) { _ in
+        SettingsNavigation(path: $path, close: {}) { _, _ in
             Text("Settings list")
         } page: { _ in
             NavigationLink("Open nested") { NestedPage() }

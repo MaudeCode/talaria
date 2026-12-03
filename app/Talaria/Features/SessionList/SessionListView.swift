@@ -2623,10 +2623,10 @@ struct SessionListView: View {
 
     private var settingsNavigationStack: some View {
         ServerSettingsScope(server: server) { _ in
-            SettingsNavigation(path: $settingsPath, close: { isPresentingSettings = false }) { selection in
+            SettingsNavigation(path: $settingsPath, close: { isPresentingSettings = false }) { selection, search in
                 SettingsView(server: server, profileName: viewModel.activeProfileDisplayName,
                     serverName: authManager.servers.first { $0.id == authManager.activeServerID }?.displayName,
-                    selection: selection)
+                    selection: selection, navigationSearch: search)
             } page: { pane in
                 SettingsPaneView(authManager: authManager, server: server, pane: pane,
                     feedback: feedback,
