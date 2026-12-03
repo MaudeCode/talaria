@@ -620,8 +620,8 @@ final class ScreenGalleryHostedTests: XCTestCase {
     /// the status column.
     private func updatingSheet(_ state: String) async throws {
         var record = try UpdatingFixture().progress(state)
-        if record["active"] as? Bool == true {
-            // A running update's elapsed time counts from its start to now.
+        if record["finished_at"] is NSNull {
+            // An unfinished update's elapsed time counts from its start to now.
             record["started_at"] = Date(timeIntervalSinceNow: -95).formatted(.iso8601)
         }
         let updates = try await updatingCenter(showing: record)

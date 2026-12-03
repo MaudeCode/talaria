@@ -157,8 +157,9 @@ private struct UpdatingRecordContent: View {
                     .font(.system(size: 56))
                     .foregroundStyle(.green)
                     .accessibilityHidden(true)
-                Text(verbatim: [UpdateTarget(rawValue: record.target ?? "")?.displayName ?? record.title, record.toVersion]
-                    .compactMap { $0 }.joined(separator: " "))
+                // Without `to_version`, the server's last step names the version it verified.
+                Text(verbatim: record.toVersion.map { "\(UpdateTarget(rawValue: record.target ?? "")?.displayName ?? record.title) \($0)" }
+                    ?? steps.last?.label ?? record.title)
                     .font(.title3.weight(.semibold))
                 if let duration = updatingElapsed(record, now: .now) {
                     Text("Updated in \(duration)")
@@ -402,10 +403,10 @@ private func updatingDuration(_ seconds: TimeInterval) -> String {
     Duration.seconds(max(0, seconds.rounded())).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .narrow))
 }
 
-/// How long the update has run: until now while it runs, else until its record last changed.
+/// How long the update has run: until the server's `finished_at`, or until now while it can still move on.
 private func updatingElapsed(_ record: UpdateNotificationRecord, now: Date) -> String? {
     guard let start = record.startedAt.flatMap(UpdateNotificationTimestamp.date(from:)) else { return nil }
-    let end = record.active ? now : UpdateNotificationTimestamp.date(from: record.updatedAt) ?? now
+    let end = record.finishedAt.flatMap(UpdateNotificationTimestamp.date(from:)) ?? now
     return updatingDuration(end.timeIntervalSince(start))
 }
 

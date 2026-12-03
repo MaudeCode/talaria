@@ -346,7 +346,8 @@ public final class UpdateNotificationCenterViewModel {
             updating = tracked
             switch tracked.closeBehavior {
             case .auto, .close:
-                trackedUpdate = nil
+                // Until the apply request returns, its handler owns the outcome: a confirmation it shows stops tracking.
+                if trackedUpdate?.requestSettled == true { trackedUpdate = nil }
             case .none, .restartLater:
                 // The server still knows where the update is. Only a loss of that evidence can time out.
                 trackedUpdate?.deadline = now().advanced(by: Self.updateTrackingTimeout)

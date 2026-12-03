@@ -284,12 +284,17 @@ final class UpdateSummaryTests: APIClientTestCase {
     @MainActor
     func testUpdatingWaitShowsEachBlockerAndRestartNowPerformsTheServerAction() async throws {
         let sample = try UpdatingFixture()
-        let waiting = try sample.progress("waiting")
+        var waiting = try sample.progress("waiting")
+        // The wait has no `finished_at`, so its clock keeps running although the record is not `active`.
+        waiting["started_at"] = Date(timeIntervalSinceNow: -3_700).formatted(.iso8601)
         let recordID = try XCTUnwrap(waiting["id"] as? String)
         let action = try XCTUnwrap((waiting["actions"] as? [[String: Any]])?.first)
         let actionID = try XCTUnwrap(action["id"] as? String)
         let performed = LockedTestValue<[String]>([])
         let (window, updates) = try await hostUpdating(waiting, performed: performed)
+        _ = try await requireElement(in: window, "The waiting update's elapsed time counts to now") {
+            $0.accessibilityLabel?.hasSuffix(" · 1h 1m 40s") == true || $0.accessibilityLabel?.hasSuffix(" · 1h 1m 41s") == true
+        }
         let chips = HostedAccessibility.elements(in: window).filter { HostedAccessibility.identifier(of: $0) == "updating-restart-wait" }
         let waits = try XCTUnwrap(waiting["restart_waiting_for"] as? [[String: Any]])
         XCTAssertEqual(chips.compactMap(\.accessibilityLabel), waits.compactMap { $0["label"] as? String })
@@ -371,6 +376,48 @@ final class UpdateSummaryTests: APIClientTestCase {
 
         let dismissed = await awaitCondition { updates.completedUpdateID == id && window.rootViewController?.presentedViewController == nil }
         XCTAssertTrue(dismissed)
+    }
+
+    /// A success without `to_version`, from a retained server, still names the version its last step verified.
+    @MainActor
+    func testASuccessWithoutAToVersionShowsTheVerifiedStep() async throws {
+        let finished = try UpdatingFixture().record(phase: "succeeded")
+        XCTAssertNil(finished["to_version"])
+        let verified = try XCTUnwrap((finished["steps"] as? [[String: Any]])?.last?["label"] as? String)
+        let (window, _) = try await hostUpdating(finished)
+        let done = try XCTUnwrap(HostedAccessibility.element(in: window, identifier: "updating-done"))
+        XCTAssertEqual(done.accessibilityLabel, verified)
+    }
+
+    /// A poll can show the record waiting for confirmation before the apply request returns; the confirmation it
+    /// returns then closes the Updating sheet, so the Settings alert is not covered.
+    @MainActor
+    func testAConfirmationSeenBeforeTheApplyRequestReturnsClosesTheSheet() async throws {
+        let sample = try UpdatingFixture()
+        var confirming = try sample.progress("installing")
+        confirming.merge(["phase": "awaiting_confirmation", "active": false, "presents_dialog": false, "dialog_close": "close"]) { $1 }
+        let inbox = try sample.envelope(confirming, asTabUpdate: true)
+        let apply = DeferredRequests()
+        let client = deferredClient { request in
+            switch request.request.url?.path {
+            case "/api/updates/apply": _ = apply.append(request)
+            case "/api/update-notifications": request.complete(withJSON: inbox)
+            default:
+                XCTFail("Unexpected request: \(request.request)")
+                request.complete(withJSON: "{}", statusCode: 404)
+            }
+        }
+        let updates = UpdateNotificationCenterViewModel(server: client.baseURL, client: client)
+        let model = ServerUpdateModel(client: client)
+        let updating = Task { await model.apply(notifications: updates) }
+        defer { updating.cancel() }
+        try await pollUntil { apply.count == 1 }
+        await updates.refresh()
+        XCTAssertEqual(updates.updating?.phase, "awaiting_confirmation")
+
+        apply.request(at: 0).complete(withJSON: #"{"ok":false,"confirmation_required":true,"candidate_revision":"abc1234","message":"Confirm this revision."}"#)
+        await updating.value
+        XCTAssertNil(updates.updating, "The confirmation the request returned closes the sheet")
     }
 
     @MainActor

@@ -396,6 +396,8 @@ public struct UpdateNotificationRecord: Decodable, Equatable, Identifiable, Send
     public let fromVersion: String?
     public let toVersion: String?
     public let startedAt: String?
+    /// TAL-2842: when the update reached its outcome; nil while it can still move on, such as while a restart waits.
+    public let finishedAt: String?
     public let failureSummary: String?
     public let failureReasons: [FailureReason]?
     public let presentsDialog: Bool?
