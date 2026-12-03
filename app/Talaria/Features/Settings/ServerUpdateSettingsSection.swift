@@ -75,7 +75,7 @@ struct ServerUpdateSettingsSection: View {
                 if scrollAnchor == .setting(.systemUpdateSummary),
                    model.updateTargets?.webui?.offersSummary != true, model.updateTargets?.agent?.offersSummary != true {
                     SettingsInfoRow(title: SettingsIndex.systemUpdateSummary.title,
-                                    value: String(localized: "Not Available on This Server"))
+                                    value: String(localized: "Not available on this server"))
                 }
                 SettingsToggleRow(title: SettingsIndex.systemScreen.title, systemImage: "display", isOn: $showsScreen,
                                   accessibilityIdentifier: SettingsIndex.systemScreen.id)
@@ -118,7 +118,7 @@ struct ServerUpdateSettingsSection: View {
         }
         .alert("Create Agent-home backup?", isPresented: isConfirmingBackup, presenting: backupConfirmation) { status in
             Button("Cancel", role: .cancel) {}
-            Button("Create Backup") {
+            Button("Create backup") {
                 Task { await backup.apply(.create, on: server, confirmed: status) }
             }
         } message: { status in
@@ -132,7 +132,7 @@ struct ServerUpdateSettingsSection: View {
         }
         .alert("Replace recovery backup?", isPresented: $isReplacingRecoveryBackup) {
             Button("Cancel", role: .cancel) {}
-            Button("Choose Archive") { showsRestoreImporter = true }
+            Button("Choose archive") { showsRestoreImporter = true }
         } message: {
             Text("Staging a new archive removes the current recovery backup from the server. Download it first if you need to keep it.")
         }
@@ -376,7 +376,7 @@ private extension ServerUpdateSettingsSection {
             }
             updateProblem(for: .agent)
         } else if scrollAnchor == .setting(.systemHermesAgent) {
-            SettingsInfoRow(title: SettingsIndex.systemHermesAgent.title, value: String(localized: "Not Available on This Server"))
+            SettingsInfoRow(title: SettingsIndex.systemHermesAgent.title, value: String(localized: "Not available on this server"))
         }
     }
 
@@ -439,7 +439,7 @@ private extension ServerUpdateSettingsSection {
             }
         case .applying, .idle, .agentConfirmation:
             if target == .webui, !webUpdateAvailable, scrollAnchor == .setting(.systemUpdate) {
-                SettingsInfoRow(title: SettingsIndex.systemUpdate.title, value: String(localized: "Not Available on This Server"))
+                SettingsInfoRow(title: SettingsIndex.systemUpdate.title, value: String(localized: "Not available on this server"))
             }
         }
     }

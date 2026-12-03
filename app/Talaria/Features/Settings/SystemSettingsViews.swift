@@ -29,7 +29,7 @@ struct SiriShortcutsSettingsView: View {
                 title: String(localized: "Siri & Shortcuts"),
                 help: String(localized: """
                 Run Talaria actions like New Chat from Siri, Spotlight, the Lock Screen, or the iPhone Action \
-                button. Open Talaria Settings to manage its Siri & Search options. To assign an action to the Action \
+                button. Open Talaria settings to manage its Siri & Search options. To assign an action to the Action \
                 button, open the iOS Settings app, choose Action Button, then Shortcut, and pick a Talaria action.
                 """)
             ) {
@@ -60,7 +60,7 @@ struct DataStorageSettingsView: View {
     var body: some View {
         SettingsCategoryPage(category: .dataAndStorage) {
             SettingsSection(
-                title: String(localized: "Offline Data"),
+                title: String(localized: "Offline data"),
                 help: String(localized: """
                 Cached sessions and messages are kept for offline viewing. Clearing removes this server's cache only \
                 — other servers and the Hermes server are not affected.
@@ -80,7 +80,7 @@ struct DataStorageSettingsView: View {
         }
         .alert("Clear this server's cache?", isPresented: $isConfirmingClearCache) {
             Button("Cancel", role: .cancel) {}
-            Button("Clear Cache", role: .destructive) {
+            Button("Clear cache", role: .destructive) {
                 Task { await clearOfflineCache() }
             }
         } message: {
@@ -220,7 +220,7 @@ struct AcknowledgementsView: View {
 
     var body: some View {
         SettingsPage(title: SettingsIndex.aboutAcknowledgements.title) {
-            SettingsSection(title: String(localized: "Open Source")) {
+            SettingsSection(title: String(localized: "Open source")) {
                 ForEach(Self.acknowledgements) { acknowledgement in
 
                     NavigationLink {

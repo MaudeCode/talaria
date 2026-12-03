@@ -52,7 +52,7 @@ struct RelayConnectionManagementView: View {
                 Signing out stops remote Live Activities and alerts. Your server settings stay on this iPhone.
                 """)
             ) {
-                SettingsButton(String(localized: "Sign Out of Talaria Relay"), role: .destructive) {
+                SettingsButton(String(localized: "Sign out of Talaria Relay"), role: .destructive) {
                     isConfirmingDisconnect = true
                 }
                 .disabled(isBusy || credentials == nil)
@@ -64,7 +64,7 @@ struct RelayConnectionManagementView: View {
         .task { await loadCredentials() }
         .alert(
             unenrollmentAccount.map { String(localized: "Unenroll \($0.displayName)?") }
-                ?? String(localized: "Unenroll Server?"),
+                ?? String(localized: "Unenroll server?"),
             isPresented: $isPresentingUnenrollment,
             presenting: unenrollmentAccount
         ) { account in
@@ -73,7 +73,7 @@ struct RelayConnectionManagementView: View {
             }
             .accessibilityIdentifier("settings-unenroll-this-iphone")
 
-            Button("All Devices", role: .destructive) {
+            Button("All devices", role: .destructive) {
                 Task { await unenroll(account, scope: .allDevices) }
             }
             .accessibilityIdentifier("settings-unenroll-all-devices")
@@ -83,12 +83,12 @@ struct RelayConnectionManagementView: View {
             Text("Choose whether \(account.displayName) stops sending relay updates to this iPhone or every device on this Talaria Relay account.")
         }
         .alert(
-            "Revoke Publisher Keys?",
+            "Revoke publisher keys?",
             isPresented: $isConfirmingKeyRevocation,
             presenting: revocationAccount
         ) { server in
             Button("Cancel", role: .cancel) {}
-            Button("Revoke Keys", role: .destructive) {
+            Button("Revoke keys", role: .destructive) {
                 Task { await revokeKeys(server) }
             }
             .accessibilityIdentifier("settings-confirm-relay-key-revocation")
@@ -97,7 +97,7 @@ struct RelayConnectionManagementView: View {
         }
         .alert("Sign out of Talaria Relay?", isPresented: $isConfirmingDisconnect) {
             Button("Cancel", role: .cancel) {}
-            Button("Sign Out", role: .destructive) {
+            Button("Sign out", role: .destructive) {
                 Task { await disconnect() }
             }
         } message: {
@@ -126,8 +126,8 @@ struct RelayConnectionManagementView: View {
                     }
                     .buttonStyle(.borderless)
                     .disabled(isBusy)
-                    .help("Revoke Publisher Keys")
-                    .accessibilityLabel("Revoke Publisher Keys for \(server.displayName)")
+                    .help("Revoke publisher keys")
+                    .accessibilityLabel("Revoke publisher keys for \(server.displayName)")
                     .accessibilityIdentifier("settings-revoke-relay-keys-\(server.id)")
                 }
             }

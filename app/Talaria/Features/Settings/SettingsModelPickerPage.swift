@@ -68,16 +68,16 @@ struct SettingsModelPickerPage<Leading: View>: View {
             SettingsPickerSearchField(text: $catalog.searchText, prompt: "Search models", clearLabel: "Clear model search", trailing: {
                 Menu {
                     SettingsPickerRow(title: String(localized: "Provider"), systemImage: "server.rack", selection: $catalog.providerID, isMenuItem: true) {
-                        Text("All Providers").tag("")
+                        Text("All providers").tag("")
                         ForEach(catalog.providers) { provider in Text(provider.label).tag(provider.id) }
                     }
-                    SettingsToggleRow(title: String(localized: "Favorites Only"), systemImage: "star", isOn: $catalog.favoritesOnly, isMenuItem: true)
-                    SettingsToggleRow(title: String(localized: "Show Hidden"), systemImage: "eye", isOn: $catalog.showHidden, isMenuItem: true)
+                    SettingsToggleRow(title: String(localized: "Favorites only"), systemImage: "star", isOn: $catalog.favoritesOnly, isMenuItem: true)
+                    SettingsToggleRow(title: String(localized: "Show hidden"), systemImage: "eye", isOn: $catalog.showHidden, isMenuItem: true)
                 } label: {
                     Image(systemName: "line.3.horizontal.decrease.circle")
                         .frame(minWidth: 44, minHeight: 44)
                 }
-                .accessibilityLabel("Filter Models")
+                .accessibilityLabel("Filter models")
             })
             if let error = catalog.preferenceError { SettingsErrorFootnote(SettingsErrorText(error)) }
             if let error = catalog.errorMessage, !catalog.groups.isEmpty { SettingsErrorFootnote(SettingsErrorText(error)) }
@@ -153,7 +153,7 @@ struct SettingsModelPickerPage<Leading: View>: View {
             }
         } else if let loadError = catalog.errorMessage, catalog.groups.isEmpty {
             SettingsSection(title: String(localized: "Models")) {
-                Label("Could Not Load Models", systemImage: "exclamationmark.triangle")
+                Label("Could not load models", systemImage: "exclamationmark.triangle")
                     .font(.subheadline.weight(.semibold))
 
                 Text(loadError)
@@ -162,7 +162,7 @@ struct SettingsModelPickerPage<Leading: View>: View {
             }
         } else if catalog.groups.isEmpty {
             SettingsSection(title: String(localized: "Models")) {
-                Label("No Matching Models", systemImage: "magnifyingglass")
+                Label("No matching models", systemImage: "magnifyingglass")
                     .font(.subheadline.weight(.semibold))
 
                 Text("Try a different model name or ID.")
@@ -252,7 +252,7 @@ struct SettingsModelPickerPage<Leading: View>: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("settings-model-visibility-\(model.id)")
-                    .accessibilityLabel(model.isHidden ? String(localized: "Unhide Model") : String(localized: "Hide Model"))
+                    .accessibilityLabel(model.isHidden ? String(localized: "Unhide model") : String(localized: "Hide model"))
                     .accessibilityValue(model.displayName)
                 }
             }
@@ -265,11 +265,11 @@ struct SettingsModelPickerPage<Leading: View>: View {
                                  placeholder: String(localized: "Custom model ID"), autocapitalization: .never)
             if onSaveCustomOption != nil {
                 SettingsPickerRow(title: String(localized: "Provider"), systemImage: "server.rack", selection: $customProviderID) {
-                    Text("Server Default").tag("")
+                    Text("Server default").tag("")
                     ForEach(catalog.providers) { provider in Text(provider.label).tag(provider.id) }
                 }
             }
-            ModelPickerButton(String(localized: "Save Custom Model"), isLoading: isSavingCustom) {
+            ModelPickerButton(String(localized: "Save custom model"), isLoading: isSavingCustom) {
                 Task {
                     isSavingCustom = true
                     let id = customModel.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -302,10 +302,10 @@ struct SettingsModelPickerPage<Leading: View>: View {
     @ViewBuilder
     private func preferenceActions(_ model: ModelCatalogOption) -> some View {
         if model.preferencesEditable {
-            Button(model.isFavorite ? String(localized: "Remove from Favorites") : String(localized: "Add to Favorites"), systemImage: model.isFavorite ? "star.slash" : "star") {
+            Button(model.isFavorite ? String(localized: "Remove from favorites") : String(localized: "Add to favorites"), systemImage: model.isFavorite ? "star.slash" : "star") {
                 Task { await catalog.toggleFavorite(model) }
             }
-            Button(model.isHidden ? String(localized: "Unhide Model") : String(localized: "Hide Model"), systemImage: model.isHidden ? "eye" : "eye.slash") {
+            Button(model.isHidden ? String(localized: "Unhide model") : String(localized: "Hide model"), systemImage: model.isHidden ? "eye" : "eye.slash") {
                 Task { await catalog.toggleHidden(model) }
             }
         }

@@ -72,7 +72,7 @@ final class ScreenGalleryHostedTests: XCTestCase {
             let link = try await requireElementScrolling(in: window, "\(setting.title) is missing its iOS Settings link") {
                 HostedAccessibility.identifier(of: $0) == id
             }
-            XCTAssertEqual(link.accessibilityLabel, "Open iOS Notification Settings")
+            XCTAssertEqual(link.accessibilityLabel, "Open iOS notification settings")
             attachHostedScreenshot(window, name: "notification-link-\(setting.id)")
         }
     }
@@ -81,7 +81,7 @@ final class ScreenGalleryHostedTests: XCTestCase {
         let scenario = NotificationSettingsScenario(status: .authorized)
         let window = try notificationSettingsWindow(scenario)
         _ = try await requireElement(in: window, label: "iOS notifications allowed.")
-        XCTAssertFalse(HostedAccessibility.labels(in: window).contains("Open iOS Notification Settings"))
+        XCTAssertFalse(HostedAccessibility.labels(in: window).contains("Open iOS notification settings"))
     }
 
     func testRelayTestNotificationQueuesAnAlert() async throws {
@@ -265,7 +265,7 @@ final class ScreenGalleryHostedTests: XCTestCase {
         }
         UserDefaults.standard.removeObject(forKey: key)
         UserDefaults.standard.removeObject(forKey: unconfirmedKey)
-        let (window, control) = try await relaySettingsSwitch("Session Alert Sounds")
+        let (window, control) = try await relaySettingsSwitch("Session alert sounds")
         XCTAssertTrue(control.isOn)
         attachHostedScreenshot(window, name: "session-alert-sounds-on")
 
@@ -378,7 +378,7 @@ final class ScreenGalleryHostedTests: XCTestCase {
         })
         _ = try await requireElement(in: window) { $0.accessibilityLabel?.contains("Fixture log access refused") == true }
         attachHostedScreenshot(window, name: "settings-logs-refused")
-        HostedAccessibility.activate(try await requireElement(in: window, label: "Try Again"))
+        HostedAccessibility.activate(try await requireElement(in: window, label: "Try again"))
         _ = try await requireElement(in: window, label: "Bootstrap has not written a log yet.")
         attachHostedScreenshot(window, name: "settings-logs-empty")
     }
@@ -412,7 +412,7 @@ final class ScreenGalleryHostedTests: XCTestCase {
     func testFallbackModelsRenderTheServersVerdicts() async throws {
         let view = try fallbackView("mixed")
         let entries = try XCTUnwrap(view["entries"] as? [[String: Any]])
-        let states = ["ready": "Ready", "config": "Check Configuration", "auth": "Needs Credentials"]
+        let states = ["ready": "Ready", "config": "Check configuration", "auth": "Needs credentials"]
         try await renderHostedPage("settings-fallback-models") {
             NavigationStack { ModelsSettingsView(server: server) }
         } prepare: { window in
@@ -482,7 +482,7 @@ final class ScreenGalleryHostedTests: XCTestCase {
             _ = try await requireElement(in: window) {
                 HostedAccessibility.identifier(of: $0) == "settings-profile-detail-assistant-name"
             }
-            let actions = try await hostedMenuActions("Actions", readyAction: "Use This Profile", in: window)
+            let actions = try await hostedMenuActions("Actions", readyAction: "Use this profile", in: window)
             XCTAssertFalse(actions.contains { $0.title == "Delete" }, "The default profile cannot be deleted")
             attachHostedScreenshot(window, name: "profiles-detail-\(variant.name)")
             if variant.textSize.isAccessibilityCategory {
@@ -494,7 +494,7 @@ final class ScreenGalleryHostedTests: XCTestCase {
             }
             let edit = try XCTUnwrap(HostedAccessibility.toolbarAction("Edit", in: window))
             HostedAccessibility.activate(edit)
-            _ = try await requireElement(in: window, label: "Display Name")
+            _ = try await requireElement(in: window, label: "Display name")
         }
     }
 
@@ -508,7 +508,7 @@ final class ScreenGalleryHostedTests: XCTestCase {
 
         field.text = "nonmatching query"
         field.sendActions(for: .editingChanged)
-        _ = try await requireElement(in: window, label: "No Matching Profiles")
+        _ = try await requireElement(in: window, label: "No matching profiles")
 
         field.text = "Fixture Model"
         field.sendActions(for: .editingChanged)
@@ -541,7 +541,7 @@ final class ScreenGalleryHostedTests: XCTestCase {
         _ = try await requireElement(in: window) { HostedAccessibility.identifier(of: $0) == "settings-profile-detail-name" }
         XCTAssertNil(HostedAccessibility.elements(in: window).first { HostedAccessibility.identifier(of: $0) == "settings-profile-detail-assistant-name" })
         HostedAccessibility.activate(try XCTUnwrap(HostedAccessibility.toolbarAction("Edit", in: window)))
-        _ = try await requireElement(in: window, label: "Display Name")
+        _ = try await requireElement(in: window, label: "Display name")
         let name = try XCTUnwrap(window.firstView(ofType: UITextField.self) { $0.text == "Research Bot" })
         XCTAssertFalse(name.isEnabled, "Bot Mode's title disables the display-name field")
         attachHostedScreenshot(window, name: "profiles-edit-overridden")
@@ -573,7 +573,7 @@ final class ScreenGalleryHostedTests: XCTestCase {
             HostedAccessibility.identifier(of: $0) == "settings-profile-row-fixture-work"
         })
         _ = try await requireElement(in: window) { HostedAccessibility.identifier(of: $0) == "settings-profile-detail-name" }
-        let actions = try await hostedMenuActions("Actions", readyAction: "Use This Profile", in: window)
+        let actions = try await hostedMenuActions("Actions", readyAction: "Use this profile", in: window)
         HostedAccessibility.activate(try XCTUnwrap(actions.first { $0.title == "Delete" }))
         let presented = await presentedAlert(in: window)
         let alert = try XCTUnwrap(presented)
@@ -626,10 +626,10 @@ final class ScreenGalleryHostedTests: XCTestCase {
         try await page("settings", title: "Settings") {
             SettingsView(server: server, selection: .constant(nil))
         }
-        try await page("settings-user-profile", title: "User Profile") {
+        try await page("settings-user-profile", title: "User profile") {
             SettingsPaneView(authManager: fixture.environment.authManager, server: server, pane: .userProfile)
         }
-        try await page("settings-apple-account", title: "Apple Account") {
+        try await page("settings-apple-account", title: "Apple account") {
             SettingsPaneView(authManager: fixture.environment.authManager, server: server, pane: .appleAccount)
         }
     }
@@ -683,8 +683,8 @@ final class ScreenGalleryHostedTests: XCTestCase {
 
     // One test per Settings page over `page(...)` (TAL-2545), as above.
     func testDefaultModelPicker() async throws {
-        try await page("settings-default-model", title: "Default Model", prepare: { window in
-            let row = try await self.requireElement(in: window) { $0.accessibilityLabel?.hasPrefix("Default Model") == true }
+        try await page("settings-default-model", title: "Default model", prepare: { window in
+            let row = try await self.requireElement(in: window) { $0.accessibilityLabel?.hasPrefix("Default model") == true }
             XCTAssertTrue(HostedAccessibility.activate(row))
             _ = try await self.requireElement(in: window) { HostedAccessibility.identifier(of: $0) == "settings-model-option-fixture-model" }
         }) {
@@ -693,7 +693,7 @@ final class ScreenGalleryHostedTests: XCTestCase {
     }
 
     func testAuxiliaryModels() async throws {
-        try await page("settings-auxiliary-models", title: "Auxiliary Models") {
+        try await page("settings-auxiliary-models", title: "Auxiliary models") {
             AuxiliaryModelsSettingsView(server: server)
         }
     }
@@ -746,7 +746,7 @@ final class ScreenGalleryHostedTests: XCTestCase {
     }
 
     func testSidebarQuotas() async throws {
-        try await page("settings-sidebar-quotas", title: "Sidebar Quotas") {
+        try await page("settings-sidebar-quotas", title: "Sidebar quotas") {
             ProviderQuotaSidebarDisplayView()
         }
     }
@@ -754,7 +754,7 @@ final class ScreenGalleryHostedTests: XCTestCase {
     func testWidgetProfiles() async throws {
         let profile = try XCTUnwrap(ProviderQuotaWidgetProfileStore.saveCurrent(name: "Fixture Widget Profile"))
         defer { ProviderQuotaWidgetProfileStore.delete(id: profile.id) }
-        try await page("settings-widget-profiles", title: "Widget Profiles") {
+        try await page("settings-widget-profiles", title: "Widget profiles") {
             ProviderQuotaWidgetProfilesView()
         }
     }
@@ -933,7 +933,7 @@ final class ScreenGalleryHostedTests: XCTestCase {
                 loadedText = "Log text"
             case "settings-providers": loadedText = SettingsIndex.providersOverPaceAt.title
             case "settings-tools": loadedText = "Agents can approve other chats' commands"
-            case "settings-chat": loadedText = "Send While Responding"
+            case "settings-chat": loadedText = "Send while responding"
             case "settings-models": loadedText = "fixture-model"
             case "settings-profiles": loadedText = "Fixture Profile"
             case "settings-workspaces": loadedText = "Fixture Workspace"
@@ -946,7 +946,7 @@ final class ScreenGalleryHostedTests: XCTestCase {
                 XCTAssertTrue(answered, "\(name): this variant's settings and update requests did not finish")
                 settingsReads = reads("/api/settings")
                 updateReads = reads("/api/updates/check")
-                loadedText = "Check for Updates"
+                loadedText = "Check for updates"
             default: loadedText = nil
             }
             if let loadedText {
@@ -1116,7 +1116,7 @@ final class ProfileCreationHostedTests: XCTestCase {
         choice.setOn(true, animated: false)
         choice.sendActions(for: .valueChanged)
         try await submit(in: window)
-        _ = try await requireElement(in: window, label: "Profile Created")
+        _ = try await requireElement(in: window, label: "Profile created")
         _ = try await requireElement(in: window, label: "API keys")
         _ = try await requireElement(in: window, label: "Account logins")
         for warning in warnings { _ = try await requireElement(in: window, label: warning) }
@@ -1135,7 +1135,7 @@ final class ProfileCreationHostedTests: XCTestCase {
         try await submit(in: window)
         let refreshFailed = await awaitCondition { failedRefresh.value }
         XCTAssertTrue(refreshFailed)
-        _ = try await requireElement(in: window, label: "Profile Created")
+        _ = try await requireElement(in: window, label: "Profile created")
         _ = try await requireElement(in: window, label: warning)
         let done = try XCTUnwrap(HostedAccessibility.toolbarAction("Done", in: window))
         XCTAssertTrue(HostedAccessibility.activate(done))
@@ -1147,7 +1147,7 @@ final class ProfileCreationHostedTests: XCTestCase {
         let requests = LockedTestValue<[[String: Bool]]>([])
         let window = try await openCreation(capability: true, requests: requests, loseReply: true)
         try await submit(in: window)
-        _ = try await requireElement(in: window, label: "Profile Exists")
+        _ = try await requireElement(in: window, label: "Profile exists")
         XCTAssertNil(HostedAccessibility.toolbarAction("Create", in: window))
         let done = try XCTUnwrap(HostedAccessibility.toolbarAction("Done", in: window))
         XCTAssertTrue(HostedAccessibility.activate(done))
@@ -1220,7 +1220,7 @@ final class ProfileCreationHostedTests: XCTestCase {
             }
         }
         try await requireProfile("default", in: window)
-        let newProfile = try await requireElement(in: window, label: "New Profile")
+        let newProfile = try await requireElement(in: window, label: "New profile")
         XCTAssertTrue(HostedAccessibility.activate(newProfile))
         _ = try await requireElement(in: window, label: "Clone config from active profile")
         return window
@@ -1263,7 +1263,7 @@ final class ProfileCreationHostedTests: XCTestCase {
         choice.setOn(true, animated: false)
         choice.sendActions(for: .valueChanged)
         try await pressCreate(in: window)
-        _ = try await requireElement(in: window, label: "Profile Created")
+        _ = try await requireElement(in: window, label: "Profile created")
         let firstItem = try await requireElement(in: window, label: "API keys", "The receipt must open at its first item")
         let firstFrame = window.convert(firstItem.accessibilityFrame, from: window.screen.coordinateSpace)
         XCTAssertTrue(window.bounds.contains(firstFrame), "The first receipt item must be visible")

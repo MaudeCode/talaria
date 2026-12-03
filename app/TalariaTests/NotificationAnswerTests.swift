@@ -529,7 +529,7 @@ final class NotificationAnswerTests: XCTestCase {
         let url = try XCTUnwrap(TalariaAppDelegate.notificationURL(userInfo: payload), "The Relay alert must have an app destination")
         await TalariaAppDelegate.completeTap(opening: url, with: { router.requestDeepLink($0) }) {}
 
-        _ = try await requireElement(in: window, label: "Check for Updates")
+        _ = try await requireElement(in: window, label: "Check for updates")
         XCTAssertEqual(auth.state, .loggedIn(server: publisher))
         attachHostedScreenshot(window, name: "relay-update-alert-opens-system-settings")
     }

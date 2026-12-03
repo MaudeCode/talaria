@@ -30,9 +30,9 @@ struct CreateProfileSheet: View {
 
         var title: LocalizedStringKey {
             switch self {
-            case .created: "Profile Created"
-            case .found: "Profile Exists"
-            case .unconfirmed: "Creation Unconfirmed"
+            case .created: "Profile created"
+            case .found: "Profile exists"
+            case .unconfirmed: "Creation unconfirmed"
             }
         }
     }
@@ -50,7 +50,7 @@ struct CreateProfileSheet: View {
             .id(confirmation != nil)
             .settingsSectionHelp($help)
             .disabled(isCreating)
-            .navigationTitle(confirmation?.title ?? "New Profile")
+            .navigationTitle(confirmation?.title ?? "New profile")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -165,7 +165,7 @@ struct CreateProfileSheet: View {
                 }
             }
             if let warnings = response.warnings, !warnings.isEmpty {
-                Section("Setup Warnings") {
+                Section("Setup warnings") {
                     ForEach(warnings.indices, id: \.self) { index in
                         Text(verbatim: warnings[index])
                     }
@@ -256,7 +256,7 @@ struct CreateProfileSheet: View {
                 return
             }
             if response.ok == false {
-                errorMessage = String(localized: "Could Not Create Profile")
+                errorMessage = String(localized: "Could not create profile")
                 return
             }
 

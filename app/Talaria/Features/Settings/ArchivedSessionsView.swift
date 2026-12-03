@@ -27,7 +27,7 @@ struct ArchivedSessionsView: View {
     var body: some View {
         content
             .adaptiveReadableScrollContent(maxWidth: AdaptiveReadableContentWidth.secondaryDestination)
-            .navigationTitle("Archived Chats")
+            .navigationTitle("Archived chats")
             .navigationDestination(item: $openedSession) { session in
                 // Opening an archived session reuses the normal read path —
                 // no special-casing on the chat side (issue #17).
@@ -44,7 +44,7 @@ struct ArchivedSessionsView: View {
             }
             .ownsReads(reads)
             .alert(
-                "Action Failed",
+                "Action failed",
                 isPresented: Binding(
                     get: { viewModel.actionErrorMessage != nil },
                     set: { isPresented in
@@ -91,7 +91,7 @@ struct ArchivedSessionsView: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(3)
 
-                Button("Try Again") {
+                Button("Try again") {
                     reads.start { await load() }
                 }
                 // A List makes a default-styled button's whole row its tap target.

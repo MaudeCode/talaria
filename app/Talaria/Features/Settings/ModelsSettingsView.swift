@@ -37,7 +37,7 @@ struct ModelsSettingsView: View {
                         selection: Binding(get: { model.reasoningEffort }, set: { model.setReasoningEffort($0) }),
                         accessibilityIdentifier: "settings-models-default-reasoning"
                     ) {
-                        Text("Provider Default").tag("")
+                        Text("Provider default").tag("")
                         ForEach(model.effortOptions, id: \.self) { effort in
                             Text(ReasoningEffortOption.title(for: effort)).tag(effort)
                         }
@@ -55,7 +55,7 @@ struct ModelsSettingsView: View {
                 if let entry = scrollAnchor?.entry,
                    (entry == .modelsDefaultReasoning && !model.showsReasoningEffort)
                     || (entry == .modelsShowThinking && !model.showsThinkingToggle) {
-                    SettingsInfoRow(title: entry.title, value: String(localized: "Not Available on This Server"))
+                    SettingsInfoRow(title: entry.title, value: String(localized: "Not available on this server"))
                 }
 
                 NavigationLink {
@@ -112,9 +112,9 @@ struct ModelsSettingsView: View {
     private func fallbackRow(_ entry: FallbackCheckResponse.Entry) -> some View {
         let verdict: (label: String, tone: Color) = switch entry.status {
         case "ready": (String(localized: "Ready"), .green)
-        case "config": (String(localized: "Check Configuration"), .orange)
-        case "auth": (String(localized: "Needs Credentials"), .orange)
-        default: (String(localized: "Readiness Unknown"), .secondary)
+        case "config": (String(localized: "Check configuration"), .orange)
+        case "auth": (String(localized: "Needs credentials"), .orange)
+        default: (String(localized: "Readiness unknown"), .secondary)
         }
         let detail = [entry.providerLabel, entry.error].compactMap { $0 }.joined(separator: "\n")
         return SettingsStatusRow(
@@ -145,7 +145,7 @@ struct DefaultModelPicker: View {
 
     var body: some View {
         SettingsModelPickerPage(
-            title: String(localized: "Default Model"), server: server, liveModels: true,
+            title: String(localized: "Default model"), server: server, liveModels: true,
             isSelected: isCurrentDefault, isSavingModel: isSavingRow,
             isSaving: isSaving, saveError: saveError,
             customHelp: String(localized: "Type a model ID exactly as the server expects it."),

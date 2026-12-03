@@ -23,7 +23,7 @@ struct StreamingLabView: View {
 
     var body: some View {
         ScrollViewReader { proxy in
-            SettingsPage(title: String(localized: "Streaming Lab")) {
+            SettingsPage(title: String(localized: "Streaming lab")) {
                 Group {
                     controls
                     SettingsDivider()
@@ -39,7 +39,7 @@ struct StreamingLabView: View {
             }
         }
         .background(Color(.systemBackground))
-        .navigationTitle("Streaming Lab")
+        .navigationTitle("Streaming lab")
         .navigationBarTitleDisplayMode(.inline)
         .task(id: replayID) {
             await replayFixture()
@@ -65,7 +65,7 @@ struct StreamingLabView: View {
                     glyphStagger = StreamingTextFadeDefaults.Baseline.glyphStagger
                     maxStampLead = StreamingTextFadeDefaults.Baseline.maxStampLead
                 } label: {
-                    Label("Reset Knobs", systemImage: "slider.horizontal.2.arrow.trianglehead.counterclockwise")
+                    Label("Reset knobs", systemImage: "slider.horizontal.2.arrow.trianglehead.counterclockwise")
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.bordered)

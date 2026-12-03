@@ -15,17 +15,17 @@ struct AuxiliaryModelsSettingsView: View {
     }
 
     var body: some View {
-        SettingsPage(title: String(localized: "Auxiliary Models")) {
+        SettingsPage(title: String(localized: "Auxiliary models")) {
             content
         }
         .background(Color(.systemBackground))
-        .navigationTitle("Auxiliary Models")
+        .navigationTitle("Auxiliary models")
         .navigationBarTitleDisplayMode(.inline)
         .task { await viewModel.loadIfNeeded() }
         .refreshesLive(showsStatus: !viewModel.tasks.isEmpty) { await viewModel.load() }
         .alert("Reset auxiliary models?", isPresented: $isConfirmingReset) {
             Button("Cancel", role: .cancel) {}
-            Button("Reset All", role: .destructive) {
+            Button("Reset all", role: .destructive) {
                 Task { await viewModel.resetAll() }
             }
         } message: {
@@ -36,8 +36,8 @@ struct AuxiliaryModelsSettingsView: View {
     @ViewBuilder
     private var content: some View {
         if viewModel.isUnavailable {
-            SettingsSection(title: String(localized: "Auxiliary Models")) {
-                Label("Not Available on This Server", systemImage: "exclamationmark.triangle")
+            SettingsSection(title: String(localized: "Auxiliary models")) {
+                Label("Not available on this server", systemImage: "exclamationmark.triangle")
                     .font(.subheadline.weight(.semibold))
                 SettingsFootnote(String(localized: "Update the Talaria Web server to choose models for side tasks."))
             }
@@ -53,16 +53,16 @@ struct AuxiliaryModelsSettingsView: View {
             }
         } else if viewModel.tasks.isEmpty, let errorMessage = viewModel.errorMessage {
             SettingsSection(title: String(localized: "Tasks")) {
-                Label("Could Not Load Auxiliary Models", systemImage: "exclamationmark.triangle")
+                Label("Could not load auxiliary models", systemImage: "exclamationmark.triangle")
                     .font(.subheadline.weight(.semibold))
                 SettingsFootnote(errorMessage)
-                SettingsButton(String(localized: "Try Again")) {
+                SettingsButton(String(localized: "Try again")) {
                     Task { await viewModel.load() }
                 }
             }
         } else if viewModel.tasks.isEmpty {
             SettingsSection(title: String(localized: "Tasks")) {
-                SettingsInfoRow(title: String(localized: "No Tasks"), value: "")
+                SettingsInfoRow(title: String(localized: "No tasks"), value: "")
             }
         } else {
             if let error = viewModel.errorMessage { SettingsErrorFootnote(SettingsErrorText(error)) }
@@ -82,7 +82,7 @@ struct AuxiliaryModelsSettingsView: View {
                 }
 
                 SettingsButton(
-                    String(localized: "Reset All to Auto"),
+                    String(localized: "Reset all to Auto"),
                     role: .destructive,
                     isLoading: viewModel.savingTaskID == AuxiliaryModelsViewModel.resetTaskID
                 ) {
@@ -140,7 +140,7 @@ private struct AuxiliaryModelTaskEditor: View {
                                 if $0 == "__keep__" { viewModel.preserveReasoning() } else { viewModel.selectEffort($0) }
                             }),
                             accessibilityIdentifier: "auxiliary-edit-reasoning") {
-                            if draft.model != nil { Text("Keep if Supported").tag(Optional("__keep__")) }
+                            if draft.model != nil { Text("Keep if supported").tag(Optional("__keep__")) }
                             Text(defaultLabel(draft.original.reasoning)).tag(String?.none)
                             ForEach(options, id: \.self) { effort in
                                 Text(ReasoningEffortOption.title(for: effort)).tag(Optional(effort))
@@ -224,8 +224,8 @@ private struct AuxiliaryModelTaskEditor: View {
 
 private func defaultLabel(_ reasoning: AuxiliaryReasoning?) -> String {
     switch reasoning?.defaultSource {
-    case "parent": String(localized: "Inherit from Parent")
-    case "provider": String(localized: "Provider Default")
+    case "parent": String(localized: "Inherit from parent")
+    case "provider": String(localized: "Provider default")
     default: String(localized: "Default")
     }
 }

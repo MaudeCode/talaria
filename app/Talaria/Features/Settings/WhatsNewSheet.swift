@@ -7,7 +7,7 @@ import UIKit
 /// line closes the sheet (TAL-2173). Closing it any way, Continue, the skip line or a swipe, acknowledges every row in
 /// it, shown or not (TAL-1980); launch presents the unseen rows and Settings > About replays every packaged row.
 struct WhatsNewSheet: View {
-    static let title = String(localized: "What's New in Talaria")
+    static let title = String(localized: "What's new in Talaria")
     /// Layout, not a decision about which rows show: every row shows, this many to a page.
     static let rowsPerPage = 4
 

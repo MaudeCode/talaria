@@ -140,6 +140,20 @@ final class SettingsNavigationTests: XCTestCase {
         XCTAssertTrue(SettingsIndex.search("  ").isEmpty)
     }
 
+    /// TAL-2844: page titles, group headers and row labels are sentence case; only proper nouns keep capitals.
+    func testSettingsTitlesHeadersAndLabelsAreSentenceCase() {
+        let properNouns = ["Talaria Relay", "Talaria", "Hermes", "Agent", "Web", "iCloud", "iOS", "Siri", "Shortcuts", "Live Activities", "Live Activity",
+                           "Apple", "Face ID", "Git", "Claude Code", "Lock Screen", "Time Sensitive", "App Default"]
+        let labels = SettingsCategory.rootCategories.map(\.title) + SettingsCategory.Group.allCases.map(\.title)
+            + SettingsIndex.allCases.flatMap { [$0.title, $0.section, $0.categoryTitle] }
+        let titleCase = labels.filter { label in
+            properNouns.reduce(label) { $0.replacingOccurrences(of: $1, with: "x") }
+                .split { !$0.isLetter }.dropFirst()
+                .contains { $0.first?.isUppercase == true && $0.contains(where: \.isLowercase) }
+        }
+        XCTAssertEqual(Set(titleCase), [])
+    }
+
     func testExternalSettingsDestinationsOpenTheirOwningCategory() {
         XCTAssertEqual(SettingsScrollAnchor.servers.category, .servers)
         XCTAssertEqual(SettingsScrollAnchor.providerQuotas.category, .providers)

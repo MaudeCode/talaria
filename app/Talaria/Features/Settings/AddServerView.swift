@@ -79,7 +79,7 @@ struct AddServerView: View {
                     }
                 }
 
-                SettingsSection(title: String(localized: "Connection Headers"), help: CustomHeadersEditor.helpText) {
+                SettingsSection(title: String(localized: "Connection headers"), help: CustomHeadersEditor.helpText) {
                     CustomHeadersEditor(headers: $customHeaders, showsHelpHeader: false)
                 }
 
@@ -95,7 +95,7 @@ struct AddServerView: View {
                 statusBanner
             }
             .background(Color(.systemBackground))
-            .navigationTitle("Add Server")
+            .navigationTitle("Add server")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

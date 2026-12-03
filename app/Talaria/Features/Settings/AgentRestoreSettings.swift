@@ -22,7 +22,7 @@ struct AgentRestoreSettingsRow: View {
                 Image(systemName: "arrow.counterclockwise").accessibilityHidden(true)
             } accessory: {
                 if isDownloading {
-                    agentArchiveAction("Cancel Download", icon: "xmark", id: "agent-restore-cancel-download", archiveDownload.stop)
+                    agentArchiveAction("Cancel download", icon: "xmark", id: "agent-restore-cancel-download", archiveDownload.stop)
                 } else if restore.write == nil, restore.readback == nil {
                     actions(for: status)
                 }
@@ -40,14 +40,14 @@ struct AgentRestoreSettingsRow: View {
     @ViewBuilder
     private func actions(for status: AgentRestoreStatus) -> some View {
         if status.canUpload {
-            agentArchiveAction("Choose Restore Archive", icon: "arrow.up.to.line", id: "agent-restore-upload", chooseArchive)
+            agentArchiveAction("Choose restore archive", icon: "arrow.up.to.line", id: "agent-restore-upload", chooseArchive)
         }
         if let job = status.job {
             if job.canConfirm {
-                agentArchiveAction("Review Restore", icon: "arrow.counterclockwise", id: "agent-restore-confirm") { confirm(status) }
+                agentArchiveAction("Review restore", icon: "arrow.counterclockwise", id: "agent-restore-confirm") { confirm(status) }
             }
             if job.recoveryUrl != nil {
-                agentArchiveAction("Download Recovery Backup", icon: "arrow.down.to.line", id: "agent-restore-recovery") {
+                agentArchiveAction("Download recovery backup", icon: "arrow.down.to.line", id: "agent-restore-recovery") {
                     restore.download(job, from: server, using: archiveDownload)
                 }
             }

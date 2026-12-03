@@ -15,7 +15,7 @@ struct ProviderQuotaWidgetAutomaticSettingsSections: View {
     @Binding var customUnavailableColorHex: String
     var body: some View {
         Group {
-            SettingsSection(title: String(localized: "Automatic Colors")) {
+            SettingsSection(title: String(localized: "Automatic colors")) {
                 colorPicker(.widgetHealthy, custom: .widgetCustomHealthyColor, selection: $healthyColor, customHex: $customHealthyColorHex)
                 colorPicker(.widgetWarning, custom: .widgetCustomWarningColor, selection: $warningColor, customHex: $customWarningColorHex)
                 colorPicker(.widgetCritical, custom: .widgetCustomCriticalColor, selection: $criticalColor, customHex: $customCriticalColorHex)
@@ -80,7 +80,7 @@ struct ProviderQuotaThresholdSettingsSections: View {
         Group {
             if thresholds != nil {
                 SettingsSection(
-                    title: String(localized: "Pace Breakpoints"),
+                    title: String(localized: "Pace breakpoints"),
                     help: String(localized: """
                     Pace compares quota remaining with the share of the weekly reset window remaining. Burn-rate alerts \
                     apply only when current usage projects exhaustion before reset.
@@ -119,7 +119,7 @@ struct ProviderQuotaThresholdSettingsSections: View {
                     if let error = store?.errorMessage { SettingsErrorFootnote(SettingsErrorText(error)) }
                 }
                 SettingsSection(
-                    title: String(localized: "Overall Breakpoints"),
+                    title: String(localized: "Overall breakpoints"),
                     help: String(localized: """
                     Overall Percentage ignores reset time and colors the widget from the quota remaining.
                     """)

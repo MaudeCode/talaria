@@ -1,0 +1,10 @@
+{
+  "entries": [
+    {
+      "category": "Changed",
+      "summary": "Settings page titles, section headers and labels use sentence case, matching Talaria Web.",
+      "highlight": false,
+      "announce": false
+    }
+  ]
+}

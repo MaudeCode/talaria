@@ -74,10 +74,10 @@ Every exception requires a non-empty reason.
 
   | Group | Categories |
   | --- | --- |
-  | Interface | Appearance, Chats, Navigation, Notifications & Haptics, Speech |
+  | Interface | Appearance, Chats, Navigation, Notifications & haptics, Speech |
   | Profile (active profile name) | Models, Providers, Tools |
   | Server (active server name) | Profiles, Workspaces, System, Logs |
-  | This iPhone | Servers, Live Activities & Widgets, Siri & Shortcuts, Data & Storage, About, Developer (DEBUG) |
+  | This iPhone | Servers, Live Activities & widgets, Siri & Shortcuts, Data & storage, About, Developer (DEBUG) |
 
   Shared ids, grouping and relative order follow `contracts/fixtures/settings-sections.json`.
   About describes the installed app and is the one shared id under This iPhone.

@@ -246,6 +246,10 @@ On the App, a page is `SettingsCategoryPage` on `SidebarList`, with no
 `SettingsCard` or `Form`. Shared rows live in
 `app/Talaria/Features/Settings/Settings*Row.swift`.
 
+App Settings titles, group headers and labels are sentence case, as on Web; only
+proper nouns such as Talaria, Hermes Agent, iCloud, iOS, Siri and Live Activities
+keep their capitals (`SettingsNavigationTests`).
+
 | Need | App | Web |
 | --- | --- | --- |
 | A titled group of rows | `SidebarSectionHeader`; with an explanation, `SettingsSectionHeader` and its "?" help (`settingsSectionHelp`) | `SettingsGroup` (title is a noun; optional live `detail`, optional `action`) |

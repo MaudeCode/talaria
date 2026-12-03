@@ -61,7 +61,7 @@ struct NavigationSettingsView: View {
                 .accessibilityIdentifier("settings-sidebar-feedback-toggle")
             }
 
-            SettingsSection(title: String(localized: "Included Chats")) {
+            SettingsSection(title: String(localized: "Included chats")) {
                 SettingsToggleRow(
                     title: SettingsIndex.navigationCronSessions.title,
                     systemImage: "clock.arrow.2.circlepath",

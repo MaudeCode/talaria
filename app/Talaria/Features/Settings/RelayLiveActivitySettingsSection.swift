@@ -174,7 +174,7 @@ private struct RelayTestNotificationRow: View {
             status: state == .queued ? String(localized: "Test notification queued.") : nil,
             hasInteractiveTrailingContent: true
         ) {
-            SettingsButton(String(localized: "Send Test Notification"), systemImage: "paperplane", isLoading: state == .sending) {
+            SettingsButton(String(localized: "Send test notification"), systemImage: "paperplane", isLoading: state == .sending) {
                 send()
             }
             .disabled(!canSend)

@@ -18,7 +18,7 @@ final class AgentBackupHostedTests: XCTestCase {
         XCTAssertTrue(confirmation.message?.contains("talaria-host") == true)
         XCTAssertTrue(confirmation.message?.contains("default") == true)
         attachHostedScreenshot(window, name: "agent-backup-confirmation")
-        XCTAssertTrue(HostedAccessibility.tap("Create Backup", in: confirmation))
+        XCTAssertTrue(HostedAccessibility.tap("Create backup", in: confirmation))
 
         let downloadElement = await awaitElement(in: window) { HostedAccessibility.identifier(of: $0) == "agent-backup-download" }
         let download = try XCTUnwrap(downloadElement, "Missing agent-backup-download in System settings")
@@ -72,7 +72,7 @@ final class AgentBackupHostedTests: XCTestCase {
         XCTAssertTrue(HostedAccessibility.activate(create))
         let presented = await presentedController(in: window)
         let confirmation = try XCTUnwrap(presented as? UIAlertController)
-        XCTAssertTrue(HostedAccessibility.tap("Create Backup", in: confirmation))
+        XCTAssertTrue(HostedAccessibility.tap("Create backup", in: confirmation))
 
         let refused = await awaitCondition {
             HostedAccessibility.elements(in: window, labelContaining: "The server refused the backup request.").count == 1
