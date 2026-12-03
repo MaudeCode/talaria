@@ -239,6 +239,8 @@ export function stampAuxiliarySelections(aux: { tasks: Dict[]; main: Dict }, cat
 
 export interface CatalogDeps {
   sidecar: () => SidecarLike | null
+  /** TAL-2833: why the loaded Agent is unsupported (older than the verified window), else null. */
+  unsupportedAgent?: () => string | null
   config: AgentConfig
   env: Record<string, string | undefined>
   now: () => number
@@ -2205,8 +2207,10 @@ export class ProviderCatalog {
   }
 
   private availability(source: string, authoritative: boolean, cached: boolean): CatalogAvailability {
+    const unsupported = authoritative ? null : this.deps.unsupportedAgent?.() ?? null
     return { authoritative, status: authoritative ? 'available' : cached ? 'stale' : 'unavailable',
-      unavailable_reason: authoritative ? null : cached ? 'Provider data is temporarily unavailable. Showing last-confirmed data.' : 'Provider data is temporarily unavailable. Try again.',
+      unavailable_reason: authoritative ? null : unsupported ? (cached ? `${unsupported} Showing last-confirmed data.` : unsupported)
+        : cached ? 'Provider data is temporarily unavailable. Showing last-confirmed data.' : 'Provider data is temporarily unavailable. Try again.',
       generation: createHash('sha256').update(source).digest('hex') }
   }
 

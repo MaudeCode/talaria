@@ -76,6 +76,7 @@
     "support": "unchecked",
     "support_label": "Not tested with this Talaria",
     "current_support": "supported",
+    "current_support_label": null,
     "unsupported": true,
     "versions": [
       {

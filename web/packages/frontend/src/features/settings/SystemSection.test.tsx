@@ -169,25 +169,34 @@ describe('SystemSection "Check now"', () => {
   })
 
   it('applies a supported Agent target without a warning or the confirm dialog', async () => {
-    vi.mocked(api.fetchUpdatesCheck).mockResolvedValue({ webui: current, agent: { ...behind(1), support: 'supported', current_support: 'supported', unsupported: false } })
+    vi.mocked(api.fetchUpdatesCheck).mockResolvedValue({ webui: current, agent: { ...behind(1), support: 'supported', current_support: 'supported', current_support_label: null, unsupported: false } })
     vi.mocked(api.applyUpdates).mockResolvedValue({ ok: true })
     renderSystem()
     await userEvent.click(await screen.findByRole('button', { name: /update agent/i }))
     await waitFor(() => expect(api.applyUpdates).toHaveBeenCalledWith('apply', undefined, 'agent', { agent_channel: 'stable' }))
     expect(screen.queryByText(/not officially supported/)).not.toBeInTheDocument()
-    expect(screen.queryByText('Not tested with this Talaria release.')).not.toBeInTheDocument()
+    expect(screen.queryByText('Not tested with this Talaria')).not.toBeInTheDocument()
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
   })
 
   it('warns from the server support field for an unchecked target and an unchecked installed Agent', async () => {
-    vi.mocked(api.fetchUpdatesCheck).mockResolvedValue({ webui: current, agent: { ...behind(1), support: 'unchecked', support_label: 'Not tested with this Talaria', current_support: 'unchecked' } })
+    vi.mocked(api.fetchUpdatesCheck).mockResolvedValue({ webui: current, agent: { ...behind(1), support: 'unchecked', support_label: 'Not tested with this Talaria', current_support: 'unchecked', current_support_label: 'Not tested with this Talaria' } })
     vi.mocked(api.applyUpdates).mockResolvedValue({ ok: false, confirmation_required: true, candidate_revision: 'b'.repeat(40), supported_version: '0.21.6', supported_revision: 'a'.repeat(40), agent_channel: 'stable' })
     renderSystem()
     const path = within(await screen.findByRole('region', { name: 'Hermes Agent' }))
-    expect(path.getByText('Not tested with this Talaria')).toBeInTheDocument()
-    expect(path.getByText('Not tested with this Talaria release.')).toBeInTheDocument()
+    // The target's support label and the installed Agent's note.
+    expect(path.getAllByText('Not tested with this Talaria')).toHaveLength(2)
     await userEvent.click(path.getByRole('button', { name: /update agent/i }))
     expect(await screen.findByRole('alertdialog')).toHaveTextContent('may cause issues')
+  })
+
+  it('shows the server\'s note for an installed Agent older than the window (TAL-2833)', async () => {
+    const note = 'Unsupported: needs v0.23.4–v0.23.6'
+    vi.mocked(api.fetchUpdatesCheck).mockResolvedValue({ webui: current, agent: { ...behind(1), support: 'supported', current_support: 'unsupported', current_support_label: note, unsupported: false } })
+    renderSystem()
+    const path = within(await screen.findByRole('region', { name: 'Hermes Agent' }))
+    expect(await path.findByText(note)).toBeInTheDocument()
+    expect(path.getByRole('button', { name: /update agent/i })).toBeEnabled()
   })
 
   it('cancels an unsupported Agent notification when confirmation closes with Escape', async () => {

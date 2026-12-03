@@ -3,7 +3,8 @@ import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { FakeSidecar } from '../sidecar/fake.js'
 import { SidecarError } from '../sidecar/client.js'
-import { bootTestServer } from '../test/harness.js'
+import { compareVersions, supportedAgents } from '../release.js'
+import { bootTestServer, WEB_ROOT } from '../test/harness.js'
 import { ProviderCatalog } from './catalog.js'
 
 async function setup(cold = false) {
@@ -226,6 +227,22 @@ describe('catalog recovery authority (TAL-1110)', () => {
       const retained = await t.get('/api/provider/quotas')
       expect(retained.sources).toHaveLength(2)
       expect(retained.sources.find((s) => s.source_id === id)).toMatchObject({ status: 'stale', windows: [expect.objectContaining({ remaining_percent: 55 })] })
+    } finally { await t.s.close() }
+  })
+
+  it('names an Agent older than the verified window instead of a transient reason, and keeps the transient one otherwise (TAL-2833)', async () => {
+    const t = await setup()
+    try {
+      t.sidecar.respond('plugins.providers', () => { throw new SidecarError("AttributeError: '_HomeLayer' object has no attribute 'owner'", { condition: 'internal' }) })
+      const reasons = async () => [(await t.get('/api/provider/quotas')).availability, (await t.get('/api/providers')).availability].map((a) => (a as { unavailable_reason?: string | null }).unavailable_reason)
+      const agents = supportedAgents(WEB_ROOT)
+      t.sidecar.describe = { ...t.sidecar.describe!, agent_revision: agents[0]!.sourceRevision, agent_version: agents[0]!.version }
+      expect(await reasons()).toEqual(['Provider data is temporarily unavailable. Try again.', 'Provider data is temporarily unavailable. Showing last-confirmed data.'])
+      const window = agents.map((agent) => agent.version).sort(compareVersions)
+      t.sidecar.describe = { ...t.sidecar.describe, agent_revision: 'f'.repeat(40), agent_version: '0.1.0' }
+      t.hold(false)
+      const sentence = `Hermes Agent v0.1.0 is older than this Talaria supports (v${window[0]!}–v${window.at(-1)!}). Update the Agent.`
+      expect(await reasons()).toEqual([sentence, `${sentence} Showing last-confirmed data.`])
     } finally { await t.s.close() }
   })
 

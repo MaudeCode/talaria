@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Updating Hermes Agent from Talaria works again when the installed Agent is older than the versions Talaria supports, and Settings and Insights now say the Agent is too old instead of showing provider data as temporarily unavailable.",
+      "highlight": false,
+      "components": [
+        "web"
+      ]
+    }
+  ]
+}

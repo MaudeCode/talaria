@@ -203,8 +203,8 @@ class CheckerTests(unittest.TestCase):
         self.stdout = patcher.start()
         self.addCleanup(patcher.stop)
 
-    def write(self, releases, active):
-        record = {"schemaVersion": 1, "releases": releases}
+    def write(self, releases, active, update_from="0.21.0"):
+        record = {"schemaVersion": 1, "releases": releases, **({"updateFrom": update_from} if update_from else {})}
         (self.root / "web/sidecar/agent_support.json").write_text(json.dumps(record))
         pin = {"x-talaria": {key: active[key] for key in ("releaseTag", "version", "sourceRevision")},
                "services": {"hermes-agent": {"image": active["image"]}}}
@@ -297,14 +297,54 @@ class CheckerTests(unittest.TestCase):
                 for relative in edits:
                     (self.root / relative).unlink(missing_ok=True)
 
+    def update_path_fixture(self):
+        """The shim fixture plus an update-path shim that 0.21.2, already outside the window, needs."""
+        rows, markers = self.shim_fixture()
+        update = {"id": "update-probe", "lastRequired": "0.21.2", "path": "update", "summary": "0.21.2 lacks the probe.",
+                  "tests": ["web/sidecar/tests/test_update_probe.py"]}
+        self.write_shims([*rows, update], {"web/sidecar/talaria_sidecar/update.py": "z = 3  # agent-shim: update-probe\n",
+                                           "web/sidecar/tests/test_update_probe.py": "# agent-shim: update-probe\n"})
+        return update
+
+    def test_update_path_shim_outlives_the_window_until_update_from_passes_it(self):
+        self.update_path_fixture()
+        self.main("--list")
+        self.write(RELEASES, active=RELEASES[0], update_from="0.21.3")
+        with self.assertRaisesRegex(ValueError, "update-path shim update-probe is below updateFrom 0.21.3; "
+                                                "remove its code, tests, markers and ledger row"):
+            self.main("--list")
+
+    def test_update_from_must_be_a_version_no_newer_than_the_window(self):
+        self.update_path_fixture()
+        for invalid in (None, "", "0.21", 21, "0.21.4"):
+            with self.subTest(invalid=invalid):
+                path = self.root / "web/sidecar/agent_support.json"
+                record = json.loads(path.read_text())
+                record.pop("updateFrom", None)
+                path.write_text(json.dumps({**record, **({"updateFrom": invalid} if invalid is not None else {})}))
+                with self.assertRaisesRegex(ValueError, "updateFrom must be a version no newer than the oldest"):
+                    self.main("--list")
+
+    def test_update_path_shim_rows_are_checked(self):
+        update = self.update_path_fixture()
+        rows = json.loads((self.root / checker.SHIM_LEDGER).read_text())["shims"][:2]
+        cases = {"unknown path": ({**update, "path": "feature"}, "invalid agent shim row"),
+                 "newest lastRequired": ({**update, "lastRequired": "0.21.5"}, "not older than the newest supported")}
+        for name, (row, message) in cases.items():
+            with self.subTest(name):
+                self.write_shims([*rows, row])
+                with self.assertRaisesRegex(ValueError, message):
+                    self.main("--list")
+
     def test_candidate_review_names_the_shims_promotion_would_retire(self):
-        self.shim_fixture()
+        self.update_path_fixture()
         ledger = (self.root / checker.SHIM_LEDGER).read_bytes()
         with patch("sys.stderr", new_callable=io.StringIO) as stderr:
             self.assertEqual(self.receipt("--identity", json.dumps(CANDIDATE), "--skip-docker")["result"], "success")
         self.assertIn("Promoting Agent 0.21.6 makes these agent shims due in web/sidecar/agent_shims.json: old-probe\n",
                       stderr.getvalue())
         self.assertNotIn("mid-probe", stderr.getvalue())
+        self.assertNotIn("update-probe", stderr.getvalue())
         self.assertEqual((self.root / checker.SHIM_LEDGER).read_bytes(), ledger)
 
     def test_native_contract_does_not_promote_a_supported_release(self):

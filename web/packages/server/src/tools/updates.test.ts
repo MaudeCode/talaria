@@ -2406,6 +2406,15 @@ describe('Agent checkout updates', () => {
     expect((await svc.check(true)).agent).toMatchObject({ current_sha: a.v2, current_support: 'unchecked' })
   })
 
+  it('names an installed Agent older than the window unsupported, with the server-worded note (TAL-2833)', async () => {
+    const a = agentInstall()
+    const svc = windowService(a, { schemaVersion: 1, releases: [{ releaseTag: 'v2.0.0', version: '2.0.0', sourceRevision: a.v2 }] })
+    expect((await svc.check(true)).agent).toMatchObject({ current_sha: a.v1, current_support: 'unsupported',
+      current_support_label: 'Unsupported: needs v2.0.0', support: 'supported' })
+    expect(await svc.apply('agent')).toMatchObject({ ok: true, verified_revision: a.v2 })
+    expect((await svc.check(true)).agent).toMatchObject({ current_support: 'supported', current_support_label: null })
+  })
+
   it('classifies a moved release tag and an Experimental main commit as unchecked', async () => {
     const a = agentInstall()
     git(a.origin, 'commit', '--allow-empty', '-m', 'retagged release')

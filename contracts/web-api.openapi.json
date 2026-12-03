@@ -153677,7 +153677,8 @@
                             "support": {
                               "enum": [
                                 "supported",
-                                "unchecked"
+                                "unchecked",
+                                "unsupported"
                               ],
                               "type": "string",
                               "description": "Agent target only (TAL-350): `supported` when the target revision is exactly a release in the verified Agent window, else `unchecked`; an `unchecked` apply requires `confirmed_agent_revision`."
@@ -153689,10 +153690,22 @@
                             "current_support": {
                               "enum": [
                                 "supported",
-                                "unchecked"
+                                "unchecked",
+                                "unsupported"
                               ],
                               "type": "string",
-                              "description": "Agent target only: the same classification for the installed Agent revision."
+                              "description": "Agent target only: the installed Agent revision against the verified window; `unsupported` (TAL-2833) when it is a release older than the window's oldest, which only `current_support` reports."
+                            },
+                            "current_support_label": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "Agent target only (TAL-2833): the note shown beside the installed Agent, null when `current_support` is `supported`."
                             },
                             "supported_revision": {
                               "type": "string"
@@ -153867,7 +153880,8 @@
                                   "support": {
                                     "enum": [
                                       "supported",
-                                      "unchecked"
+                                      "unchecked",
+                                      "unsupported"
                                     ],
                                     "type": "string",
                                     "description": "Agent only: this release's classification against the verified Agent window."
@@ -153962,7 +153976,8 @@
                             "support": {
                               "enum": [
                                 "supported",
-                                "unchecked"
+                                "unchecked",
+                                "unsupported"
                               ],
                               "type": "string",
                               "description": "Agent target only (TAL-350): `supported` when the target revision is exactly a release in the verified Agent window, else `unchecked`; an `unchecked` apply requires `confirmed_agent_revision`."
@@ -153974,10 +153989,22 @@
                             "current_support": {
                               "enum": [
                                 "supported",
-                                "unchecked"
+                                "unchecked",
+                                "unsupported"
                               ],
                               "type": "string",
-                              "description": "Agent target only: the same classification for the installed Agent revision."
+                              "description": "Agent target only: the installed Agent revision against the verified window; `unsupported` (TAL-2833) when it is a release older than the window's oldest, which only `current_support` reports."
+                            },
+                            "current_support_label": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "Agent target only (TAL-2833): the note shown beside the installed Agent, null when `current_support` is `supported`."
                             },
                             "supported_revision": {
                               "type": "string"
@@ -154152,7 +154179,8 @@
                                   "support": {
                                     "enum": [
                                       "supported",
-                                      "unchecked"
+                                      "unchecked",
+                                      "unsupported"
                                     ],
                                     "type": "string",
                                     "description": "Agent only: this release's classification against the verified Agent window."
@@ -154431,7 +154459,8 @@
                             "support": {
                               "enum": [
                                 "supported",
-                                "unchecked"
+                                "unchecked",
+                                "unsupported"
                               ],
                               "type": "string",
                               "description": "Agent target only (TAL-350): `supported` when the target revision is exactly a release in the verified Agent window, else `unchecked`; an `unchecked` apply requires `confirmed_agent_revision`."
@@ -154443,10 +154472,22 @@
                             "current_support": {
                               "enum": [
                                 "supported",
-                                "unchecked"
+                                "unchecked",
+                                "unsupported"
                               ],
                               "type": "string",
-                              "description": "Agent target only: the same classification for the installed Agent revision."
+                              "description": "Agent target only: the installed Agent revision against the verified window; `unsupported` (TAL-2833) when it is a release older than the window's oldest, which only `current_support` reports."
+                            },
+                            "current_support_label": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "Agent target only (TAL-2833): the note shown beside the installed Agent, null when `current_support` is `supported`."
                             },
                             "supported_revision": {
                               "type": "string"
@@ -154621,7 +154662,8 @@
                                   "support": {
                                     "enum": [
                                       "supported",
-                                      "unchecked"
+                                      "unchecked",
+                                      "unsupported"
                                     ],
                                     "type": "string",
                                     "description": "Agent only: this release's classification against the verified Agent window."
@@ -154716,7 +154758,8 @@
                             "support": {
                               "enum": [
                                 "supported",
-                                "unchecked"
+                                "unchecked",
+                                "unsupported"
                               ],
                               "type": "string",
                               "description": "Agent target only (TAL-350): `supported` when the target revision is exactly a release in the verified Agent window, else `unchecked`; an `unchecked` apply requires `confirmed_agent_revision`."
@@ -154728,10 +154771,22 @@
                             "current_support": {
                               "enum": [
                                 "supported",
-                                "unchecked"
+                                "unchecked",
+                                "unsupported"
                               ],
                               "type": "string",
-                              "description": "Agent target only: the same classification for the installed Agent revision."
+                              "description": "Agent target only: the installed Agent revision against the verified window; `unsupported` (TAL-2833) when it is a release older than the window's oldest, which only `current_support` reports."
+                            },
+                            "current_support_label": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "Agent target only (TAL-2833): the note shown beside the installed Agent, null when `current_support` is `supported`."
                             },
                             "supported_revision": {
                               "type": "string"
@@ -154906,7 +154961,8 @@
                                   "support": {
                                     "enum": [
                                       "supported",
-                                      "unchecked"
+                                      "unchecked",
+                                      "unsupported"
                                     ],
                                     "type": "string",
                                     "description": "Agent only: this release's classification against the verified Agent window."

@@ -108,7 +108,8 @@ def active_pin(root):
 
 def supported_releases(root):
     record = json.loads((root / SUPPORT_RECORD).read_text())
-    if not isinstance(record, dict) or set(record) - {"schemaVersion", "releases", "nativeContracts"} or record.get("schemaVersion") != 1 \
+    if not isinstance(record, dict) or set(record) - {"schemaVersion", "releases", "nativeContracts", "updateFrom"} \
+            or record.get("schemaVersion") != 1 \
             or not isinstance(record.get("releases"), list):
         raise ValueError("invalid Agent support record")
     contracts = record.get("nativeContracts", {})
@@ -164,9 +165,18 @@ def shim_markers(root):
 
 
 def shims_due(rows, window):
-    """The ledger ids whose last required Agent is older than every release in ``window``."""
+    """The ledger ids whose last required Agent is older than every release in ``window``; update-path rows never are."""
     oldest = min(version_key(version) for version in window)
-    return [row["id"] for row in rows if version_key(row["lastRequired"]) < oldest]
+    return [row["id"] for row in rows if row.get("path") != "update" and version_key(row["lastRequired"]) < oldest]
+
+
+def update_from(root, versions):
+    """The oldest Agent Talaria still updates from (``updateFrom``): no newer than the oldest supported release."""
+    floor = json.loads((root / SUPPORT_RECORD).read_text()).get("updateFrom")
+    if not isinstance(floor, str) or not re.fullmatch(FORMATS["version"], floor) \
+            or version_key(floor) > min(version_key(version) for version in versions):
+        raise ValueError("the Agent support record's updateFrom must be a version no newer than the oldest supported release")
+    return floor
 
 
 def check_shims(root, versions):
@@ -174,15 +184,19 @@ def check_shims(root, versions):
 
     A shim lasts while a supported release needs it: its ``lastRequired`` is a supported version older than the newest.
     Once that release leaves the window the shim is due, and its code, tests, markers and ledger row go together.
+    An update-path shim (``"path": "update"``) is what updating off an older Agent needs, so it outlives the window
+    and is due only once ``updateFrom`` passes its ``lastRequired``.
     """
     versions = sorted(versions, key=version_key)
+    floor = update_from(root, versions)
     ledger = json.loads((root / SHIM_LEDGER).read_text())
     if not isinstance(ledger, dict) or set(ledger) != {"schemaVersion", "shims"} or ledger["schemaVersion"] != 1 \
             or not isinstance(ledger["shims"], list):
         raise ValueError("invalid agent shim ledger")
     markers, seen = shim_markers(root), set()
     for row in ledger["shims"]:
-        if not isinstance(row, dict) or set(row) != {"id", "lastRequired", "summary", "tests"} \
+        if not isinstance(row, dict) or set(row) - {"path"} != {"id", "lastRequired", "summary", "tests"} \
+                or row.get("path", "update") != "update" \
                 or not isinstance(row["id"], str) or not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", row["id"]) \
                 or not isinstance(row["lastRequired"], str) or not re.fullmatch(FORMATS["version"], row["lastRequired"]) \
                 or not isinstance(row["summary"], str) or not row["summary"].strip() \
@@ -192,10 +206,17 @@ def check_shims(root, versions):
         if shim in seen:
             raise ValueError(f"agent shim {shim} is listed twice")
         seen.add(shim)
-        if version_key(last) < version_key(versions[0]):
+        if row.get("path") == "update":
+            if version_key(last) < version_key(floor):
+                raise ValueError(f"update-path shim {shim} is below updateFrom {floor}; "
+                                 "remove its code, tests, markers and ledger row")
+            if version_key(last) >= version_key(versions[-1]):
+                raise ValueError(f"agent shim {shim} names lastRequired {last}, which is not older than the newest "
+                                 "supported Agent release")
+        elif version_key(last) < version_key(versions[0]):
             raise ValueError(f"agent shim {shim} is due: Agent {last} left the supported window; "
                              "remove its code, tests, markers and ledger row")
-        if last not in versions[:-1]:
+        elif last not in versions[:-1]:
             raise ValueError(f"agent shim {shim} names lastRequired {last}, which is not a supported Agent release "
                              "older than the newest")
         if not row["tests"]:

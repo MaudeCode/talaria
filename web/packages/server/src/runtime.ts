@@ -39,7 +39,7 @@ import { AgentBackups } from './tools/agent-backup.js'
 import { McpHealthProber } from './tools/mcp-health.js'
 import { loadConfig, truthy, type Env, type LoadConfigOptions } from './config.js'
 import type { AppDeps, RequestScope } from './http/context.js'
-import { checkoutRevision, detectWebuiVersion, loadReleaseInfo, loadWhatsNew, whenDescribeInputsChange } from './release.js'
+import { checkoutRevision, detectWebuiVersion, installedAgentSupport, loadReleaseInfo, loadWhatsNew, supportedAgents, whenDescribeInputsChange } from './release.js'
 import { loadInstanceId } from './instance.js'
 import { gatewayDrainDetail, ghcrExperimental, githubJson, normalizeChannel, normalizeWebChannel, purgePycache, sanitizeGitDiagnostic, UpdateService, waitUntilRestartSafe, type RestartBlockers } from './tools/updates.js'
 import { UpdateNotificationStore } from './tools/update-notifications.js'
@@ -693,7 +693,14 @@ export async function createDeps(opts: CreateDepsOptions): Promise<AppDeps> {
   })
   // Services read `deps.fetch` lazily so tests can swap the outbound HTTP client after boot.
   const lazyFetch: typeof fetch = (input, init) => deps.fetch(input, init)
-  const catalog = new ProviderCatalog({ sidecar: () => sidecar, config: agentConfig, env, now, log, costBudget: () => coerceProviderCostBudgetValue(settings.peek().provider_cost_budget), quotaThresholds: async (profile) => (await settings.quotaThresholds(profile)), modelFavorites: (profile) => settings.modelFavorites(profile), hiddenModels: (profile) => settings.hiddenModels(profile), isRootProfileHome: (h) => resolvePathLikePython(h) === resolvePathLikePython(config.hermesHome), documents: storage.documents })
+  const agentWindow = supportedAgents(config.webRoot)
+  // TAL-2833: an Agent older than the verified window fails closed with its name instead of a transient-looking reason.
+  const unsupportedAgent = (): string | null => {
+    const describe = sidecar?.describe
+    const installed = describe ? installedAgentSupport(agentWindow, describe.agent_revision, describe.agent_version) : null
+    return installed?.reason ?? null
+  }
+  const catalog = new ProviderCatalog({ sidecar: () => sidecar, unsupportedAgent, config: agentConfig, env, now, log, costBudget: () => coerceProviderCostBudgetValue(settings.peek().provider_cost_budget), quotaThresholds: async (profile) => (await settings.quotaThresholds(profile)), modelFavorites: (profile) => settings.modelFavorites(profile), hiddenModels: (profile) => settings.hiddenModels(profile), isRootProfileHome: (h) => resolvePathLikePython(h) === resolvePathLikePython(config.hermesHome), documents: storage.documents })
   const agentStatus = () => {
     const describe = sidecar?.describe ?? null
     const found = Boolean(describe?.agent_dir)

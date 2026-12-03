@@ -44,6 +44,39 @@ export function supportedAgents(webRoot: string): SupportedAgent[] {
   }
 }
 
+/** One Agent revision's support against the verified window (TAL-946, TAL-2833). */
+export type AgentSupport = 'supported' | 'unchecked' | 'unsupported'
+/** One-line wording for a revision's support; `unsupported` is worded with its versions by `installedAgentSupport`. */
+export const SUPPORT_LABELS = { supported: 'Supported', unchecked: 'Not tested with this Talaria' } as const
+
+/** Compares two `X.Y.Z` versions: negative when `a` is older, positive when newer. */
+export function compareVersions(a: string, b: string): number {
+  const x = a.split('.').map(Number)
+  const y = b.split('.').map(Number)
+  for (let i = 0; i < 3; i += 1) if (x[i] !== y[i]) return Math.sign((x[i] ?? 0) - (y[i] ?? 0))
+  return 0
+}
+const RELEASE_VERSION = /^\d+\.\d+\.\d+$/
+
+/**
+ * TAL-2833: the installed Agent against the verified window. `supported` is an exact window revision; `unsupported`
+ * a release older than the window's oldest, which this Talaria no longer runs against but still updates from;
+ * anything else (newer, untagged, unreadable) stays `unchecked`. `label` is the installed row's one-line note, and
+ * `reason` the sentence that explains why provider data is unavailable on an `unsupported` Agent.
+ */
+export function installedAgentSupport(window: readonly SupportedAgent[], revision: unknown, version: unknown): { support: AgentSupport; label: string | null; reason: string | null } {
+  if (typeof revision === 'string' && window.some((agent) => agent.sourceRevision === revision)) return { support: 'supported', label: null, reason: null }
+  const installed = typeof version === 'string' ? version.trim().replace(/^v/, '') : ''
+  const versions = window.map((agent) => agent.version).filter((v) => RELEASE_VERSION.test(v)).sort(compareVersions)
+  const oldest = versions[0], newest = versions.at(-1)
+  if (RELEASE_VERSION.test(installed) && oldest && newest && compareVersions(installed, oldest) < 0) {
+    const range = oldest === newest ? `v${oldest}` : `v${oldest}–v${newest}`
+    return { support: 'unsupported', label: `Unsupported: needs ${range}`,
+      reason: `Hermes Agent v${installed} is older than this Talaria supports (${range}). Update the Agent.` }
+  }
+  return { support: 'unchecked', label: SUPPORT_LABELS.unchecked, reason: null }
+}
+
 export function supportedContracts(webRoot: string): ReleaseInfo['contracts'] {
   const c = readJson(resolve(webRoot, 'contract_versions.json')) as Record<string, Record<string, number>>
   return { appWeb: [c.appWeb?.fixtureVersion ?? 0], webRelay: [c.webRelay?.protocolVersion ?? 0] }

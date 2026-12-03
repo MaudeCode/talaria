@@ -1551,6 +1551,56 @@ print('native credential precedence, decoding, isolation and cleanup verified')
     assert 'native credential precedence, decoding, isolation and cleanup verified' in result.stdout
 
 
+def test_lifecycle_session_verifies_on_an_agent_before_credential_binding(tmp_path):
+    """Updating off an Agent older than the window still authenticates to its dashboard (TAL-2833)."""
+    from conftest import isolated_env, SIDECAR_ROOT
+    home = tmp_path / 'home'
+    home.mkdir()
+    script = r'''import os
+from pathlib import Path
+from plugins.dashboard_auth import basic
+from hermes_cli import dashboard_procs
+from talaria_sidecar import agent_services as services
+root=Path(os.environ['HERMES_HOME'])
+prefix='HERMES_DASHBOARD_BASIC_AUTH_'
+dashboard_procs._pid_environ=lambda pid: {}
+# agent-shim: dashboard-credential-binding
+class PreBindingProvider:
+ """Agent v0.23.1's provider: no credential_id, sessions signed with the resolved secret alone."""
+ def __init__(self,*,username,password_hash,secret,ttl_seconds=3600): self.secret=secret
+ def verify_session(self,*,access_token): return basic._unsign(access_token,self.secret,'access')
+basic.BasicAuthProvider=PreBindingProvider
+verifier=PreBindingProvider(username='owner',password_hash='',secret=b'synthetic signing key!')
+for extra in ({'PASSWORD':'owner password'},{}):
+ (root/'.env').write_text('\n'.join(prefix+k+'='+v for k,v in {'USERNAME':'owner','SECRET':'synthetic signing key!',**extra}.items())+'\n')
+ token=services._local_session(dict(pid=os.getpid(),home=str(root)))
+ verified=verifier.verify_session(access_token=token) if token else None
+ assert verified and verified['sub']=='owner', 'pre-binding dashboard refused the lifecycle session: '+repr(extra)
+import json
+from unittest.mock import Mock
+connection=Mock()
+requests=[]
+def request(method,path,body,headers):
+ bearer=headers.get('Authorization','').removeprefix('Bearer ')
+ status,result=(200,{'openapi':'3.1.0','paths':{'/api/host/identity':{'get':{}},'/api/health/retirement':{'post':{}}}}) if path=='/openapi.json' else (
+  (200,{'ok':True,'role':'serve','pid':os.getpid()}) if bearer and verifier.verify_session(access_token=bearer) else (401,{}))
+ requests.append((path,status))
+ blob=json.dumps(result).encode()
+ connection.getresponse.return_value=Mock(status=status,read=lambda limit: blob[:limit])
+connection.request.side_effect=request
+services.http.client.HTTPConnection=lambda *a,**kw: connection
+services._auth=lambda entry: ''
+entry=dict(pid=os.getpid(),home=str(root),host='127.0.0.1',port=12345,label='synthetic.dashboard')
+assert services.backend_request(entry)['role']=='serve'
+assert requests==[('/api/host/identity',401),('/api/host/identity',200),('/openapi.json',200)],requests
+print('pre-binding lifecycle session verified')
+'''
+    env = isolated_env(home, PYTHONPATH=str(SIDECAR_ROOT) + os.pathsep + str(AGENT_DIR), HERMES_DISABLE_LAZY_INSTALLS='1')
+    result = subprocess.run([AGENT_PYTHON, '-c', script], cwd=AGENT_DIR, env=env, capture_output=True, text=True, timeout=60)
+    assert result.returncode == 0, result.stderr[-5000:]
+    assert 'pre-binding lifecycle session verified' in result.stdout
+
+
 
 
 
