@@ -2195,7 +2195,16 @@ describe('Agent checkout updates', () => {
       if (args[0] === 'fetch') fetches.push(args)
       return fetches.length === 1 && args[0] === 'fetch' ? Promise.resolve({ ok: false, out: `git ${args.join(' ')} timed out after 15s` }) : runGit(args, cwd, timeoutMs)
     }
-    expect(action === 'apply' ? await applyAgentUpdate(a.agent, stalledOnce, 'stable', policy) : await forceAgentUpdate(a.agent, stalledOnce, () => undefined, 'stable', policy)).toMatchObject({ ok: true, verified_revision: a.v2 })
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const pending = action === 'apply' ? applyAgentUpdate(a.agent, stalledOnce, 'stable', policy) : forceAgentUpdate(a.agent, stalledOnce, () => undefined, 'stable', policy)
+      // vi.waitFor would advance the fake clock itself; poll on the real event loop until the retry timer exists.
+      while (vi.getTimerCount() === 0) await new Promise((r) => setImmediate(r))
+      await vi.advanceTimersByTimeAsync(FETCH_RETRY_MS - 1)
+      expect(fetches).toHaveLength(1)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(await pending).toMatchObject({ ok: true, verified_revision: a.v2 })
+    } finally { vi.useRealTimers() }
     expect(fetches.slice(0, 2)).toEqual([['fetch', 'origin', '--quiet', '--tags', '--force'], ['fetch', 'origin', '--quiet', '--tags', '--force']])
   })
 
