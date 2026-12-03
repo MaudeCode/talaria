@@ -364,7 +364,7 @@ final class SettingsPlacementHostedTests: XCTestCase {
             }
         }, size: CGSize(width: 390, height: 844))
         func header() -> NSObject? {
-            HostedAccessibility.elements(in: window).first { $0.accessibilityLabel?.hasPrefix("App Icon,") == true }
+            HostedAccessibility.elements(in: window).first { $0.accessibilityLabel?.hasPrefix("App icon,") == true }
         }
         let collapsed = try XCTUnwrap(header(), HostedAccessibility.labels(in: window).description)
         XCTAssertTrue(HostedAccessibility.activate(collapsed))
