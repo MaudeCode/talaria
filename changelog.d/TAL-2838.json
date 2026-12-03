@@ -1,0 +1,10 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Fixed an iPhone app build failure that blocked testing the Talaria Web update controls in Settings.",
+      "highlight": false,
+      "components": ["app"]
+    }
+  ]
+}

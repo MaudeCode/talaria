@@ -38,11 +38,10 @@ struct ServerUpdateSettingsSection: View {
         _localNotifications = State(initialValue: UpdateNotificationCenterViewModel(server: server, client: client))
     }
 
-    /// Owns the System page so its sheet, alerts and loads attach once, to the page. On a `Group` or `Section` of rows,
-    /// SwiftUI copies them onto every row, and a copy that never presented dismisses Settings itself (TAL-2248).
-    var body: some View {
+    // Give the page and the update alerts separate expressions to keep Swift's type checking within the build budget.
+    private var systemPage: some View {
         @Bindable var archiveDownload = archiveDownload
-        SettingsCategoryPage(category: .system) {
+        return SettingsCategoryPage(category: .system) {
             ServerSettingsSections(page: .updates)
             SettingsSection(title: String(localized: "System")) {
                 ServerSettingsSections(page: .titles)
@@ -151,6 +150,12 @@ struct ServerUpdateSettingsSection: View {
             async let restoreStatus: Void = restore.load(on: server)
             _ = await (backupStatus, restoreStatus)
         }
+    }
+
+    /// Owns the System page so its sheet, alerts and loads attach once, to the page. On a `Group` or `Section` of rows,
+    /// SwiftUI copies them onto every row, and a copy that never presented dismisses Settings itself (TAL-2248).
+    var body: some View {
+        systemPage
         .alert(updateTarget == .agent ? String(localized: "Update Hermes Agent?") : String(localized: "Update server?"),
                isPresented: isConfirmingUpdate, presenting: updateTarget) { target in
             Button("Cancel", role: .cancel) {}
