@@ -84,6 +84,8 @@ struct SettingsView: View {
     @Binding var selection: SettingsPane?
     @State private var search = SidebarSearchPull()
     @State private var notificationStatus: UNAuthorizationStatus?
+    /// The rereads a write or a return to the app starts; closing Settings cancels them.
+    @State private var reads = ScreenReads()
     @AppStorage(AppTheme.storageKey) private var appThemeRawValue = AppTheme.system.rawValue
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
@@ -116,11 +118,12 @@ struct SettingsView: View {
         .task(id: selection) { await readRowState(settingsStore) }
         .onReceive(NotificationCenter.default.publisher(for: .talariaServerWriteCompleted)) { notification in
             guard notification.object as? URL == server else { return }
-            Task { await readRowState(settingsStore) }
+            reads.start { await readRowState(settingsStore) }
         }
         .onReceive(NotificationCenter.default.publisher(for: .talariaReturnedToForeground)) { _ in
-            Task { await readRowState(settingsStore) }
+            reads.start { await readRowState(settingsStore) }
         }
+        .ownsReads(reads)
     }
 
     private func readRowState(_ settingsStore: ServerSettingsStore) async {
