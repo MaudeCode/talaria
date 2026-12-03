@@ -52,11 +52,7 @@ services:
       # HERMES_AGENT_BIND=0.0.0.0 in .env — the gateway requires
       # API_SERVER_KEY (>=16 chars) to open the listener at all.
       - "${HERMES_AGENT_BIND:-127.0.0.1}:8642:8642"
-    volumes:
-      # Persist config, state, sessions, skills, memory across restarts
-      - hermes-home:/home/hermes/.hermes
     environment:
-      - HERMES_HOME=/home/hermes/.hermes
       # Align UID/GID across containers sharing the hermes-home volume.
       # Defaults to 1000 to match WANTED_UID/WANTED_GID in the webui service.
       - HERMES_UID=${UID:-1000}
@@ -90,7 +86,7 @@ services:
 
   hermes-dashboard:
     extends:
-      file: sidecar/agent_dependency.json
+      file: docker-compose.agent-home.yml
       service: hermes-agent
     container_name: hermes-dashboard
     command: dashboard --host 0.0.0.0
@@ -100,10 +96,7 @@ services:
       # an authenticated reverse proxy. Do not use 0.0.0.0 unless a host
       # firewall restricts direct access.
       - "${HERMES_DASHBOARD_BIND:-127.0.0.1}:9119:9119"
-    volumes:
-      - hermes-home:/home/hermes/.hermes
     environment:
-      - HERMES_HOME=/home/hermes/.hermes
       # Align UID/GID across containers sharing the hermes-home volume.
       # Defaults to 1000 to match WANTED_UID/WANTED_GID in the webui service.
       - HERMES_UID=${UID:-1000}

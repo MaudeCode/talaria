@@ -57,11 +57,7 @@ services:
       # Other containers on hermes-net reach it via http://hermes-agent:8642.
       # Remove 127.0.0.1: to expose on the host network (e.g. for remote clients).
       - "127.0.0.1:8642:8642"
-    volumes:
-      # Persist config, state, sessions, skills, memory across restarts
-      - hermes-home:/home/hermes/.hermes
     environment:
-      - HERMES_HOME=/home/hermes/.hermes
       # Align UID/GID across containers sharing the hermes-home volume.
       # Defaults to 1000 to match WANTED_UID/WANTED_GID in the webui service.
       # The agent image's entrypoint already supports usermod remapping.

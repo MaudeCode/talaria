@@ -1,0 +1,13 @@
+# Shared image and writable home for the Gateway and dashboard.
+services:
+  hermes-agent:
+    extends:
+      file: sidecar/agent_dependency.json
+      service: hermes-agent
+    environment:
+      HERMES_HOME: &agent-home /home/hermes/.hermes
+      HERMES_WRITE_SAFE_ROOT: *agent-home
+    volumes:
+      - type: volume
+        source: hermes-home
+        target: *agent-home

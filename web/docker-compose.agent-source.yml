@@ -2,7 +2,7 @@
 services:
   hermes-agent:
     extends:
-      file: sidecar/agent_dependency.json
+      file: docker-compose.agent-home.yml
       service: hermes-agent
     entrypoint: ["/bin/bash", "/usr/local/lib/talaria/docker_agent_entrypoint.bash"]
     volumes:

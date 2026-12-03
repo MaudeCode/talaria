@@ -1,0 +1,10 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "The Hermes Gateway and dashboard can write ordinary files in their shared Agent home in multi-container Docker setups.",
+      "highlight": false,
+      "components": ["web"]
+    }
+  ]
+}
