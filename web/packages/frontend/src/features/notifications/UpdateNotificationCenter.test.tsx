@@ -168,6 +168,22 @@ describe('UpdateNotificationProvider Updating dialog (TAL-1138)', () => {
     expect(updating('Hermes Agent')).toBeNull()
   })
 
+  it('counts the reads that failed while Talaria Web restarts, until one answers (TAL-2843)', async () => {
+    const restarting = record({ target: 'webui', title: 'Talaria Web update', phase: 'restarting', active: true, steps: steps(['Installing', 'Restarting Talaria Web', 'Ready'], 1) })
+    await renderProvider()
+    await serve([restarting])
+    const status = () => within(updating('Talaria Web')!).getByRole('status')
+    vi.mocked(api.fetchUpdateNotifications).mockRejectedValue(new ApiError({ kind: 'network', path: '/api/update-notifications', message: 'Lost connection' }))
+    await serve([restarting])
+    expect(status()).toHaveTextContent('Reconnecting to Talaria Web… (attempt 2)')
+    await serve([restarting])
+    await serve([restarting])
+    expect(status()).toHaveTextContent('Reconnecting to Talaria Web… (attempt 4)')
+    vi.mocked(api.fetchUpdateNotifications).mockImplementation(() => Promise.resolve(list()))
+    await serve([restarting])
+    expect(status()).not.toHaveTextContent('Reconnecting')
+  })
+
   // An outcome with `dialog_close: 'auto'` stays readable for 2.5 s; the fake clock steps over that wait.
   describe('an outcome that closes by itself', () => {
     const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })

@@ -249,12 +249,54 @@ test('rejoining the gateway wait the tab already follows shows it even when the 
   await page.clock.runFor(60_000)
   await expect.poll(() => server.reads).toBeGreaterThan(reads + 1)
   await expect(dialog.getByRole('status')).not.toContainText('could not be verified')
-  await expect(dialog.getByRole('button')).toHaveText(['Restart later', 'Restart now'])
+  // TAL-2843: Restart now is a symbol button named by the server's label.
+  await expect(dialog.getByRole('button')).toHaveCount(2)
+  await expect(dialog.getByRole('button', { name: 'Restart later', exact: true })).toBeVisible()
+  await expect(dialog.getByRole('button', { name: 'Restart now', exact: true })).toHaveText('')
   await page.screenshot({ path: testInfo.outputPath('updating-gateway-wait.png') })
   await dialog.getByRole('button', { name: 'Restart later', exact: true }).click()
   await expect(dialog).toBeHidden()
   expect(applies).toBe(1)
   dropExpectedFailures(errors)
+})
+
+/** TAL-2841's shared Web update records: the dialog renders what the server publishes at each state. */
+const PROGRESS = JSON.parse(readFileSync(new URL('../../../../contracts/fixtures/update-progress.json', import.meta.url), 'utf8')) as Record<'installing' | 'restarting' | 'succeeded', Row>
+
+test('a Web update shows each step\'s progress, output and restart waits from Update to done (TAL-2843)', async ({ page }, testInfo) => {
+  // The fixtures' clock: 42 s into the update, so running times read as they would live.
+  await page.clock.install({ time: new Date('2026-12-03T10:00:42Z') })
+  const server = await serveNotifications(page)
+  await serveUpdatesCheck(page, { web: 1, agent: 0 })
+  await page.route('**/api/updates/apply', (route) => {
+    server.tabUpdate = PROGRESS.installing
+    return route.fulfill({ json: { ok: true, restart_scheduled: true, notification_id: PROGRESS.installing.id } })
+  })
+  const shot = (name: string) => page.screenshot({ path: testInfo.outputPath(`updating-${name}-${testInfo.project.name}.png`) })
+  await page.goto('/settings/system')
+  await settle(page)
+
+  await page.getByRole('button', { name: 'Update Web', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Updating Talaria Web' })
+  await expect(dialog.getByRole('progressbar', { name: 'Downloading' })).toHaveAttribute('aria-valuetext', '3.0 MB of 8.0 MB')
+  await expect(dialog.locator('[data-update-summary]')).toHaveText(/^1\.25\.2 → 1\.25\.3 · 4\ds$/)
+  await shot('installing')
+
+  server.tabUpdate = PROGRESS.restarting
+  const restarting = dialog.locator('[aria-current="step"]')
+  await expect(restarting.getByRole('list', { name: 'Waiting for' }).getByRole('listitem')).toHaveText(['Plan the launch', 'Terminal'])
+  await restarting.getByText('Output', { exact: true }).click()
+  await expect(restarting.locator('pre')).toHaveText('npm warn deprecated inflight@1.0.6\nadded 618 packages in 14s')
+  await expect(dialog.locator('[data-step-time]').first()).toHaveText('20s')
+  await shot('restarting')
+
+  server.tabUpdate = PROGRESS.succeeded
+  await expect(dialog.locator('[data-step-time]')).toHaveText(['20s', '<1s', '<1s', '<1s', '20s', '30s', '<1s'])
+  await expect(dialog.locator('[data-update-summary]')).toHaveText('1.25.2 → 1.25.3 · 1m 10s')
+  await shot('succeeded')
+  // The finished record closes by itself once read.
+  await page.clock.runFor(3_000)
+  await expect(dialog).toBeHidden()
 })
 
 test('the dialog follows the server operation across route change and reload, and clears for another owner', async ({ page }) => {
@@ -403,7 +445,8 @@ test('the original Agent modal stays open through automatic recovery and reconne
   await settle(page)
   await expect(dialog.locator('[aria-current="step"]')).toHaveText('Attempting recovery')
   await expect(dialog.getByRole('button')).toHaveCount(0)
-  server.tabUpdate = { ...recovering, phase: 'failed', active: false, presents_dialog: false, dialog_close: 'close',
+  // A finished recovery carries no running attempt's reasons: the server clears them once recovery completes (TAL-2840).
+  server.tabUpdate = { ...recovering, phase: 'failed', active: false, presents_dialog: false, dialog_close: 'close', failure_summary: undefined, failure_reasons: undefined,
     message: 'The requested update failed. Automatic recovery rolled back to the previous revision, v1.0.0.',
     detail: 'The requested update failed. Automatic recovery rolled back to the previous revision, v1.0.0.\nSynthetic gateway resume failed.',
     steps: recovering.steps.map((step) => ({ ...step, label: step.id === 'agent_ready' ? 'Hermes Agent v1.0.0 is running' : step.label, state: step.id === 'gateway_restart' ? 'failed' : 'done' })),

@@ -324,6 +324,14 @@ so a deferred gateway restart reopens it in each open tab. `dialog_close` says h
 success shows briefly, then the dialog closes). A dialog opens only for a presenting record or a Settings click,
 so a closed or finished operation never reopens after a reload.
 
+The Web dialog renders those fields and formats only times and sizes (TAL-2843): `from_version → to_version` and the
+time since `started_at` under its title; each finished step's duration and the active step's running time; the active
+step's `detail` line, a bar for its `progress` (sizes for bytes, a percent for objects), its `restart_waiting_for`
+entries as chips, and `output_tail` in a collapsed **Output** box under the active or failed step. A failed step shows
+`failure_summary` with one row per `failure_reasons` entry when the server sends them, else `detail`. **Restart now**
+is a symbol button named by the server's label. While reads fail, the reconnecting line names the read attempt in
+progress, counted on the client since the last answer.
+
 When an Agent mutation fails, the same operation stays active and non-dismissible at **Attempting recovery**
 through the existing coordinator's bounded retries and loaded-readiness checks. Its notification ID, baseline,
 exact selected target, failed stage and original error remain durable across reconnects and server/sidecar
