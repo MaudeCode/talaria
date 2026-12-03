@@ -1,0 +1,10 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "An Agent update on a server whose Hermes home is a symlink no longer leaves the gateways stopped; the next start brings them back.",
+      "highlight": false,
+      "components": ["web"]
+    }
+  ]
+}
