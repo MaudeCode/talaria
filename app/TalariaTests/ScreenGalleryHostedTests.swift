@@ -609,6 +609,45 @@ final class ScreenGalleryHostedTests: XCTestCase {
         _ = try await requireElement(in: window, label: "Open profile")
     }
 
+    // MARK: - Updating sheet (TAL-2842)
+
+    func testUpdatingSheetInstalling() async throws { try await updatingSheet("installing") }
+    func testUpdatingSheetWaitingToRestart() async throws { try await updatingSheet("waiting") }
+    func testUpdatingSheetFailed() async throws { try await updatingSheet("failed") }
+    func testUpdatingSheetDone() async throws { try await updatingSheet("succeeded") }
+
+    /// One `update-progress` state at phone dark, accessibility 5 and the Duo outer screen, where nothing may sit under
+    /// the status column.
+    private func updatingSheet(_ state: String) async throws {
+        var record = try UpdatingFixture().progress(state)
+        if record["active"] as? Bool == true {
+            // A running update's elapsed time counts from its start to now.
+            record["started_at"] = Date(timeIntervalSinceNow: -95).formatted(.iso8601)
+        }
+        let updates = try await updatingCenter(showing: record)
+        let variants = HostedVariant.gallery.compactMap { variant -> HostedVariant? in
+            switch variant.name {
+            case "phone-dark", "phone-ax5": variant
+            case "duo-outer": HostedVariant(name: variant.name, size: variant.size, style: variant.style, textSize: variant.textSize,
+                                            safeAreaInsets: HostedSize.duoOuterSheetInsets)
+            default: nil
+            }
+        }
+        try await renderHostedPage("updating-\(state)", variants: variants) {
+            UpdatingSheet(updates: updates, onAPIError: { XCTFail("\($0)") })
+        } inspect: { window, variant in
+            _ = try await requireElement(in: window, label: XCTUnwrap(record["title"] as? String))
+            guard let insets = variant.safeAreaInsets else { return }
+            let column = window.bounds.width - insets.right
+            // Every control and line, so a Close or action button that moved under the column fails too.
+            for control in HostedAccessibility.elements(in: window) {
+                let frame = window.convert(control.accessibilityFrame, from: window.screen.coordinateSpace)
+                XCTAssertLessThanOrEqual(frame.maxX, column + 0.5,
+                                         "\(state): \(control.accessibilityLabel ?? "") sits under the status column")
+            }
+        }
+    }
+
     private func categories(in group: SettingsCategory.Group) async throws {
         for category in SettingsCategory.rootCategories where category.group == group {
             try await self.category(category)

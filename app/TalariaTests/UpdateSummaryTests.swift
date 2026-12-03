@@ -188,48 +188,168 @@ final class UpdateSummaryTests: APIClientTestCase {
     func testUpdatingShowsTheServerStepsAndLocksTheActiveSheet() async throws {
         let sample = try UpdatingFixture()
         let recovering = try sample.record(phase: "recovering")
-        let (window, _) = try await hostUpdating(initial: sample.envelope(recovering))
-        let steps = try XCTUnwrap(recovering["steps"] as? [[String: String]])
-        for step in steps {
-            _ = try await requireElement(in: window, label: XCTUnwrap(step["label"]))
+        let (window, _) = try await hostUpdating(recovering, tracking: false)
+        for step in try XCTUnwrap(recovering["steps"] as? [[String: Any]]) {
+            _ = try await requireElement(in: window, label: XCTUnwrap(step["label"] as? String))
         }
-        XCTAssertNil(HostedAccessibility.toolbarAction("Close", in: window))
+        XCTAssertNil(HostedAccessibility.element(in: window, label: "Close"))
         let sheet = try XCTUnwrap(window.rootViewController?.presentedViewController)
         let presentation = try XCTUnwrap(sheet.presentationController)
         XCTAssertTrue(sheet.isModalInPresentation || presentation.delegate?.presentationControllerShouldDismiss?(presentation) == false)
         attachHostedScreenshot(window, name: "updating-active")
     }
 
+    /// TAL-2842: the server holds the apply request open for the whole install, so the sheet follows the tab's record
+    /// from the next poll instead of waiting for the request to return.
     @MainActor
-    func testUpdatingWaitOffersRestartNowAndRestartLater() async throws {
+    func testTappingUpdateOpensTheSheetBeforeTheApplyRequestReturns() async throws {
+        let sample = try UpdatingFixture()
+        let installing = try sample.progress("installing")
+        let inbox = try sample.envelope(installing, asTabUpdate: true)
+        let apply = DeferredRequests()
+        let client = deferredClient { request in
+            switch request.request.url?.path {
+            case "/api/updates/apply": _ = apply.append(request)
+            case "/api/update-notifications": request.complete(withJSON: inbox)
+            default:
+                XCTFail("Unexpected request: \(request.request)")
+                request.complete(withJSON: "{}", statusCode: 404)
+            }
+        }
+        let updates = UpdateNotificationCenterViewModel(server: client.baseURL, client: client)
+        let model = ServerUpdateModel(client: client)
+        let window = try hostWindow(Color.clear.updatingPresentation(updates, onAPIError: { XCTFail("\($0)") }))
+        let updating = Task { await model.apply(notifications: updates) }
+        defer { updating.cancel() }
+        try await pollUntil { apply.count == 1 }
+
+        await updates.refresh()
+        let step = try await requireElement(in: window, "The sheet shows the active step while the apply request is open") {
+            HostedAccessibility.identifier(of: $0) == "updating-step-download"
+        }
+        XCTAssertEqual(step.accessibilityValue, "Running")
+        XCTAssertFalse(apply.request(at: 0).isStopped, "The apply request is still open")
+        XCTAssertNotNil(window.rootViewController?.presentedViewController)
+    }
+
+    /// TAL-2841: the active step's detail, measured progress and output tail; done steps keep their durations.
+    @MainActor
+    func testTheActiveStepShowsItsDetailProgressAndOutput() async throws {
+        let sample = try UpdatingFixture()
+        var restarting = try sample.progress("restarting")
+        var steps = try XCTUnwrap(restarting["steps"] as? [[String: Any]])
+        let active = try XCTUnwrap(steps.firstIndex { $0["state"] as? String == "active" })
+        steps[active]["detail"] = "Waiting for 1 chat to finish"
+        steps[active]["progress"] = ["done": 30, "total": 120, "unit": "objects"]
+        restarting["steps"] = steps
+        let (window, _) = try await hostUpdating(restarting)
+
+        _ = try await requireElement(in: window, label: "Waiting for 1 chat to finish")
+        let progress = try XCTUnwrap(HostedAccessibility.element(in: window, identifier: "updating-progress"))
+        XCTAssertEqual(progress.accessibilityLabel, "25%")
+        // Downloaded ran 10:00:00 to 10:00:20 in the fixture.
+        _ = try await requireElement(in: window, label: "20s")
+        for wait in try XCTUnwrap(restarting["restart_waiting_for"] as? [[String: Any]]) {
+            _ = try await requireElement(in: window, label: XCTUnwrap(wait["label"] as? String))
+        }
+        let lines = try XCTUnwrap(restarting["output_tail"] as? [String])
+        XCTAssertNil(HostedAccessibility.element(in: window, label: lines.joined(separator: "\n")), "The output starts collapsed")
+        let output = try await requireElement(in: window, label: "Output")
+        XCTAssertTrue(HostedAccessibility.activate(output))
+        _ = try await requireElement(in: window, label: lines.joined(separator: "\n"))
+        attachHostedScreenshot(window, name: "updating-restarting")
+    }
+
+    /// TAL-2840: the owner's recovery failure, four services each repeated three times in `detail`, reads as one
+    /// summary line and one row per service.
+    @MainActor
+    func testAStoppedRecoveryListsEachServiceOnceUnderItsSummary() async throws {
+        let sample = try UpdatingFixture()
+        var failed = try sample.record(phase: "recovering")
+        let reasons = (1...4).map { ["subject": "ai.hermes.gateway-\($0)", "reason": "configuration changed"] }
+        let wall = Array(repeating: reasons.map { "\($0["subject"]!) remains owed: configuration changed." }, count: 3)
+            .flatMap { $0 }.joined(separator: "\n")
+        failed.merge(["phase": "failed", "active": false, "presents_dialog": false, "dialog_close": "close", "detail": wall,
+                      "failure_summary": "4 gateway services: configuration changed", "failure_reasons": reasons,
+                      "steps": [["id": "recovery", "label": "Recovering", "state": "failed"]]]) { $1 }
+        let (window, _) = try await hostUpdating(failed)
+
+        _ = try await requireElement(in: window, label: "4 gateway services: configuration changed")
+        let rows = HostedAccessibility.elements(in: window).filter { HostedAccessibility.identifier(of: $0) == "updating-failure-reason" }
+        XCTAssertEqual(rows.compactMap(\.accessibilityLabel), reasons.map { "\($0["subject"]!), configuration changed" })
+        XCTAssertTrue(HostedAccessibility.elements(in: window, labelContaining: "remains owed").isEmpty, "The raw detail stays out of the sheet")
+        attachHostedScreenshot(window, name: "updating-recovery-failed")
+    }
+
+    @MainActor
+    func testUpdatingWaitShowsEachBlockerAndRestartNowPerformsTheServerAction() async throws {
+        let sample = try UpdatingFixture()
+        let waiting = try sample.progress("waiting")
+        let recordID = try XCTUnwrap(waiting["id"] as? String)
+        let action = try XCTUnwrap((waiting["actions"] as? [[String: Any]])?.first)
+        let actionID = try XCTUnwrap(action["id"] as? String)
+        let performed = LockedTestValue<[String]>([])
+        let (window, updates) = try await hostUpdating(waiting, performed: performed)
+        let chips = HostedAccessibility.elements(in: window).filter { HostedAccessibility.identifier(of: $0) == "updating-restart-wait" }
+        let waits = try XCTUnwrap(waiting["restart_waiting_for"] as? [[String: Any]])
+        XCTAssertEqual(chips.compactMap(\.accessibilityLabel), waits.compactMap { $0["label"] as? String })
+        _ = try await requireElement(in: window, label: "Restart later")
+        attachHostedScreenshot(window, name: "updating-gateway-wait")
+
+        let restart = try await requireElement(in: window, label: "Restart now")
+        XCTAssertTrue(restart.accessibilityTraits.contains(.button))
+        XCTAssertTrue(HostedAccessibility.activate(restart))
+        try await pollUntil { performed.value == [actionID] }
+        XCTAssertEqual(performed.value, [actionID])
+        XCTAssertEqual(updates.updating?.id, recordID)
+    }
+
+    @MainActor
+    func testUpdatingRestartLaterLeavesTheNoticeInTheInbox() async throws {
         let sample = try UpdatingFixture()
         let waiting = try sample.record(phase: "waiting_for_idle")
         let recordID = try XCTUnwrap(waiting["id"] as? String)
-        let (window, updates) = try await hostUpdating(initial: sample.envelope(waiting), tracking: recordID)
-        let action = try XCTUnwrap((waiting["actions"] as? [[String: Any]])?.first)
-        _ = try await requireElement(in: window, label: XCTUnwrap(action["label"] as? String))
+        let (window, updates) = try await hostUpdating(waiting)
         let later = try await requireElement(in: window, label: "Restart later")
-        attachHostedScreenshot(window, name: "updating-gateway-wait")
-
         XCTAssertTrue(HostedAccessibility.activate(later))
         let dismissed = await awaitCondition { window.rootViewController?.presentedViewController == nil }
         XCTAssertTrue(dismissed)
         XCTAssertEqual(updates.notifications.first?.id, recordID, "Deferring leaves the server notice in the inbox")
     }
 
+    /// While the restarting server answers no poll, the active step says so with the attempt count.
+    @MainActor
+    func testFailedPollsDuringAnUpdateShowServerOfflineReconnecting() async throws {
+        let sample = try UpdatingFixture()
+        let installing = try sample.progress("installing")
+        let inbox = try sample.envelope(installing)
+        let offline = LockedTestValue(false)
+        let client = deferredClient { request in
+            guard request.request.url?.path == "/api/update-notifications" else {
+                XCTFail("Unexpected request: \(request.request)")
+                return request.complete(withJSON: "{}", statusCode: 404)
+            }
+            if offline.value { request.fail(with: URLError(.cannotConnectToHost)) } else { request.complete(withJSON: inbox) }
+        }
+        let updates = UpdateNotificationCenterViewModel(server: client.baseURL, client: client)
+        let window = try hostWindow(Color.clear.updatingPresentation(updates, onAPIError: { XCTFail("\($0)") }))
+        let tab = updates.beginUpdate()
+        await updates.followUpdate(tabID: tab, notificationID: installing["id"] as? String)
+        _ = try await requireElement(in: window, label: XCTUnwrap(installing["title"] as? String))
+
+        offline.value = true
+        await updates.refresh()
+        await updates.refresh()
+        _ = try await requireElement(in: window, label: "Server offline, reconnecting (attempt 2)")
+        XCTAssertNotNil(HostedAccessibility.element(in: window, identifier: "updating-step-download"), "The timeline stays up")
+    }
+
     @MainActor
     func testUpdatingShowsTheFailureDetailAndClosesOnRequest() async throws {
         let sample = try UpdatingFixture()
-        var failed = try sample.record(phase: "recovering")
-        let detail = "The synthetic gateway refused the restart."
-        failed["presents_dialog"] = false
-        failed["dialog_close"] = "close"
-        failed["active"] = false
-        failed["phase"] = "failed"
-        failed["detail"] = detail
-        failed["steps"] = [["id": "gateway_restart", "label": "Restarting gateway", "state": "failed"]]
-        let (window, _) = try await hostUpdating(initial: sample.envelope(failed), tracking: XCTUnwrap(failed["id"] as? String))
-        _ = try await requireElement(in: window, label: detail)
+        let failed = try sample.progress("failed")
+        let (window, _) = try await hostUpdating(failed)
+        _ = try await requireElement(in: window, label: XCTUnwrap(failed["detail"] as? String))
         let close = try await requireElement(in: window, label: "Close")
         attachHostedScreenshot(window, name: "updating-failed")
 
@@ -239,13 +359,14 @@ final class UpdateSummaryTests: APIClientTestCase {
     }
 
     @MainActor
-    func testUpdatingShowsTheVerifiedVersionBeforeDismissingItself() async throws {
+    func testUpdatingShowsTheNewVersionAndDurationBeforeDismissingItself() async throws {
         let sample = try UpdatingFixture()
-        let finished = try sample.record(phase: "succeeded")
+        let finished = try sample.progress("succeeded")
         let id = try XCTUnwrap(finished["id"] as? String)
-        let (window, updates) = try await hostUpdating(initial: sample.envelope(finished), tracking: id)
-        let steps = try XCTUnwrap(finished["steps"] as? [[String: String]])
-        _ = try await requireElement(in: window, label: XCTUnwrap(steps.last?["label"]))
+        let (window, updates) = try await hostUpdating(finished)
+        let done = try XCTUnwrap(HostedAccessibility.element(in: window, identifier: "updating-done"))
+        // The fixture's update ran 10:00:00 to 10:01:10.
+        XCTAssertEqual(done.accessibilityLabel, "Talaria Web 1.25.3, Updated in 1m 10s")
         attachHostedScreenshot(window, name: "updating-success")
 
         let dismissed = await awaitCondition { updates.completedUpdateID == id && window.rootViewController?.presentedViewController == nil }
@@ -306,43 +427,15 @@ final class UpdateSummaryTests: APIClientTestCase {
         }
     }
 
+    /// Presents the Updating sheet over a window, following `record` as the update this tab started.
     @MainActor
-    private func hostUpdating(initial: String, tracking: String? = nil) async throws -> (UIWindow, UpdateNotificationCenterViewModel) {
-        let client = makeClient { request in
-            XCTAssertEqual(request.httpMethod, "GET", "Opening or deferring the sheet never writes")
-            XCTAssertEqual(request.url?.path, "/api/update-notifications")
-            return apiTestJSONResponse(initial, for: request)
-        }
-        let updates = UpdateNotificationCenterViewModel(server: client.baseURL, client: client)
+    private func hostUpdating(
+        _ record: [String: Any], tracking: Bool = true, performed: LockedTestValue<[String]>? = nil
+    ) async throws -> (UIWindow, UpdateNotificationCenterViewModel) {
+        let updates = try await updatingCenter(showing: record, tracking: tracking, performed: performed)
         let window = try hostWindow(Color.clear.updatingPresentation(updates, onAPIError: { XCTFail("\($0)") }))
-        if let tracking {
-            let tab = updates.beginUpdate()
-            await updates.followUpdate(tabID: tab, notificationID: tracking)
-        } else {
-            await updates.refresh()
-        }
-        _ = try await requireElement(in: window, label: "Updating")
+        _ = try await requireElement(in: window, label: XCTUnwrap(record["title"] as? String))
         return (window, updates)
-    }
-
-    private struct UpdatingFixture {
-        let response: [String: Any]
-
-        init() throws {
-            response = try XCTUnwrap(JSONSerialization.jsonObject(with: sharedContractFixture("update-notifications")) as? [String: Any])
-        }
-
-        func record(phase: String) throws -> [String: Any] {
-            let rows = try XCTUnwrap(response["notifications"] as? [[String: Any]])
-            return try XCTUnwrap(rows.first { $0["phase"] as? String == phase })
-        }
-
-        func envelope(_ record: [String: Any]) throws -> String {
-            var copy = response
-            copy["notifications"] = [record]
-            copy["tab_update"] = NSNull()
-            return String(decoding: try JSONSerialization.data(withJSONObject: copy), as: UTF8.self)
-        }
     }
 
     /// TAL-2248: Each summary presents once over Settings and dismisses back to it.
@@ -586,5 +679,74 @@ final class UpdateSummaryTests: APIClientTestCase {
         XCTAssertEqual(try status(#"{ "state": "up_to_date", "behind": 0 }"#), "Up to date")
         XCTAssertEqual(try status(#"{ "state": "off", "behind": 0 }"#), "Update checks are off")
         XCTAssertEqual(try status(#"{ "behind": null }"#), "Unknown")
+    }
+}
+
+/// The shared update fixtures: `update-notifications` (TAL-1138, TAL-2840) and `update-progress` (TAL-2841).
+struct UpdatingFixture {
+    let response: [String: Any]
+    private let progressStates: [String: [String: Any]]
+
+    init() throws {
+        response = try XCTUnwrap(JSONSerialization.jsonObject(with: sharedContractFixture("update-notifications")) as? [String: Any])
+        progressStates = try XCTUnwrap(JSONSerialization.jsonObject(with: sharedContractFixture("update-progress")) as? [String: [String: Any]])
+    }
+
+    func record(phase: String) throws -> [String: Any] {
+        let rows = try XCTUnwrap(response["notifications"] as? [[String: Any]])
+        return try XCTUnwrap(rows.first { $0["phase"] as? String == phase })
+    }
+
+    /// One `update-progress` record: `installing`, `waiting`, `restarting`, `succeeded` or `failed`.
+    func progress(_ state: String) throws -> [String: Any] {
+        try XCTUnwrap(progressStates[state], state)
+    }
+
+    func envelope(_ record: [String: Any], asTabUpdate: Bool = false) throws -> String {
+        var copy = response
+        copy["notifications"] = asTabUpdate ? [] : [record]
+        copy["tab_update"] = asTabUpdate ? record : NSNull()
+        return String(decoding: try JSONSerialization.data(withJSONObject: copy), as: UTF8.self)
+    }
+}
+
+extension XCTestCase {
+    /// An update center showing `record` in its Updating sheet, from a fake server that only lists it and, given
+    /// `performed`, records each action performed on it. `tracking` follows it as this tab's update; otherwise the
+    /// record presents itself (`presents_dialog`).
+    @MainActor
+    func updatingCenter(
+        showing record: [String: Any], tracking: Bool = true, performed: LockedTestValue<[String]>? = nil
+    ) async throws -> UpdateNotificationCenterViewModel {
+        let sample = try UpdatingFixture()
+        let inbox = try sample.envelope(record)
+        let id = try XCTUnwrap(record["id"] as? String)
+        let recordJSON = String(decoding: try JSONSerialization.data(withJSONObject: record), as: UTF8.self)
+        let host = "updating-\(UUID().uuidString.lowercased()).test"
+        DeferredMockURLProtocol.setOnRequest({ request in
+            let path = request.request.url?.path ?? ""
+            if request.request.httpMethod == "GET", path == "/api/update-notifications" {
+                request.complete(withJSON: inbox)
+            } else if let performed, request.request.httpMethod == "POST", path.hasPrefix("/api/update-notifications/\(id)/actions/") {
+                performed.value.append(String(path.dropFirst("/api/update-notifications/\(id)/actions/".count)))
+                request.complete(withJSON: recordJSON)
+            } else {
+                XCTFail("Opening or deferring the sheet never writes: \(request.request)")
+                request.complete(withJSON: "{}", statusCode: 404)
+            }
+        }, forHost: host)
+        addTeardownBlock { DeferredMockURLProtocol.setOnRequest(nil, forHost: host) }
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [DeferredMockURLProtocol.self]
+        let client = APIClient(baseURL: URL(string: "https://\(host)")!, session: URLSession(configuration: configuration))
+        let updates = UpdateNotificationCenterViewModel(server: client.baseURL, client: client)
+        if tracking {
+            let tab = updates.beginUpdate()
+            await updates.followUpdate(tabID: tab, notificationID: id)
+        } else {
+            await updates.refresh()
+        }
+        XCTAssertEqual(updates.updating?.id, id, "The sheet shows the record")
+        return updates
     }
 }

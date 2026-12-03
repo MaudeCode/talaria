@@ -18,7 +18,7 @@ private struct UpdatingPresentation: ViewModifier {
     let onAPIError: (Error) -> Void
 
     func body(content: Content) -> some View {
-        let showsUpdate = updates.updating != nil || updates.updateTimedOut
+        let showsUpdate = updates.updating != nil || updates.updateTimedOut || updates.isStartingUpdate
         return content.sheet(isPresented: Binding {
             isEnabled && showsUpdate
         } set: { presented in
@@ -29,76 +29,93 @@ private struct UpdatingPresentation: ViewModifier {
     }
 }
 
+/// The Updating sheet (TAL-2842): the server's record for one update as a timeline, from the tap that started it.
 struct UpdatingSheet: View {
     let updates: UpdateNotificationCenterViewModel
     let onAPIError: (Error) -> Void
     @State private var retainedContent: SheetContent?
 
     private enum SheetContent: Equatable {
+        case starting
         case record(UpdateNotificationRecord)
         case unverified
     }
 
     private var currentContent: SheetContent? {
         if let record = updates.updating { return .record(record) }
-        return updates.updateTimedOut ? .unverified : nil
+        if updates.updateTimedOut { return .unverified }
+        return updates.isStartingUpdate ? .starting : nil
     }
 
     var body: some View {
         let content = currentContent ?? retainedContent
         let record: UpdateNotificationRecord? = if case let .record(value) = content { value } else { nil }
-        NavigationStack {
-            List {
-                if let record {
-                    ForEach(record.steps ?? []) { step in
-                        let appearance = appearance(for: step.state)
-                        VStack(alignment: .leading, spacing: 4) {
-                            Label(step.label, systemImage: appearance.symbol)
-                                .foregroundStyle(appearance.color)
-                                .accessibilityValue(appearance.status)
-                                .accessibilityIdentifier("updating-step-\(step.id)")
-                            if step.state == "failed" {
-                                Text(record.detail ?? record.message)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
+        let close: (label: LocalizedStringKey, shown: Bool) = record?.closeBehavior == .restartLater
+            ? ("Restart later", true) : ("Close", record?.closeBehavior == .close || content == .unverified)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top, spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(record?.title ?? String(localized: "Updating"))
+                        .font(.headline)
+                        .accessibilityAddTraits(.isHeader)
+                    if let record { UpdatingSummaryLine(record: record) }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if close.shown {
+                    Button { updates.closeUpdating() } label: {
+                        Image(systemName: "xmark")
+                            .font(.body.weight(.semibold))
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
                     }
-                    if record.steps?.isEmpty != false { Text(record.detail ?? record.message) }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
+                    .accessibilityLabel(Text(close.label))
+                    .help(Text(close.label))
+                }
+            }
+            .padding(.top, 12)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    switch content {
+                    case let .record(record): UpdatingRecordContent(record: record, reconnectAttempts: updates.reconnectAttempts)
+                    case .starting:
+                        UpdatingStepRow(id: "starting", label: String(localized: "Starting"), node: .active, isLast: true) {
+                            UpdatingReconnectLine(attempts: updates.reconnectAttempts)
+                        }
+                    case .unverified:
+                        Text("Couldn't verify that the update finished. Check the server and its update notifications.")
+                    case nil: EmptyView()
+                    }
                     if let error = updates.updateActionError {
                         Label(error, systemImage: "exclamationmark.triangle")
+                            .font(.footnote)
                             .foregroundStyle(.red)
+                            .padding(.top, 12)
                     }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 16)
+            }
+            if let record, !record.actions.isEmpty {
+                HStack(spacing: 12) {
+                    Spacer()
                     ForEach(record.actions) { action in
-                        UpdateNotificationActionButton(action: action, isPerforming: updates.isPerforming(action, for: record), fillsRow: true) {
+                        UpdateNotificationActionButton(action: action, isPerforming: updates.isPerforming(action, for: record), iconOnly: true) {
                             Task {
                                 await updates.perform(action, for: record)
                                 if let error = updates.lastError { onAPIError(error) }
                             }
                         }
                     }
-                    if record.closeBehavior == .restartLater {
-                        Button("Restart later") { updates.closeUpdating() }
-                    }
-                } else if content == .unverified {
-                    Text("Couldn't verify that the update finished. Check the server and its update notifications.")
                 }
-            }
-            .listStyle(.plain)
-            .navigationTitle("Updating")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                if record?.closeBehavior == .close || content == .unverified {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Close", systemImage: "xmark") { updates.closeUpdating() }
-                            .labelStyle(.iconOnly)
-                            .help("Close")
-                    }
-                }
+                .padding(.bottom, 12)
             }
         }
+        .padding(.horizontal, 20)
         .presentationDetents([.large])
         .adaptiveFormPresentation()
-        .interactiveDismissDisabled(record?.presentsDialog == true || (record != nil && record?.closeBehavior != .close))
+        .interactiveDismissDisabled(content == .starting || record?.presentsDialog == true || (record != nil && record?.closeBehavior != .close))
         .onChange(of: currentContent, initial: true) { _, content in
             // SwiftUI draws the sheet while it dismisses, after the center has cleared the record.
             if let content { retainedContent = content }
@@ -109,16 +126,287 @@ struct UpdatingSheet: View {
             updates.closeUpdating()
         }
     }
+}
 
-    private func appearance(for state: String) -> (symbol: String, color: Color, status: LocalizedStringKey) {
-        switch state {
-        case "done": ("checkmark.circle.fill", .primary, "Complete")
-        case "active": ("arrow.triangle.2.circlepath", .primary, "Running")
-        case "failed": ("exclamationmark.circle.fill", .red, "Failed")
-        case "pending": ("circle", .secondary, "Queued")
-        default: ("circle", .secondary, "Unknown")
+/// "1.25.2 → 1.25.3 · 1m 5s": the versions and the time since the update started, ticking while it runs.
+private struct UpdatingSummaryLine: View {
+    let record: UpdateNotificationRecord
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            let parts = [versionRange(record.fromVersion, record.toVersion), updatingElapsed(record, now: context.date)].compactMap { $0 }
+            if !parts.isEmpty {
+                Text(verbatim: parts.joined(separator: " · "))
+                    .font(.subheadline.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
         }
     }
+}
+
+/// The record's steps, or the finished update, or the server's message when it lists no steps.
+private struct UpdatingRecordContent: View {
+    let record: UpdateNotificationRecord
+    let reconnectAttempts: Int
+
+    var body: some View {
+        let steps = record.steps ?? []
+        if record.phase == "succeeded" {
+            VStack(spacing: 8) {
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.system(size: 56))
+                    .foregroundStyle(.green)
+                    .accessibilityHidden(true)
+                Text(verbatim: [UpdateTarget(rawValue: record.target ?? "")?.displayName ?? record.title, record.toVersion]
+                    .compactMap { $0 }.joined(separator: " "))
+                    .font(.title3.weight(.semibold))
+                if let duration = updatingElapsed(record, now: .now) {
+                    Text("Updated in \(duration)")
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 24)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("updating-done")
+            // A success that needs attention, such as an Agent update that kept local edits in the stash.
+            if let detail = record.detail, !detail.isEmpty {
+                Text(verbatim: detail)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+            }
+        } else if steps.isEmpty {
+            Text(verbatim: record.detail ?? record.message)
+        } else {
+            ForEach(steps) { step in
+                let node = UpdatingStepNode.Kind(state: step.state, waiting: record.phase == "waiting_for_idle"
+                    || record.restartWaitingFor?.isEmpty == false)
+                UpdatingStepRow(id: step.id, label: step.label, node: node, isLast: step.id == steps.last?.id,
+                                duration: step.state == "done" ? updatingDuration(from: step.startedAt, to: step.finishedAt) : nil) {
+                    if step.state == "active" { activeDetail(step) }
+                    if step.state == "failed" { failure }
+                    if step.state == "active" || step.state == "failed", let lines = record.outputTail, !lines.isEmpty {
+                        UpdatingOutput(lines: lines)
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func activeDetail(_ step: UpdateNotificationRecord.Step) -> some View {
+        if reconnectAttempts > 0 {
+            UpdatingReconnectLine(attempts: reconnectAttempts)
+        } else if let detail = step.detail, !detail.isEmpty {
+            Text(verbatim: detail)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+        }
+        if let progress = step.progress, progress.total > 0 {
+            let fraction = Double(progress.done) / Double(progress.total)
+            VStack(alignment: .leading, spacing: 4) {
+                ProgressRailView(percent: fraction * 100, height: 4)
+                Text(verbatim: progress.unit == "bytes"
+                     ? "\(Int64(progress.done).formatted(.byteCount(style: .file))) / \(Int64(progress.total).formatted(.byteCount(style: .file)))"
+                     : fraction.formatted(.percent.precision(.fractionLength(0))))
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("updating-progress")
+        }
+        if let waits = record.restartWaitingFor, !waits.isEmpty {
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(Array(waits.enumerated()), id: \.offset) { _, wait in
+                    Text(verbatim: wait.label).kindChip(inHeader: true)
+                        .accessibilityIdentifier("updating-restart-wait")
+                }
+            }
+        }
+    }
+
+    /// TAL-2840: one summary line and each stopped service once, in place of the raw detail.
+    @ViewBuilder
+    private var failure: some View {
+        if let summary = record.failureSummary {
+            Text(verbatim: summary)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            ForEach(Array((record.failureReasons ?? []).enumerated()), id: \.offset) { _, reason in
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Circle().fill(Color.orange).frame(width: 7, height: 7).accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(verbatim: reason.subject).font(.footnote.weight(.medium))
+                        Text(verbatim: reason.reason).font(.footnote).foregroundStyle(.secondary)
+                    }
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("updating-failure-reason")
+            }
+        } else {
+            Text(verbatim: record.detail ?? record.message)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .textSelection(.enabled)
+        }
+    }
+}
+
+private struct UpdatingReconnectLine: View {
+    let attempts: Int
+
+    var body: some View {
+        if attempts > 0 {
+            Text("Server offline, reconnecting (attempt \(attempts))")
+                .font(.footnote)
+                .foregroundStyle(.orange)
+        }
+    }
+}
+
+/// The last lines of npm and Git output, collapsed until asked for.
+private struct UpdatingOutput: View {
+    let lines: [String]
+    @State private var expanded = false
+
+    var body: some View {
+        DisclosureGroup("Output", isExpanded: $expanded) {
+            Text(verbatim: lines.joined(separator: "\n"))
+                .font(.caption.monospaced())
+                .foregroundStyle(.secondary)
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.top, 4)
+        }
+        .font(.footnote)
+        .accessibilityIdentifier("updating-output")
+    }
+}
+
+/// One step on the timeline's path, for every state: its node, label, trailing duration and what the state adds.
+private struct UpdatingStepRow<Content: View>: View {
+    let id: String
+    let label: String
+    let node: UpdatingStepNode.Kind
+    let isLast: Bool
+    var duration: String?
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            VStack(spacing: 4) {
+                UpdatingStepNode(kind: node).padding(.top, 2)
+                if !isLast {
+                    Rectangle()
+                        .fill(node == .done ? Color.accentColor : Color.secondary.opacity(0.3))
+                        .frame(width: 2)
+                        .frame(maxHeight: .infinity)
+                }
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(verbatim: label)
+                        .font(node.isCurrent ? .body.weight(.semibold) : .body)
+                        .foregroundStyle(node == .pending ? .secondary : .primary)
+                        .accessibilityValue(Text(node.status))
+                        .accessibilityIdentifier("updating-step-\(id)")
+                    Spacer(minLength: 0)
+                    if let duration {
+                        Text(verbatim: duration)
+                            .font(.footnote.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                content
+            }
+            .padding(.bottom, isLast ? 0 : 16)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityElement(children: .contain)
+    }
+}
+
+/// The timeline's ring marks: filled with a check when done, a turning arc while active (orange while a restart
+/// waits, still under Reduce Motion), hollow while pending, red when the step failed.
+private struct UpdatingStepNode: View {
+    enum Kind: Equatable {
+        case done, active, waiting, pending, failed
+
+        init(state: String, waiting: Bool) {
+            self = switch state {
+            case "done": .done
+            case "active": waiting ? .waiting : .active
+            case "failed": .failed
+            default: .pending
+            }
+        }
+
+        var isCurrent: Bool { self == .active || self == .waiting || self == .failed }
+
+        var status: LocalizedStringKey {
+            switch self {
+            case .done: "Complete"
+            case .active: "Running"
+            case .waiting: "Waiting"
+            case .failed: "Failed"
+            case .pending: "Queued"
+            }
+        }
+    }
+
+    let kind: Kind
+    @ScaledMetric(relativeTo: .body) private var size: CGFloat = 18
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Group {
+            switch kind {
+            case .done: mark("checkmark", Color.accentColor)
+            case .failed: mark("exclamationmark", .red)
+            case .pending: Circle().strokeBorder(Color.secondary.opacity(0.6), lineWidth: 1.5)
+            case .active, .waiting:
+                let tint: Color = kind == .waiting ? .orange : .accentColor
+                TimelineView(.animation(paused: reduceMotion)) { context in
+                    let turn = reduceMotion ? 0 : context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.2) / 1.2
+                    ZStack {
+                        Circle().stroke(tint.opacity(0.2), lineWidth: 2)
+                        Circle().trim(from: 0, to: 0.3)
+                            .stroke(tint, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                            .rotationEffect(.degrees(turn * 360))
+                    }
+                    .padding(1)
+                }
+            }
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
+    }
+
+    private func mark(_ symbol: String, _ tint: Color) -> some View {
+        Circle().fill(tint)
+            .overlay(Image(systemName: symbol).font(.system(size: size * 0.5, weight: .bold)).foregroundStyle(.white))
+    }
+}
+
+/// A step's or update's duration, such as "20s" or "1m 10s".
+private func updatingDuration(from start: String?, to end: String?) -> String? {
+    guard let start = start.flatMap(UpdateNotificationTimestamp.date(from:)),
+          let end = end.flatMap(UpdateNotificationTimestamp.date(from:)) else { return nil }
+    return updatingDuration(end.timeIntervalSince(start))
+}
+
+private func updatingDuration(_ seconds: TimeInterval) -> String {
+    Duration.seconds(max(0, seconds.rounded())).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .narrow))
+}
+
+/// How long the update has run: until now while it runs, else until its record last changed.
+private func updatingElapsed(_ record: UpdateNotificationRecord, now: Date) -> String? {
+    guard let start = record.startedAt.flatMap(UpdateNotificationTimestamp.date(from:)) else { return nil }
+    let end = record.active ? now : UpdateNotificationTimestamp.date(from: record.updatedAt) ?? now
+    return updatingDuration(end.timeIntervalSince(start))
 }
 
 struct UpdateNotificationsSheet: View {
@@ -324,30 +612,43 @@ private struct UpdateNotificationRow: View {
 private struct UpdateNotificationActionButton: View {
     let action: UpdateNotificationAction
     let isPerforming: Bool
-    var fillsRow = false
+    /// The Updating sheet's footer shows each action as its symbol, with the label as its name and tooltip.
+    var iconOnly = false
     let perform: () -> Void
 
     var body: some View {
         Group {
-            if fillsRow {
+            if iconOnly {
                 Button(role: role, action: perform) {
-                    Text(action.label)
-                        .foregroundStyle(action.style == "destructive" ? .red : Color.accentColor)
-                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                        .contentShape(Rectangle())
+                    Image(systemName: symbol)
+                        .font(.body.weight(.semibold))
+                        .frame(width: 44, height: 44)
+                        .contentShape(Circle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.circle)
+                .tint(action.style == "destructive" ? .red : .accentColor)
+                .accessibilityLabel(action.label)
+                .help(action.label)
             } else if action.style == "primary" {
                 Button(action.label, action: perform)
                     .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
             } else {
                 Button(action.label, role: role, action: perform)
                     .buttonStyle(.bordered)
+                    .controlSize(.small)
             }
         }
-        .controlSize(.small)
         .disabled(isPerforming)
     }
 
     private var role: ButtonRole? { action.style == "destructive" ? .destructive : nil }
+
+    /// `docs/design-system.md` §12: restart, reload and retry share the refresh symbol.
+    private var symbol: String {
+        if ["restart", "reload", "retry", "refresh"].contains(where: action.id.hasPrefix) { return "arrow.clockwise" }
+        if action.id.contains("log") { return "doc.text" }
+        return "arrow.right.circle"
+    }
 }

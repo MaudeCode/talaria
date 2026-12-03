@@ -113,9 +113,7 @@ final class WhatsNewHostedTests: XCTestCase {
     }
 
     func testMoreThanFourRowsPageFourAtATimeWithDotsAndArrows() async throws {
-        // The sheet's safe area on the Duo outer screen, measured on the phone: its status column at the right edge
-        // narrows every row (TAL-2173 phone check). nil keeps the host's own.
-        let outerScreen = UIEdgeInsets(top: 8, left: 0, bottom: 35, right: 77)
+        let outerScreen = HostedSize.duoOuterSheetInsets
         let layouts = Array(HostedVariant.gallery.prefix(2)) + [
             .init(name: "duo-outer-light", size: HostedSize.duoOuter, style: .light, textSize: .large, safeAreaInsets: outerScreen),
             .init(name: "duo-outer-dark", size: HostedSize.duoOuter, style: .dark, textSize: .large, safeAreaInsets: outerScreen),

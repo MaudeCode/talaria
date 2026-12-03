@@ -105,7 +105,14 @@ struct UpdateSummaryRequest: Identifiable {
 
     init(target: UpdateTarget) {
         self.target = target
-        name = target == .webui ? String(localized: "Talaria Web") : String(localized: "Hermes Agent")
+        name = target.displayName
+    }
+}
+
+extension UpdateTarget {
+    /// The product an update installs, as the Summary and Updating sheets name it.
+    var displayName: String {
+        self == .webui ? String(localized: "Talaria Web") : String(localized: "Hermes Agent")
     }
 }
 

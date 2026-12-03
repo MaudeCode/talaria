@@ -332,9 +332,33 @@ public struct UpdateNotificationDismissResponse: Decodable, Equatable, Sendable 
 
 public struct UpdateNotificationRecord: Decodable, Equatable, Identifiable, Sendable {
     public struct Step: Decodable, Equatable, Identifiable, Sendable {
+        /// TAL-2841: how far the active step has come; `unit` is `bytes` or `objects`.
+        public struct Progress: Decodable, Equatable, Sendable {
+            public let done: Int
+            public let total: Int
+            public let unit: String
+        }
+
         public let id: String
         public let label: String
         public let state: String
+        /// TAL-2841: the step's timings, its current one-line status and measured progress. Absent from older servers.
+        public let startedAt: String?
+        public let finishedAt: String?
+        public let detail: String?
+        public let progress: Progress?
+    }
+
+    /// TAL-2841: running work a waiting restart waits for.
+    public struct RestartWait: Decodable, Equatable, Sendable {
+        public let kind: String
+        public let label: String
+    }
+
+    /// TAL-2840: one service automatic Agent recovery could not finish.
+    public struct FailureReason: Decodable, Equatable, Sendable {
+        public let subject: String
+        public let reason: String
     }
 
     public enum DialogClose: String, Sendable {
@@ -345,7 +369,7 @@ public struct UpdateNotificationRecord: Decodable, Equatable, Identifiable, Send
     public let id: String
     let kind: String
     public var isCronCompletion: Bool { kind == "cron_completion" }
-    let target: String?
+    public let target: String?
     public let phase: String
     public let severity: String
     let persistent: Bool
@@ -367,6 +391,13 @@ public struct UpdateNotificationRecord: Decodable, Equatable, Identifiable, Send
     public let requiresInteraction: Bool
     public let canDismiss: Bool
     public let steps: [Step]?
+    public let outputTail: [String]?
+    public let restartWaitingFor: [RestartWait]?
+    public let fromVersion: String?
+    public let toVersion: String?
+    public let startedAt: String?
+    public let failureSummary: String?
+    public let failureReasons: [FailureReason]?
     public let presentsDialog: Bool?
     private let dialogClose: String?
 

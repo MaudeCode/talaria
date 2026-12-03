@@ -1,0 +1,11 @@
+{
+  "entries": [
+    {
+      "category": "Changed",
+      "summary": "The Updating sheet opens as soon as you tap Update and follows each step live, with its progress, output, what a restart waits for and why a step failed, and fits the iPhone Duo's front screen.",
+      "highlight": false,
+      "components": ["app"],
+      "announce": false
+    }
+  ]
+}
