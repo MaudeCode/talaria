@@ -7,7 +7,7 @@ ARG NODE_IMAGE=node:24-slim@sha256:dc26ae92c9fb15cf6b1d63e20f0944b2efe0f115b20e0
 FROM --platform=$BUILDPLATFORM ${NODE_IMAGE} AS frontend-build
 WORKDIR /apptoo
 COPY . /apptoo
-RUN npm ci --no-audit --no-fund --include=dev --workspace packages/contracts --workspace packages/frontend \
+RUN sh scripts/lib/npm-ci.sh --no-audit --no-fund --include=dev --workspace packages/contracts --workspace packages/frontend \
     && npm run build --workspace packages/contracts \
     && npm run build:fast --workspace packages/frontend \
     && rm -rf /root/.npm
@@ -24,7 +24,7 @@ RUN set -eu \
     && native=$(dpkg --print-architecture) \
     && apt-get update \
     && apt-get install -y --no-install-recommends make g++ python3 \
-    && npm ci --no-audit --no-fund --include=dev --ignore-scripts --workspace packages/contracts --workspace packages/server \
+    && sh scripts/lib/npm-ci.sh --no-audit --no-fund --include=dev --ignore-scripts --workspace packages/contracts --workspace packages/server \
     && npm run build --workspace packages/contracts \
     && npm run build --workspace packages/server \
     && if [ "$TARGETARCH" != "$native" ]; then \
@@ -36,7 +36,7 @@ RUN set -eu \
          apt-get install -y --no-install-recommends "$toolchain"; \
          export CC="$triple-gcc" CXX="$triple-g++" npm_config_arch="$npm_arch" npm_config_cpu="$npm_arch"; \
        fi \
-    && npm ci --no-audit --no-fund --omit=dev --workspace packages/contracts --workspace packages/server \
+    && sh scripts/lib/npm-ci.sh --no-audit --no-fund --omit=dev --workspace packages/contracts --workspace packages/server \
     && rm -rf /root/.npm
 
 FROM ${NODE_IMAGE}

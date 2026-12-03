@@ -1,0 +1,3 @@
+{
+  "skip": "Image build reliability only: a stalled npm registry download reruns the install instead of failing the build."
+}
