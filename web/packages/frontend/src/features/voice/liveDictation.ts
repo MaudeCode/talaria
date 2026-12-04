@@ -40,12 +40,14 @@ export const openMicrophone = (autoGainControl?: true): Promise<MediaStream> => 
 
 /**
  * TAL-2856: a microphone's PCM tap opened before the dictation that adopts it. `preroll` returns the blocks heard since
- * the dictation should start, read once as the dictation takes the tap over, so the stream begins with them.
+ * the dictation should start, read once as the dictation takes the tap over, so the stream begins with them. `recorder`,
+ * already recording, is the dictation's fallback recording, so it holds those words too.
  */
-export interface PcmCapture { audio: AudioContext; tap: AudioWorkletNode; source: MediaStreamAudioSourceNode; preroll: () => Float32Array[] }
+export interface PcmCapture extends PcmTap { preroll: () => Float32Array[]; recorder: MediaRecorder | null }
+export interface PcmTap { audio: AudioContext; tap: AudioWorkletNode; source: MediaStreamAudioSourceNode }
 
 /** The audio graph that copies `media`'s samples off the audio thread; nothing is connected yet. */
-export async function openPcmTap(media: MediaStream): Promise<Omit<PcmCapture, 'preroll'>> {
+export async function openPcmTap(media: MediaStream): Promise<PcmTap> {
   const audio = new AudioContext()
   try {
     await audio.audioWorklet.addModule(pcmTapUrl)
@@ -225,11 +227,11 @@ export async function startLiveDictation(onPartial: (text: string) => void, micr
 /** Recorder, audio graph and socket for an acquired microphone; a step that throws releases everything before it. */
 async function openCapture(media: MediaStream, recorded: Blob[], adopted?: PcmCapture) {
   let recorder: MediaRecorder | null = null
-  let graph: Omit<PcmCapture, 'preroll'> | null = adopted ?? null
+  let graph: PcmTap | null = adopted ?? null
   try {
-    recorder = typeof MediaRecorder !== 'undefined' ? new MediaRecorder(media) : null
+    recorder = adopted?.recorder ?? (typeof MediaRecorder !== 'undefined' ? new MediaRecorder(media) : null)
     recorder?.addEventListener('dataavailable', (event) => { if (event.data.size) recorded.push(event.data) })
-    recorder?.start()
+    if (recorder?.state === 'inactive') recorder.start()
     graph ??= await openPcmTap(media)
     const url = resolveApiUrl(TRANSCRIBE_STREAM_PATH)
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'

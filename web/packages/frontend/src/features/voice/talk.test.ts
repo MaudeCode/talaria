@@ -326,6 +326,30 @@ describe('barge-in (TAL-2856)', () => {
     expect(mics).toHaveLength(2)
   })
 
+  it('unmuted mid-reply, measures the floor over the next 300 ms of playback and can interrupt again', async () => {
+    const { session, calls, mics, fire, hear } = await speaking()
+    session.toggleMute()
+    session.toggleMute()
+    expect(mics).toHaveLength(2)
+    hear(0.02, 300)
+    fire(300)
+    hear(0.5, 800)
+    expect(calls).toContain('stopTurn:s1')
+    expect(mics[1]!.take).toHaveBeenCalledOnce()
+  })
+
+  it('drops the fallback speech of a reply it interrupted', async () => {
+    const { calls, streams, tts, turn, flush, hear } = await speaking()
+    streams[0]!.reject(new Error('409 speech_stream_unsupported'))
+    await flush()
+    turn({ text: 'Monday you have standup.', done: true })
+    expect(calls).toContain('tts:Monday you have standup.')
+    hear(0.5, 800)
+    tts[0]!.reject(new Error('503 tts_unconfigured'))
+    await flush()
+    expect(calls.some((c) => c.startsWith('browser:'))).toBe(false)
+  })
+
   it('never opens the microphone while speaking when talk.barge_in is off', async () => {
     const { calls, listens, timers, hear } = await speaking({ bargeIn: null })
     hear(0.9, 1000)

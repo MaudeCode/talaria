@@ -165,7 +165,7 @@ describe('live dictation (TAL-802)', () => {
 
   it("starts the stream with an adopted tap's pre-roll, ahead of the words that follow (TAL-2856)", async () => {
     const audio = new FakeAudioContext()
-    const capture = { audio, tap: new FakeTap(), source: audio.createMediaStreamSource(), preroll: vi.fn(() => [Float32Array.of(0.25, 0.25)]) }
+    const capture = { audio, tap: new FakeTap(), source: audio.createMediaStreamSource(), preroll: vi.fn(() => [Float32Array.of(0.25, 0.25)]), recorder: null }
     const handle = dictateLive(() => undefined, () => undefined, { getTracks: () => [track] } as unknown as MediaStream, undefined, capture as unknown as PcmCapture)
     await vi.waitFor(() => { expect(FakeSocket.last).toBeDefined() })
     capture.tap.port.onmessage?.({ data: Float32Array.of(0.5, 0.5) })
@@ -176,6 +176,21 @@ describe('live dictation (TAL-802)', () => {
     expect(FakeSocket.last.sent.map((frame) => typeof frame === 'string' ? JSON.parse(frame) : Array.from(new Int16Array(frame))))
       .toEqual([exchange.start, [8191, 8191], [16383, 16383]])
     handle.cancel()
+  })
+
+  it("uploads an adopted tap's recording, begun before the interruption, when the stream fails (TAL-2856)", async () => {
+    const audio = new FakeAudioContext()
+    const recorder = new FakeRecorder()
+    recorder.mimeType = 'audio/ogg'
+    recorder.start()
+    const capture = { audio, tap: new FakeTap(), source: audio.createMediaStreamSource(), preroll: () => [], recorder }
+    const texts: string[] = []
+    const handle = dictateLive((text) => texts.push(text), () => undefined, { getTracks: () => [track] } as unknown as MediaStream, undefined, capture as unknown as PcmCapture)
+    await vi.waitFor(() => { expect(FakeSocket.last).toBeDefined() })
+    FakeSocket.last.close()
+    handle.stop()
+    await vi.waitFor(() => { expect(texts).toEqual(['from the recording']) })
+    expect(vi.mocked(api.transcribeRecording).mock.calls.map((call) => call[1])).toEqual(['dictation.ogg'])
   })
 
   it.each([

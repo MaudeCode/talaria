@@ -207,10 +207,16 @@ export class TalkSession {
     sample()
   }
 
-  /** The microphone may open again: listen, or while a reply is still being prepared, watch for an interruption. */
+  /**
+   * The microphone may open again: listen, or while a reply is prepared or played, watch for an interruption. Mid-reply,
+   * the floor is the next `CALIBRATE_MS` of playback.
+   */
   private resume(): void {
-    if (this.state.phase === 'thinking') this.armBargeIn()
-    else this.listen()
+    const { phase } = this.state
+    if (phase === 'listening') { this.listen(); return }
+    this.armBargeIn()
+    const barge = this.barge
+    if (phase === 'speaking' && barge) this.deps.timer(() => { if (this.barge === barge) barge.detector.start(this.deps.now()) }, CALIBRATE_MS)
   }
 
   private disarmBargeIn(): void {
@@ -226,6 +232,8 @@ export class TalkSession {
     const barge = this.barge
     if (!reply || !barge) return
     this.barge = null
+    // The interrupted reply's pending fallback speech must not start.
+    this.generation += 1
     const heard = barge.mic.take(since)
     this.deps.stopAudio()
     const sessionId = reply.sessionId ?? this.state.sessionId
