@@ -456,7 +456,10 @@ in flight, and parts are written in text order. A first part other than MP3
 answers `409 speech_stream_unsupported` before any audio, and clients fall back
 to `/api/tts` on the finished reply. A later synthesis failure ends the response
 and is logged privately. The `/api/tts` limiter does not apply. Each principal
-holds one stream per session: a newer request ends the older one. A client
+holds one stream per session: a newer request ends the older one and takes its
+slot. A principal holds at most two streams across its sessions, so at most four
+syntheses, and a request for a third session answers `429 speech_stream_limit`.
+A client
 disconnect, a Stop or the run's channel closing cancels pending normalizer and
 synthesis calls.
 

@@ -139,8 +139,13 @@ class SpeechQueue {
   }
 }
 
-/** The open speech stream of each principal and session, per server; a newer request supersedes the older one. */
-const openStreams = new WeakMap<object, Map<string, AbortController>>()
+/** Speech streams one principal may hold across its sessions, so its syntheses cannot fill the sidecar's shared call slots. */
+export const SPEECH_STREAMS_PER_PRINCIPAL = 2
+/**
+ * Each principal's open speech streams by session, per server. A newer request for a session supersedes the older one
+ * and takes over its slot; a request for another session past the budget is refused.
+ */
+const openStreams = new WeakMap<object, Map<string, Map<string, AbortController>>>()
 
 export async function handleSessionSpeech(ctx: RequestContext, sessionId: string): Promise<void> {
   if (!(await ctx.deps.sessions.sessionIdVisible(sessionId))) { (await ctx.json({ error: 'Session not found' }, { status: 404 })); return }
@@ -157,13 +162,19 @@ export async function handleSessionSpeech(ctx: RequestContext, sessionId: string
   const sidecar = ctx.deps.sidecar()
   if (!sidecar) { (await ctx.json({ error: 'Speech synthesis is unavailable on this server', condition: 'sidecar_unavailable' }, { status: 503 })); return }
 
+  let principals = openStreams.get(ctx.deps)
+  if (!principals) openStreams.set(ctx.deps, principals = new Map<string, Map<string, AbortController>>())
+  const principal = clientStreamKey(ctx)
+  let streams = principals.get(principal)
+  if (!streams) principals.set(principal, streams = new Map<string, AbortController>())
+  const older = streams.get(sessionId)
+  if (!older && streams.size >= SPEECH_STREAMS_PER_PRINCIPAL) {
+    await ctx.json({ error: 'Too many speech streams for this client; end one first', code: 'speech_stream_limit' }, { status: 429 }); return
+  }
+  older?.abort()
   const controller = new AbortController()
   const { signal } = controller
-  let streams = openStreams.get(ctx.deps)
-  if (!streams) openStreams.set(ctx.deps, streams = new Map<string, AbortController>())
-  const key = `${clientStreamKey(ctx)}\u0000${sessionId}`
-  streams.get(key)?.abort()
-  streams.set(key, controller)
+  streams.set(sessionId, controller)
   const { res } = ctx
   const onClose = (): void => { controller.abort() }
   res.on('close', onClose)
@@ -277,7 +288,8 @@ export async function handleSessionSpeech(ctx: RequestContext, sessionId: string
     if (!res.destroyed) await ctx.send({ status: 204, body: '' })
   } finally {
     res.off('close', onClose)
-    if (streams.get(key) === controller) streams.delete(key)
+    if (streams.get(sessionId) === controller) streams.delete(sessionId)
+    if (!streams.size && principals.get(principal) === streams) principals.delete(principal)
     controller.abort()
     if (res.headersSent && !res.writableEnded) res.end()
   }

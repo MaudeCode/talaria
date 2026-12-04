@@ -8,7 +8,7 @@ import { bootTestServer, type TestServer } from '../test/harness.js'
 import type { StreamChannel } from '../sessions/streams.js'
 
 type Json = Record<string, unknown>
-const fixture = JSON.parse(readFileSync(join(import.meta.dirname, '../../../../../contracts/fixtures/speech-stream.json'), 'utf8')) as Record<'speech_stream_unsupported' | 'no_live_turn', Json>
+const fixture = JSON.parse(readFileSync(join(import.meta.dirname, '../../../../../contracts/fixtures/speech-stream.json'), 'utf8')) as Record<'speech_stream_unsupported' | 'no_live_turn' | 'speech_stream_limit', Json>
 
 /** One `tts.synthesize` call the test answers when it chooses: its text, its cancellation, and how to settle it. */
 interface HeldSynthesis { text: string; signal: AbortSignal | undefined; answer: (format?: string) => void; fail: (error: Error) => void }
@@ -271,4 +271,31 @@ it('answers 404 no_live_turn for a session with no running turn', async () => {
   const res = await s.get(`/api/sessions/${sid}/speech`)
   expect(res.status).toBe(404)
   expect(await res.json()).toEqual(fixture.no_live_turn)
+})
+
+it('bounds each client to two speech streams across its sessions; a newer request for a session keeps its slot', async () => {
+  const { s, held, sidecar } = await boot()
+  const sessions = await Promise.all([0, 1, 2].map(async () => (await s.deps.sessionStore.newSession()).session_id))
+  const runs = await Promise.all(sessions.map((sid, index) => liveRun(s, sid, `live-${String(index)}`)))
+  const open = sessions.slice(0, 2).map((sid) => s.get(`/api/sessions/${sid}/speech`))
+  await Promise.all(runs.slice(0, 2).map((run) => subscribed(run.channel, 1)))
+  // The third session's turn has nothing to say, so an admitted stream would answer 204 at once.
+  await runs[2]!.emit('done', { session: {} })
+  const refused = await s.get(`/api/sessions/${sessions[2]!}/speech`)
+  expect(refused.status).toBe(429)
+  expect(await refused.json()).toEqual(fixture.speech_stream_limit)
+  expect(runs[2]!.channel.subscriberCount).toBe(0)
+  // Superseding the first session's stream is not a third stream.
+  const newer = s.get(`/api/sessions/${sessions[0]!}/speech`)
+  await vi.waitFor(() => { expect(runs[0]!.channel.subscriberCount).toBe(1) })
+  await runs[0]!.emit('token', { text: 'Newer stream.' })
+  await runs[0]!.emit('done', { session: {} })
+  await vi.waitFor(() => { expect(held.map((call) => call.text)).toEqual(['Newer stream.']) })
+  held[0]!.answer()
+  expect(await audioReader(await newer).rest()).toBe('<Newer stream.>')
+  expect((await open[0]!).status).toBe(204)
+  expect(sidecar.calls.filter((call) => call.method === 'tts.synthesize')).toHaveLength(1)
+  await runs[1]!.emit('done', { session: {} })
+  expect((await open[1]!).status).toBe(204)
+  await Promise.all(runs.map((run) => run.close()))
 })

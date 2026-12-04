@@ -187247,7 +187247,7 @@
     },
     "/api/sessions/{session_id}/speech": {
       "get": {
-        "summary": "TAL-2853: the turn's reply spoken while it is written, through the profile's configured `tts.provider`. The server cuts the visible reply prose (no reasoning, no tool arguments or output) at sentence ends and writes each synthesized MP3 part in text order, so playback starts after the first sentence. One stream per session and client: a newer request ends the older one. Stopping the turn ends the stream. Not limited like `/api/tts`.",
+        "summary": "TAL-2853: the turn's reply spoken while it is written, through the profile's configured `tts.provider`. The server cuts the visible reply prose (no reasoning, no tool arguments or output) at sentence ends and writes each synthesized MP3 part in text order, so playback starts after the first sentence. One stream per session and client: a newer request ends the older one. A client holds at most two streams across its sessions. Stopping the turn ends the stream. The `/api/tts` rate limit does not apply.",
         "tags": [
           "tools"
         ],
@@ -187286,6 +187286,12 @@
           },
           "409": {
             "description": "`code: speech_stream_unsupported`: the provider returns audio other than MP3, which cannot be streamed; synthesize the finished reply with `POST /api/tts` instead. No audio is written.",
+            "content": {
+              "application/json": {}
+            }
+          },
+          "429": {
+            "description": "`code: speech_stream_limit`: the client already holds two speech streams for other sessions.",
             "content": {
               "application/json": {}
             }
