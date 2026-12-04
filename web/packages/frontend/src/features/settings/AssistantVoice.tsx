@@ -19,8 +19,12 @@ import { SettingAction, SettingRow, SettingsGroup } from './SettingsGroup'
 import { VoicePicker } from './VoicePicker'
 
 type VoiceWrite = { patch: SpeechVoiceSet } | { key: string | null }
-/** The one resource every voice write owns: writes queue behind each other and the last one wins. */
-const VOICE = 'speech-voice'
+/**
+ * Each control writes one field, its own resource: a write to the same field queues behind the last and replaces it, and
+ * writes to different fields never displace each other.
+ */
+const FIELDS = ['key', 'provider', 'voice', 'model'] as const
+const resourceOf = (write: VoiceWrite) => `speech-voice:${'key' in write ? 'key' : write.patch.provider ? 'provider' : write.patch.voice_id ? 'voice' : 'model'}`
 
 /** What the drawing shows for this tab's own write until the server's view settles it. */
 function shownFields(write: VoiceWrite): Partial<SpeechVoice> {
@@ -36,7 +40,7 @@ function shownFields(write: VoiceWrite): Partial<SpeechVoice> {
 function useVoiceWrite() {
   const qc = useQueryClient()
   const mutation = useResourceMutation({
-    resource: () => VOICE,
+    resource: resourceOf,
     effect: (write: VoiceWrite) => ({ fields: shownFields(write) }),
     queryKey: keys.speechVoice,
     mutationFn: (write: VoiceWrite) => ('key' in write ? setSpeechKey(write.key) : setSpeechVoice(write.patch)),
@@ -110,7 +114,7 @@ export function AssistantVoiceGroup({ sample }: { sample: React.ReactNode }) {
   const write = useVoiceWrite()
   const canManage = useBootstrap().auth.can_manage_server
   const effects = useResourceEffects()
-  const view = voice.data ? withEffect(voice.data, effects[VOICE]) : null
+  const view = voice.data ? FIELDS.reduce<SpeechVoice | null>((shown, field) => shown && withEffect(shown, effects[`speech-voice:${field}`]), voice.data) : null
   return (
     // A profile that names no engine has nothing to sample: `/api/tts` refuses it (the App then speaks on the device).
     <SettingsGroup id="assistant-voice" title={m.settings_group_assistant_voice()} action={view?.provider ? sample : undefined}>

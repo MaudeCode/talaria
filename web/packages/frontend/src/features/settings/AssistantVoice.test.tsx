@@ -136,6 +136,20 @@ describe('Assistant voice (TAL-2854)', () => {
     for (const name of ['Replace key', 'Remove key', 'Choose a voice']) expect(screen.queryByRole('button', { name })).toBeNull()
   })
 
+  it('sends every field changed while an earlier write was still on its way', async () => {
+    const first = deferred<SpeechVoice>()
+    vi.mocked(api.setSpeechVoice).mockReturnValueOnce(first.promise).mockImplementation(() => Promise.resolve(ELEVEN))
+    renderGroup({ ...ELEVEN, voice_search_available: false })
+    await choose('Model', 'Flash v2.5, fastest for Talk mode')
+    await choose('Model', 'Multilingual v2')
+    const field = screen.getByRole('textbox', { name: 'Voice' })
+    await userEvent.clear(field)
+    await userEvent.type(field, 'typed-voice{Enter}')
+    first.resolve({ ...ELEVEN, model_id: 'eleven_flash_v2_5' })
+    await vi.waitFor(() => { expect(api.setSpeechVoice).toHaveBeenCalledTimes(3) })
+    expect(vi.mocked(api.setSpeechVoice).mock.calls.map(([patch]) => patch)).toEqual(expect.arrayContaining([{ model_id: 'eleven_flash_v2_5' }, { model_id: 'eleven_multilingual_v2' }, { voice_id: 'typed-voice' }]))
+  })
+
   it('takes a typed voice ID when the Agent cannot search voices', async () => {
     vi.mocked(api.setSpeechVoice).mockReturnValue(new Promise(() => undefined))
     renderGroup({ ...ELEVEN, voice_name: null, voice_search_available: false })
