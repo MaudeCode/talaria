@@ -7615,7 +7615,9 @@ extension ChatViewModel {
         listenAudioSession.deactivate()
     }
 
+    /// Talk mode keeps its own voice-chat session through a reply's start, pause and resume (TAL-1474).
     private func activateListenAudioSession() {
+        guard talkAudioFinish == nil else { return }
         listenHoldsAudioSession = true
         listenAudioSession.activate()
     }
@@ -7646,12 +7648,11 @@ extension ChatViewModel {
         guard let player = try? listenAudioPlayerFactory(audioData) else {
             return false
         }
-        return startListenAudioPlayback(player, ownsAudioSession: true)
+        return startListenAudioPlayback(player)
     }
 
-    /// Every Listen and Talk mode reply plays through here, so Now Playing and the remote controls cover each. Talk mode
-    /// keeps its own voice-chat audio session, so its playback leaves the session alone (`ownsAudioSession: false`).
-    private func startListenAudioPlayback(_ player: any ListenAudioPlaying, ownsAudioSession: Bool) -> Bool {
+    /// Every Listen and Talk mode reply plays through here, so Now Playing and the remote controls cover each.
+    private func startListenAudioPlayback(_ player: any ListenAudioPlaying) -> Bool {
         let playerID = ObjectIdentifier(player)
         player.onFinish = { [weak self] in
             self?.handleListenPlayerCompletion(for: playerID)
@@ -7663,7 +7664,7 @@ extension ChatViewModel {
         // before playback, so the network wait or the on-device render never held it
         // (review on #35). Routes speech to the speaker, not the earpiece (#252). If
         // `play()` fails, release it so other audio resumes while the on-device voice renders.
-        if ownsAudioSession { activateListenAudioSession() }
+        activateListenAudioSession()
         guard player.play() else {
             releaseListenAudioSession()
             return false
@@ -8222,7 +8223,7 @@ extension ChatViewModel: TalkConversation {
         stopListening()
         listenPlaybackTitle = displayTitle
         talkAudioFinish = onFinish
-        guard startListenAudioPlayback(player, ownsAudioSession: false) else {
+        guard startListenAudioPlayback(player) else {
             talkAudioFinish = nil
             return false
         }

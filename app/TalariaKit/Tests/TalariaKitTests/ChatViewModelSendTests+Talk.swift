@@ -34,7 +34,7 @@ extension ChatViewModelSendTests {
     }
 
     /// Talk playback goes through the Listen owner, but Talk mode's own surface replaces the playback bar and its
-    /// audio session stays Talk mode's.
+    /// audio session stays Talk mode's, through a pause and resume from the Lock Screen too.
     func testTalkAudioPlaysThroughListenWithoutItsBarOrSession() async throws {
         let audioSession = SpyListenAudioSession()
         let viewModel = try makeViewModel(listenAudioSession: audioSession) { request in
@@ -47,10 +47,14 @@ extension ChatViewModelSendTests {
         XCTAssertTrue(viewModel.playTalkAudio(player) { finished += 1 })
         XCTAssertEqual(viewModel.listenPlaybackPhase, .playing)
         XCTAssertFalse(viewModel.showsListenPlaybackBar)
+        viewModel.toggleListenPlaybackPlayPause()
+        viewModel.toggleListenPlaybackPlayPause()
+        XCTAssertEqual(viewModel.listenPlaybackPhase, .playing)
         XCTAssertEqual(audioSession.activateCount, 0)
 
         player.finishPlayback()
         XCTAssertEqual(finished, 1)
+        XCTAssertEqual(audioSession.deactivateCount, 0)
         XCTAssertEqual(viewModel.listenPlaybackPhase, .idle)
 
         XCTAssertTrue(viewModel.playTalkAudio(player) { finished += 1 })
