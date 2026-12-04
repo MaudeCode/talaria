@@ -8201,6 +8201,8 @@ extension ChatViewModel: TalkConversation {
 
     public var talkSessionID: String? { sessionID }
 
+    /// The newest assistant message after the newest user message. Client pairing by position until the server ships
+    /// the spoken turn's reply by turn ID (TAL-2898).
     public var talkReplyText: String? {
         guard let lastUser = messages.lastIndex(where: { $0.role == "user" }),
               let reply = messages[messages.index(after: lastUser)...].last(where: { $0.role == "assistant" })

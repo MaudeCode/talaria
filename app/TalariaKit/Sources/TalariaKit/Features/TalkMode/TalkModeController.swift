@@ -37,6 +37,8 @@ public final class TalkModeController {
     static let voiceThreshold = 0.18
     static let silenceTick: Duration = .milliseconds(100)
     static var playbackFailure: String { String(localized: "Talk mode couldn't play the reply.") }
+    /// Captures in a row that may stop on their own with nothing heard before Talk mode gives up on the microphone.
+    static let silentCaptureStopLimit = 3
 
     @ObservationIgnored private weak var conversation: (any TalkConversation)?
     @ObservationIgnored private var recognizer: (any TalkRecognizing)?
@@ -161,7 +163,7 @@ public final class TalkModeController {
 
     // MARK: - Listening
 
-    private func listen(_ generation: Int) async {
+    private func listen(_ generation: Int, silentStops: Int = 0) async {
         guard self.generation == generation, isActive, let recognizer else { return }
         thinkingTone.stop()
         state = .listening
@@ -181,11 +183,13 @@ public final class TalkModeController {
             return end(.failed(error.localizedDescription))
         }
         guard self.generation == generation else { return recognizer.cancelTalkCapture() }
-        await watchForEndOfSpeech(generation)
+        await watchForEndOfSpeech(generation, silentStops: silentStops)
     }
 
     /// Counts quiet time after something was heard; a pause as long as the Agent's end-of-speech time ends the turn.
-    private func watchForEndOfSpeech(_ generation: Int) async {
+    /// Capture that stops on its own (a recognition error or the engine's final result) sends what it heard at once, or
+    /// listens again when it heard nothing; repeated silent stops end Talk mode with the error.
+    private func watchForEndOfSpeech(_ generation: Int, silentStops: Int) async {
         guard let recognizer else { return }
         var heard = false
         var quiet = Duration.zero
@@ -204,7 +208,9 @@ public final class TalkModeController {
             lastText = text
             if isVoiced != voiced { isVoiced = voiced }
             if caption != text { caption = text }
-            if heard, quiet >= endOfSpeech { break }
+            let stopped = recognizer.talkCaptureHasStopped
+            if heard, quiet >= endOfSpeech || stopped { break }
+            if stopped { return await listenAfterSilentStop(generation, silentStops: silentStops + 1) }
         }
         guard self.generation == generation else { return }
         isVoiced = false
@@ -212,6 +218,16 @@ public final class TalkModeController {
         guard self.generation == generation else { return }
         guard !text.isEmpty else { return await listen(generation) }
         await send(text, generation)
+    }
+
+    private func listenAfterSilentStop(_ generation: Int, silentStops: Int) async {
+        guard let recognizer else { return }
+        let failure = recognizer.talkCaptureFailure
+        recognizer.cancelTalkCapture()
+        guard silentStops < Self.silentCaptureStopLimit else {
+            return end(.failed(failure ?? String(localized: "Speech-to-text is not available right now.")))
+        }
+        await listen(generation, silentStops: silentStops)
     }
 
     // MARK: - A turn

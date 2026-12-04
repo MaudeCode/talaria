@@ -128,6 +128,32 @@ final class TalkModeControllerTests: XCTestCase {
         XCTAssertEqual(conversation.sentTurns, [])
     }
 
+    /// A recognition error stops the microphone on its own: what was heard is sent at once, a silent stop listens again,
+    /// and silent stops in a row end Talk mode with the error instead of showing Listening with the microphone off.
+    func testCaptureThatStopsOnItsOwnSendsWhatItHeardOrListensAgainThenEnds() async throws {
+        try await startListening()
+        recognizer.talkTranscript = "Weather"
+        try await pass(100)
+        recognizer.talkCaptureHasStopped = true
+        try await pass(100)
+        try await waitUntil { self.conversation.sentTurns == ["Weather"] }
+
+        try await setUp()
+        try await startListening()
+        for stop in 1...TalkModeController.silentCaptureStopLimit {
+            recognizer.talkCaptureFailure = "No speech detected"
+            recognizer.talkCaptureHasStopped = true
+            try await pass(100)
+            if stop < TalkModeController.silentCaptureStopLimit {
+                try await waitForListening(after: stop)
+                XCTAssertEqual(controller.state, .listening)
+            }
+        }
+        try await assertEnded(.failed("No speech detected"), "silent stops")
+        XCTAssertEqual(recognizer.startCount, TalkModeController.silentCaptureStopLimit)
+        XCTAssertEqual(conversation.sentTurns, [])
+    }
+
     func testThinkingToneStaysOffWhenTheAgentTurnsItOff() async throws {
         speech.timingValue.thinkingSound = false
         try await startListening()

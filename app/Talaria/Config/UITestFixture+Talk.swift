@@ -71,6 +71,8 @@ final class UITestScriptedTalkCapture: TalkRecognizing {
 
     private(set) var talkTranscript = ""
     private(set) var talkInputLevel = 0.0
+    let talkCaptureHasStopped = false
+    let talkCaptureFailure: String? = nil
     private var finishedTurns = 0
     private var speaking: Task<Void, Never>?
 

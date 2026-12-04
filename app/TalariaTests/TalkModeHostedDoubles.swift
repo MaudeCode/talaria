@@ -22,6 +22,8 @@ enum TalkModeHostedDoubles {
 final class ScriptedTalkCapture: TalkRecognizing {
     var talkTranscript = ""
     var talkInputLevel = 0.0
+    let talkCaptureHasStopped = false
+    let talkCaptureFailure: String? = nil
     private(set) var startCount = 0
 
     func startTalkCapture() async throws { startCount += 1 }

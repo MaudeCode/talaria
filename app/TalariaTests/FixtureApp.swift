@@ -71,6 +71,9 @@ final class FixtureApp {
                     SessionNavigationPersistence.key(for: UITestFixtureEnvironment.secondServerURL)] {
             UserDefaults.standard.removeObject(forKey: key)
         }
+        // Hosted journeys reach Send in an empty composer; `TalkModeHostedTests` owns the Talk button that takes its
+        // place by default (TAL-1474).
+        UserDefaults.standard.set(false, forKey: ComposerVisibilitySettings.talkModeKey)
         cache = try ModelContainer(
             for: CachedSession.self, CachedMessage.self,
             configurations: ModelConfiguration(isStoredInMemoryOnly: true, cloudKitDatabase: .none)
@@ -105,6 +108,7 @@ final class FixtureApp {
         FixtureLaunchArguments.scenario = []
         UITestFixtureURLProtocol.resetForHostedTest()
         Self.open.removeAll { $0 === self }
+        if Self.open.isEmpty { UserDefaults.standard.removeObject(forKey: ComposerVisibilitySettings.talkModeKey) }
         self.cache = nil
     }
 

@@ -49,6 +49,8 @@ final class FakeTalkConversation: TalkConversation {
 final class FakeTalkRecognizer: TalkRecognizing {
     var talkTranscript = ""
     var talkInputLevel = 0.0
+    var talkCaptureHasStopped = false
+    var talkCaptureFailure: String?
     var startError: TalkCaptureError?
     /// What `finishTalkCapture()` returns; nil returns the transcript.
     var finishedText: String?
@@ -60,6 +62,8 @@ final class FakeTalkRecognizer: TalkRecognizing {
         startCount += 1
         talkTranscript = ""
         talkInputLevel = 0
+        talkCaptureHasStopped = false
+        talkCaptureFailure = nil
         if let startError { throw startError }
     }
 

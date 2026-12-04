@@ -78,6 +78,10 @@ public protocol TalkRecognizing: AnyObject {
     var talkTranscript: String { get }
     /// The microphone's level, 0 to 1.
     var talkInputLevel: Double { get }
+    /// Capture stopped on its own before the turn finished: a recognition error or the engine's final result.
+    var talkCaptureHasStopped: Bool { get }
+    /// The error that stopped capture, if one did.
+    var talkCaptureFailure: String? { get }
     /// Stops capture and returns the turn's text, empty when nothing was recognized.
     func finishTalkCapture() async -> String
     func cancelTalkCapture()

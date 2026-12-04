@@ -993,6 +993,10 @@ extension ComposerVoiceInputController: TalkRecognizing {
         }
     }
 
+    public var talkCaptureHasStopped: Bool { isTalkCapture && state == .idle }
+
+    public var talkCaptureFailure: String? { errorMessage }
+
     /// Stops listening and returns the turn's words: the recognized text on the device, or the server's transcription
     /// of the clip (with dictation's on-device fallback) once it returns.
     public func finishTalkCapture() async -> String {
