@@ -75,7 +75,8 @@ struct AssistantVoiceSection: View {
                 SettingsButton(playing ? String(localized: "Stop the sample") : String(localized: "Play a sample of the assistant voice"),
                                systemImage: playing ? "stop.fill" : "play.fill", style: .bare,
                                identifier: "\(SettingsIndex.speechAssistantEngine.id)-sample") {
-                    audition.toggleSample(String(localized: "This is how replies will sound."), client: APIClient(baseURL: server))
+                    audition.toggleSample(String(localized: "This is how replies will sound."), client: APIClient(baseURL: server),
+                                          after: { await store.settleWrites() })
                 }
             }
         }

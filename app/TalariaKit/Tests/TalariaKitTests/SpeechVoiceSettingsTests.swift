@@ -179,6 +179,34 @@ final class SpeechVoiceSettingsTests: APIClientTestCase {
         XCTAssertNotNil(audition.errorMessage, "A clip the player refuses says so")
     }
 
+    /// `/api/tts` speaks the stored voice, so a sample started while a choice is saving waits for the save.
+    func testTheSampleWaitsForAVoiceChoiceStillSaving() async throws {
+        let shared = try exchange()
+        let writes = DeferredRequests()
+        let store = ServerSettingsStore(client: deferredClient { request in
+            if request.request.httpMethod == "GET" { request.complete(withJSON: shared.voice) } else { _ = writes.append(request) }
+        })
+        await store.loadSpeechVoice()
+        let save = store.setSpeechModel("eleven_multilingual_v2")
+        let events = LockedTestValue([String]())
+        let audition = SpeechAudition(makePlayer: { _ in SpyListenAudioPlayer() }, session: SpyListenAudioSession(),
+                                      download: { _ in Data() })
+        let sample = audition.toggleSample("Hello", client: deferredClient { request in
+            events.value.append("tts")
+            request.complete(withJSON: "audio")
+        }, after: {
+            await store.settleWrites()
+            events.value.append("settled")
+        })
+        try await waitUntil { writes.count == 1 }
+        events.value.append("answered")
+        try await answerLastWrite(writes, with: shared.voice)
+        await save.value
+        await sample.value
+        XCTAssertEqual(events.value, ["answered", "settled", "tts"], "The sample is asked for only once the choice is stored")
+        XCTAssertEqual(audition.playing, .sample)
+    }
+
     @discardableResult
     private func answerLastWrite(_ writes: DeferredRequests, with json: String = "", status: Int = 200,
                                  failing error: Error? = nil) async throws -> DeferredMockURLProtocol {

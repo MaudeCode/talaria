@@ -35,8 +35,12 @@ public final class SpeechAudition {
 
     /// One short sentence in the profile's own voice: `/api/tts` names no engine, so the profile's speaks.
     @discardableResult
-    public func toggleSample(_ text: String, client: APIClient) -> Task<Void, Never> {
-        toggle(.sample) { try await client.synthesizeSpeech(text: text, voice: ServerTTSPolicy.defaultVoice) }
+    /// `settle` waits for the voice writes still saving: `/api/tts` speaks the profile's stored voice, not the displayed one.
+    public func toggleSample(_ text: String, client: APIClient, after settle: @escaping () async -> Void = {}) -> Task<Void, Never> {
+        toggle(.sample) {
+            await settle()
+            return try await client.synthesizeSpeech(text: text, voice: ServerTTSPolicy.defaultVoice)
+        }
     }
 
     @discardableResult

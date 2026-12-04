@@ -89,9 +89,14 @@ public final class ServerSettingsStore {
         _ = await reloadSettings()
     }
 
+    /// Returns once every queued write has settled, so a read or a server action sees what the display shows.
+    public func settleWrites() async {
+        while pendingWrites > 0 { await writeTask?.value }
+    }
+
     /// Returns this read's result even when the store keeps a previously confirmed snapshot.
     func reloadSettings() async -> SettingsResponse? {
-        while pendingWrites > 0 { await writeTask?.value }
+        await settleWrites()
         generation += 1
         let current = generation
         isLoading = true
@@ -145,7 +150,7 @@ public final class ServerSettingsStore {
     }
 
     public func loadSpeechVoice() async {
-        while pendingWrites > 0 { await writeTask?.value }
+        await settleWrites()
         speechVoiceGeneration += 1
         let current = speechVoiceGeneration
         do {
