@@ -9,6 +9,7 @@ import { BootstrapContext } from '../../app/bootstrap'
 import { deferred } from '../../test/fixtures'
 import type { Bootstrap } from '../../contracts/bootstrap'
 import { speak } from '../voice/tts'
+import { endTalk, startTalk } from '../voice/talk'
 
 vi.mock(import('../voice/tts'), async (importOriginal) => ({ ...(await importOriginal()), speak: vi.fn(() => Promise.resolve()) }))
 
@@ -127,5 +128,22 @@ describe('auto-read (TAL-568)', () => {
     cleanup()
     render(<View messages={[question, answer]} live={done} autoRead />)
     expect(speak).not.toHaveBeenCalled()
+  })
+
+  it('leaves a reply to Talk mode when Talk mode holds this chat (TAL-2855)', async () => {
+    const idle = () => undefined
+    startTalk({ listen: () => ({ stop: idle, cancel: idle }), send: () => new Promise(idle), playStream: () => Promise.resolve(), playTts: () => Promise.resolve(), speakBrowser: () => Promise.resolve(),
+      notice: idle, stopAudio: idle, tone: idle, wakeLock: idle, warm: idle, release: idle, timer: () => idle, level: () => 0 }, { endOfSpeechMs: 3000, thinkingSound: false }, 's')
+    vi.mocked(claimAutoRead).mockClear()
+    try {
+      const { running, done } = turns()
+      const view = render(<View messages={[question]} live={running} autoRead />)
+      view.rerender(<View messages={[question, answer]} live={done} autoRead />)
+      await act(() => Promise.resolve())
+      expect(claimAutoRead).not.toHaveBeenCalled()
+      expect(speak).not.toHaveBeenCalled()
+    } finally {
+      endTalk()
+    }
   })
 })

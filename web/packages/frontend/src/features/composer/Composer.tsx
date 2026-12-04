@@ -691,10 +691,11 @@ export function Composer(input: ComposerProps | RoomComposerProps) {
   useLayoutEffect(() => { if (talkOwned) talkSender.send = sendSpoken })
   const startTalkMode = () => {
     stopSpeaking()
-    const media = createTalkMedia({ live: liveOffered, warm: !!transcribe?.warm_supported, lang: document.documentElement.lang || 'en-US', notice: m.talk_needs_you(), onLost: () => getTalkSession()?.mute(), onError: dictationError })
+    const talkTiming = { endOfSpeechMs: settings?.talk?.end_of_speech_ms ?? 3000, thinkingSound: settings?.talk?.thinking_sound ?? true }
+    const media = createTalkMedia({ live: liveOffered, warm: !!transcribe?.warm_supported, lang: document.documentElement.lang || 'en-US', endOfSpeechMs: talkTiming.endOfSpeechMs, notice: m.talk_needs_you(), onLost: () => getTalkSession()?.mute(), onError: dictationError })
     talkSender.send = sendSpoken
     startTalk({ ...media, send: sendThroughOwner, timer: (run, ms) => { const id = setTimeout(run, ms); return () => clearTimeout(id) } },
-      { endOfSpeechMs: settings?.talk?.end_of_speech_ms ?? 3000, thinkingSound: settings?.talk?.thinking_sound ?? true }, sessionId)
+      talkTiming, sessionId)
   }
   // The live turn feeds the reply's text and end; an approval or clarification pauses listening until it is answered.
   const liveTurn = useLiveTurn(talkOwned ? sessionId : null)

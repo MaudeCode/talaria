@@ -68,6 +68,8 @@ interface Reply { streamId: string; sessionId: string | null; text: string; star
 
 /** Empty recognition listens again after this pause, so a recognizer that ends at once never spins. */
 const RELISTEN_MS = 250
+/** The level above which the microphone hears a voice. */
+export const VOICED = 0.06
 
 export class TalkSession {
   state: TalkSnapshot

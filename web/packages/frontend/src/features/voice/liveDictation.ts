@@ -42,7 +42,8 @@ export const openMicrophone = (): Promise<MediaStream> => navigator.mediaDevices
  * Start recording; `onPartial` receives the provider's text for the whole recording so far (each call replaces the last).
  * `microphone` records an already open stream (Talk mode meters it); its tracks stop with the recording either way.
  */
-export async function startLiveDictation(onPartial: (text: string) => void, microphone?: MediaStream): Promise<LiveDictation> {
+/** `onStreamLost` hears that the stream failed and only the recording remains: no more partials until Stop. */
+export async function startLiveDictation(onPartial: (text: string) => void, microphone?: MediaStream, onStreamLost?: () => void): Promise<LiveDictation> {
   const media = microphone ?? await openMicrophone()
   const recorded: Blob[] = []
   const { recorder, audio, tap, source, ws } = await openCapture(media, recorded)
@@ -79,6 +80,7 @@ export async function startLiveDictation(onPartial: (text: string) => void, micr
     release()
     ws.close()
     settle()
+    onStreamLost?.()
   }
   const send = (frame: string | ArrayBuffer) => {
     if (failed || ws.readyState !== WebSocket.OPEN) return false
@@ -230,7 +232,7 @@ export interface LiveDictationHandle {
  * the last); `onEnd` follows once, with the error when no transcript came (microphone refused, nothing recorded, the
  * fallback upload failed). Neither is called after `cancel`.
  */
-export function dictateLive(onText: (text: string) => void, onEnd: (error: unknown) => void, microphone?: MediaStream): LiveDictationHandle {
+export function dictateLive(onText: (text: string) => void, onEnd: (error: unknown) => void, microphone?: MediaStream, onStreamLost?: () => void): LiveDictationHandle {
   let cancelled = false
   let stopRequested = false
   let session: LiveDictation | null = null
@@ -241,7 +243,7 @@ export function dictateLive(onText: (text: string) => void, onEnd: (error: unkno
       onEnd(null)
     }, (error: unknown) => { if (!cancelled) onEnd(error) })
   }
-  startLiveDictation((text) => { if (!cancelled) onText(text) }, microphone).then((started) => {
+  startLiveDictation((text) => { if (!cancelled) onText(text) }, microphone, () => { if (!cancelled) onStreamLost?.() }).then((started) => {
     session = started
     if (cancelled) started.cancel()
     else if (stopRequested) finish(started)

@@ -8,7 +8,7 @@ import { m } from '../../paraglide/messages.js'
 import { prefersReducedMotion } from '../../lib/motion'
 import type { LiveTurn } from '../../stream/reducer'
 import { cn } from '../../ui/cn'
-import { getTalkSession, setTalkSize, talkState, type TalkSnapshot, type TalkState } from './talk'
+import { getTalkSession, setTalkSize, talkState, VOICED, type TalkSnapshot, type TalkState } from './talk'
 
 const WORD: Record<TalkState, () => string> = { listening: m.talk_listening, thinking: m.talk_thinking, speaking: m.talk_speaking, muted: m.talk_muted }
 
@@ -44,7 +44,6 @@ const idleEnv = (t: number) => .3 + .7 * Math.abs(Math.sin(t * 3.3) * Math.sin(t
 /** The strip meter's held pose: the mock's `loud` keyframes at t = 0 with its per-bar delays. */
 const STILL_BARS = [.53, .65, .8, .88, .57]
 /** Below this level the microphone is silence: the mock's unvoiced ring. */
-const VOICED = 0.06
 
 /** A theme token as RGB, through the canvas so any CSS colour (a mix, a skin's format) resolves. */
 function tokenRgb(el: HTMLElement, token: string): [number, number, number] {

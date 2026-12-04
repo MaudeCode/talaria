@@ -7,13 +7,15 @@ import { synthesizeSpeech, warmTranscribe } from '../../api/endpoints'
 import { browserUtterance, speechRate, spokenText } from './tts'
 import { classifyDictationError, createRecognition, type DictationErrorKind } from './dictation'
 import { dictateLive, liveDictationErrorKind, openMicrophone } from './liveDictation'
-import type { TalkDeps } from './talk'
+import { VOICED, type TalkDeps } from './talk'
 
 export interface TalkMediaOptions {
   /** Live dictation over the server stream; browser recognition otherwise. */
   live: boolean
   warm: boolean
   lang: string
+  /** `talk.end_of_speech_ms`: the silence that ends a turn when the dictation stream is lost and no words arrive. */
+  endOfSpeechMs: number
   /** The spoken notice for a waiting approval or clarification, in the interface language. */
   notice: string
   /** The microphone track ended or the browser suspended audio. */
@@ -81,6 +83,15 @@ export function createTalkMedia(options: TalkMediaOptions): TalkMedia {
   /** After an interruption (a call) the context stays suspended until it is resumed; listening and playing resume it. */
   const wake = () => { if (audio?.state !== 'running') void audio?.resume().catch(() => undefined) }
 
+  /** The metered source's loudness, 0–1. */
+  const level = () => {
+    if (!analyser || !samples || !metering) return 0
+    analyser.getByteTimeDomainData(samples)
+    let sum = 0
+    for (const sample of samples) { const v = (sample - 128) / 128; sum += v * v }
+    return Math.min(1, Math.sqrt(sum / samples.length) * 4)
+  }
+
   const listen: TalkDeps['listen'] = (onText, onEnd) => {
     wake()
     let heard = ''
@@ -94,11 +105,21 @@ export function createTalkMedia(options: TalkMediaOptions): TalkMedia {
     if (options.live) {
       let handle: ReturnType<typeof dictateLive> | null = null
       let cancelled = false
+      // A stream lost before any words leaves only the recording: the microphone's own silence then ends the turn.
+      const endOnSilence = () => {
+        if (heard) return
+        let voiced = false
+        let quiet = Date.now()
+        const watch = setInterval(() => {
+          if (over) { clearInterval(watch); return }
+          if (level() > VOICED) { voiced = true; quiet = Date.now() } else if (voiced && Date.now() - quiet >= options.endOfSpeechMs) { clearInterval(watch); handle?.stop() }
+        }, 100)
+      }
       void openMeteredMicrophone(() => cancelled || over).then((stream) => {
         handle = dictateLive((text) => { heard = text; if (!over) onText(text) }, (error) => {
           if (!error) { finish(heard); return }
           failWith(liveDictationErrorKind(error), error instanceof Error ? error.message : '')
-        }, stream)
+        }, stream, endOnSilence)
       }, (error: unknown) => { if (!cancelled && !over) failWith(liveDictationErrorKind(error), error instanceof Error ? error.message : '') })
       return {
         stop: () => { if (handle) handle.stop(); else finish(heard) },
@@ -238,12 +259,6 @@ export function createTalkMedia(options: TalkMediaOptions): TalkMedia {
       if (audio) audio.onstatechange = null
       void audio?.close().catch(() => undefined)
     },
-    level: () => {
-      if (!analyser || !samples || !metering) return 0
-      analyser.getByteTimeDomainData(samples)
-      let sum = 0
-      for (const sample of samples) { const v = (sample - 128) / 128; sum += v * v }
-      return Math.min(1, Math.sqrt(sum / samples.length) * 4)
-    },
+    level,
   }
 }
