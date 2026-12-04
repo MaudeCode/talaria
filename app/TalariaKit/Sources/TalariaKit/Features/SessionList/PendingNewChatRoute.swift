@@ -13,8 +13,8 @@ public struct PendingNewChatRoute: Identifiable, Hashable, Sendable {
     public let initialAttachments: [SharedAttachmentImport]
     /// Explicit compose/intent routes focus the composer; every route waits for Send or Files to create a session.
     public let isExplicit: Bool
-    /// When true, the composer auto-starts voice dictation on appear (#338).
-    public let autoStartsVoiceInput: Bool
+    /// Dictation (#338) or Talk mode (TAL-1474) starts once the chat appears; nil starts neither.
+    public let voiceStart: NewChatVoiceStart?
     /// When set, the new session is created pinned to this profile (#339).
     public let profileName: String?
     public let providerID: String?
@@ -27,7 +27,7 @@ public struct PendingNewChatRoute: Identifiable, Hashable, Sendable {
         initialDraft: String? = nil,
         initialAttachments: [SharedAttachmentImport] = [],
         isExplicit: Bool = true,
-        autoStartsVoiceInput: Bool = false,
+        voiceStart: NewChatVoiceStart? = nil,
         profileName: String? = nil,
         providerID: String? = nil,
         projectID: String? = nil,
@@ -36,7 +36,7 @@ public struct PendingNewChatRoute: Identifiable, Hashable, Sendable {
         self.initialDraft = initialDraft
         self.initialAttachments = initialAttachments
         self.isExplicit = isExplicit
-        self.autoStartsVoiceInput = autoStartsVoiceInput
+        self.voiceStart = voiceStart
         self.profileName = profileName
         self.providerID = providerID
         self.projectID = projectID

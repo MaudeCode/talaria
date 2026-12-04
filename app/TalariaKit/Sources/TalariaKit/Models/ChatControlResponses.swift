@@ -11,9 +11,11 @@ public struct ChatStartResponse: Decodable, Equatable, Sendable {
     /// TAL-1043: an owner chat's admission answers with the owner's state and the refreshed session.
     let ownerAttachment: OwnerAttachment?
     let session: SessionDetail?
+    /// Why a start ran nothing: `voice_stopped` for a spoken turn that was only a stop phrase (TAL-2852).
+    let reason: String?
 
     private enum CodingKeys: String, CodingKey {
-        case streamId, sessionId, pendingStartedAt, error, ownerAttachment, session
+        case streamId, sessionId, pendingStartedAt, error, ownerAttachment, session, reason
     }
 
     public init(from decoder: Decoder) throws {
@@ -24,7 +26,10 @@ public struct ChatStartResponse: Decodable, Equatable, Sendable {
         error = try container.decodeIfPresent(String.self, forKey: .error)
         ownerAttachment = try? container.decodeIfPresent(OwnerAttachment.self, forKey: .ownerAttachment)
         session = try? container.decodeIfPresent(SessionDetail.self, forKey: .session)
+        reason = container.decodeLossyStringIfPresent(forKey: .reason)
     }
+
+    var isVoiceStopped: Bool { reason == "voice_stopped" }
 
     /// When the turn this response opened really started: the server's
     /// `pending_started_at` when it reported a usable one, else the local

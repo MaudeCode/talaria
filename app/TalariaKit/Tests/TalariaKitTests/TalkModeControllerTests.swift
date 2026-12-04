@@ -1,0 +1,359 @@
+import XCTest
+@testable import TalariaKit
+
+/// Talk mode's conversation loop with controlled recognition, speech, playback, audio session and screen hold
+/// (TAL-1474). The Agent's end-of-speech time is 1 s here.
+@MainActor
+final class TalkModeControllerTests: XCTestCase {
+    private var clock: ManualTestClock!
+    private var conversation: FakeTalkConversation!
+    private var recognizer: FakeTalkRecognizer!
+    private var session: FakeTalkAudioSession!
+    private var tone: FakeThinkingTone!
+    private var defaults: UserDefaults!
+    private var screenHolds: [Bool] = []
+    private var streamPlayers: [FakeTalkStreamPlayer] = []
+    private var dataPlayers: [(audio: String, player: SpyListenAudioPlayer)] = []
+    private var controller: TalkModeController!
+
+    override func setUp() async throws {
+        clock = ManualTestClock()
+        conversation = FakeTalkConversation()
+        recognizer = FakeTalkRecognizer()
+        session = FakeTalkAudioSession()
+        tone = FakeThinkingTone()
+        defaults = .ephemeral("talk-mode")
+        screenHolds = []
+        streamPlayers = []
+        dataPlayers = []
+        controller = TalkModeController(
+            audioSession: session,
+            thinkingTone: tone,
+            holdScreen: { [unowned self] in screenHolds.append($0) },
+            makeStreamPlayer: { [unowned self] in
+                let player = FakeTalkStreamPlayer()
+                streamPlayers.append(player)
+                return player
+            },
+            makeDataPlayer: { [unowned self] data in
+                let player = SpyListenAudioPlayer()
+                dataPlayers.append((String(decoding: data, as: UTF8.self), player))
+                return player
+            },
+            clock: clock,
+            defaults: defaults
+        )
+    }
+
+    override func tearDown() async throws {
+        controller.end()
+    }
+
+    // MARK: - Helpers
+
+    private var speech: FakeTalkSpeech { conversation.speech }
+
+    private func startListening() async throws {
+        let starts = recognizer.startCount
+        controller.start(in: conversation, recognizer: recognizer)
+        try await waitForListening(after: starts)
+    }
+
+    /// Waits for a new recording to start and its silence watch to wait on the clock.
+    private func waitForListening(after starts: Int) async throws {
+        try await waitUntil { self.recognizer.startCount > starts && self.clock.sleeperCount > 0 }
+    }
+
+    /// Lets `milliseconds` pass while the silence watch keeps waiting.
+    private func pass(_ milliseconds: Int) async throws {
+        for _ in 0..<(milliseconds / 100) {
+            try await waitUntil { self.clock.sleeperCount > 0 }
+            await clock.advance(by: .milliseconds(100))
+        }
+    }
+
+    /// Says `text`, then stays quiet for the whole end-of-speech time.
+    private func say(_ text: String) async throws {
+        recognizer.talkTranscript = text
+        recognizer.talkInputLevel = 0.6
+        try await pass(100)
+        recognizer.talkInputLevel = 0
+        try await pass(1_000)
+    }
+
+    /// A turn whose reply streams: the first part has arrived and plays.
+    private func speakStreamedReply() async throws -> FakeTalkStreamPlayer {
+        speech.useLiveStream()
+        conversation.talkReplyText = "Hello"
+        try await startListening()
+        try await say("hi")
+        try await waitUntil { self.streamPlayers.count == 1 }
+        speech.yield("part-1")
+        try await waitUntil { self.controller.state == .speaking }
+        return streamPlayers[0]
+    }
+
+    // MARK: - Listening and sending
+
+    func testAPauseAsLongAsTheEndOfSpeechTimeSendsTheTurnAndAShorterOneDoesNot() async throws {
+        try await startListening()
+        XCTAssertEqual(speech.warmCount, 1)
+        XCTAssertEqual(screenHolds, [true])
+        XCTAssertEqual(session.activateCount, 1)
+
+        recognizer.talkTranscript = "What is the weather"
+        recognizer.talkInputLevel = 0.6
+        try await pass(100)
+        XCTAssertTrue(controller.isVoiced)
+        XCTAssertEqual(controller.caption, "What is the weather")
+        recognizer.talkInputLevel = 0
+        try await pass(900)
+        XCTAssertEqual(conversation.sentTurns, [])
+        XCTAssertEqual(controller.state, .listening)
+
+        try await pass(100)
+        try await waitUntil { self.conversation.sentTurns == ["What is the weather"] }
+        XCTAssertEqual(controller.state, .thinking)
+        XCTAssertEqual(controller.caption, "What is the weather")
+        XCTAssertTrue(controller.captionIsDimmed)
+        XCTAssertTrue(tone.isPlaying)
+    }
+
+    func testEmptyRecognitionListensAgainWithoutSending() async throws {
+        try await startListening()
+        recognizer.finishedText = "  "
+        try await say("")
+        try await waitForListening(after: 1)
+        XCTAssertEqual(recognizer.finishCount, 1)
+        XCTAssertEqual(conversation.sentTurns, [])
+    }
+
+    func testThinkingToneStaysOffWhenTheAgentTurnsItOff() async throws {
+        speech.timingValue.thinkingSound = false
+        try await startListening()
+        try await say("hi")
+        try await waitUntil { self.controller.state == .thinking }
+        XCTAssertEqual(tone.startCount, 0)
+    }
+
+    // MARK: - Speaking
+
+    func testTheReplySpeaksFromTheFirstStreamedPartAndListeningResumesOnceItPlayedAndTheTurnEnded() async throws {
+        let player = try await speakStreamedReply()
+        XCTAssertEqual(player.parts, ["part-1"])
+        XCTAssertTrue(conversation.played.first === player)
+        XCTAssertFalse(tone.isPlaying)
+        XCTAssertFalse(controller.captionIsDimmed)
+        XCTAssertEqual(controller.caption, "Hello")
+
+        conversation.talkReplyText = "Hello there"
+        try await waitUntil { self.controller.caption == "Hello there" }
+        speech.yield("part-2")
+        speech.finishStream()
+        try await waitUntil { player.inputFinished }
+        XCTAssertEqual(player.parts, ["part-1", "part-2"])
+
+        conversation.finishPlayback()
+        try await waitUntil { self.clock.sleeperCount > 0 }
+        XCTAssertEqual(recognizer.startCount, 1, "The turn still runs, so the next recording waits.")
+        conversation.talkTurnIsRunning = false
+        await clock.advance(by: .milliseconds(100))
+        try await waitForListening(after: 1)
+        XCTAssertEqual(controller.state, .listening)
+    }
+
+    /// `409 speech_stream_unsupported`: the finished reply plays through `POST /api/tts`, else the on-device voice.
+    func testWithoutAStreamTheFinishedReplyPlaysFromTheServerThenTheDevice() async throws {
+        for (serverAudio, expected) in [("server", "server"), (nil, "device")] as [(String?, String)] {
+            try await setUp()
+            speech.serverAudio = serverAudio.map { Data($0.utf8) }
+            conversation.talkReplyText = "Answer"
+            try await startListening()
+            try await say("hi")
+            try await waitUntil { self.conversation.sentTurns.count == 1 }
+            // The finished reply waits for the turn to end.
+            conversation.talkTurnIsRunning = false
+            try await pass(100)
+            try await waitUntil { self.controller.state == .speaking }
+            XCTAssertEqual(speech.readAloudTexts, ["Answer"])
+            XCTAssertEqual(dataPlayers.map(\.audio), [expected])
+            XCTAssertEqual(speech.deviceTexts, serverAudio == nil ? ["script: Answer"] : [])
+            XCTAssertTrue(conversation.played.first === dataPlayers.first?.player)
+            controller.end()
+        }
+    }
+
+    // MARK: - Ending
+
+    func testEveryEndingReleasesRecordingPlaybackTheSessionAndTheScreen() async throws {
+        let cases: [(String, (FakeTalkConversation, FakeTalkRecognizer) -> Void, TalkModeEndReason)] = [
+            ("stop phrase", { conversation, _ in conversation.sendResult = .voiceStopped }, .stopPhrase),
+            ("send failure", { conversation, _ in conversation.sendResult = .failed("Offline") }, .failed("Offline")),
+            ("permission", { _, recognizer in recognizer.startError = .permissionDenied("No mic") }, .permissionDenied("No mic")),
+        ]
+        for (name, arrange, reason) in cases {
+            try await setUp()
+            arrange(conversation, recognizer)
+            controller.start(in: conversation, recognizer: recognizer)
+            if recognizer.startError == nil {
+                try await waitForListening(after: 0)
+                try await say("stop")
+            }
+            try await assertEnded(reason, name)
+        }
+    }
+
+    /// End, and a speech stream, playback or run that fails mid-reply, each end Talk mode; End and a failed stream stop
+    /// the reply still playing.
+    func testEndAndEveryFailureMidReplyReleaseTheReply() async throws {
+        let playback = TalkModeController.playbackFailure
+        let cases: [(String, (TalkModeControllerTests, FakeTalkStreamPlayer) -> Void, TalkModeEndReason)] = [
+            ("End", { test, _ in test.controller.end() }, .ended),
+            ("stream failure", { test, _ in test.speech.failStream() }, .failed(playback)),
+            ("playback failure", { test, player in
+                player.didFail = true
+                test.conversation.finishPlayback()
+            }, .failed(playback)),
+            ("run failure", { test, _ in
+                test.conversation.talkTurnFailure = "The Agent stopped"
+                test.conversation.talkTurnIsRunning = false
+                test.speech.finishStream()
+                test.conversation.finishPlayback()
+            }, .failed("The Agent stopped")),
+        ]
+        for (name, fail, reason) in cases {
+            try await setUp()
+            let player = try await speakStreamedReply()
+            fail(self, player)
+            try await assertEnded(reason, name)
+            if reason == .ended || name == "stream failure" {
+                XCTAssertGreaterThan(conversation.stopCount, 0, "\(name): the reply stops")
+            }
+        }
+    }
+
+    private func assertEnded(_ reason: TalkModeEndReason, _ name: String) async throws {
+        try await waitUntil { !self.controller.isActive }
+        XCTAssertEqual(controller.endReason, reason, name)
+        XCTAssertEqual(session.restoreCount, 1, name)
+        XCTAssertNil(session.onEvent, name)
+        XCTAssertEqual(screenHolds, [true, false], name)
+        XCTAssertFalse(tone.isPlaying, name)
+        XCTAssertGreaterThan(recognizer.cancelCount, 0, name)
+    }
+
+    func testEndStopsTheReplyAndALatePartChangesNothing() async throws {
+        let player = try await speakStreamedReply()
+        controller.end()
+        XCTAssertEqual(conversation.stopCount, 1)
+        XCTAssertEqual(controller.endReason, .ended)
+        speech.yield("late")
+        await drainMainActor()
+        XCTAssertEqual(player.parts, ["part-1"])
+        XCTAssertFalse(controller.isActive)
+    }
+
+    // MARK: - Mute, interruptions and the route
+
+    func testAnInterruptionMutesAndItsEndListensAgainWithoutReplayingTheReply() async throws {
+        let player = try await speakStreamedReply()
+        session.send(.interruptionBegan)
+        XCTAssertEqual(controller.state, .muted)
+        XCTAssertEqual(conversation.stopCount, 1)
+        speech.yield("cut off")
+        await drainMainActor()
+        XCTAssertEqual(player.parts, ["part-1"])
+
+        session.send(.interruptionEnded(shouldResume: true))
+        try await waitForListening(after: 1)
+        XCTAssertEqual(controller.state, .listening)
+        XCTAssertEqual(conversation.played.count, 1)
+    }
+
+    func testLosingTheRouteMutesUntilTheUserUnmutes() async throws {
+        _ = try await speakStreamedReply()
+        session.send(.routeLost)
+        XCTAssertEqual(controller.state, .muted)
+        XCTAssertEqual(conversation.stopCount, 1)
+        session.send(.interruptionEnded(shouldResume: true))
+        await drainMainActor()
+        XCTAssertEqual(recognizer.startCount, 1)
+
+        controller.toggleMute()
+        try await waitForListening(after: 1)
+        XCTAssertEqual(controller.state, .listening)
+    }
+
+    func testMuteStopsListeningAndUnmuteListensAgain() async throws {
+        try await startListening()
+        controller.toggleMute()
+        XCTAssertEqual(controller.state, .muted)
+        XCTAssertEqual(recognizer.cancelCount, 1)
+        controller.toggleMute()
+        try await waitForListening(after: 1)
+    }
+
+    // MARK: - Approvals and clarifications
+
+    func testAnApprovalPausesSpeaksANoticeAndListeningResumesAfterTheAnswer() async throws {
+        for size in [TalkModeSize.strip, .full] {
+            try await setUp()
+            controller.setSize(size)
+            try await startListening()
+            conversation.talkNeedsAttention = true
+            try await waitUntil { self.controller.isPausedForAttention }
+            XCTAssertEqual(recognizer.cancelCount, 1)
+            try await waitUntil { self.conversation.played.count == 1 }
+            XCTAssertEqual(speech.deviceTexts, [String(localized: "Talaria needs your answer in the chat.")])
+
+            conversation.talkNeedsAttention = false
+            try await waitForListening(after: 1)
+            XCTAssertFalse(controller.isPausedForAttention)
+            XCTAssertEqual(controller.state, .listening)
+            XCTAssertEqual(controller.size, size)
+        }
+    }
+
+    /// An approval mid-reply stops the reply. The speech stream would start again from the first sentence, so after the
+    /// answer nothing more is spoken: listening resumes once the turn has finished.
+    func testAnApprovalMidReplyResumesListeningAfterTheTurnWithoutReplayingIt() async throws {
+        let player = try await speakStreamedReply()
+        conversation.talkNeedsAttention = true
+        try await waitUntil { self.controller.isPausedForAttention }
+        XCTAssertGreaterThan(conversation.stopCount, 0)
+
+        conversation.talkNeedsAttention = false
+        try await waitUntil { self.controller.state == .thinking }
+        conversation.talkTurnIsRunning = false
+        try await pass(100)
+        try await waitForListening(after: 1)
+        XCTAssertEqual(streamPlayers.count, 1, "The stream is not opened again")
+        XCTAssertEqual(player.parts, ["part-1"])
+    }
+
+    // MARK: - Size and level
+
+    func testTheSizeUsedLastOpensTheNextSessionAndSwitchingKeepsTheReplyPlaying() async throws {
+        XCTAssertEqual(controller.size, .full)
+        _ = try await speakStreamedReply()
+        controller.setSize(.strip)
+        XCTAssertEqual(controller.state, .speaking)
+        XCTAssertEqual(conversation.stopCount, 0)
+        controller.end()
+
+        controller.start(in: conversation, recognizer: recognizer)
+        XCTAssertEqual(controller.size, .strip)
+    }
+
+    func testTheLevelFollowsTheMicrophoneWhileListeningAndPlaybackWhileSpeaking() async throws {
+        try await startListening()
+        recognizer.talkInputLevel = 0.4
+        XCTAssertEqual(controller.level, 0.4)
+
+        controller.end()
+        let player = try await speakStreamedReply()
+        player.level = 0.7
+        recognizer.talkInputLevel = 0.1
+        XCTAssertEqual(controller.level, 0.7, accuracy: 1e-6)
+    }
+}

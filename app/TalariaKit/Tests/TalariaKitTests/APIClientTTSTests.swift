@@ -37,4 +37,52 @@ final class APIClientTTSTests: APIClientTestCase {
 
         XCTAssertEqual(data, audioBytes)
     }
+
+    // MARK: - Speech stream (TAL-1474)
+
+    func testSpeechStreamYieldsTheReplysAudioFromTheSessionsSpeechPath() async throws {
+        let audio = Data([0xFF, 0xF3, 0x18, 0xC4])
+        let client = makeClient { request in
+            XCTAssertEqual(request.url?.path, "/api/sessions/session-1/speech")
+            XCTAssertEqual(request.httpMethod, "GET")
+            let response = HTTPURLResponse(
+                url: request.url!, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "audio/mpeg"]
+            )!
+            return (response, audio)
+        }
+
+        guard case .audio(let parts) = try await client.openSpeechStream(sessionID: "session-1") else {
+            return XCTFail("Expected audio")
+        }
+        var received = Data()
+        for try await part in parts { received.append(part) }
+        XCTAssertEqual(received, audio)
+    }
+
+    /// Nothing to speak is `.empty`; every refusal falls back to speaking the finished reply.
+    func testSpeechStreamRefusalsFallBackAndNothingToSpeakIsEmpty() async throws {
+        for (status, expectsEmpty) in [(204, true), (409, false), (503, false), (429, false), (404, false)] {
+            let client = makeClient { request in
+                let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!
+                return (response, Data(#"{"error": "no", "code": "speech_stream_unsupported"}"#.utf8))
+            }
+            switch try await client.openSpeechStream(sessionID: "session-1") {
+            case .empty: XCTAssertTrue(expectsEmpty, "\(status)")
+            case .unsupported: XCTAssertFalse(expectsEmpty, "\(status)")
+            case .audio: XCTFail("\(status) is not audio")
+            }
+        }
+    }
+
+    func testTalkTimingDecodesFromSettingsWithAgentDefaultsForMissingKeys() async throws {
+        let client = makeClient { request in
+            apiTestJSONResponse(#"{"talk": {"end_of_speech_ms": 1800, "barge_in": true}}"#, for: request)
+        }
+        let talk = try await client.settings().talk
+        XCTAssertEqual(talk, TalkTiming(endOfSpeechMilliseconds: 1_800, thinkingSound: true))
+
+        let legacy = makeClient { request in apiTestJSONResponse(#"{"bot_name": "Hermes"}"#, for: request) }
+        let legacyTalk = try await legacy.settings().talk
+        XCTAssertNil(legacyTalk)
+    }
 }

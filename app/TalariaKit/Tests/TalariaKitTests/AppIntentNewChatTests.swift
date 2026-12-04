@@ -115,10 +115,10 @@ final class AppIntentNewChatTests: XCTestCase {
     }
 
     func testNewChatRequestDefaultsToVoiceOff() {
-        XCTAssertFalse(NewChatRequest().autoStartsVoiceInput)
+        XCTAssertNil(NewChatRequest().voiceStart)
     }
 
     func testNewChatRequestCarriesVoiceFlag() {
-        XCTAssertTrue(NewChatRequest(autoStartsVoiceInput: true).autoStartsVoiceInput)
+        XCTAssertEqual(NewChatRequest(voiceStart: .dictation).voiceStart, .dictation)
     }
 }

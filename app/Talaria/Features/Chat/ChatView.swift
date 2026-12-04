@@ -25,6 +25,11 @@ extension EnvironmentValues {
     @Entry var sessionOpenTrace: SessionOpenTrace? = nil
     /// How long a chat stays on screen in the foreground before it counts as viewed (TAL-1484); hosted tests shorten it.
     @Entry var chatViewedDwell: Duration = .seconds(2)
+    /// The window's hinge from the session list's one hinge read (TAL-1460), nil without one.
+    @Entry var windowHingeStatus: SessionRunMonitor.HingeStatus? = nil
+    /// Talk mode's controller and capture in place of the App's, for hosted tests (TAL-1474).
+    @Entry var talkModeController: TalkModeController? = nil
+    @Entry var talkModeRecognizer: (any TalkRecognizing)? = nil
 }
 
 private enum GitChatAlert: Identifiable {
@@ -154,9 +159,9 @@ struct ChatView: View {
     let server: URL
     let onAPIError: (Error) -> Void
     let loadsInitialMessages: Bool
-    /// When true, the composer auto-starts voice dictation on appear — set by the
-    /// "New Chat with Voice" App Intent (#338). Defaults to false for normal opens.
-    let autoStartsVoiceInput: Bool
+    /// Dictation in the composer ("New Chat with Voice", #338) or Talk mode ("Talk to Talaria", TAL-1474) starts once
+    /// the chat appears; nil for normal opens.
+    let voiceStart: NewChatVoiceStart?
     let isExplicitNewChat: Bool
     let draftStore: ChatDraftStore
     /// Store holding the durable app-owned copies of staged attachments.
@@ -290,7 +295,18 @@ struct ChatView: View {
     @State private var didApplyRestoredDraftSettings = false
     @Environment(\.sessionActions) private var sessionActions
     @Environment(\.navigationHasVerticalToolbar) private var navigationHasVerticalToolbar
-    @State private var observedVerticalToolbar = false
+    /// The side of the Duo's vertical bar this chat's items sit on; Talk mode's full screen puts its items there too.
+    @State private var observedVerticalToolbarEdge: HorizontalEdge?
+    private var observedVerticalToolbar: Bool { observedVerticalToolbarEdge != nil }
+    @Environment(\.windowHingeStatus) private var windowHingeStatus
+    @Environment(\.talkModeController) private var injectedTalk
+    @Environment(\.talkModeRecognizer) private var injectedTalkRecognizer
+    @AppStorage(HeaderLogoColor.storageKey) private var talkAccentHex = HeaderLogoColor.defaultHex
+    @AppStorage(ComposerSTTProviderPreference.storageKey) private var talkSTTPreferenceRawValue = ComposerSTTProviderPreference.defaultValue.rawValue
+    /// Talk mode's full screen is presented, and separately shown, so it can fade out before it goes (TAL-1474).
+    @State private var talkFullPresented = false
+    @State private var talkFullShown = false
+    @State private var didAutoStartTalk = false
     private var hasVerticalToolbar: Bool { navigationHasVerticalToolbar == true || observedVerticalToolbar }
     /// The Duo's vertical bar inset, which the leading pane's copy of the bar mirrors.
     @State private var verticalBarWidth: CGFloat = 0
@@ -330,7 +346,7 @@ struct ChatView: View {
         initialDraft: String? = nil,
         initialAttachments: [SharedAttachmentImport] = [],
         loadsInitialMessages: Bool = true,
-        autoStartsVoiceInput: Bool = false,
+        voiceStart: NewChatVoiceStart? = nil,
         isExplicitNewChat: Bool = false,
         draftStore: ChatDraftStore? = nil,
         draftAttachmentStore: (any ChatDraftAttachmentStoring)? = nil,
@@ -352,7 +368,7 @@ struct ChatView: View {
         self.server = server
         self.onAPIError = onAPIError
         self.loadsInitialMessages = loadsInitialMessages
-        self.autoStartsVoiceInput = autoStartsVoiceInput
+        self.voiceStart = voiceStart
         self.isExplicitNewChat = isExplicitNewChat
         self.draftStore = draftStore ?? .shared
         let resolvedDraftAttachmentStore = draftAttachmentStore ?? ChatDraftAttachmentStore.shared
@@ -483,7 +499,7 @@ struct ChatView: View {
             attachmentUploadGeneration: viewModel.attachmentUploadGeneration,
             isSendingVoiceNote: viewModel.isSendingVoiceNote,
             hasUnsentVoiceNote: viewModel.pendingVoiceDraft != nil,
-            autoStartsVoiceInput: prompt == nil && autoStartsVoiceInput,
+            autoStartsVoiceInput: prompt == nil && voiceStart == .dictation,
             voiceInputRequestID: 0,
             voiceInput: viewModel.voiceInput,
             apiClient: viewModel.client,
@@ -608,6 +624,8 @@ struct ChatView: View {
                 composerRequiresExpandedPresentation = isRequired
             },
             caret: composerCaret,
+            talkStrip: talkShowsStrip ? talk : nil,
+            onStartTalk: talkEntry,
             clarificationPrompt: prompt,
             clarificationErrorMessage: viewModel.clarificationErrorMessage,
             clarificationSelectedChoices: viewModel.clarificationSelectedChoices,
@@ -910,6 +928,8 @@ struct ChatView: View {
     private func withVisibility(_ chat: some View) -> some View {
         withLifecycle(chat)
             .onDisappear {
+                // Talk mode's own full screen covers the chat without leaving it.
+                if isTalkHere, !talkFullPresented { talk.end(.leftChat) }
                 sessionStartGeneration &+= 1
                 notificationOffer = nil
                 sessionStartTask?.cancel()
@@ -1018,7 +1038,7 @@ struct ChatView: View {
             .navigationBarTitleDisplayMode(.inline)
             // The bar never tracks the transcript's scroll view: clear over its soft edge, opaque otherwise (TAL-968, TAL-2829).
             .adaptiveNavigationBarBackground()
-            .onToolbarVerticalEdgeChange { observedVerticalToolbar = $0 }
+            .onToolbarVerticalEdge { observedVerticalToolbarEdge = $0 }
             .toolbarTitleMenu { if !isSplitPane { sessionMenuContent } }
             .toolbar {
                 // The trailing chat of two owns the system bar; the leading one draws its copy of it.
@@ -1698,8 +1718,87 @@ struct ChatView: View {
             }
     }
 
+    // MARK: - Talk mode (TAL-1474)
+
+    private var talk: TalkModeController { injectedTalk ?? .shared }
+    private var isTalkHere: Bool { talk.isActive && talk.conversationID == ObjectIdentifier(viewModel) }
+    private var talkShowsStrip: Bool { isTalkHere && talk.size == .strip && !talk.isPausedForAttention }
+    private var talkWantsFull: Bool { isTalkHere && talk.size == .full && !talk.isPausedForAttention }
+
+    /// The Talk button's action; a chat showing cached data offers none.
+    private var talkEntry: (() -> Void)? {
+        if viewModel.isViewingCachedData { return nil }
+        return { startTalkMode() }
+    }
+
+    private func startTalkMode() {
+        let capture = viewModel.talkVoiceInput
+        capture.apiClient = viewModel.client
+        capture.providerPreference = ComposerSTTProviderPreference(rawValue: talkSTTPreferenceRawValue) ?? .defaultValue
+        let generation = sessionStartGeneration
+        if needsSessionStart { viewModel.talkWaitForSession = { await startPendingSession() } }
+        else { viewModel.talkWaitForSession = nil }
+        viewModel.talkRunStarted = {
+            onConversationStarted()
+            considerNotificationOffer(after: .composer, generation: generation)
+        }
+        composerIsFocused = false
+        talk.start(in: viewModel, recognizer: injectedTalkRecognizer ?? scriptedTalkCapture ?? capture)
+    }
+
+    /// The UI fixture's Talk walkthrough speaks through a script; the App's capture everywhere else.
+    private var scriptedTalkCapture: (any TalkRecognizing)? {
+        #if DEBUG
+        UITestTalkFixture.isActive ? UITestScriptedTalkCapture.shared : nil
+        #else
+        nil
+        #endif
+    }
+
+    /// The full screen comes in on its own fade and rise rather than the cover's slide, and fades out before it goes:
+    /// the cover is presented and dismissed without animation, and its content animates in once it is on screen.
+    private func talkFullScreenChanged(wantsFull: Bool) {
+        var instant = Transaction()
+        instant.disablesAnimations = true
+        if wantsFull {
+            withTransaction(instant) { talkFullPresented = true }
+        } else if talkFullPresented {
+            talkFullShown = false
+            Task {
+                try? await Task.sleep(for: TalkModeEntrance.longest)
+                guard !talkWantsFull else { return }
+                withTransaction(instant) { talkFullPresented = false }
+            }
+        }
+    }
+
+    private func talkActivityChanged(wasHere: Bool, isHere: Bool) {
+        guard wasHere, !isHere, let message = talk.endReason?.errorMessage else { return }
+        viewModel.showNotice(message, level: .error)
+    }
+
+    private var talkFullScreen: some View {
+        NavigationStack {
+            TalkModeFullScreen(talk: talk, title: displayTitle, subtitle: headerSubtitle, accentHex: talkAccentHex,
+                               hinge: windowHingeStatus, barEdge: observedVerticalToolbarEdge)
+        }
+        .environment(\.talkModeIsShown, talkFullShown)
+        .presentationBackground(.clear)
+        // ponytail: a short wait, not a presentation callback. Fading in while the cover lays out the Duo bar's items
+        // sends UIKit's bar layout round in a loop on iOS 27.1; SwiftUI has no "presented" hook to wait on instead.
+        .task { try? await Task.sleep(for: .milliseconds(50)); talkFullShown = true }
+    }
+
     private var chatWithSheets: some View {
         chatWithNavigation
+            .fullScreenCover(isPresented: $talkFullPresented) { talkFullScreen }
+            .onChange(of: talkWantsFull, initial: true) { _, wantsFull in talkFullScreenChanged(wantsFull: wantsFull) }
+            .onChange(of: isTalkHere) { wasHere, isHere in talkActivityChanged(wasHere: wasHere, isHere: isHere) }
+            .task {
+                guard voiceStart == .talkMode, !didAutoStartTalk else { return }
+                didAutoStartTalk = true
+                startTalkMode()
+            }
             .sheet(isPresented: $showsAgentScreen, onDismiss: restoreComposerFocusAfterPreviewIfNeeded) {
                 if let id = viewModel.streamCoordinatorSessionID {
                     AgentScreenView(client: viewModel.client, sessionID: id)

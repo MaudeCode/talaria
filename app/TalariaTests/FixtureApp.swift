@@ -137,7 +137,7 @@ final class FixtureApp {
     /// Pushes the chat as the session list does; pure canvas fixtures can omit the navigation container.
     func chat(_ session: SessionSummary, viewModel: ChatViewModel? = nil,
               asNavigationDestination: Bool = true, initialDraft: String? = nil,
-              loadsInitialMessages: Bool = true) -> some View {
+              loadsInitialMessages: Bool = true, voiceStart: NewChatVoiceStart? = nil) -> some View {
         let viewModel = viewModel ?? chatViewModel(session)
         let chat = ChatView(
             session: session,
@@ -145,6 +145,7 @@ final class FixtureApp {
             onAPIError: { _ in },
             initialDraft: initialDraft,
             loadsInitialMessages: loadsInitialMessages,
+            voiceStart: voiceStart,
             draftStore: self.environment.draftStore,
             viewModel: viewModel
         )

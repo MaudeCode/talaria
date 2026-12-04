@@ -146,6 +146,24 @@ final class ComposerVoiceServerRecordingTests: APIClientTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: recordingURL.path))
     }
 
+    /// Talk mode's capture is exempt (TAL-1474): leaving the foreground keeps it listening, and with the app inactive it
+    /// may still start the next turn, where dictation may not.
+    @MainActor
+    func testTalkCaptureKeepsListeningAndMayStartWithTheAppInactive() {
+        let installed = PlatformHooks.isApplicationActive
+        PlatformHooks.isApplicationActive = { false }
+        addTeardownBlock { MainActor.assumeIsolated { PlatformHooks.isApplicationActive = installed } }
+        let dictation = ComposerVoiceInputController(speechRecognizerFactory: { _ in nil }, speechLocale: { nil })
+        XCTAssertFalse(dictation.mayStartCaptureForTesting)
+
+        let talk = ComposerVoiceInputController(speechRecognizerFactory: { _ in nil }, speechLocale: { nil })
+        talk.beginTalkListeningForTesting()
+        talk.suspendForInactiveScene()
+        XCTAssertEqual(talk.state, .listening)
+        XCTAssertTrue(talk.mayStartCaptureForTesting)
+        talk.cancelTalkCapture()
+    }
+
     /// The screen stays awake only while dictation captures audio, and each way capture ends gives it back.
     @MainActor
     func testScreenHoldLastsOnlyWhileCapturing() throws {

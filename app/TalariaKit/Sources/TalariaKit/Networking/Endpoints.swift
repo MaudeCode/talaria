@@ -222,6 +222,8 @@ public enum Endpoint: Sendable {
     case speechVoice
     case speechVoiceKey
     case speechVoices(SpeechVoicesQuery)
+    /// TAL-2853: the live turn's reply spoken sentence by sentence while it is written.
+    case sessionSpeech(sessionID: String)
 
     var path: String {
         switch self {
@@ -628,6 +630,8 @@ public enum Endpoint: Sendable {
             return "/api/speech/voice/key"
         case .speechVoices:
             return "/api/speech/voices"
+        case .sessionSpeech:
+            return "/api/sessions"
         }
     }
 
@@ -924,6 +928,8 @@ public enum Endpoint: Sendable {
             url = segmentsURL(relativeTo: baseURL, root: "/api/proposals", segments: [id, "reject"])
         case let .showBlock(id):
             url = segmentsURL(relativeTo: baseURL, root: "/api/show", segments: [id])
+        case let .sessionSpeech(sessionID):
+            url = segmentsURL(relativeTo: baseURL, root: "/api/sessions", segments: [sessionID], suffix: "/speech")
         default:
             url = baseURL.appending(path: path)
         }

@@ -93,8 +93,8 @@ final class AppIntentNewChatInProfileTests: XCTestCase {
     }
 
     func testNewChatRequestVoiceAndProfileAreIndependent() {
-        let request = NewChatRequest(autoStartsVoiceInput: false, profileName: "dev")
-        XCTAssertFalse(request.autoStartsVoiceInput)
+        let request = NewChatRequest(profileName: "dev")
+        XCTAssertNil(request.voiceStart)
         XCTAssertEqual(request.profileName, "dev")
     }
 

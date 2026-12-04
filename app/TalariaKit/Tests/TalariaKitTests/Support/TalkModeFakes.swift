@@ -1,0 +1,155 @@
+import Foundation
+import Observation
+@testable import TalariaKit
+
+/// Controlled stand-ins for every owner Talk mode drives (TAL-1474).
+@MainActor
+@Observable
+final class FakeTalkConversation: TalkConversation {
+    var sendResult = TalkSendResult.started
+    var talkSessionID: String? = "session-1"
+    var talkReplyText: String?
+    var talkTurnIsRunning = false
+    var talkTurnFailure: String?
+    var talkNeedsAttention = false
+    @ObservationIgnored let speech = FakeTalkSpeech()
+    @ObservationIgnored private(set) var sentTurns: [String] = []
+    @ObservationIgnored private(set) var played: [any ListenAudioPlaying] = []
+    @ObservationIgnored private(set) var stopCount = 0
+    @ObservationIgnored private var finish: (@MainActor () -> Void)?
+
+    var talkSpeech: any TalkSpeechProviding { speech }
+
+    func sendSpokenTurn(_ text: String) async -> TalkSendResult {
+        sentTurns.append(text)
+        if sendResult == .started { talkTurnIsRunning = true }
+        return sendResult
+    }
+
+    func playTalkAudio(_ player: any ListenAudioPlaying, onFinish: @escaping @MainActor () -> Void) -> Bool {
+        played.append(player)
+        finish = onFinish
+        return player.play()
+    }
+
+    func stopTalkAudio() {
+        stopCount += 1
+        finish = nil
+    }
+
+    /// The playing reply ends on its own.
+    func finishPlayback() {
+        let finish = finish
+        self.finish = nil
+        finish?()
+    }
+}
+
+@MainActor
+final class FakeTalkRecognizer: TalkRecognizing {
+    var talkTranscript = ""
+    var talkInputLevel = 0.0
+    var startError: TalkCaptureError?
+    /// What `finishTalkCapture()` returns; nil returns the transcript.
+    var finishedText: String?
+    private(set) var startCount = 0
+    private(set) var finishCount = 0
+    private(set) var cancelCount = 0
+
+    func startTalkCapture() async throws {
+        startCount += 1
+        talkTranscript = ""
+        talkInputLevel = 0
+        if let startError { throw startError }
+    }
+
+    func finishTalkCapture() async -> String {
+        finishCount += 1
+        return finishedText ?? talkTranscript
+    }
+
+    func cancelTalkCapture() { cancelCount += 1 }
+}
+
+@MainActor
+final class FakeTalkSpeech: TalkSpeechProviding {
+    var timingValue = TalkTiming(endOfSpeechMilliseconds: 1_000, thinkingSound: true)
+    var stream = TalkSpeechStream.unsupported
+    var serverAudio: Data?
+    var deviceAudio: Data? = Data("device".utf8)
+    private(set) var warmCount = 0
+    private(set) var readAloudTexts: [String] = []
+    private(set) var deviceTexts: [String] = []
+    private var parts: AsyncThrowingStream<Data, Error>.Continuation?
+
+    /// Makes the next opened stream one the test feeds with `yield(_:)` and `finishStream()`.
+    func useLiveStream() {
+        let (parts, continuation) = AsyncThrowingStream<Data, Error>.makeStream()
+        self.parts = continuation
+        stream = .audio(parts)
+    }
+
+    func yield(_ part: String) { parts?.yield(Data(part.utf8)) }
+    func finishStream() { parts?.finish() }
+    func failStream() { parts?.finish(throwing: URLError(.networkConnectionLost)) }
+
+    func openSpeechStream(sessionID: String) async throws -> TalkSpeechStream { stream }
+
+    func readAloud(_ text: String) async -> (script: String, audio: Data?) {
+        readAloudTexts.append(text)
+        return ("script: \(text)", serverAudio)
+    }
+
+    func renderOnDevice(_ text: String) async throws -> Data {
+        deviceTexts.append(text)
+        guard let deviceAudio else { throw CancellationError() }
+        return deviceAudio
+    }
+
+    func warmTranscription() async { warmCount += 1 }
+    func timing() async -> TalkTiming { timingValue }
+}
+
+@MainActor
+final class FakeTalkAudioSession: TalkAudioSessionControlling {
+    var onEvent: (@MainActor (TalkAudioEvent) -> Void)?
+    var activateError: Error?
+    private(set) var activateCount = 0
+    private(set) var restoreCount = 0
+
+    func activate() throws {
+        if let activateError { throw activateError }
+        activateCount += 1
+    }
+
+    func restore() { restoreCount += 1 }
+    func send(_ event: TalkAudioEvent) { onEvent?(event) }
+}
+
+@MainActor
+final class FakeThinkingTone: TalkThinkingTonePlaying {
+    private(set) var isPlaying = false
+    private(set) var startCount = 0
+    func start() { isPlaying = true; startCount += 1 }
+    func stop() { isPlaying = false }
+}
+
+@MainActor
+final class FakeTalkStreamPlayer: TalkStreamingAudioPlaying {
+    var onFinish: (@MainActor () -> Void)?
+    var didFail = false
+    var currentTime: TimeInterval = 0
+    var duration: TimeInterval = 0
+    var rate: Float = 1
+    var level: Float = 0
+    private(set) var parts: [String] = []
+    private(set) var inputFinished = false
+    private(set) var stopCount = 0
+
+    func append(_ data: Data) { parts.append(String(decoding: data, as: UTF8.self)) }
+    func finishInput() { inputFinished = true }
+    func prepareToPlay() {}
+    func play() -> Bool { true }
+    func pause() {}
+    func stop() { stopCount += 1 }
+}

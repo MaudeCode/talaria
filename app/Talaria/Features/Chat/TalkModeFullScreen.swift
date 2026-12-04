@@ -1,0 +1,376 @@
+import SwiftUI
+import TalariaKit
+import UIKit
+
+/// Talk mode's full screen (TAL-1474), laid out from the window's size, the Duo's vertical bar and the hinge by
+/// `TalkModeLayout`. Where the window has a vertical bar, Show chat, Mute and End are its items; elsewhere they are
+/// the bottom row.
+struct TalkModeFullScreen: View {
+    let talk: TalkModeController
+    let title: String
+    let subtitle: String?
+    let accentHex: String
+    let hinge: SessionRunMonitor.HingeStatus?
+    /// The side of the window's vertical bar, as the chat underneath reads it.
+    let barEdge: HorizontalEdge?
+
+    /// The mock's caption: 22 pt type on a 1.3 line height, scaled with Dynamic Type as `title2` is. The text style
+    /// itself brings its own leading, which moves the lines off the mock's.
+    @ScaledMetric(relativeTo: .title2) private var captionSize: CGFloat = 22
+    private var captionLineHeight: CGFloat { captionSize * 1.3 }
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        GeometryReader { proxy in
+            content(TalkModeLayout.resolve(window: proxy.size, barEdge: barEdge, hinge: hinge), window: proxy.size)
+        }
+        .ignoresSafeArea()
+        .background(Color(.systemBackground))
+        .modifier(TalkModeEntrance())
+        .modifier(TalkModeMotion())
+        .toolbar { if barEdge != nil { barItems } }
+    }
+
+
+    // MARK: - Arrangements
+
+    @ViewBuilder
+    private func content(_ layout: TalkModeLayout, window: CGSize) -> some View {
+        let leading: CGFloat = barEdge == .leading ? TalkModeLayout.barWidth : 0
+        let trailing: CGFloat = barEdge == .trailing ? TalkModeLayout.barWidth : 0
+        let area = CGSize(width: window.width - leading - trailing, height: window.height)
+        Group {
+            switch layout.arrangement {
+            case .phone: phone(layout, area: area)
+            case .stacked: stacked(layout, area: area)
+            case .sideBySide: sideBySide(layout, area: area)
+            }
+        }
+        .frame(width: area.width, height: area.height)
+        .padding(.leading, leading)
+        .padding(.trailing, trailing)
+    }
+
+    /// The iPhone mock: each element at its own distance from the top, the controls 62 pt from the bottom.
+    private func phone(_ layout: TalkModeLayout, area: CGSize) -> some View {
+        ZStack(alignment: .top) {
+            titleBlock.padding(.top, TalkModePhoneMetrics.titleTop)
+            ring(layout).padding(.top, TalkModePhoneMetrics.ringTop)
+            stateWord
+                .frame(height: 20)
+                .padding(.top, TalkModePhoneMetrics.stateTop)
+            caption(height: TalkModePhoneMetrics.captionHeight)
+                .padding(.horizontal, TalkModePhoneMetrics.captionSideInset)
+                .padding(.top, TalkModePhoneMetrics.captionTop)
+            VStack {
+                Spacer(minLength: 0)
+                bottomRow.padding(.bottom, TalkModePhoneMetrics.controlsBottom)
+            }
+        }
+        .frame(width: area.width, height: area.height, alignment: .top)
+    }
+
+    /// The ring's group above the words' group; on the inner display the hinge zone between them.
+    private func stacked(_ layout: TalkModeLayout, area: CGSize) -> some View {
+        VStack(spacing: 0) {
+            ringGroup(layout)
+                .frame(height: layout.firstGroupLength ?? (layout.ringTopPadding + layout.ringSize))
+            Color.clear.frame(height: layout.hingeGap)
+            wordsGroup(layout, centersWords: false)
+        }
+    }
+
+    /// The ring's group beside the words' group, the words centred on their side.
+    private func sideBySide(_ layout: TalkModeLayout, area: CGSize) -> some View {
+        HStack(spacing: 0) {
+            ringGroup(layout)
+                .frame(width: layout.firstGroupLength ?? area.width / 2)
+            Color.clear.frame(width: layout.hingeGap)
+            wordsGroup(layout, centersWords: true)
+        }
+    }
+
+    private func ringGroup(_ layout: TalkModeLayout) -> some View {
+        ZStack(alignment: .top) {
+            ring(layout)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(.top, layout.ringTopPadding)
+            titleBlock.padding(.top, 30)
+        }
+    }
+
+    private func wordsGroup(_ layout: TalkModeLayout, centersWords: Bool) -> some View {
+        VStack(spacing: 0) {
+            VStack(spacing: 10) {
+                stateWord.frame(minHeight: 20)
+                caption(height: CGFloat(layout.captionLines) * captionLineHeight)
+            }
+            .frame(maxWidth: 420)
+            .frame(maxHeight: .infinity, alignment: centersWords ? .center : .top)
+            if layout.controls == .bottomRow {
+                bottomRow.padding(.bottom, layout.bottomRowBottomMargin)
+            }
+        }
+        .padding(.top, layout.wordsTopPadding)
+        .padding(.horizontal, layout.wordsSidePadding)
+    }
+
+    // MARK: - Elements
+
+    private var titleBlock: some View {
+        VStack(spacing: 1) {
+            Text(title)
+                .font(AppFont.callout(weight: .semibold))
+                .foregroundStyle(Color(.label))
+            if let subtitle, !subtitle.isEmpty {
+                Text(subtitle)
+                    .font(AppFont.caption())
+                    .foregroundStyle(Color(.secondaryLabel))
+            }
+        }
+        .lineLimit(1)
+        .padding(.horizontal, 16)
+    }
+
+    private func ring(_ layout: TalkModeLayout) -> some View {
+        TalkModeRingView(visual: talk.visual, level: { talk.level }, accentHex: accentHex)
+            .frame(width: layout.ringSize, height: layout.ringSize)
+            .overlay {
+                Image(systemName: "mic.slash")
+                    .font(.system(size: 44, weight: .light))
+                    .foregroundStyle(Color(.systemGray))
+                    .opacity(talk.state == .muted ? 1 : 0)
+                    .animation(.easeInOut(duration: 0.2), value: talk.state)
+            }
+            .accessibilityElement()
+            .accessibilityLabel(TalkModeControl.name)
+            .accessibilityValue(talk.state.title)
+    }
+
+    private var stateWord: some View {
+        Text(talk.state.title)
+            .font(AppFont.subheadline(weight: .medium))
+            .foregroundStyle(Color(.secondaryLabel))
+            .accessibilityHidden(true)
+    }
+
+    /// The caption keeps its newest lines in view.
+    private func caption(height: CGFloat) -> some View {
+        TalkModeNewestLayout(axis: .vertical) {
+            Text(talk.caption)
+                .font(.system(size: captionSize, weight: .semibold))
+                .kerning(-0.2)
+                .lineSpacing(captionSize * 0.3 - 4)
+                .multilineTextAlignment(.center)
+                .foregroundStyle(talk.captionIsDimmed ? TalkModePalette.dimmedCaption(colorScheme) : Color(.label))
+                .animation(.easeInOut(duration: 0.2), value: talk.captionIsDimmed)
+                .frame(maxWidth: .infinity)
+        }
+        .frame(height: height)
+        .clipped()
+    }
+
+    private var bottomRow: some View {
+        HStack(spacing: 30) {
+            TalkModeRoundButton(kind: .showChat, isMuted: false, size: 64) { talk.setSize(.strip) }
+            TalkModeRoundButton(kind: .mute, isMuted: talk.state == .muted, size: 64) { talk.toggleMute() }
+            TalkModeRoundButton(kind: .end, isMuted: false, size: 64) { talk.end() }
+        }
+    }
+
+    /// Show chat and Mute share one glass, End stands apart in red: the Duo mock's bar.
+    @ToolbarContentBuilder
+    private var barItems: some ToolbarContent {
+        if #available(iOS 27.1, *) {
+            // The mock rests these at the bar's far end, where the chat keeps Notifications (`.bottomBar`).
+            ToolbarItem(placement: .bottomBar) {
+                TalkModeActionButton(kind: .showChat, isMuted: false) { talk.setSize(.strip) }
+                    .modifier(TalkModeEntrance(rises: false))
+            }
+            .axisBehavior(.verticalPreferred)
+            ToolbarItem(placement: .bottomBar) {
+                // Muted fills the item, as the round Mute button fills on the iPhone.
+                Group {
+                    if talk.state == .muted {
+                        TalkModeActionButton(kind: .mute, isMuted: true) { talk.toggleMute() }
+                            .buttonStyle(.borderedProminent)
+                            .tint(TalkModePalette.mutedButton(colorScheme))
+                            .foregroundStyle(colorScheme == .dark ? Color.black : Color.white)
+                    } else {
+                        TalkModeActionButton(kind: .mute, isMuted: false) { talk.toggleMute() }
+                    }
+                }
+                .modifier(TalkModeEntrance(rises: false))
+            }
+            .axisBehavior(.verticalPreferred)
+            ToolbarSpacer(.fixed, placement: .bottomBar)
+            ToolbarItem(placement: .bottomBar) {
+                TalkModeActionButton(kind: .end, isMuted: false) { talk.end() }
+                    .buttonStyle(.borderedProminent)
+                    .tint(Color(.systemRed))
+                    .modifier(TalkModeEntrance(rises: false))
+            }
+            .axisBehavior(.verticalPreferred)
+        }
+    }
+}
+
+/// The mock's `.voice` transition, opacity .28 s ease and a 48 pt rise .36 s on cubic-bezier(.2, .8, .2, 1), read
+/// from the environment so only the content redraws: redrawing the toolbar mid-presentation, or moving the stack
+/// that holds the Duo bar's items, sends UIKit's bar layout round in a loop on iOS 27.1.
+struct TalkModeEntrance: ViewModifier {
+    /// The longer of the two animations: the full screen is dismissed once it has faded out.
+    static let longest = Duration.milliseconds(360)
+    /// The content rises; the bar's items only fade.
+    var rises = true
+
+    @Environment(\.talkModeIsShown) private var isShown
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(isShown ? 1 : 0)
+            .animation(.timingCurve(0.25, 0.1, 0.25, 1, duration: 0.28), value: isShown)
+            .offset(y: isShown || reduceMotion || !rises ? 0 : 48)
+            .animation(.timingCurve(0.2, 0.8, 0.2, 1, duration: 0.36), value: isShown)
+    }
+}
+
+extension EnvironmentValues {
+    /// False while Talk mode's full screen opens and closes.
+    @Entry var talkModeIsShown = true
+}
+
+extension TalkModeController {
+    var visual: TalkModeVisualState { TalkModeVisualState(state: state, isVoiced: isVoiced) }
+}
+
+/// Talk mode's three controls, one icon and accessibility name each.
+enum TalkModeControl {
+    case showChat, fullScreen, mute, end
+
+    /// The Talk button's name, which the ring and the strip's meter also carry, with the state word as their value.
+    static var name: String { String(localized: "Talk mode") }
+
+    func symbol(isMuted: Bool) -> String {
+        switch self {
+        case .showChat: "text.bubble"
+        case .fullScreen: "arrow.down.left.and.arrow.up.right"
+        case .mute: isMuted ? "mic.slash" : "mic"
+        case .end: "xmark"
+        }
+    }
+
+    func label(isMuted: Bool) -> LocalizedStringKey {
+        switch self {
+        case .showChat: "Show chat"
+        case .fullScreen: "Full screen"
+        case .mute: isMuted ? "Unmute" : "Mute"
+        case .end: "End Talk mode"
+        }
+    }
+}
+
+/// A bar item: the icon alone, the system draws the glass.
+private struct TalkModeActionButton: View {
+    let kind: TalkModeControl
+    let isMuted: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Label(kind.label(isMuted: isMuted), systemImage: kind.symbol(isMuted: isMuted))
+        }
+        .help(Text(kind.label(isMuted: isMuted)))
+    }
+}
+
+/// A filled circle with its icon: the full screen's bottom row (64 pt) and the strip's Mute and End (38 pt).
+struct TalkModeRoundButton: View {
+    let kind: TalkModeControl
+    let isMuted: Bool
+    let size: CGFloat
+    let action: () -> Void
+
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: kind.symbol(isMuted: isMuted))
+                .font(.system(size: glyphSize, weight: kind == .end ? .semibold : .medium))
+                .foregroundStyle(foreground)
+                .frame(width: size, height: size)
+                .background(background, in: Circle())
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(kind.label(isMuted: isMuted)))
+        .help(Text(kind.label(isMuted: isMuted)))
+    }
+
+    /// The mock's glyph sizes: 27, 28 and 26 pt in the 64 pt row; 20 and 18 pt in the strip. They size the mock's SVG
+    /// boxes, whose strokes fill about 0.8 of the box; an SF Symbol fills its point size, so 0.8 draws the same glyph.
+    private var glyphSize: CGFloat {
+        let mock: CGFloat = switch kind {
+        case .showChat: 27
+        case .mute: size >= 64 ? 28 : 20
+        case .end: size >= 64 ? 26 : 18
+        case .fullScreen: 19
+        }
+        return mock * 0.8
+    }
+
+    private var background: Color {
+        switch kind {
+        case .end: Color(.systemRed)
+        case .mute where isMuted: TalkModePalette.mutedButton(colorScheme)
+        case .showChat, .fullScreen, .mute: size >= 64 ? Color(.systemGray5) : Color(.systemGray4)
+        }
+    }
+
+    private var foreground: Color {
+        switch kind {
+        case .end: .white
+        case .mute where isMuted: colorScheme == .dark ? .black : .white
+        case .showChat, .fullScreen, .mute: Color(.label)
+        }
+    }
+}
+
+/// The mock's colours that no system colour matches.
+enum TalkModePalette {
+    static func dimmedCaption(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color(red: 0x6F / 255, green: 0x6F / 255, blue: 0x76 / 255)
+            : Color(red: 0xA0 / 255, green: 0xA0 / 255, blue: 0xA5 / 255)
+    }
+
+    /// Muted's Mute button: the other appearance's sixth gray, light on dark and dark on light.
+    static func mutedButton(_ scheme: ColorScheme) -> Color {
+        Color(UIColor.systemGray6.resolvedColor(with: UITraitCollection(userInterfaceStyle: scheme == .dark ? .light : .dark)))
+    }
+}
+
+/// Shows its content from the start while it fits, and its end once it does not: the newest lines of a caption, the
+/// newest words of the strip's line. The caller clips.
+struct TalkModeNewestLayout: Layout {
+    let axis: Axis
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let ideal = subviews.first?.sizeThatFits(.unspecified) ?? .zero
+        return CGSize(width: proposal.width ?? ideal.width, height: proposal.height ?? ideal.height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let subview = subviews.first else { return }
+        switch axis {
+        case .vertical:
+            let height = subview.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil)).height
+            subview.place(at: CGPoint(x: bounds.minX, y: bounds.minY - max(0, height - bounds.height)),
+                          proposal: ProposedViewSize(width: bounds.width, height: height))
+        case .horizontal:
+            let width = subview.sizeThatFits(ProposedViewSize(width: nil, height: bounds.height)).width
+            subview.place(at: CGPoint(x: bounds.minX - max(0, width - bounds.width), y: bounds.midY),
+                          anchor: .leading, proposal: ProposedViewSize(width: width, height: bounds.height))
+        }
+    }
+}

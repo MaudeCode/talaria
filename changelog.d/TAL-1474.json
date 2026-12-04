@@ -1,0 +1,13 @@
+{
+  "entries": [
+    {
+      "category": "Added",
+      "summary": "Talk mode holds a hands-free voice conversation in any chat: the Talk button in an empty composer opens a full-screen ring that listens, sends each turn and speaks the reply, shrinks to a strip in the composer so the chat stays readable, and follows the Duo's vertical bar and hinge. \"Talk to Talaria\" in Siri or Shortcuts opens a new chat in Talk mode.",
+      "highlight": false,
+      "announce": false,
+      "components": [
+        "app"
+      ]
+    }
+  ]
+}

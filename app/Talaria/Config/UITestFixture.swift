@@ -368,6 +368,8 @@ private enum UITestChatScenario: String, CaseIterable {
     case connection = "--ui-test-chat-connection"
     /// TAL-1458: a run that writes one companion fixture file per step the test releases.
     case companion = "--ui-test-chat-companion"
+    /// TAL-1474: Talk mode's walkthrough, spoken by `UITestScriptedTalkCapture`.
+    case talk = "--ui-test-chat-talk"
 
     static var current: Self? {
         let arguments = ProcessInfo.processInfo.arguments
@@ -806,7 +808,7 @@ final class UITestFixtureURLProtocol: URLProtocol {
         else if case .status(let code) = listFailure { statusCode = code }
         else if Self.isFullWidthPanelLoad(url), Self.panelScenario == UITestFixtureEnvironment.panelUnavailableArgument { statusCode = 503 }
         else if refusesLogs { statusCode = 403 }
-        else if refusesRemoval || refusesReaction { statusCode = 409 }
+        else if refusesRemoval || refusesReaction || UITestTalkFixture.refusesSpeechStream(url) { statusCode = 409 }
         else if refusesWorkspace { statusCode = 400 }
         else if Self.refusesOwnerReasoning(request) { statusCode = 409 }
         else if url.path == "/api/toolsets/defaults" { statusCode = 404 }
@@ -1441,6 +1443,11 @@ final class UITestFixtureURLProtocol: URLProtocol {
         case "/api/session/compress/start", "/api/session/compress/status":
             // TAL-1006: a manual compression job that keeps running, started 65 s before the first request.
             return json(["ok": true, "status": "running", "session_id": sessionID, "started_at": compressionStartedAt])
+        case "/api/chat/start" where UITestTalkFixture.isActive:
+            UITestTalkFixture.recordTurn(requestJSON(request)["message"] as? String ?? "")
+            return json(["stream_id": chatStreamID, "session_id": sessionID])
+        case "/api/chat/stream/status" where UITestTalkFixture.isActive:
+            return json(["active": UITestTalkFixture.isRunning, "stream_id": chatStreamID, "replay_available": false])
         case "/api/chat/start":
             chatState.startChat()
             return json(["stream_id": chatStreamID, "session_id": sessionID])
@@ -2227,6 +2234,11 @@ final class UITestFixtureURLProtocol: URLProtocol {
     }
 
     private static func chatSessionResponse() -> Data {
+        if UITestChatScenario.current == .talk {
+            var detail = session(id: sessionID, title: sessionTitle)
+            detail["messages"] = UITestTalkFixture.messages()
+            return json(["session": detail])
+        }
         let state = chatState.snapshot()
         var detail = session(
             id: sessionID,
@@ -2717,6 +2729,10 @@ final class UITestFixtureURLProtocol: URLProtocol {
                 ("token", ["text": "Agent received: \(answer)"]),
                 ("done", [:]), ("stream_end", [:])
             ])
+            finish()
+        case .talk:
+            UITestTalkFixture.streamAnswer { send(events: $0) }
+            send(events: [("done", [:]), ("stream_end", [:])])
             finish()
         case .connection:
             send(events: [("connect_card", Self.connectionOperationFixture())])

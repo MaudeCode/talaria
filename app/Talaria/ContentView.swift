@@ -268,9 +268,15 @@ struct ContentView: View {
 
         // A fresh request each time (new `id`) so a repeat invocation re-triggers navigation
         // even if the previous one's value still lingers downstream. The voice variant carries
-        // `autoStartsVoiceInput` so the composer begins dictation once it appears (#338).
+        // `voiceStart` so the composer begins dictation once it appears (#338).
         if TalariaDeepLink.isNewChatVoiceURL(url) {
-            pendingNewChatRequest = NewChatRequest(autoStartsVoiceInput: true)
+            pendingNewChatRequest = NewChatRequest(voiceStart: .dictation)
+            return
+        }
+
+        // "Talk to Talaria" opens a new chat in Talk mode (TAL-1474).
+        if TalariaDeepLink.isNewChatTalkURL(url) {
+            pendingNewChatRequest = NewChatRequest(voiceStart: .talkMode)
             return
         }
 
@@ -285,7 +291,7 @@ struct ContentView: View {
         }
 
         if TalariaDeepLink.isNewChatURL(url) {
-            pendingNewChatRequest = NewChatRequest(autoStartsVoiceInput: false)
+            pendingNewChatRequest = NewChatRequest()
             return
         }
 

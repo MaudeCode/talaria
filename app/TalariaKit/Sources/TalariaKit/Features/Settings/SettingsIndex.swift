@@ -13,6 +13,7 @@ public enum SettingsIndex: String, CaseIterable, Identifiable, Sendable {
     case chatProfile = "settings-chat-profile"
     case chatGitBranch = "settings-chat-git-branch"
     case chatContextUsage = "settings-chat-context-usage"
+    case chatTalkMode = "settings-chat-talk-mode"
     case chatThinkingTools = "settings-chat-thinking-tools"
     case chatExpandThinkingByDefault = "settings-chat-expand-thinking-by-default"
     case chatExpandToolsByDefault = "settings-chat-expand-tools-by-default"
@@ -252,6 +253,7 @@ public enum SettingsIndex: String, CaseIterable, Identifiable, Sendable {
         case .chatProfile: .init(category: .chats, section: "Composer", title: "Profile", scope: .synced)
         case .chatGitBranch: .init(category: .chats, section: "Composer", title: "Git branch", scope: .synced)
         case .chatContextUsage: .init(category: .chats, section: "Composer", title: "Context usage", scope: .synced)
+        case .chatTalkMode: .init(category: .chats, section: "Composer", title: "Talk mode", scope: .synced)
         case .chatThinkingTools: .init(category: .chats, section: "Transcript", title: "Thinking & tools", scope: .synced)
         case .chatExpandThinkingByDefault: .init(category: .chats, section: "Transcript", title: "Expand thinking by default", scope: .synced)
         case .chatExpandToolsByDefault: .init(category: .chats, section: "Transcript", title: "Expand tools by default", scope: .synced)

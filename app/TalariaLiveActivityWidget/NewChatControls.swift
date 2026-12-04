@@ -44,6 +44,22 @@ struct NewChatVoiceIntent: AppIntent {
     }
 }
 
+/// "Talk to Talaria" — opens Talaria on a new chat in Talk mode, a hands-free voice conversation (TAL-1474). It starts
+/// whatever the Talk mode switch in Settings says; the switch only hides the composer's Talk button.
+struct TalkToTalariaIntent: AppIntent {
+    static let title: LocalizedStringResource = "Talk to Talaria"
+    static let description = IntentDescription("Open Talaria on a new chat and start a voice conversation.")
+
+    /// Foregrounds the app so the navigation, the microphone and the speaker run in-process.
+    static let openAppWhenRun: Bool = true
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        AppIntentRouter.shared.requestDeepLink(TalariaDeepLink.newChatTalkURL)
+        return .result()
+    }
+}
+
 /// "New Chat in <Profile>" — opens Talaria on a new chat pinned to a specific server profile
 /// the user picks when configuring the Shortcut/Siri phrase (issue #339). The chosen
 /// `ProfileEntity` is carried through the same `AppIntentRouter`/deep-link plumbing as the

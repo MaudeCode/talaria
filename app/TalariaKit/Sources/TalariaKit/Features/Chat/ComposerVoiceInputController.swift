@@ -1,6 +1,7 @@
 import AVFoundation
 import Foundation
 import Observation
+import os
 import OSLog
 import Speech
 
@@ -27,7 +28,8 @@ public final class ComposerVoiceInputController {
 
     public private(set) var state: State = .idle {
         // Every start and stop passes through here, so no exit path keeps the screen awake (TAL-970).
-        didSet { screenHold.update(held: state == .listening || state == .serverListening) }
+        // Talk mode holds the screen for its whole session instead (TAL-1474).
+        didSet { screenHold.update(held: !isTalkCapture && (state == .listening || state == .serverListening)) }
     }
     public private(set) var dictatedDraft: DictatedDraft?
     public private(set) var errorMessage: String?
@@ -47,6 +49,11 @@ public final class ComposerVoiceInputController {
     private var suppressNextRecognitionError = false
     private var activatedAudioSessionForRecording = false
     private var audioTapInstalled = false
+    /// Talk mode's capture: no draft, no screen hold, no audio session of its own, and it runs in the background.
+    private var isTalkCapture = false
+    private var failureCategory: VoiceInputFailureLogCategory?
+    /// The on-device engine's input level, written by its tap.
+    private let inputLevel = OSAllocatedUnfairLock<Float>(initialState: 0)
     @ObservationIgnored private var transcriptionTask: Task<Void, Never>?
     private var activeTranscriptionID: UUID?
     private let screenHold = ComposerDictationScreenHold()
@@ -139,6 +146,8 @@ public final class ComposerVoiceInputController {
     /// The scene left the active state (Auto-Lock, Control Center, a call): capture stops, but the recognized text and
     /// the server clip stay. The clip waits for `resumeAfterInactiveScene()` to upload (TAL-970).
     public func suspendForInactiveScene() {
+        // Talk mode keeps hearing the conversation with the phone locked or the app in the background.
+        guard !isTalkCapture else { return }
         switch state {
         case .serverListening:
             guard finishServerCapture() != nil else { return stopKeepingTranscript() }
@@ -166,6 +175,7 @@ public final class ComposerVoiceInputController {
 
         logger.info("Voice input start requested")
         errorMessage = nil
+        failureCategory = nil
         liveTranscript = ""
         suppressNextRecognitionError = false
         cancelServerTranscription()
@@ -219,7 +229,7 @@ public final class ComposerVoiceInputController {
             return
         }
 
-        guard PlatformHooks.isApplicationActive() else {
+        guard mayStartCapture else {
             fail(
                 ComposerVoiceInputError.appNotActive.localizedDescription,
                 logCategory: .appNotActive
@@ -249,7 +259,7 @@ public final class ComposerVoiceInputController {
             return
         }
 
-        let speechStatus = await requestSpeechAuthorization()
+        let speechStatus = await Self.requestSpeechAuthorization()
         logger.info("Voice input speech authorization completed status=\(Self.logDescription(for: speechStatus), privacy: .public)")
         guard state == .requestingPermission else { return }
         guard speechStatus == .authorized else {
@@ -272,7 +282,7 @@ public final class ComposerVoiceInputController {
             return
         }
 
-        guard PlatformHooks.isApplicationActive() else {
+        guard mayStartCapture else {
             fail(
                 ComposerVoiceInputError.appNotActive.localizedDescription,
                 logCategory: .appNotActive
@@ -359,29 +369,40 @@ public final class ComposerVoiceInputController {
             .appendingPathExtension("m4a")
     }
 
-    private func startServerRecording() throws {
-        stopAudio(cancelTask: true)
-        logger.info("Server voice input audio startup preparing")
-
+    /// Dictation's own `.playAndRecord` session; Talk mode's capture records in the session Talk mode holds. Either
+    /// way the input must be usable.
+    private func activateRecordingSession() throws {
         #if os(iOS)
         let audioSession = AVAudioSession.sharedInstance()
-        try audioSession.setCategory(
-            ComposerVoiceAudioSessionConfiguration.category,
-            mode: ComposerVoiceAudioSessionConfiguration.mode,
-            options: ComposerVoiceAudioSessionConfiguration.options
+        if !isTalkCapture {
+            try audioSession.setCategory(
+                ComposerVoiceAudioSessionConfiguration.category,
+                mode: ComposerVoiceAudioSessionConfiguration.mode,
+                options: ComposerVoiceAudioSessionConfiguration.options
+            )
+            try audioSession.setActive(true, options: .notifyOthersOnDeactivation)
+            activatedAudioSessionForRecording = true
+        }
+        logger.info(
+            "Voice input audio session active inputAvailable=\(audioSession.isInputAvailable, privacy: .public) sampleRate=\(audioSession.sampleRate, privacy: .public) inputChannels=\(audioSession.inputNumberOfChannels, privacy: .public)"
         )
-        try audioSession.setActive(true, options: .notifyOthersOnDeactivation)
-        activatedAudioSessionForRecording = true
-
         try ComposerVoiceInputStartPolicy.validateAudioSessionInput(
             isInputAvailable: audioSession.isInputAvailable,
             sampleRate: audioSession.sampleRate,
             inputNumberOfChannels: audioSession.inputNumberOfChannels
         )
         #endif
+    }
+
+    private func startServerRecording() throws {
+        stopAudio(cancelTask: true)
+        logger.info("Server voice input audio startup preparing")
+
+        try activateRecordingSession()
 
         let recordingURL = Self.makeServerRecordingURL()
         let recorder = try AVAudioRecorder(url: recordingURL, settings: Self.serverRecordingSettings)
+        recorder.isMeteringEnabled = true
         recorder.prepareToRecord()
         guard recorder.record() else {
             try? FileManager.default.removeItem(at: recordingURL)
@@ -541,7 +562,7 @@ public final class ComposerVoiceInputController {
             return
         }
 
-        let speechStatus = await requestSpeechAuthorization()
+        let speechStatus = await Self.requestSpeechAuthorization()
         guard isActiveTranscription(transcriptionID), !Task.isCancelled else {
             cleanupRecordingFile(recordingURL, transcriptionID: transcriptionID)
             return
@@ -650,28 +671,11 @@ public final class ComposerVoiceInputController {
         stopAudio(cancelTask: true)
         logger.info("Voice input audio startup preparing")
 
-        guard PlatformHooks.isApplicationActive() else {
+        guard mayStartCapture else {
             throw ComposerVoiceInputError.appNotActive
         }
 
-        #if os(iOS)
-        let audioSession = AVAudioSession.sharedInstance()
-        try audioSession.setCategory(
-            ComposerVoiceAudioSessionConfiguration.category,
-            mode: ComposerVoiceAudioSessionConfiguration.mode,
-            options: ComposerVoiceAudioSessionConfiguration.options
-        )
-        try audioSession.setActive(true, options: .notifyOthersOnDeactivation)
-        activatedAudioSessionForRecording = true
-        logger.info(
-            "Voice input audio session active inputAvailable=\(audioSession.isInputAvailable, privacy: .public) sampleRate=\(audioSession.sampleRate, privacy: .public) inputChannels=\(audioSession.inputNumberOfChannels, privacy: .public)"
-        )
-        try ComposerVoiceInputStartPolicy.validateAudioSessionInput(
-            isInputAvailable: audioSession.isInputAvailable,
-            sampleRate: audioSession.sampleRate,
-            inputNumberOfChannels: audioSession.inputNumberOfChannels
-        )
-        #endif
+        try activateRecordingSession()
 
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.shouldReportPartialResults = true
@@ -688,7 +692,7 @@ public final class ComposerVoiceInputController {
         logger.info(
             "Voice input installing audio tap sampleRate=\(recordingFormat.sampleRate, privacy: .public) channels=\(recordingFormat.channelCount, privacy: .public)"
         )
-        inputNode.installTap(onBus: 0, bufferSize: 1_024, format: recordingFormat, block: Self.recognitionTap(appendingTo: request))
+        inputNode.installTap(onBus: 0, bufferSize: 1_024, format: recordingFormat, block: Self.recognitionTap(appendingTo: request, level: inputLevel))
         audioTapInstalled = true
         logger.info("Voice input audio tap installed")
 
@@ -708,9 +712,14 @@ public final class ComposerVoiceInputController {
     /// Built outside the main actor: `AVAudioNodeTapBlock` is not `@Sendable`, so a block formed in this main-actor
     /// class would inherit its isolation and trap when the audio thread calls it.
     private nonisolated static func recognitionTap(
-        appendingTo request: SFSpeechAudioBufferRecognitionRequest
+        appendingTo request: SFSpeechAudioBufferRecognitionRequest,
+        level: OSAllocatedUnfairLock<Float>
     ) -> AVAudioNodeTapBlock {
-        { [weak request] buffer, _ in request?.append(buffer) }
+        { [weak request] buffer, _ in
+            request?.append(buffer)
+            let normalized = AudioLevel.normalized(buffer: buffer)
+            level.withLock { $0 = normalized }
+        }
     }
 
     private func handleRecognition(result: SFSpeechRecognitionResult?, error: Error?) {
@@ -743,7 +752,19 @@ public final class ComposerVoiceInputController {
         }
     }
 
+    /// Dictation records only in the foreground; Talk mode's capture also records with the phone locked or the app in
+    /// the background, under the declared audio background mode (TAL-1474).
+    private var mayStartCapture: Bool { isTalkCapture || PlatformHooks.isApplicationActive() }
+
     #if DEBUG
+    /// Stands in for a Talk mode capture that has started listening, for package tests without a microphone.
+    func beginTalkListeningForTesting() {
+        isTalkCapture = true
+        state = .listening
+    }
+
+    var mayStartCaptureForTesting: Bool { mayStartCapture }
+
     /// Stands in for a recognizer that has started listening, for hosted tests without a microphone (TAL-1477).
     func beginListeningForTesting(currentDraft: String, selection: NSRange? = nil) {
         draftUpdateSession.begin(baseDraft: currentDraft, selection: selection)
@@ -803,6 +824,7 @@ public final class ComposerVoiceInputController {
             audioEngine.reset()
         }
         audioEngine = nil
+        inputLevel.withLock { $0 = 0 }
 
         recognitionRequest?.endAudio()
 
@@ -862,6 +884,7 @@ public final class ComposerVoiceInputController {
 
     private func fail(_ message: String, logCategory: VoiceInputFailureLogCategory) {
         logger.error("Voice input failed category=\(logCategory.rawValue, privacy: .public)")
+        failureCategory = logCategory
         suppressNextRecognitionError = false
         stopAcceptingDraftUpdates()
         cancelServerTranscription()
@@ -871,7 +894,7 @@ public final class ComposerVoiceInputController {
         errorMessage = message
     }
 
-    private func requestSpeechAuthorization() async -> SFSpeechRecognizerAuthorizationStatus {
+    nonisolated static func requestSpeechAuthorization() async -> SFSpeechRecognizerAuthorizationStatus {
         await withCheckedContinuation { continuation in
             // `@Sendable`: the handler runs on an arbitrary queue, and this class's main-actor isolation would trap there.
             SFSpeechRecognizer.requestAuthorization { @Sendable status in
@@ -884,7 +907,7 @@ public final class ComposerVoiceInputController {
         await microphonePermissionRequester()
     }
 
-    private static func speechAuthorizationMessage(for status: SFSpeechRecognizerAuthorizationStatus) -> String {
+    static func speechAuthorizationMessage(for status: SFSpeechRecognizerAuthorizationStatus) -> String {
         switch status {
         case .denied:
             return String(localized: "Speech recognition is disabled. Enable it in Settings to use voice input.")
@@ -931,6 +954,62 @@ public final class ComposerVoiceInputController {
         case .recordingTooLargeToUpload, .recordingUnreadable:
             return .speechUnavailable
         }
+    }
+}
+
+// MARK: - Talk mode
+
+/// Talk mode hears each spoken turn through dictation's engines, in the order the composer's speech-to-text setting
+/// picks (TAL-1474). Its capture writes no draft, holds no screen, keeps running in the background, and records in the
+/// audio session Talk mode holds for the whole conversation.
+extension ComposerVoiceInputController: TalkRecognizing {
+    public func startTalkCapture() async throws {
+        if isTalkCapture || state != .idle { stopBeforeSubmittingDraft() }
+        isTalkCapture = true
+        await start(currentDraft: "", selection: nil)
+        guard state == .listening || state == .serverListening else {
+            let message = errorMessage ?? String(localized: "Speech-to-text is not available right now.")
+            let category = failureCategory
+            cancelTalkCapture()
+            if category == .microphonePermission || category == .speechAuthorization {
+                throw TalkCaptureError.permissionDenied(message)
+            }
+            throw TalkCaptureError.unavailable(message)
+        }
+    }
+
+    public var talkTranscript: String { liveTranscript }
+
+    public var talkInputLevel: Double {
+        switch state {
+        case .serverListening:
+            guard let audioRecorder, audioRecorder.isRecording else { return 0 }
+            audioRecorder.updateMeters()
+            return Double(AudioLevel.normalized(decibels: audioRecorder.averagePower(forChannel: 0)))
+        case .listening:
+            return Double(inputLevel.withLock { $0 })
+        case .idle, .requestingPermission, .transcribing:
+            return 0
+        }
+    }
+
+    /// Stops listening and returns the turn's words: the recognized text on the device, or the server's transcription
+    /// of the clip (with dictation's on-device fallback) once it returns.
+    public func finishTalkCapture() async -> String {
+        guard isTalkCapture else { return "" }
+        if state == .serverListening || state == .listening { stopKeepingTranscript() }
+        await transcriptionTask?.value
+        guard isTalkCapture else { return "" }
+        let text = liveTranscript
+        isTalkCapture = false
+        return text
+    }
+
+    public func cancelTalkCapture() {
+        guard isTalkCapture else { return }
+        stopBeforeSubmittingDraft()
+        liveTranscript = ""
+        isTalkCapture = false
     }
 }
 
