@@ -108,6 +108,7 @@ final class AgentLiveActivityManager: AgentLiveActivityManaging {
             currentSessionID = normalizedSessionID
             currentStreamID = normalizedStreamID
             responsePrefix = (text: "", isFull: false)
+            bindTalkActivityToCurrentStream()
             let startedAt = talkStartedAt ?? startedAt
             updateCurrentState { state in
                 var next = AgentRunActivityStateReducer.initialState(
@@ -541,6 +542,16 @@ private extension AgentLiveActivityManager {
         }
     }
 
+    /// The turn in Talk mode's chat owns Talk mode's activity, so that turn's end reaches it: `endActivity` acts only on
+    /// an activity bound to the ending stream.
+    func bindTalkActivityToCurrentStream() {
+        guard let activity, Self.candidate(for: activity).streamID != currentStreamID else { return }
+        AgentLiveActivityReusePolicy.bindStream(
+            currentStreamID, toActivityID: activity.id,
+            liveActivityIDs: Set(Activity<AgentRunActivityAttributes>.activities.map(\.id))
+        )
+    }
+
     /// A turn still running keeps the activity as its own; otherwise Talk mode owned it, and it goes at once.
     func endTalk() {
         guard talk != nil else { return }
@@ -641,6 +652,8 @@ private extension AgentLiveActivityManager {
                 return
             }
             activity = requestedActivity
+            // A turn that joined Talk mode while its activity was on its way owns it now.
+            if talk != nil { bindTalkActivityToCurrentStream() }
             if let relayContext {
                 relayRegistration.observe(
                     activity: requestedActivity,
