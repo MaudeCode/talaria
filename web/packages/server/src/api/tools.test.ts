@@ -2058,7 +2058,7 @@ describe('skills, memory, prompts, commands, mcp, health, updates, diagnostics',
         expect(await row(result.notification_id)).toMatchObject({
           phase: 'waiting_for_idle', detail: message, can_dismiss: false,
           message: 'Waiting for 2 running gateway tasks to finish before restarting the gateway.',
-          actions: [{ id: expect.stringMatching(/^restart_gateway_now-[a-f0-9]{12}-2$/) as string, label: 'Restart now', style: 'destructive', acknowledges: false }],
+          actions: [{ id: expect.stringMatching(/^restart_gateway_now-[a-f0-9]{12}-2$/) as string, label: 'Restart now', style: 'primary', acknowledges: false }],
         })
       }, { timeout: 15_000 })
       expect((await post(s, `/api/update-notifications/${String(result.notification_id)}/dismiss`, { dismiss: true })).status).toBe(409)
