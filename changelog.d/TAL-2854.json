@@ -1,0 +1,13 @@
+{
+  "entries": [
+    {
+      "category": "Added",
+      "summary": "Settings › Speech chooses the assistant's speaking voice: its engine, the ElevenLabs key, a voice picked from a searchable list with previews, and the model, with a sample to hear it and an Assistant voice engine for reading replies aloud.",
+      "highlight": false,
+      "components": [
+        "web"
+      ],
+      "announce": false
+    }
+  ]
+}

@@ -5,9 +5,10 @@ import { deferred } from '../../test/fixtures'
 import { claimAutoRead } from './autoReadClaim'
 import * as api from '../../api/endpoints'
 import { ttsEngine, type TtsEngine } from '../../extensions/registry'
-import { claimAutomaticSpeech, speak, stopSpeaking } from './tts'
+import { writePersisted } from '../../lib/persisted'
+import { ASSISTANT_ENGINE, claimAutomaticSpeech, speak, stopSpeaking, TTS_PREF } from './tts'
 
-vi.mock(import('../../api/endpoints'), async (importOriginal) => ({ ...(await importOriginal()), prepareSpeech: vi.fn() }))
+vi.mock(import('../../api/endpoints'), async (importOriginal) => ({ ...(await importOriginal()), prepareSpeech: vi.fn(), synthesizeSpeech: vi.fn() }))
 
 vi.mock(import('./autoReadClaim'), () => ({ claimAutoRead: vi.fn() }))
 
@@ -216,5 +217,38 @@ describe('extension speech playback (TAL-1297)', () => {
     stopSpeaking()
     expect(clip.pause).toHaveBeenCalledOnce()
     expect(revoked).toEqual([old!.src, clip.src])
+  })
+})
+
+describe('assistant voice (TAL-2854)', () => {
+  beforeEach(() => {
+    stopSpeaking()
+    FakeAudio.made = []
+    FakeAudio.playResult = () => Promise.resolve()
+    vi.stubGlobal('Audio', FakeAudio)
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:synthetic-assistant')
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined)
+    vi.mocked(api.prepareSpeech).mockImplementation((text) => Promise.resolve({ spoken_text: `spoken ${text}` }))
+    vi.mocked(api.synthesizeSpeech).mockResolvedValue(new Blob(['synthetic audio']))
+  })
+  afterEach(() => { stopSpeaking(); localStorage.clear(); vi.mocked(api.synthesizeSpeech).mockReset(); vi.restoreAllMocks() })
+
+  it('plays the server audio for the prepared script at this device\'s rate, without the browser or an extension', async () => {
+    writePersisted(TTS_PREF.engine, ASSISTANT_ENGINE)
+    writePersisted(TTS_PREF.rate, '1.5')
+    await speak('Hello')
+    expect(api.synthesizeSpeech).toHaveBeenCalledExactlyOnceWith('spoken Hello', 1.5)
+    expect(FakeAudio.made.map((clip) => [clip.src, clip.play.mock.calls.length])).toEqual([['blob:synthetic-assistant', 1]])
+    expect(spoken).toEqual([])
+    expect(ttsEngine).not.toHaveBeenCalled()
+  })
+
+  it('plays one sample in the assistant voice while this device reads with the browser', async () => {
+    writePersisted(TTS_PREF.engine, 'browser')
+    await speak('Sample', undefined, ASSISTANT_ENGINE)
+    expect(api.synthesizeSpeech).toHaveBeenCalledExactlyOnceWith('spoken Sample', null)
+    expect(FakeAudio.made).toHaveLength(1)
+    await speak('Reply')
+    expect(spoken).toEqual(['spoken Reply'])
   })
 })

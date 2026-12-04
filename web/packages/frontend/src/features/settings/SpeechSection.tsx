@@ -10,7 +10,9 @@ import { LoadingState, ErrorState } from '../../ui/States'
 import { readPersisted, writePersisted } from '../../lib/persisted'
 import { useTtsEngines } from '../../extensions/registry'
 import { HubHeadSlotsContext } from '../../shell/hubHeadSlots'
-import { speak, stopSpeaking, TTS_PREF } from '../voice/tts'
+import { ASSISTANT_ENGINE, speak, stopSpeaking, TTS_PREF } from '../voice/tts'
+import { showErrorToast } from '../toast/errorToast'
+import { AssistantVoiceGroup } from './AssistantVoice'
 import { useSettingField } from './useSettingField'
 import { SettingRow, SettingToggle, SettingsGroup, SETTINGS_PAGE } from './SettingsRows'
 
@@ -32,11 +34,11 @@ function useBrowserVoices(): SpeechSynthesisVoice[] {
 }
 
 /**
- * TAL-2146: the page heading's "Play a sample": one short sentence through the function that reads replies aloud, so it
- * uses the engine, voice, speed and pitch saved on this page. A second press stops it; leaving the page stops it too.
+ * TAL-2146: "Play a sample": one short sentence through the function that reads replies aloud, so it uses the engine,
+ * voice, speed and pitch saved on this page; `engine` (TAL-2854) plays it in the assistant voice instead. A second press
+ * stops it; leaving the page stops it too.
  */
-function SampleButton() {
-  const slots = useContext(HubHeadSlotsContext)
+function SampleToggle({ engine, label }: { engine?: string; label: string }) {
   const [playing, setPlaying] = useState(false)
   /** The playing sample's number, 0 while none plays; an older sample's end never resets a newer one. */
   const sample = useRef(0)
@@ -48,17 +50,22 @@ function SampleButton() {
     const end = () => { if (sample.current === id) { sample.current = 0; setPlaying(false) } }
     sample.current = id
     setPlaying(true)
-    void speak(m.settings_tts_sample_text(), end).catch(end)
+    void speak(m.settings_tts_sample_text(), end, engine).catch((error: unknown) => { end(); if (engine) showErrorToast(error) })
   }
-  const button = (
-    <IconButton variant="ghost" label={playing ? m.settings_tts_sample_stop() : m.settings_tts_sample_play()} active={playing} onClick={toggle} data-speech-sample="">
+  return (
+    <IconButton variant="ghost" label={playing ? m.settings_tts_sample_stop() : label} active={playing} onClick={toggle} data-speech-sample={engine ?? ''}>
       {playing ? <Square aria-hidden="true" /> : <Play aria-hidden="true" />}
     </IconButton>
   )
-  return slots?.actions ? createPortal(button, slots.actions) : null
 }
 
-/** Read-aloud and auto-read are server settings; engine, voice, rate and pitch belong to this device. */
+/** The page heading's sample, in this device's voice. */
+function SampleButton() {
+  const slots = useContext(HubHeadSlotsContext)
+  return slots?.actions ? createPortal(<SampleToggle label={m.settings_tts_sample_play()} />, slots.actions) : null
+}
+
+/** Read-aloud and auto-read are server settings, the assistant voice the Agent's; engine, voice, rate and pitch belong to this device. */
 export function SpeechSection() {
   const { settings } = useSettingField(['tts_enabled', 'tts_auto_read'])
   const engines = useTtsEngines()
@@ -70,8 +77,8 @@ export function SpeechSection() {
   if (settings.isPending) return <LoadingState />
   if (settings.isError) return <ErrorState error={settings.error} onRetry={() => { void settings.refetch() }} />
   // An engine saved here whose extension has not registered yet stays selectable under its id.
-  const missing = engine !== 'browser' && !engines.some((e) => e.id === engine)
-  const engineOptions = [{ value: 'browser', label: m.settings_tts_engine_browser() }, ...engines.map((e) => ({ value: e.id, label: e.label })), ...(missing ? [{ value: engine, label: engine }] : [])]
+  const missing = engine !== 'browser' && engine !== ASSISTANT_ENGINE && !engines.some((e) => e.id === engine)
+  const engineOptions = [{ value: 'browser', label: m.settings_tts_engine_browser() }, { value: ASSISTANT_ENGINE, label: m.settings_tts_engine_assistant() }, ...engines.map((e) => ({ value: e.id, label: e.label })), ...(missing ? [{ value: engine, label: engine }] : [])]
   return (
     <div className={SETTINGS_PAGE} data-section="speech">
       <SampleButton />
@@ -79,6 +86,7 @@ export function SpeechSection() {
         <SettingToggle label={m.settings_label_tts()} settingKey="tts_enabled" hint={m.settings_desc_tts()} icon={Volume2} />
         <SettingToggle label={m.settings_label_tts_auto_read()} settingKey="tts_auto_read" hint={m.settings_desc_tts_auto_read()} icon={Repeat} />
       </SettingsGroup>
+      <AssistantVoiceGroup sample={<SampleToggle engine={ASSISTANT_ENGINE} label={m.settings_speech_sample_assistant()} />} />
       <SettingsGroup id="voice-device" title={m.settings_group_voice_device()}>
         <SettingRow label={m.settings_label_tts_engine()} htmlFor="settingsTtsEngine" icon={Cpu}>
           {/* §12: three engines or fewer side by side, more in a select. */}
@@ -97,9 +105,12 @@ export function SpeechSection() {
         <SettingRow label={m.settings_label_tts_rate()} htmlFor="settingsTtsRate" icon={Gauge}>
           <Slider id="settingsTtsRate" value={rate} min={0.5} max={2} onChange={setRate} format={(n) => `${n.toFixed(1)}×`} />
         </SettingRow>
-        <SettingRow label={m.settings_label_tts_pitch()} htmlFor="settingsTtsPitch" icon={AudioWaveform}>
-          <Slider id="settingsTtsPitch" value={pitch} min={0} max={2} onChange={setPitch} />
-        </SettingRow>
+        {/* The assistant voice keeps the Agent's pitch. */}
+        {engine !== ASSISTANT_ENGINE && (
+          <SettingRow label={m.settings_label_tts_pitch()} htmlFor="settingsTtsPitch" icon={AudioWaveform}>
+            <Slider id="settingsTtsPitch" value={pitch} min={0} max={2} onChange={setPitch} />
+          </SettingRow>
+        )}
       </SettingsGroup>
     </div>
   )

@@ -308,6 +308,9 @@ export const KANBAN_PINS_BY_PROFILE_KEY = 'kanban_pinned_boards_by_profile'
 /** TAL-1857: settings.json key of each profile's model favorites; a profile without an entry has never saved any. */
 export const MODEL_FAVORITES_BY_PROFILE_KEY = 'model_favorites_by_profile'
 export const HIDDEN_MODELS_BY_PROFILE_KEY = 'model_hidden_by_profile'
+/** TAL-2854: settings.json key of the ElevenLabs voice names search showed, by voice ID (IDs are global, not per profile). */
+export const TTS_VOICE_NAMES_KEY = 'tts_voice_names'
+const TTS_VOICE_NAMES_MAX = 50
 const sameFavorite = (a: ModelFavorite, b: ModelFavorite): boolean => a.provider_id === b.provider_id && a.model === b.model
 
 /**
@@ -433,6 +436,29 @@ export class SettingsStore {
       if (current.some((entry) => sameFavorite(entry, model))) return current
       if (current.length >= MODEL_FAVORITES_MAX) throw new RangeError(`A profile keeps at most ${String(MODEL_FAVORITES_MAX)} hidden models`)
       return [...current, { provider_id: model.provider_id, model: model.model }]
+    })
+  }
+
+  /** TAL-2854: the name voice search showed for `voiceId`, or null when it was never picked from search. */
+  async voiceName(voiceId: string): Promise<string | null> {
+    const name = settingsByProfile(await this.readRaw(), TTS_VOICE_NAMES_KEY)[voiceId]
+    return typeof name === 'string' ? name : null
+  }
+
+  /** TAL-2854: remember (or, with `null`, forget) a picked voice's name; the newest 50 are kept. */
+  rememberVoiceName(voiceId: string, name: string | null): Promise<void> {
+    return withDocumentQueue(this.documents, 'settings', 'settings', async () => {
+      for (let attempt = 0; ; attempt += 1) {
+        const record = await this.documents.get('settings', 'settings')
+        const raw = record?.value && typeof record.value === 'object' && !Array.isArray(record.value) ? { ...(record.value as Settings) } : {}
+        const names = settingsByProfile(raw, TTS_VOICE_NAMES_KEY)
+        if ((names[voiceId] ?? null) === name) return
+        Reflect.deleteProperty(names, voiceId)
+        if (name !== null) names[voiceId] = name
+        raw[TTS_VOICE_NAMES_KEY] = Object.fromEntries(Object.entries(names).slice(-TTS_VOICE_NAMES_MAX))
+        try { await this.writeSettings(raw, record?.revision ?? null); return }
+        catch (error) { if (error instanceof RevisionConflict && attempt < 1) continue; throw error }
+      }
     })
   }
 

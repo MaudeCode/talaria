@@ -26,6 +26,9 @@ export const keys = {
   /** TAL-1647: a chat's own effort; the model fields refetch it when the chat's model changes. */
   reasoning: (sessionId: string | null | undefined, model: string | null | undefined, provider: string | null | undefined) => ['reasoning', sessionId ?? null, model ?? null, provider ?? null] as const,
   providers: ['providers'] as const,
+  /** TAL-2854: the profile's speaking voice, and one ElevenLabs voice search per source and filters. */
+  speechVoice: ['speech', 'voice'] as const,
+  speechVoices: (query: object) => ['speech', 'voices', query] as const,
   providerQuotas: ['providers', 'quotas'] as const,
   providerCostHistory: ['providers', 'cost-history', 'openrouter'] as const,
   /** TAL-2681: every quota source's banked usage-limit resets, which a quota refresh rereads, and one source's. */

@@ -28,6 +28,10 @@ const ROUTES: { method: string; path: string; owner: boolean }[] = [
   { method: 'GET', path: '/api/onboarding/status', owner: false },
   { method: 'GET', path: '/api/providers', owner: false },
   ...['/api/providers', '/api/providers/self-hosted', '/api/providers/delete'].map((path) => ({ method: 'POST', path, owner: true })),
+  // TAL-2854: the assistant voice is the owner's: its key, and its engine (`/api/tts` runs it, paid or host-command); reads stay open.
+  { method: 'POST', path: '/api/speech/voice/key', owner: true },
+  { method: 'POST', path: '/api/speech/voice', owner: true },
+  { method: 'GET', path: '/api/speech/voice', owner: false },
   { method: 'POST', path: '/api/kanban/dispatch', owner: true },
   // TAL-2661: the Agent-home archive holds every profile.
   ...['GET', 'POST'].map((method) => ({ method, path: '/api/agent-backup', owner: true })),

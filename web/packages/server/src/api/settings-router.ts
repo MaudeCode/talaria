@@ -23,7 +23,7 @@ import { OnboardingError } from '../onboarding.js'
 import { EnvWriteError } from '../providers/env-file.js'
 import { composerQuota, displayName, labelForModel, providerEnvVar, providerListing, searchedCatalog, stampAuxiliarySelections, type QuotaSourceRow } from '../providers/catalog.js'
 import { OAUTH_PROVIDERS, SUPPORTED_PROVIDER_SETUPS } from '../providers/tables.js'
-import { displayBotName, KANBAN_PINS_BY_PROFILE_KEY, PINNED_SESSIONS_LIMIT_RANGE, MODEL_FAVORITES_BY_PROFILE_KEY, HIDDEN_MODELS_BY_PROFILE_KEY, QUOTA_THRESHOLDS_BY_PROFILE_KEY, SETTINGS_SPEECH_KEYS, pyBool, sidebarQuotaProjection, composerControlCount, navigationCounts } from '../settings.js'
+import { displayBotName, KANBAN_PINS_BY_PROFILE_KEY, PINNED_SESSIONS_LIMIT_RANGE, MODEL_FAVORITES_BY_PROFILE_KEY, HIDDEN_MODELS_BY_PROFILE_KEY, QUOTA_THRESHOLDS_BY_PROFILE_KEY, TTS_VOICE_NAMES_KEY, SETTINGS_SPEECH_KEYS, pyBool, sidebarQuotaProjection, composerControlCount, navigationCounts } from '../settings.js'
 import { str } from '../util.js'
 import { checkExternalLink, linkPreferences } from '../links.js'
 import { titleGenerationEnabled } from '../sessions/turn.js'
@@ -171,6 +171,7 @@ async function derivedFields(ctx: RequestContext, into: Dict): Promise<void> {
   Reflect.deleteProperty(into, QUOTA_THRESHOLDS_BY_PROFILE_KEY)
   Reflect.deleteProperty(into, MODEL_FAVORITES_BY_PROFILE_KEY)
   Reflect.deleteProperty(into, HIDDEN_MODELS_BY_PROFILE_KEY)
+  Reflect.deleteProperty(into, TTS_VOICE_NAMES_KEY)
   into.provider_quota_thresholds = (await deps.settings.quotaThresholds(activeProfileName(ctx)))
   into.compression_prepare_ahead = await compressionPrepareAhead(deps.agentConfig, home(ctx))
   into.redact_phone_numbers = await phoneRedaction(deps.agentConfig, home(ctx))
@@ -882,12 +883,8 @@ export const settingsRouter = os.router({
   },
 })
 
-/** Python `set_provider_key`: `.env` write; `null` removes the key. */
-async function setProviderKey(ctx: RequestContext, pid: string, apiKey: string | null): Promise<{ ok: true; provider: string; display_name: string; action: string }> {
-  if (!pid) throw new HttpError(400, 'provider is required')
-  if (OAUTH_PROVIDERS.has(pid)) throw new HttpError(400, `'${displayName(pid)}' uses OAuth authentication. Use \`hermes model\` in the terminal to configure it.`)
-  const envVar = providerEnvVar(pid)
-  if (!envVar) throw new HttpError(400, `Cannot configure API key for '${displayName(pid)}'. This provider does not have a known env var mapping.`)
+/** A provider or speech engine key (TAL-2854) into the profile `.env` under `envVar`; `null` removes it. */
+export async function writeApiKey(ctx: RequestContext, envVar: string, apiKey: string | null): Promise<void> {
   if (apiKey) {
     if (apiKey.includes('\n') || apiKey.includes('\r')) throw new HttpError(400, 'API key must not contain newline characters.')
     if (apiKey.length < 8) throw new HttpError(400, 'API key appears too short.')
@@ -900,6 +897,15 @@ async function setProviderKey(ctx: RequestContext, pid: string, apiKey: string |
     if (error instanceof EnvWriteError) throw new HttpError(error.status, `Failed to save API key: ${error.message}`, { condition: error.condition })
     throw new HttpError(400, `Failed to save API key: ${str((error as Error).message)}`)
   }
+}
+
+/** Python `set_provider_key`: `.env` write; `null` removes the key. */
+async function setProviderKey(ctx: RequestContext, pid: string, apiKey: string | null): Promise<{ ok: true; provider: string; display_name: string; action: string }> {
+  if (!pid) throw new HttpError(400, 'provider is required')
+  if (OAUTH_PROVIDERS.has(pid)) throw new HttpError(400, `'${displayName(pid)}' uses OAuth authentication. Use \`hermes model\` in the terminal to configure it.`)
+  const envVar = providerEnvVar(pid)
+  if (!envVar) throw new HttpError(400, `Cannot configure API key for '${displayName(pid)}'. This provider does not have a known env var mapping.`)
+  await writeApiKey(ctx, envVar, apiKey)
   ctx.deps.catalog.invalidate()
   return { ok: true, provider: pid, display_name: displayName(pid), action: apiKey ? 'updated' : 'removed' }
 }

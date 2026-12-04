@@ -1,0 +1,95 @@
+/** TAL-2854: Settings › Speech's voice view, its writes to the Agent config and `.env`, and ElevenLabs voice search. */
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { FakeSidecar } from '../sidecar/fake.js'
+import { SidecarError } from '../sidecar/client.js'
+import { bootTestServer, type TestServer } from '../test/harness.js'
+
+type Json = Record<string, unknown>
+const KEY = 'synthetic-eleven-key'
+const PROVIDERS = [{ id: 'edge', label: 'Edge TTS' }, { id: 'elevenlabs', label: 'ElevenLabs' }, { id: 'piper', label: 'Piper (local)' }]
+
+describe('speaking voice', () => {
+  let s: TestServer
+  const sidecar = new FakeSidecar()
+  let config: Json = {}
+  let writes = 0
+  const envFile = () => (existsSync(join(s.state, '.env')) ? readFileSync(join(s.state, '.env'), 'utf8') : '')
+  const post = (path: string, body: unknown) => s.get(path, { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' } })
+  const read = async (res: Response) => ({ status: res.status, body: await res.json() as Json })
+  const tts = () => (config.tts ?? {}) as Json
+
+  beforeAll(async () => {
+    sidecar.respond('config.get', (params) => ({ path: join(params.profile_home, 'config.yaml'), exists: true, config }))
+    sidecar.respond('config.set', (params) => { config = structuredClone(params.config); writes += 1; writeFileSync(join(params.profile_home, 'config.yaml'), `# write ${String(writes)}\n`); return { ok: true as const, path: join(params.profile_home, 'config.yaml') } })
+    // A fake Agent over that config and the `.env` the key writer saves: ElevenLabs keys under ELEVENLABS_API_KEY.
+    sidecar.respond('tts.voice', () => {
+      const provider = typeof tts().provider === 'string' ? tts().provider as string : 'edge'
+      const eleven = (tts().elevenlabs ?? {}) as Json
+      const keyEnv = provider === 'elevenlabs' ? 'ELEVENLABS_API_KEY' : null
+      const keySet = keyEnv !== null && envFile().includes(`${keyEnv}=`)
+      return { provider, providers: PROVIDERS, key_env: keyEnv, key_set: keySet, voice_id: provider === 'elevenlabs' ? (eleven.voice_id as string | undefined) ?? 'default-voice' : null,
+        model_id: provider === 'elevenlabs' ? (eleven.model_id as string | undefined) ?? 'eleven_multilingual_v2' : null, voice_search_available: provider === 'elevenlabs' && keySet }
+    })
+    s = await bootTestServer({ sidecar })
+  })
+  afterAll(() => s.close())
+  beforeEach(() => { config = { model: { default: 'keep-me' }, tts: { provider: 'edge', edge: { voice: 'en-US-AriaNeural' } } }; writeFileSync(join(s.state, '.env'), ''); writeFileSync(join(s.state, 'config.yaml'), '# seed\n'); s.deps.agentConfig.invalidate(); sidecar.calls.length = 0 })
+
+  it('reports the engine, whether its key is set and the ElevenLabs voice and model, never the key', async () => {
+    expect((await read(await s.get('/api/speech/voice'))).body).toEqual({ provider: 'edge', providers: PROVIDERS, key_supported: false, key_set: false, voice_supported: false,
+      voice_id: null, voice_name: null, model_id: null, model_options: [], voice_search_available: false })
+    config = { tts: { provider: 'elevenlabs', elevenlabs: { model_id: 'eleven_turbo_v2_5' } } }
+    expect((await post('/api/speech/voice/key', { api_key: KEY })).status).toBe(200)
+    const res = await s.get('/api/speech/voice')
+    const raw = await res.text()
+    expect(raw).not.toContain(KEY)
+    expect(JSON.parse(raw)).toEqual({ provider: 'elevenlabs', providers: PROVIDERS, key_supported: true, key_set: true, voice_supported: true, voice_id: 'default-voice', voice_name: null,
+      model_id: 'eleven_turbo_v2_5', model_options: [{ id: 'eleven_flash_v2_5', label: 'Flash v2.5', fastest: true }, { id: 'eleven_multilingual_v2', label: 'Multilingual v2', fastest: false }, { id: 'eleven_turbo_v2_5', label: 'eleven_turbo_v2_5', fastest: false }],
+      voice_search_available: true })
+  })
+
+  it('shows no engine for a profile that names none, the profile /api/tts refuses', async () => {
+    config = { tts: { elevenlabs: { model_id: 'eleven_v3' } } }
+    expect((await read(await s.get('/api/speech/voice'))).body).toMatchObject({ provider: null, key_supported: false, voice_supported: false })
+    expect(await read(await post('/api/tts', { text: 'Hello' }))).toMatchObject({ status: 503, body: { code: 'tts_unconfigured' } })
+  })
+
+  it('writes only the chosen tts keys, keeps the picked voice name, and replaces or clears the key in .env', async () => {
+    let view = (await read(await post('/api/speech/voice', { provider: 'ElevenLabs' }))).body
+    expect(view).toMatchObject({ provider: 'elevenlabs', voice_supported: true, key_set: false })
+    view = (await read(await post('/api/speech/voice', { voice_id: 'voice-b', voice_name: 'Rachel', model_id: 'eleven_flash_v2_5' }))).body
+    expect(view).toMatchObject({ voice_id: 'voice-b', voice_name: 'Rachel', model_id: 'eleven_flash_v2_5' })
+    expect(config).toEqual({ model: { default: 'keep-me' }, tts: { provider: 'elevenlabs', edge: { voice: 'en-US-AriaNeural' }, elevenlabs: { voice_id: 'voice-b', model_id: 'eleven_flash_v2_5' } } })
+    // A typed ID carries no name, and the settings payload never lists the remembered names.
+    expect((await read(await post('/api/speech/voice', { voice_id: 'typed-id' }))).body).toMatchObject({ voice_id: 'typed-id', voice_name: null })
+    expect(await (await s.get('/api/settings')).json()).not.toHaveProperty('tts_voice_names')
+    expect((await read(await post('/api/speech/voice/key', { api_key: KEY }))).body.key_set).toBe(true)
+    expect(envFile()).toContain(`ELEVENLABS_API_KEY=${KEY}`)
+    expect((await read(await post('/api/speech/voice/key', { api_key: null }))).body.key_set).toBe(false)
+    expect(envFile()).not.toContain('ELEVENLABS_API_KEY')
+  })
+
+  it('refuses an engine the profile cannot use, a voice or model on another engine, an unknown model and a keyless engine', async () => {
+    const before = structuredClone(config)
+    expect(await read(await post('/api/speech/voice', { provider: 'unregistered' }))).toMatchObject({ status: 400 })
+    expect(await read(await post('/api/speech/voice', { voice_id: 'voice-b' }))).toMatchObject({ status: 409, body: { condition: 'voice_unsupported' } })
+    expect(await read(await post('/api/speech/voice/key', { api_key: KEY }))).toMatchObject({ status: 409, body: { condition: 'key_unsupported' } })
+    expect(await read(await post('/api/speech/voice', { provider: 'elevenlabs', model_id: 'eleven_v9' }))).toMatchObject({ status: 400 })
+    expect(config).toEqual(before)
+    expect(envFile()).not.toContain(KEY)
+  })
+
+  it('passes the search to the sidecar and maps its refusals', async () => {
+    const page = { voices: [{ voice_id: 'v1', name: 'Rachel', detail: 'Calm', preview_url: 'https://cdn.example/v1.mp3' }], next_page: '2' }
+    sidecar.respond('tts.voices', () => page)
+    const res = await s.get('/api/speech/voices?source=library&query=calm&gender=female&age=young&accent=british&language=en&page=1')
+    expect(await read(res)).toEqual({ status: 200, body: page })
+    expect(sidecar.calls.filter((c) => c.method === 'tts.voices').map((c) => c.params)).toEqual([{ profile_home: s.state, source: 'library', query: 'calm', gender: 'female', age: 'young', accent: 'british', language: 'en', page: '1' }])
+    for (const [condition, status] of [['voice_search_unconfigured', 409], ['voice_search_unavailable', 409], ['voice_search_failed', 502]] as const) {
+      sidecar.respond('tts.voices', () => { throw new SidecarError('refused', { condition }) })
+      expect(await read(await s.get('/api/speech/voices?source=account'))).toMatchObject({ status, body: { condition } })
+    }
+  })
+})

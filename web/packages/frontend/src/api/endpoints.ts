@@ -10,8 +10,8 @@ import { orpc, timeout } from './orpc'
 import type { GroupOperation } from '@maudecode/talaria-web-contracts'
 
 import type { ConnectorOperationView, OwnerActionRequest, AgentImportSource, SessionHandoffRequest } from '@maudecode/talaria-web-contracts'
-import type { DecisionAnswerInput, OutboundDraftAction, OutboundDraftRef, WebPushPreferences } from '@maudecode/talaria-web-contracts'
-import { postForm, request } from './client'
+import type { DecisionAnswerInput, OutboundDraftAction, OutboundDraftRef, SpeechVoiceSet, SpeechVoicesQuery, WebPushPreferences } from '@maudecode/talaria-web-contracts'
+import { contractFetch, postForm, request, resolveApiUrl } from './client'
 import { loadedBuild, tabId } from '../app/tabBuild'
 import { UploadResponseSchema, type ChatStartRequest, type SessionId, type SessionNewRequestSchema, type SteerRequestSchema, type ApprovalRespondRequestSchema, type ClarifyRespondRequestSchema, type DraftRequestSchema } from '../contracts'
 import type { z } from 'zod'
@@ -214,6 +214,17 @@ export const leaseScreen = (input: { view_id: string; action: 'acquire' | 'relea
 export const fetchScreenView = (input: { view_id: string }) => orpc().screen.view(input)
 // TAL-906: what read-aloud speaks for a message, prepared by the server.
 export const prepareSpeech = (text: string) => orpc().speech.prepare({ text })
+// TAL-2854: the profile's speaking voice in Settings › Speech.
+export const fetchSpeechVoice = () => orpc().speech.voice()
+export const setSpeechVoice = (input: SpeechVoiceSet) => orpc().speech.setVoice(input)
+export const setSpeechKey = (api_key: string | null) => orpc().speech.setKey({ api_key })
+export const searchSpeechVoices = (input: SpeechVoicesQuery) => orpc().speech.voices(input)
+/** TAL-2854: `text` in the profile's own voice: `/api/tts` names no engine, so the profile's `tts.provider` speaks. */
+export async function synthesizeSpeech(text: string, rate: number | null, signal?: AbortSignal): Promise<Blob> {
+  const body = { text, ...(rate !== null && rate !== 1 ? { rate: `${String(Math.round((rate - 1) * 100))}%` } : {}) }
+  const res = await contractFetch(new Request(resolveApiUrl('api/tts'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), ...(signal ? { signal } : {}) }), false)
+  return res.blob()
+}
 export const transcribeRecording = (audio: Blob, filename: string, signal?: AbortSignal) => {
   const form = new FormData()
   form.set('file', audio, filename)

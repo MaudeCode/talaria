@@ -346,6 +346,20 @@ export const TTS_METHODS = {
     params: ProfileHomeParams.extend({ text: z.string().min(1).max(5000), provider: z.string().min(1), speed: z.number().min(0.5).max(2).optional() }),
     result: z.object({ provider: z.string(), format: z.string(), audio_b64: z.string() }),
   },
+  /**
+   * TAL-2854: the profile's speaking voice. `providers` are the engines this profile can speak with, labelled by the Agent;
+   * `key_env` is the `.env` name the Agent's setup saves the engine's key under (null when it takes none) and `key_set`
+   * whether the Agent resolves a key, never the key. `voice_id` and `model_id` are ElevenLabs' (null for other engines).
+   */
+  'tts.voice': {
+    params: ProfileHomeParams,
+    result: z.object({ provider: z.string(), providers: z.array(z.object({ id: z.string(), label: z.string() })), key_env: z.string().nullable(), key_set: z.boolean(), voice_id: z.string().nullable(), model_id: z.string().nullable(), voice_search_available: z.boolean() }),
+  },
+  /** TAL-2854: one page of ElevenLabs voices through the Agent's `search_voices`; refused unless ElevenLabs speaks with a key. */
+  'tts.voices': {
+    params: ProfileHomeParams.extend({ source: z.enum(['account', 'library']), query: z.string().max(200).optional(), gender: z.string().max(200).optional(), age: z.string().max(200).optional(), accent: z.string().max(200).optional(), language: z.string().max(200).optional(), page: z.string().max(200).optional() }),
+    result: z.object({ voices: z.array(z.object({ voice_id: z.string(), name: z.string(), detail: z.string().nullable(), preview_url: z.string().nullable() })), next_page: z.string().nullable() }),
+  },
 } as const
 
 // ── stt ────────────────────────────────────────────────────────────────
