@@ -46,7 +46,7 @@ struct ServerUpdateSettingsSection: View {
                 }
                 if model.updateTargets?.agent != nil || model.agentVersion != nil {
                     componentRow(.agent, version: model.agentVersion ?? model.updateTargets?.agent?.currentVersion,
-                                 info: model.updateTargets?.agent, canApply: model.updateTargets?.agent?.canApply == true) {
+                                 info: model.updateTargets?.agent, canApply: model.updateTargets?.agent?.updateAvailability == .available) {
                         EmptyView()
                     }
                 } else if scrollAnchor == .setting(.systemHermesAgent) {
@@ -196,7 +196,7 @@ struct ServerUpdateSettingsSection: View {
     private var notifications: UpdateNotificationCenterViewModel { sharedNotifications ?? localNotifications }
 
     private var webUpdateAvailable: Bool {
-        model.status.version != nil && model.updateTargets?.webui?.canApply == true
+        webInfo?.updateAvailability == .available
     }
 
     /// The Web check describes the server only while the App reaches it.

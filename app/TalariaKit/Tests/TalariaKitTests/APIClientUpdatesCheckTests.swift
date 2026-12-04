@@ -135,6 +135,13 @@ final class APIClientUpdatesCheckTests: APIClientTestCase {
         XCTAssertEqual(response.webuiUpdateState, .unavailable)
     }
 
+    func testForcedCheckUsesAvailabilityBeforeLegacyState() throws {
+        let response = try decodeUpdatesCheck("""
+        { "webui": { "availability": "on_server", "state": "finish", "can_apply": true } }
+        """)
+        XCTAssertEqual(response.forcedCheckOutcome, .manual)
+    }
+
     func testDisabledPayloadWithOffTargetsStaysDisabled() throws {
         let response = try decodeUpdatesCheck("""
         { "disabled": true, "webui": { "state": "off", "can_apply": false }, "agent": { "state": "off", "can_apply": false } }

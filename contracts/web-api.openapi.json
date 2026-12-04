@@ -153930,6 +153930,18 @@
                               "type": "boolean",
                               "description": "The apply action is available for this target."
                             },
+                            "availability": {
+                              "enum": [
+                                "available",
+                                "on_server",
+                                "up_to_date",
+                                "check_failed",
+                                "off",
+                                "unknown"
+                              ],
+                              "type": "string",
+                              "description": "TAL-2862: the status and apply availability shown in System settings."
+                            },
                             "installed_unverified": {
                               "type": "boolean",
                               "description": "`release_ready` only: the installed revision sits on no release tag."
@@ -154064,6 +154076,7 @@
                           "required": [
                             "state",
                             "can_apply",
+                            "availability",
                             "installed_unverified",
                             "manual_link",
                             "target_version",
@@ -154282,6 +154295,18 @@
                               "type": "boolean",
                               "description": "The apply action is available for this target."
                             },
+                            "availability": {
+                              "enum": [
+                                "available",
+                                "on_server",
+                                "up_to_date",
+                                "check_failed",
+                                "off",
+                                "unknown"
+                              ],
+                              "type": "string",
+                              "description": "TAL-2862: the status and apply availability shown in System settings."
+                            },
                             "installed_unverified": {
                               "type": "boolean",
                               "description": "`release_ready` only: the installed revision sits on no release tag."
@@ -154416,6 +154441,7 @@
                           "required": [
                             "state",
                             "can_apply",
+                            "availability",
                             "installed_unverified",
                             "manual_link",
                             "target_version",
@@ -154836,6 +154862,18 @@
                               "type": "boolean",
                               "description": "The apply action is available for this target."
                             },
+                            "availability": {
+                              "enum": [
+                                "available",
+                                "on_server",
+                                "up_to_date",
+                                "check_failed",
+                                "off",
+                                "unknown"
+                              ],
+                              "type": "string",
+                              "description": "TAL-2862: the status and apply availability shown in System settings."
+                            },
                             "installed_unverified": {
                               "type": "boolean",
                               "description": "`release_ready` only: the installed revision sits on no release tag."
@@ -154970,6 +155008,7 @@
                           "required": [
                             "state",
                             "can_apply",
+                            "availability",
                             "installed_unverified",
                             "manual_link",
                             "target_version",
@@ -155188,6 +155227,18 @@
                               "type": "boolean",
                               "description": "The apply action is available for this target."
                             },
+                            "availability": {
+                              "enum": [
+                                "available",
+                                "on_server",
+                                "up_to_date",
+                                "check_failed",
+                                "off",
+                                "unknown"
+                              ],
+                              "type": "string",
+                              "description": "TAL-2862: the status and apply availability shown in System settings."
+                            },
                             "installed_unverified": {
                               "type": "boolean",
                               "description": "`release_ready` only: the installed revision sits on no release tag."
@@ -155322,6 +155373,7 @@
                           "required": [
                             "state",
                             "can_apply",
+                            "availability",
                             "installed_unverified",
                             "manual_link",
                             "target_version",
@@ -156951,6 +157003,10 @@
                             },
                             "description": "TAL-2841: while the phase is `waiting_for_idle` or `restarting`, the running work the restart waits for; empty once nothing blocks it."
                           },
+                          "waiting_for_restart": {
+                            "type": "boolean",
+                            "description": "TAL-2862: the active timeline step is waiting for a restart, including a wait before any blockers are listed."
+                          },
                           "from_version": {
                             "anyOf": [
                               {
@@ -157032,6 +157088,7 @@
                           "requires_interaction",
                           "can_dismiss",
                           "steps",
+                          "waiting_for_restart",
                           "presents_dialog",
                           "dialog_close"
                         ]
@@ -157601,6 +157658,10 @@
                               },
                               "description": "TAL-2841: while the phase is `waiting_for_idle` or `restarting`, the running work the restart waits for; empty once nothing blocks it."
                             },
+                            "waiting_for_restart": {
+                              "type": "boolean",
+                              "description": "TAL-2862: the active timeline step is waiting for a restart, including a wait before any blockers are listed."
+                            },
                             "from_version": {
                               "anyOf": [
                                 {
@@ -157682,6 +157743,7 @@
                             "requires_interaction",
                             "can_dismiss",
                             "steps",
+                            "waiting_for_restart",
                             "presents_dialog",
                             "dialog_close"
                           ]
@@ -158339,6 +158401,10 @@
                       },
                       "description": "TAL-2841: while the phase is `waiting_for_idle` or `restarting`, the running work the restart waits for; empty once nothing blocks it."
                     },
+                    "waiting_for_restart": {
+                      "type": "boolean",
+                      "description": "TAL-2862: the active timeline step is waiting for a restart, including a wait before any blockers are listed."
+                    },
                     "from_version": {
                       "anyOf": [
                         {
@@ -158420,6 +158486,7 @@
                     "requires_interaction",
                     "can_dismiss",
                     "steps",
+                    "waiting_for_restart",
                     "presents_dialog",
                     "dialog_close"
                   ]
@@ -159150,6 +159217,10 @@
                             },
                             "description": "TAL-2841: while the phase is `waiting_for_idle` or `restarting`, the running work the restart waits for; empty once nothing blocks it."
                           },
+                          "waiting_for_restart": {
+                            "type": "boolean",
+                            "description": "TAL-2862: the active timeline step is waiting for a restart, including a wait before any blockers are listed."
+                          },
                           "from_version": {
                             "anyOf": [
                               {
@@ -159231,6 +159302,7 @@
                           "requires_interaction",
                           "can_dismiss",
                           "steps",
+                          "waiting_for_restart",
                           "presents_dialog",
                           "dialog_close"
                         ]
@@ -159800,6 +159872,10 @@
                               },
                               "description": "TAL-2841: while the phase is `waiting_for_idle` or `restarting`, the running work the restart waits for; empty once nothing blocks it."
                             },
+                            "waiting_for_restart": {
+                              "type": "boolean",
+                              "description": "TAL-2862: the active timeline step is waiting for a restart, including a wait before any blockers are listed."
+                            },
                             "from_version": {
                               "anyOf": [
                                 {
@@ -159881,6 +159957,7 @@
                             "requires_interaction",
                             "can_dismiss",
                             "steps",
+                            "waiting_for_restart",
                             "presents_dialog",
                             "dialog_close"
                           ]
@@ -160534,6 +160611,10 @@
                       },
                       "description": "TAL-2841: while the phase is `waiting_for_idle` or `restarting`, the running work the restart waits for; empty once nothing blocks it."
                     },
+                    "waiting_for_restart": {
+                      "type": "boolean",
+                      "description": "TAL-2862: the active timeline step is waiting for a restart, including a wait before any blockers are listed."
+                    },
                     "from_version": {
                       "anyOf": [
                         {
@@ -160615,6 +160696,7 @@
                     "requires_interaction",
                     "can_dismiss",
                     "steps",
+                    "waiting_for_restart",
                     "presents_dialog",
                     "dialog_close"
                   ]
@@ -161241,6 +161323,10 @@
                       },
                       "description": "TAL-2841: while the phase is `waiting_for_idle` or `restarting`, the running work the restart waits for; empty once nothing blocks it."
                     },
+                    "waiting_for_restart": {
+                      "type": "boolean",
+                      "description": "TAL-2862: the active timeline step is waiting for a restart, including a wait before any blockers are listed."
+                    },
                     "from_version": {
                       "anyOf": [
                         {
@@ -161322,6 +161408,7 @@
                     "requires_interaction",
                     "can_dismiss",
                     "steps",
+                    "waiting_for_restart",
                     "presents_dialog",
                     "dialog_close"
                   ]

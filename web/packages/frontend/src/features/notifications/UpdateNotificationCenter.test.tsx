@@ -38,7 +38,7 @@ const record = (overrides: Partial<UpdateNotification>): UpdateNotification => (
   created_at: '2026-10-18T12:00:00Z', updated_at: new Date(Date.parse('2026-10-18T12:00:00Z') + (stamp += 1) * 1000).toISOString(),
   read_at: null, acknowledged_at: null, acknowledged_action_id: null, verified_revision: null, verified_version: null, detail: null,
   unread: true, active: false, requires_interaction: false, can_dismiss: true,
-  steps: steps(AGENT, 0), presents_dialog: true, dialog_close: 'none', ...overrides,
+  steps: steps(AGENT, 0), waiting_for_restart: false, presents_dialog: true, dialog_close: 'none', ...overrides,
 })
 const server = { rows: [] as UpdateNotification[], tabUpdate: null as UpdateNotification | null }
 const list = (): UpdateNotifications => ({
@@ -241,7 +241,7 @@ describe('UpdateNotificationProvider Updating dialog (TAL-1138)', () => {
     it('Restart now and Restart later act on the wait, and the deferred restart reopens the dialog until it succeeds', async () => {
       const WAIT = ['Installing', 'Restarting Talaria Web', 'Waiting for 2 gateway tasks', 'Restarting gateway', 'Agent responding']
       const wait = record({
-        phase: 'waiting_for_idle', presents_dialog: false, dialog_close: 'restart_later', can_dismiss: false, steps: steps(WAIT, 2),
+        phase: 'waiting_for_idle', waiting_for_restart: true, presents_dialog: false, dialog_close: 'restart_later', can_dismiss: false, steps: steps(WAIT, 2),
         actions: [{ id: 'restart_gateway_now', label: 'Restart now', style: 'destructive', acknowledges: false }],
       })
       await mount()

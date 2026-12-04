@@ -122,6 +122,15 @@ public struct UpdatesCheckResponse: Decodable, Equatable, Sendable {
 }
 
 public struct UpdateTargetInfo: Decodable, Equatable, Sendable {
+    public enum Availability: String, Sendable {
+        case available
+        case onServer = "on_server"
+        case upToDate = "up_to_date"
+        case checkFailed = "check_failed"
+        case off
+        case unknown
+    }
+
     let name: String?
     public let behind: Int?
     let currentSha: String?
@@ -133,6 +142,7 @@ public struct UpdateTargetInfo: Decodable, Equatable, Sendable {
     /// TAL-559: the server-decided status and apply availability.
     public let state: String?
     public let canApply: Bool?
+    private let availability: String?
     /// The version the update leads to, when the server shows one.
     public let targetVersion: String?
     let latestReleaseTag: String?
@@ -147,6 +157,19 @@ public struct UpdateTargetInfo: Decodable, Equatable, Sendable {
 
     public var offersSummary: Bool { summaryAvailable == true }
     public var distinctLatestReleaseTag: String? { latestReleaseTagDistinct == true ? latestReleaseTag : nil }
+
+    public var updateAvailability: Availability {
+        if let availability { return Availability(rawValue: availability) ?? .unknown }
+        // Older servers send only state and can_apply. Remove this fallback once availability ships.
+        if canApply == true { return .available }
+        return switch state {
+        case "release_ready", "commits_behind", "finish", "manual", "local_changes": .onServer
+        case "up_to_date": .upToDate
+        case "check_failed": .checkFailed
+        case "off": .off
+        default: .unknown
+        }
+    }
 }
 
 /// The two update targets a Web server reports and summarizes.
@@ -208,7 +231,7 @@ extension UpdatesCheckResponse {
         case manual
         /// Update checks are turned off on this server (`{ "disabled": true }`).
         case disabled
-        /// The check failed, or the webui block or its `state` is missing.
+        /// The check failed, or its result is unknown.
         case error
     }
 
@@ -217,18 +240,13 @@ extension UpdatesCheckResponse {
             return .disabled
         }
 
-        guard let webui, let state = webui.state else {
-            return .error
-        }
-
-        if webui.canApply == true {
-            return .updateAvailable(behind: webui.behind ?? 0)
-        }
-        switch state {
-        case "up_to_date": return .upToDate
-        case "off": return .disabled
-        case "manual", "local_changes", "release_ready", "commits_behind", "finish": return .manual
-        default: return .error
+        guard let webui else { return .error }
+        switch webui.updateAvailability {
+        case .available: return .updateAvailable(behind: webui.behind ?? 0)
+        case .upToDate: return .upToDate
+        case .off: return .disabled
+        case .onServer: return .manual
+        case .checkFailed, .unknown: return .error
         }
     }
 
@@ -394,6 +412,7 @@ public struct UpdateNotificationRecord: Decodable, Equatable, Identifiable, Send
     public let steps: [Step]?
     public let outputTail: [String]?
     public let restartWaitingFor: [RestartWait]?
+    private let waitingForRestart: Bool?
     public let fromVersion: String?
     public let toVersion: String?
     public let startedAt: String?
@@ -403,6 +422,11 @@ public struct UpdateNotificationRecord: Decodable, Equatable, Identifiable, Send
     public let failureReasons: [FailureReason]?
     public let presentsDialog: Bool?
     private let dialogClose: String?
+
+    public var isWaitingForRestart: Bool {
+        // Older servers send only the phase and blockers. Remove this fallback once the flag ships.
+        waitingForRestart ?? (phase == "waiting_for_idle" || restartWaitingFor?.isEmpty == false)
+    }
 
     public var closeBehavior: DialogClose {
         if let dialogClose, let behavior = DialogClose(rawValue: dialogClose) { return behavior }

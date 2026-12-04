@@ -115,6 +115,7 @@ export type PublicUpdateNotification = Omit<StoredUpdateNotification, 'notice_ke
   show_toast?: boolean
   failure_summary?: string
   restart_waiting_for?: UpdateRestartWait[]
+  waiting_for_restart: boolean
   started_at?: string
 }
 export interface FrontendBuildState { current_build: string | null; loaded_build: string | null; refresh_required: boolean; notification_id: string | null }
@@ -1003,6 +1004,9 @@ export class UpdateNotificationStore {
     const steps = this.stampSteps(row)
     const job = row.kind === 'update' && row.job
     const waiting = row.kind === 'update' && (row.phase === 'waiting_for_idle' || row.phase === 'restarting')
+    const waits = !waiting ? undefined
+      : webPending ? this.webRestartWaits.map((wait) => visibleWait(this.personAccess(), wait))
+      : row.phase === 'waiting_for_idle' ? gatewayWaits(row.gateway_tasks ?? 0) : []
     return {
       id: row.id, kind: row.kind, target: row.target, phase: row.phase, severity: row.severity,
       persistent: row.persistent, requires_acknowledgement: row.requires_acknowledgement,
@@ -1023,7 +1027,8 @@ export class UpdateNotificationStore {
       can_dismiss: isDismissible(row),
       steps: job ? steps.map((step) => this.timedStep(row, step)) : steps,
       ...(job ? { output_tail: [...(row.output_tail ?? [])], from_version: row.from_version ?? null, to_version: row.to_version ?? null, started_at: row.created_at, finished_at: operationFinishedAt(row) } : {}),
-      ...(waiting ? { restart_waiting_for: webPending ? this.webRestartWaits.map((wait) => visibleWait(this.personAccess(), wait)) : row.phase === 'waiting_for_idle' ? gatewayWaits(row.gateway_tasks ?? 0) : [] } : {}),
+      ...(waits ? { restart_waiting_for: waits } : {}),
+      waiting_for_restart: row.phase === 'waiting_for_idle' || (waits?.length ?? 0) > 0,
       presents_dialog: presents,
       dialog_close: presents ? 'none' : row.kind !== 'update' ? 'close' : row.phase === 'waiting_for_idle' ? 'restart_later' : row.phase === 'succeeded' ? 'auto' : 'close',
     }

@@ -1922,6 +1922,8 @@ export const UpdateVersionSchema = z.object({
   ...webAgentSupport,
 }).describe('TAL-946: one installable Stable release newer than the installed one.')
 export type UpdateVersion = z.infer<typeof UpdateVersionSchema>
+export const UpdateAvailabilitySchema = z.enum(['available', 'on_server', 'up_to_date', 'check_failed', 'off', 'unknown'])
+export type UpdateAvailability = z.infer<typeof UpdateAvailabilitySchema>
 export const UpdateTargetSchema = z.looseObject({
   failed_update: z.object({ version: z.string(), restored_version: z.string() }).optional().describe('Web only: the update that failed before HTTP readiness and the restored package version. Manual retry remains available.'),
   name: z.string().optional(), channel: WebUpdateChannelSchema.optional(),
@@ -1935,6 +1937,7 @@ export const UpdateTargetSchema = z.looseObject({
   supported_revision: z.string().optional(), supported_version: z.string().optional(), candidate_revision: z.string().optional(), behind: z.number().nullable().optional(), current_sha: z.string().nullable().optional(), latest_sha: z.string().nullable().optional(), compare_url: z.string().optional(), repo_url: z.string().optional(), error: z.string().optional(), ok: z.boolean().optional(), manual_update: z.boolean().optional(), no_git: z.boolean().optional(), install_kind: z.literal('npm').optional(), npm: z.string().optional(), channel_switch: z.boolean().optional(), dirty: z.boolean().optional(), metadata_repair: z.boolean().optional(), release_url: z.string().optional(), ignored: z.boolean().optional(), stale_check: z.boolean().optional(), current_version: z.string().optional(),
   state: UpdateStateSchema.describe('TAL-559: the status clients word; `off` when checks are disabled or Agent updates are ignored.'),
   can_apply: z.boolean().describe('The apply action is available for this target.'),
+  availability: UpdateAvailabilitySchema.describe('TAL-2862: the status and apply availability shown in System settings.'),
   installed_unverified: z.boolean().describe('`release_ready` only: the installed revision sits on no release tag.'),
   manual_link: z.boolean().describe('Show the manual-install (releases) link.'),
   target_version: z.string().nullable().describe('The version the update path leads to, when one is shown.'),
@@ -2076,6 +2079,7 @@ export const UpdateNotificationSchema = z.object({
   steps: z.array(UpdateStepSchema).max(12),
   output_tail: z.array(z.string().max(160)).max(6).optional().describe('TAL-2841: the last lines of npm and Git output while an update runs, redacted, oldest first.'),
   restart_waiting_for: z.array(UpdateRestartWaitSchema).max(24).optional().describe('TAL-2841: while the phase is `waiting_for_idle` or `restarting`, the running work the restart waits for; empty once nothing blocks it.'),
+  waiting_for_restart: z.boolean().describe('TAL-2862: the active timeline step is waiting for a restart, including a wait before any blockers are listed.'),
   from_version: z.string().min(1).max(80).nullable().optional().describe('TAL-2841: the version installed when the update started, once the job resolved it.'),
   to_version: z.string().min(1).max(80).nullable().optional().describe('TAL-2841: the version the update installs, once the job resolved it.'),
   started_at: z.iso.datetime().optional().describe('TAL-2841: when the update operation started.'),

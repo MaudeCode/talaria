@@ -61,9 +61,9 @@ final class UpdateSummaryTests: APIClientTestCase {
     func testVersionsRowsShowAnAvailableUpdateAndAnUpToDateAgent() async throws {
         let check = #"""
         { "checked_at": 1770000000,
-          "webui": { "state": "release_ready", "can_apply": true, "behind": 1, "current_version": "0.0.1",
+          "webui": { "availability": "available", "state": "release_ready", "can_apply": true, "behind": 1, "current_version": "0.0.1",
                      "target_version": "0.0.2", "summary_available": true },
-          "agent": { "state": "up_to_date", "can_apply": false, "behind": 0, "current_version": "v2026.9.24", "summary_available": false } }
+          "agent": { "availability": "up_to_date", "state": "up_to_date", "can_apply": false, "behind": 0, "current_version": "v2026.9.24", "summary_available": false } }
         """#
         try await assertVersionsRows(check: check, summaries: 1, show: ["0.0.1 · 0.0.2 available", "What's new in 0.0.2", "Update to 0.0.2",
                                                                           "v2026.9.24", "Up to date"],
@@ -76,8 +76,8 @@ final class UpdateSummaryTests: APIClientTestCase {
     @MainActor
     func testVersionsRowsShowABehindCountAndAFailedCheck() async throws {
         let check = #"""
-        { "webui": { "state": "commits_behind", "can_apply": true, "behind": 3, "current_version": "0.0.1", "summary_available": false },
-          "agent": { "state": "check_failed", "can_apply": false, "current_version": "v2026.9.24" } }
+        { "webui": { "availability": "available", "state": "commits_behind", "can_apply": true, "behind": 3, "current_version": "0.0.1", "summary_available": false },
+          "agent": { "availability": "check_failed", "state": "check_failed", "can_apply": false, "current_version": "v2026.9.24" } }
         """#
         try await assertVersionsRows(check: check, summaries: 0, show: ["0.0.1 · 3 commits behind", "Update Talaria Web",
                                                                           "v2026.9.24 · Couldn't check for updates"],
@@ -354,6 +354,18 @@ final class UpdateSummaryTests: APIClientTestCase {
         let dismissed = await awaitCondition { window.rootViewController?.presentedViewController == nil }
         XCTAssertTrue(dismissed)
         XCTAssertEqual(updates.notifications.first?.id, recordID, "Deferring leaves the server notice in the inbox")
+    }
+
+    @MainActor
+    func testUpdatingRingUsesTheServerWaitingFlag() async throws {
+        let sample = try UpdatingFixture()
+        var installing = try sample.progress("installing")
+        installing["waiting_for_restart"] = true
+        let activeStep = try XCTUnwrap((installing["steps"] as? [[String: Any]])?.first { $0["state"] as? String == "active" })
+        let activeID = try XCTUnwrap(activeStep["id"] as? String)
+        let (window, _) = try await hostUpdating(installing)
+        let row = try XCTUnwrap(HostedAccessibility.element(in: window, identifier: "updating-step-\(activeID)"))
+        XCTAssertEqual(row.accessibilityValue, "Waiting")
     }
 
     /// While the restarting server answers no poll, the active step says so with the attempt count.
@@ -719,6 +731,13 @@ final class UpdateSummaryTests: APIClientTestCase {
         XCTAssertEqual(try line(#"{ "state": "off", "behind": 0 }"#), "0.0.1 · Update checks are off")
         XCTAssertTrue(try ComponentUpdateLine(version: "0.0.1", info: Self.target(#"{ "state": "up_to_date" }"#)).isUpToDate)
         XCTAssertEqual(try line(#"{ "behind": null }"#), "0.0.1")
+    }
+
+    func testTheVersionLineUsesAvailabilityBeforeLegacyState() throws {
+        let info = try Self.target(#"{ "availability": "check_failed", "state": "up_to_date" }"#)
+        let line = ComponentUpdateLine(version: "0.0.1", info: info)
+        XCTAssertEqual(line.text, "0.0.1 · Couldn't check for updates")
+        XCTAssertFalse(line.isUpToDate)
     }
 }
 

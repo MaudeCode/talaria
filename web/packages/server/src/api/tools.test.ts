@@ -1622,7 +1622,7 @@ describe('skills, memory, prompts, commands, mcp, health, updates, diagnostics',
 
     it('turning update checks off answers every target off, and a forced check keeps the channel', async () => {
       expect((await post(s, '/api/settings', { check_for_updates: false })).status).toBe(200)
-      const off = { state: 'off', can_apply: false, installed_unverified: false, manual_link: false, target_version: null, summary_available: false, versions: [], folded_count: 0 }
+      const off = { state: 'off', can_apply: false, availability: 'off', installed_unverified: false, manual_link: false, target_version: null, summary_available: false, versions: [], folded_count: 0 }
       expect(await json(await s.get('/api/updates/check'))).toEqual({ disabled: true, webui: off, agent: { ...off, figure_tone: null } })
       expect((await json(await post(s, '/api/updates/check', { force: true }))).channel).toBe('stable')
     })

@@ -227,8 +227,10 @@ Linked, local, npx-cache, container, and mismatched-prefix packaged installs rem
 manual. Containers use the immutable image digest from the completed
 manifest. `/api/updates/check` decides each target's `state` (up to date, release
 ready, commits behind, local changes, finish, manual, check failed, off, unknown),
-`can_apply`, `installed_unverified`, `manual_link`, and `target_version`; Web and
-the App only word those fields. Manual installations link to the releases page.
+`can_apply`, `installed_unverified`, `manual_link`, and `target_version`. Both clients
+word the target's `availability` and use it to decide whether to offer the apply action.
+They fall back to `state` and `can_apply` for servers that predate `availability`.
+Manual installations link to the releases page.
 Each target also carries `latest_release_tag` when known. It comes from the
 selected Web release, the Stable Agent release lookup, or the Agent release tags
 reachable from the Experimental branch tip. Web shows it when
@@ -333,6 +335,8 @@ entries as chips, and `output_tail` in a collapsed **Output** box under the acti
 `failure_summary` with one row per `failure_reasons` entry when the server sends them, else `detail`. **Restart now**
 is a symbol button named by the server's label. While reads fail, the reconnecting line names the read attempt in
 progress, counted on the client since the last answer.
+
+`waiting_for_restart` selects the waiting ring for the active step, including the wait before any blockers are listed.
 
 When an Agent mutation fails, the same operation stays active and non-dismissible at **Attempting recovery**
 through the existing coordinator's bounded retries and loaded-readiness checks. Its notification ID, baseline,

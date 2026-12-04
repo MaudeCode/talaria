@@ -43,7 +43,7 @@ const record = (id: string, phase: Phase, target: 'webui' | 'agent' = 'webui'): 
       id: stepId, label: phase === 'succeeded' && index === plan.ids.length - 1 ? plan.done : plan.labels[index]!,
       state: index < AT[phase] ? 'done' : index > AT[phase] ? 'pending' : failed ? 'failed' : 'active',
     })),
-    presents_dialog: presents, dialog_close: presents ? 'none' : phase === 'succeeded' ? 'auto' : 'close',
+    waiting_for_restart: false, presents_dialog: presents, dialog_close: presents ? 'none' : phase === 'succeeded' ? 'auto' : 'close',
   }
 }
 /** The Web update this tab started has finished while the tab still runs the old build: Reload is the dialog's only way out. */

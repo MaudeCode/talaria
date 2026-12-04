@@ -181,8 +181,7 @@ private struct UpdatingRecordContent: View {
             Text(verbatim: record.detail ?? record.message)
         } else {
             ForEach(steps) { step in
-                let node = UpdatingStepNode.Kind(state: step.state, waiting: record.phase == "waiting_for_idle"
-                    || record.restartWaitingFor?.isEmpty == false)
+                let node = UpdatingStepNode.Kind(state: step.state, waiting: record.isWaitingForRestart)
                 UpdatingStepRow(id: step.id, label: step.label, node: node, isLast: step.id == steps.last?.id,
                                 duration: step.state == "done" ? updatingDuration(from: step.startedAt, to: step.finishedAt) : nil) {
                     if step.state == "active" { activeDetail(step) }

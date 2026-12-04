@@ -56,6 +56,7 @@
           "state": "pending"
         }
       ],
+      "waiting_for_restart": false,
       "presents_dialog": true,
       "dialog_close": "none",
       "recovery": {
@@ -118,6 +119,7 @@
       "requires_interaction": true,
       "can_dismiss": false,
       "steps": [],
+      "waiting_for_restart": false,
       "presents_dialog": false,
       "dialog_close": "close"
     },
@@ -165,6 +167,7 @@
           "state": "done"
         }
       ],
+      "waiting_for_restart": false,
       "presents_dialog": false,
       "dialog_close": "auto"
     },
@@ -229,6 +232,7 @@
           "state": "pending"
         }
       ],
+      "waiting_for_restart": true,
       "presents_dialog": false,
       "dialog_close": "restart_later"
     },
@@ -257,6 +261,7 @@
       "requires_interaction": false,
       "can_dismiss": true,
       "steps": [],
+      "waiting_for_restart": false,
       "presents_dialog": false,
       "dialog_close": "close"
     },
@@ -288,6 +293,7 @@
       "requires_interaction": false,
       "can_dismiss": true,
       "steps": [],
+      "waiting_for_restart": false,
       "presents_dialog": false,
       "dialog_close": "close"
     }
@@ -341,6 +347,7 @@
         "state": "pending"
       }
     ],
+    "waiting_for_restart": false,
     "presents_dialog": true,
     "dialog_close": "none",
     "recovery": {

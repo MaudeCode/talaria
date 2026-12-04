@@ -12,7 +12,7 @@
  */
 import { backupPersistedStores } from '../sessions/storage/json-installation.js'
 export { backupPersistedStores, CHANNEL_SWITCH_BACKUPS } from '../sessions/storage/json-installation.js'
-import { UpdatesSummarySchema, WebUpdateChannelSchema, type AgentRecoveryState, type WebUpdateChannel, type RuntimeDescribe, type SidecarResult, type UpdateStepProgress } from '@maudecode/talaria-web-contracts'
+import { UpdatesSummarySchema, WebUpdateChannelSchema, type AgentRecoveryState, type UpdateAvailability, type WebUpdateChannel, type RuntimeDescribe, type SidecarResult, type UpdateStepProgress } from '@maudecode/talaria-web-contracts'
 import { z } from 'zod'
 import { readCapped } from '../http/capped.js'
 import { SidecarError } from '../sidecar/client.js'
@@ -2715,6 +2715,9 @@ export function updateTargetView(name: 'webui' | 'agent', target: Dict, off: boo
   const targetVersion = state === 'finish' || state === 'release_ready' || (state === 'manual' && info.release_based === true && (behind ?? 0) > 0) ? latest : null
   const latestReleaseTag = str(info.latest_release_tag)
   const canApply = ['release_ready', 'commits_behind', 'finish'].includes(state) && info.manual_update !== true && (info.no_git !== true || info.install_kind === 'npm')
+  const availability: UpdateAvailability = canApply ? 'available'
+    : state === 'release_ready' || state === 'commits_behind' || state === 'finish' || state === 'manual' || state === 'local_changes' ? 'on_server'
+    : state
   // TAL-946: every installable Stable release, newest first; all but the newest fold behind one disclosure.
   // TAL-2835: the newest version that keeps the installed Agent supported stays unfolded beside the newest.
   const versions = state === 'release_ready' && canApply && Array.isArray(info.versions) ? info.versions.map((v, i) => {
@@ -2723,7 +2726,7 @@ export function updateTargetView(name: 'webui' | 'agent', target: Dict, off: boo
   }) : []
   return {
     ...info, state,
-    can_apply: canApply,
+    can_apply: canApply, availability,
     versions, folded_count: versions.filter((v) => v.folded).length,
     // Stable Agent reports a bare 12-hex revision when its checkout sits on no release tag.
     installed_unverified: state === 'release_ready' && (!current || /^[0-9a-f]{12}$/.test(current)),

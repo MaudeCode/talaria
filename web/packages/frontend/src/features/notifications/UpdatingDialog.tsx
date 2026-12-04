@@ -136,7 +136,7 @@ export function UpdatingDialog({ target, row, message, lost, reconnecting, recon
   const text = row ? (steps.length === 0 && !finished ? row.message : null) : message ?? (unverified ? m.update_dialog_unverified() : lost ? m.update_dialog_waiting() : m.update_dialog_starting())
   const output = row?.output_tail ?? []
   const waits = row?.restart_waiting_for ?? []
-  const waiting = row?.phase === 'waiting_for_idle' || waits.length > 0
+  const waiting = row?.waiting_for_restart ?? (row?.phase === 'waiting_for_idle' || waits.length > 0)
   // One header control: Hide while the server says the update runs (`active`), else the way the server lets the dialog close; none while it closes itself.
   const header = close === 'close' ? <IconButton variant="ghost" label={m.close()} onClick={onClose}><X aria-hidden="true" /></IconButton>
     : close === 'restart_later' ? <IconButton variant="ghost" label={m.update_dialog_restart_later()} onClick={onClose}><Clock3 aria-hidden="true" /></IconButton>

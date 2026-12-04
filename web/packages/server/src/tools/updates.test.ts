@@ -3889,6 +3889,19 @@ describe('restart when safe', () => {
 })
 
 describe('update status view (TAL-559)', () => {
+  it.each([
+    ['finish', { metadata_repair: true }, true, 'available'],
+    ['release_ready', { behind: 1, release_based: true, no_git: true }, false, 'on_server'],
+    ['up_to_date', { behind: 0 }, false, 'up_to_date'],
+    ['check_failed', { error: 'fetch failed' }, false, 'check_failed'],
+    ['off', { ignored: true }, false, 'off'],
+    ['unknown', {}, false, 'unknown'],
+  ] as const)('publishes availability for %s', (state, info, can_apply, availability) => {
+    const view = updatesCheckView({ webui: info, agent: info })
+    const target = { state, can_apply, availability }
+    expect(view).toMatchObject({ webui: target, agent: target })
+  })
+
   const view = (name: 'webui' | 'agent', info: Dict, off = false): Dict => {
     const v = updateTargetView(name, info, off)
     return { state: v.state, can_apply: v.can_apply, installed_unverified: v.installed_unverified, manual_link: v.manual_link, target_version: v.target_version, summary_available: v.summary_available }
