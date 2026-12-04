@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { setImmediate as tick } from 'node:timers/promises';
-import test from 'node:test';
+import test, { after } from 'node:test';
 import { execFileSync } from 'node:child_process';
 import { chmodSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -9,17 +9,25 @@ import { fileURLToPath } from 'node:url';
 import { controlDuo, hubUrl, selectDevice, validatePng } from './duo-pose.mjs';
 
 const device = '00000000-0000-4000-8000-000000000001';
-const open = { screenId: 3, width: 2007, height: 2853, orientation: 'portrait', supportsHingeAngle: true, hingeAngle: 180, hingePose: 'open' };
-const closed = { ...open, screenId: 1, width: 1398, height: 2034, hingeAngle: 0, hingePose: 'closed' };
+const open = { screenId: 3, width: 2007, height: 2853, orientation: 'landscape_left', deviceOrientation: 'portrait', supportsHingeAngle: true, hingeAngle: 180, hingePose: 'open' };
+const closed = { ...open, screenId: 1, width: 1398, height: 2034, orientation: 'portrait', hingeAngle: 0, hingePose: 'closed' };
+// Every case reads the hub's token from this synthetic home, never the real one.
+const home = mkdtempSync(join(tmpdir(), 'duo-pose-home-'));
+const realHome = process.env.HOME;
+process.env.HOME = home;
+after(() => { process.env.HOME = realHome; rmSync(home, { recursive: true, force: true }); });
+// Ends a run the assertion left open, so a failed case never leaves its deadline timer behind.
+const settle = async (socket, result) => { socket.listeners.get('close')(); await result.catch(() => {}); };
 
-async function scenario(run, initial = open, admit = true) {
-  const original = globalThis.WebSocket;
+async function scenario(run, initial = open, admit = true, status = 200) {
+  const original = globalThis.WebSocket, originalFetch = globalThis.fetch, requests = [];
   let socket;
   class FakeSocket {
     listeners = new Map();
     sent = [];
-    constructor(url) {
+    constructor(url, options) {
       this.url = url;
+      this.options = options;
       socket = this;
       queueMicrotask(() => { this.emit(0x82, initial); if (admit) this.emit(0x83); });
     }
@@ -32,8 +40,9 @@ async function scenario(run, initial = open, admit = true) {
     close() {}
   }
   globalThis.WebSocket = FakeSocket;
-  try { await run(() => socket); }
-  finally { globalThis.WebSocket = original; }
+  globalThis.fetch = async (url, init) => { requests.push({ url, headers: init.headers }); return { status, body: null }; };
+  try { await run(() => socket, requests); }
+  finally { globalThis.WebSocket = original; globalThis.fetch = originalFetch; }
 }
 
 test('acknowledgement before panel handoff waits for the settled cover', async () => {
@@ -65,7 +74,7 @@ test('settled state before acknowledgement still needs the matching positive rep
 
 test('already-settled targets are no-ops', async () => {
   for (const [pose, state] of [['open', open], ['closed', closed], ['book', { ...open, hingeAngle: 90, hingePose: 'book' }],
-    ['rotate-right', { ...open, orientation: 'landscape_right' }]]) {
+    ['rotate-right', { ...open, hingePose: null, deviceOrientation: 'landscape-right' }]]) {
     await scenario(async socket => {
       assert.equal((await controlDuo('http://127.0.0.1:1', device, pose)).changed, false);
       assert.deepEqual(socket().sent, []);
@@ -73,60 +82,93 @@ test('already-settled targets are no-ops', async () => {
   }
 });
 
-test('rotate-right uses orientation framing and fresh state rather than a pose acknowledgement', async () => {
-  await scenario(async socket => {
-    const result = controlDuo('http://127.0.0.1:1', device, 'rotate-right', 1000);
-    await tick();
-    assert.deepEqual(socket().sent, [{ tag: 7, payload: { orientation: 'landscape_right' } }]);
-    socket().emit(0x82, { ...open, orientation: 'landscape_right' });
-    assert.equal((await result).orientation, 'landscape_right');
+// A turn is the device's, so the sensor names it the same on both panels. The hub takes the active panel's interface
+// orientation instead: the cover's landscapes mirror the sensor's, and the inner panel is mounted a quarter turn round.
+for (const [panel, pose, orientation, settled] of [[closed, 'rotate-right', 'landscape_left', 'landscape-right'],
+  [closed, 'rotate-left', 'landscape_right', 'landscape-left'],
+  [open, 'rotate-right', 'portrait_upside_down', 'landscape-right'],
+  [open, 'rotate-left', 'portrait', 'landscape-left']]) {
+  test(`${pose} on display ${panel.screenId} is confirmed by the native sensor, not a rotated framebuffer or an acknowledgement`, async () => {
+    await scenario(async socket => {
+      let finished = false;
+      const result = controlDuo('http://127.0.0.1:1', device, pose, 1000).then(state => { finished = true; return state; });
+      try {
+        await tick();
+        assert.deepEqual(socket().sent, [{ tag: 7, payload: { orientation } }]);
+        socket().emit(0x82, { ...panel, hingePose: null });
+        await tick();
+        assert.equal(finished, false, 'a fresh state from before the turn is not the turn');
+        socket().emit(0x82, { ...panel, hingePose: null, deviceOrientation: settled });
+        await tick();
+        assert.equal(finished, true, 'the sensor must confirm the turn while the app keeps its framebuffer');
+        assert.equal((await result).deviceOrientation, settled);
+      } finally { await settle(socket(), result); }
+    }, panel);
   });
-});
+}
 
-test('native sensor orientation confirms rotation even when the app locks its framebuffer', async () => {
-  await scenario(async socket => {
-    let completed = false;
-    const result = controlDuo('http://127.0.0.1:1', device, 'rotate-right').then(state => { completed = true; return state; });
-    await tick();
-    socket().emit(0x82, { ...open, physicalOrientation: 'landscape-right' });
-    await tick();
-    try { assert.equal(completed, true, 'native orientation must confirm rotation independently of app layout'); }
-    finally { socket().emit(0x82, { ...open, orientation: 'landscape_right', physicalOrientation: 'landscape-right' }); await result; }
-  }, { ...open, physicalOrientation: 'portrait' });
-});
+const tent = { ...closed, hingeAngle: 80, hingePose: 'tent', tableMode: true };
 
-const tent = { ...closed, width: 1398, height: 2034, hingeAngle: 80, hingePose: 'tent', orientation: 'landscape_left' };
-
-test('tent waits on the cover for its landscape screen', async () => {
+test('tent is confirmed by Table Mode on the cover, whatever the screen shows', async () => {
   await scenario(async socket => {
     let finished = false;
-    const result = controlDuo('http://127.0.0.1:1', device, 'tent').then(state => { finished = true; return state; });
-    await tick();
-    assert.deepEqual(socket().sent, [{ tag: 0x10, payload: { requestId: 1, command: { control: 'pose', value: 'tent' } } }]);
-    socket().emit(0x90, { requestId: 1, ok: true });
-    socket().emit(0x82, { ...tent, orientation: 'portrait' });
-    await tick();
-    assert.equal(finished, false, 'the hinge alone is not the stand');
-    socket().emit(0x82, tent);
-    assert.equal((await result).screenId, 1);
+    const result = controlDuo('http://127.0.0.1:1', device, 'tent', 1000).then(state => { finished = true; return state; });
+    try {
+      await tick();
+      assert.deepEqual(socket().sent, [{ tag: 0x10, payload: { requestId: 1, command: { control: 'pose', value: 'tent' } } }]);
+      socket().emit(0x90, { requestId: 1, ok: true });
+      socket().emit(0x82, { ...tent, tableMode: false });
+      await tick();
+      assert.equal(finished, false, 'the hinge alone is not the stand');
+      socket().emit(0x82, tent);
+      await tick();
+      assert.equal(finished, true, 'a portrait cover in Table Mode is the stand');
+    } finally { await settle(socket(), result); }
   }, closed);
 });
 
-test('rotations on the cover settle in the mirrored landscape', async () => {
-  for (const [pose, requested, settled] of [['rotate-left', 'landscape_left', 'landscape_right'],
-    ['rotate-right', 'landscape_right', 'landscape_left']]) {
-    await scenario(async socket => {
-      let finished = false;
-      const result = controlDuo('http://127.0.0.1:1', device, pose).then(state => { finished = true; return state; });
+test('a helper still loading its capabilities is waited for', async () => {
+  await scenario(async socket => {
+    const result = controlDuo('http://127.0.0.1:1', device, 'closed', 1000);
+    try {
       await tick();
-      assert.deepEqual(socket().sent, [{ tag: 7, payload: { orientation: requested } }]);
-      socket().emit(0x82, { ...tent, hingePose: null, orientation: requested });
-      await tick();
-      assert.equal(finished, false, `${pose} must not accept the requested name on the cover`);
-      socket().emit(0x82, { ...tent, hingePose: null, orientation: settled });
-      assert.equal((await result).orientation, settled);
-    }, { ...tent, orientation: 'portrait' });
-  }
+      assert.deepEqual(socket().sent, [], 'nothing is sent before the helper reports the hinge');
+      socket().emit(0x82, open);
+      assert.equal(socket().sent.length, 1);
+      socket().emit(0x90, { requestId: 1, ok: true });
+      socket().emit(0x82, closed);
+      assert.equal((await result).screenId, 1);
+    } finally { await settle(socket(), result); }
+  }, { ...open, supportsHingeAngle: undefined, hingeAngle: undefined, hingePose: undefined });
+});
+
+test('a helper that never reports the hinge fails as an unavailable backend', async () => {
+  await scenario(async () => {
+    await assert.rejects(controlDuo('http://127.0.0.1:1', device, 'closed', 25),
+      error => error.exitCode === 2 && /does not expose Duo hinge input/.test(error.message));
+  }, { ...open, supportsHingeAngle: undefined });
+});
+
+test("the hub's session token goes out as a bearer header on the capture bootstrap and the input socket", async () => {
+  const token = join(home, '.t3/userdata/device/hub/server-1.json');
+  mkdirSync(join(home, '.t3/userdata/device/hub'), { recursive: true });
+  writeFileSync(token, JSON.stringify({ pid: 1, port: 1, token: 'synthetic-session-token' }));
+  try {
+    for (const [origin, headers] of [['http://127.0.0.1:1', { authorization: 'Bearer synthetic-session-token' }], ['http://127.0.0.1:2', {}]]) {
+      await scenario(async (socket, requests) => {
+        await controlDuo(origin, device, 'open');
+        assert.deepEqual(requests, [{ url: `${origin}/vendor/serve-sim/helper/${device}/stream.mjpeg`, headers }]);
+        assert.deepEqual(socket().options?.headers, headers);
+      });
+    }
+    for (const status of [401, 403]) {
+      await scenario(async socket => {
+        await assert.rejects(controlDuo('http://127.0.0.1:1', device, 'open'),
+          error => error.exitCode === 2 && error.message === 'The local T3 hub requires authorization.');
+        assert.equal(socket(), undefined, 'a refused hub is never sent input');
+      }, open, true, status);
+    }
+  } finally { rmSync(token); }
 });
 
 test('refused, malformed, unsupported and disconnected input fail closed', async () => {
@@ -260,14 +302,18 @@ test('live leased Duo round trip and repeated targets', { skip: !process.env.DUO
   try {
     for (const pose of ['closed', 'open', 'closed', 'book', 'rotate-right', 'closed', 'tent', 'rotate-left', 'rotate-right']) {
       const screenshot = join(root, `${pose}.png`);
-      const invoke = () => JSON.parse(execFileSync(command, [udid, pose, '--screenshot', screenshot], { timeout: 30_000, encoding: 'utf8' }));
+      const invoke = () => JSON.parse(execFileSync(command, [udid, pose, '--screenshot', screenshot],
+        { timeout: 30_000, encoding: 'utf8', env: { ...process.env, HOME: realHome } }));
       const first = invoke();
       assert.equal(first.device, udid);
       assert.equal(first.pose, pose);
       assert.equal(first.screenId, first.hingeAngle < 90 ? 1 : 3);
       if (!pose.startsWith('rotate-')) assert.equal(first.hingeAngle, { closed: 0, tent: 80, open: 180, book: 90 }[pose]);
-      else assert.ok(first.orientation.startsWith('landscape'), `${pose} left the screen in ${first.orientation}`);
-      validatePng(readFileSync(screenshot), first.screenId);
+      else assert.equal(first.deviceOrientation, `landscape-${pose.slice(7)}`);
+      const png = readFileSync(screenshot);
+      validatePng(png, first.screenId);
+      // SpringBoard keeps the cover upright; the inner panel follows the turn, so its capture stands on end.
+      if (pose.startsWith('rotate-') && first.screenId === 3) assert.ok(png.readUInt32BE(16) < png.readUInt32BE(20), `${pose} left the inner panel on its side`);
       assert.equal(invoke().changed, false, `${pose} must be a no-op when repeated`);
       console.log(`verified ${pose}: display ${first.screenId}, ${first.width}x${first.height}; repeated request was a no-op`);
     }

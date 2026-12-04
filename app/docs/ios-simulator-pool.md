@@ -55,7 +55,10 @@ that shard with its reason. See
 uses the same local simulator backend as T3's 3D panel. Run Node 24 and open a
 simulator in T3 first. Accessibility trust and the Device Hub window are unnecessary.
 The command reads the running hub's port from
-`~/.t3/userdata/device/agent-device/hub.json`. For another existing local hub,
+`~/.t3/userdata/device/agent-device/hub.json`. T3 starts the hub with a session
+token; the command reads it from the hub's own
+`~/.t3/userdata/device/hub/server-<port>.json` and sends it as a bearer header on
+loopback. It is never printed. For another existing local hub,
 set `DUO_POSE_HUB_URL=http://127.0.0.1:<port>`. Remote origins, credentials,
 query strings, and redirects are refused. The command never starts or restarts T3.
 
@@ -78,11 +81,14 @@ scripts/test-duo-pose --live
 ```
 
 `booted` requires exactly one booted Duo. `tent` is Device Hub's Tent Stand
-preset: the cover at 80 degrees, its screen in landscape. `rotate-right` and
-`rotate-left` set the absolute native orientation `landscape_right` or
-`landscape_left`; on the cover each settles in the mirrored landscape, so the
-two reach both Tent Stand directions. Repeating any settled target sends no
-command.
+preset: the cover at 80 degrees, face down in Table Mode. Its screen turns to
+landscape only when the front app rotates. `rotate-right` and `rotate-left` turn
+the device a quarter turn, to the native sensor's `landscape-right` or
+`landscape-left`. The cover goes to landscape and the inner panel stands on end,
+669 by 951 points. After `book` a turn is the laptop posture; after `tent` the
+two reach both Tent Stand directions.
+`open`, `closed`, `book` and `tent` set the device upright again. Repeating any
+settled target sends no command.
 The result is JSON containing the device, requested pose, native state, and
 `changed`, which is false for a no-op. Each call captures and validates the active
 panel even without `--screenshot`. The screenshot option saves that verified PNG.
@@ -90,15 +96,19 @@ Display 1 is the 1398 by 2034 cover; display 3 is the 2007 by 2853 inner panel.
 Width and height can swap with orientation.
 
 This is an owner-approved, undocumented protocol, checked with T3's bundled
-expo-device-hub 0.15.3. The single transport in `scripts/duo-pose.mjs` handles
-input admission, pose requests, acknowledgements, and native state. An
+expo-device-hub 0.26.1. The single transport in `scripts/duo-pose.mjs` handles
+authorization, the capture bootstrap, input admission, pose requests,
+acknowledgements, and native state. A helper attaching to a simulator for the
+first time reports its hinge capability in a later state packet; the command
+waits for it. An
 acknowledgement can arrive before the display handoff: success waits for the
 requested hinge angle and active panel together. `open`, `closed`, `book` and
-`tent` require 180, 0, 90 and 80 degrees respectively; `tent` also waits for the
-cover's landscape screen. Rotation waits for a fresh native
-sensor orientation update; an orientation-locked app can keep its framebuffer
-unchanged. When the backend omits sensor orientation, its screen orientation is
-the verification field. Inactive panels can retain a framebuffer, so a successful
+`tent` require 180, 0, 90 and 80 degrees respectively; `tent` also waits for
+Table Mode. The hub's rotation request names the active panel's interface
+orientation, and the inner panel is mounted a quarter turn from the cover, so
+the command sends the one that produces the requested turn on that panel. It then
+waits for a fresh native sensor (`deviceOrientation`) update; an
+orientation-locked app can keep its framebuffer unchanged. Inactive panels can retain a framebuffer, so a successful
 screenshot of display 3 alone does not prove the phone is open. Protocol changes,
 refusals, disconnected input, and missing state fail verification. Input has a
 10-second deadline; simulator discovery, capture bootstrap, and PNG capture are
@@ -109,6 +119,16 @@ hinge capability, 3 for a missing or ambiguous booted Duo, 4 for failed pose or
 capture verification, and 64 for invalid arguments. `xcodebuild test` may close
 the Duo or select a clone when parallel testing is enabled; set the pose again
 on the actual test destination afterward.
+
+The hub sends input through CoreDevice. Exit 2 with `T3 cannot send input to
+this simulator` means `xcrun devicectl list devices` does not list the simulator:
+the per-user CoreDeviceService has stopped following CoreSimulator, and a
+deleted simulator still in that list confirms it. `pkill -x CoreDeviceService`
+restarts the service on the next request and can drop other sessions' device
+connections, so an agent asks the owner first. A simulator shut down and booted
+again while the hub serves it answers with the hub's recorded state while its
+panel never changes; the command reports that as an unverified pose. Create a
+new simulator instead.
 
 `scripts/test-duo-pose` runs only synthetic protocol tests and never consults a
 running simulator or T3 backend. Explicit `scripts/test-duo-pose --live`
