@@ -293,7 +293,7 @@ struct SettingsPaneView: View {
         case .navigation:
             NavigationSettingsView(server: server)
         case .speech:
-            SpeechSettingsView()
+            SpeechSettingsView(authManager: authManager, server: server)
         case .models:
             ModelsSettingsView(server: server)
         case .profiles:

@@ -121,6 +121,8 @@ final class SettingsNavigationTests: XCTestCase {
         for entry in SettingsIndex.allCases {
             let allowed: Set<SettingsCategory.Group>
             switch entry.scope {
+            // TAL-2859: the assistant voice sits on Speech beside the voice settings it pairs with, as on Web.
+            case .profile where entry.category == .speech: allowed = [.interface]
             case .profile: allowed = [.profile]
             case .server: allowed = [.server]
             // These device switches sit beside the server capabilities they expose (TAL-2381, TAL-1661).

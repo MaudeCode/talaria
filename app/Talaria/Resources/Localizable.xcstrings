@@ -225,6 +225,7 @@
         }
       }
     },
+    "%@ API key" : {},
     "%@ Open Talaria to continue." : {
       "localizations" : {
         "ar" : {
@@ -2939,6 +2940,7 @@
         }
       }
     },
+    "%@, fastest for Talk mode" : {},
     "%@: %@." : {},
     "%lld" : {
       "shouldTranslate" : false
@@ -14352,6 +14354,7 @@
         }
       }
     },
+    "Age" : {},
     "Age %@" : {},
     "Agent" : {
       "localizations" : {
@@ -19473,6 +19476,7 @@
         }
       }
     },
+    "Any" : {},
     "App" : {
       "localizations" : {
         "ar" : {
@@ -22667,6 +22671,7 @@
         }
       }
     },
+    "Assistant voice" : {},
     "Assistant, %@" : {
       "localizations" : {
         "ar" : {
@@ -34009,6 +34014,7 @@
         }
       }
     },
+    "Choose a voice" : {},
     "Choose another Status or refresh the Board." : {},
     "Choose archive" : {
       "localizations" : {
@@ -36775,6 +36781,7 @@
         }
       }
     },
+    "Clear voice search" : {},
     "Clears the selected project filter." : {
       "localizations" : {
         "ar" : {
@@ -55182,6 +55189,7 @@
         }
       }
     },
+    "Default voice" : {},
     "Delete" : {
       "localizations" : {
         "ar" : {
@@ -63018,6 +63026,7 @@
         }
       }
     },
+    "ElevenLabs voice ID" : {},
     "Empty output" : {
       "localizations" : {
         "ar" : {
@@ -63337,6 +63346,7 @@
         }
       }
     },
+    "Engine" : {},
     "Enrollment options for %@" : {},
     "Enter a commit message first." : {},
     "Enter a project name." : {
@@ -71770,6 +71780,7 @@
         }
       }
     },
+    "Female" : {},
     "Fetch" : {
       "localizations" : {
         "ar" : {
@@ -72952,6 +72963,7 @@
         }
       }
     },
+    "Filter voices" : {},
     "Filters sessions to this project." : {
       "localizations" : {
         "ar" : {
@@ -74763,6 +74775,7 @@
         }
       }
     },
+    "Gender" : {},
     "Generated a video" : {
       "localizations" : {
         "ar" : {
@@ -82682,6 +82695,7 @@
         }
       }
     },
+    "Language" : {},
     "Last" : {
       "localizations" : {
         "ar" : {
@@ -86721,6 +86735,7 @@
         }
       }
     },
+    "Loading assistant voice…" : {},
     "Loading attachment..." : {
       "localizations" : {
         "ar" : {
@@ -88524,6 +88539,7 @@
         }
       }
     },
+    "Loading voices…" : {},
     "Loading…" : {
       "localizations" : {
         "ar" : {
@@ -90115,6 +90131,7 @@
         }
       }
     },
+    "Male" : {},
     "Manage" : {
       "localizations" : {
         "ar" : {
@@ -93615,6 +93632,7 @@
         }
       }
     },
+    "Middle-aged" : {},
     "Minimal" : {
       "localizations" : {
         "ar" : {
@@ -95099,6 +95117,7 @@
         }
       }
     },
+    "More voices" : {},
     "More, filters active" : {
       "localizations" : {
         "ar" : {
@@ -95629,6 +95648,7 @@
         }
       }
     },
+    "My voices" : {},
     "Name" : {
       "localizations" : {
         "ar" : {
@@ -96592,6 +96612,7 @@
       }
     },
     "Needs you" : {},
+    "Neutral" : {},
     "Never" : {
       "localizations" : {
         "ar" : {
@@ -97655,6 +97676,7 @@
       }
     },
     "New chat in ${profile}" : {},
+    "New key" : {},
     "New profile" : {
       "localizations" : {
         "ar" : {
@@ -102960,6 +102982,7 @@
         }
       }
     },
+    "No voices match." : {},
     "None" : {
       "localizations" : {
         "ar" : {
@@ -105195,6 +105218,7 @@
         }
       }
     },
+    "Old" : {},
     "On" : {
       "localizations" : {
         "ar" : {
@@ -112047,7 +112071,9 @@
       }
     },
     "Play %@" : {},
+    "Play a sample of the assistant voice" : {},
     "Play audio" : {},
+    "Play the %@ preview" : {},
     "Playback position" : {},
     "Playback position for %@" : {},
     "Playback speed" : {},
@@ -125367,6 +125393,7 @@
         }
       }
     },
+    "Remove key" : {},
     "Remove server" : {
       "localizations" : {
         "ar" : {
@@ -125473,6 +125500,7 @@
         }
       }
     },
+    "Remove the %@ key?" : {},
     "Remove this server?" : {
       "localizations" : {
         "ar" : {
@@ -126919,6 +126947,7 @@
         }
       }
     },
+    "Replace key" : {},
     "Replace recovery backup?" : {
       "localizations" : {
         "de" : {
@@ -132968,7 +132997,9 @@
         }
       }
     },
+    "Save key" : {},
     "Save media to Photos" : {},
+    "Save voice" : {},
     "Saved" : {
       "localizations" : {
         "ar" : {
@@ -137082,6 +137113,7 @@
         }
       }
     },
+    "Search voices" : {},
     "Searched past chats" : {
       "localizations" : {
         "ar" : {
@@ -144924,6 +144956,7 @@
         }
       }
     },
+    "Set key" : {},
     "Set or inspect a persistent goal" : {
       "localizations" : {
         "ar" : {
@@ -152620,6 +152653,7 @@
       }
     },
     "Something went wrong reaching the server. Try again in a moment." : {},
+    "Source" : {},
     "Source: local session metadata fallback." : {
       "localizations" : {
         "ar" : {
@@ -156999,6 +157033,7 @@
         }
       }
     },
+    "Stop the %@ preview" : {},
     "Stop the current response" : {
       "localizations" : {
         "ar" : {
@@ -157317,6 +157352,7 @@
         }
       }
     },
+    "Stop the sample" : {},
     "Stop voice input" : {
       "localizations" : {
         "ar" : {
@@ -164166,6 +164202,7 @@
         }
       }
     },
+    "The key is deleted from this profile's .env file." : {},
     "The main profile can supply API keys, account logins, model and voice settings. A model you select here takes precedence." : {
       "localizations" : {
         "ar" : {
@@ -173993,6 +174030,7 @@
         }
       }
     },
+    "This clip couldn't play." : {},
     "This command is not available in the mobile app." : {
       "localizations" : {
         "ar" : {
@@ -175091,6 +175129,7 @@
         }
       }
     },
+    "This is how replies will sound." : {},
     "This may start up to %lld workers and consume API budget." : {
       "localizations" : {
         "ar" : {
@@ -194015,6 +194054,8 @@
         }
       }
     },
+    "Voice" : {},
+    "Voice Library" : {},
     "Voice input" : {
       "localizations" : {
         "ar" : {
@@ -194652,6 +194693,7 @@
         }
       }
     },
+    "Voices" : {},
     "Wait before sending another test." : {
       "localizations" : {
         "ar" : {
@@ -201356,6 +201398,7 @@
       }
     },
     "You're up to date" : {},
+    "Young" : {},
     "Your Hermes Web UI stays on hardware you control." : {
       "localizations" : {
         "ar" : {

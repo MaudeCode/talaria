@@ -37,3 +37,13 @@ extension SettingsSection where Header == SidebarSectionHeader<EmptyView> {
         self.help = help.map { SettingsSectionHelp(title: title, message: $0) }
     }
 }
+
+extension SettingsSection {
+    /// A titled group whose header carries the group's own icon actions (§12), such as Assistant voice's sample.
+    init<Trailing: View>(title: String, @ViewBuilder content: () -> Content, @ViewBuilder trailing: () -> Trailing)
+    where Header == SidebarSectionHeader<Trailing> {
+        let actions = trailing()
+        self.init(content: content, header: { SidebarSectionHeader(title: title) { actions } })
+        indexSectionTitle = title
+    }
+}

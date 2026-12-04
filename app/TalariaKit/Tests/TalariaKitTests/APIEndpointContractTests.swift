@@ -403,6 +403,14 @@ final class ContractReadinessTests: APIClientTestCase {
             .init(name: "export json", endpoint: .exportSession(sessionID: "abc-123", format: .json), path: "/api/session/export",
                   query: ["session_id": "abc-123", "format": "json"]),
             .init(name: "transcribe capability", endpoint: .transcribeCapability, path: "/api/transcribe/capability"),
+            .init(name: "speech voice", endpoint: .speechVoice, path: "/api/speech/voice"),
+            .init(name: "speech voice key", endpoint: .speechVoiceKey, path: "/api/speech/voice/key"),
+            .init(
+                name: "speech voices",
+                endpoint: .speechVoices(SpeechVoicesQuery(source: .library, query: "calm", gender: "female", page: "2")),
+                path: "/api/speech/voices",
+                query: ["source": "library", "query": "calm", "gender": "female", "page": "2"]
+            ),
             .init(name: "transcribe warm", endpoint: .transcribeWarm, path: "/api/transcribe/warm")
         ]
 

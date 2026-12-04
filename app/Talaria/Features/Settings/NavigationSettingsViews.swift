@@ -108,6 +108,8 @@ struct NavigationSettingsView: View {
 }
 
 struct SpeechSettingsView: View {
+    @Bindable var authManager: AuthManager
+    let server: URL
     @AppStorage(ComposerSTTProviderPreference.storageKey) private var sttProviderPreferenceRawValue =
         ComposerSTTProviderPreference.defaultValue.rawValue
 
@@ -127,6 +129,7 @@ struct SpeechSettingsView: View {
                     }
                 }
             }
+            AssistantVoiceSection(server: server, canManage: authManager.canManageServer(on: server))
         }
     }
 }

@@ -219,6 +219,9 @@ public enum Endpoint: Sendable {
     case transcribeWarm
     case tts
     case speechPrepare
+    case speechVoice
+    case speechVoiceKey
+    case speechVoices(SpeechVoicesQuery)
 
     var path: String {
         switch self {
@@ -619,6 +622,12 @@ public enum Endpoint: Sendable {
             return "/api/tts"
         case .speechPrepare:
             return "/api/speech/prepare"
+        case .speechVoice:
+            return "/api/speech/voice"
+        case .speechVoiceKey:
+            return "/api/speech/voice/key"
+        case .speechVoices:
+            return "/api/speech/voices"
         }
     }
 
@@ -636,6 +645,8 @@ public enum Endpoint: Sendable {
             return profile.map { [URLQueryItem(name: "profile", value: $0)] } ?? []
         case let .logs(file, tail):
             return [URLQueryItem(name: "file", value: file), URLQueryItem(name: "tail", value: String(tail))]
+        case let .speechVoices(query):
+            return query.queryItems
         case let .sessionStream(sessionID):
             return [URLQueryItem(name: "session_id", value: sessionID)]
         case let .sessions(includeArchived, archivedLimit, visibility):

@@ -31,10 +31,13 @@ public final class ServerSettingsStore {
     public private(set) var isLoading = false
 
     private var overrides: [String: (id: UUID, apply: (inout SettingsResponse) -> Void)] = [:]
+    /// TAL-2859: one per voice field (engine, key, voice, model), so a write to one never displaces another's.
+    private var voiceOverrides: [String: (id: UUID, apply: (inout SpeechVoice) -> Void)] = [:]
     private var toolsetOverrides: [String: (id: UUID, enabled: Bool)] = [:]
     private var unresolved: [UUID: PartialKeyPath<ServerSettingsStore>] = [:]
     private var toolsetGeneration = 0
     private var overviewGeneration = 0
+    private var speechVoiceGeneration = 0
     private var generation = 0
     private var pendingWrites = 0
     private var didLoad = false
@@ -49,6 +52,18 @@ public final class ServerSettingsStore {
         for patch in overrides.values { patch.apply(&result) }
         return result
     }
+
+    /// TAL-2859: the profile's speaking voice with the user's own unconfirmed choices applied (optimistic update with
+    /// rollback); nil until read, on an older server and after a failed read.
+    public var speechVoice: SpeechVoice? {
+        guard var result = confirmedSpeechVoice else { return nil }
+        for patch in voiceOverrides.values { patch.apply(&result) }
+        return result
+    }
+    public private(set) var confirmedSpeechVoice: SpeechVoice?
+    /// The voice read's own outcome: loading until the first answer, `unsupported` on a server without the route.
+    public private(set) var speechVoicePhase = SpeechVoicePhase.loading
+    public enum SpeechVoicePhase: Equatable, Sendable { case loading, loaded, unsupported, failed(String) }
 
     public var showsTools: Bool {
         settings?.agentApprovals != nil || toolsetCatalog?.toolsets.contains {
@@ -126,6 +141,58 @@ public final class ServerSettingsStore {
         } catch {
             guard toolsetGeneration == current, !APIError.isCancellation(error) else { return }
             errorMessage = error.localizedDescription
+        }
+    }
+
+    public func loadSpeechVoice() async {
+        while pendingWrites > 0 { await writeTask?.value }
+        speechVoiceGeneration += 1
+        let current = speechVoiceGeneration
+        do {
+            let voice = try await client.speechVoice()
+            guard speechVoiceGeneration == current else { return }
+            confirmedSpeechVoice = voice
+            speechVoicePhase = .loaded
+            clearResolvedOverrides(for: \.confirmedSpeechVoice)
+        } catch {
+            guard speechVoiceGeneration == current, !APIError.isCancellation(error) else { return }
+            if case APIError.http(404, _) = error { speechVoicePhase = .unsupported }
+            else if confirmedSpeechVoice == nil { speechVoicePhase = .failed(error.localizedDescription) }
+        }
+    }
+
+    @discardableResult
+    public func setSpeechEngine(_ provider: String) -> Task<Void, Never> {
+        saveVoice("provider", { $0.provider = provider }) { try await self.client.setSpeechVoice(SpeechVoiceChange(provider: provider)) }
+    }
+
+    /// `name` is the one voice search showed; a typed ID has none.
+    @discardableResult
+    public func setSpeechVoice(id: String, name: String?) -> Task<Void, Never> {
+        saveVoice("voice", { $0.voiceId = id; $0.voiceName = name }) {
+            try await self.client.setSpeechVoice(SpeechVoiceChange(voiceId: id, voiceName: name))
+        }
+    }
+
+    @discardableResult
+    public func setSpeechModel(_ modelID: String) -> Task<Void, Never> {
+        saveVoice("model", { $0.modelId = modelID }) { try await self.client.setSpeechVoice(SpeechVoiceChange(modelId: modelID)) }
+    }
+
+    /// Saves (`key`) or removes (`nil`) the engine's key; the page shows only whether one is set.
+    @discardableResult
+    public func setSpeechKey(_ key: String?) -> Task<Void, Never> {
+        saveVoice("key", { $0.keySet = key != nil }) { try await self.client.setSpeechKey(key) }
+    }
+
+    private func saveVoice(
+        _ field: String, _ apply: @escaping (inout SpeechVoice) -> Void, write: @escaping () async throws -> SpeechVoice
+    ) -> Task<Void, Never> {
+        let id = UUID()
+        voiceOverrides[field] = (id, apply)
+        speechVoiceGeneration += 1
+        return enqueueWrite(id, snapshot: \.confirmedSpeechVoice) { try await write() } reconcile: {
+            try await self.client.speechVoice()
         }
     }
 
@@ -271,6 +338,7 @@ public final class ServerSettingsStore {
     private func clearOverride(_ id: UUID) {
         overrides = overrides.filter { $0.value.id != id }
         toolsetOverrides = toolsetOverrides.filter { $0.value.id != id }
+        voiceOverrides = voiceOverrides.filter { $0.value.id != id }
         unresolved.removeValue(forKey: id)
     }
 

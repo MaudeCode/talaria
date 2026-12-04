@@ -64,6 +64,10 @@ public enum SettingsIndex: String, CaseIterable, Identifiable, Sendable {
     case notificationsCriticalAlerts = "settings-notifications-critical-alerts"
     case notificationsTimeSensitive = "settings-notifications-time-sensitive"
     case speechDictationProvider = "settings-speech-dictation-provider"
+    case speechAssistantEngine = "settings-speech-assistant-engine"
+    case speechAssistantKey = "settings-speech-assistant-key"
+    case speechAssistantVoice = "settings-speech-assistant-voice"
+    case speechAssistantModel = "settings-speech-assistant-model"
     case modelsDefaultModel = "settings-models-default-model"
     case modelsDefaultReasoning = "settings-models-default-reasoning"
     case modelsShowThinking = "settings-models-show-thinking"
@@ -208,7 +212,8 @@ public enum SettingsIndex: String, CaseIterable, Identifiable, Sendable {
 
     public func owns(identifier: String) -> Bool {
         if [.profilesList, .serversList, .widgetProfilesSaved].contains(self) { return identifier.hasPrefix(id) }
-        if [.systemTalariaWeb, .systemHermesAgent, .modelsFallbackModels].contains(self) { return identifier == id || identifier.hasPrefix(id + "-") }
+        if [.systemTalariaWeb, .systemHermesAgent, .modelsFallbackModels, .speechAssistantEngine, .speechAssistantKey, .speechAssistantVoice]
+            .contains(self) { return identifier == id || identifier.hasPrefix(id + "-") }
         return identifier == id
     }
 
@@ -298,6 +303,11 @@ public enum SettingsIndex: String, CaseIterable, Identifiable, Sendable {
         case .notificationsCriticalAlerts: .init(category: .notificationsAndHaptics, section: "Provider quotas", title: "Critical alerts", scope: .synced)
         case .notificationsTimeSensitive: .init(category: .notificationsAndHaptics, section: "Provider quotas", title: "Time Sensitive", scope: .synced)
         case .speechDictationProvider: .init(category: .speech, section: "Speech", title: "Dictation provider", scope: .synced)
+        // TAL-2859: the profile's speaking voice, its Agent config and `.env`.
+        case .speechAssistantEngine: .init(category: .speech, section: "Assistant voice", title: "Engine", scope: .profile)
+        case .speechAssistantKey: .init(category: .speech, section: "Assistant voice", title: "API key", scope: .profile)
+        case .speechAssistantVoice: .init(category: .speech, section: "Assistant voice", title: "Voice", scope: .profile)
+        case .speechAssistantModel: .init(category: .speech, section: "Assistant voice", title: "Model", scope: .profile)
         case .modelsDefaultModel: .init(category: .models, section: "Models", title: "Default model", scope: .profile)
         case .modelsDefaultReasoning: .init(category: .models, section: "Models", title: "Default reasoning", scope: .profile)
         case .modelsShowThinking: .init(category: .models, section: "Models", title: "Show thinking", scope: .profile)

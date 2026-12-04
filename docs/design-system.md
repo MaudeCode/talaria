@@ -234,6 +234,11 @@ The App's Screen switch sits in Server › System with the capability it control
 The Feedback on Screenshot switch sits in the same page's Feedback section,
 beside Send Feedback. Both switches store their preferences on this device.
 
+The Assistant voice group (engine, API key, voice and model) sits in Interface ›
+Speech on both clients, beside the dictation and listening settings it pairs
+with, though it writes the profile's `config.yaml` and `.env` (TAL-2854,
+TAL-2859).
+
 ## 12. Settings and forms
 
 On Web, a Settings page is the section heading (`SettingsSection`) and a column of

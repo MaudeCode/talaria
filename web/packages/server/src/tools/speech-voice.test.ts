@@ -1,6 +1,6 @@
 /** TAL-2854: Settings › Speech's voice view, its writes to the Agent config and `.env`, and ElevenLabs voice search. */
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { FakeSidecar } from '../sidecar/fake.js'
 import { SidecarError } from '../sidecar/client.js'
@@ -8,6 +8,9 @@ import { bootTestServer, type TestServer } from '../test/harness.js'
 
 type Json = Record<string, unknown>
 const KEY = 'synthetic-eleven-key'
+/** The shared exchange the App decodes (TAL-2859): this server's view and one page of the recorded Agent search. */
+const shared = JSON.parse(readFileSync(resolve(import.meta.dirname, '../../../../../contracts/fixtures/speech-voice.json'), 'utf8')) as { voice: Json; voices: Json }
+const recordedSearch = (JSON.parse(readFileSync(resolve(import.meta.dirname, '../../../contracts/fixtures/sidecar/tts.json'), 'utf8')) as Record<string, { result: Json }[]>)['tts.voices']?.[0]?.result
 const PROVIDERS = [{ id: 'edge', label: 'Edge TTS' }, { id: 'elevenlabs', label: 'ElevenLabs' }, { id: 'piper', label: 'Piper (local)' }]
 
 describe('speaking voice', () => {
@@ -79,6 +82,14 @@ describe('speaking voice', () => {
     expect(await read(await post('/api/speech/voice', { provider: 'elevenlabs', model_id: 'eleven_v9' }))).toMatchObject({ status: 400 })
     expect(config).toEqual(before)
     expect(envFile()).not.toContain(KEY)
+  })
+
+  it('answers the shared speech-voice fixture the App decodes (TAL-2859)', async () => {
+    config = { tts: { provider: 'elevenlabs' } }
+    await post('/api/speech/voice/key', { api_key: KEY })
+    expect((await read(await post('/api/speech/voice', { voice_id: 'synthetic-voice-1', voice_name: 'Rachel', model_id: 'eleven_flash_v2_5' }))).body).toEqual(shared.voice)
+    sidecar.respond('tts.voices', () => recordedSearch as never)
+    expect((await read(await s.get('/api/speech/voices?source=library'))).body).toEqual(shared.voices)
   })
 
   it('passes the search to the sidecar and maps its refusals', async () => {
