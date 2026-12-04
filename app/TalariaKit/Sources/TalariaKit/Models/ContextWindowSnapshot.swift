@@ -153,6 +153,36 @@ public enum ContextWindowFormatter {
         return cost.formattedCost(precision: 4, locale: locale)
     }
 
+    /// The context popover's prompt-cache row (TAL-2864): "Warm · 12m", "Warm · <1m" or "Cold"; nil without a state.
+    public static func promptCacheLabel(from snapshot: ContextWindowSnapshot, now: ContinuousClock.Instant = .now, locale: Locale = .current) -> String? {
+        promptCacheWords(snapshot, now: now, locale: locale)?.row
+    }
+
+    /// The same state as the context ring's VoiceOver words.
+    public static func promptCacheSpokenLabel(from snapshot: ContextWindowSnapshot, now: ContinuousClock.Instant = .now, locale: Locale = .current) -> String? {
+        promptCacheWords(snapshot, now: now, locale: locale)?.spoken
+    }
+
+    private static func promptCacheWords(_ snapshot: ContextWindowSnapshot, now: ContinuousClock.Instant, locale: Locale) -> (row: String, spoken: String)? {
+        switch snapshot.promptCache {
+        case nil:
+            return nil
+        case .cold:
+            return (String(localized: "Cold"), String(localized: "Prompt cache cold"))
+        case .live(let deadline):
+            // At zero, keep the server's live state until it sends a new state.
+            let minutes = max(0, now.duration(to: deadline).components.seconds / 60)
+            let duration = Duration.seconds(max(1, minutes) * 60)
+            let units: Set<Duration.UnitsFormatStyle.Unit> = minutes >= 60 ? [.hours, .minutes] : [.minutes]
+            let compact = duration.formatted(.units(allowed: units, width: .narrow).locale(locale))
+            let wide = duration.formatted(.units(allowed: units, width: .wide).locale(locale))
+            guard minutes > 0 else {
+                return (String(localized: "Warm · \("<" + compact)"), String(localized: "Prompt cache warm for less than a minute"))
+            }
+            return (String(localized: "Warm · \(compact)"), String(localized: "Prompt cache warm for about \(wide)"))
+        }
+    }
+
     static func formatTokens(_ count: Int, locale: Locale = .current) -> String {
         let style = FloatingPointFormatStyle<Double>.number
             .precision(.fractionLength(1)).grouping(.never).locale(locale)

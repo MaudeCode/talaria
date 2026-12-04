@@ -101,6 +101,10 @@ final class ComposerChipLayoutTests: XCTestCase {
             if variant.name == "duo-inner" {
                 XCTAssertTrue(HostedAccessibility.activate(cold))
                 _ = try await requireElement(in: window, label: "64.0K / 128.0K")
+                // The ring carries no cache label; the open popover's row says it and follows the server's state.
+                _ = try await requireElement(in: window, label: "Prompt cache, Cold")
+                try await load(["state": "live", "remaining_seconds": 750])
+                _ = try await requireElement(in: window, label: "Prompt cache, Warm · 12m")
                 attachHostedScreenshot(window, name: "composer-cache-detail-duo-inner")
             }
         }

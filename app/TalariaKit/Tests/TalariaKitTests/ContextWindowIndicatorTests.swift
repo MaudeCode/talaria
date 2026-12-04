@@ -86,6 +86,27 @@ final class ContextWindowIndicatorTests: XCTestCase {
         XCTAssertEqual(ContextWindowFormatter.tokensLabel(from: snapshot), "Unavailable")
     }
 
+    func testPromptCacheLabelsCountDownToTheMinuteAndHoldAtZero() {
+        let now = ContinuousClock.now
+        let en = Locale(identifier: "en_US")
+        func labels(_ cache: PromptCacheStatus?) -> [String?] {
+            let snapshot = ContextWindowSnapshot(
+                contextUsedTokens: nil, contextWindowTokens: nil, contextUsagePercent: nil, thresholdTokens: nil,
+                inputTokens: nil, outputTokens: nil, estimatedCost: nil, promptCache: cache
+            )
+            return [
+                ContextWindowFormatter.promptCacheLabel(from: snapshot, now: now, locale: en),
+                ContextWindowFormatter.promptCacheSpokenLabel(from: snapshot, now: now, locale: en),
+            ]
+        }
+
+        XCTAssertEqual(labels(.live(until: now.advanced(by: .seconds(750)))), ["Warm · 12m", "Prompt cache warm for about 12 minutes"])
+        XCTAssertEqual(labels(.live(until: now.advanced(by: .seconds(30)))), ["Warm · <1m", "Prompt cache warm for less than a minute"])
+        XCTAssertEqual(labels(.live(until: now.advanced(by: .seconds(-5)))), ["Warm · <1m", "Prompt cache warm for less than a minute"])
+        XCTAssertEqual(labels(.cold), ["Cold", "Prompt cache cold"])
+        XCTAssertEqual(labels(nil), [nil, nil])
+    }
+
     func testThresholdLabelReturnsUnavailableWhenMissing() {
         let snapshot = makeSnapshot(used: 1_000, window: 128_000)
 

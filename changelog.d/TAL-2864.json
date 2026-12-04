@@ -1,0 +1,10 @@
+{
+  "entries": [
+    {
+      "category": "Changed",
+      "summary": "The composer's context ring turns the accent colour while the prompt cache is warm; tap it for the time left.",
+      "highlight": false,
+      "announce": false
+    }
+  ]
+}
