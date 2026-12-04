@@ -65,6 +65,8 @@ public protocol TalkConversation: AnyObject {
     /// once, when it ends on its own; `stopTalkAudio()` does not run it.
     func playTalkAudio(_ player: any ListenAudioPlaying, onFinish: @escaping @MainActor () -> Void) -> Bool
     func stopTalkAudio()
+    /// Stops the running turn through the composer's Stop, for a reply the user talked over (TAL-2857).
+    func stopTalkTurn()
     /// The chat's server speech.
     var talkSpeech: any TalkSpeechProviding { get }
 }
@@ -72,11 +74,16 @@ public protocol TalkConversation: AnyObject {
 /// Speech recognition for a spoken turn: the composer's dictation owner (`ComposerVoiceInputController`).
 @MainActor
 public protocol TalkRecognizing: AnyObject {
-    /// Starts capture without touching any draft. Throws `TalkCaptureError` when it cannot.
-    func startTalkCapture() async throws
+    /// Starts capture without touching any draft. Throws `TalkCaptureError` when it cannot. With `replaying`, an open
+    /// monitor's microphone becomes the capture and its last `replaying` of audio is heard first, so the words that
+    /// interrupted a reply reach recognition (TAL-2857); otherwise any monitor closes first.
+    func startTalkCapture(replaying: Duration?) async throws
+    /// Opens the microphone while a reply is prepared and played, so speaking can interrupt it (TAL-2857). Its level is
+    /// `talkInputLevel`; `startTalkCapture(replaying:)` takes it over and `cancelTalkCapture()` closes it.
+    func startTalkMonitor() throws
     /// Recognized text so far; servers that transcribe after the turn report it from `finishTalkCapture()`.
     var talkTranscript: String { get }
-    /// The microphone's level, 0 to 1.
+    /// The microphone's level, 0 to 1, while capturing or monitoring.
     var talkInputLevel: Double { get }
     /// Capture stopped on its own before the turn finished: a recognition error or the engine's final result.
     var talkCaptureHasStopped: Bool { get }
@@ -84,6 +91,7 @@ public protocol TalkRecognizing: AnyObject {
     var talkCaptureFailure: String? { get }
     /// Stops capture and returns the turn's text, empty when nothing was recognized.
     func finishTalkCapture() async -> String
+    /// Stops capture and closes any monitor.
     func cancelTalkCapture()
 }
 
@@ -147,15 +155,21 @@ public protocol TalkThinkingTonePlaying: AnyObject {
 public struct TalkTiming: Decodable, Equatable, Sendable {
     public var endOfSpeechMilliseconds: Int
     public var thinkingSound: Bool
+    /// Speaking while a reply plays stops it (TAL-2857); nil when `talk.barge_in` is off or absent, as on Web.
+    public var bargeIn: TalkBargeInTiming?
 
+    /// Barge-in waits for a server that sends `talk.barge_in`, as on Web.
     public static let agentDefaults = TalkTiming(endOfSpeechMilliseconds: 3000, thinkingSound: true)
 
-    public init(endOfSpeechMilliseconds: Int, thinkingSound: Bool) {
+    public init(endOfSpeechMilliseconds: Int, thinkingSound: Bool, bargeIn: TalkBargeInTiming? = nil) {
         self.endOfSpeechMilliseconds = endOfSpeechMilliseconds
         self.thinkingSound = thinkingSound
+        self.bargeIn = bargeIn
     }
 
-    private enum CodingKeys: String, CodingKey { case endOfSpeechMs, thinkingSound }
+    private enum CodingKeys: String, CodingKey {
+        case endOfSpeechMs, thinkingSound, bargeIn, bargeInGraceMs, bargeInThresholdMultiplier
+    }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -163,5 +177,12 @@ public struct TalkTiming: Decodable, Equatable, Sendable {
         endOfSpeechMilliseconds = container.decodeLossyIntIfPresent(forKey: .endOfSpeechMs)
             .map { max(0, $0) } ?? defaults.endOfSpeechMilliseconds
         thinkingSound = container.decodeLossyBoolIfPresent(forKey: .thinkingSound) ?? defaults.thinkingSound
+        let agent = TalkBargeInTiming.agentDefaults
+        bargeIn = container.decodeLossyBoolIfPresent(forKey: .bargeIn) == true ? TalkBargeInTiming(
+            graceMilliseconds: container.decodeLossyIntIfPresent(forKey: .bargeInGraceMs).map { max(0, $0) }
+                ?? agent.graceMilliseconds,
+            thresholdMultiplier: container.decodeLossyDoubleIfPresent(forKey: .bargeInThresholdMultiplier)
+                .map { max(0, $0) } ?? agent.thresholdMultiplier
+        ) : nil
     }
 }

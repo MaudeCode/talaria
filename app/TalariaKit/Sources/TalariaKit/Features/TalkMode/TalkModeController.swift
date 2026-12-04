@@ -36,6 +36,8 @@ public final class TalkModeController {
     /// Microphone level that counts as a voice.
     static let voiceThreshold = 0.18
     static let silenceTick: Duration = .milliseconds(100)
+    /// How often the barge-in microphone's level is read while a reply is prepared and played (TAL-2857).
+    static let bargeInTick: Duration = .milliseconds(20)
     static var playbackFailure: String { String(localized: "Talk mode couldn't play the reply.") }
     /// Captures in a row that may stop on their own with nothing heard before Talk mode gives up on the microphone.
     static let silentCaptureStopLimit = 3
@@ -58,6 +60,11 @@ public final class TalkModeController {
     @ObservationIgnored private var work: Task<Void, Never>?
     @ObservationIgnored private var speechFeed: Task<Void, Never>?
     @ObservationIgnored private var activePlayer: (any ListenAudioPlaying)?
+    /// From the send until the reply has played, the open microphone listens for the user talking over it (TAL-2857).
+    @ObservationIgnored private var bargeInWatch: Task<Void, Never>?
+    @ObservationIgnored private var bargeInDetector: TalkBargeInDetector?
+    /// Time on the barge-in watch's clock, counted in its ticks.
+    @ObservationIgnored private var bargeInTime = Duration.zero
     @ObservationIgnored private var mutedByInterruption = false
     @ObservationIgnored private var spokeAttentionNotice = false
 
@@ -167,15 +174,17 @@ public final class TalkModeController {
 
     // MARK: - Listening
 
-    private func listen(_ generation: Int, silentStops: Int = 0) async {
+    /// `replaying` is how much of the barge-in microphone's audio, up to now, belongs to this turn.
+    private func listen(_ generation: Int, silentStops: Int = 0, replaying: Duration? = nil) async {
         guard self.generation == generation, isActive, let recognizer, !endedByAppLock() else { return }
+        disarmBargeIn()
         thinkingTone.stop()
         state = .listening
         caption = ""
         captionIsDimmed = false
         isVoiced = false
         do {
-            try await recognizer.startTalkCapture()
+            try await recognizer.startTalkCapture(replaying: replaying)
         } catch let error as TalkCaptureError {
             guard self.generation == generation else { return }
             switch error {
@@ -187,15 +196,16 @@ public final class TalkModeController {
             return end(.failed(error.localizedDescription))
         }
         guard self.generation == generation else { return recognizer.cancelTalkCapture() }
-        await watchForEndOfSpeech(generation, silentStops: silentStops)
+        // Replayed audio holds the interrupting words, so the turn has been heard even before any transcript arrives.
+        await watchForEndOfSpeech(generation, silentStops: silentStops, heard: replaying != nil)
     }
 
     /// Counts quiet time after something was heard; a pause as long as the Agent's end-of-speech time ends the turn.
     /// Capture that stops on its own (a recognition error or the engine's final result) sends what it heard at once, or
     /// listens again when it heard nothing; repeated silent stops end Talk mode with the error.
-    private func watchForEndOfSpeech(_ generation: Int, silentStops: Int) async {
+    private func watchForEndOfSpeech(_ generation: Int, silentStops: Int, heard: Bool) async {
         guard let recognizer else { return }
-        var heard = false
+        var heard = heard
         var quiet = Duration.zero
         var lastText = ""
         let endOfSpeech = Duration.milliseconds(timing.endOfSpeechMilliseconds)
@@ -254,6 +264,7 @@ public final class TalkModeController {
         caption = text
         captionIsDimmed = true
         if timing.thinkingSound { thinkingTone.start() }
+        armBargeIn(generation)
         let result = await conversation.sendSpokenTurn(text)
         guard self.generation == generation else { return }
         switch result {
@@ -331,6 +342,7 @@ public final class TalkModeController {
             Task { await self.listenAfterTurn(generation) }
         }
         guard started else { return end(.failed(Self.playbackFailure)) }
+        bargeInDetector?.playbackStarted(at: bargeInTime)
         state = .speaking
         captionIsDimmed = false
         caption = conversation.talkReplyText ?? ""
@@ -354,6 +366,50 @@ public final class TalkModeController {
             return false
         }
         return true
+    }
+
+    // MARK: - Barge-in
+
+    /// With `talk.barge_in` on, the microphone stays open from the send until the reply has played: it measures the
+    /// room before playback, then speaking over the reply interrupts it. A microphone that cannot open leaves the turn
+    /// as it was.
+    private func armBargeIn(_ generation: Int) {
+        guard let bargeIn = timing.bargeIn, bargeInWatch == nil, let recognizer else { return }
+        do { try recognizer.startTalkMonitor() } catch { return }
+        bargeInDetector = TalkBargeInDetector(bargeIn, voiceLevel: Self.voiceThreshold)
+        bargeInTime = .zero
+        bargeInWatch = Task { [weak self] in
+            while let self, self.generation == generation, !Task.isCancelled {
+                guard (try? await self.clock.sleep(for: Self.bargeInTick)) != nil, self.generation == generation,
+                      !self.endedByAppLock(), let recognizer = self.recognizer else { return }
+                self.bargeInTime += Self.bargeInTick
+                let now = self.bargeInTime
+                guard let onset = self.bargeInDetector?.sample(at: now, level: recognizer.talkInputLevel) else { continue }
+                // The interrupting words began a tick before the reading that crossed the threshold.
+                return self.interrupt(replaying: now - onset + Self.bargeInTick)
+            }
+        }
+    }
+
+    private func disarmBargeIn() {
+        bargeInWatch?.cancel()
+        bargeInWatch = nil
+        bargeInDetector = nil
+    }
+
+    /// The user talked over the reply: its audio and speech stream stop, a turn still running stops through the
+    /// composer's Stop, and the next turn listens on the open microphone from the interrupting words on.
+    private func interrupt(replaying: Duration) {
+        guard isActive, let conversation else { return }
+        let turnIsRunning = conversation.talkTurnIsRunning
+        let generation = advance()
+        stopSpeaking()
+        thinkingTone.stop()
+        if turnIsRunning { conversation.stopTalkTurn() }
+        state = .listening
+        caption = ""
+        captionIsDimmed = false
+        work = Task { [weak self] in await self?.listen(generation, replaying: replaying) }
     }
 
     // MARK: - Mute, interruptions and attention
@@ -453,6 +509,7 @@ public final class TalkModeController {
     /// Starts a new step: earlier callbacks and tasks stop counting.
     private func advance() -> Int {
         generation += 1
+        disarmBargeIn()
         work?.cancel()
         work = nil
         speechFeed?.cancel()

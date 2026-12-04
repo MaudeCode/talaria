@@ -8236,6 +8236,10 @@ extension ChatViewModel: TalkConversation {
         stopListening()
     }
 
+    public func stopTalkTurn() {
+        Task { await cancelActiveStream() }
+    }
+
     public var talkSpeech: any TalkSpeechProviding { ServerTalkSpeech(client: client, deviceVoice: renderOnDeviceSpeech) }
 
 }

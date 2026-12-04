@@ -1,0 +1,13 @@
+{
+  "entries": [
+    {
+      "category": "Added",
+      "summary": "In the App's Talk mode you can interrupt the assistant by speaking, on the speaker or with AirPods: its voice stops, a reply still being written stops, and what you say becomes your next turn.",
+      "highlight": false,
+      "announce": false,
+      "components": [
+        "app"
+      ]
+    }
+  ]
+}

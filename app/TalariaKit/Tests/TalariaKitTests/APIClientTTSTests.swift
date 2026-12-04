@@ -79,7 +79,21 @@ final class APIClientTTSTests: APIClientTestCase {
             apiTestJSONResponse(#"{"talk": {"end_of_speech_ms": 1800, "barge_in": true}}"#, for: request)
         }
         let talk = try await client.settings().talk
-        XCTAssertEqual(talk, TalkTiming(endOfSpeechMilliseconds: 1_800, thinkingSound: true))
+        XCTAssertEqual(talk, TalkTiming(endOfSpeechMilliseconds: 1_800, thinkingSound: true, bargeIn: .agentDefaults))
+
+        let tuned = makeClient { request in
+            apiTestJSONResponse(
+                #"{"talk": {"barge_in": true, "barge_in_grace_ms": 200, "barge_in_threshold_multiplier": 4.5}}"#,
+                for: request
+            )
+        }
+        let tunedTalk = try await tuned.settings().talk
+        XCTAssertEqual(tunedTalk?.bargeIn, TalkBargeInTiming(graceMilliseconds: 200, thresholdMultiplier: 4.5))
+
+        // Barge-in is off unless the server turns it on, as on Web.
+        let off = makeClient { request in apiTestJSONResponse(#"{"talk": {"barge_in_grace_ms": 200}}"#, for: request) }
+        let offTalk = try await off.settings().talk
+        XCTAssertNil(offTalk?.bargeIn)
 
         let legacy = makeClient { request in apiTestJSONResponse(#"{"bot_name": "Hermes"}"#, for: request) }
         let legacyTalk = try await legacy.settings().talk

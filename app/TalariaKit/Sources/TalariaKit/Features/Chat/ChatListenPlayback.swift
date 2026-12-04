@@ -185,6 +185,11 @@ enum AudioLevel {
         return min(1, max(0, (decibels + 50) / 50))
     }
 
+    /// The linear amplitude behind a `normalized(decibels:)` level, for comparisons in "times louder" (TAL-2857).
+    static func amplitude(normalized level: Double) -> Double {
+        pow(10, (min(1, max(0, level)) * 50 - 50) / 20)
+    }
+
     /// The level of a buffer's first channel, from its RMS, for audio taps.
     static func normalized(buffer: AVAudioPCMBuffer) -> Float {
         guard let samples = buffer.floatChannelData?[0], buffer.frameLength > 0 else { return 0 }

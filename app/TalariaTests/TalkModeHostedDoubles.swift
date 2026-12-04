@@ -26,7 +26,8 @@ final class ScriptedTalkCapture: TalkRecognizing {
     let talkCaptureFailure: String? = nil
     private(set) var startCount = 0
 
-    func startTalkCapture() async throws { startCount += 1 }
+    func startTalkCapture(replaying: Duration?) async throws { startCount += 1 }
+    func startTalkMonitor() throws { throw TalkCaptureError.unavailable("") }
     func finishTalkCapture() async -> String { talkTranscript }
     func cancelTalkCapture() {}
 }

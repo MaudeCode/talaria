@@ -16,7 +16,10 @@ final class FakeTalkConversation: TalkConversation {
     @ObservationIgnored private(set) var sentTurns: [String] = []
     @ObservationIgnored private(set) var played: [any ListenAudioPlaying] = []
     @ObservationIgnored private(set) var stopCount = 0
+    @ObservationIgnored private(set) var stopTurnCount = 0
     @ObservationIgnored private var finish: (@MainActor () -> Void)?
+    /// Every reply's finish callback, kept after a stop so a test can fire a stale one.
+    @ObservationIgnored private(set) var finishes: [@MainActor () -> Void] = []
 
     var talkSpeech: any TalkSpeechProviding { speech }
 
@@ -29,6 +32,7 @@ final class FakeTalkConversation: TalkConversation {
     func playTalkAudio(_ player: any ListenAudioPlaying, onFinish: @escaping @MainActor () -> Void) -> Bool {
         played.append(player)
         finish = onFinish
+        finishes.append(onFinish)
         return player.play()
     }
 
@@ -36,6 +40,8 @@ final class FakeTalkConversation: TalkConversation {
         stopCount += 1
         finish = nil
     }
+
+    func stopTalkTurn() { stopTurnCount += 1 }
 
     /// The playing reply ends on its own.
     func finishPlayback() {
@@ -57,9 +63,15 @@ final class FakeTalkRecognizer: TalkRecognizing {
     private(set) var startCount = 0
     private(set) var finishCount = 0
     private(set) var cancelCount = 0
+    /// What each capture was asked to replay from the barge-in microphone.
+    private(set) var replays: [Duration?] = []
+    private(set) var monitorStarts = 0
 
-    func startTalkCapture() async throws {
+    func startTalkMonitor() throws { monitorStarts += 1 }
+
+    func startTalkCapture(replaying: Duration?) async throws {
         startCount += 1
+        replays.append(replaying)
         talkTranscript = ""
         talkInputLevel = 0
         talkCaptureHasStopped = false
@@ -85,10 +97,12 @@ final class FakeTalkSpeech: TalkSpeechProviding {
     private(set) var readAloudTexts: [String] = []
     private(set) var deviceTexts: [String] = []
     private var parts: AsyncThrowingStream<Data, Error>.Continuation?
+    private(set) var streamClosed = false
 
     /// Makes the next opened stream one the test feeds with `yield(_:)` and `finishStream()`.
     func useLiveStream() {
         let (parts, continuation) = AsyncThrowingStream<Data, Error>.makeStream()
+        continuation.onTermination = { [weak self] _ in Task { @MainActor in self?.streamClosed = true } }
         self.parts = continuation
         stream = .audio(parts)
     }
