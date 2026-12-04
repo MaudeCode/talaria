@@ -184,6 +184,20 @@ final class TalkModeControllerTests: XCTestCase {
 
     // MARK: - Speaking
 
+    func testWithoutATurnIDTalkListensAgainWithoutOpeningSpeech() async throws {
+        conversation.talkTurnID = nil
+        speech.stream = .empty
+        try await startListening()
+        try await say("hi")
+        try await waitUntil { self.conversation.sentTurns.count == 1 }
+        conversation.talkTurnIsRunning = false
+        try await pass(100)
+        try await waitForListening(after: 1)
+
+        XCTAssertEqual(speech.openedStreamCount, 0)
+        XCTAssertEqual(speech.readAloudTexts, [])
+    }
+
     func testTheReplySpeaksFromTheFirstStreamedPartAndListeningResumesOnceItPlayedAndTheTurnEnded() async throws {
         let player = try await speakStreamedReply()
         XCTAssertEqual(player.parts, ["part-1"])

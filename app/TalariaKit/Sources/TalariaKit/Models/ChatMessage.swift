@@ -104,6 +104,8 @@ public struct ChatMessage: Decodable, Equatable, Identifiable, Sendable {
     public internal(set) var turnSummary: [TurnSummaryPart]?
     /// The server turn this row belongs to; turns are grouped by equality of this id.
     public internal(set) var turnId: String?
+    /// The settled voice turn's server-projected reply, carried on its last assistant row.
+    let spokenReply: String?
     /// A consumed steer the server persisted in its turn: shown inside the turn's scene, never as its own row.
     public internal(set) var steer: [String: JSONValue]?
     /// The server's collapsed excerpt of a body too long to lay out whole (TAL-456); `content` stays whole for actions.
@@ -194,6 +196,7 @@ public struct ChatMessage: Decodable, Equatable, Identifiable, Sendable {
         self.turnUsage = turnUsage
         self.turnSummary = turnSummary
         self.turnId = turnId
+        spokenReply = nil
         self.steer = steer
         self.displayExcerpt = displayExcerpt
         self.copyButton = copyButton
@@ -227,6 +230,7 @@ public struct ChatMessage: Decodable, Equatable, Identifiable, Sendable {
         case turnTps = "_turnTps"
         case turnUsage = "_turnUsage"
         case turnId = "_turnId"
+        case spokenReply = "_spokenReply"
         case steer = "_steer"
         case underscoredTimestamp = "_ts"
         case displayTruncated = "_displayTruncated"
@@ -276,6 +280,7 @@ public struct ChatMessage: Decodable, Equatable, Identifiable, Sendable {
         turnUsage = try? container.decodeIfPresent(TurnUsage.self, forKey: .turnUsage)
         turnSummary = activityScene?.turnSummary
         turnId = container.decodeLossyStringIfPresent(forKey: .turnId)
+        spokenReply = turnId == nil ? nil : try? container.decodeIfPresent(String.self, forKey: .spokenReply)
         steer = try? container.decodeIfPresent([String: JSONValue].self, forKey: .steer)
         copyButton = try? container.decodeIfPresent(Bool.self, forKey: .copyButton)
         reactionView = try? container.decodeIfPresent(MessageReactionView.self, forKey: .reactionView)

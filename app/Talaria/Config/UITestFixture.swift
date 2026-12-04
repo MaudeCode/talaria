@@ -782,7 +782,15 @@ final class UITestFixtureURLProtocol: URLProtocol {
             Self.targetedDirectoryReads.withLock { $0.append(sessionID) }
         }
         let avatar = url.path == "/api/profile/avatar"
-        let contentType = avatar ? "image/png" : url.path.hasSuffix("/stream") ? "text/event-stream" : "application/json"
+        let contentType = if avatar {
+            "image/png"
+        } else if url.path == "/api/tts", UITestTalkFixture.isActive {
+            "audio/wav"
+        } else if url.path.hasSuffix("/stream") {
+            "text/event-stream"
+        } else {
+            "application/json"
+        }
         let listFailure = url.path == "/api/sessions"
             ? Self.sessionListFailures.withLock { $0.isEmpty ? nil : $0.removeFirst() }
             : nil
@@ -1444,10 +1452,14 @@ final class UITestFixtureURLProtocol: URLProtocol {
             // TAL-1006: a manual compression job that keeps running, started 65 s before the first request.
             return json(["ok": true, "status": "running", "session_id": sessionID, "started_at": compressionStartedAt])
         case "/api/chat/start" where UITestTalkFixture.isActive:
-            UITestTalkFixture.recordTurn(requestJSON(request)["message"] as? String ?? "")
-            return json(["stream_id": chatStreamID, "session_id": sessionID])
+            let body = requestJSON(request)
+            let id = body["session_id"] as? String ?? sessionID
+            let turnID = UITestTalkFixture.recordTurn(body["message"] as? String ?? "", in: id)
+            return json(["stream_id": turnID, "turn_id": turnID, "session_id": id])
         case "/api/chat/stream/status" where UITestTalkFixture.isActive:
-            return json(["active": UITestTalkFixture.isRunning, "stream_id": chatStreamID, "replay_available": false])
+            return json(["active": UITestTalkFixture.isRunning, "stream_id": UITestTalkFixture.currentTurnID, "replay_available": false])
+        case "/api/tts" where UITestTalkFixture.isActive:
+            return talkReplyAudio
         case "/api/chat/start":
             chatState.startChat()
             return json(["stream_id": chatStreamID, "session_id": sessionID])
@@ -1767,7 +1779,7 @@ final class UITestFixtureURLProtocol: URLProtocol {
             detail["messages"] = [["role": "assistant", "content": isFork ? "Fork fixture reply" : "\(title) reply", "_ts": 2_000_000_001]]
             return json(["session": detail])
         }
-        if UITestChatScenario.current != nil { return chatSessionResponse() }
+        if UITestChatScenario.current != nil { return chatSessionResponse(requestedID: requestedID) }
         if [UITestFixtureEnvironment.terminalOwnerArgument, UITestFixtureEnvironment.terminalMemberArgument,
             UITestFixtureEnvironment.terminalLegacyArgument].contains(where: ProcessInfo.processInfo.arguments.contains) {
             var detail = session(id: sessionID, title: sessionTitle)
@@ -2199,9 +2211,11 @@ final class UITestFixtureURLProtocol: URLProtocol {
         }
     }
 
-    /// Half a second of 8 kHz mono silence as WAV, which plays wherever the file is named `.mp3`.
-    private static let transcriptMediaAudio: Data = {
-        let samples = 4_000
+    private static let transcriptMediaAudio = silentWAV(samples: 4_000)
+    private static let talkReplyAudio = silentWAV(samples: 48_000)
+
+    /// 8 kHz mono silence as WAV, independent of the simulator's installed voices.
+    private static func silentWAV(samples: Int) -> Data {
         var data = Data("RIFF".utf8)
         func append<T: FixedWidthInteger>(_ value: T) { withUnsafeBytes(of: value.littleEndian) { data.append(contentsOf: $0) } }
         append(UInt32(36 + samples * 2))
@@ -2211,7 +2225,7 @@ final class UITestFixtureURLProtocol: URLProtocol {
         append(UInt32(samples * 2))
         data.append(Data(count: samples * 2))
         return data
-    }()
+    }
 
     private static var linkInteractionMessages: [[String: Any]] {
         [
@@ -2233,11 +2247,9 @@ final class UITestFixtureURLProtocol: URLProtocol {
         ]
     }
 
-    private static func chatSessionResponse() -> Data {
+    private static func chatSessionResponse(requestedID: String?) -> Data {
         if UITestChatScenario.current == .talk {
-            var detail = session(id: sessionID, title: sessionTitle)
-            detail["messages"] = UITestTalkFixture.messages()
-            return json(["session": detail])
+            return json(["session": talkSessionDetail(id: requestedID ?? sessionID)])
         }
         let state = chatState.snapshot()
         var detail = session(
@@ -2394,6 +2406,12 @@ final class UITestFixtureURLProtocol: URLProtocol {
         detail["message_count"] = messages.count
         detail["active_stream_id"] = state.started && !state.settled ? chatStreamID : NSNull()
         return json(["session": detail])
+    }
+
+    private static func talkSessionDetail(id: String) -> [String: Any] {
+        var detail = session(id: id, title: sessionTitle)
+        detail["messages"] = UITestTalkFixture.messages()
+        return detail
     }
 
     /// TAL-1458: the companion fixture's files, in the order the shared `focus-path` fixture names them.
@@ -2732,7 +2750,8 @@ final class UITestFixtureURLProtocol: URLProtocol {
             finish()
         case .talk:
             UITestTalkFixture.streamAnswer { send(events: $0) }
-            send(events: [("done", [:]), ("stream_end", [:])])
+            let id = UITestTalkFixture.currentSessionID ?? Self.sessionID
+            send(events: [("done", ["session": Self.talkSessionDetail(id: id)]), ("stream_end", [:])])
             finish()
         case .connection:
             send(events: [("connect_card", Self.connectionOperationFixture())])

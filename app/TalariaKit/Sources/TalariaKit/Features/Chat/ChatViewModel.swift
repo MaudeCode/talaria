@@ -954,6 +954,7 @@ public final class ChatViewModel {
     private var listenPlaybackTitle = String(localized: "Talaria response")
     /// Talk mode's reply playing through Listen's owner, told when it finishes on its own (TAL-1474).
     private var talkAudioFinish: (@MainActor () -> Void)?
+    private var spokenRun: (streamID: String, turnID: String?)?
     /// Starts a new chat's session before Talk mode's first spoken turn, as the composer's send does.
     @ObservationIgnored public var talkWaitForSession: (@MainActor () async -> Bool)?
     @ObservationIgnored public var talkRunStarted: (@MainActor () -> Void)?
@@ -3883,6 +3884,7 @@ extension ChatViewModel {
         attachmentPreparation: ChatAttachmentSendPreparation = .init(attachments: [], messageAttachments: []),
         restoresAttachmentsOnFailure: Bool = true,
         voiceTurn: Bool = false,
+        isTalkModeTurn: Bool = false,
         modelContext: ModelContext?,
         waitForSession: (@MainActor () async -> Bool)? = nil,
         sessionAttachments: (@MainActor () -> [PendingAttachment])? = nil,
@@ -3902,6 +3904,7 @@ extension ChatViewModel {
             restorePendingAttachments(attachmentsToRestoreOnFailure)
             return ChatSendOutcome(didStart: false)
         }
+        if isTalkModeTurn { spokenRun = nil }
         let ownership = sendOwnershipGeneration
         let preparesSession = waitForSession != nil
         let deferredUploads = preparesSession && sessionID == nil
@@ -4030,6 +4033,7 @@ extension ChatViewModel {
             guard ownership == sendOwnershipGeneration, !Task.isCancelled else { return ChatSendOutcome(didStart: true) }
             pendingActionCoordinator.clearWithdrawal(sessionID: sessionID)
             completeExplicitModelPickForChatStart(explicitModelPick)
+            if isTalkModeTurn { spokenRun = (streamID, Self.nonEmpty(response.turnId)) }
             streamCoordinator.start(
                 streamID: streamID,
                 armsAggregateForLocalWork: true,
@@ -8192,7 +8196,7 @@ extension ChatViewModel: TalkConversation {
         }
         let outcome = await performChatSend(
             sessionID: sessionID, localMessageID: "local-\(UUID().uuidString)", displayContent: message,
-            messageForAPI: message, restoresAttachmentsOnFailure: false, voiceTurn: true, modelContext: nil,
+            messageForAPI: message, restoresAttachmentsOnFailure: false, voiceTurn: true, isTalkModeTurn: true, modelContext: nil,
             waitForSession: waitForSession, onRunStarted: talkRunStarted
         )
         if outcome.didStart { return .started }
@@ -8201,15 +8205,18 @@ extension ChatViewModel: TalkConversation {
     }
 
     public var talkSessionID: String? { sessionID }
+    public var talkTurnID: String? { spokenRun?.turnID }
 
-    /// The newest assistant message after the newest user message. Client pairing by position until the server ships
-    /// the spoken turn's reply by turn ID (TAL-2898).
     public var talkReplyText: String? {
-        guard let lastUser = messages.lastIndex(where: { $0.role == "user" }),
-              let reply = messages[messages.index(after: lastUser)...].last(where: { $0.role == "assistant" })
-        else { return nil }
-        let text = (reply.content ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        return text.isEmpty ? nil : text
+        guard let spokenRun, let turnID = spokenRun.turnID else { return nil }
+        guard activeStreamID == spokenRun.streamID else {
+            return messages.first { $0.turnId == turnID && $0.spokenReply != nil }?.spokenReply
+        }
+        let parts = liveAssistantActivity.rows.compactMap { row -> String? in
+            guard case .prose(let text) = row.content else { return nil }
+            return Self.nonEmpty(text)
+        }
+        return Self.nonEmpty(parts.joined(separator: "\n\n"))
     }
 
     public var talkTurnIsRunning: Bool { activeStreamID != nil || isStartingChat }

@@ -465,6 +465,33 @@ describe('chat turns through the sidecar', () => {
     expect(marks).toEqual([true, undefined])
   })
 
+  it('publishes the settled spoken reply for its turn on done and reload (TAL-2898)', async () => {
+    const sid = await newSession(s)
+    sidecar.respond('chat.start', (params) => completed([
+      ...params.conversation_history,
+      { role: 'user', content: str(params.user_message) },
+      ...(params.voice_turn ? [
+        { role: 'assistant', content: '<think>Do not speak this.</think>The first part.', tool_calls: [{ id: 'read', type: 'function', function: { name: 'read_file', arguments: '{}' } }] },
+        { role: 'tool', tool_call_id: 'read', content: 'A tool result.' },
+        { role: 'assistant', content: 'The second part.' },
+      ] : [{ role: 'assistant', content: 'An unrelated reply.' }]),
+    ]))
+
+    const spoken = await json(await post(s, '/api/chat/start', { session_id: sid, message: 'voice question', voice_turn: true }))
+    const frames = await s.sse(`/api/chat/stream?stream_id=${String(spoken.stream_id)}`, (f) => f.event === 'stream_end')
+    const done = ((frames.find((f) => f.event === 'done')?.data as Json).session as Json).messages as Json[]
+
+    const typed = await json(await post(s, '/api/chat/start', { session_id: sid, message: 'typed follow-up' }))
+    await s.sse(`/api/chat/stream?stream_id=${String(typed.stream_id)}`, (f) => f.event === 'stream_end')
+    const detail = ((await json(await s.get(`/api/session?session_id=${sid}`))).session as Json).messages as Json[]
+
+    for (const messages of [done, detail]) {
+      expect(messages.filter((m) => m._spoken_reply !== undefined)).toMatchObject([
+        { _turn_id: spoken.turn_id, content: 'The second part.', _spoken_reply: 'The first part.\n\nThe second part.' },
+      ])
+    }
+  })
+
   it('ends Talk mode on a spoken stop phrase without starting a turn, and admits anything else (TAL-2852)', async () => {
     const sid = await newSession(s)
     const sent: string[] = []

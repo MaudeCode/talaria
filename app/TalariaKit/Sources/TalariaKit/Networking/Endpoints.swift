@@ -223,7 +223,7 @@ public enum Endpoint: Sendable {
     case speechVoiceKey
     case speechVoices(SpeechVoicesQuery)
     /// TAL-2853: the live turn's reply spoken sentence by sentence while it is written.
-    case sessionSpeech(sessionID: String)
+    case sessionSpeech(sessionID: String, turnID: String)
 
     var path: String {
         switch self {
@@ -637,6 +637,8 @@ public enum Endpoint: Sendable {
 
     var queryItems: [URLQueryItem] {
         switch self {
+        case let .sessionSpeech(_, turnID):
+            return [URLQueryItem(name: "turn", value: turnID)]
         case let .updateNotifications(tabID, cronCompletions):
             var query = tabID.map { [URLQueryItem(name: "tab_id", value: $0)] } ?? []
             if cronCompletions { query.append(URLQueryItem(name: "cron_completions", value: "1")) }
@@ -928,7 +930,7 @@ public enum Endpoint: Sendable {
             url = segmentsURL(relativeTo: baseURL, root: "/api/proposals", segments: [id, "reject"])
         case let .showBlock(id):
             url = segmentsURL(relativeTo: baseURL, root: "/api/show", segments: [id])
-        case let .sessionSpeech(sessionID):
+        case let .sessionSpeech(sessionID, _):
             url = segmentsURL(relativeTo: baseURL, root: "/api/sessions", segments: [sessionID], suffix: "/speech")
         default:
             url = baseURL.appending(path: path)

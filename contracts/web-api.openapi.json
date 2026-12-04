@@ -11028,6 +11028,10 @@
                               "_turn_id": {
                                 "type": "string"
                               },
+                              "_spoken_reply": {
+                                "type": "string",
+                                "description": "The settled voice turn’s visible reply, assembled by the server on its last assistant row."
+                              },
                               "_turnDuration": {
                                 "type": "number"
                               },
@@ -19559,6 +19563,10 @@
                               "_turn_id": {
                                 "type": "string"
                               },
+                              "_spoken_reply": {
+                                "type": "string",
+                                "description": "The settled voice turn’s visible reply, assembled by the server on its last assistant row."
+                              },
                               "_turnDuration": {
                                 "type": "number"
                               },
@@ -26257,6 +26265,10 @@
                               },
                               "_turn_id": {
                                 "type": "string"
+                              },
+                              "_spoken_reply": {
+                                "type": "string",
+                                "description": "The settled voice turn’s visible reply, assembled by the server on its last assistant row."
                               },
                               "_turnDuration": {
                                 "type": "number"
@@ -36339,6 +36351,10 @@
                               "_turn_id": {
                                 "type": "string"
                               },
+                              "_spoken_reply": {
+                                "type": "string",
+                                "description": "The settled voice turn’s visible reply, assembled by the server on its last assistant row."
+                              },
                               "_turnDuration": {
                                 "type": "number"
                               },
@@ -45720,6 +45736,10 @@
                               },
                               "_turn_id": {
                                 "type": "string"
+                              },
+                              "_spoken_reply": {
+                                "type": "string",
+                                "description": "The settled voice turn’s visible reply, assembled by the server on its last assistant row."
                               },
                               "_turnDuration": {
                                 "type": "number"
@@ -55661,6 +55681,10 @@
                               "_turn_id": {
                                 "type": "string"
                               },
+                              "_spoken_reply": {
+                                "type": "string",
+                                "description": "The settled voice turn’s visible reply, assembled by the server on its last assistant row."
+                              },
                               "_turnDuration": {
                                 "type": "number"
                               },
@@ -62303,6 +62327,10 @@
                               },
                               "_turn_id": {
                                 "type": "string"
+                              },
+                              "_spoken_reply": {
+                                "type": "string",
+                                "description": "The settled voice turn’s visible reply, assembled by the server on its last assistant row."
                               },
                               "_turnDuration": {
                                 "type": "number"
@@ -69009,6 +69037,10 @@
                               "_turn_id": {
                                 "type": "string"
                               },
+                              "_spoken_reply": {
+                                "type": "string",
+                                "description": "The settled voice turn’s visible reply, assembled by the server on its last assistant row."
+                              },
                               "_turnDuration": {
                                 "type": "number"
                               },
@@ -75711,6 +75743,10 @@
                               },
                               "_turn_id": {
                                 "type": "string"
+                              },
+                              "_spoken_reply": {
+                                "type": "string",
+                                "description": "The settled voice turn’s visible reply, assembled by the server on its last assistant row."
                               },
                               "_turnDuration": {
                                 "type": "number"
@@ -96478,6 +96514,10 @@
                               "_turn_id": {
                                 "type": "string"
                               },
+                              "_spoken_reply": {
+                                "type": "string",
+                                "description": "The settled voice turn’s visible reply, assembled by the server on its last assistant row."
+                              },
                               "_turnDuration": {
                                 "type": "number"
                               },
@@ -103295,6 +103335,10 @@
                               },
                               "_turn_id": {
                                 "type": "string"
+                              },
+                              "_spoken_reply": {
+                                "type": "string",
+                                "description": "The settled voice turn’s visible reply, assembled by the server on its last assistant row."
                               },
                               "_turnDuration": {
                                 "type": "number"
@@ -110719,6 +110763,10 @@
                               "_turn_id": {
                                 "type": "string"
                               },
+                              "_spoken_reply": {
+                                "type": "string",
+                                "description": "The settled voice turn’s visible reply, assembled by the server on its last assistant row."
+                              },
                               "_turnDuration": {
                                 "type": "number"
                               },
@@ -117587,6 +117635,10 @@
                                   },
                                   "_turn_id": {
                                     "type": "string"
+                                  },
+                                  "_spoken_reply": {
+                                    "type": "string",
+                                    "description": "The settled voice turn’s visible reply, assembled by the server on its last assistant row."
                                   },
                                   "_turnDuration": {
                                     "type": "number"
@@ -179811,6 +179863,10 @@
                               },
                               "_turn_id": {
                                 "type": "string"
+                              },
+                              "_spoken_reply": {
+                                "type": "string",
+                                "description": "The settled voice turn’s visible reply, assembled by the server on its last assistant row."
                               },
                               "_turnDuration": {
                                 "type": "number"

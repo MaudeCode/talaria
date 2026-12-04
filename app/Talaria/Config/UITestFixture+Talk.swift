@@ -5,7 +5,7 @@ import TalariaKit
 
 /// `--ui-test-chat-talk`: Talk mode's walkthrough on a simulator with no microphone or speech provider (TAL-1474). A
 /// scripted capture says the approved mock's two questions, the fixture streams its two answers word by word, the
-/// speech stream is refused, so the reply plays through the device voice, as with a provider that cannot stream.
+/// speech stream is refused, so the finished reply plays through the fixture's single-shot TTS response.
 enum UITestTalkFixture {
     static let argument = "--ui-test-chat-talk"
     static let earlier = [
@@ -21,16 +21,27 @@ enum UITestTalkFixture {
     nonisolated static var isActive: Bool { ProcessInfo.processInfo.arguments.contains(argument) }
 
     /// The spoken turns the fixture has started, in order, and how many of their answers have finished.
-    private static let turns = OSAllocatedUnfairLock<[String]>(initialState: [])
+    private static let turns = OSAllocatedUnfairLock(initialState: (sessionID: String?.none, spoken: [String]()))
     private static let settled = OSAllocatedUnfairLock(initialState: 0)
 
-    static var isRunning: Bool { turns.withLock(\.count) > settled.withLock { $0 } }
+    static var isRunning: Bool { turns.withLock(\.spoken.count) > settled.withLock { $0 } }
 
-    static func recordTurn(_ text: String) { turns.withLock { $0.append(text) } }
+    static var currentSessionID: String? { turns.withLock(\.sessionID) }
+    static var currentTurnID: String { turnID(turns.withLock(\.spoken.count)) }
+
+    static func recordTurn(_ text: String, in sessionID: String) -> String {
+        turns.withLock {
+            $0.sessionID = sessionID
+            $0.spoken.append(text)
+            return turnID($0.spoken.count)
+        }
+    }
+
+    private static func turnID(_ number: Int) -> String { "ui-fixture-talk-turn-\(number)" }
 
     /// The answer to the latest turn.
     static var latestAnswer: String {
-        let count = turns.withLock(\.count)
+        let count = turns.withLock(\.spoken.count)
         return answers[max(0, min(count, answers.count) - 1)]
     }
 
@@ -38,17 +49,33 @@ enum UITestTalkFixture {
         isActive && url.path.hasPrefix("/api/sessions/") && url.path.hasSuffix("/speech")
     }
 
-    /// The transcript: the earlier exchange, then each spoken turn with its answer once streamed.
+    /// A separate turn settles after each spoken answer to check which text Talk mode reads.
     static func messages() -> [[String: Any]] {
-        let spoken = turns.withLock { $0 }
+        let spoken = turns.withLock(\.spoken)
         let settledTurns = settled.withLock { $0 }
-        var rows = earlier
+        var rows: [(role: String, text: String, turnID: String, spokenReply: String?)] =
+            earlier.map { ($0.0, $0.1, turnID(0), nil) }
         for (index, question) in spoken.enumerated() {
-            rows.append(("user", question))
-            if index < settledTurns { rows.append(("assistant", answers[min(index, answers.count - 1)])) }
+            let number = index + 1
+            rows.append(("user", question, turnID(number), nil))
+            if index < settledTurns {
+                let answer = answers[min(index, answers.count - 1)]
+                rows.append(("assistant", answer, turnID(number), answer))
+                rows.append(("assistant", "A background task finished.", "ui-fixture-background-\(number)", nil))
+            }
         }
         return rows.enumerated().map { index, row in
-            ["role": row.0, "content": row.1, "message_id": "ui-fixture-talk-\(index)", "_ts": 2_000_000_100 + index]
+            var message: [String: Any] = [
+                "role": row.role, "content": row.text, "_turn_id": row.turnID,
+                "message_id": "ui-fixture-talk-\(index)", "_ts": 2_000_000_100 + index
+            ]
+            if row.role == "assistant" {
+                message["_anchor_activity_scene"] = [
+                    "version": "activity_scene_v1", "final_answer": row.text, "terminal_state": "completed"
+                ]
+            }
+            if let reply = row.spokenReply { message["_spoken_reply"] = reply }
+            return message
         }
     }
 

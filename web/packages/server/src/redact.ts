@@ -2567,7 +2567,7 @@ function publicMessageProjection(message: unknown, enabled: boolean, activeTurnT
     const shipped = key === 'content' && (scrubbed as Record<string, unknown>).role === 'tool' ? withoutImageData(value) : value
     // Preserve the string/parts/null contract and redact JSON credential fields with their key context intact.
     const publicValue = key === 'content' && shipped != null && typeof shipped !== 'string' && !Array.isArray(shipped) ? JSON.stringify(shipped) : shipped
-    const reply = keepChatPhones && key === 'content' && (scrubbed as Record<string, unknown>).role === 'assistant'
+    const reply = keepChatPhones && (key === 'content' || key === '_spoken_reply') && (scrubbed as Record<string, unknown>).role === 'assistant'
     item[key] = userParts ? value.map((part) => redactUserContentPart(part, enabled)) : reply ? redactReplyContent(publicValue, enabled) : redactValue(publicValue, enabled)
   }
   if (isActive) item._active_turn_user = true

@@ -18,6 +18,14 @@ import { CronBlueprintsSchema, CronBlueprintFillSchema, AgentHealthSchema, Syste
 const shared = (path: string): unknown => JSON.parse(readFileSync(resolve(import.meta.dirname, '../../../../contracts', path), 'utf8'))
 
 describe('contracts package', () => {
+  it('accepts an optional settled spoken reply as text (TAL-2898)', () => {
+    const fixture = shared('fixtures/spoken-reply.json') as { messages: Record<string, unknown>[] }
+    const row = fixture.messages[2]!
+    expect(MessageSchema.parse(row)._spoken_reply).toBe(row._spoken_reply)
+    expect(MessageSchema.safeParse(fixture.messages[1]).success).toBe(true)
+    expect(MessageSchema.safeParse({ ...row, _spoken_reply: false }).success).toBe(false)
+  })
+
   it('keeps live, cold and unknown cache status distinct on snapshots and usage', () => {
     const examples = shared('fixtures/prompt-cache-status.json') as Record<string, { prompt_cache?: unknown }>
     const { session } = shared('fixtures/web-native-todos.json') as { session: Record<string, unknown> }

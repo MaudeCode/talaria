@@ -53,7 +53,9 @@ public protocol TalkConversation: AnyObject {
     func sendSpokenTurn(_ text: String) async -> TalkSendResult
     /// The session the turn runs in, once it exists.
     var talkSessionID: String? { get }
-    /// The reply the transcript holds for the newest turn; nil before any text arrives.
+    /// The spoken turn's server identity, when supplied.
+    var talkTurnID: String? { get }
+    /// Live or settled reply text for the spoken turn.
     var talkReplyText: String? { get }
     /// Whether the newest turn still runs.
     var talkTurnIsRunning: Bool { get }
@@ -103,7 +105,7 @@ public enum TalkCaptureError: Error, Equatable {
 /// The server's speech for a reply: the live stream, the finished-reply synthesis and the on-device voice.
 @MainActor
 public protocol TalkSpeechProviding {
-    func openSpeechStream(sessionID: String) async throws -> TalkSpeechStream
+    func openSpeechStream(sessionID: String, turnID: String) async throws -> TalkSpeechStream
     /// The read-aloud script of `text`, and its audio from `POST /api/tts` when the server's engine speaks it.
     func readAloud(_ text: String) async -> (script: String, audio: Data?)
     func renderOnDevice(_ text: String) async throws -> Data

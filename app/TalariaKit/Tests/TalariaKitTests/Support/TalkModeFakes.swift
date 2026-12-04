@@ -8,6 +8,7 @@ import Observation
 final class FakeTalkConversation: TalkConversation {
     var sendResult = TalkSendResult.started
     var talkSessionID: String? = "session-1"
+    var talkTurnID: String? = "turn-1"
     var talkReplyText: String?
     var talkTurnIsRunning = false
     var talkTurnFailure: String?
@@ -94,6 +95,7 @@ final class FakeTalkSpeech: TalkSpeechProviding {
     var serverAudio: Data?
     var deviceAudio: Data? = Data("device".utf8)
     private(set) var warmCount = 0
+    private(set) var openedStreamCount = 0
     private(set) var readAloudTexts: [String] = []
     private(set) var deviceTexts: [String] = []
     private var parts: AsyncThrowingStream<Data, Error>.Continuation?
@@ -111,7 +113,10 @@ final class FakeTalkSpeech: TalkSpeechProviding {
     func finishStream() { parts?.finish() }
     func failStream() { parts?.finish(throwing: URLError(.networkConnectionLost)) }
 
-    func openSpeechStream(sessionID: String) async throws -> TalkSpeechStream { stream }
+    func openSpeechStream(sessionID: String, turnID: String) async throws -> TalkSpeechStream {
+        openedStreamCount += 1
+        return stream
+    }
 
     func readAloud(_ text: String) async -> (script: String, audio: Data?) {
         readAloudTexts.append(text)

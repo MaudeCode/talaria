@@ -1183,6 +1183,13 @@ Agent CLI's voice instruction (reply in two or three sentences, no code blocks
 or markdown) to the text it sends. The Agent stores the clean text, so the
 instruction never reaches state.db or the transcript. Typed turns are unchanged.
 
+The accepted `turn_id` identifies the spoken turn. For a Talaria-run voice
+turn, the last assistant row in the terminal frame and session detail carries
+`_spoken_reply` when the turn produced speakable text (TAL-2898). Web assembles
+that text from the turn's own visible prose and applies the transcript's
+redaction policy. A client reads the field by turn ID. If the ID or field is
+absent, there is no settled reply to read aloud.
+
 A spoken turn whose whole text, lowercased with surrounding punctuation and
 whitespace stripped, is one of the profile's `voice.stop_phrases` (Agent default
 `["stop"]`; `[]` disables) starts nothing. The direct path answers
