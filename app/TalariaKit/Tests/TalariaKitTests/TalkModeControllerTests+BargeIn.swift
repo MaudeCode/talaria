@@ -60,6 +60,17 @@ extension TalkModeControllerTests {
         XCTAssertEqual(conversation.stopTurnCount, 1)
     }
 
+    /// Server speech-to-text has no transcript until the clip is sent: the interruption alone counts as heard, so a short
+    /// one ends its turn after the end-of-speech pause.
+    func testAShortInterruptionEndsItsTurnAfterTheEndOfSpeechPause() async throws {
+        _ = try await playReplyWithBargeIn()
+        try await talkOverReply()
+        recognizer.finishedText = "wait"
+        try await pass(1_000)
+
+        try await waitUntil { self.conversation.sentTurns == ["hi", "wait"] }
+    }
+
     func testTalkingOverAFinishedTurnsReplyOnlyStopsItsAudio() async throws {
         _ = try await playReplyWithBargeIn()
         conversation.talkTurnIsRunning = false

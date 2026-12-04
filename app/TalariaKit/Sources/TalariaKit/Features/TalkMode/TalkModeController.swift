@@ -196,15 +196,16 @@ public final class TalkModeController {
             return end(.failed(error.localizedDescription))
         }
         guard self.generation == generation else { return recognizer.cancelTalkCapture() }
-        await watchForEndOfSpeech(generation, silentStops: silentStops)
+        // Replayed audio holds the interrupting words, so the turn has been heard even before any transcript arrives.
+        await watchForEndOfSpeech(generation, silentStops: silentStops, heard: replaying != nil)
     }
 
     /// Counts quiet time after something was heard; a pause as long as the Agent's end-of-speech time ends the turn.
     /// Capture that stops on its own (a recognition error or the engine's final result) sends what it heard at once, or
     /// listens again when it heard nothing; repeated silent stops end Talk mode with the error.
-    private func watchForEndOfSpeech(_ generation: Int, silentStops: Int) async {
+    private func watchForEndOfSpeech(_ generation: Int, silentStops: Int, heard: Bool) async {
         guard let recognizer else { return }
-        var heard = false
+        var heard = heard
         var quiet = Duration.zero
         var lastText = ""
         let endOfSpeech = Duration.milliseconds(timing.endOfSpeechMilliseconds)
