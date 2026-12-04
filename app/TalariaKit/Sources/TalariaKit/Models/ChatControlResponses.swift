@@ -3,6 +3,7 @@ import Foundation
 public struct ChatStartResponse: Decodable, Equatable, Sendable {
     public let streamId: String?
     let sessionId: String?
+    let turnId: String?
     /// Unix epoch seconds for when the server started this turn, the same
     /// `pending_started_at` the session detail reports while the turn is in
     /// flight. Decoded lossily: absent or malformed values leave it nil.
@@ -15,13 +16,14 @@ public struct ChatStartResponse: Decodable, Equatable, Sendable {
     let reason: String?
 
     private enum CodingKeys: String, CodingKey {
-        case streamId, sessionId, pendingStartedAt, error, ownerAttachment, session, reason
+        case streamId, sessionId, turnId, pendingStartedAt, error, ownerAttachment, session, reason
     }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         streamId = try container.decodeIfPresent(String.self, forKey: .streamId)
         sessionId = try container.decodeIfPresent(String.self, forKey: .sessionId)
+        turnId = try? container.decodeIfPresent(String.self, forKey: .turnId)
         pendingStartedAt = container.decodeLossyDoubleIfPresent(forKey: .pendingStartedAt)
         error = try container.decodeIfPresent(String.self, forKey: .error)
         ownerAttachment = try? container.decodeIfPresent(OwnerAttachment.self, forKey: .ownerAttachment)

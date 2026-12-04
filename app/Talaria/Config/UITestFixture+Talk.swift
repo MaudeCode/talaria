@@ -21,16 +21,27 @@ enum UITestTalkFixture {
     nonisolated static var isActive: Bool { ProcessInfo.processInfo.arguments.contains(argument) }
 
     /// The spoken turns the fixture has started, in order, and how many of their answers have finished.
-    private static let turns = OSAllocatedUnfairLock<[String]>(initialState: [])
+    private static let turns = OSAllocatedUnfairLock(initialState: (sessionID: String?.none, spoken: [String]()))
     private static let settled = OSAllocatedUnfairLock(initialState: 0)
 
-    static var isRunning: Bool { turns.withLock(\.count) > settled.withLock { $0 } }
+    static var isRunning: Bool { turns.withLock(\.spoken.count) > settled.withLock { $0 } }
 
-    static func recordTurn(_ text: String) { turns.withLock { $0.append(text) } }
+    static var currentSessionID: String? { turns.withLock(\.sessionID) }
+    static var currentTurnID: String { turnID(turns.withLock(\.spoken.count)) }
+
+    static func recordTurn(_ text: String, in sessionID: String) -> String {
+        turns.withLock {
+            $0.sessionID = sessionID
+            $0.spoken.append(text)
+            return turnID($0.spoken.count)
+        }
+    }
+
+    private static func turnID(_ number: Int) -> String { "ui-fixture-talk-turn-\(number)" }
 
     /// The answer to the latest turn.
     static var latestAnswer: String {
-        let count = turns.withLock(\.count)
+        let count = turns.withLock(\.spoken.count)
         return answers[max(0, min(count, answers.count) - 1)]
     }
 
@@ -38,17 +49,30 @@ enum UITestTalkFixture {
         isActive && url.path.hasPrefix("/api/sessions/") && url.path.hasSuffix("/speech")
     }
 
-    /// The transcript: the earlier exchange, then each spoken turn with its answer once streamed.
+    /// A separate turn settles after each spoken answer to check which text Talk mode reads.
     static func messages() -> [[String: Any]] {
-        let spoken = turns.withLock { $0 }
+        let spoken = turns.withLock(\.spoken)
         let settledTurns = settled.withLock { $0 }
-        var rows = earlier
+        var rows = earlier.map { ($0.0, $0.1, turnID(0)) }
         for (index, question) in spoken.enumerated() {
-            rows.append(("user", question))
-            if index < settledTurns { rows.append(("assistant", answers[min(index, answers.count - 1)])) }
+            let number = index + 1
+            rows.append(("user", question, turnID(number)))
+            if index < settledTurns {
+                rows.append(("assistant", answers[min(index, answers.count - 1)], turnID(number)))
+                rows.append(("assistant", "A background task finished.", "ui-fixture-background-\(number)"))
+            }
         }
         return rows.enumerated().map { index, row in
-            ["role": row.0, "content": row.1, "message_id": "ui-fixture-talk-\(index)", "_ts": 2_000_000_100 + index]
+            var message: [String: Any] = [
+                "role": row.0, "content": row.1, "_turn_id": row.2,
+                "message_id": "ui-fixture-talk-\(index)", "_ts": 2_000_000_100 + index
+            ]
+            if row.0 == "assistant" {
+                message["_anchor_activity_scene"] = [
+                    "version": "activity_scene_v1", "final_answer": row.1, "terminal_state": "completed"
+                ]
+            }
+            return message
         }
     }
 

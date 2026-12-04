@@ -280,8 +280,10 @@ public final class TalkModeController {
     /// Speaks the reply from the server's stream as soon as its first part arrives. A provider that cannot stream
     /// speaks the finished reply through `POST /api/tts`, then the on-device voice.
     private func speakReply(_ generation: Int) async {
-        guard let conversation, let sessionID = conversation.talkSessionID else { return await speakFinishedReply(generation) }
-        let stream = (try? await conversation.talkSpeech.openSpeechStream(sessionID: sessionID)) ?? .unsupported
+        guard let conversation, let sessionID = conversation.talkSessionID, let turnID = conversation.talkTurnID else {
+            return await listenAfterTurn(generation)
+        }
+        let stream = (try? await conversation.talkSpeech.openSpeechStream(sessionID: sessionID, turnID: turnID)) ?? .unsupported
         guard self.generation == generation else { return }
         switch stream {
         case .audio(let parts):

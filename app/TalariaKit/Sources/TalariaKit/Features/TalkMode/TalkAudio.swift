@@ -8,8 +8,8 @@ struct ServerTalkSpeech: TalkSpeechProviding {
     let client: APIClient
     let deviceVoice: @MainActor (String) async throws -> Data
 
-    func openSpeechStream(sessionID: String) async throws -> TalkSpeechStream {
-        try await client.openSpeechStream(sessionID: sessionID)
+    func openSpeechStream(sessionID: String, turnID: String) async throws -> TalkSpeechStream {
+        try await client.openSpeechStream(sessionID: sessionID, turnID: turnID)
     }
 
     func readAloud(_ text: String) async -> (script: String, audio: Data?) { await client.readAloudAudio(text) }

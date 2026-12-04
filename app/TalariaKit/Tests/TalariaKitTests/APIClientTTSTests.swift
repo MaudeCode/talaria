@@ -44,6 +44,7 @@ final class APIClientTTSTests: APIClientTestCase {
         let audio = Data([0xFF, 0xF3, 0x18, 0xC4])
         let client = makeClient { request in
             XCTAssertEqual(request.url?.path, "/api/sessions/session-1/speech")
+            XCTAssertEqual(request.url?.query, "turn=spoken-turn")
             XCTAssertEqual(request.httpMethod, "GET")
             let response = HTTPURLResponse(
                 url: request.url!, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "audio/mpeg"]
@@ -51,7 +52,7 @@ final class APIClientTTSTests: APIClientTestCase {
             return (response, audio)
         }
 
-        guard case .audio(let parts) = try await client.openSpeechStream(sessionID: "session-1") else {
+        guard case .audio(let parts) = try await client.openSpeechStream(sessionID: "session-1", turnID: "spoken-turn") else {
             return XCTFail("Expected audio")
         }
         var received = Data()
@@ -66,7 +67,7 @@ final class APIClientTTSTests: APIClientTestCase {
                 let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!
                 return (response, Data(#"{"error": "no", "code": "speech_stream_unsupported"}"#.utf8))
             }
-            switch try await client.openSpeechStream(sessionID: "session-1") {
+            switch try await client.openSpeechStream(sessionID: "session-1", turnID: "spoken-turn") {
             case .empty: XCTAssertTrue(expectsEmpty, "\(status)")
             case .unsupported: XCTAssertFalse(expectsEmpty, "\(status)")
             case .audio: XCTFail("\(status) is not audio")

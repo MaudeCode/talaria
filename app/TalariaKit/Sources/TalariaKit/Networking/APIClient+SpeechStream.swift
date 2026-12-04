@@ -1,11 +1,11 @@
 import Foundation
 
 extension APIClient {
-    /// TAL-2853: `GET /api/sessions/{id}/speech`, the live turn's reply as MP3 parts while it is written. Resolves once
+    /// TAL-2853: `GET /api/sessions/{id}/speech?turn=…`, the specified turn's reply as MP3 parts. Resolves once
     /// the server answers: 200 streams audio, 204 has nothing to speak, and any refusal (409
     /// `speech_stream_unsupported`, 503 `tts_unconfigured`, 429, 404) asks for the finished reply instead.
-    public func openSpeechStream(sessionID: String) async throws -> TalkSpeechStream {
-        let url = Endpoint.sessionSpeech(sessionID: sessionID).url(relativeTo: baseURL)
+    public func openSpeechStream(sessionID: String, turnID: String) async throws -> TalkSpeechStream {
+        let url = Endpoint.sessionSpeech(sessionID: sessionID, turnID: turnID).url(relativeTo: baseURL)
         let request = downloadRequest(from: url, accept: "audio/mpeg")
         let (parts, continuation) = AsyncThrowingStream<Data, Error>.makeStream()
         let delegate = SpeechStreamDelegate(parts: continuation, redirects: redirectHeaderStripper)
