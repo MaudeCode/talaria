@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Dictation keeps the screen awake while it records, and a recording cut off by Auto-Lock or Control Center is transcribed when you return.",
+      "highlight": false,
+      "components": [
+        "app"
+      ]
+    }
+  ]
+}
