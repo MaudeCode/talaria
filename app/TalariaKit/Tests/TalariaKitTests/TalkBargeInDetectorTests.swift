@@ -1,8 +1,8 @@
 import XCTest
 @testable import TalariaKit
 
-/// The Agent's barge-in rule (TAL-2857), read every 20 ms. The room reads 0.1, so with the 3× multiplier the threshold
-/// is 0.3; the grace window is 500 ms.
+/// The Agent's barge-in rule (TAL-2857), read every 20 ms in meter levels (−50 dB to 0 dB as 0 to 1). The room reads
+/// 0.1 (−45 dB), so with the 3× multiplier the threshold is about 0.29 (−35.5 dB); the grace window is 500 ms.
 final class TalkBargeInDetectorTests: XCTestCase {
     private var detector = TalkBargeInDetector(
         TalkBargeInTiming(graceMilliseconds: 500, thresholdMultiplier: 3), voiceLevel: 0.18
@@ -48,12 +48,19 @@ final class TalkBargeInDetectorTests: XCTestCase {
     }
 
     func testEachPlaybackMeasuresItsOwnRoom() {
-        startPlayback(room: 0.25)
-        _ = read(0.25, for: 500)
-        XCTAssertNil(read(0.6, for: 400), "0.6 is under a 0.25 room's 0.75 threshold")
+        startPlayback(room: 0.5)
+        _ = read(0.5, for: 500)
+        XCTAssertNil(read(0.6, for: 400), "−20 dB is under three times a −25 dB room")
 
         startPlayback(room: 0.1)
         _ = read(0.1, for: 500)
         XCTAssertNotNil(read(0.6, for: 220), "a quieter room before the next playback lowers the threshold")
+    }
+
+    /// Three times a −27.5 dB room is −18 dB of amplitude, not 1.35 on the meter: louder speech still interrupts.
+    func testALoudRoomStillLetsLouderSpeechThrough() {
+        startPlayback(room: 0.45)
+        _ = read(0.45, for: 500)
+        XCTAssertNotNil(read(0.9, for: 220))
     }
 }

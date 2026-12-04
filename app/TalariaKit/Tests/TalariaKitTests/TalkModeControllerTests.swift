@@ -12,7 +12,7 @@ final class TalkModeControllerTests: XCTestCase {
     private var tone: FakeThinkingTone!
     private var defaults: UserDefaults!
     private var screenHolds: [Bool] = []
-    private var appLocked = false
+    var appLocked = false
     var streamPlayers: [FakeTalkStreamPlayer] = []
     private var dataPlayers: [(audio: String, player: SpyListenAudioPlayer)] = []
     var controller: TalkModeController!
@@ -278,7 +278,7 @@ final class TalkModeControllerTests: XCTestCase {
         }
     }
 
-    private func assertEnded(_ reason: TalkModeEndReason, _ name: String) async throws {
+    func assertEnded(_ reason: TalkModeEndReason, _ name: String) async throws {
         try await waitUntil { !self.controller.isActive }
         XCTAssertEqual(controller.endReason, reason, name)
         XCTAssertEqual(session.restoreCount, 1, name)

@@ -1,8 +1,8 @@
 import XCTest
 @testable import TalariaKit
 
-/// Talking over a reply (TAL-2857). The room reads 0.1 before playback, so with the 3× multiplier a 0.6 voice
-/// interrupts once the 500 ms grace window has passed and it has held for 200 ms.
+/// Talking over a reply (TAL-2857). The room reads 0.1 (−45 dB) before playback, so with the 3× multiplier a 0.6
+/// (−20 dB) voice interrupts once the 500 ms grace window has passed and it has held for 200 ms.
 extension TalkModeControllerTests {
     private static let bargeIn = TalkTiming(
         endOfSpeechMilliseconds: 1_000, thinkingSound: true,
@@ -68,6 +68,18 @@ extension TalkModeControllerTests {
         XCTAssertEqual(conversation.stopTurnCount, 0)
         XCTAssertEqual(conversation.stopCount, 1)
         XCTAssertEqual(controller.state, .listening)
+    }
+
+    /// The open microphone obeys App Lock's background deadline like listening does: Talk mode ends, and nothing the
+    /// locked phone hears stops the turn.
+    func testAppLockEndsTalkModeWhileTheBargeInMicrophoneIsOpen() async throws {
+        _ = try await playReplyWithBargeIn()
+        appLocked = true
+        recognizer.talkInputLevel = 0.6
+        try await read(20)
+
+        try await assertEnded(.failed(String(localized: "Unlock Talaria in the app first.")), "App Lock")
+        XCTAssertEqual(conversation.stopTurnCount, 0)
     }
 
     func testWithBargeInOffNothingCapturesWhileTheReplyPlays() async throws {

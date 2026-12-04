@@ -380,7 +380,7 @@ public final class TalkModeController {
         bargeInWatch = Task { [weak self] in
             while let self, self.generation == generation, !Task.isCancelled {
                 guard (try? await self.clock.sleep(for: Self.bargeInTick)) != nil, self.generation == generation,
-                      let recognizer = self.recognizer else { return }
+                      !self.endedByAppLock(), let recognizer = self.recognizer else { return }
                 self.bargeInTime += Self.bargeInTick
                 let now = self.bargeInTime
                 guard let onset = self.bargeInDetector?.sample(at: now, level: recognizer.talkInputLevel) else { continue }
