@@ -64,7 +64,7 @@ final class ComposerVoiceSTTWarmTests: APIClientTestCase {
             }
         }
         let controller = ComposerVoiceInputController(
-            speechRecognizerFactory: { nil },
+            speechRecognizerFactory: { _ in nil },
             microphonePermissionRequester: permission
         )
         controller.apiClient = client

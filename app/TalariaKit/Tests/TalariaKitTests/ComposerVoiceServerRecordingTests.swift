@@ -1,5 +1,4 @@
 import AVFoundation
-import Speech
 import XCTest
 @testable import TalariaKit
 
@@ -109,12 +108,14 @@ final class ComposerVoiceServerRecordingTests: APIClientTestCase {
         addTeardownBlock { try? FileManager.default.removeItem(at: recordingURL) }
 
         var onDeviceRecognizerRequests = 0
-        let controller = ComposerVoiceInputController(speechRecognizerFactory: {
-            onDeviceRecognizerRequests += 1
-            return nil
-        })
-        // A locale the recognizer supports, so a fallback reaches the engine factory.
-        controller.locale = try XCTUnwrap(SFSpeechRecognizer.supportedLocales().first)
+        // A resolved speech locale, so a fallback reaches the engine factory.
+        let controller = ComposerVoiceInputController(
+            speechRecognizerFactory: { _ in
+                onDeviceRecognizerRequests += 1
+                return nil
+            },
+            speechLocale: { Locale(identifier: "en-US") }
+        )
         controller.apiClient = makeClient { request in
             apiTestJSONResponse(responseBody, for: request)
         }

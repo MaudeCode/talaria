@@ -30,7 +30,8 @@ public final class ComposerVoiceInputController {
     public private(set) var errorMessage: String?
     private(set) var liveTranscript = ""
 
-    private let speechRecognizerFactory: () -> SFSpeechRecognizer?
+    private let speechRecognizerFactory: (Locale) -> SFSpeechRecognizer?
+    private let speechLocale: () -> Locale?
     private let audioEngineFactory: () -> AVAudioEngine
     private let microphonePermissionRequester: () async -> Bool
     private var speechRecognizer: SFSpeechRecognizer?
@@ -49,14 +50,21 @@ public final class ComposerVoiceInputController {
 
     @ObservationIgnored public var apiClient: APIClient?
     @ObservationIgnored public var providerPreference = ComposerSTTProviderPreference.defaultValue
-    @ObservationIgnored public var locale = Locale.current
 
     public init(
-        speechRecognizerFactory: @escaping () -> SFSpeechRecognizer? = { SFSpeechRecognizer(locale: Locale.current) },
+        speechRecognizerFactory: @escaping (Locale) -> SFSpeechRecognizer? = { SFSpeechRecognizer(locale: $0) },
+        speechLocale: @escaping () -> Locale? = {
+            ComposerSpeechLocaleResolver.resolve(
+                current: .current,
+                preferredLanguages: Locale.preferredLanguages,
+                supported: SFSpeechRecognizer.supportedLocales()
+            )
+        },
         audioEngineFactory: @escaping () -> AVAudioEngine = { AVAudioEngine() },
         microphonePermissionRequester: @escaping () async -> Bool = { await ComposerVoiceMicrophonePermissionRequester.request() }
     ) {
         self.speechRecognizerFactory = speechRecognizerFactory
+        self.speechLocale = speechLocale
         self.audioEngineFactory = audioEngineFactory
         self.microphonePermissionRequester = microphonePermissionRequester
     }
@@ -781,26 +789,15 @@ public final class ComposerVoiceInputController {
             return speechRecognizer.supportsOnDeviceRecognition ? speechRecognizer : nil
         }
 
-        guard Self.isLocaleSupportedBySpeechRecognizer(locale) else {
+        guard let locale = speechLocale() else {
             return nil
         }
-        let speechRecognizer = speechRecognizerFactory()
+        let speechRecognizer = speechRecognizerFactory(locale)
         guard speechRecognizer?.supportsOnDeviceRecognition == true else {
             return nil
         }
         self.speechRecognizer = speechRecognizer
         return speechRecognizer
-    }
-
-    private static func isLocaleSupportedBySpeechRecognizer(_ locale: Locale) -> Bool {
-        let target = normalizedLocaleIdentifier(locale.identifier)
-        return SFSpeechRecognizer.supportedLocales().contains { supportedLocale in
-            normalizedLocaleIdentifier(supportedLocale.identifier) == target
-        }
-    }
-
-    private static func normalizedLocaleIdentifier(_ identifier: String) -> String {
-        identifier.replacingOccurrences(of: "_", with: "-").lowercased()
     }
 
     private func fail(_ message: String, logCategory: VoiceInputFailureLogCategory) {

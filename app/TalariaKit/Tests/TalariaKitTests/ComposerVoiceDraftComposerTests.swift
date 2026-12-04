@@ -115,7 +115,7 @@ final class ComposerVoiceDraftComposerTests: XCTestCase {
     func testVoiceInputControllerDoesNotCreateSpeechOrAudioObjectsBeforeRecording() {
         let counter = VoiceInputFactoryCounter()
         let controller = ComposerVoiceInputController(
-            speechRecognizerFactory: {
+            speechRecognizerFactory: { _ in
                 counter.speechRecognizerCalls += 1
                 return nil
             },
