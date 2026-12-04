@@ -7,8 +7,13 @@ import { fileURLToPath } from 'node:url';
 const orientations = ['portrait', 'landscape_right', 'portrait_upside_down', 'landscape_left'];
 // Tent stands the closed phone on the cover at the hub's 80 degrees.
 const angles = { closed: 0, tent: 80, book: 90, open: 180 };
-const rotations = { 'rotate-right': 'landscape_right', 'rotate-left': 'landscape_left' };
-const opposite = { landscape_left: 'landscape_right', landscape_right: 'landscape_left' };
+// A turn is the device's: the sensor names it the same on both panels. The hub takes the active panel's interface
+// orientation, keyed here by display: the cover's landscapes mirror the sensor's and the inner panel is mounted a
+// quarter turn round, so its landscape turns are the hub's portraits.
+const rotations = {
+  'rotate-right': { sensor: 'landscape-right', 1: 'landscape_left', 3: 'portrait_upside_down' },
+  'rotate-left': { sensor: 'landscape-left', 1: 'landscape_right', 3: 'portrait' },
+};
 const fail = (message, exitCode = 4) => Object.assign(new Error(message), { exitCode });
 
 export function selectDevice(devices, selector) {
@@ -38,6 +43,14 @@ export function hubUrl(override = process.env.DUO_POSE_HUB_URL) {
   return url.origin;
 }
 
+// T3 starts its hub with --require-token. The hub keeps that session token beside its state, readable by this user only.
+function hubHeaders(origin) {
+  try {
+    const { token } = JSON.parse(readFileSync(join(homedir(), `.t3/userdata/device/hub/server-${new URL(origin).port}.json`), 'utf8'));
+    return typeof token === 'string' && token ? { authorization: `Bearer ${token}` } : {};
+  } catch { return {}; }
+}
+
 function validState(state) {
   return state && [1, 3].includes(state.screenId) && orientations.includes(state.orientation) &&
     Number.isInteger(state.width) && state.width > 0 && Number.isInteger(state.height) && state.height > 0 &&
@@ -48,23 +61,30 @@ function validState(state) {
 const activeScreen = angle => angle < angles.book ? 1 : 3;
 
 function reached(state, pose) {
-  const target = rotations[pose];
-  if (target) {
-    // An orientation-locked app may keep its framebuffer while the native sensor rotates. Without the sensor, the
-    // cover settles in the mirror of the requested landscape; the inner panel, a quarter turn round, in the same one.
-    const rotated = state.physicalOrientation === undefined
-      ? state.orientation === (state.screenId === 1 ? opposite[target] : target)
-      : state.physicalOrientation === target.replace('_', '-');
-    return rotated && Number.isFinite(state.hingeAngle) && state.screenId === activeScreen(state.hingeAngle);
+  // An orientation-locked app keeps its framebuffer while the device turns, so only the native sensor confirms a turn.
+  if (rotations[pose]) {
+    return state.deviceOrientation === rotations[pose].sensor && Number.isFinite(state.hingeAngle) &&
+      state.screenId === activeScreen(state.hingeAngle);
   }
-  // Tent stands the phone on its long edge: the cover's screen turns to landscape after the hinge settles.
+  // Tent stands the phone face down on its long edge in Table Mode; the cover's screen turns only if the front app does.
   return state.hingePose === pose && state.hingeAngle === angles[pose] && state.screenId === activeScreen(angles[pose]) &&
-    (pose !== 'tent' || state.orientation.startsWith('landscape'));
+    (pose !== 'tent' || state.tableMode === true);
 }
 
-// shortcut: T3's private 0.15.3 framing; replace when a public pose API exposes native readback.
+// shortcut: T3's private 0.26.1 framing; replace when a public pose API exposes native readback.
 export async function controlDuo(origin, device, pose, timeoutMs = 10_000) {
-  const socket = new WebSocket(`${origin.replace('http:', 'ws:')}/vendor/serve-sim/helper/ws?device=${encodeURIComponent(device)}`);
+  const headers = hubHeaders(origin);
+  const controller = new AbortController();
+  try {
+    // Match T3's capture bootstrap so a newly booted simulator publishes native state.
+    const response = await fetch(`${origin}/vendor/serve-sim/helper/${device}/stream.mjpeg`, {
+      headers, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(2000)]), redirect: 'error',
+    });
+    if ([401, 403].includes(response.status)) throw fail('The local T3 hub requires authorization.', 2);
+    await response.body?.getReader().read();
+  } catch (error) { if (error.exitCode) throw error; }
+  finally { controller.abort(); }
+  const socket = new WebSocket(`${origin.replace('http:', 'ws:')}/vendor/serve-sim/helper/ws?device=${encodeURIComponent(device)}`, { headers });
   socket.binaryType = 'arraybuffer';
   return await new Promise((resolveResult, reject) => {
     let state, admitted = false, sent = false, acknowledged = false, fresh = false, done = false;
@@ -76,10 +96,10 @@ export async function controlDuo(origin, device, pose, timeoutMs = 10_000) {
       if (error) reject(error);
       else resolveResult({ ...state, changed: sent });
     };
-    const timer = setTimeout(() => finish(fail(`Pose was not verified before the deadline. Last native state: ${JSON.stringify(state && {
-      screenId: state.screenId, hingeAngle: state.hingeAngle, hingePose: state.hingePose,
-      orientation: state.orientation, physicalOrientation: state.physicalOrientation,
-    })}`)), timeoutMs);
+    const timer = setTimeout(() => finish(state ? fail(`Pose was not verified before the deadline. Last native state: ${JSON.stringify({
+      screenId: state.screenId, hingeAngle: state.hingeAngle, hingePose: state.hingePose, tableMode: state.tableMode,
+      orientation: state.orientation, deviceOrientation: state.deviceOrientation,
+    })}`) : fail('T3 does not expose Duo hinge input.', 2)), timeoutMs);
     socket.addEventListener('error', () => finish(fail('T3 simulator input is unavailable.', 2)));
     socket.addEventListener('close', () => finish(fail('T3 simulator input disconnected before verification.')));
     socket.addEventListener('message', event => {
@@ -90,9 +110,14 @@ export async function controlDuo(origin, device, pose, timeoutMs = 10_000) {
         if (bytes[0] === 0x82) {
           const next = JSON.parse(new TextDecoder().decode(bytes.subarray(1)));
           if (!validState(next)) throw fail('T3 returned malformed simulator state.');
-          if (next.inputUnavailable || next.supportsHingeAngle !== true) throw fail('T3 does not expose Duo hinge input.', 2);
-          state = next;
-          if (sent) fresh = true;
+          // The hub sends input through CoreDevice and reports a simulator CoreDevice does not list as unavailable.
+          if (next.inputUnavailable) throw fail('T3 cannot send input to this simulator. Check that `xcrun devicectl list devices` lists it.', 2);
+          if (next.supportsHingeAngle === false) throw fail('T3 does not expose Duo hinge input.', 2);
+          // A helper attaching to a simulator for the first time reports the hinge in a later packet.
+          if (next.supportsHingeAngle === true) {
+            state = next;
+            if (sent) fresh = true;
+          }
         }
         if (bytes[0] === 0x90) {
           const reply = JSON.parse(new TextDecoder().decode(bytes.subarray(1)));
@@ -108,7 +133,7 @@ export async function controlDuo(origin, device, pose, timeoutMs = 10_000) {
         if (!admitted || !state) return;
         if (reached(state, pose)) return finish();
         sent = true;
-        const orientation = rotations[pose];
+        const orientation = rotations[pose]?.[state.screenId];
         const payload = orientation ? { orientation } : { requestId: 1, command: { control: 'pose', value: pose } };
         socket.send(Buffer.concat([Buffer.from([orientation ? 0x07 : 0x10]), Buffer.from(JSON.stringify(payload))]));
       } catch (error) { finish(error.exitCode ? error : fail('T3 returned an invalid input packet.')); }
@@ -134,18 +159,7 @@ async function main(args) {
   let device;
   try { device = selectDevice(JSON.parse(execFileSync('xcrun', ['simctl', 'list', 'devices', 'available', '--json'], { timeout: 5000 })).devices, selector); }
   catch (error) { throw error.exitCode ? error : fail('Cannot list available simulators with xcrun simctl.', 3); }
-  const origin = hubUrl();
-  const controller = new AbortController();
-  try {
-    // Match T3's capture bootstrap so a newly booted simulator publishes native state.
-    const response = await fetch(`${origin}/vendor/serve-sim/helper/${device}/stream.mjpeg`, {
-      signal: AbortSignal.any([controller.signal, AbortSignal.timeout(2000)]), redirect: 'error',
-    });
-    if ([401, 403].includes(response.status)) throw fail('The local T3 hub requires authorization.', 2);
-    await response.body?.getReader().read();
-  } catch (error) { if (error.exitCode) throw error; }
-  finally { controller.abort(); }
-  const state = await controlDuo(origin, device, pose);
+  const state = await controlDuo(hubUrl(), device, pose);
   const capture = mkdtempSync(join(tmpdir(), 'duo-pose-capture-'));
   const image = join(capture, 'active.png');
   try {
