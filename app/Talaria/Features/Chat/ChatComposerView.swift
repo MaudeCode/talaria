@@ -460,7 +460,7 @@ struct MessageComposerView: View {
             // Dictation can outlive the composer that started it (TAL-1477).
             if let dictated { draftMessage = dictated.text }
         }
-        // A closed status shows again once it has cleared and comes back.
+        // A closed status shows again once the composer has shown anything else.
         .onChange(of: composerStatusText, resetDismissedStatus)
         .onChange(of: requiresExpandedPresentation) { _, isRequired in
             onExpandedPresentationRequirementChange(isRequired)
@@ -1172,7 +1172,7 @@ struct MessageComposerView: View {
     private var composerStatusText: String? { composerStatus?.text }
 
     private func resetDismissedStatus(_: String?, _ text: String?) {
-        if text == nil { dismissedStatusText = nil }
+        if text != dismissedStatusText { dismissedStatusText = nil }
     }
 
     /// The composer status unless the user closed it.

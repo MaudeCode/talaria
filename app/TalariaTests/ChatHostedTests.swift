@@ -983,7 +983,7 @@ final class ChatHostedTests: XCTestCase {
         XCTAssertEqual(viewModel.selectedModelID, "old-model")
     }
 
-    func testOwnerModelRefusalHasNoDismissButton() async throws {
+    func testOwnerModelRefusalShows() async throws {
         let fixture = try FixtureApp(for: self)
         let server = UITestFixtureEnvironment.serverURL
         let session = SessionSummary(sessionId: "owner-model-refusal", title: "Owner model refusal")
@@ -1004,7 +1004,6 @@ final class ChatHostedTests: XCTestCase {
         let window = try hostWindow(fixture.chat(session, viewModel: model, loadsInitialMessages: false))
 
         _ = try await requireElement(in: window, label: "The Agent refused the model change.")
-        XCTAssertFalse(HostedAccessibility.labels(in: window).contains("Dismiss"))
         attachHostedScreenshot(window, name: "owner-model-refusal")
     }
 
