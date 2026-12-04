@@ -21,7 +21,7 @@ struct ServerSettingsScope<Content: View>: View {
 
 /// Extends SettingsSection and its shared control rows for the server-owned preferences.
 struct ServerSettingsSections: View {
-    /// `titles` and `liveActivity` are rows inside another page's section; the rest bring their own sections.
+    /// `titles` (System's Server behavior rows) and `liveActivity` are rows inside another page's section; the rest bring their own sections.
     enum Page { case tools, limits, titles, updates, toolCalls, liveActivity }
     let page: Page
     @Environment(ServerSettingsStore.self) private var store: ServerSettingsStore?
@@ -94,7 +94,8 @@ struct ServerSettingsSections: View {
             case .updates:
                 if settings.checkForUpdates != nil || settings.autoApplyUpdates != nil || settings.summarizeUpdatesAutomatically != nil
                     || settings.continueInterruptedChats != nil || settings.updateChannel != nil || settings.agentUpdateChannel != nil || settings.ignoreAgentUpdates != nil {
-                    SettingsSection(title: String(localized: "Updates")) {
+                    SettingsSection(title: String(localized: "Updates"),
+                                    help: String(localized: "Talaria Web and Hermes Agent update separately. Each follows its own channel.")) {
                         if let value = settings.checkForUpdates {
                             toggle(SettingsIndex.systemCheckForUpdates.titleResource, "arrow.triangle.2.circlepath", \.checkForUpdates, value,
                                    "settings-system-check-updates", store.setCheckForUpdates)
@@ -103,19 +104,11 @@ struct ServerSettingsSections: View {
                             toggle(SettingsIndex.systemApplyWebUpdatesAutomatically.titleResource, "arrow.down.circle", \.autoApplyUpdates, value,
                                    "settings-system-auto-apply", store.setAutoApplyUpdates)
                         }
-                        if let value = settings.continueInterruptedChats {
-                            toggle(SettingsIndex.systemContinueInterruptedChats.titleResource, "clock.arrow.circlepath", \.continueInterruptedChats, value,
-                                   "settings-system-continue-interrupted", store.setContinueInterruptedChats)
-                        }
-                        if let value = settings.summarizeUpdatesAutomatically {
-                            toggle(SettingsIndex.systemSummarizeUpdates.titleResource, "text.alignleft", \.summarizeUpdatesAutomatically, value,
-                                   "settings-system-summarize", store.setSummarizeUpdatesAutomatically)
-                        }
                         if let value = settings.updateChannel, let channels = settings.updateChannels {
                             SettingsPickerRow(
                                 title: SettingsIndex.systemWebChannel.title, systemImage: "network",
                                 selection: binding(\.updateChannel, value, store.setUpdateChannel),
-                                accessibilityIdentifier: "settings-system-web-channel"
+                                accessibilityIdentifier: "settings-system-web-channel", usesSegmentedControl: true, labelsSegmentedControl: true
                             ) {
                                 ForEach(channels, id: \.self) { channel in
                                     Text(channelTitle(channel)).tag(channel)
@@ -126,7 +119,7 @@ struct ServerSettingsSections: View {
                             SettingsPickerRow(
                                 title: SettingsIndex.systemAgentChannel.title, systemImage: "cpu",
                                 selection: binding(\.agentUpdateChannel, value, store.setAgentUpdateChannel),
-                                accessibilityIdentifier: "settings-system-agent-channel"
+                                accessibilityIdentifier: "settings-system-agent-channel", usesSegmentedControl: true, labelsSegmentedControl: true
                             ) {
                                 Text("Stable").tag("stable")
                                 Text("Experimental").tag("experimental")
@@ -135,6 +128,14 @@ struct ServerSettingsSections: View {
                         if let value = settings.ignoreAgentUpdates {
                             toggle(SettingsIndex.systemIgnoreAgentUpdates.titleResource, "bell.slash", \.ignoreAgentUpdates, value,
                                    "settings-system-ignore-agent", store.setIgnoreAgentUpdates)
+                        }
+                        if let value = settings.summarizeUpdatesAutomatically {
+                            toggle(SettingsIndex.systemSummarizeUpdates.titleResource, "text.alignleft", \.summarizeUpdatesAutomatically, value,
+                                   "settings-system-summarize", store.setSummarizeUpdatesAutomatically)
+                        }
+                        if let value = settings.continueInterruptedChats {
+                            toggle(SettingsIndex.systemContinueInterruptedChats.titleResource, "clock.arrow.circlepath", \.continueInterruptedChats, value,
+                                   "settings-system-continue-interrupted", store.setContinueInterruptedChats)
                         }
                     }
                 }

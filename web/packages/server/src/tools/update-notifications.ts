@@ -157,7 +157,7 @@ const GATEWAY_RESTART_NOW_ID = /^restart_gateway_now-([a-f0-9]{12})-(\d{1,6})$/
 /** TAL-2625: the identity of the live gateway processes, so a replaced gateway gets a different Restart now. */
 export const gatewayTarget = (gateways: GatewayProcess[]): string => createHash('sha256').update(JSON.stringify(gateways.map((entry) => [entry.dir, entry.pid, entry.start_time]).sort())).digest('hex').slice(0, 12)
 /** TAL-2625: Restart now, versioned by the gateways and running task count it is shown for. */
-const gatewayRestartNowAction = (gateways: GatewayProcess[], tasks: number): UpdateNotificationAction => ({ id: `${GATEWAY_RESTART_NOW}-${gatewayTarget(gateways)}-${String(tasks)}`, label: 'Restart now', style: 'destructive', acknowledges: false })
+const gatewayRestartNowAction = (gateways: GatewayProcess[], tasks: number): UpdateNotificationAction => ({ id: `${GATEWAY_RESTART_NOW}-${gatewayTarget(gateways)}-${String(tasks)}`, label: 'Restart now', style: 'primary', acknowledges: false })
 /** Any Restart now id, including an unversioned one from an older server, which never confirms a restart. */
 export const isGatewayRestartNow = (actionId: string): boolean => actionId === GATEWAY_RESTART_NOW || actionId.startsWith(`${GATEWAY_RESTART_NOW}-`)
 /** The offer a Restart now id was shown for, or null for an id that binds none. */

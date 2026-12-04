@@ -1085,8 +1085,7 @@ final class ScreenGalleryHostedTests: XCTestCase {
                     SettingsIndex.notificationsSessionAlertSounds.id,
                 ]
             case "settings-system":
-                let updateRows = keepsHostedScreenshots ? ["settings-system-status-web", "settings-system-status-agent"] : []
-                controlIDs = updateRows + [SettingsIndex.systemScreen.id, SettingsIndex.systemFeedbackOnScreenshot.id]
+                controlIDs = [SettingsIndex.systemScreen.id, SettingsIndex.systemFeedbackOnScreenshot.id]
             default: controlIDs = []
             }
             if !controlIDs.isEmpty {

@@ -28,7 +28,7 @@ struct SettingsStatusRow: View {
         layout {
             statusRow
             if let action {
-                SettingsButton(action.title, systemImage: action.systemImage, action: action.perform)
+                SettingsButton(action.title, systemImage: action.systemImage, style: .bare, tint: .accentColor, action: action.perform)
                     .environment(\.settingsIndexPage, nil)
             }
         }

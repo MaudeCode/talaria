@@ -7,17 +7,21 @@ struct SettingsPickerRow<SelectionValue: Hashable, Options: View>: View {
     @ViewBuilder let options: Options
     var accessibilityIdentifier: String? = nil
     var usesSegmentedControl = false
+    /// Draws the row's label above its segmented control (TAL-2847: the update channels).
+    var labelsSegmentedControl = false
     var isMenuItem = false
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     init(title: String, systemImage: String?, selection: Binding<SelectionValue>,
-         accessibilityIdentifier: String? = nil, usesSegmentedControl: Bool = false, isMenuItem: Bool = false,
+         accessibilityIdentifier: String? = nil, usesSegmentedControl: Bool = false, labelsSegmentedControl: Bool = false,
+         isMenuItem: Bool = false,
          @ViewBuilder options: () -> Options) {
         self.title = title
         self.systemImage = systemImage
         _selection = selection
         self.accessibilityIdentifier = accessibilityIdentifier
         self.usesSegmentedControl = usesSegmentedControl
+        self.labelsSegmentedControl = labelsSegmentedControl
         self.isMenuItem = isMenuItem
         self.options = options()
     }
@@ -26,6 +30,20 @@ struct SettingsPickerRow<SelectionValue: Hashable, Options: View>: View {
         Group {
             if isMenuItem {
                 Picker(title, selection: $selection) { options }
+            } else if usesSegmentedControl && labelsSegmentedControl {
+                // Beside its label when both fit, under it otherwise.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) {
+                        segmentedLabel.lineLimit(1)
+                        Spacer(minLength: 0)
+                        segmented.fixedSize()
+                    }
+                    VStack(alignment: .leading, spacing: 8) {
+                        segmentedLabel
+                        segmented
+                    }
+                    .padding(.vertical, 6)
+                }
             } else if usesSegmentedControl {
                 Picker(title, selection: $selection) { options }
                     .pickerStyle(.segmented)
@@ -58,6 +76,20 @@ struct SettingsPickerRow<SelectionValue: Hashable, Options: View>: View {
             }
         }
         .accessibilityHidden(true)
+    }
+
+    /// UIKit's segments never take a SwiftUI identifier, so the spoken label carries the row's (TAL-2847).
+    private var segmentedLabel: some View {
+        SettingsRowLabel(title: title, systemImage: systemImage)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(title)
+            .accessibilityIdentifier(accessibilityIdentifier ?? "")
+    }
+
+    private var segmented: some View {
+        Picker(title, selection: $selection) { options }
+            .pickerStyle(.segmented)
+            .accessibilityLabel(title)
     }
 
     private var picker: some View {

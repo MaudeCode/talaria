@@ -8,7 +8,9 @@ export interface DialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   title: string
-  description?: string | undefined
+  description?: ReactNode
+  /** One header control beside the title (the Updating dialog's Hide). */
+  action?: ReactNode
   children?: ReactNode
   className?: string | undefined
   /** Width cap in px; the dialog is 92% of the page up to this (TAL-1987: `%`, never `vw`). */
@@ -31,15 +33,18 @@ const HeldWhileClosing = memo(function HeldWhileClosing({ children }: { open: bo
 const BACKDROP = cn('fixed inset-0 z-[1300] bg-black/50', BACKDROP_MOTION)
 
 /** Modal dialog: focus trap, escape, backdrop click, and aria wiring via Base UI. */
-export function Dialog({ open, onOpenChange, title, description, children, className, maxWidth = 520, titleClassName, finalFocus, initialFocus, onKeyDown }: DialogProps) {
+export function Dialog({ open, onOpenChange, title, description, action, children, className, maxWidth = 520, titleClassName, finalFocus, initialFocus, onKeyDown }: DialogProps) {
+  const heading = <>
+    <BaseDialog.Title className={cn('text-strong [overflow-wrap:anywhere]', titleClassName ?? 'text-base font-semibold')}>{title}</BaseDialog.Title>
+    {description && <BaseDialog.Description className="mt-1 text-sm text-muted [overflow-wrap:anywhere]">{description}</BaseDialog.Description>}
+  </>
   return (
     <BaseDialog.Root open={open} onOpenChange={onOpenChange}>
       <BaseDialog.Portal>
         <BaseDialog.Backdrop ref={playExitOnUnmount} className={BACKDROP} />
         <BaseDialog.Popup ref={playExitOnUnmount} initialFocus={initialFocus} finalFocus={finalFocus} onKeyDown={onKeyDown} style={{ '--dialog-max': `${maxWidth}px` } as CSSProperties} className={cn('fixed left-1/2 top-1/2 z-[1301] max-h-[90dvh] overflow-y-auto w-[min(92%,var(--dialog-max))] -translate-x-1/2 -translate-y-1/2 rounded-xl border border-border bg-surface p-5 text-text shadow-md outline-none', DIALOG_MOTION, className)}>
           <HeldWhileClosing open={open}>
-            <BaseDialog.Title className={cn('text-strong [overflow-wrap:anywhere]', titleClassName ?? 'text-base font-semibold')}>{title}</BaseDialog.Title>
-            {description && <BaseDialog.Description className="mt-1 text-sm text-muted [overflow-wrap:anywhere]">{description}</BaseDialog.Description>}
+            {action ? <div className="flex items-start gap-3"><div className="min-w-0 flex-1">{heading}</div>{action}</div> : heading}
             <div className="mt-4">{children}</div>
           </HeldWhileClosing>
         </BaseDialog.Popup>

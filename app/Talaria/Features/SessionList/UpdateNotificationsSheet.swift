@@ -56,20 +56,16 @@ struct UpdatingSheet: View {
             HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(record?.title ?? String(localized: "Updating"))
-                        .font(.headline)
+                        .font(.title3.bold())
                         .accessibilityAddTraits(.isHeader)
                     if let record { UpdatingSummaryLine(record: record) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 if close.shown {
                     Button { updates.closeUpdating() } label: {
-                        Image(systemName: "xmark")
-                            .font(.body.weight(.semibold))
-                            .frame(width: 44, height: 44)
-                            .contentShape(Rectangle())
+                        RoundIconGlyph(systemImage: "xmark", fill: Color(.tertiarySystemFill), glyph: .primary)
                     }
                     .buttonStyle(.plain)
-                    .foregroundStyle(.secondary)
                     .accessibilityLabel(Text(close.label))
                     .help(Text(close.label))
                 }
@@ -134,7 +130,7 @@ private struct UpdatingSummaryLine: View {
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
-            let parts = [versionRange(record.fromVersion, record.toVersion), updatingElapsed(record, now: context.date)].compactMap { $0 }
+            let parts = [versionRange(record.fromVersion, record.toVersion), updatingClock(record, now: context.date)].compactMap { $0 }
             if !parts.isEmpty {
                 Text(verbatim: parts.joined(separator: " · "))
                     .font(.subheadline.monospacedDigit())
@@ -153,10 +149,7 @@ private struct UpdatingRecordContent: View {
         let steps = record.steps ?? []
         if record.phase == "succeeded" {
             VStack(spacing: 8) {
-                Image(systemName: "checkmark.circle.fill")
-                    .font(.system(size: 56))
-                    .foregroundStyle(.green)
-                    .accessibilityHidden(true)
+                UpdatingDoneMark()
                 // Without `to_version`, the server's last step names the version it verified.
                 Text(verbatim: record.toVersion.map { "\(UpdateTarget(rawValue: record.target ?? "")?.displayName ?? record.title) \($0)" }
                     ?? steps.last?.label ?? record.title)
@@ -171,6 +164,12 @@ private struct UpdatingRecordContent: View {
             .padding(.vertical, 24)
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("updating-done")
+            if record.closeBehavior == .auto {
+                Text("Closing…")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity)
+            }
             // A success that needs attention, such as an Agent update that kept local edits in the stash.
             if let detail = record.detail, !detail.isEmpty {
                 Text(verbatim: detail)
@@ -203,7 +202,6 @@ private struct UpdatingRecordContent: View {
         } else if let detail = step.detail, !detail.isEmpty {
             Text(verbatim: detail)
                 .font(.footnote)
-                .foregroundStyle(.secondary)
                 .lineLimit(2)
         }
         if let progress = step.progress, progress.total > 0 {
@@ -222,8 +220,13 @@ private struct UpdatingRecordContent: View {
         if let waits = record.restartWaitingFor, !waits.isEmpty {
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(Array(waits.enumerated()), id: \.offset) { _, wait in
-                    Text(verbatim: wait.label).kindChip(inHeader: true)
-                        .accessibilityIdentifier("updating-restart-wait")
+                    HStack(spacing: 6) {
+                        StateDot(tint: .accentColor)
+                        Text(verbatim: wait.label)
+                    }
+                    .kindChip(inHeader: true)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("updating-restart-wait")
                 }
             }
         }
@@ -238,7 +241,7 @@ private struct UpdatingRecordContent: View {
                 .foregroundStyle(.secondary)
             ForEach(Array((record.failureReasons ?? []).enumerated()), id: \.offset) { _, reason in
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Circle().fill(Color.orange).frame(width: 7, height: 7).accessibilityHidden(true)
+                    StateDot(tint: .orange)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(verbatim: reason.subject).font(.footnote.weight(.medium))
                         Text(verbatim: reason.reason).font(.footnote).foregroundStyle(.secondary)
@@ -261,7 +264,7 @@ private struct UpdatingReconnectLine: View {
 
     var body: some View {
         if attempts > 0 {
-            Text("Server offline, reconnecting (attempt \(attempts))")
+            Text("Server offline, reconnecting · try \(attempts)")
                 .font(.footnote)
                 .foregroundStyle(.orange)
         }
@@ -274,15 +277,17 @@ private struct UpdatingOutput: View {
     @State private var expanded = false
 
     var body: some View {
-        DisclosureGroup("Output", isExpanded: $expanded) {
+        DisclosureGroup(isExpanded: $expanded) {
             Text(verbatim: lines.joined(separator: "\n"))
                 .font(.caption.monospaced())
                 .foregroundStyle(.secondary)
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.top, 4)
+        } label: {
+            Text("Output").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
         }
-        .font(.footnote)
+        .tint(.secondary)
         .accessibilityIdentifier("updating-output")
     }
 }
@@ -311,7 +316,7 @@ private struct UpdatingStepRow<Content: View>: View {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(verbatim: label)
                         .font(node.isCurrent ? .body.weight(.semibold) : .body)
-                        .foregroundStyle(node == .pending ? .secondary : .primary)
+                        .foregroundStyle(node.labelTone)
                         .accessibilityValue(Text(node.status))
                         .accessibilityIdentifier("updating-step-\(id)")
                     Spacer(minLength: 0)
@@ -347,6 +352,15 @@ private struct UpdatingStepNode: View {
 
         var isCurrent: Bool { self == .active || self == .waiting || self == .failed }
 
+        var labelTone: Color {
+            switch self {
+            case .pending: .secondary
+            case .failed: .red
+            case .waiting: .orange
+            case .done, .active: .primary
+            }
+        }
+
         var status: LocalizedStringKey {
             switch self {
             case .done: "Complete"
@@ -359,7 +373,7 @@ private struct UpdatingStepNode: View {
     }
 
     let kind: Kind
-    @ScaledMetric(relativeTo: .body) private var size: CGFloat = 18
+    @ScaledMetric(relativeTo: .body) private var size: CGFloat = 22
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -367,7 +381,7 @@ private struct UpdatingStepNode: View {
             switch kind {
             case .done: mark("checkmark", Color.accentColor)
             case .failed: mark("exclamationmark", .red)
-            case .pending: Circle().strokeBorder(Color.secondary.opacity(0.6), lineWidth: 1.5)
+            case .pending: Circle().strokeBorder(Color.secondary.opacity(0.6), lineWidth: 2)
             case .active, .waiting:
                 let tint: Color = kind == .waiting ? .orange : .accentColor
                 TimelineView(.animation(paused: reduceMotion)) { context in
@@ -404,10 +418,35 @@ private func updatingDuration(_ seconds: TimeInterval) -> String {
 }
 
 /// How long the update has run: until the server's `finished_at`, or until now while it can still move on.
-private func updatingElapsed(_ record: UpdateNotificationRecord, now: Date) -> String? {
+private func updatingSeconds(_ record: UpdateNotificationRecord, now: Date) -> TimeInterval? {
     guard let start = record.startedAt.flatMap(UpdateNotificationTimestamp.date(from:)) else { return nil }
     let end = record.finishedAt.flatMap(UpdateNotificationTimestamp.date(from:)) ?? now
-    return updatingDuration(end.timeIntervalSince(start))
+    return end.timeIntervalSince(start)
+}
+
+private func updatingElapsed(_ record: UpdateNotificationRecord, now: Date) -> String? {
+    updatingSeconds(record, now: now).map(updatingDuration)
+}
+
+/// The header's running clock, "0:42" or "1:04:10".
+private func updatingClock(_ record: UpdateNotificationRecord, now: Date) -> String? {
+    updatingSeconds(record, now: now).map { seconds in
+        let duration = Duration.seconds(max(0, seconds.rounded()))
+        return duration.formatted(.time(pattern: seconds >= 3600 ? .hourMinuteSecond : .minuteSecond))
+    }
+}
+
+/// The finished update's mark: a large green circle with a check.
+private struct UpdatingDoneMark: View {
+    @ScaledMetric(relativeTo: .largeTitle) private var size: CGFloat = 84
+
+    var body: some View {
+        Circle().fill(Color.green)
+            .frame(width: size, height: size)
+            .overlay(Image(systemName: "checkmark").font(.system(size: size * 0.5, weight: .bold)).foregroundStyle(.white))
+            .padding(.bottom, 10)
+            .accessibilityHidden(true)
+    }
 }
 
 struct UpdateNotificationsSheet: View {
@@ -621,14 +660,13 @@ private struct UpdateNotificationActionButton: View {
         Group {
             if iconOnly {
                 Button(role: role, action: perform) {
-                    Image(systemName: symbol)
-                        .font(.body.weight(.semibold))
-                        .frame(width: 44, height: 44)
-                        .contentShape(Circle())
+                    switch action.style {
+                    case "primary": RoundIconGlyph(systemImage: symbol, fill: .accentColor, glyph: .white)
+                    case "destructive": RoundIconGlyph(systemImage: symbol, fill: .red, glyph: .white)
+                    default: RoundIconGlyph(systemImage: symbol, fill: Color(.tertiarySystemFill), glyph: .primary)
+                    }
                 }
-                .buttonStyle(.bordered)
-                .buttonBorderShape(.circle)
-                .tint(action.style == "destructive" ? .red : .accentColor)
+                .buttonStyle(.plain)
                 .accessibilityLabel(action.label)
                 .help(action.label)
             } else if action.style == "primary" {

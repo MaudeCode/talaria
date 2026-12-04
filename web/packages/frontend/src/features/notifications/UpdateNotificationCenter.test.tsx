@@ -74,6 +74,7 @@ async function serve(rows: UpdateNotification[], tabUpdate: UpdateNotification |
 }
 const updating = (name: string) => screen.queryByRole('dialog', { name: `Updating ${name}` })
 const stepTexts = (name: string) => within(screen.getByRole('dialog', { name: `Updating ${name}` })).getAllByRole('listitem').map((item) => item.textContent)
+const buttonNames = (name: string) => within(updating(name)!).queryAllByRole('button').map((button) => button.getAttribute('aria-label'))
 
 const reload = vi.fn()
 beforeEach(() => {
@@ -106,7 +107,7 @@ it('opens the named scheduled execution without acknowledging its notification',
 })
 
 describe('UpdateNotificationProvider Updating dialog (TAL-1138)', () => {
-  it('runs a Web update in one dialog that cannot be closed until Reload', async () => {
+  it('runs a Web update in one dialog that only Reload closes once it finished', async () => {
     const WEB = ['Installing', 'Restarting Talaria Web', 'Ready']
     const web = (overrides: Partial<UpdateNotification>) => record({ id: '00000000-0000-4000-8000-000000000302', target: 'webui', title: 'Talaria Web update', ...overrides })
     await renderProvider()
@@ -120,8 +121,8 @@ describe('UpdateNotificationProvider Updating dialog (TAL-1138)', () => {
     await serve([web({ phase: 'restarting', steps: steps(WEB, 1) })])
     await serve([web({ phase: 'succeeded', steps: steps(['Installing', 'Restarting Talaria Web', 'Talaria Web 1.4.0 is ready'], 3), actions: [{ id: 'reload', label: 'Reload', style: 'primary', acknowledges: false }] })])
     const dialog = updating('Talaria Web')!
-    expect(stepTexts('Talaria Web').at(-1)).toBe('Talaria Web 1.4.0 is ready')
-    expect(within(dialog).getAllByRole('button').map((button) => button.textContent)).toEqual(['Reload'])
+    expect(dialog).toHaveTextContent('Talaria Web 1.4.0 is ready')
+    expect(buttonNames('Talaria Web')).toEqual(['Reload'])
     await userEvent.click(within(dialog).getByRole('button', { name: 'Reload' }))
     expect(api.performUpdateNotificationAction).toHaveBeenCalledWith('00000000-0000-4000-8000-000000000302', 'reload')
     await waitFor(() => { expect(reload).toHaveBeenCalledOnce() })
@@ -146,6 +147,27 @@ describe('UpdateNotificationProvider Updating dialog (TAL-1138)', () => {
     const failed = web({ phase: 'failed', presents_dialog: false, dialog_close: 'close', message: 'The update could not be completed.', steps: steps(WEB, 1, 'failed') })
     await serve([refresh, failed], failed)
     expect(refreshToasts()).toMatchObject([[{ title: 'Talaria Web was updated', ttl: 0, dismissible: false, actions: [{ id: 'reload', label: 'Refresh now' }] }]])
+  })
+
+  it('hides a running update with Hide; later reads that still present it keep it hidden until the next Update', async () => {
+    const running = record({ phase: 'applying', active: true, steps: steps(AGENT, 0) })
+    await renderProvider()
+    await serve([running])
+    await userEvent.click(within(updating('Hermes Agent')!).getByRole('button', { name: 'Hide (keeps running)' }))
+    expect(updating('Hermes Agent')).toBeNull()
+    await serve([{ ...running, updated_at: record({}).updated_at, steps: steps(AGENT, 1) }])
+    expect(updating('Hermes Agent')).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Start agent' }))
+    expect(stepTexts('Hermes Agent')).toEqual(AGENT)
+  })
+
+  it('reopens a hidden update once it stops running, so its outcome shows', async () => {
+    const running = record({ phase: 'applying', active: true, steps: steps(AGENT, 0) })
+    await renderProvider()
+    await serve([running])
+    await userEvent.click(within(updating('Hermes Agent')!).getByRole('button', { name: 'Hide (keeps running)' }))
+    await serve([{ ...running, phase: 'failed', active: false, dialog_close: 'close', updated_at: record({}).updated_at, steps: steps(AGENT, 1, 'failed') }])
+    expect(updating('Hermes Agent')).not.toBeNull()
   })
 
   it('shows a failure with Close, and a later read or reload never reopens it', async () => {
@@ -175,10 +197,10 @@ describe('UpdateNotificationProvider Updating dialog (TAL-1138)', () => {
     const status = () => within(updating('Talaria Web')!).getByRole('status')
     vi.mocked(api.fetchUpdateNotifications).mockRejectedValue(new ApiError({ kind: 'network', path: '/api/update-notifications', message: 'Lost connection' }))
     await serve([restarting])
-    expect(status()).toHaveTextContent('Reconnecting to Talaria Web… (attempt 2)')
+    expect(status()).toHaveTextContent('Server offline, reconnecting · try 2')
     await serve([restarting])
     await serve([restarting])
-    expect(status()).toHaveTextContent('Reconnecting to Talaria Web… (attempt 4)')
+    expect(status()).toHaveTextContent('Server offline, reconnecting · try 4')
     vi.mocked(api.fetchUpdateNotifications).mockImplementation(() => Promise.resolve(list()))
     await serve([restarting])
     expect(status()).not.toHaveTextContent('Reconnecting')
@@ -204,7 +226,7 @@ describe('UpdateNotificationProvider Updating dialog (TAL-1138)', () => {
       await mount()
       await serve([record({ phase: 'verifying', active: true, steps: steps(AGENT, 3) })], null)
       expect(stepTexts('Hermes Agent')).toEqual(AGENT)
-      expect(within(updating('Hermes Agent')!).queryByRole('button')).toBeNull()
+      expect(buttonNames('Hermes Agent')).toEqual(['Hide (keeps running)'])
       await serve([record({ phase: 'succeeded', presents_dialog: false, dialog_close: 'auto', steps: steps([...AGENT.slice(0, 3), 'Hermes Agent v0.22.1 is running'], 4) })], null)
       expect(updating('Hermes Agent')).toHaveTextContent('Hermes Agent v0.22.1 is running')
       await advance(2_499)
@@ -237,7 +259,7 @@ describe('UpdateNotificationProvider Updating dialog (TAL-1138)', () => {
 
       await serve([record({ phase: 'restarting', active: true, steps: steps(WAIT, 3) })])
       expect(within(updating('Hermes Agent')!).getAllByRole('listitem')[3]).toHaveAttribute('aria-current', 'step')
-      expect(within(updating('Hermes Agent')!).queryByRole('button')).toBeNull()
+      expect(buttonNames('Hermes Agent')).toEqual(['Hide (keeps running)'])
       await serve([record({ phase: 'verifying', active: true, steps: steps(WAIT, 4) })])
       await serve([record({ phase: 'succeeded', presents_dialog: false, dialog_close: 'auto', steps: steps(WAIT, 5) })])
       await advance(2_499)
@@ -379,7 +401,7 @@ describe('adaptive notification polling (TAL-1246)', () => {
     server.tabUpdate = recovery
     await advance(2_000)
     expect(updating('Hermes Agent')).toHaveTextContent('Attempting recovery')
-    expect(within(updating('Hermes Agent')!).queryByRole('button')).toBeNull()
+    expect(buttonNames('Hermes Agent')).toEqual(['Hide (keeps running)'])
     const before = vi.mocked(api.fetchUpdateNotifications).mock.calls.length
     await advance(2_000)
     expect(api.fetchUpdateNotifications).toHaveBeenCalledTimes(before + 1)

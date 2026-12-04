@@ -3,9 +3,9 @@ import { arriveMark } from '../lib/motion'
 import { Check } from 'lucide-react'
 import { cn } from './cn'
 
-/** A small status chip; `tone` picks its border and text colour. Settings, Profiles, Spaces, Logs and Connectors use `Mark` and `StatusDot` instead (§7). */
-export function Badge({ tone, title, children }: { tone: string; title?: string | undefined; children: string }) {
-  return <span title={title} className={cn('rounded-full border px-1.5 text-xs uppercase tracking-wider', tone)}>{children}</span>
+/** A small status chip; `tone` picks its border and text colour, `dot` leads it with a `Dot` (the Updating dialog's restart waits). Settings, Profiles, Spaces, Logs and Connectors use `Mark` and `StatusDot` instead (§7). */
+export function Badge({ tone, title, dot, children }: { tone: string; title?: string | undefined; dot?: DotState | undefined; children: string }) {
+  return <span title={title} className={cn('rounded-full border px-1.5 text-xs uppercase tracking-wider', tone)}>{dot && <Dot state={dot} className="mr-1 inline-block align-middle" />}{children}</span>
 }
 
 /**

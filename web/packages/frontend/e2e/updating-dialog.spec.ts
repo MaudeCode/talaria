@@ -132,7 +132,8 @@ test('a dropped Web update keeps the dialog reconnecting, then shows the server 
   await context.setOffline(false)
   await expect(dialog).toContainText(STEPS.webui.done, { timeout: 1_900 })
   await expect(dialog.getByRole('status')).not.toContainText('Reconnecting')
-  await expect(dialog.getByRole('button')).toHaveText(['Reload'])
+  await expect(dialog.getByRole('button')).toHaveCount(1)
+  await expect(dialog.getByRole('button', { name: 'Reload', exact: true })).toHaveText('')
   await page.screenshot({ path: testInfo.outputPath('updating-succeeded.png') })
 
   expect(applies).toHaveLength(1)
@@ -291,7 +292,7 @@ test('a Web update shows each step\'s progress, output and restart waits from Up
   await shot('restarting')
 
   server.tabUpdate = PROGRESS.succeeded
-  await expect(dialog.locator('[data-step-time]')).toHaveText(['20s', '<1s', '<1s', '<1s', '20s', '30s', '<1s'])
+  await expect(dialog.getByRole('status')).toHaveText('Talaria Web 1.25.3Updated in 1m 10sClosing…')
   await expect(dialog.locator('[data-update-summary]')).toHaveText('1.25.2 → 1.25.3 · 1m 10s')
   await shot('succeeded')
   // The finished record closes by itself once read.
@@ -437,14 +438,16 @@ test('the original Agent modal stays open through automatic recovery and reconne
   await page.getByRole('button', { name: 'Update Agent', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: 'Updating Hermes Agent' })
   await expect(dialog.locator('[aria-current="step"]')).toHaveText('Attempting recovery')
-  await expect(dialog.getByRole('button')).toHaveCount(0)
+  // A running update offers only Hide, which leaves it running in Notifications; Escape does nothing.
+  await expect(dialog.getByRole('button')).toHaveCount(1)
+  await expect(dialog.getByRole('button', { name: 'Hide (keeps running)', exact: true })).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(dialog).toBeVisible()
   await page.screenshot({ path: testInfo.outputPath('after-attempting-recovery.png') })
   await page.reload()
   await settle(page)
   await expect(dialog.locator('[aria-current="step"]')).toHaveText('Attempting recovery')
-  await expect(dialog.getByRole('button')).toHaveCount(0)
+  await expect(dialog.getByRole('button')).toHaveCount(1)
   // A finished recovery carries no running attempt's reasons: the server clears them once recovery completes (TAL-2840).
   server.tabUpdate = { ...recovering, phase: 'failed', active: false, presents_dialog: false, dialog_close: 'close', failure_summary: undefined, failure_reasons: undefined,
     message: 'The requested update failed. Automatic recovery rolled back to the previous revision, v1.0.0.',

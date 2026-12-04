@@ -987,6 +987,31 @@ final class SettingsPlacementHostedTests: XCTestCase {
         }
     }
 
+    /// TAL-2847: System lists its update switches in one order, then the Server behavior rows.
+    func testSystemOrdersTheUpdatesGroupBeforeServerBehavior() async throws {
+        let fixture = try FixtureApp(for: self)
+        let window = try hostWindow(NavigationStack {
+            SettingsPaneView(authManager: fixture.environment.authManager,
+                             server: UITestFixtureEnvironment.serverURL, pane: .category(.system))
+        }, size: CGSize(width: 390, height: 2400))
+        defer { window.isHidden = true; window.rootViewController = nil }
+        await settleSettingsFixture(in: window)
+        let order = [SettingsIndex.systemCheckForUpdates, .systemApplyWebUpdatesAutomatically, .systemWebChannel, .systemAgentChannel,
+                     .systemIgnoreAgentUpdates, .systemSummarizeUpdates, .systemContinueInterruptedChats,
+                     .systemRefreshTitlesEvery, .systemScreen].map(\.id)
+        var tops: [String: CGFloat] = [:]
+        let shown = await awaitCondition {
+            for element in HostedAccessibility.elements(in: window) {
+                if let id = HostedAccessibility.identifier(of: element), order.contains(id) {
+                    tops[id] = min(tops[id] ?? .infinity, element.accessibilityFrame.minY)
+                }
+            }
+            return order.allSatisfy { tops[$0] != nil }
+        }
+        XCTAssertTrue(shown, "Missing: \(order.filter { tops[$0] == nil })")
+        XCTAssertEqual(order.sorted { tops[$0, default: 0] < tops[$1, default: 0] }, order)
+    }
+
     func testDefaultModelPickerUsesSettingsNavigationAndKeepsSelection() async throws {
         let fixture = try FixtureApp(for: self)
         let window = try await hostDefaultModelPicker(fixture: fixture)

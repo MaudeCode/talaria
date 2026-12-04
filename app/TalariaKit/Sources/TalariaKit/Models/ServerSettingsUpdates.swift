@@ -116,7 +116,8 @@ public struct DefaultModelResponse: Decodable, Equatable, Sendable {
 public struct UpdatesCheckResponse: Decodable, Equatable, Sendable {
     public let webui: UpdateTargetInfo?
     public let agent: UpdateTargetInfo?
-    let checkedAt: Double?
+    /// Seconds since 1970 when the server last checked; the System Versions header shows how long ago (TAL-2847).
+    public let checkedAt: Double?
     let disabled: Bool?
 }
 

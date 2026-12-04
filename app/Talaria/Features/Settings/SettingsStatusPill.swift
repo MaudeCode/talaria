@@ -5,9 +5,17 @@ struct SettingsStatusPill: View {
     let label: String
     var tint: Color = .secondary
     var lineLimit: Int? = 1
+    /// A glyph before the words, such as the check on "Up to date" (TAL-2847).
+    var systemImage: String?
+    /// A dot before the words for something waiting on the user, such as System's "Update" (TAL-2847 mock).
+    var showsDot = false
 
     var body: some View {
-        Text(label)
+        HStack(spacing: 4) {
+            if showsDot { StateDot(tint: tint) }
+            if let systemImage { Image(systemName: systemImage).accessibilityHidden(true) }
+            Text(label)
+        }
             .font(AppFont.caption(weight: .semibold))
             .foregroundStyle(tint)
             .lineLimit(lineLimit)

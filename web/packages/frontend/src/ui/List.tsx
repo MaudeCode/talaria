@@ -8,8 +8,10 @@ export const SECTION_HEADER = 'text-sm font-semibold text-strong'
 /** The meter track (§5), shared by the quota meter and the Kanban timing bar. */
 const RAIL = 'relative overflow-hidden rounded-full bg-border'
 export const METER_RAIL = `${RAIL} h-2`
+/** The 4px track at full width (the Updating dialog's step progress). */
+export const METER_RAIL_SLIM = `${RAIL} h-1`
 /** TAL-2131: the thin share meter at the end of a row, 4px by 84px (§5). */
-export const METER_RAIL_THIN = `${RAIL} h-1 w-[84px] shrink-0`
+export const METER_RAIL_THIN = `${METER_RAIL_SLIM} w-[84px] shrink-0`
 
 /** A plain list on the page background (`docs/design-system.md` §3); `data-row-list` lets tests tell it from a page-local list. */
 export function RowList({ className, ...props }: ComponentProps<'ul'>) {

@@ -88,12 +88,9 @@ public enum SettingsIndex: String, CaseIterable, Identifiable, Sendable {
     case systemWebChannel = "settings-system-web-channel"
     case systemAgentChannel = "settings-system-agent-channel"
     case systemIgnoreAgentUpdates = "settings-system-ignore-agent"
-    case systemStatus = "settings-system-status"
-    case systemVersion = "settings-system-version"
+    case systemTalariaWeb = "settings-system-talaria-web"
     case systemCheckNow = "settings-system-check-for-updates-system"
     case systemHermesAgent = "settings-system-hermes-agent"
-    case systemUpdate = "settings-system-update"
-    case systemUpdateSummary = "settings-system-update-summary"
     case systemAgentBackup = "settings-system-agent-backup"
     case systemAgentRestore = "settings-system-agent-restore"
     case logsFile = "settings-logs-file"
@@ -211,7 +208,7 @@ public enum SettingsIndex: String, CaseIterable, Identifiable, Sendable {
 
     public func owns(identifier: String) -> Bool {
         if [.profilesList, .serversList, .widgetProfilesSaved].contains(self) { return identifier.hasPrefix(id) }
-        if [.systemStatus, .modelsFallbackModels].contains(self) { return identifier == id || identifier.hasPrefix(id + "-") }
+        if [.systemTalariaWeb, .systemHermesAgent, .modelsFallbackModels].contains(self) { return identifier == id || identifier.hasPrefix(id + "-") }
         return identifier == id
     }
 
@@ -308,9 +305,9 @@ public enum SettingsIndex: String, CaseIterable, Identifiable, Sendable {
         case .modelsFallbackModels: .init(category: .models, section: "Fallback models", title: "Fallback models", scope: .profile)
         case .modelsMaxTokens: .init(category: .models, section: "Limits", title: "Max tokens", scope: .profile)
         case .modelsPrepareCompressionAhead: .init(category: .models, section: "Limits", title: "Prepare compression ahead", scope: .profile)
-        case .systemRefreshTitlesEvery: .init(category: .system, section: "System", title: "Refresh titles every", scope: .server)
-        case .systemActivityCallDetails: .init(category: .system, section: "System", title: "Tool call details in Live Activities and alerts", scope: .server)
-        case .systemScreen: .init(category: .system, section: "System", title: "Screen", scope: .device)
+        case .systemRefreshTitlesEvery: .init(category: .system, section: "Server behavior", title: "Refresh titles every", scope: .server)
+        case .systemActivityCallDetails: .init(category: .system, section: "Server behavior", title: "Tool call details in Live Activities and alerts", scope: .server)
+        case .systemScreen: .init(category: .system, section: "Server behavior", title: "Agent screen in chats", scope: .device)
         case .systemSendFeedback: .init(category: .system, section: "Feedback", title: "Send feedback", scope: .server)
         case .systemFeedbackOnScreenshot: .init(category: .system, section: "Feedback", title: "Feedback on screenshot", scope: .device)
         case .providersManageProviders: .init(category: .providers, section: "Providers", title: "Providers", scope: .profile)
@@ -318,21 +315,18 @@ public enum SettingsIndex: String, CaseIterable, Identifiable, Sendable {
         case .profilesList: .init(category: .profiles, section: "Profiles", title: "Profiles", scope: .server)
         case .profilesNewProfile: .init(category: .profiles, section: "Profiles", title: "New profile", scope: .server)
         case .workspacesAddWorkspace: .init(category: .workspaces, section: "Workspaces", title: "Add workspace", scope: .server)
-        case .systemCheckForUpdates: .init(category: .system, section: "Updates", title: "Check for updates", scope: .server)
-        case .systemApplyWebUpdatesAutomatically: .init(category: .system, section: "Updates", title: "Apply Web updates automatically", scope: .server)
+        case .systemCheckForUpdates: .init(category: .system, section: "Updates", title: "Check automatically", scope: .server)
+        case .systemApplyWebUpdatesAutomatically: .init(category: .system, section: "Updates", title: "Install Web updates automatically", scope: .server)
         case .systemContinueInterruptedChats: .init(category: .system, section: "Updates", title: "Continue interrupted chats", scope: .server)
-        case .systemSummarizeUpdates: .init(category: .system, section: "Updates", title: "Summarize updates", scope: .server)
+        case .systemSummarizeUpdates: .init(category: .system, section: "Updates", title: "Summarize what changed", scope: .server)
         case .systemWebChannel: .init(category: .system, section: "Updates", title: "Web channel", scope: .server)
         case .systemAgentChannel: .init(category: .system, section: "Updates", title: "Agent channel", scope: .server)
         case .systemIgnoreAgentUpdates: .init(category: .system, section: "Updates", title: "Ignore Agent updates", scope: .server)
-        case .systemStatus: .init(category: .system, section: "System", title: "Status", scope: .server)
-        case .systemVersion: .init(category: .system, section: "System", title: "Version", scope: .server)
-        case .systemCheckNow: .init(category: .system, section: "System", title: "Check for updates", scope: .server)
-        case .systemHermesAgent: .init(category: .system, section: "System", title: "Hermes Agent", scope: .server)
-        case .systemUpdate: .init(category: .system, section: "System", title: "Update", scope: .server)
-        case .systemUpdateSummary: .init(category: .system, section: "System", title: "Summarize with AI", scope: .server)
-        case .systemAgentBackup: .init(category: .system, section: "System", title: "Agent-home backup", scope: .server)
-        case .systemAgentRestore: .init(category: .system, section: "System", title: "Agent-home restore", scope: .server)
+        case .systemCheckNow: .init(category: .system, section: "Versions", title: "Check for updates", scope: .server)
+        case .systemTalariaWeb: .init(category: .system, section: "Versions", title: "Talaria Web", scope: .server)
+        case .systemHermesAgent: .init(category: .system, section: "Versions", title: "Hermes Agent", scope: .server)
+        case .systemAgentBackup: .init(category: .system, section: "Agent home", title: "Agent-home backup", scope: .server)
+        case .systemAgentRestore: .init(category: .system, section: "Agent home", title: "Agent-home restore", scope: .server)
         case .logsFile: .init(category: .logs, section: "Logs", title: "File", scope: .server)
         case .logsLines: .init(category: .logs, section: "Logs", title: "Lines", scope: .server)
         case .logsLogText: .init(category: .logs, section: "Logs", title: "Log text", scope: .server)

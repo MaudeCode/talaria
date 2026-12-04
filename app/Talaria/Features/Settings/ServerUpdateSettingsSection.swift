@@ -15,12 +15,10 @@ struct ServerUpdateSettingsSection: View {
 
     @State private var model: ServerUpdateModel
     @State private var localNotifications: UpdateNotificationCenterViewModel
-    @State private var updateTarget: UpdateTarget?
     @State private var agentConfirmation: UpdatesApplyResponse.AgentConfirmation?
     @State private var agentConfirmationMessage = ""
     @State private var interruptConfirmation: UpdatesApplyResponse.InterruptConfirmation?
     @State private var isPresentingForcedCheckResult = false
-    @State private var summaryRequest: UpdateSummaryRequest?
     @State private var backup = AgentBackupSettings()
     @State private var backupConfirmation: AgentBackupStatus?
     @State private var restore = AgentRestoreSettings()
@@ -42,43 +40,46 @@ struct ServerUpdateSettingsSection: View {
     private var systemPage: some View {
         @Bindable var archiveDownload = archiveDownload
         return SettingsCategoryPage(category: .system) {
+            SettingsSection {
+                componentRow(.webui, version: model.status.version, info: webInfo, canApply: webUpdateAvailable) {
+                    compatibleWebInstall
+                }
+                if model.updateTargets?.agent != nil || model.agentVersion != nil {
+                    componentRow(.agent, version: model.agentVersion ?? model.updateTargets?.agent?.currentVersion,
+                                 info: model.updateTargets?.agent, canApply: model.updateTargets?.agent?.canApply == true) {
+                        EmptyView()
+                    }
+                } else if scrollAnchor == .setting(.systemHermesAgent) {
+                    SettingsInfoRow(title: SettingsIndex.systemHermesAgent.title, value: String(localized: "Not available on this server"))
+                }
+            } header: {
+                SystemVersionsHeader(connection: connectionLabel, tone: connectionTone,
+                                     checkedAt: model.updateTargets?.checkedAt.map(Date.init(timeIntervalSince1970:)),
+                                     isChecking: model.isCheckingForUpdates,
+                                     isCheckDisabled: model.isApplying || notifications.isFollowingUpdate) {
+                    Task { await checkForUpdatesManually() }
+                }
+            }
+
             ServerSettingsSections(page: .updates)
-            SettingsSection(title: String(localized: "System")) {
+
+            SettingsSection(title: String(localized: "Server behavior")) {
                 ServerSettingsSections(page: .titles)
-                SettingsValueRow(title: SettingsIndex.systemStatus.title, systemImage: "server.rack") {
-                    serverStatusPill
-                }
-
-                SettingsValueRow(title: SettingsIndex.systemVersion.title, systemImage: "number", hasInteractiveTrailingContent: true) {
-                    HStack(spacing: 12) {
-                        serverVersionContent
-                        updateControl(for: .webui, available: webUpdateAvailable)
-                    }
-                }
-
-                AgentBackupSettingsRow(backup: backup, archiveDownload: archiveDownload, server: server) { backupConfirmation = $0 }
-                AgentRestoreSettingsRow(restore: restore, archiveDownload: archiveDownload, server: server) {
-                    if restore.status?.job?.recoveryUrl != nil {
-                        isReplacingRecoveryBackup = true
-                    } else {
-                        showsRestoreImporter = true
-                    }
-                } confirm: { restoreConfirmation = $0 }
-                serverUpdateCheckAction
-                serverUpdateNote
-                compatibleWebInstall
-                UpdateSummaryButton(info: model.updateTargets?.webui) {
-                    summaryRequest = UpdateSummaryRequest(target: .webui)
-                }
-                updateProblem(for: .webui)
-                agentUpdateRows
-                if scrollAnchor == .setting(.systemUpdateSummary),
-                   model.updateTargets?.webui?.offersSummary != true, model.updateTargets?.agent?.offersSummary != true {
-                    SettingsInfoRow(title: SettingsIndex.systemUpdateSummary.title,
-                                    value: String(localized: "Not available on this server"))
-                }
                 SettingsToggleRow(title: SettingsIndex.systemScreen.title, systemImage: "display", isOn: $showsScreen,
                                   accessibilityIdentifier: SettingsIndex.systemScreen.id)
+            }
+
+            if showsAgentHome {
+                SettingsSection(title: String(localized: "Agent home")) {
+                    AgentBackupSettingsRow(backup: backup, archiveDownload: archiveDownload, server: server) { backupConfirmation = $0 }
+                    AgentRestoreSettingsRow(restore: restore, archiveDownload: archiveDownload, server: server) {
+                        if restore.status?.job?.recoveryUrl != nil {
+                            isReplacingRecoveryBackup = true
+                        } else {
+                            showsRestoreImporter = true
+                        }
+                    } confirm: { restoreConfirmation = $0 }
+                }
             }
 
             SettingsSection(title: String(localized: "Feedback")) {
@@ -104,12 +105,6 @@ struct ServerUpdateSettingsSection: View {
             interruptConfirmation = nil
             agentConfirmation = nil
             model.discardConfirmation()
-        }
-        .sheet(item: $summaryRequest) { request in
-            UpdateSummarySheet(
-                model: UpdateSummaryModel(target: request.target, client: APIClient(baseURL: server)),
-                name: request.name
-            )
         }
         .sheet(item: $archiveDownload.shareItem) { item in
             SessionExportShareSheet(fileURL: item.fileURL)
@@ -156,20 +151,6 @@ struct ServerUpdateSettingsSection: View {
     /// SwiftUI copies them onto every row, and a copy that never presented dismisses Settings itself (TAL-2248).
     var body: some View {
         systemPage
-        .alert(updateTarget == .agent ? String(localized: "Update Hermes Agent?") : String(localized: "Update server?"),
-               isPresented: isConfirmingUpdate, presenting: updateTarget) { target in
-            Button("Cancel", role: .cancel) {}
-            Button("Update") {
-                Task { await applyServerUpdate(target: target) }
-            }
-        } message: { target in
-            if target == .agent {
-                Text("This installs the available Hermes Agent update on the server.")
-            } else {
-                // swiftlint:disable:next line_length
-                Text("This pulls the latest Hermes server version and restarts it. Active chats may be interrupted briefly; the app reconnects when the server is back.")
-            }
-        }
         .alert("Install Hermes Agent update?", isPresented: isConfirmingAgent { if case .revision = $0 { true } else { false } }, presenting: agentConfirmation) { confirmation in
             agentConsentActions(confirmation, title: "Install")
         } message: { _ in
@@ -218,8 +199,16 @@ struct ServerUpdateSettingsSection: View {
         model.status.version != nil && model.updateTargets?.webui?.canApply == true
     }
 
-    private var isConfirmingUpdate: Binding<Bool> {
-        Binding(get: { updateTarget != nil }, set: { if !$0 { updateTarget = nil } })
+    /// The Web check describes the server only while the App reaches it.
+    private var webInfo: UpdateTargetInfo? {
+        model.status.version == nil ? nil : model.updateTargets?.webui
+    }
+
+    /// The Agent-home group shows once one of its rows has something to show.
+    private var showsAgentHome: Bool {
+        backup.status?.available == true || restore.status.map { $0.available || $0.job != nil } == true
+            || backup.error != nil || restore.error != nil
+            || [.setting(.systemAgentBackup), .setting(.systemAgentRestore)].contains(scrollAnchor)
     }
 
     private func isConfirmingAgent(_ offers: @escaping (UpdatesApplyResponse.AgentConfirmation) -> Bool) -> Binding<Bool> {
@@ -253,26 +242,35 @@ struct ServerUpdateSettingsSection: View {
 }
 
 private extension ServerUpdateSettingsSection {
-    @ViewBuilder
-    private var serverVersionContent: some View {
-        if model.isLoading {
-            ProgressView()
-        } else if let serverVersion = model.status.version {
-            Text(serverVersion)
-                .foregroundStyle(.secondary)
-                .textSelection(.enabled)
-        } else {
-            Text(serverStatusLabel)
-                .foregroundStyle(.secondary)
+    /// TAL-2847: one Versions row, with the apply outcome this visit had for its target.
+    func componentRow(_ target: UpdateTarget, version: String?, info: UpdateTargetInfo?, canApply: Bool,
+                      @ViewBuilder actions: () -> some View) -> some View {
+        let phase = updatePhase(for: target)
+        let hasProblem: Bool = switch phase {
+        case .blocked, .failed: true
+        case .applying, .idle, .agentConfirmation: false
+        }
+        return SystemComponentRow(
+            target: target, line: ComponentUpdateLine(version: model.isLoading ? nil : version, info: info), info: info,
+            note: problemNote(phase) ?? agentSupportNote(target, info: info),
+            update: canApply || hasProblem ? .init(isLoading: model.isApplying && model.lastTarget == target && model.lastVersion == nil) {
+                Task { await applyServerUpdate(target: target) }
+            } : nil,
+            isUpdateDisabled: model.isCheckingForUpdates || model.isApplying || notifications.isFollowingUpdate,
+            server: server
+        ) {
+            actions()
+            if case let .blocked(_, confirmation?) = phase {
+                SettingsButton(String(localized: "Update anyway"), systemImage: "exclamationmark.triangle", style: .bare, tint: .orange,
+                               identifier: "\(target.settingsEntry.id)-update-anyway") {
+                    interruptConfirmation = confirmation
+                }
+                .disabled(model.isCheckingForUpdates)
+            }
         }
     }
 
-    @ViewBuilder
-    private var serverStatusPill: some View {
-        SettingsStatusPill(label: serverStatusLabel, tint: model.isLoading || model.status.version != nil ? .secondary : .orange)
-    }
-
-    private var serverStatusLabel: String {
+    private var connectionLabel: String {
         if model.isLoading { return String(localized: "Loading") }
         switch model.status {
         case .connected: return String(localized: "Connected")
@@ -281,22 +279,19 @@ private extension ServerUpdateSettingsSection {
         }
     }
 
-    @ViewBuilder
-    private var serverUpdateCheckAction: some View {
-        if model.isCheckingForUpdates {
-            updateProgressRow(String(localized: "Checking for updates…"))
-        } else {
-            SettingsButton(SettingsIndex.systemCheckNow.title) {
-                Task { await checkForUpdatesManually() }
-            }
-            .disabled(model.isApplying || notifications.isFollowingUpdate)
-            .padding(.top, 4)
+    private var connectionTone: Color {
+        if model.isLoading { return .secondary }
+        switch model.status {
+        case .connected: return .green
+        case .unavailable: return .orange
+        case .unknown: return .secondary
         }
     }
 
     private var forcedCheckAlertTitle: String {
         switch model.forcedCheckOutcome {
-        case let .updateAvailable(behind): Self.updateAvailableText(behind: behind)
+        case let .updateAvailable(behind):
+            behind > 0 ? String(localized: "Update available · \(behind) behind") : String(localized: "Update available")
         case .upToDate: String(localized: "You're up to date")
         case .manual: String(localized: "Update on the server")
         case .disabled: String(localized: "Update checks are off")
@@ -319,154 +314,40 @@ private extension ServerUpdateSettingsSection {
         }
     }
 
-    @ViewBuilder
-    private var serverUpdateNote: some View {
-        let detail = latestReleaseDetail(model.updateTargets?.webui)
-        let updateState = model.status.version == nil ? nil : model.updateTargets?.webuiUpdateState
-        switch updateState {
-        case .upToDate:
-            updateNoteRow(systemImage: "checkmark.circle", tint: .secondary, text: String(localized: "Up to date"), detail: detail)
-        case let .updateAvailable(behind):
-            let webui = model.updateTargets?.webui
-            let dropsAgent = webui?.agentSupport == "unsupported"
-            let details = [webui?.agentSupportLabel, detail].compactMap { $0 }
-            updateNoteRow(systemImage: dropsAgent ? "exclamationmark.triangle" : "arrow.up.circle", tint: dropsAgent ? .orange : .blue,
-                          text: Self.updateAvailableText(behind: behind),
-                          detail: details.isEmpty ? nil : details.joined(separator: "\n"))
-        case .unavailable, nil:
-            if let detail {
-                updateNoteRow(systemImage: "tag", tint: .secondary, text: detail)
-            }
-        }
-    }
-
     /// TAL-2836: the newest Web version that keeps the installed Agent supported, when the newest does not.
     @ViewBuilder
     private var compatibleWebInstall: some View {
         if webUpdateAvailable, let ref = model.updateTargets?.webui?.agentCompatibleRef {
-            SettingsButton(String(localized: "Install \(ref)"), systemImage: "arrow.down.circle",
-                           isLoading: model.isApplying && model.lastTarget == .webui && model.lastVersion == ref) {
+            // Words, not a glyph: the version it installs is what tells it apart from Update.
+            SettingsButton(String(localized: "Install \(ref)"),
+                           isLoading: model.isApplying && model.lastTarget == .webui && model.lastVersion == ref, style: .bare,
+                           tint: .accentColor,
+                           identifier: "\(UpdateTarget.webui.settingsEntry.id)-install-compatible") {
                 Task { await applyServerUpdate(version: ref) }
             }
             .disabled(model.isCheckingForUpdates || model.isApplying || notifications.isFollowingUpdate)
-            .padding(.top, 4)
         }
     }
 
-    @ViewBuilder
-    private var agentUpdateRows: some View {
-        let agent = model.updateTargets?.agent
-        if agent != nil || model.agentVersion != nil {
-            SettingsValueRow(title: SettingsIndex.systemHermesAgent.title, hasInteractiveTrailingContent: true) {
-                HStack(spacing: 12) {
-                    Text(model.agentVersion ?? agent?.currentVersion ?? String(localized: "Unknown"))
-                        .foregroundStyle(.secondary)
-                        .textSelection(.enabled)
-                    updateControl(for: .agent, available: agent?.canApply == true)
-                }
-            }
-            if let agent {
-                let status = UpdateNote(agent: agent)
-                updateNoteRow(systemImage: status.systemImage, tint: status.tint, text: status.text,
-                              detail: latestReleaseDetail(agent),
-                              identifier: "settings-system-status-agent")
-                UpdateSummaryButton(info: agent) {
-                    summaryRequest = UpdateSummaryRequest(target: .agent)
-                }
-            }
-            updateProblem(for: .agent)
-        } else if scrollAnchor == .setting(.systemHermesAgent) {
-            SettingsInfoRow(title: SettingsIndex.systemHermesAgent.title, value: String(localized: "Not available on this server"))
-        }
+    /// TAL-2836: whether this Web update keeps the installed Agent supported, in the server's words.
+    private func agentSupportNote(_ target: UpdateTarget, info: UpdateTargetInfo?) -> (text: String, tone: Color)? {
+        guard target == .webui, webUpdateAvailable, let label = info?.agentSupportLabel else { return nil }
+        return (label, info?.agentSupport == "unsupported" ? .orange : .secondary)
     }
 
-    /// A finish step leaves nothing behind, so it has no count.
-    private static func updateAvailableText(behind: Int) -> String {
-        behind > 0 ? String(localized: "Update available · \(behind) behind") : String(localized: "Update available")
-    }
-
-    private func latestReleaseDetail(_ target: UpdateTargetInfo?) -> String? {
-        target?.distinctLatestReleaseTag.map { String(localized: "Latest release: \($0)") }
-    }
-
-    private func updateNoteRow(systemImage: String, tint: Color, text: String, detail: String? = nil,
-                               identifier: String = "settings-system-status-web") -> some View {
-        SettingsStatusRow(title: SettingsIndex.systemStatus.title, systemImage: systemImage, status: text, tone: tint, detail: detail,
-                          accessibilityIdentifier: identifier)
-    }
-
-    @ViewBuilder
-    private func updateControl(for target: UpdateTarget, available: Bool) -> some View {
-        if available {
-            switch updatePhase(for: target) {
-            case .applying, .idle, .agentConfirmation:
-                updateActionButton(title: target == .webui ? SettingsIndex.systemUpdate.title : String(localized: "Update Hermes Agent"),
-                                   target: target)
-            case .blocked, .failed:
-                EmptyView()
-            }
+    private func problemNote(_ phase: ServerUpdateModel.ApplyPhase) -> (text: String, tone: Color)? {
+        switch phase {
+        case let .blocked(message, _):
+            (message.isEmpty ? String(localized: "The server is busy with active work. Wait for it to finish, then retry.") : message, .secondary)
+        case let .failed(failure):
+            (failureMessage(failure), .orange)
+        case .applying, .idle, .agentConfirmation:
+            nil
         }
     }
 
     private func updatePhase(for target: UpdateTarget) -> ServerUpdateModel.ApplyPhase {
         model.lastTarget == target ? model.applyPhase : .idle
-    }
-
-    @ViewBuilder
-    private func updateProblem(for target: UpdateTarget) -> some View {
-        switch updatePhase(for: target) {
-        case let .blocked(message, confirmation):
-            VStack(alignment: .leading, spacing: 10) {
-                updateMessageRow(
-                    message.isEmpty ? String(localized: "The server is busy with active work. Wait for it to finish, then retry.") : message,
-                    systemImage: "clock", tint: .secondary
-                )
-                HStack {
-                    updateActionButton(title: String(localized: "Retry update"), target: target)
-                    if let confirmation {
-                        SettingsButton(String(localized: "Update anyway"), systemImage: "exclamationmark.triangle") {
-                            interruptConfirmation = confirmation
-                        }
-                        .disabled(model.isCheckingForUpdates)
-                        .padding(.top, 4)
-                    }
-                }
-            }
-        case let .failed(failure):
-            VStack(alignment: .leading, spacing: 10) {
-                updateMessageRow(failureMessage(failure), systemImage: "exclamationmark.triangle", tint: .orange)
-                updateActionButton(title: String(localized: "Retry update"), target: target)
-            }
-        case .applying, .idle, .agentConfirmation:
-            if target == .webui, !webUpdateAvailable, scrollAnchor == .setting(.systemUpdate) {
-                SettingsInfoRow(title: SettingsIndex.systemUpdate.title, value: String(localized: "Not available on this server"))
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func updateActionButton(title: String, target: UpdateTarget) -> some View {
-        let isLoading = model.isApplying && model.lastTarget == target && model.lastVersion == nil
-        let button = SettingsButton(title, systemImage: "arrow.up.circle", isLoading: isLoading) {
-            updateTarget = target
-        }
-        .disabled(model.isCheckingForUpdates || model.isApplying || notifications.isFollowingUpdate)
-        .environment(\.settingsIndexPage, nil)
-        if target == .webui {
-            button.indexedSettingsRow(title: title, identifier: SettingsIndex.systemUpdate.id)
-        } else {
-            button
-        }
-    }
-
-    private func updateProgressRow(_ text: String) -> some View {
-        SettingsStatusRow(title: SettingsIndex.systemStatus.title, systemImage: "arrow.triangle.2.circlepath",
-                          status: text, isLoading: true, accessibilityIdentifier: "settings-system-status-update")
-    }
-
-    private func updateMessageRow(_ message: String, systemImage: String, tint: Color) -> some View {
-        SettingsStatusRow(title: SettingsIndex.systemStatus.title, systemImage: systemImage,
-                          status: message, tone: tint, accessibilityIdentifier: "settings-system-status-update")
     }
 
     private func failureMessage(_ failure: ServerUpdateModel.Failure) -> String {
