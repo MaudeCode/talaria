@@ -264,6 +264,8 @@ public enum TalariaDeepLink {
         public let url: String
         public let password: String
         public let name: String?
+        /// TAL-2867: why a build's preloaded server did not sign in, which Add Server shows until Add retries.
+        public var failure: String? = nil
         public var id: String { url }
     }
 

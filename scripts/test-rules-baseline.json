@@ -1,5 +1,9 @@
 {
-  "counts": {},
+  "counts": {
+    "leak-bare-root": {
+      "app/TalariaTests/WhatsNewHostedTests.swift": 1
+    }
+  },
   "exceptions": [
     {
       "rule": "clock-sleep",
@@ -348,6 +352,12 @@
       "file": "app/TalariaTests/SessionListHostedTests.swift",
       "count": 1,
       "reason": "A repeating timer blocks the main run loop for 10 ms at a time to simulate a busy runner, so an immediate archive response lands between SwiftUI frames."
+    },
+    {
+      "rule": "leak-bare-root",
+      "file": "app/TalariaTests/FixtureApp.swift",
+      "count": 1,
+      "reason": "FixtureApp.root(...) is the one root builder the rule sends tests to."
     }
   ]
 }

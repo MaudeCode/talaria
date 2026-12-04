@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for scripts/phone-test-server (TAL-2621, TAL-2622 scenarios, TAL-2623 add-server link).
+"""Tests for scripts/phone-test-server (TAL-2621, TAL-2622 scenarios, TAL-2623 add-server link, TAL-2867 verify-build).
 
 Run: python3 scripts/test-phone-test-server.py
 """
@@ -8,6 +8,7 @@ import importlib.machinery
 import importlib.util
 import json
 import os
+import plistlib
 import shutil
 import socket
 import subprocess
@@ -16,6 +17,7 @@ import tempfile
 import unittest
 import urllib.parse
 import urllib.request
+import zipfile
 from pathlib import Path
 
 SCRIPT = Path(__file__).with_name("phone-test-server")
@@ -97,6 +99,32 @@ class TailscaleTests(unittest.TestCase):
         self.assertEqual(pts.server_port("127.0.0.1", preferred=held), held)
 
 
+def verify_build(test, link, accepts="YES"):
+    """Runs verify-build on a test-owned IPA whose Info.plist bakes LINK in, or omits the key when LINK is None, with
+    TalariaAcceptsAddServerLinks set to ACCEPTS as Config/Dev.xcconfig does."""
+    directory = Path(os.path.realpath(tempfile.mkdtemp()))
+    test.addCleanup(shutil.rmtree, directory)
+    ipa = directory / "Talaria Dev.ipa"
+    info = {"CFBundleVersion": "1", "TalariaAcceptsAddServerLinks": accepts} | (
+        {"TalariaPreloadedServerLink": link} if link is not None else {})
+    with zipfile.ZipFile(ipa, "w") as archive:
+        archive.writestr("Payload/Talaria Dev.app/Info.plist", plistlib.dumps(info, fmt=plistlib.FMT_BINARY))
+    return subprocess.run([sys.executable, str(SCRIPT), "verify-build", str(ipa)], capture_output=True, text=True)
+
+
+class VerifyBuildTests(unittest.TestCase):
+    def test_a_build_without_a_baked_link_fails_with_the_reason(self):
+        for link in (None, ""):
+            missing = verify_build(self, link)
+            self.assertEqual(missing.returncode, 1, link)
+            self.assertIn("has no TalariaPreloadedServerLink", missing.stderr)
+
+    def test_a_build_that_ignores_add_server_links_fails_with_the_reason(self):
+        ignored = verify_build(self, "talaria-branch://add-server?url=http%3A%2F%2F127.0.0.1%3A1&password=p", accepts="NO")
+        self.assertEqual(ignored.returncode, 1)
+        self.assertIn("TalariaAcceptsAddServerLinks is not YES", ignored.stderr)
+
+
 def disposable_checkout(test):
     """A test-owned checkout with its own hostile web/.env: the script and server dist are copied, the rest of web/ is
     linked. The server finds its web root above its dist, so it reads this .env, never the developer's."""
@@ -124,14 +152,16 @@ class ServerTests(unittest.TestCase):
     def test_start_serves_a_password_login_and_stop_removes_the_server(self):
         script = disposable_checkout(self)
         started = subprocess.run(
-            [sys.executable, str(script), "start", "--no-build", "--host", "127.0.0.1"], capture_output=True, text=True
+            [sys.executable, str(script), "start", "--no-build", "--host", "127.0.0.1", "--name", "TAL-1 test"],
+            capture_output=True, text=True
         )
         self.assertEqual(started.returncode, 0, started.stderr[-4000:])
         server = json.loads(started.stdout)
         try:
             link = urllib.parse.urlsplit(server.get("addServerLink", ""))
             self.assertEqual((link.scheme, link.netloc), ("talaria-branch", "add-server"))
-            self.assertEqual(urllib.parse.parse_qs(link.query), {"url": [server["url"]], "password": [server["password"]]})
+            self.assertEqual(urllib.parse.parse_qs(link.query),
+                             {"url": [server["url"]], "password": [server["password"]], "name": ["TAL-1 test"]})
             opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
             login = urllib.request.Request(
                 f"{server['url']}/api/auth/login",
@@ -148,6 +178,20 @@ class ServerTests(unittest.TestCase):
         with self.assertRaises(ProcessLookupError):
             os.kill(server["pid"], 0)
         self.assertFalse(Path(server["stateDir"]).exists())
+
+    def test_verify_build_accepts_a_build_baked_with_the_live_server_and_names_a_refused_password(self):
+        started = subprocess.run([sys.executable, str(SCRIPT), "start", "--no-build", "--host", "127.0.0.1"],
+                                 capture_output=True, text=True)
+        self.assertEqual(started.returncode, 0, started.stderr[-4000:])
+        server = json.loads(started.stdout)
+        self.addCleanup(subprocess.run, [sys.executable, str(SCRIPT), "stop", server["stateDir"]], capture_output=True)
+
+        verified = verify_build(self, server["addServerLink"])
+        self.assertEqual((verified.returncode, verified.stdout.strip()), (0, server["url"]), verified.stderr)
+
+        refused = verify_build(self, pts.add_server_link(server["url"], "not-the-password"))
+        self.assertEqual(refused.returncode, 1)
+        self.assertIn("/api/auth/login answered 401", refused.stderr)
 
     def test_stop_never_signals_a_reused_pid(self):
         bystander = subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.read()"], stdin=subprocess.PIPE)

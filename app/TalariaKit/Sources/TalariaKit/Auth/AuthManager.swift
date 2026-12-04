@@ -1045,6 +1045,23 @@ public final class AuthManager {
         return failure == nil
     }
 
+    /// Gives a server the add flow just added or signed in again its chosen identity, overriding the one the registry
+    /// seeded from the previous active server; a blank name falls back to the host. Shared by Add Server and a build's
+    /// preloaded server (TAL-2867).
+    public func applyAddedServerIdentity(_ url: URL, displayName: String, initials: String, headerLogoColorHex: String) {
+        guard let account = servers.first(where: { $0.id == url.absoluteString }) else { return }
+        let finalName = displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? (url.host ?? account.displayName)
+            : displayName
+        let finalInitials = SessionIdentitySettings.displayInitials(
+            displayName: finalName,
+            storedInitials: initials,
+            fallbackFullName: url.host ?? finalName
+        )
+        updateServerIdentity(account, displayName: finalName, initials: finalInitials, headerLogoColorHex: headerLogoColorHex)
+        flushServerIdentityEdits()
+    }
+
     /// Drops the active server locally + from the registry, then auto-switches to
     /// the next remaining server, or returns to onboarding when none remain. The
     /// shared core of `signOut` and active-server `removeServer` (#17).
