@@ -66,6 +66,14 @@ public struct SpeechVoice: Decodable, Equatable, Sendable {
         public let fastest: Bool
     }
 
+    public struct Filters: Decodable, Equatable, Sendable {
+        public let gender: [String]
+        public let age: [String]
+        public let language: [String]
+
+        static let empty = Self(gender: [], age: [], language: [])
+    }
+
     /// Nil when the profile names no engine, which `/api/tts` refuses.
     public var provider: String?
     public var providers: [Engine]
@@ -79,6 +87,7 @@ public struct SpeechVoice: Decodable, Equatable, Sendable {
     public var modelOptions: [Model]
     /// `GET /api/speech/voices` answers; otherwise the voice is typed as an ID.
     public var voiceSearchAvailable: Bool
+    public let voiceFilters: Filters
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -92,10 +101,12 @@ public struct SpeechVoice: Decodable, Equatable, Sendable {
         modelId = try container.decodeIfPresent(String.self, forKey: .modelId)
         modelOptions = try container.decodeIfPresent([Model].self, forKey: .modelOptions) ?? []
         voiceSearchAvailable = try container.decodeIfPresent(Bool.self, forKey: .voiceSearchAvailable) ?? false
+        voiceFilters = try container.decodeIfPresent(Filters.self, forKey: .voiceFilters) ?? .empty
     }
 
     private enum CodingKeys: String, CodingKey {
-        case provider, providers, keySupported, keySet, voiceSupported, voiceId, voiceName, modelId, modelOptions, voiceSearchAvailable
+        case provider, providers, keySupported, keySet, voiceSupported, voiceId, voiceName, modelId, modelOptions
+        case voiceSearchAvailable, voiceFilters
     }
 }
 

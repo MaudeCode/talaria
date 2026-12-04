@@ -17,6 +17,7 @@ import { AssistantVoiceGroup } from './AssistantVoice'
 const ELEVEN: SpeechVoice = {
   provider: 'elevenlabs', providers: [{ id: 'edge', label: 'Edge TTS' }, { id: 'elevenlabs', label: 'ElevenLabs' }], key_supported: true, key_set: true, voice_supported: true,
   voice_id: 'voice-a', voice_name: 'Adam', model_id: 'eleven_multilingual_v2', voice_search_available: true,
+  voice_filters: { gender: ['female'], age: [], language: [] },
   model_options: [{ id: 'eleven_flash_v2_5', label: 'Flash v2.5', fastest: true }, { id: 'eleven_multilingual_v2', label: 'Multilingual v2', fastest: false }],
 }
 const page = (ids: string[], next: string | null): SpeechVoices => ({ voices: ids.map((id) => ({ voice_id: id, name: `Voice ${id}`, detail: `About ${id}`, preview_url: `https://cdn.example/${id}.mp3` })), next_page: next })
@@ -134,6 +135,18 @@ describe('Assistant voice (TAL-2854)', () => {
     expect(await screen.findByText('Adam')).toBeTruthy()
     for (const name of ['Engine', 'Model']) expect(screen.getByRole('combobox', { name })).toBeDisabled()
     for (const name of ['Replace key', 'Remove key', 'Choose a voice']) expect(screen.queryByRole('button', { name })).toBeNull()
+  })
+
+  it('offers the server’s language options and sends an unknown code unchanged', async () => {
+    vi.mocked(api.searchSpeechVoices).mockResolvedValue(page(['v1'], null))
+    renderGroup({ ...ELEVEN, voice_filters: { gender: [], age: [], language: ['xx'] } })
+    await userEvent.click(await screen.findByRole('button', { name: 'Choose a voice' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Filter voices' }))
+    const menu = await screen.findByRole('menu')
+    const unknown = within(menu).getByRole('menuitemradio', { name: 'xx' })
+    expect(within(menu).queryByRole('menuitemradio', { name: 'English' })).toBeNull()
+    await userEvent.click(unknown)
+    await vi.waitFor(() => { expect(api.searchSpeechVoices).toHaveBeenLastCalledWith({ source: 'account', language: 'xx' }) })
   })
 
   it('sends every field changed while an earlier write was still on its way', async () => {

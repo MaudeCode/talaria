@@ -1582,7 +1582,10 @@ final class UITestFixtureURLProtocol: URLProtocol {
                 "model_id": eleven ? voice.modelID : NSNull(),
                 "model_options": eleven ? [["id": "eleven_flash_v2_5", "label": "Flash v2.5", "fastest": true],
                                            ["id": "eleven_multilingual_v2", "label": "Multilingual v2", "fastest": false]] : [],
-                "voice_search_available": eleven && voice.keySet
+                "voice_search_available": eleven && voice.keySet,
+                "voice_filters": eleven && voice.keySet
+                    ? ["gender": ["female"], "age": ["young"], "language": ["en", "xx"]]
+                    : ["gender": [], "age": [], "language": []]
             ] as [String: Any])
         case "/api/speech/voices":
             return json(["voices": [

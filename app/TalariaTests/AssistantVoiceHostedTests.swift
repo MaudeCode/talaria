@@ -57,10 +57,11 @@ final class AssistantVoiceHostedTests: XCTestCase {
 
     func testPickerListsVoicesWithPreviewsAndChoosingOneReturnsIt() async throws {
         let fixture = try FixtureApp(for: self)
+        let voice = try await fixture.client.speechVoice()
         var chosen: SpeechVoicesPage.Voice?
         let window = try hostWindow(NavigationStack {
             SpeechVoicePickerPage(server: UITestFixtureEnvironment.serverURL, current: "fixture-voice-1",
-                                  picker: SpeechVoicePicker(client: fixture.client)) { chosen = $0 }
+                                  voiceFilters: voice.voiceFilters, picker: SpeechVoicePicker(client: fixture.client)) { chosen = $0 }
         })
         defer { window.isHidden = true; window.rootViewController = nil }
         let current = try await element("speech-voice-row-fixture-voice-1", in: window)
@@ -76,6 +77,18 @@ final class AssistantVoiceHostedTests: XCTestCase {
         XCTAssertTrue(HostedAccessibility.activate(host))
         XCTAssertEqual(chosen?.voiceId, "fixture-voice-2")
         XCTAssertEqual(chosen?.name, "Fixture Host")
+    }
+
+    func testPickerOffersTheLanguageOptionsFromTheServer() async throws {
+        let fixture = try FixtureApp(for: self)
+        let window = try await speechPage(fixture)
+        defer { window.isHidden = true; window.rootViewController = nil }
+        let voice = try await element(SettingsIndex.speechAssistantVoice.id, in: window)
+        XCTAssertTrue(HostedAccessibility.activate(voice))
+        _ = try await element("speech-voice-row-fixture-voice-1", in: window)
+        let actions = try await hostedMenuActions("Filter voices", readyAction: "English", in: window)
+        XCTAssertTrue(actions.contains { $0.title == "xx" }, "The unknown language is labeled with its server code")
+        XCTAssertFalse(actions.contains { $0.title == "Spanish" }, "An option the server did not send is absent")
     }
 
     func testWithoutVoiceSearchTheVoiceIsTypedAsAnID() async throws {

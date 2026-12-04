@@ -42,7 +42,7 @@ describe('speaking voice', () => {
 
   it('reports the engine, whether its key is set and the ElevenLabs voice and model, never the key', async () => {
     expect((await read(await s.get('/api/speech/voice'))).body).toEqual({ provider: 'edge', providers: PROVIDERS, key_supported: false, key_set: false, voice_supported: false,
-      voice_id: null, voice_name: null, model_id: null, model_options: [], voice_search_available: false })
+      voice_id: null, voice_name: null, model_id: null, model_options: [], voice_search_available: false, voice_filters: { gender: [], age: [], language: [] } })
     config = { tts: { provider: 'elevenlabs', elevenlabs: { model_id: 'eleven_turbo_v2_5' } } }
     expect((await post('/api/speech/voice/key', { api_key: KEY })).status).toBe(200)
     const res = await s.get('/api/speech/voice')
@@ -50,7 +50,7 @@ describe('speaking voice', () => {
     expect(raw).not.toContain(KEY)
     expect(JSON.parse(raw)).toEqual({ provider: 'elevenlabs', providers: PROVIDERS, key_supported: true, key_set: true, voice_supported: true, voice_id: 'default-voice', voice_name: null,
       model_id: 'eleven_turbo_v2_5', model_options: [{ id: 'eleven_flash_v2_5', label: 'Flash v2.5', fastest: true }, { id: 'eleven_multilingual_v2', label: 'Multilingual v2', fastest: false }, { id: 'eleven_turbo_v2_5', label: 'eleven_turbo_v2_5', fastest: false }],
-      voice_search_available: true })
+      voice_search_available: true, voice_filters: shared.voice.voice_filters })
   })
 
   it('shows no engine for a profile that names none, the profile /api/tts refuses', async () => {
@@ -88,6 +88,7 @@ describe('speaking voice', () => {
     config = { tts: { provider: 'elevenlabs' } }
     await post('/api/speech/voice/key', { api_key: KEY })
     expect((await read(await post('/api/speech/voice', { voice_id: 'synthetic-voice-1', voice_name: 'Rachel', model_id: 'eleven_flash_v2_5' }))).body).toEqual(shared.voice)
+    expect((await read(await s.get('/api/speech/voice'))).body).toEqual(shared.voice)
     sidecar.respond('tts.voices', () => recordedSearch as never)
     expect((await read(await s.get('/api/speech/voices?source=library'))).body).toEqual(shared.voices)
   })

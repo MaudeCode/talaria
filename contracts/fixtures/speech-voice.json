@@ -9,7 +9,12 @@
     "voice_name": "Rachel",
     "model_id": "eleven_flash_v2_5",
     "model_options": [{ "id": "eleven_flash_v2_5", "label": "Flash v2.5", "fastest": true }, { "id": "eleven_multilingual_v2", "label": "Multilingual v2", "fastest": false }],
-    "voice_search_available": true
+    "voice_search_available": true,
+    "voice_filters": {
+      "gender": ["female", "male", "neutral"],
+      "age": ["young", "middle_aged", "old"],
+      "language": ["en", "es", "fr", "de", "it", "pt", "pl", "hi", "ja", "zh", "ko", "ar"]
+    }
   },
   "voices": {
     "voices": [

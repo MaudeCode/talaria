@@ -137,7 +137,7 @@ struct AssistantVoiceSection: View {
         let title = SettingsIndex.speechAssistantVoice.title
         if voice.voiceSearchAvailable {
             NavigationLink {
-                SpeechVoicePickerPage(server: server, current: voice.voiceId) { picked in
+                SpeechVoicePickerPage(server: server, current: voice.voiceId, voiceFilters: voice.voiceFilters) { picked in
                     store.setSpeechVoice(id: picked.voiceId, name: picked.name)
                 }
             } label: {
@@ -173,14 +173,17 @@ struct AssistantVoiceSection: View {
 /// filter menu (as `SettingsModelPickerPage` does), each with its preview. Choosing one goes back to Speech.
 struct SpeechVoicePickerPage: View {
     let current: String?
+    let voiceFilters: SpeechVoice.Filters
     let onChoose: (SpeechVoicesPage.Voice) -> Void
     @State private var picker: SpeechVoicePicker
     @State private var audition = SpeechAudition()
     @State private var reads = ScreenReads()
     @Environment(\.dismiss) private var dismiss
 
-    init(server: URL, current: String?, picker: SpeechVoicePicker? = nil, onChoose: @escaping (SpeechVoicesPage.Voice) -> Void) {
+    init(server: URL, current: String?, voiceFilters: SpeechVoice.Filters, picker: SpeechVoicePicker? = nil,
+         onChoose: @escaping (SpeechVoicesPage.Voice) -> Void) {
         self.current = current
+        self.voiceFilters = voiceFilters
         self.onChoose = onChoose
         _picker = State(initialValue: picker ?? SpeechVoicePicker(client: APIClient(baseURL: server)))
     }
@@ -233,10 +236,11 @@ struct SpeechVoicePickerPage: View {
                 Text("Voice Library").tag(SpeechVoicesQuery.Source.library)
             }
             filterPicker(String(localized: "Gender"), systemImage: "person", selection: $picker.gender,
-                         values: SpeechVoicePicker.genders)
-            filterPicker(String(localized: "Age"), systemImage: "calendar", selection: $picker.age, values: SpeechVoicePicker.ages)
+                         values: voiceFilters.gender, label: Self.genderLabel)
+            filterPicker(String(localized: "Age"), systemImage: "calendar", selection: $picker.age,
+                         values: voiceFilters.age, label: Self.ageLabel)
             filterPicker(String(localized: "Language"), systemImage: "globe", selection: $picker.language,
-                         values: SpeechVoicePicker.languages)
+                         values: voiceFilters.language) { Locale.current.localizedString(forLanguageCode: $0) ?? $0 }
         } label: {
             Image(systemName: picker.isFiltered ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
                 .frame(minWidth: 44, minHeight: 44)
@@ -245,23 +249,29 @@ struct SpeechVoicePickerPage: View {
         .accessibilityIdentifier("speech-voices-filter")
     }
 
-    private func filterPicker(_ title: String, systemImage: String, selection: Binding<String?>, values: [String]) -> some View {
+    private func filterPicker(_ title: String, systemImage: String, selection: Binding<String?>, values: [String],
+                              label: @escaping (String) -> String) -> some View {
         SettingsPickerRow(title: title, systemImage: systemImage, selection: selection, isMenuItem: true) {
             Text("Any").tag(String?.none)
-            ForEach(values, id: \.self) { value in Text(Self.label(value)).tag(String?.some(value)) }
+            ForEach(values, id: \.self) { value in Text(label(value)).tag(String?.some(value)) }
         }
     }
 
-    /// ElevenLabs' label values in this device's words; languages by their localized name.
-    private static func label(_ value: String) -> String {
+    private static func genderLabel(_ value: String) -> String {
         switch value {
         case "female": String(localized: "Female")
         case "male": String(localized: "Male")
         case "neutral": String(localized: "Neutral")
+        default: value
+        }
+    }
+
+    private static func ageLabel(_ value: String) -> String {
+        switch value {
         case "young": String(localized: "Young")
         case "middle_aged": String(localized: "Middle-aged")
         case "old": String(localized: "Old")
-        default: Locale.current.localizedString(forLanguageCode: value) ?? value
+        default: value
         }
     }
 

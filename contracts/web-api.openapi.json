@@ -161891,6 +161891,35 @@
                     },
                     "voice_search_available": {
                       "type": "boolean"
+                    },
+                    "voice_filters": {
+                      "type": "object",
+                      "properties": {
+                        "gender": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "age": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "language": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "required": [
+                        "gender",
+                        "age",
+                        "language"
+                      ],
+                      "description": "Voice search filter values in display order. Each list is empty when voice search is unavailable."
                     }
                   },
                   "required": [
@@ -161903,7 +161932,8 @@
                     "voice_name",
                     "model_id",
                     "model_options",
-                    "voice_search_available"
+                    "voice_search_available",
+                    "voice_filters"
                   ]
                 }
               }
@@ -162048,6 +162078,35 @@
                     },
                     "voice_search_available": {
                       "type": "boolean"
+                    },
+                    "voice_filters": {
+                      "type": "object",
+                      "properties": {
+                        "gender": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "age": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "language": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "required": [
+                        "gender",
+                        "age",
+                        "language"
+                      ],
+                      "description": "Voice search filter values in display order. Each list is empty when voice search is unavailable."
                     }
                   },
                   "required": [
@@ -162060,7 +162119,8 @@
                     "voice_name",
                     "model_id",
                     "model_options",
-                    "voice_search_available"
+                    "voice_search_available",
+                    "voice_filters"
                   ]
                 }
               }
@@ -162202,6 +162262,35 @@
                     },
                     "voice_search_available": {
                       "type": "boolean"
+                    },
+                    "voice_filters": {
+                      "type": "object",
+                      "properties": {
+                        "gender": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "age": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "language": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "required": [
+                        "gender",
+                        "age",
+                        "language"
+                      ],
+                      "description": "Voice search filter values in display order. Each list is empty when voice search is unavailable."
                     }
                   },
                   "required": [
@@ -162214,7 +162303,8 @@
                     "voice_name",
                     "model_id",
                     "model_options",
-                    "voice_search_available"
+                    "voice_search_available",
+                    "voice_filters"
                   ]
                 }
               }
