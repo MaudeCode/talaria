@@ -287,13 +287,14 @@ it('bounds each client to two speech streams across its sessions; a newer reques
   expect(runs[2]!.channel.subscriberCount).toBe(0)
   // Superseding the first session's stream is not a third stream.
   const newer = s.get(`/api/sessions/${sessions[0]!}/speech`)
-  await vi.waitFor(() => { expect(runs[0]!.channel.subscriberCount).toBe(1) })
+  // The older stream unsubscribes before it answers, so a single subscriber after it ends is the newer one.
+  expect((await open[0]!).status).toBe(204)
+  await subscribed(runs[0]!.channel, 1)
   await runs[0]!.emit('token', { text: 'Newer stream.' })
   await runs[0]!.emit('done', { session: {} })
   await vi.waitFor(() => { expect(held.map((call) => call.text)).toEqual(['Newer stream.']) })
   held[0]!.answer()
   expect(await audioReader(await newer).rest()).toBe('<Newer stream.>')
-  expect((await open[0]!).status).toBe(204)
   expect(sidecar.calls.filter((call) => call.method === 'tts.synthesize')).toHaveLength(1)
   await runs[1]!.emit('done', { session: {} })
   expect((await open[1]!).status).toBe(204)
