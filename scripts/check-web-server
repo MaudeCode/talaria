@@ -19,8 +19,9 @@ npm run lint -w packages/server
 npm run typecheck -w packages/contracts
 npm run typecheck -w packages/server
 # Test-owned HOME prevents Agent and credential discovery outside this run.
-env HOME="$state/home" TMPDIR="$state/tmp" npm test -w packages/contracts -- --maxWorkers=2
-env HOME="$state/home" TMPDIR="$state/tmp" npm test -w packages/server -- --maxWorkers=2
+node_bin=$(dirname "$(node -p process.execPath)")
+env PATH="$node_bin:$PATH" HOME="$state/home" TMPDIR="$state/tmp" npm test -w packages/contracts -- --maxWorkers=2
+env PATH="$node_bin:$PATH" HOME="$state/home" TMPDIR="$state/tmp" npm test -w packages/server -- --maxWorkers=2
 npm run openapi
 git diff --exit-code -- "$root/contracts/web-api.openapi.json"
 npm run fixtures -w packages/contracts
