@@ -1,0 +1,13 @@
+{
+  "entries": [
+    {
+      "category": "Added",
+      "summary": "Settings › Speech chooses the assistant's speaking voice on iPhone: its engine, the engine's API key, an ElevenLabs voice picked from a searchable, filterable list with previews, and the model, with a sample to hear it. Listen speaks in that voice.",
+      "highlight": false,
+      "components": [
+        "app"
+      ],
+      "announce": false
+    }
+  ]
+}

@@ -534,6 +534,7 @@ final class UITestFixtureURLProtocol: URLProtocol {
     private static let profileState = OSAllocatedUnfairLock(initialState: (rows: [[String: JSONValue]](), active: "fixture-profile"))
     static var activeFixtureProfile: String { profileState.withLock { $0.active } }
     private static let serverSettings = OSAllocatedUnfairLock(initialState: [String: JSONValue]())
+    private static let speechVoice = OSAllocatedUnfairLock(initialState: FixtureSpeechVoice())
     private static let serverUpdate = OSAllocatedUnfairLock<FixtureServerUpdate?>(initialState: nil)
     /// The component a finished synthetic update installed, which the update check and Settings then report current.
     private static var installedServerUpdate: String? { serverUpdate.withLock { $0?.stage == .finished ? $0?.target : nil } }
@@ -585,6 +586,7 @@ final class UITestFixtureURLProtocol: URLProtocol {
         fallbackCheck.withLock { $0 = nil }
         modelPreferences.withLock { $0 = (["fixture-provider": Set(["fixture-model"])], [:]) }
         serverSettings.withLock { $0 = [:] }
+        speechVoice.withLock { $0 = FixtureSpeechVoice() }
         serverUpdate.withLock { $0 = nil }
         profileState.withLock { $0 = ([], "fixture-profile") }
         sessionListFailures.withLock { $0 = [] }
@@ -1559,6 +1561,34 @@ final class UITestFixtureURLProtocol: URLProtocol {
                     : ["state": "up_to_date", "current_version": "0.0.1-fixture", "summary_available": false,
                        "latest_release_tag": "v0.0.3-fixture", "latest_release_tag_distinct": true]
             ])
+        case "/api/speech/voice", "/api/speech/voice/key":
+            // TAL-2859: ElevenLabs with a key and voice search, so every Assistant voice row shows.
+            let body = request.httpMethod == "POST" ? requestJSON(request) : [:]
+            let keySet = url.path.hasSuffix("/key") ? body["api_key"] is String : nil
+            let (provider, voiceID, voiceName, modelID) = (body["provider"] as? String, body["voice_id"] as? String,
+                                                           body["voice_name"] as? String, body["model_id"] as? String)
+            let voice = speechVoice.withLock { voice in
+                if let keySet { voice.keySet = keySet }
+                if let provider { voice.provider = provider }
+                if let voiceID { voice.voiceID = voiceID; voice.voiceName = voiceName }
+                if let modelID { voice.modelID = modelID }
+                return voice
+            }
+            let eleven = voice.provider == "elevenlabs"
+            return json([
+                "provider": voice.provider, "providers": [["id": "edge", "label": "Edge TTS"], ["id": "elevenlabs", "label": "ElevenLabs"]],
+                "key_supported": eleven, "key_set": eleven && voice.keySet, "voice_supported": eleven,
+                "voice_id": eleven ? voice.voiceID : NSNull(), "voice_name": (eleven ? voice.voiceName : nil) ?? NSNull(),
+                "model_id": eleven ? voice.modelID : NSNull(),
+                "model_options": eleven ? [["id": "eleven_flash_v2_5", "label": "Flash v2.5", "fastest": true],
+                                           ["id": "eleven_multilingual_v2", "label": "Multilingual v2", "fastest": false]] : [],
+                "voice_search_available": eleven && voice.keySet
+            ] as [String: Any])
+        case "/api/speech/voices":
+            return json(["voices": [
+                ["voice_id": "fixture-voice-1", "name": "Fixture Narrator", "detail": "Calm narrator", "preview_url": "https://fixture.invalid/narrator.mp3"],
+                ["voice_id": "fixture-voice-2", "name": "Fixture Host", "detail": "Upbeat host", "preview_url": NSNull()],
+            ], "next_page": NSNull()] as [String: Any])
         case "/api/settings/overview":
             // TAL-2845: the Settings root rows' state, agreeing with the fixture's update check and provider list.
             return json(["default_model_label": "Fixture Model", "providers_configured": 1, "tools_enabled": 3,
@@ -2900,3 +2930,12 @@ final class UITestFixtureURLProtocol: URLProtocol {
     }
 }
 #endif
+
+/// TAL-2859: the fixture profile's speaking voice.
+private struct FixtureSpeechVoice: Sendable {
+    var provider = "elevenlabs"
+    var keySet = true
+    var voiceID = "fixture-voice-1"
+    var voiceName: String? = "Fixture Narrator"
+    var modelID = "eleven_flash_v2_5"
+}

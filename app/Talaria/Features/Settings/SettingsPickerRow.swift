@@ -48,23 +48,31 @@ struct SettingsPickerRow<SelectionValue: Hashable, Options: View>: View {
                 Picker(title, selection: $selection) { options }
                     .pickerStyle(.segmented)
             } else if dynamicTypeSize.isAccessibilitySize {
-                VStack(alignment: .leading, spacing: 8) {
-                    label
-                    picker
-                        // Native menu values ignore lineLimit and wrap at accessibility sizes.
-                        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                        .frame(maxWidth: .infinity, alignment: .trailing)
-                }
+                stacked
             } else {
-                HStack(spacing: 12) {
-                    label.lineLimit(1)
-                    Spacer(minLength: 0)
-                    picker
+                // A value too long to sit beside its label (TAL-2859: "Flash v2.5, fastest for Talk mode") goes under it.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) {
+                        label.lineLimit(1).fixedSize()
+                        Spacer(minLength: 0)
+                        picker
+                    }
+                    stacked
                 }
             }
         }
         .indexedSettingsRow(title: title, identifier: accessibilityIdentifier)
         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+    }
+
+    private var stacked: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            label
+            picker
+                // Native menu values ignore lineLimit and wrap at accessibility sizes.
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+        }
     }
 
     private var label: some View {

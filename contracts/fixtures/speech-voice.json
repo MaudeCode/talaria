@@ -1,0 +1,21 @@
+{
+  "voice": {
+    "provider": "elevenlabs",
+    "providers": [{ "id": "edge", "label": "Edge TTS" }, { "id": "elevenlabs", "label": "ElevenLabs" }, { "id": "piper", "label": "Piper (local)" }],
+    "key_supported": true,
+    "key_set": true,
+    "voice_supported": true,
+    "voice_id": "synthetic-voice-1",
+    "voice_name": "Rachel",
+    "model_id": "eleven_flash_v2_5",
+    "model_options": [{ "id": "eleven_flash_v2_5", "label": "Flash v2.5", "fastest": true }, { "id": "eleven_multilingual_v2", "label": "Multilingual v2", "fastest": false }],
+    "voice_search_available": true
+  },
+  "voices": {
+    "voices": [
+      { "voice_id": "synthetic-voice-1", "name": "Rachel", "detail": "Calm narrator", "preview_url": "https://cdn.example/synthetic-voice-1.mp3" },
+      { "voice_id": "synthetic-voice-2", "name": "Brian", "detail": "male · middle aged", "preview_url": null }
+    ],
+    "next_page": "2"
+  }
+}

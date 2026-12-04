@@ -18,6 +18,7 @@
 		C21121000000000000000002 /* SettingsSliderRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = C21120000000000000000002 /* SettingsSliderRow.swift */; };
 		C21121000000000000000001 /* SettingsItemRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = C21120000000000000000001 /* SettingsItemRow.swift */; };
 		A16950000000000000000011 /* NavigationSettingsViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = A16950000000000000000012 /* NavigationSettingsViews.swift */; };
+		B2859A000000000000000001 /* AssistantVoiceSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2859A000000000000000002 /* AssistantVoiceSettings.swift */; };
 		A21180000000000000000001 /* ServerSettingsSections.swift in Sources */ = {isa = PBXBuildFile; fileRef = A21180000000000000000002 /* ServerSettingsSections.swift */; };
 		A16950000000000000000001 /* ModelsSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A16950000000000000000002 /* ModelsSettingsView.swift */; };
 		C10620000000000000000001 /* ChatTranscriptRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = C10620000000000000000002 /* ChatTranscriptRow.swift */; };
@@ -30,6 +31,7 @@
 		E14790000000000000000014 /* NeedsYouWidgetTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E14790000000000000000002 /* NeedsYouWidgetTests.swift */; };
 		E22300000000000000000101 /* CarPlayWidgetTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E22300000000000000000100 /* CarPlayWidgetTests.swift */; };
 		26AB000000000000000000B4 /* ProvidersViewTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 26AB000000000000000000F4 /* ProvidersViewTests.swift */; };
+		B2859A000000000000000003 /* AssistantVoiceHostedTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2859A000000000000000004 /* AssistantVoiceHostedTests.swift */; };
 		759A00000000000000000003 /* UpdateSummaryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 759A00000000000000000004 /* UpdateSummaryTests.swift */; };
 		759A00000000000000000013 /* AgentBackupHostedTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 759A00000000000000000014 /* AgentBackupHostedTests.swift */; };
 		211500000000000000000001 /* ScreenGalleryHostedTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 211500000000000000000002 /* ScreenGalleryHostedTests.swift */; };
@@ -548,6 +550,7 @@
 		C21120000000000000000002 /* SettingsSliderRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsSliderRow.swift; sourceTree = "<group>"; };
 		C21120000000000000000001 /* SettingsItemRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsItemRow.swift; sourceTree = "<group>"; };
 		A16950000000000000000012 /* NavigationSettingsViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NavigationSettingsViews.swift; sourceTree = "<group>"; };
+		B2859A000000000000000002 /* AssistantVoiceSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssistantVoiceSettings.swift; sourceTree = "<group>"; };
 		A21180000000000000000002 /* ServerSettingsSections.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServerSettingsSections.swift; sourceTree = "<group>"; };
 		A16950000000000000000002 /* ModelsSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelsSettingsView.swift; sourceTree = "<group>"; };
 		C10620000000000000000002 /* ChatTranscriptRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatTranscriptRow.swift; sourceTree = "<group>"; };
@@ -924,6 +927,7 @@
 		E14790000000000000000002 /* NeedsYouWidgetTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NeedsYouWidgetTests.swift; sourceTree = "<group>"; };
 		E22300000000000000000100 /* CarPlayWidgetTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CarPlayWidgetTests.swift; sourceTree = "<group>"; };
 		26AB000000000000000000F4 /* ProvidersViewTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProvidersViewTests.swift; sourceTree = "<group>"; };
+		B2859A000000000000000004 /* AssistantVoiceHostedTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssistantVoiceHostedTests.swift; sourceTree = "<group>"; };
 		759A00000000000000000004 /* UpdateSummaryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdateSummaryTests.swift; sourceTree = "<group>"; };
 		759A00000000000000000014 /* AgentBackupHostedTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentBackupHostedTests.swift; sourceTree = "<group>"; };
 		211500000000000000000002 /* ScreenGalleryHostedTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenGalleryHostedTests.swift; sourceTree = "<group>"; };
@@ -1136,6 +1140,7 @@
 				E14790000000000000000002 /* NeedsYouWidgetTests.swift */,
 				E22300000000000000000100 /* CarPlayWidgetTests.swift */,
 				26AB000000000000000000F4 /* ProvidersViewTests.swift */,
+				B2859A000000000000000004 /* AssistantVoiceHostedTests.swift */,
 				759A00000000000000000004 /* UpdateSummaryTests.swift */,
 				759A00000000000000000014 /* AgentBackupHostedTests.swift */,
 				182A00000000000000000004 /* WhatsNewHostedTests.swift */,
@@ -1455,6 +1460,7 @@
 				157500000000000000000002 /* FeedbackSheet.swift */,
 				C108A0000000000000000105 /* ServersProvidersSettingsViews.swift */,
 				A16950000000000000000012 /* NavigationSettingsViews.swift */,
+				B2859A000000000000000002 /* AssistantVoiceSettings.swift */,
 				A21200000000000000000002 /* LogsSettingsView.swift */,
 				A16950000000000000000002 /* ModelsSettingsView.swift */,
 				A21180000000000000000002 /* ServerSettingsSections.swift */,
@@ -1947,6 +1953,7 @@
 				157500000000000000000001 /* FeedbackSheet.swift in Sources */,
 				C108A0000000000000000005 /* ServersProvidersSettingsViews.swift in Sources */,
 				A16950000000000000000011 /* NavigationSettingsViews.swift in Sources */,
+				B2859A000000000000000001 /* AssistantVoiceSettings.swift in Sources */,
 				A21200000000000000000001 /* LogsSettingsView.swift in Sources */,
 				A16950000000000000000001 /* ModelsSettingsView.swift in Sources */,
 				A21180000000000000000001 /* ServerSettingsSections.swift in Sources */,
@@ -2299,6 +2306,7 @@
 				E14790000000000000000014 /* NeedsYouWidgetTests.swift in Sources */,
 				E22300000000000000000101 /* CarPlayWidgetTests.swift in Sources */,
 				26AB000000000000000000B4 /* ProvidersViewTests.swift in Sources */,
+				B2859A000000000000000003 /* AssistantVoiceHostedTests.swift in Sources */,
 				759A00000000000000000003 /* UpdateSummaryTests.swift in Sources */,
 				759A00000000000000000013 /* AgentBackupHostedTests.swift in Sources */,
 				182A00000000000000000003 /* WhatsNewHostedTests.swift in Sources */,
