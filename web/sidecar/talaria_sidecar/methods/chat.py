@@ -1895,6 +1895,19 @@ def _init_parameters(cls) -> tuple[frozenset[str], bool]:
     return frozenset(parameters), any(p.kind is inspect.Parameter.VAR_KEYWORD for p in parameters.values())
 
 
+def _with_voice_prefix(message):
+    """A spoken turn's sent message with the voice instruction: before the text, or folded into the first text part of an
+    image turn's content list (else a leading text part), as the Agent's ``_prepend_note_to_message`` folds notes."""
+    if isinstance(message, str):
+        return _VOICE_TURN_PREFIX + message
+    parts = list(message)
+    for i, part in enumerate(parts):
+        if isinstance(part, dict) and part.get("type") == "text":
+            parts[i] = {**part, "text": _VOICE_TURN_PREFIX + str(part.get("text") or "")}
+            return parts
+    return [{"type": "text", "text": _VOICE_TURN_PREFIX.strip()}, *parts]
+
+
 @lru_cache(maxsize=32)
 def _run_conversation_parameters(cls) -> frozenset[str]:
     """Probe explicit turn capabilities once per Agent class; unknown signatures keep legacy arguments."""
@@ -2509,8 +2522,8 @@ def start(ctx: CallContext, params: dict) -> dict:  # noqa: PLR0915 - one turn, 
             run_kwargs["persist_user_message"] = persist
             # TAL-2852: a spoken turn asks for a short, speakable reply. Only the sent text carries the instruction; the
             # Agent stores ``persist``, so the instruction is added only where the Agent can keep it out of state.db.
-            if params.get("voice_turn") is True and isinstance(user_message, str):
-                run_kwargs["user_message"] = _VOICE_TURN_PREFIX + user_message
+            if params.get("voice_turn") is True:
+                run_kwargs["user_message"] = _with_voice_prefix(user_message)
         # TAL-801: a spoken turn runs on the profile's ``auxiliary.voice_chat`` slot; the Agent consumes the mark at turn
         # setup. Every turn sets it, as the Agent's own surfaces do, so a mark a failed turn never consumed cannot leak.
         agent._voice_turn_pending = params.get("voice_turn") is True

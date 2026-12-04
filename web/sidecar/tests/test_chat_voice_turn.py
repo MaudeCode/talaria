@@ -78,3 +78,14 @@ def test_a_voice_turn_sends_the_agents_voice_instruction_and_persists_the_clean_
     assert SendingAgent.sent == [(instruction + "what time is it", "what time is it"), ("what time is it", "what time is it")]
     # TAL-801's route mark is unchanged: only the spoken turn runs on the voice model.
     assert VoiceAgent.turns == [("voice_chat", VOICE_MODEL), ("main", "m")]
+
+
+def test_a_spoken_image_turn_folds_the_voice_instruction_into_its_text_part(monkeypatch) -> None:
+    _setup(monkeypatch)
+    SendingAgent.sent.clear()
+    monkeypatch.setattr(chat, "_agent_class", lambda: SendingAgent)
+    image = {"type": "image_url", "image_url": {"url": "data:image/png;base64,AA=="}}
+    sent = [{"type": "text", "text": "what is this"}, image]
+    chat.start(Ctx(), {**_params("st-1"), "voice_turn": True, "user_message": sent, "persist_user_message": "what is this"})
+    instruction = "[Voice input — respond concisely and conversationally, 2-3 sentences max. No code blocks or markdown.] "
+    assert SendingAgent.sent == [([{"type": "text", "text": instruction + "what is this"}, image], "what is this")]
