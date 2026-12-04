@@ -37,8 +37,10 @@ repo="$test_root/repo"
 peer="$test_root/peer"
 fake_bin="$test_root/bin"
 state="$test_root/state"
-mkdir -p "$repo/scripts" "$repo/.xcodebuildmcp" "$fake_bin" "$state"
+mkdir -p "$repo/scripts" "$repo/ci" "$repo/.xcodebuildmcp" "$test_root/scripts" "$fake_bin" "$state"
 cp "$source_root/scripts/test-ios" "$repo/scripts/test-ios"
+cp "$source_root/ci/hosted-test-shard" "$repo/ci/hosted-test-shard"
+cp "$source_root/../scripts/app_test_plan.py" "$test_root/scripts/app_test_plan.py"
 cp "$source_root/scripts/load-env" "$repo/scripts/load-env"
 cp "$source_root/scripts/ios-simulator-pool" "$repo/scripts/ios-simulator-pool"
 cp "$source_root/scripts/xctest-launch" "$repo/scripts/xctest-launch"
@@ -52,6 +54,8 @@ cat > "$fake_bin/xcrun" <<'EOF'
 #!/usr/bin/env bash
 if [[ "$*" == "simctl list devices available --json" ]]; then
     cat "${TALARIA_DEVICE_FIXTURE:?}"
+elif [[ "$*" == "xcresulttool get test-results tests --path "*" --compact" ]]; then
+    cat "$6/tests.json"
 fi
 EOF
 cat > "$fake_bin/xcodebuild" <<'EOF'
@@ -229,6 +233,18 @@ rmdir "$lock"
 
 sleep "${TALARIA_FAKE_XCODEBUILD_SECONDS:-0.08}"
 mkdir -p "$result_bundle"
+# The bundle's `test-results tests` record: one test case for each selector, except one naming a missing test, for which
+# xcodebuild runs nothing and still passes.
+cases=""
+for selector in "${selectors[@]}"; do
+    identifier=${selector#-only-testing:TalariaTests}
+    identifier=${identifier#/}
+    [[ "$identifier" != *NoSuch* ]] || continue
+    [[ "$identifier" == */* ]] || identifier="${identifier:-Default}/testFixture"
+    cases+="${cases:+,}{\"nodeType\":\"Test Case\",\"nodeIdentifier\":\"$identifier()\",\"result\":\"Passed\"}"
+done
+printf '{"testNodes":[{"nodeType":"Test Plan","children":[{"nodeType":"Unit test bundle","name":"TalariaTests","children":[%s]}]}]}\n' \
+    "$cases" > "$result_bundle/tests.json"
 # A test that fails after the runner connected, with the launch fault's words in its output.
 [[ "${selectors[0]:-}" != *ConnectedLaunchFault* ]] || echo "$launch_fault"
 
@@ -341,6 +357,39 @@ fi
 
 runs_for() { grep -c -- "$1" "$state/runs" || true; }
 [[ $(runs_for TalariaTests/Failure) == 1 ]]  # A real failure never retries.
+
+# xcodebuild passes a run in which an identifier ran nothing; each identifier must run a test (TAL-2861).
+# The matcher reads records xcresulttool wrote for real runs: two UpdateSummaryTests cases, and a run that ran nothing.
+cat > "$state/recorded-tests.json" <<'EOF'
+{"testNodes":[{"children":[{"children":[{"children":[{"duration":"0.073s","durationInSeconds":0.07264494895935059,"name":"testASuccessWithoutAToVersionShowsTheVerifiedStep()","nodeIdentifier":"UpdateSummaryTests/testASuccessWithoutAToVersionShowsTheVerifiedStep()","nodeIdentifierURL":"test://com.apple.xcode/Talaria/TalariaTests/UpdateSummaryTests/testASuccessWithoutAToVersionShowsTheVerifiedStep","nodeType":"Test Case","result":"Passed"},{"duration":"0.11s","durationInSeconds":0.1123729944229126,"name":"testTheButtonAppearsOnlyWhenTheServerOffersASummary()","nodeIdentifier":"UpdateSummaryTests/testTheButtonAppearsOnlyWhenTheServerOffersASummary()","nodeIdentifierURL":"test://com.apple.xcode/Talaria/TalariaTests/UpdateSummaryTests/testTheButtonAppearsOnlyWhenTheServerOffersASummary","nodeType":"Test Case","result":"Passed"}],"name":"UpdateSummaryTests","nodeIdentifierURL":"test://com.apple.xcode/Talaria/TalariaTests/UpdateSummaryTests","nodeType":"Test Suite","result":"Passed"}],"name":"TalariaTests","nodeIdentifierURL":"test://com.apple.xcode/Talaria/TalariaTests","nodeType":"Unit test bundle","result":"Passed"}],"name":"Talaria","nodeType":"Test Plan","result":"Passed"}]}
+EOF
+cat > "$state/recorded-empty.json" <<'EOF'
+{"testNodes":[{"name":"Talaria","nodeType":"Test Plan","result":"unknown"}]}
+EOF
+observed=$("$repo/ci/hosted-test-shard" unmatched "$state/recorded-tests.json" TalariaTests/UpdateSummaryTests \
+    TalariaTests/UpdateSummaryTests/testTheButtonAppearsOnlyWhenTheServerOffersASummary TalariaTests/UpdateSummary \
+    TalariaTests/HostedViewTests TalariaTests/UpdateSummaryTests/testSystemKeepsItsIndexedRowsAtOneHome)
+[[ "$observed" == $'No test matched: TalariaTests/UpdateSummary\nNo test matched: TalariaTests/HostedViewTests\nNo test matched: TalariaTests/UpdateSummaryTests/testSystemKeepsItsIndexedRowsAtOneHome' ]] || {
+    echo "The matcher named the wrong unmatched identifiers in the recorded run: $observed" >&2
+    exit 1
+}
+[[ "$("$repo/ci/hosted-test-shard" unmatched "$state/recorded-empty.json" TalariaTests/NoSuchClass/testNothing)" == \
+    'No test matched: TalariaTests/NoSuchClass/testNothing' ]]
+for case in 'NoSuchClass/testNothing:65:NoSuchClass/testNothing' 'Matched/testOne NoSuchOther:65:NoSuchOther' \
+    'Matched/testOne Matched:0:'; do
+    IFS=: read -r selection expected_status expected_unmatched <<< "$case"
+    read -ra identifiers <<< "$selection"
+    if "$repo/scripts/test-ios" "${identifiers[@]/#/TalariaTests/}" > "$state/selectors.log" 2>&1; then
+        observed_status=0
+    else
+        observed_status=$?
+    fi
+    observed_unmatched=$(sed -n 's|^No test matched: TalariaTests/||p' "$state/selectors.log" | tr '\n' ' ')
+    [[ "$observed_status:${observed_unmatched% }" == "$expected_status:$expected_unmatched" ]] || {
+        echo "Selecting $selection returned $observed_status naming '${observed_unmatched% }' unmatched; expected $expected_status naming '$expected_unmatched'." >&2
+        exit 1
+    }
+done
 
 # A connected host can spend longer than the connection budget warming up before its first suite.
 for case in ConnectedBeforeSuite:0 ConnectedBeforeSuiteFailure:42 ReadyBeforeExecution:0 ReadyBeforeExecutionFailure:42; do

@@ -6,6 +6,7 @@ if [[ "${1:-}" == --help || "${1:-}" == -h ]]; then
     echo '       scripts/test-ios --repeat N test-identifier ...'
     echo '       scripts/test-ios --remote [--sha SHA] [--repeat N] test-identifier ...'
     echo 'Runs the identifiers once through the shared simulator pool; defaults to TalariaTests.'
+    echo 'A passing run in which a named identifier ran no test fails with status 65 and names it.'
     echo 'Set IOS_SIMULATOR_ID to lease a specific disposable simulator.'
     echo 'A test runner that fails to launch, or does not connect within TALARIA_RUNNER_CONNECT_TIMEOUT seconds'
     echo '(default 30), gets one relaunch on a rebooted simulator, then stops the run with status 70.'
@@ -83,6 +84,7 @@ if [[ -n "$changed" ]]; then
     [[ "$hosted_mode" != empty ]] || exit 0
     mapfile -t identifiers < <(jq -r '.lanes.TalariaTests.identifiers[]' "$plan_file")
     set -- "${identifiers[@]}"
+    export _TALARIA_PLANNED_SELECTION=1  # Checked against its plan in CI; the load-env re-exec keeps this.
 elif [[ -n "$dry_run" ]]; then
     echo "--dry-run goes with --changed." >&2
     exit 64
@@ -151,6 +153,7 @@ echo $$ > "$owner_file"
 ios_pool_acquire
 destination="platform=iOS Simulator,id=$simulator_id"
 
+explicit=("$@")
 (( $# )) || set -- TalariaTests
 filters=("${@/#/-only-testing:}")
 
@@ -213,5 +216,16 @@ if (( ${#iterations[@]} )) && [[ -d "$runtime_dir/results/$run_name.xcresult" ]]
         > "$runtime_dir/results/$run_name.json" &&
         "$repo_root/ci/hosted-test-shard" attempts "$runtime_dir/results/$run_name.json" || true
     echo "Result bundle: $runtime_dir/results/$run_name.xcresult"
+fi
+# xcodebuild runs nothing for an identifier naming a missing class or method and still passes (TAL-2861).
+if (( status == 0 && ${#explicit[@]} && ! ${#iterations[@]} )) && [[ -z "${_TALARIA_PLANNED_SELECTION:-}" ]]; then
+    if xcrun xcresulttool get test-results tests --path "$runtime_dir/results/$run_name.xcresult" --compact \
+        > "$runtime_dir/results/$run_name.json" &&
+        unmatched=$("$repo_root/ci/hosted-test-shard" unmatched "$runtime_dir/results/$run_name.json" "${explicit[@]}"); then
+        [[ -z "$unmatched" ]] || { echo "$unmatched" >&2; status=65; }
+    else
+        echo "Could not read $runtime_dir/results/$run_name.xcresult to check that each identifier ran a test." >&2
+        status=65
+    fi
 fi
 exit "$status"
