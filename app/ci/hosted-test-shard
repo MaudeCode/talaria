@@ -20,6 +20,9 @@
                                               validate a focused diagnostic against this checkout and print its App test
                                               plan: one target's classes or methods, repeated 1 to 100 times
   ci/hosted-test-shard attempts RESULTS       print each test case's completed attempts and first failing one
+  ci/hosted-test-shard unmatched RESULTS IDENTIFIER...
+                                              print `No test matched: IDENTIFIER` for each Target, Target/Class or
+                                              Target/Class/method identifier no test case in RESULTS ran for
 
 SHARD is a JSON file holding one entry of a plan's `shards`.
 
@@ -272,6 +275,18 @@ def test_cases(results):
         yield from visit(root, None)
 
 
+def ran_for(identifier, cases):
+    """Whether a Target/Class/method case ran for a Target, Target/Class or Target/Class/method identifier."""
+    return any(case == identifier or case.startswith(identifier + "/") for case in cases)
+
+
+def unmatched(path, identifiers):
+    """The identifiers no test case in an `xcresulttool get test-results tests` JSON ran for: xcodebuild runs nothing for
+    one naming a missing class or method and still passes (TAL-2861)."""
+    ran = [case for case, _ in test_cases(json.loads(Path(path).read_text()))]
+    return [identifier for identifier in identifiers if not ran_for(identifier, ran)]
+
+
 def repetitions(node):
     return [child for child in node.get("children", []) if child.get("nodeType") == "Repetition"]
 
@@ -330,8 +345,7 @@ def check(result, ran, skipped=None):
                 raise ValueError(f"{case} ran in shard {owner[case]} and shard {number}")
             owner[case] = number
         for identifier in shard["planned"]:
-            matched = [case for case in counts if case == identifier or case.startswith(identifier + "/")]
-            if not matched:
+            if not ran_for(identifier, counts):
                 raise ValueError(f"shard {number} ran nothing for planned {identifier}")
         planned = set(shard["planned"])
         unexpected = sorted(case for case in counts if case not in planned and case.rsplit("/", 1)[0] not in planned)
@@ -359,7 +373,7 @@ def check_duo(shard, executed, skipped):
     if repeated:
         raise ValueError(f"{repeated[0]} ran {counts[repeated[0]]} times in native Duo shard {number}")
     for identifier in shard["planned"]:
-        if not any(case == identifier or case.startswith(identifier + "/") for case in counts):
+        if not ran_for(identifier, counts):
             raise ValueError(f"native Duo shard {number} ran nothing for planned {identifier}")
     planned = set(shard["planned"])
     unexpected = sorted(case for case in counts if case not in planned and case.rsplit("/", 1)[0] not in planned
@@ -464,6 +478,9 @@ def main(argv):
     elif command == "attempts":
         for case, (completed, failing) in sorted(attempts(values[0]).items()):
             print(f"- {case}: {completed} attempt(s) completed, " + (f"first failure at attempt {failing}" if failing else "no failure"))
+    elif command == "unmatched":
+        for identifier in unmatched(values[0], values[1:]):
+            print(f"No test matched: {identifier}")
     elif command == "report":
         result = json.loads(Path(values[0]).read_text())
         times = {number: float(path.read_text()) for number, path in receipts(values[1], ".time").items()}
