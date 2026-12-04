@@ -355,7 +355,7 @@ final class DuoFoldHostedTests: XCTestCase {
                 server: UITestFixtureEnvironment.serverURL,
                 listenAudioSession: HostedListenAudioSession(),
                 listenRemoteControlCenter: HostedListenRemoteControl(),
-                serverTTSAudioPlayerFactory: { _ in player }
+                listenAudioPlayerFactory: { _ in player }
             )
             // The list hands this view model to the chat it opens.
             _ = chats.chat(for: session, server: UITestFixtureEnvironment.serverURL) { viewModel }

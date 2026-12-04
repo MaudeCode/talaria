@@ -69,10 +69,10 @@ extension ChatViewModelSendTests {
         liveActivityManager: (any AgentLiveActivityManaging)? = nil,
         pollingIntervals: ChatPollingIntervals = .standard,
         streamingScrollCoalescingDelayNanoseconds: UInt64 = 16_000_000,
-        speechSynthesizerFactory: @escaping () -> any ChatSpeechSynthesizing = { AVSpeechSynthesizer() },
+        renderOnDeviceSpeech: @escaping @MainActor (String) async throws -> Data = { _ in SpyOnDeviceSpeech.audio },
         listenAudioSession: (any ListenAudioSessionControlling)? = nil,
         listenRemoteControlCenter: (any ListenRemoteControlControlling)? = nil,
-        serverTTSAudioPlayerFactory: (@MainActor (Data) throws -> any ListenAudioPlaying)? = nil,
+        listenAudioPlayerFactory: (@MainActor (Data) throws -> any ListenAudioPlaying)? = nil,
         draftAttachmentStore: any ChatDraftAttachmentStoring = RecordingSendDraftAttachmentStore(),
         userDefaults: UserDefaults? = nil,
         server: URL = URL(string: "https://example.test")!,
@@ -117,11 +117,11 @@ extension ChatViewModelSendTests {
             liveActivityManager: liveActivityManager ?? SpyChatLiveActivityManager(),
             pollingIntervals: pollingIntervals,
             streamingScrollCoalescingDelayNanoseconds: streamingScrollCoalescingDelayNanoseconds,
-            speechSynthesizerFactory: speechSynthesizerFactory,
+            renderOnDeviceSpeech: renderOnDeviceSpeech,
             // Default to a spy so unit tests never drive the live shared AVAudioSession.
             listenAudioSession: listenAudioSession ?? SpyListenAudioSession(),
             listenRemoteControlCenter: listenRemoteControlCenter ?? SpyListenRemoteControlCenter(),
-            serverTTSAudioPlayerFactory: serverTTSAudioPlayerFactory,
+            listenAudioPlayerFactory: listenAudioPlayerFactory,
             draftAttachmentStore: draftAttachmentStore,
             // Test-owned state: a fresh suite unless the test passes its own.
             userDefaults: userDefaults ?? .ephemeral("ChatViewModelSendTests"),
@@ -288,44 +288,34 @@ final class SpyChatLiveActivityManager: AgentLiveActivityManaging {
 }
 
 /// Shared, interleaved call log so tests can prove ordering ACROSS the audio-session
-/// spy and the speech-synthesizer spy in one timeline — not two independent logs.
+/// spy and the on-device voice spy in one timeline — not two independent logs.
 final class ListenCallRecorder {
     private(set) var events: [String] = []
     func record(_ event: String) { events.append(event) }
 }
 
-final class SpySpeechSynthesizer: ChatSpeechSynthesizing {
-    var delegate: (any AVSpeechSynthesizerDelegate)?
-    var isSpeaking = false
-    var isPaused = false
+/// Stands in for the on-device voice: records what it was asked to speak and returns
+/// `audio` as the rendered bytes. `hold` keeps a render in flight until the test releases it;
+/// `failure` makes the render throw.
+@MainActor
+final class SpyOnDeviceSpeech {
+    static let audio = Data("on-device speech".utf8)
+    var hold: (@MainActor () async -> Void)?
+    var failure: Error?
     private(set) var spokenStrings: [String] = []
-    private(set) var spokenUtterances: [AVSpeechUtterance] = []
-    private(set) var stopBoundaries: [AVSpeechBoundary] = []
     private let recorder: ListenCallRecorder?
 
     init(recorder: ListenCallRecorder? = nil) {
         self.recorder = recorder
     }
 
-    func speak(_ utterance: AVSpeechUtterance) {
-        spokenStrings.append(utterance.speechString)
-        spokenUtterances.append(utterance)
-        isSpeaking = true
-        recorder?.record("speak")
-    }
-
-    func stopSpeaking(at boundary: AVSpeechBoundary) -> Bool {
-        stopBoundaries.append(boundary)
-        isSpeaking = false
-        isPaused = false
-        return true
-    }
-
-    /// Drives the production delegate's `didCancel` exactly as `AVSpeechSynthesizer`
-    /// would after `stopSpeaking(at:)` — late, via the delegate's `@MainActor` hop. The
-    /// delegate ignores the synthesizer argument, so a throwaway instance is fine.
-    func fireDidCancel(_ utterance: AVSpeechUtterance) {
-        delegate?.speechSynthesizer?(AVSpeechSynthesizer(), didCancel: utterance)
+    func render(_ text: String) async throws -> Data {
+        spokenStrings.append(text)
+        recorder?.record("render")
+        await hold?()
+        try Task.checkCancellation()
+        if let failure { throw failure }
+        return Self.audio
     }
 }
 
