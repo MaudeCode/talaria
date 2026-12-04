@@ -94,7 +94,8 @@ in [security-model.md](security-model.md#1-who-is-trusted-for-what).
 - Every method but GET and HEAD: `/api/mcp/servers` and `/api/mcp/servers/{name}`
   (a server's `command` runs on the host with the next chat; non-owners propose
   servers through `/api/proposals`), `POST /api/providers` (writes a key) and
-  `POST /api/speech/voice/key` (writes the speaking voice's key, TAL-2854).
+  `POST /api/speech/voice` and `POST /api/speech/voice/key` (the speaking voice's
+  engine, voice, model and key, TAL-2854: the engine may be paid or run a host command).
 - Listed in `OPERATOR_ONLY_PATHS` since TAL-2201: `/api/onboarding/setup`,
   `/api/onboarding/probe`, `/api/onboarding/complete`,
   `/api/providers/self-hosted`, `/api/providers/delete` and

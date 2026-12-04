@@ -46,11 +46,12 @@ function useVoiceWrite() {
   return (write: VoiceWrite) => { mutation.mutate(write) }
 }
 
-function KeyRow({ view, write }: { view: SpeechVoice; write: (w: VoiceWrite) => void }) {
+// TAL-2201: the assistant voice is the server owner's (its engine may be paid or run a host command); anyone else reads it.
+interface RowProps { view: SpeechVoice; write: (w: VoiceWrite) => void; canManage: boolean }
+
+function KeyRow({ view, write, canManage }: RowProps) {
   const [editing, setEditing] = useState(false)
   const [removing, setRemoving] = useState(false)
-  // TAL-2201: a key is the server owner's; anyone else reads whether it is set.
-  const canManage = useBootstrap().auth.can_manage_server
   const provider = view.providers.find((p) => p.id === view.provider)?.label ?? view.provider ?? ''
   const edit = view.key_set ? m.providers_key_replace() : m.providers_key_set()
   const actions = !canManage ? [] : [
@@ -72,7 +73,7 @@ function KeyRow({ view, write }: { view: SpeechVoice; write: (w: VoiceWrite) => 
 }
 
 /** Picked from ElevenLabs search when the Agent offers it; otherwise typed as a voice ID. */
-function VoiceRow({ view, write }: { view: SpeechVoice; write: (w: VoiceWrite) => void }) {
+function VoiceRow({ view, write, canManage }: RowProps) {
   const [picking, setPicking] = useState(false)
   const [draft, setDraft] = useState<string | null>(null)
   const shown = view.voice_name ?? view.voice_id ?? m.settings_speech_voice_default()
@@ -82,17 +83,17 @@ function VoiceRow({ view, write }: { view: SpeechVoice; write: (w: VoiceWrite) =
     return (
       <SettingRow label={m.settings_speech_voice()} htmlFor="settingsSpeechVoiceId" hint={m.settings_speech_voice_id_hint()} icon={MicVocal}>
         <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); save() }}>
-          <TextInput id="settingsSpeechVoiceId" className="max-w-56" autoComplete="off" spellCheck={false} value={value} onChange={(e) => setDraft(e.target.value)} />
-          <IconButton type="submit" variant="default" label={m.save()} disabled={draft === null}><Check aria-hidden="true" /></IconButton>
+          <TextInput id="settingsSpeechVoiceId" className="max-w-56" autoComplete="off" spellCheck={false} value={value} disabled={!canManage} onChange={(e) => setDraft(e.target.value)} />
+          {canManage && <IconButton type="submit" variant="default" label={m.save()} disabled={draft === null}><Check aria-hidden="true" /></IconButton>}
         </form>
       </SettingRow>
     )
   }
   return (
     <>
-      <RowContextMenu label={m.settings_speech_voice()} actions={[{ label: m.settings_speech_voice_choose(), run: () => setPicking(true), icon: Search }]} trigger={<div data-speech-voice={view.voice_id ?? ''}>
+      <RowContextMenu label={m.settings_speech_voice()} actions={canManage ? [{ label: m.settings_speech_voice_choose(), run: () => setPicking(true), icon: Search }] : []} trigger={<div data-speech-voice={view.voice_id ?? ''}>
         <SettingAction label={m.settings_speech_voice()} icon={MicVocal} detail={shown}>
-          <IconButton variant="default" label={m.settings_speech_voice_choose()} onClick={() => setPicking(true)}><Search aria-hidden="true" /></IconButton>
+          {canManage && <IconButton variant="default" label={m.settings_speech_voice_choose()} onClick={() => setPicking(true)}><Search aria-hidden="true" /></IconButton>}
         </SettingAction>
       </div>} />
       <VoicePicker open={picking} onOpenChange={setPicking} current={view.voice_id} onChoose={(voice) => { setPicking(false); write({ patch: { voice_id: voice.voice_id, voice_name: voice.name } }) }} />
@@ -107,6 +108,7 @@ function VoiceRow({ view, write }: { view: SpeechVoice; write: (w: VoiceWrite) =
 export function AssistantVoiceGroup({ sample }: { sample: React.ReactNode }) {
   const voice = useQuery({ queryKey: keys.speechVoice, queryFn: fetchSpeechVoice })
   const write = useVoiceWrite()
+  const canManage = useBootstrap().auth.can_manage_server
   const effects = useResourceEffects()
   const view = voice.data ? withEffect(voice.data, effects[VOICE]) : null
   return (
@@ -116,16 +118,16 @@ export function AssistantVoiceGroup({ sample }: { sample: React.ReactNode }) {
       {voice.isError && <ErrorState error={voice.error} onRetry={() => { void voice.refetch() }} />}
       {view && <>
         <SettingRow label={m.settings_label_tts_engine()} htmlFor="settingsSpeechProvider" icon={Cpu}>
-          <Select id="settingsSpeechProvider" className="max-w-56" value={view.provider ?? ''} onValueChange={(provider) => { if (provider && provider !== view.provider) write({ patch: { provider } }) }}>
+          <Select id="settingsSpeechProvider" className="max-w-56" disabled={!canManage} value={view.provider ?? ''} onValueChange={(provider) => { if (provider && provider !== view.provider) write({ patch: { provider } }) }}>
             {view.provider === null && <option value="" disabled>{m.settings_speech_unset()}</option>}
             {view.providers.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
           </Select>
         </SettingRow>
-        {view.key_supported && <KeyRow view={view} write={write} />}
-        {view.voice_supported && <VoiceRow view={view} write={write} />}
+        {view.key_supported && <KeyRow view={view} write={write} canManage={canManage} />}
+        {view.voice_supported && <VoiceRow view={view} write={write} canManage={canManage} />}
         {view.voice_supported && view.model_options.length > 0 && (
           <SettingRow label={m.settings_speech_model()} htmlFor="settingsSpeechModel" icon={Gauge}>
-            <Select id="settingsSpeechModel" className="max-w-56" value={view.model_id ?? ''} onValueChange={(model) => { if (model !== view.model_id) write({ patch: { model_id: model } }) }}>
+            <Select id="settingsSpeechModel" className="max-w-56" disabled={!canManage} value={view.model_id ?? ''} onValueChange={(model) => { if (model !== view.model_id) write({ patch: { model_id: model } }) }}>
               {view.model_options.map((o) => <option key={o.id} value={o.id}>{o.fastest ? m.settings_speech_model_fastest({ model: o.label }) : o.label}</option>)}
             </Select>
           </SettingRow>

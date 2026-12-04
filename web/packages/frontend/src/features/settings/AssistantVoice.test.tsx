@@ -7,7 +7,8 @@ import { deferred } from '../../test/fixtures'
 import { ApiError } from '../../contracts/common'
 
 vi.mock(import('../../api/endpoints'), async (importOriginal) => ({ ...(await importOriginal()), fetchSpeechVoice: vi.fn(), setSpeechVoice: vi.fn(), setSpeechKey: vi.fn(), searchSpeechVoices: vi.fn() }))
-vi.mock('../../app/bootstrap', () => ({ useBootstrap: () => ({ auth: { can_manage_server: true } }) }))
+const auth = vi.hoisted(() => ({ can_manage_server: true }))
+vi.mock('../../app/bootstrap', () => ({ useBootstrap: () => ({ auth }) }))
 vi.mock('../toast/errorToast', () => ({ showErrorToast: vi.fn() }))
 import * as api from '../../api/endpoints'
 import { showErrorToast } from '../toast/errorToast'
@@ -41,7 +42,7 @@ async function choose(name: string, option: string) {
 }
 
 beforeEach(() => { FakeAudio.made = []; vi.stubGlobal('Audio', FakeAudio) })
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.mocked(showErrorToast).mockReset() })
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.mocked(showErrorToast).mockReset(); auth.can_manage_server = true })
 
 describe('Assistant voice (TAL-2854)', () => {
   it.each([
@@ -125,6 +126,14 @@ describe('Assistant voice (TAL-2854)', () => {
     expect(api.setSpeechVoice).toHaveBeenCalledWith({ voice_id: 'v3', voice_name: 'Voice v3' })
     expect(FakeAudio.made[0]!.pause).toHaveBeenCalled()
     expect(await screen.findByText('Voice v3')).toBeTruthy()
+  })
+
+  it('shows the voice read-only to anyone but the server owner', async () => {
+    auth.can_manage_server = false
+    renderGroup(ELEVEN)
+    expect(await screen.findByText('Adam')).toBeTruthy()
+    for (const name of ['Engine', 'Model']) expect(screen.getByRole('combobox', { name })).toBeDisabled()
+    for (const name of ['Replace key', 'Remove key', 'Choose a voice']) expect(screen.queryByRole('button', { name })).toBeNull()
   })
 
   it('takes a typed voice ID when the Agent cannot search voices', async () => {
