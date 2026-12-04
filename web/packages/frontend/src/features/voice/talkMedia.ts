@@ -6,8 +6,8 @@ import { resolveApiUrl } from '../../api/client'
 import { synthesizeSpeech, warmTranscribe } from '../../api/endpoints'
 import { browserUtterance, speechRate, spokenText } from './tts'
 import { classifyDictationError, createRecognition, type DictationErrorKind } from './dictation'
-import { dictateLive, liveDictationErrorKind, openMicrophone } from './liveDictation'
-import { VOICED, type TalkDeps } from './talk'
+import { dictateLive, liveDictationErrorKind, openMicrophone, openPcmTap, type PcmCapture, type PcmTap } from './liveDictation'
+import { VOICED, type BargeInMic, type TalkDeps } from './talk'
 
 export interface TalkMediaOptions {
   /** Live dictation over the server stream; browser recognition otherwise. */
@@ -24,7 +24,22 @@ export interface TalkMediaOptions {
   onError: (kind: DictationErrorKind, detail: string) => void
 }
 
-export type TalkMedia = Omit<TalkDeps, 'send' | 'timer'>
+export type TalkMedia = Omit<TalkDeps, 'send' | 'timer' | 'stopTurn' | 'now'>
+
+/** How much of the barge-in microphone's PCM is kept for the next turn's pre-roll. */
+const PREROLL_KEEP_MS = 1000
+/** Pre-roll from this long before the interrupting input crossed the threshold, so its first sound is kept. */
+const PREROLL_LEAD_MS = 100
+/** The recording fallback's pre-roll restarts while the room is quiet once it is this old, as the Agent's desktop does. */
+const RECORDING_RESTART_MS = 5000
+
+/** An analyser's loudness, 0–1. */
+function loudness(analyser: AnalyserNode, samples: Uint8Array<ArrayBuffer>): number {
+  analyser.getByteTimeDomainData(samples)
+  let sum = 0
+  for (const sample of samples) { const v = (sample - 128) / 128; sum += v * v }
+  return Math.min(1, Math.sqrt(sum / samples.length) * 4)
+}
 
 interface WakeLockSentinel { release: () => Promise<void> }
 type WakeLockNavigator = Navigator & { wakeLock?: { request: (type: 'screen') => Promise<WakeLockSentinel> } }
@@ -70,13 +85,16 @@ export function createTalkMedia(options: TalkMediaOptions): TalkMedia {
     for (const track of microphone?.getTracks() ?? []) { track.onended = null; track.stop() }
     microphone = null
   }
+  const adoptMicrophone = (stream: MediaStream) => {
+    microphone = stream
+    for (const track of stream.getTracks()) track.onended = lost
+    if (audio) { micSource = audio.createMediaStreamSource(stream); meter('mic') }
+  }
   /** `abandoned`: the listen that asked for it ended meanwhile, so a late stream is stopped, never kept. */
   const openMeteredMicrophone = async (abandoned: () => boolean): Promise<MediaStream> => {
     const stream = await openMicrophone()
     if (released || abandoned()) { for (const track of stream.getTracks()) track.stop(); throw new DOMException('Talk mode ended', 'AbortError') }
-    microphone = stream
-    for (const track of stream.getTracks()) track.onended = lost
-    if (audio) { micSource = audio.createMediaStreamSource(stream); meter('mic') }
+    adoptMicrophone(stream)
     return stream
   }
 
@@ -84,15 +102,97 @@ export function createTalkMedia(options: TalkMediaOptions): TalkMedia {
   const wake = () => { if (audio?.state !== 'running') void audio?.resume().catch(() => undefined) }
 
   /** The metered source's loudness, 0–1. */
-  const level = () => {
-    if (!analyser || !samples || !metering) return 0
-    analyser.getByteTimeDomainData(samples)
-    let sum = 0
-    for (const sample of samples) { const v = (sample - 128) / 128; sum += v * v }
-    return Math.min(1, Math.sqrt(sum / samples.length) * 4)
+  const level = () => analyser && samples && metering ? loudness(analyser, samples) : 0
+
+  /**
+   * TAL-2856: the microphone while a reply is prepared and played, with its own level. With live dictation its PCM tap
+   * runs too, keeping the last second, so the turn that interrupts the reply starts with its first words.
+   */
+  let bargeMic: BargeInMic | null = null
+  const bargeInMic = (): BargeInMic => {
+    bargeMic?.close()
+    const meterNode = audio?.createAnalyser() ?? null
+    if (meterNode) meterNode.fftSize = 512
+    const readings = meterNode ? new Uint8Array(meterNode.fftSize) : null
+    let stream: MediaStream | null = null
+    let source: MediaStreamAudioSourceNode | null = null
+    let capture: PcmTap | null = null
+    // The recording that the next turn's fallback uploads, begun before the interruption so it holds its first words.
+    let recorder: MediaRecorder | null = null
+    let recordingSince = 0
+    const record = (opened: MediaStream) => {
+      if (recorder?.state === 'recording') recorder.stop()
+      recorder = typeof MediaRecorder === 'undefined' ? null : new MediaRecorder(opened)
+      recorder?.start()
+      recordingSince = performance.now()
+    }
+    let blocks: { at: number; samples: Float32Array }[] = []
+    let closed = false
+    const detach = () => {
+      closed = true
+      source?.disconnect()
+      source = null
+      if (bargeMic === mic) bargeMic = null
+    }
+    const startTap = (opened: MediaStream) => {
+      void openPcmTap(opened).then((graph) => {
+        if (closed) { void graph.audio.close(); return }
+        capture = graph
+        graph.tap.port.onmessage = (event: MessageEvent<Float32Array | 'flushed'>) => {
+          if (event.data === 'flushed') return
+          const at = performance.now()
+          blocks.push({ at, samples: event.data })
+          while (blocks[0] && blocks[0].at < at - PREROLL_KEEP_MS) blocks.shift()
+        }
+        graph.source.connect(graph.tap)
+        graph.tap.connect(graph.audio.destination)
+      }, () => undefined)
+    }
+    const mic: BargeInMic = {
+      level: () => {
+        if (!stream || !meterNode || !readings) return null
+        const heard = loudness(meterNode, readings)
+        if (recorder && heard < VOICED && performance.now() - recordingSince >= RECORDING_RESTART_MS) record(stream)
+        return heard
+      },
+      take: (since) => {
+        const taken = stream
+        const graph = capture
+        const recording = recorder
+        recorder = null
+        detach()
+        if (!taken) { void graph?.audio.close(); return { stream: new MediaStream(), capture: null, discard: () => undefined } }
+        // Blocks are stamped as they arrive, at their end: keep each one that ends after the input began.
+        const preroll = () => blocks.filter((block) => block.at >= since - PREROLL_LEAD_MS).map((block) => block.samples)
+        return {
+          stream: taken,
+          capture: graph ? { ...graph, preroll, recorder: recording } : null,
+          discard: () => { if (recording?.state === 'recording') recording.stop(); void graph?.audio.close(); for (const track of taken.getTracks()) track.stop() },
+        }
+      },
+      close: () => {
+        detach()
+        blocks = []
+        void capture?.audio.close()
+        capture = null
+        if (recorder?.state === 'recording') recorder.stop()
+        recorder = null
+        for (const track of stream?.getTracks() ?? []) { track.onended = null; track.stop() }
+        stream = null
+      },
+    }
+    bargeMic = mic
+    void openMicrophone(true).then((opened) => {
+      if (closed || released) { for (const track of opened.getTracks()) track.stop(); return }
+      stream = opened
+      for (const track of opened.getTracks()) track.onended = lost
+      if (audio && meterNode) { source = audio.createMediaStreamSource(opened); source.connect(meterNode) }
+      if (options.live) { record(opened); startTap(opened) }
+    }, () => undefined)
+    return mic
   }
 
-  const listen: TalkDeps['listen'] = (onText, onEnd) => {
+  const listen: TalkDeps['listen'] = (onText, onEnd, handoff) => {
     wake()
     let heard = ''
     let over = false
@@ -115,12 +215,16 @@ export function createTalkMedia(options: TalkMediaOptions): TalkMedia {
           if (level() > VOICED) { voiced = true; quiet = Date.now() } else if (voiced && Date.now() - quiet >= options.endOfSpeechMs) { clearInterval(watch); handle?.stop() }
         }, 100)
       }
-      void openMeteredMicrophone(() => cancelled || over).then((stream) => {
+      const dictate = (stream: MediaStream, capture?: PcmCapture) => {
         handle = dictateLive((text) => { heard = text; if (!over) onText(text) }, (error) => {
           if (!error) { finish(heard); return }
           failWith(liveDictationErrorKind(error), error instanceof Error ? error.message : '')
-        }, stream, endOnSilence)
-      }, (error: unknown) => { if (!cancelled && !over) failWith(liveDictationErrorKind(error), error instanceof Error ? error.message : '') })
+        }, stream, endOnSilence, capture)
+      }
+      if (handoff) { adoptMicrophone(handoff.stream); dictate(handoff.stream, handoff.capture ?? undefined) } else {
+        void openMeteredMicrophone(() => cancelled || over).then((stream) => dictate(stream),
+          (error: unknown) => { if (!cancelled && !over) failWith(liveDictationErrorKind(error), error instanceof Error ? error.message : '') })
+      }
       return {
         stop: () => { if (handle) handle.stop(); else finish(heard) },
         cancel: () => { cancelled = true; over = true; handle?.cancel(); closeMicrophone() },
@@ -138,7 +242,7 @@ export function createTalkMedia(options: TalkMediaOptions): TalkMedia {
     recognition.onerror = (event) => { if (event.error !== 'aborted') failWith(classifyDictationError(event.error), event.error) }
     recognition.onend = () => finish(heard)
     // The meter has its own stream; the recognizer opens the microphone itself.
-    void openMeteredMicrophone(() => over).catch(() => undefined)
+    if (handoff) { handoff.capture?.audio.close().catch(() => undefined); adoptMicrophone(handoff.stream) } else void openMeteredMicrophone(() => over).catch(() => undefined)
     recognition.start()
     return {
       stop: () => recognition.stop(),
@@ -158,7 +262,10 @@ export function createTalkMedia(options: TalkMediaOptions): TalkMedia {
   })
   const revoke = () => { if (objectUrl) URL.revokeObjectURL(objectUrl); objectUrl = null }
   let noticeClip: HTMLAudioElement | null = null
+  /** Counts `stopAudio` calls: speech prepared before one is dropped, not played. */
+  let stops = 0
   const stopAudio = () => {
+    stops += 1
     noticeClip?.pause()
     noticeClip = null
     element.onended = element.onerror = null
@@ -226,13 +333,18 @@ export function createTalkMedia(options: TalkMediaOptions): TalkMedia {
     listen,
     playStream: (sessionId) => play(resolveApiUrl(`api/sessions/${encodeURIComponent(sessionId)}/speech`).href),
     playTts: async (text) => {
+      const stop = stops
       const blob = await synthesizeSpeech(await spoken(text), speechRate())
-      if (released) return
+      if (released || stop !== stops) return
       revoke()
       objectUrl = URL.createObjectURL(blob)
       await play(objectUrl)
     },
-    speakBrowser: async (text) => { await say(await spoken(text)) },
+    speakBrowser: async (text) => {
+      const stop = stops
+      const words = await spoken(text)
+      if (stop === stops) await say(words)
+    },
     notice: () => {
       // Beside the reply's element, so a reply still playing is not cut; End and release stop it.
       void synthesizeSpeech(options.notice, speechRate()).then((blob) => {
@@ -255,10 +367,12 @@ export function createTalkMedia(options: TalkMediaOptions): TalkMedia {
       setTone(false)
       stopAudio()
       closeMicrophone()
+      bargeMic?.close()
       setWakeLock(false)
       if (audio) audio.onstatechange = null
       void audio?.close().catch(() => undefined)
     },
     level,
+    bargeInMic,
   }
 }

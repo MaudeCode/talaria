@@ -7,6 +7,7 @@
 import { useSyncExternalStore } from 'react'
 import { readPersisted, writePersisted } from '../../lib/persisted'
 import { getFirstSend } from '../chat/firstSend'
+import type { PcmCapture } from './liveDictation'
 
 export type TalkPhase = 'listening' | 'thinking' | 'speaking'
 export type TalkSize = 'full' | 'strip'
@@ -35,12 +36,27 @@ export interface Listening {
   cancel: () => void
 }
 
+/**
+ * TAL-2856: the microphone a barge-in hands to the next listen, still open, with what it heard from the interruption on
+ * (live dictation only: browser recognition opens its own microphone).
+ */
+export interface Heard { stream: MediaStream; capture: PcmCapture | null; discard: () => void }
+
+/** TAL-2856: the microphone held open while a reply is prepared and played, so speaking can interrupt it. */
+export interface BargeInMic {
+  /** The input's normalized 0 to 1 level, null until the microphone has opened. */
+  level: () => number | null
+  /** Hands the open microphone, and what it heard since `since` (a `now()` time), to the next listen. */
+  take: (since: number) => Heard
+  close: () => void
+}
+
 /** The reply turn this session is waiting on, as the chat's live stream reports it. */
 export interface TalkTurn { streamId: string; text: string; done: boolean; failed: boolean }
 
 export interface TalkDeps {
   /** `onText` gets each partial; `onEnd` the final text ('' when none was heard), or `failed` when listening cannot go on. */
-  listen: (onText: (text: string) => void, onEnd: (text: string, failed?: boolean) => void) => Listening
+  listen: (onText: (text: string) => void, onEnd: (text: string, failed?: boolean) => void, heard?: Heard) => Listening
   /** The composer's send with `voice_turn: true`; `stopped` when the server took it as a stop phrase. */
   send: (text: string) => Promise<{ streamId: string } | 'stopped'>
   /** The session's speech stream through the one `<audio>` element; settles when it ends, rejects when it cannot play. */
@@ -59,9 +75,16 @@ export interface TalkDeps {
   timer: (run: () => void, ms: number) => () => void
   /** The normalized 0 to 1 level of what is heard now: the microphone while listening, the reply while it plays. */
   level: () => number
+  /** Opens the microphone with echo cancellation, noise suppression and gain control for barge-in. */
+  bargeInMic: () => BargeInMic
+  /** The composer's Stop for the session's running turn. */
+  stopTurn: (sessionId: string) => void
+  now: () => number
 }
 
-export interface TalkTiming { endOfSpeechMs: number; thinkingSound: boolean }
+/** `talk.barge_in_grace_ms` and `talk.barge_in_threshold_multiplier`; null when `talk.barge_in` is off. */
+export interface BargeInTiming { graceMs: number; multiplier: number }
+export interface TalkTiming { endOfSpeechMs: number; thinkingSound: boolean; bargeIn?: BargeInTiming | null }
 
 type Audio = 'idle' | 'stream' | 'failed' | 'fallback' | 'ended'
 interface Reply { streamId: string; sessionId: string | null; text: string; started: boolean; done: boolean; audio: Audio }
@@ -70,6 +93,51 @@ interface Reply { streamId: string; sessionId: string | null; text: string; star
 const RELISTEN_MS = 250
 /** The level above which the microphone hears a voice. */
 export const VOICED = 0.06
+
+/** The quiet-room floor is the mean input level over this long before a reply starts playing. */
+export const CALIBRATE_MS = 300
+/** Input must stay above the threshold this long: clicks and echo spikes are shorter. */
+export const HOLD_MS = 200
+/** How often the barge-in microphone's level is read. */
+export const SAMPLE_MS = 20
+
+/**
+ * TAL-2856: the Agent's barge-in rule over level readings. Readings before `start` calibrate the floor; after the grace
+ * window, input above floor × multiplier (and at least a voice's level) for `HOLD_MS` triggers once.
+ */
+export class BargeInDetector {
+  private calibration: { at: number; level: number }[] = []
+  private threshold: number | null = null
+  private onset = 0
+  private above: number | null = null
+  private fired = false
+
+  constructor(private readonly timing: BargeInTiming) {}
+
+  /** One reading; returns when the triggering input began, once it has held long enough. */
+  sample(at: number, level: number | null): number | null {
+    if (level === null || this.fired) return null
+    if (this.threshold === null) {
+      this.calibration.push({ at, level })
+      while (this.calibration[0] && this.calibration[0].at < at - CALIBRATE_MS) this.calibration.shift()
+      return null
+    }
+    if (at < this.onset + this.timing.graceMs || level <= this.threshold) { this.above = null; return null }
+    this.above ??= at
+    if (at - this.above < HOLD_MS) return null
+    this.fired = true
+    return this.above
+  }
+
+  /** Playback starts: the floor is the readings of the last `CALIBRATE_MS`; with none, nothing triggers. */
+  start(at: number): void {
+    const recent = this.calibration.filter((s) => s.at >= at - CALIBRATE_MS)
+    this.threshold = recent.length ? Math.max(VOICED, recent.reduce((sum, s) => sum + s.level, 0) / recent.length * this.timing.multiplier) : Infinity
+    this.onset = at
+  }
+}
+
+interface Armed { mic: BargeInMic; detector: BargeInDetector; stopSampling: () => void }
 
 export class TalkSession {
   state: TalkSnapshot
@@ -81,6 +149,7 @@ export class TalkSession {
   private reply: Reply | null = null
   private lastTurn: TalkTurn | null = null
   private resumeSize: TalkSize = 'full'
+  private barge: Armed | null = null
 
   constructor(private readonly deps: TalkDeps, private readonly timing: TalkTiming, size: TalkSize, sessionId: string | null, private readonly emit: () => void) {
     this.state = { phase: 'listening', muted: false, size, heard: '', question: '', paused: false, sessionId }
@@ -96,9 +165,9 @@ export class TalkSession {
 
   private live(generation: number): boolean { return this.active && generation === this.generation }
 
-  private listen(): void {
+  private listen(heard?: Heard): void {
     const { phase, muted, paused } = this.state
-    if (!this.active || this.listening || phase !== 'listening' || muted || paused) return
+    if (!this.active || this.listening || phase !== 'listening' || muted || paused) { heard?.discard(); return }
     this.relisten?.()
     this.relisten = null
     const generation = this.generation
@@ -119,8 +188,60 @@ export class TalkSession {
       if (said) { void this.sendTurn(said); return }
       this.set({ heard: '' })
       this.relisten = this.deps.timer(() => { if (this.live(generation)) { this.relisten = null; this.listen() } }, RELISTEN_MS)
-    })
+    }, heard)
     this.listening = handle
+  }
+
+  /** TAL-2856: from the send until the reply has played, the microphone calibrates and then listens for an interruption. */
+  private armBargeIn(): void {
+    const timing = this.timing.bargeIn
+    if (!timing || this.barge || this.state.muted) return
+    const barge: Armed = { mic: this.deps.bargeInMic(), detector: new BargeInDetector(timing), stopSampling: () => undefined }
+    const sample = () => {
+      if (this.barge !== barge) return
+      const since = barge.detector.sample(this.deps.now(), barge.mic.level())
+      if (since !== null) { this.interrupt(since); return }
+      barge.stopSampling = this.deps.timer(sample, SAMPLE_MS)
+    }
+    this.barge = barge
+    sample()
+  }
+
+  /**
+   * The microphone may open again: listen, or while a reply is prepared or played, watch for an interruption. Mid-reply,
+   * the floor is the next `CALIBRATE_MS` of playback.
+   */
+  private resume(): void {
+    const { phase } = this.state
+    if (phase === 'listening') { this.listen(); return }
+    this.armBargeIn()
+    const barge = this.barge
+    if (phase === 'speaking' && barge) this.deps.timer(() => { if (this.barge === barge) barge.detector.start(this.deps.now()) }, CALIBRATE_MS)
+  }
+
+  private disarmBargeIn(): void {
+    const barge = this.barge
+    this.barge = null
+    barge?.stopSampling()
+    barge?.mic.close()
+  }
+
+  /** Speaking cut the reply off: its audio stops, a turn still running stops, and the next turn starts with those words. */
+  private interrupt(since: number): void {
+    const reply = this.reply
+    const barge = this.barge
+    if (!reply || !barge) return
+    this.barge = null
+    // The interrupted reply's pending fallback speech must not start.
+    this.generation += 1
+    const heard = barge.mic.take(since)
+    this.deps.stopAudio()
+    const sessionId = reply.sessionId ?? this.state.sessionId
+    if (!reply.done && sessionId) this.deps.stopTurn(sessionId)
+    this.reply = null
+    this.lastTurn = null
+    this.set({ phase: 'listening', question: '' })
+    this.listen(heard)
   }
 
   private closeMic(): void {
@@ -137,6 +258,7 @@ export class TalkSession {
     const generation = this.generation
     this.set({ phase: 'thinking', heard: '', question: text })
     if (this.timing.thinkingSound) this.deps.tone(true)
+    this.armBargeIn()
     let sent: Awaited<ReturnType<TalkDeps['send']>>
     try { sent = await this.deps.send(text) } catch { if (this.live(generation)) this.end(); return }
     if (!this.live(generation)) return
@@ -157,6 +279,7 @@ export class TalkSession {
       reply.started = true
       this.deps.tone(false)
       this.set({ phase: 'speaking' })
+      this.barge?.detector.start(this.deps.now())
       this.playStream(reply)
     }
     if (update.done && !reply.done) {
@@ -186,6 +309,7 @@ export class TalkSession {
       this.deps.playTts(text).catch(() => this.live(generation) ? this.deps.speakBrowser(text) : undefined).then(finished, finished)
       return
     }
+    this.disarmBargeIn()
     this.reply = null
     this.lastTurn = null
     this.set({ phase: 'listening', question: '' })
@@ -198,17 +322,18 @@ export class TalkSession {
     if (paused) {
       this.resumeSize = this.state.size
       this.closeMic()
+      this.disarmBargeIn()
       this.set({ paused: true, size: 'strip', heard: '' })
       this.deps.notice()
       return
     }
     this.set({ paused: false, size: this.resumeSize })
-    this.listen()
+    this.resume()
   }
 
   toggleMute(): void {
     if (!this.active) return
-    if (this.state.muted) { this.set({ muted: false }); this.listen(); return }
+    if (this.state.muted) { this.set({ muted: false }); this.resume(); return }
     this.mute()
   }
 
@@ -216,6 +341,7 @@ export class TalkSession {
   mute(): void {
     if (!this.active) return
     this.closeMic()
+    this.disarmBargeIn()
     this.set({ muted: true, heard: '' })
   }
 
@@ -234,6 +360,7 @@ export class TalkSession {
     if (!this.active) return
     this.generation += 1
     this.closeMic()
+    this.disarmBargeIn()
     this.active = false
     this.reply = null
     this.deps.tone(false)

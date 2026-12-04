@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { beginFirstSend, bindFirstSend, endFirstSend } from '../chat/firstSend'
-import { claimTalk, endTalk, getTalkSession, startTalk, TalkSession, type TalkDeps, type TalkTiming, type TalkTurn } from './talk'
+import { BargeInDetector, claimTalk, endTalk, getTalkSession, SAMPLE_MS, startTalk, TalkSession, type Heard, type TalkDeps, type TalkTiming, type TalkTurn } from './talk'
 
 /** Settles a promise the test resolves or rejects by hand. */
 function held<T = void>() {
@@ -15,14 +15,17 @@ interface Settle { promise: Promise<void>; resolve: () => void; reject: (error: 
 /** Every dependency a fake that records its calls; timers fire only when the test fires them. */
 function harness(timing: Partial<TalkTiming> = {}) {
   const calls: string[] = []
-  const listens: { onText: (text: string) => void; onEnd: (text: string, failed?: boolean) => void; stop: ReturnType<typeof vi.fn>; cancel: ReturnType<typeof vi.fn> }[] = []
+  const listens: { onText: (text: string) => void; onEnd: (text: string, failed?: boolean) => void; heard: Heard | undefined; stop: ReturnType<typeof vi.fn>; cancel: ReturnType<typeof vi.fn> }[] = []
+  /** The barge-in microphones, one per reply; the test sets what each hears and the clock. */
+  const mics: { input: number | null; heard: Heard; take: ReturnType<typeof vi.fn>; close: ReturnType<typeof vi.fn> }[] = []
+  const clock = { now: 0 }
   const timers: { run: () => void; ms: number; cleared: boolean }[] = []
   const sends: { text: string; reply: ReturnType<typeof held<{ streamId: string } | 'stopped'>> }[] = []
   const streams: Settle[] = []
   const tts: Settle[] = []
   const browser: Settle[] = []
   const deps: TalkDeps = {
-    listen: (onText, onEnd) => { const l = { onText, onEnd, stop: vi.fn(), cancel: vi.fn() }; listens.push(l); calls.push('listen'); return l },
+    listen: (onText, onEnd, heard) => { const l = { onText, onEnd, heard, stop: vi.fn(), cancel: vi.fn() }; listens.push(l); calls.push('listen'); return l },
     send: (text) => { const reply = held<{ streamId: string } | 'stopped'>(); sends.push({ text, reply }); return reply.promise },
     playStream: (sessionId) => { calls.push(`stream:${sessionId}`); const h = held(); streams.push(h); return h.promise },
     playTts: (text) => { calls.push(`tts:${text}`); const h = held(); tts.push(h); return h.promise },
@@ -35,6 +38,15 @@ function harness(timing: Partial<TalkTiming> = {}) {
     release: () => calls.push('release'),
     timer: (run, ms) => { const t = { run, ms, cleared: false }; timers.push(t); return () => { t.cleared = true } },
     level: () => 0.5,
+    bargeInMic: () => {
+      const heard: Heard = { stream: {} as MediaStream, capture: null, discard: vi.fn() }
+      const mic = { input: null as number | null, heard, take: vi.fn(() => heard), close: vi.fn() }
+      mics.push(mic)
+      calls.push('bargeInMic')
+      return { level: () => mic.input, take: mic.take, close: mic.close }
+    },
+    stopTurn: (sessionId) => calls.push(`stopTurn:${sessionId}`),
+    now: () => clock.now,
   }
   const session = new TalkSession(deps, { endOfSpeechMs: 3000, thinkingSound: true, ...timing }, 'full', 's1', () => undefined)
   const fire = (ms: number) => { const t = timers.filter((x) => !x.cleared && x.ms === ms).at(-1); if (!t) throw new Error(`no ${String(ms)} ms timer`); t.cleared = true; t.run() }
@@ -50,7 +62,17 @@ function harness(timing: Partial<TalkTiming> = {}) {
     sends.at(-1)!.reply.resolve({ streamId: 'run-1' })
     await flush()
   }
-  return { session, calls, listens, timers, sends, streams, tts, browser, fire, flush, turn, ask }
+  /** The current barge-in microphone hears `input` for `ms`, one reading every SAMPLE_MS. */
+  const hear = (input: number, ms: number) => {
+    for (let t = 0; t < ms; t += SAMPLE_MS) {
+      const mic = mics.at(-1)
+      if (mic) mic.input = input
+      clock.now += SAMPLE_MS
+      if (!timers.some((x) => !x.cleared && x.ms === SAMPLE_MS)) return
+      fire(SAMPLE_MS)
+    }
+  }
+  return { session, calls, listens, timers, sends, streams, tts, browser, mics, clock, fire, flush, turn, ask, hear }
 }
 
 describe('Talk mode loop (TAL-2855)', () => {
@@ -206,6 +228,137 @@ describe('Talk mode loop (TAL-2855)', () => {
   })
 })
 
+describe('barge-in detection (TAL-2856)', () => {
+  /** Readings of `level` every 20 ms from `from` until `to`; returns the times each fired with what it returned. */
+  const feed = (detector: BargeInDetector, from: number, to: number, level: number) => {
+    const fired: [number, number][] = []
+    for (let at = from; at < to; at += 20) { const since = detector.sample(at, level); if (since !== null) fired.push([at, since]) }
+    return fired
+  }
+  const calibrated = (room: number) => {
+    const detector = new BargeInDetector({ graceMs: 500, multiplier: 3 })
+    feed(detector, 0, 1000, room)
+    detector.start(1000)
+    return detector
+  }
+
+  it('never triggers inside the grace window', () => {
+    const detector = calibrated(0.05)
+    expect(feed(detector, 1000, 1500, 0.9)).toEqual([])
+    // The hold counts from the window's end.
+    expect(feed(detector, 1500, 1720, 0.9)).toEqual([[1700, 1500]])
+  })
+
+  it('ignores a spike shorter than the 200 ms hold', () => {
+    const detector = calibrated(0.05)
+    expect(feed(detector, 1500, 1680, 0.9)).toEqual([])
+    expect(feed(detector, 1680, 3000, 0.05)).toEqual([])
+    expect(feed(detector, 3000, 3180, 0.9)).toEqual([])
+  })
+
+  it('triggers once on sustained input above floor × multiplier, and not on input at it', () => {
+    expect(feed(calibrated(0.05), 1500, 3000, 0.15)).toEqual([])
+    expect(feed(calibrated(0.05), 1500, 3000, 0.16)).toEqual([[1700, 1500]])
+  })
+
+  it('measures the floor over the 300 ms before playback only', () => {
+    const detector = new BargeInDetector({ graceMs: 0, multiplier: 3 })
+    feed(detector, 0, 700, 0.4)
+    feed(detector, 700, 1000, 0.05)
+    detector.start(1000)
+    expect(feed(detector, 1000, 1300, 0.2)).toEqual([[1200, 1000]])
+  })
+})
+
+describe('barge-in (TAL-2856)', () => {
+  const bargeIn = { graceMs: 500, multiplier: 3 }
+  /** A spoken question whose reply has started playing, after 400 ms of a quiet room. */
+  const speaking = async (timing: Partial<TalkTiming> = { bargeIn }) => {
+    const h = harness(timing)
+    await h.ask('Plan my week')
+    h.hear(0.02, 400)
+    h.turn({ text: 'Monday you' })
+    expect(h.session.state.phase).toBe('speaking')
+    return h
+  }
+
+  it('stops the running turn once and its speech, then hears the next turn from where the interruption began', async () => {
+    const { session, calls, listens, mics, clock, hear } = await speaking()
+    const playback = clock.now
+    hear(0.02, 600)
+    hear(0.5, 260)
+    expect(calls.filter((c) => c.startsWith('stopTurn') || c === 'stopAudio')).toEqual(['stopAudio', 'stopTurn:s1'])
+    expect(session.state).toMatchObject({ phase: 'listening', question: '' })
+    // The microphone that heard the interruption is the next turn's, with its audio from the first loud reading.
+    expect(mics[0]!.take).toHaveBeenCalledExactlyOnceWith(playback + 620)
+    expect(listens.at(-1)!.heard).toBe(mics[0]!.heard)
+    expect(mics[0]!.close).not.toHaveBeenCalled()
+  })
+
+  it('only stops playback when the turn has already finished', async () => {
+    const { calls, turn, hear } = await speaking()
+    turn({ text: 'Monday you have standup.', done: true })
+    hear(0.5, 800)
+    expect(calls.filter((c) => c.startsWith('stopTurn') || c === 'stopAudio')).toEqual(['stopAudio'])
+  })
+
+  it('calibrates a new floor for each reply', async () => {
+    const { mics, turn, streams, flush, ask, hear } = await speaking()
+    turn({ text: 'Monday you have standup.', done: true })
+    streams[0]!.resolve()
+    await flush()
+    expect(mics[0]!.close).toHaveBeenCalledOnce()
+    await ask('And Tuesday?')
+    // A louder room before the second reply: input that would have cut off the first does not cut off this one.
+    hear(0.15, 400)
+    turn({ streamId: 'run-1', text: 'Tuesday is' })
+    hear(0.3, 1000)
+    expect(mics).toHaveLength(2)
+    expect(mics[1]!.take).not.toHaveBeenCalled()
+  })
+
+  it('closes the microphone while muted and opens it again on unmute while the reply is prepared', async () => {
+    const { session, mics, ask } = harness({ bargeIn })
+    await ask('Plan my week')
+    session.toggleMute()
+    expect(mics[0]!.close).toHaveBeenCalledOnce()
+    session.toggleMute()
+    expect(mics).toHaveLength(2)
+  })
+
+  it('unmuted mid-reply, measures the floor over the next 300 ms of playback and can interrupt again', async () => {
+    const { session, calls, mics, fire, hear } = await speaking()
+    session.toggleMute()
+    session.toggleMute()
+    expect(mics).toHaveLength(2)
+    hear(0.02, 300)
+    fire(300)
+    hear(0.5, 800)
+    expect(calls).toContain('stopTurn:s1')
+    expect(mics[1]!.take).toHaveBeenCalledOnce()
+  })
+
+  it('drops the fallback speech of a reply it interrupted', async () => {
+    const { calls, streams, tts, turn, flush, hear } = await speaking()
+    streams[0]!.reject(new Error('409 speech_stream_unsupported'))
+    await flush()
+    turn({ text: 'Monday you have standup.', done: true })
+    expect(calls).toContain('tts:Monday you have standup.')
+    hear(0.5, 800)
+    tts[0]!.reject(new Error('503 tts_unconfigured'))
+    await flush()
+    expect(calls.some((c) => c.startsWith('browser:'))).toBe(false)
+  })
+
+  it('never opens the microphone while speaking when talk.barge_in is off', async () => {
+    const { calls, listens, timers, hear } = await speaking({ bargeIn: null })
+    hear(0.9, 1000)
+    expect(calls).not.toContain('bargeInMic')
+    expect(timers.some((t) => t.ms === SAMPLE_MS)).toBe(false)
+    expect(listens).toHaveLength(1)
+  })
+})
+
 describe('Talk mode ownership (TAL-2855)', () => {
   afterEach(() => { endTalk(); endFirstSend(); vi.useRealTimers() })
 
@@ -213,7 +366,7 @@ describe('Talk mode ownership (TAL-2855)', () => {
     listen: () => ({ stop: () => undefined, cancel: () => undefined }), send: () => new Promise(() => undefined),
     playStream: () => Promise.resolve(), playTts: () => Promise.resolve(), speakBrowser: () => Promise.resolve(), notice: () => undefined,
     stopAudio: () => undefined, tone: () => undefined, wakeLock: () => undefined, warm: () => undefined, release: vi.fn(),
-    timer: () => () => undefined, level: () => 0,
+    timer: () => () => undefined, level: () => 0, bargeInMic: () => { throw new Error('barge-in is off') }, stopTurn: () => undefined, now: () => 0,
   })
 
   it('ends when its chat unmounts and nothing claims it', () => {

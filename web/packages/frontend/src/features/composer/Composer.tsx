@@ -691,10 +691,11 @@ export function Composer(input: ComposerProps | RoomComposerProps) {
   useLayoutEffect(() => { if (talkOwned) talkSender.send = sendSpoken })
   const startTalkMode = () => {
     stopSpeaking()
-    const talkTiming = { endOfSpeechMs: settings?.talk?.end_of_speech_ms ?? 3000, thinkingSound: settings?.talk?.thinking_sound ?? true }
+    const t = settings?.talk
+    const talkTiming = { endOfSpeechMs: t?.end_of_speech_ms ?? 3000, thinkingSound: t?.thinking_sound ?? true, bargeIn: t?.barge_in ? { graceMs: t.barge_in_grace_ms, multiplier: t.barge_in_threshold_multiplier } : null }
     const media = createTalkMedia({ live: liveOffered, warm: !!transcribe?.warm_supported, lang: document.documentElement.lang || 'en-US', endOfSpeechMs: talkTiming.endOfSpeechMs, notice: m.talk_needs_you(), onLost: () => getTalkSession()?.mute(), onError: dictationError })
     talkSender.send = sendSpoken
-    startTalk({ ...media, send: sendThroughOwner, timer: (run, ms) => { const id = setTimeout(run, ms); return () => clearTimeout(id) } },
+    startTalk({ ...media, send: sendThroughOwner, stopTurn: (id) => { void cancelTurn(id) }, now: () => performance.now(), timer: (run, ms) => { const id = setTimeout(run, ms); return () => clearTimeout(id) } },
       talkTiming, sessionId)
   }
   // The live turn feeds the reply's text and end; an approval or clarification pauses listening until it is answered.

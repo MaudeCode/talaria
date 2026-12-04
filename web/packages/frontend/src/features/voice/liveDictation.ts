@@ -35,20 +35,47 @@ export function liveDictationSupported(): boolean {
   return typeof window !== 'undefined' && window.isSecureContext && typeof navigator.mediaDevices?.getUserMedia === 'function' && typeof AudioContext !== 'undefined' && typeof WebSocket !== 'undefined'
 }
 
-/** The microphone as dictation records it. */
-export const openMicrophone = (): Promise<MediaStream> => navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } })
+/** The microphone as dictation records it; Talk mode's barge-in also turns on gain control (TAL-2856). */
+export const openMicrophone = (autoGainControl?: true): Promise<MediaStream> => navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, ...(autoGainControl ? { autoGainControl } : {}) } })
+
+/**
+ * TAL-2856: a microphone's PCM tap opened before the dictation that adopts it. `preroll` returns the blocks heard since
+ * the dictation should start, read once as the dictation takes the tap over, so the stream begins with them. `recorder`,
+ * already recording, is the dictation's fallback recording, so it holds those words too.
+ */
+export interface PcmCapture extends PcmTap { preroll: () => Float32Array[]; recorder: MediaRecorder | null }
+export interface PcmTap { audio: AudioContext; tap: AudioWorkletNode; source: MediaStreamAudioSourceNode }
+
+/** The audio graph that copies `media`'s samples off the audio thread; nothing is connected yet. */
+export async function openPcmTap(media: MediaStream): Promise<PcmTap> {
+  const audio = new AudioContext()
+  try {
+    await audio.audioWorklet.addModule(pcmTapUrl)
+    return { audio, tap: new AudioWorkletNode(audio, 'pcm-tap'), source: audio.createMediaStreamSource(media) }
+  } catch (error) {
+    void audio.close()
+    throw error
+  }
+}
 
 /**
  * Start recording; `onPartial` receives the provider's text for the whole recording so far (each call replaces the last).
  * `microphone` records an already open stream (Talk mode meters it); its tracks stop with the recording either way.
+ * `onStreamLost` hears that the stream failed and only the recording remains: no more partials until Stop.
+ * `capture` is `microphone`'s tap, already running (TAL-2856); the stream starts with its pre-roll.
  */
-/** `onStreamLost` hears that the stream failed and only the recording remains: no more partials until Stop. */
-export async function startLiveDictation(onPartial: (text: string) => void, microphone?: MediaStream, onStreamLost?: () => void): Promise<LiveDictation> {
+export async function startLiveDictation(onPartial: (text: string) => void, microphone?: MediaStream, onStreamLost?: () => void, capture?: PcmCapture): Promise<LiveDictation> {
   const media = microphone ?? await openMicrophone()
   const recorded: Blob[] = []
-  const { recorder, audio, tap, source, ws } = await openCapture(media, recorded)
+  const { recorder, audio, tap, source, ws } = await openCapture(media, recorded, capture)
   const early: ArrayBuffer[] = []
   let earlyBytes = 0
+  for (const block of capture?.preroll() ?? []) {
+    const pcm = toPcm16(block)
+    if (earlyBytes + pcm.byteLength > MAX_STREAM_BUFFER_BYTES) break
+    early.push(pcm)
+    earlyBytes += pcm.byteLength
+  }
   let final: (TranscribeResult & { no_speech?: boolean }) | null = null
   let failed = false
   let ended = false
@@ -198,24 +225,21 @@ export async function startLiveDictation(onPartial: (text: string) => void, micr
 }
 
 /** Recorder, audio graph and socket for an acquired microphone; a step that throws releases everything before it. */
-async function openCapture(media: MediaStream, recorded: Blob[]) {
+async function openCapture(media: MediaStream, recorded: Blob[], adopted?: PcmCapture) {
   let recorder: MediaRecorder | null = null
-  let audio: AudioContext | null = null
+  let graph: PcmTap | null = adopted ?? null
   try {
-    recorder = typeof MediaRecorder !== 'undefined' ? new MediaRecorder(media) : null
+    recorder = adopted?.recorder ?? (typeof MediaRecorder !== 'undefined' ? new MediaRecorder(media) : null)
     recorder?.addEventListener('dataavailable', (event) => { if (event.data.size) recorded.push(event.data) })
-    recorder?.start()
-    audio = new AudioContext()
-    await audio.audioWorklet.addModule(pcmTapUrl)
-    const tap = new AudioWorkletNode(audio, 'pcm-tap')
-    const source = audio.createMediaStreamSource(media)
+    if (recorder?.state === 'inactive') recorder.start()
+    graph ??= await openPcmTap(media)
     const url = resolveApiUrl(TRANSCRIBE_STREAM_PATH)
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
-    return { recorder, audio, tap, source, ws: new WebSocket(url) }
+    return { recorder, audio: graph.audio, tap: graph.tap, source: graph.source, ws: new WebSocket(url) }
   } catch (error) {
     if (recorder && recorder.state !== 'inactive') recorder.stop()
     for (const track of media.getTracks()) track.stop()
-    void audio?.close()
+    void graph?.audio.close()
     throw error
   }
 }
@@ -232,7 +256,7 @@ export interface LiveDictationHandle {
  * the last); `onEnd` follows once, with the error when no transcript came (microphone refused, nothing recorded, the
  * fallback upload failed). Neither is called after `cancel`.
  */
-export function dictateLive(onText: (text: string) => void, onEnd: (error: unknown) => void, microphone?: MediaStream, onStreamLost?: () => void): LiveDictationHandle {
+export function dictateLive(onText: (text: string) => void, onEnd: (error: unknown) => void, microphone?: MediaStream, onStreamLost?: () => void, capture?: PcmCapture): LiveDictationHandle {
   let cancelled = false
   let stopRequested = false
   let session: LiveDictation | null = null
@@ -243,7 +267,7 @@ export function dictateLive(onText: (text: string) => void, onEnd: (error: unkno
       onEnd(null)
     }, (error: unknown) => { if (!cancelled) onEnd(error) })
   }
-  startLiveDictation((text) => { if (!cancelled) onText(text) }, microphone, () => { if (!cancelled) onStreamLost?.() }).then((started) => {
+  startLiveDictation((text) => { if (!cancelled) onText(text) }, microphone, () => { if (!cancelled) onStreamLost?.() }, capture).then((started) => {
     session = started
     if (cancelled) started.cancel()
     else if (stopRequested) finish(started)
