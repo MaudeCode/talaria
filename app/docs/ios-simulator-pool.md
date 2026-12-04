@@ -123,12 +123,14 @@ on the actual test destination afterward.
 The hub sends input through CoreDevice. Exit 2 with `T3 cannot send input to
 this simulator` means `xcrun devicectl list devices` does not list the simulator:
 the per-user CoreDeviceService has stopped following CoreSimulator, and a
-deleted simulator still in that list confirms it. `pkill -x CoreDeviceService`
-restarts the service on the next request and can drop other sessions' device
-connections, so an agent asks the owner first. A simulator shut down and booted
-again while the hub serves it answers with the hub's recorded state while its
-panel never changes; the command reports that as an unverified pose. Create a
-new simulator instead.
+deleted simulator still in that list confirms it. Once that check confirms the
+fault, run `pkill -x CoreDeviceService` without asking, then pose a newly
+created simulator. The service restarts on the next request; other sessions'
+device connections drop for a moment and reconnect. A simulator shut down and
+booted again while the hub serves it answers with the hub's recorded state while
+its panel never changes; the command reports that as an unverified pose. Create
+a new simulator instead. The `ios-simulator-recovery` skill owns the full
+procedure, including how to read the hub's own error.
 
 `scripts/test-duo-pose` runs only synthetic protocol tests and never consults a
 running simulator or T3 backend. Explicit `scripts/test-duo-pose --live`
