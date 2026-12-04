@@ -166,7 +166,8 @@ describe('UpdateNotificationProvider Updating dialog (TAL-1138)', () => {
     await renderProvider()
     await serve([running])
     await userEvent.click(within(updating('Hermes Agent')!).getByRole('button', { name: 'Hide (keeps running)' }))
-    await serve([{ ...running, phase: 'failed', active: false, dialog_close: 'close', updated_at: record({}).updated_at, steps: steps(AGENT, 1, 'failed') }])
+    // As the server sends a terminal outcome: it no longer presents the dialog by itself.
+    await serve([{ ...running, phase: 'failed', active: false, presents_dialog: false, dialog_close: 'close', updated_at: record({}).updated_at, steps: steps(AGENT, 1, 'failed') }])
     expect(updating('Hermes Agent')).not.toBeNull()
   })
 

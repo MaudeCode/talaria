@@ -95,8 +95,11 @@ export function UpdateNotificationProvider({ children }: { children: ReactNode }
   const tabJoinedAt = notifications.data?.tab_joined_at ?? null
   const records = (() => { const rows = notifications.data?.notifications ?? []; return tabUpdate && !rows.some((row) => row.id === tabUpdate.id) ? [tabUpdate, ...rows] : rows })()
   const started = tracking && tabUpdate?.target === tracking.target && (tabUpdate.id === tracking.notificationId || recordKey(tabUpdate, tabJoinedAt) !== tracking.baseline) ? tabUpdate : null
-  // A hidden record comes back once it stops running, so its outcome still opens the dialog.
-  const presents = (row: typeof tabUpdate): row is NonNullable<typeof tabUpdate> => row !== null && row.presents_dialog && !(row.id === hidden && row.active)
+  // A hidden record comes back once it stops running: the dialog follows it again, so its outcome shows and closes
+  // as its `dialog_close` says (the server stops presenting terminal outcomes by itself).
+  const hiddenRow = hidden === null ? null : records.find((row) => row.id === hidden) ?? null
+  if (hiddenRow && !hiddenRow.active) { setHidden(null); setFollowing(hiddenRow.id) }
+  const presents = (row: typeof tabUpdate): row is NonNullable<typeof tabUpdate> => row !== null && row.presents_dialog && row.id !== hidden
   const presenting = (presents(tabUpdate) ? tabUpdate : null) ?? records.find(presents) ?? null
   // Once the record this tab started arrives, or the server presents one, the dialog follows that record.
   const opened = (started ?? presenting)?.id ?? null
