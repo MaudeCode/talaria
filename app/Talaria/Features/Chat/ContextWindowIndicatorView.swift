@@ -13,68 +13,37 @@ struct ContextWindowIndicatorView: View {
 
     var body: some View {
         ZStack {
-            if !showPopover, case .live(let deadline) = presentation.promptCache {
-                if scenePhase == .active {
-                    TimelineView(.everyMinute) { _ in
-                        liveButton(deadline: deadline)
-                    }
-                } else {
-                    liveButton(deadline: deadline)
-                }
-            } else if !showPopover, presentation.promptCache == .cold {
-                button(cacheLabel: Text("Cold"), cacheIcon: "snowflake", cacheValue: Text("Prompt cache cold"))
+            // The VoiceOver value counts down each minute; nothing visible changes.
+            if !showPopover, scenePhase == .active, cacheIsWarm {
+                TimelineView(.everyMinute) { _ in button }
             } else {
-                button()
+                button
             }
         }
         .popover(isPresented: $showPopover) {
             if let snapshot {
-                ContextWindowPopover(snapshot: snapshot)
-                    .presentationCompactAdaptation(.none)
-                    .presentationBackground(.clear)
+                // A new `now` each minute re-renders the row, so its time left counts down while open.
+                TimelineView(.everyMinute) { _ in
+                    ContextWindowPopover(snapshot: snapshot, now: .now)
+                }
+                .presentationCompactAdaptation(.none)
+                .presentationBackground(.clear)
             }
         }
     }
 
-    private func liveButton(deadline: ContinuousClock.Instant) -> some View {
-        // At zero, keep the server's live state until it sends a new state.
-        let minutes = max(0, ContinuousClock.now.duration(to: deadline).components.seconds / 60)
-        let duration = Duration.seconds(max(1, minutes) * 60)
-        let units: Set<Duration.UnitsFormatStyle.Unit> = minutes >= 60 ? [.hours, .minutes] : [.minutes]
-        let compact = duration.formatted(.units(allowed: units, width: .narrow).locale(locale))
-        let spoken = duration.formatted(.units(allowed: units, width: .wide).locale(locale))
-        return button(
-            cacheLabel: Text(verbatim: minutes == 0 ? "<\(compact)" : compact),
-            cacheIcon: "flame.fill",
-            cacheValue: minutes == 0 ? Text("Prompt cache warm for less than a minute") : Text("Prompt cache warm for about \(spoken)")
-        )
-    }
-
-    private func button(cacheLabel: Text? = nil, cacheIcon: String? = nil, cacheValue: Text? = nil) -> some View {
+    private var button: some View {
         let percent = Text("\(presentation.percentageLabel) percent")
+        let cache = snapshot.flatMap { ContextWindowFormatter.promptCacheSpokenLabel(from: $0, locale: locale) }.map { Text(verbatim: $0) }
         return Button(action: showContextDetails) {
-            VStack(spacing: 1) {
-                ring
-                if let cacheLabel, let cacheIcon {
-                    HStack(spacing: 2) {
-                        Image(systemName: cacheIcon)
-                        cacheLabel.monospacedDigit()
-                    }
-                    .font(.caption2.weight(.medium))
-                    .foregroundStyle(.primary)
-                    .dynamicTypeSize(...DynamicTypeSize.large)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                    .frame(height: 12)
-                }
-            }
-            .frame(width: tapTargetSize, height: tapTargetSize)
-            .contentShape(Circle())
+            ring
+                .frame(width: tapTargetSize, height: tapTargetSize)
+                .contentShape(Circle())
         }
         .buttonStyle(.plain)
         .disabled(!presentation.isInteractive)
         .accessibilityLabel(presentation.isInteractive ? "Context usage" : "Context usage loading")
-        .accessibilityValue(cacheValue.map {
+        .accessibilityValue(cache.map {
             presentation.isInteractive ? Text("\(percent), \($0)") : $0
         } ?? (presentation.isInteractive ? percent : Text(verbatim: "")))
     }
@@ -122,7 +91,15 @@ struct ContextWindowIndicatorView: View {
         colorScheme == .dark ? Color.white.opacity(0.16) : Color.black.opacity(0.12)
     }
 
+    private var cacheIsWarm: Bool {
+        if case .live = presentation.promptCache { return true }
+        return false
+    }
+
+    /// A warm prompt cache tints the arc with the accent (TAL-2864); its time is in the popover.
     private var progressColor: Color {
-        colorScheme == .dark ? Color.white.opacity(0.92) : Color.black.opacity(0.82)
+        if cacheIsWarm { return .accentColor }
+        return colorScheme == .dark ? Color.white.opacity(0.92) : Color.black.opacity(0.82)
     }
 }
+

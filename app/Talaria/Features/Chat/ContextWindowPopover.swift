@@ -34,6 +34,7 @@ struct ChatFiguresPopover: View {
 struct ContextWindowPopover: View {
     @Environment(\.locale) private var locale
     let snapshot: ContextWindowSnapshot
+    var now: ContinuousClock.Instant = .now
 
     var body: some View {
         ChatFiguresPopover(title: ContextWindowFormatter.tokensLabel(from: snapshot), rows: [
@@ -41,6 +42,6 @@ struct ContextWindowPopover: View {
             (String(localized: "Output"), ContextWindowFormatter.outputTokensLabel(from: snapshot)),
             (String(localized: "Threshold"), ContextWindowFormatter.thresholdLabel(from: snapshot)),
             (String(localized: "Cost"), ContextWindowFormatter.costLabel(from: snapshot, locale: locale)),
-        ])
+        ] + (ContextWindowFormatter.promptCacheLabel(from: snapshot, now: now, locale: locale).map { [(String(localized: "Prompt cache"), $0)] } ?? []))
     }
 }
