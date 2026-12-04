@@ -3725,7 +3725,7 @@ it('refuses delegation configuration and hides other profile identities for a bo
 
 describe('speech settings', () => {
   let s: TestServer
-  const SPEECH = { tts_enabled: false, tts_auto_read: false, tts_engine: 'browser', tts_voice: '', tts_rate: 1, tts_pitch: 1, voice_mode_button: false, voice_continuous: false, voice_silence_ms: 1800, raw_audio_mode: false }
+  const SPEECH = { tts_enabled: false, tts_auto_read: false, tts_engine: 'browser', tts_voice: '', tts_rate: 1, tts_pitch: 1, raw_audio_mode: false }
   beforeAll(async () => { s = await bootTestServer() })
   afterAll(() => s.close())
 
@@ -3736,28 +3736,60 @@ describe('speech settings', () => {
   })
 
   it('all speech keys round-trip with string coercion and report as persisted', async () => {
-    const payload = { tts_enabled: true, tts_auto_read: true, tts_engine: 'openai', tts_voice: 'nova', tts_rate: '1.4', tts_pitch: '0', voice_mode_button: true, voice_continuous: true, voice_silence_ms: '2400', raw_audio_mode: true }
+    const payload = { tts_enabled: true, tts_auto_read: true, tts_engine: 'openai', tts_voice: 'nova', tts_rate: '1.4', tts_pitch: '0', raw_audio_mode: true }
     const res = await post(s, '/api/settings', payload)
     expect(res.status).toBe(200)
-    const expected = { ...payload, tts_rate: 1.4, tts_pitch: 0, voice_silence_ms: 2400 }
+    const expected = { ...payload, tts_rate: 1.4, tts_pitch: 0 }
     expect(await json(res)).toMatchObject({ ...expected, persisted_speech_keys: Object.keys(payload).sort() })
     expect(await json(await s.get('/api/settings'))).toMatchObject({ ...expected, persisted_speech_keys: Object.keys(payload).sort() })
   })
 
   it('invalid speech values keep the previous ones while unrelated settings still apply', async () => {
-    const res = await post(s, '/api/settings', { tts_engine: '', tts_voice: 'v'.repeat(201), tts_rate: 'nan', tts_pitch: 3, voice_silence_ms: 199, show_tps: true })
+    const res = await post(s, '/api/settings', { tts_engine: '', tts_voice: 'v'.repeat(201), tts_rate: 'nan', tts_pitch: 3, show_tps: true })
     expect(res.status).toBe(200)
     const body = await json(res)
-    expect(body).toMatchObject({ tts_engine: 'openai', tts_voice: 'nova', tts_rate: 1.4, tts_pitch: 0, voice_silence_ms: 2400, show_tps: true })
+    expect(body).toMatchObject({ tts_engine: 'openai', tts_voice: 'nova', tts_rate: 1.4, tts_pitch: 0, show_tps: true })
   })
 
   it('only the keys present in settings.json are reported as persisted', async () => {
     const other = await bootTestServer()
     try {
-      writeFileSync(join(other.state, 'settings.json'), JSON.stringify({ tts_pitch: 0.5, voice_mode_button: true }))
+      writeFileSync(join(other.state, 'settings.json'), JSON.stringify({ tts_pitch: 0.5, raw_audio_mode: true }))
       const body = await json(await other.get('/api/settings'))
-      expect(body.persisted_speech_keys).toEqual(['tts_pitch', 'voice_mode_button'])
-      expect(body).toMatchObject({ tts_pitch: 0.5, voice_mode_button: true, tts_enabled: false })
+      expect(body.persisted_speech_keys).toEqual(['raw_audio_mode', 'tts_pitch'])
+      expect(body).toMatchObject({ tts_pitch: 0.5, raw_audio_mode: true, tts_enabled: false })
+    } finally { await other.close() }
+  })
+
+  it('ignores the retired voice mode keys a settings file still holds and drops them on the next save (TAL-2852)', async () => {
+    const other = await bootTestServer()
+    try {
+      const retired = { voice_mode_button: true, voice_continuous: true, voice_silence_ms: 2400 }
+      writeFileSync(join(other.state, 'settings.json'), JSON.stringify({ tts_pitch: 0.5, ...retired }))
+      const body = await json(await other.get('/api/settings'))
+      expect(body).toMatchObject({ tts_pitch: 0.5 })
+      for (const key of Object.keys(retired)) expect(body).not.toHaveProperty(key)
+      expect((await post(other, '/api/settings', { show_tps: true })).status).toBe(200)
+      const stored = JSON.parse(readFileSync(join(other.state, 'settings.json'), 'utf8')) as Json
+      expect(stored).toMatchObject({ tts_pitch: 0.5, show_tps: true })
+      for (const key of Object.keys(retired)) expect(stored).not.toHaveProperty(key)
+    } finally { await other.close() }
+  })
+
+  it('ships the profile\'s Talk mode timing, each missing voice key at the Agent default (TAL-2852)', async () => {
+    const sidecar = new FakeSidecar()
+    const other = await bootTestServer({ sidecar })
+    try {
+      const configs = fakeConfigStore(sidecar)
+      expect((await json(await other.get('/api/settings'))).talk).toEqual({ end_of_speech_ms: 3000, barge_in: true, barge_in_grace_ms: 500, barge_in_threshold_multiplier: 3, thinking_sound: true })
+      writeFileSync(join(other.state, 'config.yaml'), '# seed\n')
+      configs.set(other.state, { voice: { silence_duration: 1.25, barge_in: false, barge_in_grace_seconds: 0.2, barge_in_threshold_multiplier: 4.5, thinking_sound: 'off' } })
+      other.deps.agentConfig.invalidate()
+      expect((await json(await other.get('/api/settings'))).talk).toEqual({ end_of_speech_ms: 1250, barge_in: false, barge_in_grace_ms: 200, barge_in_threshold_multiplier: 4.5, thinking_sound: false })
+      configs.set(other.state, { voice: { silence_duration: 2 } })
+      writeFileSync(join(other.state, 'config.yaml'), '# edited\n')
+      other.deps.agentConfig.invalidate()
+      expect((await json(await other.get('/api/settings'))).talk).toEqual({ end_of_speech_ms: 2000, barge_in: true, barge_in_grace_ms: 500, barge_in_threshold_multiplier: 3, thinking_sound: true })
     } finally { await other.close() }
   })
 })

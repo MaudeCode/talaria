@@ -1172,3 +1172,26 @@ restore so existing connections converge on the same database. The worker
 requires OS filesystem confinement and the Agent's native helpers. It
 leaves the gateway, aliases, and Talaria Web state alone. External archive
 members are refused. A failure after publication begins may be partial.
+
+## Talk mode turns
+
+A chat start with `voice_turn: true` is a spoken turn (TAL-801, TAL-2852). The
+sidecar runs it on the profile's `auxiliary.voice_chat` model and prepends the
+Agent CLI's voice instruction (reply in two or three sentences, no code blocks
+or markdown) to the text it sends. The Agent stores the clean text, so the
+instruction never reaches state.db or the transcript. Typed turns are unchanged.
+
+A spoken turn whose whole text, lowercased with surrounding punctuation and
+whitespace stripped, is one of the profile's `voice.stop_phrases` (Agent default
+`["stop"]`; `[]` disables) starts nothing. The direct path answers
+`{ok: true, status: "suppressed", reason: "voice_stopped", session_id}`; a
+native owner applies the phrases itself and answers the same way.
+
+Every settings read and save carries `talk`, the active profile's Agent `voice`
+timing for both clients' Talk mode: `end_of_speech_ms` (`voice.silence_duration`
+× 1000), `barge_in`, `barge_in_grace_ms` (`voice.barge_in_grace_seconds` × 1000),
+`barge_in_threshold_multiplier` and `thinking_sound`. A missing or malformed key
+takes the Agent's `VOICE_DEFAULTS` value (3000, true, 500, 3.0, true). The
+retired `voice_mode_button`, `voice_continuous` and `voice_silence_ms` settings
+are ignored on read and dropped on the next save; `hide_composer_voice_mode`
+controls the Talk mode button.

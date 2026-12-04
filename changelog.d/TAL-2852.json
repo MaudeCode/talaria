@@ -1,0 +1,13 @@
+{
+  "entries": [
+    {
+      "category": "Changed",
+      "summary": "Spoken turns in Talaria Web now get short, conversational replies without code blocks or markdown, and saying only a stop phrase such as \"stop\" ends the voice conversation instead of reaching the model.",
+      "highlight": false,
+      "components": [
+        "web"
+      ],
+      "announce": false
+    }
+  ]
+}

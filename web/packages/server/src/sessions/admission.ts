@@ -13,6 +13,7 @@ import { SidecarError } from '../sidecar/client.js'
 import { classifyCommand, COMMAND_REGISTRY_UNAVAILABLE, commandToken, unsupportedPromptMessage } from '../tools/commands.js'
 import type { TalariaActivity } from '@maudecode/talaria-web-contracts'
 import { talariaActivity } from './talaria-activities.js'
+import { isVoiceStopPhrase, voiceStopPhrases } from '../config/agent-config.js'
 const PROFILE_ID_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/
 
 export type QueueAdmissionFence = Pick<PromptQueueCard, 'project_id' | 'backend' | 'authority_epoch'> & { profile: string }
@@ -169,6 +170,12 @@ export async function startSessionChat(deps: AppDeps, body: Record<string, unkno
   const attachments = normalizeChatAttachments(body.attachments).slice(0, MAX_CHAT_ATTACHMENTS)
   // TAL-276: an attached file alone makes a turn; one with neither text nor a file path is refused.
   if (!msg && !attachments.some((att) => str(att.path))) throw new HttpFailure(400, 'message is required')
+  // TAL-2852: a spoken turn that is only one of the profile's `voice.stop_phrases` ends Talk mode and reaches no model, as
+  // in the Agent's own voice loop (a native owner applies the phrases itself). An unreadable config keeps the Agent default.
+  if (body.voice_turn === true && !attachments.length) {
+    const config = await deps.agentConfig.read(deps.profileHome(s.profile ?? deps.activeProfile())).catch(() => ({}))
+    if (isVoiceStopPhrase(msg, voiceStopPhrases(config))) return { ok: true, status: 'suppressed', reason: 'voice_stopped', session_id: sid }
+  }
   const prompt = await measure('prompt_preparation', () => expandPromptBuiltin(deps, s, msg, body.workspace, serverOwner))
   // TAL-460: the user's message never joins a background turn; that turn stops quietly and this one takes its place.
   const yielded = fence ? false : await measure('background_yield', () => deps.turns.yieldBackgroundTurn(sid))

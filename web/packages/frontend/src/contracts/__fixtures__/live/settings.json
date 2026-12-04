@@ -97,6 +97,13 @@
     "structured_code_default_view": "auto",
     "sync_to_insights": false,
     "tab_order": [],
+    "talk": {
+      "end_of_speech_ms": 3000,
+      "barge_in": true,
+      "barge_in_grace_ms": 500,
+      "barge_in_threshold_multiplier": 3.0,
+      "thinking_sound": true
+    },
     "terminal_auto_expand_on_output": false,
     "screen_reader_mode": false,
     "theme": "dark",
@@ -111,9 +118,6 @@
     "update_channel_version": "v0.52.113-1475-gcb4be3f0",
     "virtualize_transcript": false,
     "virtualize_transcript_optin": false,
-    "voice_continuous": false,
-    "voice_mode_button": false,
-    "voice_silence_ms": 1800,
     "webui_version": "0.0.0-fixture",
     "worklog_details_expanded_default": false,
     "workspace_todos_tab": false,

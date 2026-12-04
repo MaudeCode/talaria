@@ -57,3 +57,35 @@ def test_a_typed_turn_clears_a_mark_the_agent_never_consumed(monkeypatch) -> Non
     agent._voice_turn_pending = True
     chat.start(Ctx(), _params("st-2"))
     assert VoiceAgent.turns == [("main", "m"), ("main", "m")]
+
+
+class SendingAgent(VoiceAgent):
+    sent: list[tuple[object, object]] = []
+
+    # An explicit signature, as the Agent's: the sidecar passes ``persist_user_message`` only to an Agent that takes it.
+    def run_conversation(self, user_message=None, conversation_history=None, task_id=None, persist_user_message=None, **kwargs):
+        SendingAgent.sent.append((user_message, persist_user_message))
+        return super().run_conversation(user_message=user_message, conversation_history=conversation_history, task_id=task_id, **kwargs)
+
+
+def test_a_voice_turn_sends_the_agents_voice_instruction_and_persists_the_clean_text(monkeypatch) -> None:
+    _setup(monkeypatch)
+    SendingAgent.sent.clear()
+    monkeypatch.setattr(chat, "_agent_class", lambda: SendingAgent)
+    chat.start(Ctx(), {**_params("st-1"), "voice_turn": True, "user_message": "what time is it"})
+    chat.start(Ctx(), {**_params("st-2"), "user_message": "what time is it"})
+    instruction = "[Voice input — respond concisely and conversationally, 2-3 sentences max. No code blocks or markdown.] "
+    assert SendingAgent.sent == [(instruction + "what time is it", "what time is it"), ("what time is it", "what time is it")]
+    # TAL-801's route mark is unchanged: only the spoken turn runs on the voice model.
+    assert VoiceAgent.turns == [("voice_chat", VOICE_MODEL), ("main", "m")]
+
+
+def test_a_spoken_image_turn_folds_the_voice_instruction_into_its_text_part(monkeypatch) -> None:
+    _setup(monkeypatch)
+    SendingAgent.sent.clear()
+    monkeypatch.setattr(chat, "_agent_class", lambda: SendingAgent)
+    image = {"type": "image_url", "image_url": {"url": "data:image/png;base64,AA=="}}
+    sent = [{"type": "text", "text": "what is this"}, image]
+    chat.start(Ctx(), {**_params("st-1"), "voice_turn": True, "user_message": sent, "persist_user_message": "what is this"})
+    instruction = "[Voice input — respond concisely and conversationally, 2-3 sentences max. No code blocks or markdown.] "
+    assert SendingAgent.sent == [([{"type": "text", "text": instruction + "what is this"}, image], "what is this")]

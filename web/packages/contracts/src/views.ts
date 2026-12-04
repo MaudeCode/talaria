@@ -1205,6 +1205,15 @@ export const KanbanPinnedBoardsSchema = z.array(z.string().regex(/^[a-z0-9][a-z0
 /** TAL-2513: which quota window the composer chip headlines. */
 export const QuotaChipWindowSchema = z.enum(['most_constrained', 'shortest', 'longest'])
 export type QuotaChipWindow = z.infer<typeof QuotaChipWindowSchema>
+/** TAL-2852: the Agent's voice conversation timing (`voice.*`, defaults from its `VOICE_DEFAULTS`) for both clients' Talk mode. */
+export const TalkTimingSchema = z.object({
+  end_of_speech_ms: z.number().int().nonnegative().describe('Silence that ends a spoken turn: `voice.silence_duration` in milliseconds (default 3000).'),
+  barge_in: z.boolean().describe('Speaking while a reply plays stops it: `voice.barge_in` (default true).'),
+  barge_in_grace_ms: z.number().int().nonnegative().describe('How long after a reply starts playing speech cannot stop it: `voice.barge_in_grace_seconds` in milliseconds (default 500).'),
+  barge_in_threshold_multiplier: z.number().nonnegative().describe('Speech that stops a reply is this many times louder than the room: `voice.barge_in_threshold_multiplier` (default 3.0).'),
+  thinking_sound: z.boolean().describe('Play the thinking tone while the Agent works: `voice.thinking_sound` (default true).'),
+})
+export type TalkTiming = z.infer<typeof TalkTimingSchema>
 export const SettingsSchema = z.looseObject({
   managed_fields: z.record(z.string(), z.object({ managed: z.literal(true) })).optional().describe('Administrator-managed fields keyed by Settings field name. The corresponding Settings value is effective and read-only.'),
   kanban_pinned_boards: KanbanPinnedBoardsSchema.optional().describe('TAL-1851: replace the active profile ordered board pins; stored in Talaria settings, independently of the Agent.'),
@@ -1242,6 +1251,7 @@ export const SettingsSchema = z.looseObject({
   sync_to_insights_available: z.boolean().optional().describe('TAL-2160, every settings read and save: a sidecar is running, so `sync_to_insights` can copy Web chats into the Agent\'s database. Changing `sync_to_insights` needs an owner session.'),
   pinned_sessions_limit_max: z.number().int().positive().optional().describe('TAL-2160, every settings read and save: the largest `pinned_sessions_limit` the server accepts; the smallest is 1.'),
   tts_engine: z.string().optional(), tts_voice: z.string().optional(),
+  talk: TalkTimingSchema.optional().describe('TAL-2852, every settings read and save: Talk mode timing from the active profile\'s Agent `voice` config, each missing key at the Agent default.'),
   dictation_append: z.boolean().optional(), persisted_speech_keys: z.array(z.string()).optional(),
   /** TAL-279: ask before opening external chat links; `trusted_link_hosts` are exact, server-normalized hostnames that skip the ask. */
   confirm_external_links: z.boolean().optional(), trusted_link_hosts: z.array(z.string()).optional(),

@@ -8,7 +8,7 @@
  */
 import { homedir } from 'node:os'
 import { join, resolve as resolvePath } from 'node:path'
-import type { SidecarResult, DelegationSettings, DelegationWrite } from '@maudecode/talaria-web-contracts'
+import type { SidecarResult, DelegationSettings, DelegationWrite, TalkTiming } from '@maudecode/talaria-web-contracts'
 import type { SidecarLike } from '../sidecar/client.js'
 import { LOCAL_RUNTIME_PROVIDER, OAUTH_PROVIDERS, PORTAL_PROVIDERS, PROVIDER_ALIASES, PROVIDER_DISPLAY, PROVIDER_ENV_VAR, PROVIDER_MODELS, VALID_REASONING_EFFORTS, AUXILIARY_TASK_CATALOG, RETIRED_AUX_TASK_SLOTS } from '../providers/tables.js'
 import { str } from '../util.js'
@@ -674,6 +674,37 @@ export async function setMaxTokens(store: AgentConfig, home: string, value: unkn
 // ── compression ───────────────────────────────────────────────────────
 
 export const configBoolean = (value: unknown): boolean => typeof value === 'string' ? truthy(value) : pyBool(value)
+
+/** TAL-2852: the Agent's `VOICE_DEFAULTS` (`hermes_cli/config_defaults_voice.py`) for each `voice.*` key a profile leaves out. */
+const VOICE_DEFAULTS = { silence_duration: 3.0, barge_in: true, barge_in_grace_seconds: 0.5, barge_in_threshold_multiplier: 3.0, thinking_sound: true, stop_phrases: ['stop'] }
+const voiceNumber = (value: unknown, fallback: number): number => typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : fallback
+const voiceSwitch = (voice: Dict, key: 'barge_in' | 'thinking_sound'): boolean => key in voice && voice[key] !== null ? configBoolean(voice[key]) : VOICE_DEFAULTS[key]
+
+/** TAL-2852: the profile's Talk mode timing from its `voice` block; each missing or malformed key takes the Agent default. */
+export function talkTiming(config: Config): TalkTiming {
+  const voice = dict(config.voice)
+  return {
+    end_of_speech_ms: Math.round(voiceNumber(voice.silence_duration, VOICE_DEFAULTS.silence_duration) * 1000),
+    barge_in: voiceSwitch(voice, 'barge_in'),
+    barge_in_grace_ms: Math.round(voiceNumber(voice.barge_in_grace_seconds, VOICE_DEFAULTS.barge_in_grace_seconds) * 1000),
+    barge_in_threshold_multiplier: voiceNumber(voice.barge_in_threshold_multiplier, VOICE_DEFAULTS.barge_in_threshold_multiplier),
+    thinking_sound: voiceSwitch(voice, 'thinking_sound'),
+  }
+}
+
+/** Agent `_load_voice_stop_phrases`: lowercased, trimmed `voice.stop_phrases`; a bare string is one phrase, `[]` disables, anything malformed is the default. */
+export function voiceStopPhrases(config: Config): string[] {
+  let raw = dict(config.voice).stop_phrases ?? VOICE_DEFAULTS.stop_phrases
+  if (typeof raw === 'string') raw = [raw]
+  if (!Array.isArray(raw)) return VOICE_DEFAULTS.stop_phrases
+  return raw.filter((p) => typeof p === 'string' || typeof p === 'number').map((p) => String(p).trim().toLowerCase()).filter(Boolean)
+}
+
+/** Agent `is_voice_stop_phrase`: the whole utterance, lowercased with surrounding punctuation and whitespace stripped, is a phrase. */
+export const isVoiceStopPhrase = (text: string, phrases: readonly string[]): boolean => {
+  const cleaned = text.trim().toLowerCase().replace(/^[.,!?;:\s"']+|[.,!?;:\s"']+$/g, '')
+  return cleaned !== '' && phrases.includes(cleaned)
+}
 
 export const PREPARE_AHEAD_KEY = 'compression.prepare_ahead'
 
