@@ -58,26 +58,42 @@ async function play(audioBuf: BlobPart, turn: number, onEnd?: () => void): Promi
 export async function speak(text: string, onEnd?: () => void, engineOverride?: string): Promise<void> {
   stopSpeaking()
   const turn = generation
-  // A server without `speech.prepare` (a Stable channel switch) or a dropped request speaks the reply as written.
-  const spoken = await prepareSpeech(text).then((r) => r.spoken_text, () => text.trim().slice(0, 4000))
+  const spoken = await spokenText(text)
   if (turn !== generation || !spoken) return onEnd?.()
   const engine = engineOverride ?? readPersisted(TTS_PREF.engine) ?? 'browser'
-  const rate = parseFloat(readPersisted(TTS_PREF.rate) ?? '')
+  const rate = speechRate()
   const pitch = parseFloat(readPersisted(TTS_PREF.pitch) ?? '')
   // TAL-2854: the profile's own voice from the server; it applies the rate, and the Agent owns the voice.
-  if (engine === ASSISTANT_ENGINE) return play(await synthesizeSpeech(spoken, Number.isNaN(rate) ? null : rate), turn, onEnd)
+  if (engine === ASSISTANT_ENGINE) return play(await synthesizeSpeech(spoken, rate), turn, onEnd)
   const ext = ttsEngine(engine)
-  if (ext) return play(await ext.synthesize(spoken, { voice: readPersisted(TTS_PREF.voice), rate: Number.isNaN(rate) ? null : rate, pitch: Number.isNaN(pitch) ? null : pitch }), turn, onEnd)
+  if (ext) return play(await ext.synthesize(spoken, { voice: readPersisted(TTS_PREF.voice), rate, pitch: Number.isNaN(pitch) ? null : pitch }), turn, onEnd)
   if (!('speechSynthesis' in window)) return onEnd?.()
+  const utter = browserUtterance(spoken)
+  if (onEnd) utter.onend = utter.onerror = () => { onEnd() }
+  window.speechSynthesis.speak(utter)
+}
+
+/** What is spoken for `text`: the server's `spoken_text`; a server without `speech.prepare` (a Stable channel switch) or a dropped request speaks it as written. */
+export const spokenText = (text: string): Promise<string> => prepareSpeech(text).then((r) => r.spoken_text, () => text.trim().slice(0, 4000))
+
+/** This device's speech rate (Settings > Speech), or null for the voice's own. */
+export function speechRate(): number | null {
+  const rate = parseFloat(readPersisted(TTS_PREF.rate) ?? '')
+  return Number.isNaN(rate) ? null : rate
+}
+
+/** `spoken` as the browser voice says it with this device's voice, rate and pitch (Settings > Speech). */
+export function browserUtterance(spoken: string): SpeechSynthesisUtterance {
   const utter = new SpeechSynthesisUtterance(spoken)
   const voiceName = readPersisted(TTS_PREF.voice)
   if (voiceName) {
     const v = window.speechSynthesis.getVoices().find((x) => x.name === voiceName || x.voiceURI === voiceName)
     if (v) utter.voice = v
   }
-  if (!Number.isNaN(rate)) utter.rate = rate
+  const rate = speechRate()
+  const pitch = parseFloat(readPersisted(TTS_PREF.pitch) ?? '')
+  if (rate !== null) utter.rate = rate
   if (!Number.isNaN(pitch)) utter.pitch = pitch
   utter.lang = document.documentElement.lang || 'en-US'
-  if (onEnd) utter.onend = utter.onerror = () => { onEnd() }
-  window.speechSynthesis.speak(utter)
+  return utter
 }

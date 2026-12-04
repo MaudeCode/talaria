@@ -105,11 +105,12 @@ const flush = () => new Promise((r) => setTimeout(r, 0))
 async function start({ connect = true } = {}) {
   const texts: string[] = []
   const ends: unknown[] = []
-  const handle = dictateLive((text) => texts.push(text), (error) => ends.push(error))
+  let lost = 0
+  const handle = dictateLive((text) => texts.push(text), (error) => ends.push(error), undefined, () => { lost += 1 })
   await vi.waitFor(() => { expect(FakeTap.last).toBeDefined() })
   const ws = FakeSocket.last
   if (connect) ws.open()
-  return { handle, texts, ends, ws }
+  return { handle, texts, ends, ws, lost: () => lost }
 }
 
 describe('live dictation (TAL-802)', () => {
@@ -141,7 +142,7 @@ describe('live dictation (TAL-802)', () => {
   })
 
   it('streams PCM, shows partials while recording, and ends on the final without uploading', async () => {
-    const { handle, texts, ends, ws } = await start()
+    const { handle, texts, ends, ws, lost } = await start()
     FakeTap.last?.port.onmessage?.({ data: new Float32Array(4096).fill(0.5) })
     expect(ws.url.pathname).toBe('/api/transcribe/stream')
     expect(ws.url.protocol).toBe('ws:')
@@ -156,6 +157,7 @@ describe('live dictation (TAL-802)', () => {
     expect(ws.text()).toEqual([exchange.start, { eos: true }])
     ws.receive(final)
     await vi.waitFor(() => { expect(ends).toEqual([null]) })
+    expect(lost()).toBe(0)
     expect(texts.at(-1)).toBe(final?.transcript)
     expect(api.transcribeRecording).not.toHaveBeenCalled()
     expect(track.stop).toHaveBeenCalled()
@@ -195,8 +197,10 @@ describe('live dictation (TAL-802)', () => {
   })
 
   it('falls back to transcribing the recording when the server reports an error', async () => {
-    const { handle, texts, ends, ws } = await start()
+    const { handle, texts, ends, ws, lost } = await start()
     ws.receive(exchange.unavailable)
+    // TAL-2855: Talk mode hears that only the recording remains, so its own silence can end the turn.
+    expect(lost()).toBe(1)
     FakeTap.last?.port.onmessage?.({ data: new Float32Array(4096) })
     expect(ws.audioBytes()).toBe(0)
     handle.stop()

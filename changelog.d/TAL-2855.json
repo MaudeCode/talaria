@@ -1,0 +1,13 @@
+{
+  "entries": [
+    {
+      "category": "Added",
+      "summary": "Talaria Web has Talk mode: press the Talk button in any chat, speak, and hear the reply in the assistant's voice while it is written, then keep talking, in a full-screen voice view or a strip in the composer.",
+      "highlight": false,
+      "components": [
+        "web"
+      ],
+      "announce": false
+    }
+  ]
+}

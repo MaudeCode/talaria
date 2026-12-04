@@ -1,0 +1,313 @@
+/**
+ * TAL-2855: Talk mode, a hands-free voice conversation in a chat. `TalkSession` is the loop (listen, send after
+ * `end_of_speech_ms` of silence, think, speak the reply, listen again) over injected media, so every transition runs
+ * against fakes in tests. One session lives at a time in this module, outside React, because a new chat's first spoken
+ * send remounts the composer for the session it creates (see `claimTalk`).
+ */
+import { useSyncExternalStore } from 'react'
+import { readPersisted, writePersisted } from '../../lib/persisted'
+import { getFirstSend } from '../chat/firstSend'
+
+export type TalkPhase = 'listening' | 'thinking' | 'speaking'
+export type TalkSize = 'full' | 'strip'
+/** What the views draw: Muted shows only while the mic would otherwise listen. */
+export type TalkState = TalkPhase | 'muted'
+
+export interface TalkSnapshot {
+  phase: TalkPhase
+  muted: boolean
+  size: TalkSize
+  /** Live recognized text while listening. */
+  heard: string
+  /** The sent question while thinking and speaking. */
+  question: string
+  /** An approval or clarification waits: the chat shows it and the mic stays closed. */
+  paused: boolean
+  sessionId: string | null
+}
+
+export const talkState = (s: Pick<TalkSnapshot, 'phase' | 'muted'>): TalkState => s.muted && s.phase === 'listening' ? 'muted' : s.phase
+
+export interface Listening {
+  /** End the recording; `onEnd` follows with the final text. */
+  stop: () => void
+  /** Drop the recording; no callback follows. */
+  cancel: () => void
+}
+
+/** The reply turn this session is waiting on, as the chat's live stream reports it. */
+export interface TalkTurn { streamId: string; text: string; done: boolean; failed: boolean }
+
+export interface TalkDeps {
+  /** `onText` gets each partial; `onEnd` the final text ('' when none was heard), or `failed` when listening cannot go on. */
+  listen: (onText: (text: string) => void, onEnd: (text: string, failed?: boolean) => void) => Listening
+  /** The composer's send with `voice_turn: true`; `stopped` when the server took it as a stop phrase. */
+  send: (text: string) => Promise<{ streamId: string } | 'stopped'>
+  /** The session's speech stream through the one `<audio>` element; settles when it ends, rejects when it cannot play. */
+  playStream: (sessionId: string) => Promise<void>
+  /** `POST /api/tts` of the finished reply. */
+  playTts: (text: string) => Promise<void>
+  speakBrowser: (text: string) => Promise<void>
+  /** The short spoken "Needs you" beside the reply's audio: the speech provider, else the browser voice. */
+  notice: () => void
+  stopAudio: () => void
+  tone: (on: boolean) => void
+  wakeLock: (on: boolean) => void
+  warm: () => void
+  /** Releases the microphone, the audio graph and the wake lock for good. */
+  release: () => void
+  timer: (run: () => void, ms: number) => () => void
+  /** The normalized 0 to 1 level of what is heard now: the microphone while listening, the reply while it plays. */
+  level: () => number
+}
+
+export interface TalkTiming { endOfSpeechMs: number; thinkingSound: boolean }
+
+type Audio = 'idle' | 'stream' | 'failed' | 'fallback' | 'ended'
+interface Reply { streamId: string; sessionId: string | null; text: string; started: boolean; done: boolean; audio: Audio }
+
+/** Empty recognition listens again after this pause, so a recognizer that ends at once never spins. */
+const RELISTEN_MS = 250
+/** The level above which the microphone hears a voice. */
+export const VOICED = 0.06
+
+export class TalkSession {
+  state: TalkSnapshot
+  active = true
+  private generation = 0
+  private listening: Listening | null = null
+  private silence: (() => void) | null = null
+  private relisten: (() => void) | null = null
+  private reply: Reply | null = null
+  private lastTurn: TalkTurn | null = null
+  private resumeSize: TalkSize = 'full'
+
+  constructor(private readonly deps: TalkDeps, private readonly timing: TalkTiming, size: TalkSize, sessionId: string | null, private readonly emit: () => void) {
+    this.state = { phase: 'listening', muted: false, size, heard: '', question: '', paused: false, sessionId }
+    deps.wakeLock(true)
+    deps.warm()
+    this.listen()
+  }
+
+  private set(next: Partial<TalkSnapshot>): void {
+    this.state = { ...this.state, ...next }
+    this.emit()
+  }
+
+  private live(generation: number): boolean { return this.active && generation === this.generation }
+
+  private listen(): void {
+    const { phase, muted, paused } = this.state
+    if (!this.active || this.listening || phase !== 'listening' || muted || paused) return
+    this.relisten?.()
+    this.relisten = null
+    const generation = this.generation
+    let handle: Listening | null = null
+    const own = () => this.live(generation) && this.listening === handle
+    handle = this.deps.listen((text) => {
+      if (!own()) return
+      this.set({ heard: text })
+      this.silence?.()
+      this.silence = text.trim() ? this.deps.timer(() => { if (own()) handle?.stop() }, this.timing.endOfSpeechMs) : null
+    }, (text, failed) => {
+      if (!own()) return
+      this.listening = null
+      this.silence?.()
+      this.silence = null
+      if (failed) { this.end(); return }
+      const said = text.trim()
+      if (said) { void this.sendTurn(said); return }
+      this.set({ heard: '' })
+      this.relisten = this.deps.timer(() => { if (this.live(generation)) { this.relisten = null; this.listen() } }, RELISTEN_MS)
+    })
+    this.listening = handle
+  }
+
+  private closeMic(): void {
+    const handle = this.listening
+    this.listening = null
+    handle?.cancel()
+    this.silence?.()
+    this.silence = null
+    this.relisten?.()
+    this.relisten = null
+  }
+
+  private async sendTurn(text: string): Promise<void> {
+    const generation = this.generation
+    this.set({ phase: 'thinking', heard: '', question: text })
+    if (this.timing.thinkingSound) this.deps.tone(true)
+    let sent: Awaited<ReturnType<TalkDeps['send']>>
+    try { sent = await this.deps.send(text) } catch { if (this.live(generation)) this.end(); return }
+    if (!this.live(generation)) return
+    if (sent === 'stopped') { this.end(); return }
+    this.reply = { streamId: sent.streamId, sessionId: this.state.sessionId, text: '', started: false, done: false, audio: 'idle' }
+    // The stream may have reported the turn before the send answered.
+    if (this.lastTurn) this.turn(this.lastTurn)
+  }
+
+  /** The chat's live turn changed. */
+  turn(update: TalkTurn): void {
+    this.lastTurn = update
+    const reply = this.reply
+    if (!this.active || !reply || update.streamId !== reply.streamId) return
+    if (update.failed) { this.end(); return }
+    reply.text = update.text
+    if (!reply.started && update.text.trim()) {
+      reply.started = true
+      this.deps.tone(false)
+      this.set({ phase: 'speaking' })
+      this.playStream(reply)
+    }
+    if (update.done && !reply.done) {
+      reply.done = true
+      this.deps.tone(false)
+      this.afterReply(reply)
+    }
+  }
+
+  private playStream(reply: Reply): void {
+    const generation = this.generation
+    reply.audio = 'stream'
+    const sessionId = reply.sessionId ?? this.state.sessionId
+    const playing = sessionId ? this.deps.playStream(sessionId) : Promise.reject(new Error('no session'))
+    playing.then(() => { if (this.live(generation) && this.reply === reply) { reply.audio = 'ended'; this.afterReply(reply) } },
+      () => { if (this.live(generation) && this.reply === reply) { reply.audio = 'failed'; this.afterReply(reply) } })
+  }
+
+  /** Once the turn is done and its audio has finished: a failed stream speaks the finished reply, else listen again. */
+  private afterReply(reply: Reply): void {
+    if (!reply.done || reply.audio === 'stream' || reply.audio === 'fallback') return
+    const generation = this.generation
+    if (reply.audio === 'failed') {
+      reply.audio = 'fallback'
+      const text = reply.text
+      const finished = () => { if (this.live(generation) && this.reply === reply) { reply.audio = 'ended'; this.afterReply(reply) } }
+      this.deps.playTts(text).catch(() => this.live(generation) ? this.deps.speakBrowser(text) : undefined).then(finished, finished)
+      return
+    }
+    this.reply = null
+    this.lastTurn = null
+    this.set({ phase: 'listening', question: '' })
+    this.listen()
+  }
+
+  /** An approval or clarification is waiting (true) or was answered (false). */
+  pause(paused: boolean): void {
+    if (!this.active || paused === this.state.paused) return
+    if (paused) {
+      this.resumeSize = this.state.size
+      this.closeMic()
+      this.set({ paused: true, size: 'strip', heard: '' })
+      this.deps.notice()
+      return
+    }
+    this.set({ paused: false, size: this.resumeSize })
+    this.listen()
+  }
+
+  toggleMute(): void {
+    if (!this.active) return
+    if (this.state.muted) { this.set({ muted: false }); this.listen(); return }
+    this.mute()
+  }
+
+  /** Mute, also when the microphone track ended or the browser suspended audio: never restarts by itself. */
+  mute(): void {
+    if (!this.active) return
+    this.closeMic()
+    this.set({ muted: true, heard: '' })
+  }
+
+  level(): number { return this.active ? this.deps.level() : 0 }
+
+  setSize(size: TalkSize): void {
+    if (this.active && size !== this.state.size) this.set({ size })
+  }
+
+  /** The new chat's first send created this session. */
+  bind(sessionId: string): void {
+    if (this.state.sessionId !== sessionId) this.set({ sessionId })
+  }
+
+  end(): void {
+    if (!this.active) return
+    this.generation += 1
+    this.closeMic()
+    this.active = false
+    this.reply = null
+    this.deps.tone(false)
+    this.deps.stopAudio()
+    this.deps.wakeLock(false)
+    this.deps.release()
+    this.emit()
+  }
+}
+
+// ── the one session ─────────────────────────────────────────────────────────
+
+const SIZE_KEY = 'talaria-talk-size'
+let current: TalkSession | null = null
+let snapshot: TalkSnapshot | null = null
+const listeners = new Set<() => void>()
+const publish = () => {
+  snapshot = current?.active ? current.state : null
+  if (!current?.active) current = null
+  for (const listener of listeners) listener()
+}
+const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener) } }
+const read = () => snapshot
+
+/** The running Talk mode, or null. */
+export const useTalk = (): TalkSnapshot | null => useSyncExternalStore(subscribe, read, read)
+export const getTalkSession = (): TalkSession | null => current
+
+/** The size used last in this browser; full screen the first time. */
+export function lastTalkSize(): TalkSize {
+  return readPersisted(SIZE_KEY) === 'strip' ? 'strip' : 'full'
+}
+
+export function startTalk(deps: TalkDeps, timing: TalkTiming, sessionId: string | null): TalkSession {
+  current?.end()
+  const session = new TalkSession(deps, timing, lastTalkSize(), sessionId, () => { if (current === session || !session.active) publish() })
+  current = session
+  publish()
+  return session
+}
+
+export function setTalkSize(size: TalkSize): void {
+  current?.setSize(size)
+  writePersisted(SIZE_KEY, size)
+}
+
+export function endTalk(): void { current?.end() }
+
+/** The owning composer's spoken send; a new chat's first send hands it to the composer of the session it creates. */
+export const talkSender: { send: TalkDeps['send'] | null } = { send: null }
+export const sendThroughOwner: TalkDeps['send'] = (text) => talkSender.send ? talkSender.send(text) : Promise.reject(new Error('Talk mode has no composer'))
+
+/**
+ * A composer for `sessionId` mounted: it keeps the running session when that session belongs to it, including the
+ * session a new chat's first spoken send created. The returned release ends Talk mode unless another composer claims it:
+ * leaving the chat ends it, the new chat's remount to its session does not.
+ */
+export function claimTalk(sessionId: string | null): () => void {
+  const session = current
+  if (session && sessionId && session.state.sessionId === null && getFirstSend()?.sessionId === sessionId) session.bind(sessionId)
+  const owner = {}
+  if (session?.state.sessionId === sessionId) owners.set(session, owner)
+  return () => {
+    if (!session || owners.get(session) !== owner) return
+    // A pending first send is navigating to its session's composer, which claims it on mount; wait for it.
+    const check = () => {
+      if (owners.get(session) !== owner) return
+      const pending = getFirstSend()
+      if (pending && !pending.failed) { setTimeout(check, CLAIM_GRACE_MS); return }
+      session.end()
+    }
+    setTimeout(check, CLAIM_GRACE_MS)
+  }
+}
+const owners = new WeakMap<TalkSession, object>()
+/** How long a released session waits for the next composer's claim: a route change within the same render settles sooner. */
+const CLAIM_GRACE_MS = 500

@@ -208,6 +208,8 @@ export const uploadFile = (session_id: SessionId, file: File) => {
 }
 // TAL-802: live dictation is offered when the server reports `streaming`; a recording is the fallback.
 export const fetchTranscribeCapability = () => orpc().transcribeCapability()
+/** TAL-916: load the speech-to-text engine while the user starts speaking, when the capability has `warm_supported`. */
+export const warmTranscribe = () => orpc().transcribeWarm()
 /** TAL-2380: take over or hand back the screen an open viewer watches. */
 export const leaseScreen = (input: { view_id: string; action: 'acquire' | 'release' }) => orpc().screen.lease(input)
 /** TAL-2380: the screen as an open viewer sees it now; settles a take-over or hand-back whose outcome is unknown. */
