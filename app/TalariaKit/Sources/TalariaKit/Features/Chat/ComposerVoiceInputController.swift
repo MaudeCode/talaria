@@ -365,6 +365,10 @@ public final class ComposerVoiceInputController {
             activatedAudioSessionForRecording = false
         }
 
+        transcribeServerRecording(at: recordingURL)
+    }
+
+    private func transcribeServerRecording(at recordingURL: URL) {
         state = .transcribing
         liveTranscript = ""
 
@@ -435,6 +439,13 @@ public final class ComposerVoiceInputController {
                 cleanupRecordingFile(recordingURL, transcriptionID: transcriptionID)
                 state = .idle
                 suppressNextRecognitionError = false
+                return
+            }
+
+            if response.noSpeech == true {
+                // TAL-1609: the server heard no speech in the clip, so the on-device engine gets no retry.
+                cleanupRecordingFile(recordingURL, transcriptionID: transcriptionID)
+                fail(String(localized: "Transcription returned no text."), logCategory: .noSpeech)
                 return
             }
 
@@ -684,6 +695,15 @@ public final class ComposerVoiceInputController {
         draftUpdateSession.begin(baseDraft: currentDraft)
         state = .listening
     }
+
+    /// Stands in for a finished server recording, for package tests without a microphone (TAL-1609). Returns the
+    /// transcription task so the test can await its outcome.
+    func transcribeServerRecordingForTesting(currentDraft: String, recordingURL: URL) -> Task<Void, Never>? {
+        draftUpdateSession.begin(baseDraft: currentDraft)
+        self.recordingURL = recordingURL
+        transcribeServerRecording(at: recordingURL)
+        return transcriptionTask
+    }
     #endif
 
     private func stopAcceptingDraftUpdates() {
@@ -910,6 +930,7 @@ enum ComposerVoiceInputError: LocalizedError {
 
 enum VoiceInputFailureLogCategory: String {
     case speechUnavailable
+    case noSpeech
     case speechAuthorization
     case microphonePermission
     case appNotActive
