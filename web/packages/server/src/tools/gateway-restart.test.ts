@@ -193,7 +193,7 @@ describe('GatewayRestartQueue', () => {
     expect((await t.row(id))).toMatchObject({
       phase: 'waiting_for_idle', can_dismiss: false,
       message: 'Waiting for 2 running gateway tasks to finish before restarting the gateway.',
-      actions: [{ ...RESTART_NOW, label: 'Restart now', style: 'destructive', acknowledges: false }],
+      actions: [{ ...RESTART_NOW, label: 'Restart now', style: 'primary', acknowledges: false }],
     })
     t.gateway({ active_agents: 1 })
     await t.tick()

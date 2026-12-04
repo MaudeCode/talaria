@@ -10,7 +10,9 @@ it. Only two kinds of change narrow, and only when no file in the frontend packa
 
 Any other path that selects web_frontend (application code, e2e helpers, fixtures, global setup, Playwright and Vite
 config, lockfiles, contracts, server code, the browser workflow and its scripts), a computed import() or require() in
-e2e/ or the Playwright config, an unreadable source file, or a path with a control character runs every shard. Main pushes and manual runs never ask for a plan and run every shard.
+e2e/ or the Playwright config, an unreadable source file, or a path with a control character makes the plan `full`.
+Every shard runs only on a full run (TAL-2828), so a `full` plan still lists the specs the diff changed, up to
+MAX_SPECS, and a pull request runs those. Main pushes and manual runs never ask for a plan and run every shard.
 
 scripts/check-web-browser runs a `specs` plan with `--spec=PATH` arguments. It turns them into anchored, escaped
 Playwright file filters with `filters` and, after the run, requires `receipts`: test cases from every selected file on
@@ -44,8 +46,8 @@ class Uncertain(Exception):
     """The scan cannot bound which files the browser suite loads; every shard runs."""
 
 
-def full(reason):
-    return {"mode": "full", "specs": [], "reasons": [reason]}
+def full(reason, specs=()):
+    return {"mode": "full", "specs": list(specs), "reasons": [reason]}
 
 
 def targets(importer, specifier):
@@ -82,27 +84,36 @@ def importers(tree):
 def plan(paths, tree, path_suites):
     """The browser plan for a pull request's changed `paths`, read against the tested `tree` (app_test_plan.Tree rooted
     at the frontend package), with the router's per-path classification."""
+    present = set(tree.paths)
+    # The specs this diff changes that the tested tree has, which a pull request runs even when the plan is full.
+    changed = [path.removeprefix(FRONTEND) for path in sorted(paths) if path.startswith(FRONTEND) and path in present
+               and SPEC.fullmatch(path.removeprefix(FRONTEND)) and not any(ord(c) < 32 or ord(c) == 127 for c in path)]
+    if len(changed) > MAX_SPECS:
+        changed = []
+
+    def every_shard(reason):
+        return full(reason, changed)
+
     candidates = []
     for path in sorted(paths):
         if "web_frontend" not in path_suites(path):
             continue
         local = path.removeprefix(FRONTEND) if path.startswith(FRONTEND) else ""
         if not (SPEC.fullmatch(local) or UNIT.fullmatch(local)):
-            return full(f"{path} reaches the browser suite.")
+            return every_shard(f"{path} reaches the browser suite.")
         if any(ord(character) < 32 or ord(character) == 127 for character in path):
-            return full(f"{path!r} has a control character.")
+            return every_shard(f"{path!r} has a control character.")
         candidates.append(path)
     if not candidates:
         return {"mode": "none", "specs": [], "reasons": ["No changed path reaches the browser suite."]}
     try:
         imported = importers(tree)
     except Uncertain as error:
-        return full(f"{error}.")
-    present = set(tree.paths)
+        return every_shard(f"{error}.")
     specs, reasons = [], []
     for path in candidates:
         if imported.get(path):
-            return full(f"{path} is imported by {min(imported[path])}.")
+            return every_shard(f"{path} is imported by {min(imported[path])}.")
         local = path.removeprefix(FRONTEND)
         if not SPEC.fullmatch(local):
             reasons.append(f"{path}: a Vitest test, which the browser suite never loads.")

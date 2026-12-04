@@ -270,12 +270,15 @@ private struct SidebarCellProbe: UIViewRepresentable {
 extension EnvironmentValues {
     /// Whether the enclosing `sidebarListRow()` cell is sliding open.
     @Entry var sidebarRowIsSwiped = false
+    /// The selected row's fill: the accent in the app's sidebar, grey in the Settings column (TAL-2847 mock).
+    @Entry var sidebarSelectionFill: Color = Color.accentColor.opacity(0.12)
 }
 
 /// The sidebar's selection shape. A swiped row shows it in grey, since the system's own swipe shape cannot take the
 /// selection's corners and insets.
 private struct SidebarRowHighlight: ViewModifier {
     @Environment(\.sidebarRowIsSwiped) private var isSwiped
+    @Environment(\.sidebarSelectionFill) private var selectionFill
     let isSelected: Bool
     let revealsSwipe: Bool
 
@@ -284,7 +287,7 @@ private struct SidebarRowHighlight: ViewModifier {
     }
 
     private var fill: Color {
-        if isSelected { return Color.accentColor.opacity(0.12) }
+        if isSelected { return selectionFill }
         return revealsSwipe && isSwiped ? Color(.secondarySystemFill) : .clear
     }
 }

@@ -10,12 +10,15 @@ const FIXTURES = JSON.parse(readFileSync(resolve(import.meta.dirname, '../../../
 
 function show(row: UpdateNotification, options: { reconnecting?: boolean; reconnectAttempt?: number } = {}) {
   const onAction = vi.fn()
+  const onClose = vi.fn()
+  const onHide = vi.fn()
   render(<UpdatingDialog target={row.target === 'agent' ? 'agent' : 'webui'} row={row} message={null} lost={false} reconnecting={options.reconnecting ?? false}
-    reconnectAttempt={options.reconnectAttempt ?? 0} checking={false} actionPending={false} onAction={onAction} onCheckAgain={vi.fn()} onClose={vi.fn()} />)
-  return { dialog: screen.getByRole('dialog'), onAction }
+    reconnectAttempt={options.reconnectAttempt ?? 0} checking={false} actionPending={false} onAction={onAction} onCheckAgain={vi.fn()} onClose={onClose} onHide={onHide} />)
+  return { dialog: screen.getByRole('dialog'), onAction, onClose, onHide }
 }
 const step = (dialog: HTMLElement, label: string) => within(dialog).getAllByRole('listitem').find((item) => item.querySelector('p')?.textContent === label)!
 const times = (dialog: HTMLElement) => [...dialog.querySelectorAll('[data-step-time]')].map((node) => node.textContent)
+const states = (dialog: HTMLElement) => [...dialog.querySelectorAll('li[data-step]')].map((item) => item.getAttribute('data-step'))
 
 describe('UpdatingDialog step details (TAL-2843)', () => {
   it('shows the installing step\'s measured download as a bar beside the versions', () => {
@@ -28,17 +31,29 @@ describe('UpdatingDialog step details (TAL-2843)', () => {
     expect(within(dialog).queryByText('Output')).toBeNull()
   })
 
-  it('lists what the gateway restart waits for, with Restart now as a symbol button', () => {
-    const { dialog, onAction } = show(FIXTURES.waiting)
+  it('lists what the gateway restart waits for on a waiting step, with Restart now and Restart later as symbol buttons', () => {
+    const { dialog, onAction, onClose } = show(FIXTURES.waiting)
+    expect(states(dialog)).toEqual(['done', 'done', 'done', 'active', 'pending', 'pending'])
     expect(times(dialog)).toEqual(['5s', '<1s', '25s', expect.any(String)])
-    const waits = within(step(dialog, 'Waiting for 1 gateway task')).getByRole('list', { name: 'Waiting for' })
+    const waiting = step(dialog, 'Waiting for 1 gateway task')
+    expect(waiting).toHaveAttribute('data-waiting')
+    const waits = within(waiting).getByRole('list', { name: 'Waiting for' })
     expect(within(waits).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['Gateway task'])
-    const restart = within(dialog).getByRole('button', { name: 'Restart now' })
-    expect(restart).toHaveAttribute('data-icon-button', 'danger')
-    expect(restart.textContent).toBe('')
-    fireEvent.click(restart)
+    const buttons = within(dialog).getAllByRole('button')
+    expect(buttons.map((button) => [button.getAttribute('aria-label'), button.textContent])).toEqual([['Restart later', ''], ['Restart now', '']])
+    fireEvent.click(buttons[1]!)
     expect(onAction).toHaveBeenCalledWith(FIXTURES.waiting.actions[0]!.id)
-    expect(within(dialog).getByRole('button', { name: 'Restart later' })).toBeVisible()
+    fireEvent.click(buttons[0]!)
+    expect(onClose).toHaveBeenCalledOnce()
+  })
+
+  it('offers only Hide while the server runs the update, and Hide keeps it running', () => {
+    const { dialog, onHide, onClose } = show(FIXTURES.installing)
+    const hide = within(dialog).getByRole('button')
+    expect(hide).toHaveAccessibleName('Hide (keeps running)')
+    fireEvent.click(hide)
+    expect(onHide).toHaveBeenCalledOnce()
+    expect(onClose).not.toHaveBeenCalled()
   })
 
   it('keeps the output tail in a disclosure under the restarting step', () => {
@@ -48,15 +63,13 @@ describe('UpdatingDialog step details (TAL-2843)', () => {
     const output = within(restarting).getByText('Output').closest('details')!
     expect(output).not.toHaveAttribute('open')
     expect(output.querySelector('pre')).toHaveTextContent('npm warn deprecated inflight@1.0.6 added 618 packages in 14s')
-    expect(within(dialog).queryByRole('button')).toBeNull()
   })
 
-  it('times every finished step and the whole update once it succeeded', () => {
+  it('shows a succeeded update as the product, its version and duration, closing by itself', () => {
     const { dialog } = show(FIXTURES.succeeded)
-    expect(times(dialog)).toEqual(['20s', '<1s', '<1s', '<1s', '20s', '30s', '<1s'])
+    expect(within(dialog).getByRole('status')).toHaveTextContent(/^Talaria Web 1\.25\.3Updated in 1m 10sClosing…$/)
     expect(dialog.querySelector('[data-update-summary]')).toHaveTextContent('1.25.2 → 1.25.3 · 1m 10s')
-    expect(within(dialog).queryByRole('progressbar')).toBeNull()
-    expect(within(dialog).queryByText('Output')).toBeNull()
+    expect(within(dialog).queryByRole('button')).toBeNull()
   })
 
   it('times the whole update by the server\'s finish, not by its steps', () => {
@@ -66,6 +79,7 @@ describe('UpdatingDialog step details (TAL-2843)', () => {
 
   it('shows a failed step\'s explanation and output', () => {
     const { dialog } = show(FIXTURES.failed)
+    expect(states(dialog)).toEqual(['failed', 'pending', 'pending', 'pending'])
     const failed = step(dialog, 'Fetching')
     expect(failed).toHaveTextContent('fetch failed: Could not reach the remote repository.')
     expect(within(failed).getByText('Output').closest('details')!.querySelector('pre')).toHaveTextContent('fatal: unable to access the remote')
@@ -94,6 +108,6 @@ describe('UpdatingDialog step details (TAL-2843)', () => {
 
   it('names the read attempt while reconnecting', () => {
     const { dialog } = show(FIXTURES.restarting, { reconnecting: true, reconnectAttempt: 4 })
-    expect(within(dialog).getByRole('status')).toHaveTextContent('Reconnecting to Talaria Web… (attempt 4)')
+    expect(within(dialog).getByRole('status')).toHaveTextContent('Server offline, reconnecting · try 4')
   })
 })

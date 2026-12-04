@@ -2080,7 +2080,7 @@ export const UpdateNotificationSchema = z.object({
   to_version: z.string().min(1).max(80).nullable().optional().describe('TAL-2841: the version the update installs, once the job resolved it.'),
   started_at: z.iso.datetime().optional().describe('TAL-2841: when the update operation started.'),
   finished_at: z.iso.datetime().nullable().optional().describe('TAL-2843: when the update operation ended (`succeeded`, `failed`, `blocked` or `unknown`), the finish of its last step; null while it runs or waits. Clients show the time from `started_at` to it, or a running time while it is null.'),
-  /** TAL-1138: every client that sees this record opens its Updating dialog, which cannot be closed while this holds. */
+  /** TAL-1138: every client that sees this record opens its Updating dialog, which cannot be closed while this holds; Web may hide it while `active`, and the update goes on. */
   presents_dialog: z.boolean(),
   /** TAL-1138: how an open Updating dialog for this record closes: not at all, with Close, with Restart later (the wait goes on), or by itself after showing the outcome. */
   dialog_close: z.enum(['none', 'close', 'restart_later', 'auto']),

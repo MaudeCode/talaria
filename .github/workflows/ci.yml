@@ -76,8 +76,8 @@ jobs:
       app_package: ${{ steps.filter.outputs.app_package }}
       app_hosted: ${{ steps.filter.outputs.app_hosted }}
       app_plan: ${{ steps.filter.outputs.app_plan }}
-      # A pull request's Playwright plan: none, specs (web_browser_specs) or full. Only specs starts a browser job
-      # outside a full run.
+      # A pull request's Playwright plan: none, specs or full, with the changed specs (web_browser_specs) that a
+      # pull request runs in one browser job outside a full run.
       web_browser: ${{ steps.filter.outputs.web_browser }}
       web_browser_specs: ${{ steps.filter.outputs.web_browser_specs }}
     steps:

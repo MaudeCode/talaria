@@ -3,7 +3,8 @@ import XCTest
 @testable import Talaria
 @testable import TalariaKit
 
-/// TAL-759: "Summarize with AI" shows the server's summary of one pending update in a bottom sheet.
+/// TAL-759, TAL-2847: Settings › System's Versions rows, the server's summary of a pending update inline, and the
+/// update flow they start.
 final class UpdateSummaryTests: APIClientTestCase {
     private static let sectionsJSON = """
     {
@@ -36,10 +37,7 @@ final class UpdateSummaryTests: APIClientTestCase {
             }
             return apiTestJSONResponse(Self.sectionsJSON, for: request)
         }
-        let window = try hostWindow(UpdateSummarySheet(
-            model: UpdateSummaryModel(target: .agent, client: client),
-            name: "Hermes Agent"
-        ))
+        let window = try hostWindow(UpdateSummaryExpansion(target: .agent, client: client, releaseTag: nil))
 
         let loading = { !HostedAccessibility.elements(in: window, labelContaining: "Summarizing what's new").isEmpty }
         XCTAssertTrue(waitUntil(loading), "Elements: \(HostedAccessibility.labels(in: window))")
@@ -58,40 +56,93 @@ final class UpdateSummaryTests: APIClientTestCase {
         XCTAssertEqual(requests, 2)
     }
 
+    /// TAL-2847: an available Web update and a current Agent, each in the shared row with its line and controls.
     @MainActor
-    func testTheButtonAppearsOnlyWhenTheServerOffersASummary() throws {
-        let offered = try Self.target(#"{ "behind": 3, "state": "release_ready", "summary_available": true }"#)
-        let current = try Self.target(#"{ "behind": 0, "state": "up_to_date", "summary_available": false }"#)
-        var taps = 0
-        let window = try hostWindow(VStack {
-            UpdateSummaryButton(info: offered) { taps += 1 }
-            UpdateSummaryButton(info: current) { taps += 10 }
-        })
-
-        let buttons = HostedAccessibility.elements(in: window, labelContaining: "Summarize with AI")
-        XCTAssertEqual(buttons.count, 1, "Elements: \(HostedAccessibility.labels(in: window))")
-        try HostedAccessibility.activate(XCTUnwrap(buttons.first))
-        XCTAssertEqual(taps, 1)
+    func testVersionsRowsShowAnAvailableUpdateAndAnUpToDateAgent() async throws {
+        let check = #"""
+        { "checked_at": 1770000000,
+          "webui": { "state": "release_ready", "can_apply": true, "behind": 1, "current_version": "0.0.1",
+                     "target_version": "0.0.2", "summary_available": true },
+          "agent": { "state": "up_to_date", "can_apply": false, "behind": 0, "current_version": "v2026.9.24", "summary_available": false } }
+        """#
+        try await assertVersionsRows(check: check, summaries: 1, show: ["0.0.1 · 0.0.2 available", "What's new in 0.0.2", "Update to 0.0.2",
+                                                                          "v2026.9.24", "Up to date"],
+                                     hide: ["Update Hermes Agent", "What's new in Hermes Agent"])
+        // Talaria Web's tile is the Talaria mark.
+        XCTAssertEqual(UpdateTarget.webui.tile, .asset(AssistantActivitySummary.talariaMarkIcon))
     }
 
+    /// TAL-2847: a behind count stands in for a missing version, and a failed check keeps its wording.
     @MainActor
-    func testSystemWebSummaryPresentsOverSettingsOnPhone() async throws {
-        try await assertSystemSummaryPresentsOverSettings(index: 0, name: "Talaria Web", size: HostedSize.phone)
+    func testVersionsRowsShowABehindCountAndAFailedCheck() async throws {
+        let check = #"""
+        { "webui": { "state": "commits_behind", "can_apply": true, "behind": 3, "current_version": "0.0.1", "summary_available": false },
+          "agent": { "state": "check_failed", "can_apply": false, "current_version": "v2026.9.24" } }
+        """#
+        try await assertVersionsRows(check: check, summaries: 0, show: ["0.0.1 · 3 commits behind", "Update Talaria Web",
+                                                                          "v2026.9.24 · Couldn't check for updates"],
+                                     hide: ["Up to date", "Update Hermes Agent"])
     }
 
+    /// System over `check` shows each of `show` and none of `hide`, with Check as an icon and none of the old status rows,
+    /// full-width buttons or release footnotes.
     @MainActor
-    func testSystemWebSummaryPresentsOverSettingsOnDuo() async throws {
-        try await assertSystemSummaryPresentsOverSettings(index: 0, name: "Talaria Web", size: HostedSize.duoInner)
+    private func assertVersionsRows(check: String, summaries: Int, show: [String], hide: [String]) async throws {
+        let system = try SystemSettingsFixture(test: self, check: check)
+        let (window, _) = try await system.present(size: HostedSize.phone, summaries: summaries)
+        defer { system.close(window) }
+        for label in show {
+            _ = try await requireElement(in: window, label: label)
+        }
+        for label in hide {
+            XCTAssertNil(HostedAccessibility.element(in: window, label: label), label)
+        }
+        let labels = HostedAccessibility.labels(in: window)
+        XCTAssertFalse(labels.contains { ["Status", "Version"].contains($0) }, "\(labels)")
+        XCTAssertFalse(labels.contains { $0.contains("Summarize with AI") || $0.contains("Latest release:") }, "\(labels)")
+        let checkButton = try XCTUnwrap(HostedAccessibility.element(in: window, identifier: SettingsIndex.systemCheckNow.id))
+        XCTAssertEqual(checkButton.accessibilityLabel, "Check for updates")
+        XCTAssertLessThanOrEqual(checkButton.accessibilityFrame.width, 60, "Check is an icon, not a full-width button")
+        attachHostedScreenshot(window, name: "system-versions-\(show[0])")
     }
 
+    /// TAL-2847: What's new expands the server's summary under its row, in Settings, and collapses it again.
     @MainActor
-    func testSystemAgentSummaryPresentsOverSettingsOnPhone() async throws {
-        try await assertSystemSummaryPresentsOverSettings(index: 1, name: "Hermes Agent", size: HostedSize.phone)
+    func testWhatsNewExpandsTheSummaryInline() async throws {
+        let system = try SystemSettingsFixture(test: self)
+        let (window, settings) = try await system.present(size: HostedSize.phone)
+        defer { system.close(window) }
+        let whatsNew = try await requireElement(in: window, label: "What's new in 0.0.2")
+        XCTAssertTrue(HostedAccessibility.activate(whatsNew))
+
+        _ = try await requireElement(in: window, label: "Chats open faster.")
+        _ = try await requireElement(in: window, label: "v2026.9.24 → v0.21.7")
+        XCTAssertNil(settings.presentedViewController, "The summary opens in place, not in a sheet")
+        attachHostedScreenshot(window, name: "system-whats-new-expanded")
+        try HostedAccessibility.activate(XCTUnwrap(HostedAccessibility.element(in: window, label: "What's new in 0.0.2")))
+        let collapsed = await awaitCondition { HostedAccessibility.element(in: window, label: "Chats open faster.") == nil }
+        XCTAssertTrue(collapsed, "What's new collapses the summary")
+        XCTAssertEqual(system.checks.value, 1, "Opening System checks for updates once, not once per row")
     }
 
+    /// TAL-2847, TAL-2842: Update starts the install at once and the Updating sheet follows it.
     @MainActor
-    func testSystemAgentSummaryPresentsOverSettingsOnDuo() async throws {
-        try await assertSystemSummaryPresentsOverSettings(index: 1, name: "Hermes Agent", size: HostedSize.duoInner)
+    func testUpdateIconOpensTheUpdatingSheet() async throws {
+        let sample = try UpdatingFixture()
+        let inbox = try sample.envelope(sample.progress("installing"), asTabUpdate: true)
+        let applies = LockedTestValue(0)
+        let system = try SystemSettingsFixture(test: self, notifications: inbox) { _ in applies.value += 1 }
+        let (window, _) = try await system.present(size: HostedSize.phone)
+        defer { system.close(window) }
+
+        let update = try await requireElement(in: window, label: "Update to 0.0.2")
+        XCTAssertTrue(HostedAccessibility.activate(update))
+        let step = try await requireElement(in: window, "The Updating sheet follows the update") {
+            HostedAccessibility.identifier(of: $0) == "updating-step-download"
+        }
+        XCTAssertEqual(step.accessibilityValue, "Running")
+        XCTAssertEqual(applies.value, 1)
+        attachHostedScreenshot(window, name: "system-update-opens-updating")
     }
 
     @MainActor
@@ -100,53 +151,34 @@ final class UpdateSummaryTests: APIClientTestCase {
         let (window, _) = try await system.present(size: HostedSize.phone)
         defer { system.close(window) }
 
-        XCTAssertNotNil(HostedAccessibility.element(in: window, label: "Update Hermes Agent"))
+        XCTAssertNotNil(HostedAccessibility.element(in: window, label: "Update to v0.21.7"))
         // Without a server agent_compatible_ref there is no install-by-version button (TAL-2836).
         XCTAssertFalse(HostedAccessibility.elements(in: window).contains { $0.accessibilityLabel?.hasPrefix("Install ") == true })
         attachHostedScreenshot(window, name: "agent-update-settings")
     }
 
+    /// TAL-1135, TAL-2847: What's new names the newest release first when it is not the one the update installs.
     @MainActor
-    func testSystemShowsTheLatestReleaseTagForEachComponentMarkedDistinct() async throws {
+    func testWhatsNewNamesADistinctLatestReleaseOnly() async throws {
         var check = try XCTUnwrap(JSONSerialization.jsonObject(with: sharedContractFixture("updates-check")) as? [String: Any])
-        var tags: [String: String] = [:]
-        for (target, identifier) in [("webui", "settings-system-status-web"), ("agent", "settings-system-status-agent")] {
-            var info = try XCTUnwrap(check[target] as? [String: Any])
-            tags[identifier] = try XCTUnwrap(info["latest_release_tag"] as? String)
-            info["state"] = "commits_behind"
-            info["target_version"] = nil
-            info["latest_release_tag_distinct"] = true
-            check[target] = info
-        }
+        var web = try XCTUnwrap(check["webui"] as? [String: Any])
+        let tag = try XCTUnwrap(web["latest_release_tag"] as? String)
+        web["latest_release_tag_distinct"] = true
+        check["webui"] = web
+        var agent = try XCTUnwrap(check["agent"] as? [String: Any])
+        agent["latest_release_tag_distinct"] = nil
+        check["agent"] = agent
         let system = try SystemSettingsFixture(test: self, check: String(decoding: JSONSerialization.data(withJSONObject: check), as: UTF8.self))
         let (window, _) = try await system.present(size: HostedSize.phone)
         defer { system.close(window) }
+        for index in 0..<2 {
+            let buttons = HostedAccessibility.elements(in: window, labelContaining: "What's new in ")
+            XCTAssertTrue(HostedAccessibility.activate(try XCTUnwrap(buttons.dropFirst(index).first)))
+        }
 
+        _ = try await requireElement(in: window, label: "v2026.9.24 → v0.21.7 · \(tag)")
+        _ = try await requireElement(in: window, label: "v2026.9.24 → v0.21.7")
         attachHostedScreenshot(window, name: "latest-release-tags-phone")
-        let statuses = HostedAccessibility.elements(in: window)
-        for (identifier, tag) in tags.sorted(by: { $0.key < $1.key }) {
-            let row = try XCTUnwrap(statuses.first { HostedAccessibility.identifier(of: $0) == identifier })
-            let value = try XCTUnwrap(row.accessibilityValue)
-            XCTAssertTrue(value.hasSuffix("Latest release: \(tag)"), "\(identifier) showed '\(value)' for \(tag)")
-        }
-    }
-
-    @MainActor
-    func testSystemOmitsReleaseContextWhenTheServerDoesNotOfferIt() async throws {
-        var check = try XCTUnwrap(JSONSerialization.jsonObject(with: sharedContractFixture("updates-check")) as? [String: Any])
-        var olderAgent = try XCTUnwrap(check["agent"] as? [String: Any])
-        olderAgent["latest_release_tag"] = nil
-        olderAgent["latest_release_tag_distinct"] = nil
-        check["agent"] = olderAgent
-        let system = try SystemSettingsFixture(test: self, check: String(decoding: JSONSerialization.data(withJSONObject: check), as: UTF8.self))
-        let (window, _) = try await system.present(size: HostedSize.phone)
-        defer { system.close(window) }
-
-        for identifier in ["settings-system-status-web", "settings-system-status-agent"] {
-            let row = try XCTUnwrap(HostedAccessibility.element(in: window, identifier: identifier))
-            let status = try XCTUnwrap(row.accessibilityValue)
-            XCTAssertFalse(status.contains("Latest release:"), "\(identifier) showed '\(status)'")
-        }
     }
 
     @MainActor
@@ -170,10 +202,8 @@ final class UpdateSummaryTests: APIClientTestCase {
             XCTAssertEqual(result.title, title)
             return result
         }
-        let update = try await requireElement(in: window, label: "Update Hermes Agent")
+        let update = try await requireElement(in: window, label: "Update to v0.21.7")
         XCTAssertTrue(HostedAccessibility.activate(update))
-        let start = try await alert("Update Hermes Agent?")
-        XCTAssertTrue(HostedAccessibility.tap("Update", in: start))
         let install = try await alert("Install Hermes Agent update?")
         XCTAssertTrue(HostedAccessibility.tap("Install", in: install))
 
@@ -293,7 +323,7 @@ final class UpdateSummaryTests: APIClientTestCase {
         let performed = LockedTestValue<[String]>([])
         let (window, updates) = try await hostUpdating(waiting, performed: performed)
         _ = try await requireElement(in: window, "The waiting update's elapsed time counts to now") {
-            $0.accessibilityLabel?.hasSuffix(" · 1h 1m 40s") == true || $0.accessibilityLabel?.hasSuffix(" · 1h 1m 41s") == true
+            $0.accessibilityLabel?.hasSuffix(" · 1:01:40") == true || $0.accessibilityLabel?.hasSuffix(" · 1:01:41") == true
         }
         let chips = HostedAccessibility.elements(in: window).filter { HostedAccessibility.identifier(of: $0) == "updating-restart-wait" }
         let waits = try XCTUnwrap(waiting["restart_waiting_for"] as? [[String: Any]])
@@ -301,11 +331,15 @@ final class UpdateSummaryTests: APIClientTestCase {
         _ = try await requireElement(in: window, label: "Restart later")
         attachHostedScreenshot(window, name: "updating-gateway-wait")
 
+        let record = try XCTUnwrap(updates.updating)
+        let restartAction = try XCTUnwrap(record.actions.first { $0.id == actionID })
         let restart = try await requireElement(in: window, label: "Restart now")
         XCTAssertTrue(restart.accessibilityTraits.contains(.button))
         XCTAssertTrue(HostedAccessibility.activate(restart))
-        try await pollUntil { performed.value == [actionID] }
+        // The action rereads the inbox after its write; wait until it finishes, so that read never outlives this test.
+        try await pollUntil { performed.value == [actionID] && !updates.isPerforming(restartAction, for: record) }
         XCTAssertEqual(performed.value, [actionID])
+        XCTAssertNil(updates.lastError)
         XCTAssertEqual(updates.updating?.id, recordID)
     }
 
@@ -345,7 +379,7 @@ final class UpdateSummaryTests: APIClientTestCase {
         offline.value = true
         await updates.refresh()
         await updates.refresh()
-        _ = try await requireElement(in: window, label: "Server offline, reconnecting (attempt 2)")
+        _ = try await requireElement(in: window, label: "Server offline, reconnecting · try 2")
         XCTAssertNotNil(HostedAccessibility.element(in: window, identifier: "updating-step-download"), "The timeline stays up")
     }
 
@@ -485,61 +519,21 @@ final class UpdateSummaryTests: APIClientTestCase {
         return (window, updates)
     }
 
-    /// TAL-2248: Each summary presents once over Settings and dismisses back to it.
-    @MainActor
-    private func assertSystemSummaryPresentsOverSettings(index: Int, name: String, size: CGSize) async throws {
-        let system = try SystemSettingsFixture(test: self)
-        let (window, settings) = try await system.present(size: size)
-        defer { system.close(window) }
-        func chain() -> String {
-            var controller = window.rootViewController
-            var names: [String] = []
-            while let next = controller?.presentedViewController {
-                names.append("\(type(of: next))\(next === settings ? " (Settings)" : "")")
-                controller = next
-            }
-            return names.joined(separator: " > ")
-        }
-        let buttons = HostedAccessibility.elements(in: window, labelContaining: "Summarize with AI")
-        let button = try XCTUnwrap(buttons.dropFirst(index).first)
-        XCTAssertTrue(HostedAccessibility.activate(button))
-        let loaded = await awaitElement(in: window, label: "Chats open faster.")
-        XCTAssertNotNil(loaded, "\(name)'s summary loads: \(chain())")
-        let summary = try XCTUnwrap(settings.presentedViewController, "\(name)'s summary presents over Settings: \(chain())")
-        // The presentation's own record once its transition ends: Settings and the summary stay up, nothing leaves.
-        let presented = await awaitCondition { summary.transitionCoordinator == nil && settings.transitionCoordinator == nil }
-        XCTAssertTrue(presented, "\(name)'s summary finishes presenting: \(chain())")
-        XCTAssertTrue(window.rootViewController?.presentedViewController === settings, "Settings closed: \(chain())")
-        XCTAssertTrue(settings.presentedViewController === summary, "\(name)'s summary was replaced: \(chain())")
-        XCTAssertFalse(settings.isBeingDismissed || summary.isBeingDismissed, "\(name)'s summary or Settings is closing: \(chain())")
-        XCTAssertNil(summary.presentedViewController, "Exactly one summary sheet presents")
-        XCTAssertNotNil(HostedAccessibility.element(in: window, label: "What's new in \(name)"))
-
-        try HostedAccessibility.activate(XCTUnwrap(HostedAccessibility.toolbarAction("Done", in: window)))
-        let dismissed = await awaitCondition { settings.presentedViewController == nil }
-        XCTAssertTrue(dismissed, "Done dismisses \(name)'s summary")
-        XCTAssertTrue(window.rootViewController?.presentedViewController === settings, "Done leaves Settings open")
-        XCTAssertEqual(system.checks.value, 1, "Opening System checks for updates once, not once per row")
-    }
-
-    /// TAL-2248: Check Now and Update present their alerts over Settings, once, and cancelling leaves Settings open.
+    /// TAL-2248: Check presents its alert over Settings, once, and dismissing it leaves Settings open.
     @MainActor
     func testSystemAlertsPresentOverSettingsOnce() async throws {
         let system = try SystemSettingsFixture(test: self)
         for size in [HostedSize.phone, HostedSize.duoInner] {
             let (window, settings) = try await system.present(size: size)
-            for (control, cancel) in [(SettingsIndex.systemCheckNow.title, "Dismiss"), (SettingsIndex.systemUpdate.title, "Cancel")] {
-                let button = try await requireElement(in: window, label: control)
-                XCTAssertTrue(HostedAccessibility.activate(button))
-                _ = await awaitCondition { settings.presentedViewController is UIAlertController }
-                let alert = try XCTUnwrap(settings.presentedViewController as? UIAlertController,
-                                          "\(control)'s alert presents over Settings")
-                XCTAssertTrue(HostedAccessibility.tap(cancel, in: alert))
-                let dismissed = await awaitCondition { settings.presentedViewController == nil && alert.presentingViewController == nil }
-                XCTAssertTrue(dismissed, "\(control)'s alert presents once")
-                XCTAssertTrue(window.rootViewController?.presentedViewController === settings, "\(control)'s alert leaves Settings open")
-                XCTAssertFalse(settings.isBeingDismissed, "\(control)'s alert closes Settings")
-            }
+            let button = try await requireElement(in: window, label: SettingsIndex.systemCheckNow.title)
+            XCTAssertTrue(HostedAccessibility.activate(button))
+            _ = await awaitCondition { settings.presentedViewController is UIAlertController }
+            let alert = try XCTUnwrap(settings.presentedViewController as? UIAlertController, "Check's alert presents over Settings")
+            XCTAssertTrue(HostedAccessibility.tap("Dismiss", in: alert))
+            let dismissed = await awaitCondition { settings.presentedViewController == nil && alert.presentingViewController == nil }
+            XCTAssertTrue(dismissed, "Check's alert presents once")
+            XCTAssertTrue(window.rootViewController?.presentedViewController === settings, "Check's alert leaves Settings open")
+            XCTAssertFalse(settings.isBeingDismissed, "Check's alert closes Settings")
             system.close(window)
         }
     }
@@ -553,8 +547,8 @@ final class UpdateSummaryTests: APIClientTestCase {
         }
         let (window, _) = try await system.present(size: HostedSize.phone)
         defer { system.close(window) }
-        let status = try XCTUnwrap(HostedAccessibility.element(in: window, identifier: "settings-system-status-web")?.accessibilityValue)
-        XCTAssertTrue(status.contains("Needs Agent v0.23.4–v0.23.6"), status)
+        _ = try await requireElement(in: window, label: "0.0.1 · web-v1.19.0 available")
+        _ = try await requireElement(in: window, label: "Needs Agent v0.23.4–v0.23.6")
         attachHostedScreenshot(window, name: "web-agent-boundary")
         let install = try await requireElement(in: window, label: "Install 1.18.0")
         XCTAssertTrue(HostedAccessibility.activate(install))
@@ -574,10 +568,8 @@ final class UpdateSummaryTests: APIClientTestCase {
         }
         let (window, settings) = try await system.present(size: HostedSize.phone)
         defer { system.close(window) }
-        let update = try await requireElement(in: window, label: SettingsIndex.systemUpdate.title)
+        let update = try await requireElement(in: window, label: "Update to web-v1.19.0")
         XCTAssertTrue(HostedAccessibility.activate(update))
-        let start = await presentedAlert(in: window)
-        XCTAssertTrue(HostedAccessibility.tap("Update", in: try XCTUnwrap(start)))
         _ = await awaitCondition { (settings.presentedViewController as? UIAlertController)?.title == "Install Talaria Web update?" }
         let consent = try XCTUnwrap(settings.presentedViewController as? UIAlertController)
         XCTAssertEqual(consent.message, message)
@@ -614,15 +606,13 @@ final class UpdateSummaryTests: APIClientTestCase {
         }
         let (window, settings) = try await system.present(size: HostedSize.phone)
         defer { system.close(window) }
-        let update = try await requireElement(in: window, label: SettingsIndex.systemUpdate.title)
+        let update = try await requireElement(in: window, label: "Update to 0.0.2")
         attachHostedScreenshot(window, name: "web-update-before")
         XCTAssertTrue(HostedAccessibility.activate(update))
-        let firstAlert = await presentedAlert(in: window)
-        XCTAssertTrue(HostedAccessibility.tap("Update", in: try XCTUnwrap(firstAlert)))
 
         let action = try await requireElement(in: window, label: "Update anyway")
         let message = try XCTUnwrap(offer["message"] as? String)
-        XCTAssertEqual(HostedAccessibility.element(in: window, identifier: "settings-system-status-update")?.accessibilityValue, message)
+        XCTAssertNotNil(HostedAccessibility.element(in: window, label: message), "The row names the refusal")
         attachHostedScreenshot(window, name: "web-update-offered")
         XCTAssertTrue(HostedAccessibility.activate(action))
         let presented = await presentedAlert(in: window)
@@ -639,9 +629,7 @@ final class UpdateSummaryTests: APIClientTestCase {
         let confirmed = await presentedAlert(in: window)
         XCTAssertTrue(HostedAccessibility.tap("Update anyway", in: try XCTUnwrap(confirmed)))
         let refusedMessage = try XCTUnwrap(refusal["message"] as? String)
-        let settled = await awaitCondition {
-            HostedAccessibility.element(in: window, identifier: "settings-system-status-update")?.accessibilityValue == refusedMessage
-        }
+        let settled = await awaitCondition { HostedAccessibility.element(in: window, label: refusedMessage) != nil }
         XCTAssertTrue(settled)
         XCTAssertEqual(tokens.value, ["", token])
         XCTAssertNil(HostedAccessibility.element(in: window, label: "Update anyway"))
@@ -656,7 +644,8 @@ final class UpdateSummaryTests: APIClientTestCase {
         private let server: URL
         private unowned let test: UpdateSummaryTests
 
-        init(test: UpdateSummaryTests, check: String = Self.defaultCheck, apply: ((DeferredMockURLProtocol) -> Void)? = nil) throws {
+        init(test: UpdateSummaryTests, check: String = Self.defaultCheck, notifications: String? = nil,
+             apply: ((DeferredMockURLProtocol) -> Void)? = nil) throws {
             self.test = test
             fixture = try FixtureApp(for: test)
             let host = "system-summary-\(UUID().uuidString.lowercased()).test"
@@ -671,6 +660,7 @@ final class UpdateSummaryTests: APIClientTestCase {
                 case (_, "/api/updates/summary"): request.complete(withJSON: UpdateSummaryTests.sectionsJSON)
                 case (_, "/api/settings"): request.complete(withJSON: #"{ "webui_version": "0.0.1" }"#)
                 case ("POST", "/api/updates/apply") where apply != nil: apply?(request)
+                case (_, "/api/update-notifications") where notifications != nil: request.complete(withJSON: notifications ?? "")
                 default: request.complete(withJSON: "{}")
                 }
             }, forHost: host)
@@ -689,8 +679,8 @@ final class UpdateSummaryTests: APIClientTestCase {
                      "target_version": "v0.21.7", "summary_available": true } }
         """#
 
-        /// Hosts Settings > System in its sheet and waits until both rows offer their summary.
-        func present(size: CGSize) async throws -> (UIWindow, UIViewController) {
+        /// Hosts Settings > System in its sheet and waits until `summaries` rows offer What's new.
+        func present(size: CGSize, summaries: Int = 2) async throws -> (UIWindow, UIViewController) {
             checks.value = 0
             let window = try test.hostWindow(Color.clear.sheet(isPresented: .constant(true)) {
                 NavigationStack {
@@ -700,7 +690,8 @@ final class UpdateSummaryTests: APIClientTestCase {
             let presented = await test.presentedController(in: window)
             let settings = try XCTUnwrap(presented, "Settings presents")
             let offered = await test.awaitCondition {
-                HostedAccessibility.elements(in: window, labelContaining: "Summarize with AI").count == 2
+                checks.value > 0 && HostedAccessibility.elements(in: window, labelContaining: "What's new in ").count == summaries
+                    && HostedAccessibility.element(in: window, label: "Talaria Web") != nil
             }
             XCTAssertTrue(offered, "Elements: \(HostedAccessibility.labels(in: window))")
             return (window, settings)
@@ -712,20 +703,22 @@ final class UpdateSummaryTests: APIClientTestCase {
         }
     }
 
-    func testTheSheetNamesEachTargetAndFormatsAKnownRange() {
-        XCTAssertEqual(UpdateSummaryRequest(target: .agent).name, "Hermes Agent")
-        XCTAssertEqual(UpdateSummaryRequest(target: .webui).name, "Talaria Web")
+    func testTheSummaryFormatsAKnownRange() {
         XCTAssertEqual(versionRange("v2026.9.24", "v0.21.7"), "v2026.9.24 → v0.21.7")
         XCTAssertNil(versionRange("v2026.9.24", nil))
     }
 
-    func testTheAgentRowWordsEveryServerState() throws {
-        let status = { (json: String) in try UpdateNote(agent: Self.target(json)).text }
-        XCTAssertEqual(try status(#"{ "state": "release_ready", "target_version": "v0.21.7" }"#), "v0.21.7 available")
-        XCTAssertEqual(try status(#"{ "state": "commits_behind", "behind": 14 }"#), "14 commits behind")
-        XCTAssertEqual(try status(#"{ "state": "up_to_date", "behind": 0 }"#), "Up to date")
-        XCTAssertEqual(try status(#"{ "state": "off", "behind": 0 }"#), "Update checks are off")
-        XCTAssertEqual(try status(#"{ "behind": null }"#), "Unknown")
+    func testTheVersionLineWordsEveryServerState() throws {
+        let line = { (json: String) in try ComponentUpdateLine(version: "0.0.1", info: Self.target(json)).text }
+        XCTAssertEqual(try line(#"{ "state": "release_ready", "can_apply": true, "target_version": "v0.21.7" }"#), "0.0.1 · v0.21.7 available")
+        XCTAssertEqual(try line(#"{ "state": "finish", "can_apply": true, "behind": 0 }"#), "0.0.1 · Update available")
+        // Only an update the server can apply is available; the rest wait on the server, as Check words them.
+        XCTAssertEqual(try line(#"{ "state": "release_ready", "can_apply": false, "target_version": "v0.21.7" }"#),
+                       "0.0.1 · Update on the server")
+        XCTAssertEqual(try line(#"{ "state": "manual" }"#), "0.0.1 · Update on the server")
+        XCTAssertEqual(try line(#"{ "state": "off", "behind": 0 }"#), "0.0.1 · Update checks are off")
+        XCTAssertTrue(try ComponentUpdateLine(version: "0.0.1", info: Self.target(#"{ "state": "up_to_date" }"#)).isUpToDate)
+        XCTAssertEqual(try line(#"{ "behind": null }"#), "0.0.1")
     }
 }
 

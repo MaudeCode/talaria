@@ -89,11 +89,18 @@ export function UpdateNotificationProvider({ children }: { children: ReactNode }
   // The record whose dialog is open. The server opens it (`presents_dialog`); it stays open on that record until the
   // record's `dialog_close` lets the user close it, or closes it by itself.
   const [following, setFollowing] = useState<string | null>(null)
+  // The record whose running dialog the user hid (device-local): the update goes on and stays in Notifications.
+  const [hidden, setHidden] = useState<string | null>(null)
   const tabUpdate = notifications.data?.tab_update ?? null
   const tabJoinedAt = notifications.data?.tab_joined_at ?? null
   const records = (() => { const rows = notifications.data?.notifications ?? []; return tabUpdate && !rows.some((row) => row.id === tabUpdate.id) ? [tabUpdate, ...rows] : rows })()
   const started = tracking && tabUpdate?.target === tracking.target && (tabUpdate.id === tracking.notificationId || recordKey(tabUpdate, tabJoinedAt) !== tracking.baseline) ? tabUpdate : null
-  const presenting = (tabUpdate?.presents_dialog ? tabUpdate : null) ?? records.find((row) => row.presents_dialog) ?? null
+  // A hidden record comes back once it stops running: the dialog follows it again, so its outcome shows and closes
+  // as its `dialog_close` says (the server stops presenting terminal outcomes by itself).
+  const hiddenRow = hidden === null ? null : records.find((row) => row.id === hidden) ?? null
+  if (hiddenRow && !hiddenRow.active) { setHidden(null); setFollowing(hiddenRow.id) }
+  const presents = (row: typeof tabUpdate): row is NonNullable<typeof tabUpdate> => row !== null && row.presents_dialog && row.id !== hidden
+  const presenting = (presents(tabUpdate) ? tabUpdate : null) ?? records.find(presents) ?? null
   // Once the record this tab started arrives, or the server presents one, the dialog follows that record.
   const opened = (started ?? presenting)?.id ?? null
   if (opened !== null && opened !== following) setFollowing(opened)
@@ -112,6 +119,7 @@ export function UpdateNotificationProvider({ children }: { children: ReactNode }
   const progress: UpdateProgress = ({
     begin: (target) => {
       setFollowing(null)
+      setHidden(null)
       setTracking({ target, baseline: recordKey(tabUpdate, tabJoinedAt), notificationId: null, lostAt: null, message: null })
       void qc.invalidateQueries({ queryKey: keys.updateNotifications })
     },
@@ -303,6 +311,7 @@ export function UpdateNotificationProvider({ children }: { children: ReactNode }
       onAction={(actionId) => { if (dialogRow) action.mutate({ id: dialogRow.id, actionId }) }}
       onCheckAgain={() => { void notifications.refetch() }}
       onClose={closeDialog}
+      onHide={() => { setHidden(dialogRowId); closeDialog() }}
     />}
     <ServerStoppedOverlay suppressed={dialogTarget !== null || notifications.data?.notifications.some((row) => row.active && row.target === 'webui') === true} />
     <BaseDialog.Root open={open} onOpenChange={setOpen}>

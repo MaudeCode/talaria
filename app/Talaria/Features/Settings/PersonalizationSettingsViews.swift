@@ -94,7 +94,7 @@ struct NotificationsHapticsSettingsView: View {
         SettingsCategoryPage(category: .notificationsAndHaptics) {
             SettingsSection(content: {
                 SettingsStatusRow(
-                    title: SettingsIndex.notificationsPushNotifications.title, systemImage: "app.badge",
+                    title: SettingsIndex.notificationsPushNotifications.title, systemImage: "bell.and.waves.left.and.right",
                     status: push?.word ?? "", tone: push?.tone ?? .secondary,
                     action: push?.action.map { action in
                         SettingsStatusRow.Action(title: action.title, systemImage: action.systemImage) {

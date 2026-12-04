@@ -20,8 +20,8 @@ on:
       full:
         type: boolean
         default: false
-      # A pull request's Playwright plan (TAL-2391, scripts/web_browser_plan.py): `specs` runs browser_specs in one job.
-      # Every shard runs only on a full run.
+      # A pull request's Playwright plan (TAL-2391, scripts/web_browser_plan.py): browser_specs, the changed specs of a
+      # `specs` or `full` plan, run in one job. Every shard runs only on a full run.
       browser:
         type: string
         default: full
@@ -380,10 +380,10 @@ jobs:
           shard: ${{ matrix.shard }}/6
           name: ${{ matrix.shard }}
 
-  # A pull request whose only browser inputs are independent spec files runs those files on both projects in one job
-  # (TAL-2391), under a name of its own. A full run's shards already cover them.
+  # A pull request runs the spec files it changed on both projects in one job (TAL-2391), under a name of its own, also
+  # when other browser inputs make its plan full: only a full run runs the shards (TAL-2828), which already cover them.
   frontend-e2e-specs:
-    if: inputs.frontend && !inputs.full && inputs.browser == 'specs'
+    if: inputs.frontend && !inputs.full && inputs.browser_specs != '[]'
     name: frontend / changed e2e specs
     runs-on: ubuntu-latest
     # At most ten spec files after the same setup as a shard, which runs about thirty.

@@ -25,7 +25,8 @@ struct SettingsNavigation<Root: View, Page: View>: View {
         HStack(spacing: 0) {
             if regular {
                 NavigationStack { closable(root(selection(regular: true), search)) }
-                    .frame(width: 300)
+                    .environment(\.sidebarSelectionFill, Color(.secondarySystemFill))
+                    .frame(width: 270)
                 Divider().ignoresSafeArea()
             }
             NavigationStack(path: regular ? Binding { openPath } set: { path = $0.isEmpty ? [openPath[0]] : $0 } : $path) {
@@ -195,7 +196,7 @@ struct SettingsView: View {
             SettingsItemRow(title: category.title, value: state?.isChip == false ? state?.text : nil) {
                 SettingsIconTile(systemImage: category.systemImage)
             } badges: {
-                if let state, state.isChip { SettingsStatusPill(label: state.text, tint: state.tint) }
+                if let state, state.isChip { SettingsStatusPill(label: state.text, tint: state.tint, showsDot: category == .system) }
             }
         }
         .accessibilityLabel(category.title)

@@ -102,7 +102,7 @@
       {
         "id": "restart_gateway_now-1efb6078db48-1",
         "label": "Restart now",
-        "style": "destructive",
+        "style": "primary",
         "acknowledges": false
       }
     ],

@@ -1,0 +1,37 @@
+{
+  "entries": [
+    {
+      "category": "Changed",
+      "summary": "Settings \u203a System opens with one row each for Talaria Web and Hermes Agent, showing the installed version, what is available, What's new and Update, with the update switches grouped below.",
+      "highlight": true,
+      "components": [
+        "app"
+      ],
+      "announce": false
+    },
+    {
+      "category": "Changed",
+      "summary": "The Updating sheet in the App and the Updating dialog on Web draw one timeline with larger step marks, round icon actions and a large finished check, and Web's dialog can be hidden while the update keeps running.",
+      "highlight": false,
+      "components": [
+        "app",
+        "web"
+      ],
+      "announce": false
+    },
+    {
+      "category": "Changed",
+      "summary": "Follow every step of a Talaria or Agent update, in a cleaner Settings.",
+      "highlight": false,
+      "components": [
+        "app",
+        "web"
+      ],
+      "announcement": {
+        "title": "Updates you can watch",
+        "description": "Follow every step of a Talaria or Agent update, in a cleaner Settings.",
+        "icon": "settings"
+      }
+    }
+  ]
+}
