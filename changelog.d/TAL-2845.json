@@ -1,0 +1,11 @@
+{
+  "entries": [
+    {
+      "category": "Changed",
+      "summary": "Settings shows where each section stands beside it, such as the theme, default model, enabled tools and a waiting update, and opens pages beside the list on iPad and the unfolded iPhone Duo.",
+      "highlight": false,
+      "components": ["app"],
+      "announce": false
+    }
+  ]
+}

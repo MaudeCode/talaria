@@ -238,6 +238,11 @@ extension APIClient {
         try await send(endpoint: .settings, method: "GET")
     }
 
+    /// TAL-2845: the Settings root rows' state. An older server answers 404.
+    public func settingsOverview() async throws -> SettingsOverview {
+        try await send(endpoint: .settingsOverview, method: "GET")
+    }
+
     public func updatesCheck() async throws -> UpdatesCheckResponse {
         try await send(endpoint: .updatesCheck, method: "GET")
     }

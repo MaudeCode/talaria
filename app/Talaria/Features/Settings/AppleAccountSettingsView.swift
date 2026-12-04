@@ -2,21 +2,17 @@ import AuthenticationServices
 import SwiftUI
 import TalariaKit
 
-/// The one account row above the Settings category directory: Sign in with
-/// Apple for both iCloud Sync (TAL-91) and Talaria Relay (TAL-97).
+/// The Apple account row in the Settings root's This iPhone group: Sign in with Apple for both iCloud Sync (TAL-91) and
+/// Talaria Relay (TAL-97), with its sign-in state at the right (TAL-2845).
 struct AppleAccountSettingsRow: View {
     private var coordinator = ConfigurationSyncCoordinator.shared
 
     var body: some View {
         SettingsItemRow(
             title: String(localized: "Apple account"),
-            subtitle: coordinator.isSignedInWithApple ? coordinator.status.summary
-                : String(localized: "Sign in for iCloud sync, remote Live Activities, and alerts")
+            value: coordinator.isSignedInWithApple ? String(localized: "Signed in") : String(localized: "Off")
         ) {
-            Image(systemName: "apple.logo")
-                .frame(width: 40, height: 40)
-                .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
-                .accessibilityHidden(true)
+            SettingsIconTile(systemImage: "apple.logo")
         }
         .task { coordinator.adoptRelayIdentityIfNeeded() }
     }

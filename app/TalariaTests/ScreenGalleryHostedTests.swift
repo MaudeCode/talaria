@@ -737,8 +737,13 @@ final class ScreenGalleryHostedTests: XCTestCase {
     }
 
     func testSettingsRootAndAccounts() async throws {
-        try await page("settings", title: "Settings") {
-            SettingsView(server: server, selection: .constant(nil))
+        // The modal's own navigation: the list alone at compact width, beside its first page on the unfolded Duo.
+        try await page("settings", title: "Settings", wrapsNavigation: false) {
+            SettingsNavigation(path: .constant([]), close: {}) { selection, search in
+                SettingsView(server: self.server, selection: selection, navigationSearch: search)
+            } page: { pane in
+                SettingsPaneView(authManager: self.fixture.environment.authManager, server: self.server, pane: pane)
+            }
         }
         try await page("settings-user-profile", title: "User profile") {
             SettingsPaneView(authManager: fixture.environment.authManager, server: server, pane: .userProfile)

@@ -8,6 +8,25 @@ import Observation
 public final class ServerSettingsStore {
     public private(set) var confirmedSettings: SettingsResponse?
     public private(set) var toolsetCatalog: ToolsetsCatalog?
+    /// TAL-2845: the Settings root rows' server state, moved by the user's own toolset and update-check choices until
+    /// the server's next overview counts them (optimistic update with rollback); nil until read and on an older server.
+    public var overview: SettingsOverview? {
+        guard var result = confirmedOverview else { return nil }
+        // Each available toolset the user has turned on or off since the overview was read moves the count by one; a
+        // refused choice leaves the toolset as the overview saw it, so the count follows the switch back.
+        if let catalog = toolsetCatalog, let counted = overviewCountedToolsets {
+            let delta = catalog.toolsets.filter { $0.available == true }.reduce(0) { sum, choice in
+                sum + (isToolsetEnabled(choice) ? 1 : 0) - (counted.contains(choice.name) ? 1 : 0)
+            }
+            result.toolsEnabled = result.toolsEnabled.map { $0 + delta }
+        }
+        // With update checks off the server reports no pending update.
+        if settings?.checkForUpdates == false { result.updatePending = false }
+        return result
+    }
+    private var confirmedOverview: SettingsOverview?
+    /// The toolsets that were on when the overview was read: the base the user's later choices move the count from.
+    private var overviewCountedToolsets: Set<String>?
     public private(set) var errorMessage: String?
     public private(set) var isLoading = false
 
@@ -15,6 +34,7 @@ public final class ServerSettingsStore {
     private var toolsetOverrides: [String: (id: UUID, enabled: Bool)] = [:]
     private var unresolved: [UUID: PartialKeyPath<ServerSettingsStore>] = [:]
     private var toolsetGeneration = 0
+    private var overviewGeneration = 0
     private var generation = 0
     private var pendingWrites = 0
     private var didLoad = false
@@ -79,6 +99,20 @@ public final class ServerSettingsStore {
         return response
     }
 
+    /// The root reads this on appear and on return from a page. A failed read keeps the last values and shows no error:
+    /// they decorate rows that still open their pages.
+    public func loadOverview() async {
+        overviewGeneration += 1
+        let current = overviewGeneration
+        guard let result = try? await client.settingsOverview(), overviewGeneration == current else { return }
+        confirmedOverview = result
+        overviewCountedToolsets = toolsetCatalog.map(Self.toolsetsOn)
+    }
+
+    private static func toolsetsOn(_ catalog: ToolsetsCatalog) -> Set<String> {
+        Set(catalog.toolsets.filter { $0.available == true && $0.selected == true }.map(\.name))
+    }
+
     private func loadToolsets() async {
         toolsetGeneration += 1
         let current = toolsetGeneration
@@ -86,6 +120,8 @@ public final class ServerSettingsStore {
             let catalog = try await client.toolsetDefaults()
             guard toolsetGeneration == current else { return }
             toolsetCatalog = catalog
+            // An overview read before the catalog arrived counted the toolsets this catalog shows on.
+            if confirmedOverview != nil, overviewCountedToolsets == nil, let catalog { overviewCountedToolsets = Self.toolsetsOn(catalog) }
             clearResolvedOverrides(for: \.toolsetCatalog)
         } catch {
             guard toolsetGeneration == current, !APIError.isCancellation(error) else { return }
@@ -241,4 +277,12 @@ public final class ServerSettingsStore {
     private func clearResolvedOverrides(for snapshot: PartialKeyPath<ServerSettingsStore>) {
         for (id, source) in unresolved where source == snapshot { clearOverride(id) }
     }
+}
+
+/// TAL-2845: `GET /api/settings/overview`. Every field is optional, so a missing one shows no value.
+public struct SettingsOverview: Decodable, Equatable, Sendable {
+    public var defaultModelLabel: String?
+    public var providersConfigured: Int?
+    public var toolsEnabled: Int?
+    public var updatePending: Bool?
 }

@@ -42,7 +42,7 @@ FIXTURE_READERS = {
             "connectors.json", "cron-completion-notifications.json", "decision-review.json", "delegation-status.json",
             "delivered-html-media.json", "execution-modes.json", "fallback-check.json", "gateway-owner.json", "model-confirmation.json", "profile-create.json", "proposal.json",
             "provider-quotas.json", "relay-server-notice-push.json", "relay-session-started-push.json", "running-subagent.json",
-            "settings-model-picker.json", "show.json", "terminal-view.json", "tool-approval-and-agents.json",
+            "settings-model-picker.json", "settings-overview.json", "show.json", "terminal-view.json", "tool-approval-and-agents.json",
             "unread-from-message.json", "update-notifications.json", "update-progress.json", "updates-check.json", "vault-prompts.json",
             "web-feedback.json", "web-native-work.json", "web-reactions.json", "web-session.json",
             "web-update-agent-boundary.json", "web-update-interrupt.json"},

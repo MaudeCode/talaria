@@ -355,6 +355,11 @@ public actor APIClient {
             )
         }
 
+        if method != "GET" && method != "HEAD" {
+            // Observers update SwiftUI state, so they hear it on the main actor.
+            let server = baseURL
+            await MainActor.run { NotificationCenter.default.post(name: .talariaServerWriteCompleted, object: server) }
+        }
         return (data, httpResponse)
     }
 

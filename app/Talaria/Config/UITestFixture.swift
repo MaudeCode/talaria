@@ -535,6 +535,8 @@ final class UITestFixtureURLProtocol: URLProtocol {
     static var activeFixtureProfile: String { profileState.withLock { $0.active } }
     private static let serverSettings = OSAllocatedUnfairLock(initialState: [String: JSONValue]())
     private static let serverUpdate = OSAllocatedUnfairLock<FixtureServerUpdate?>(initialState: nil)
+    /// The component a finished synthetic update installed, which the update check and Settings then report current.
+    private static var installedServerUpdate: String? { serverUpdate.withLock { $0?.stage == .finished ? $0?.target : nil } }
     private static let modelPreferences = OSAllocatedUnfairLock(initialState: (favorites: ["fixture-provider": Set(["fixture-model"])], hidden: [String: Set<String>]()))
     private static let auxiliarySelections = OSAllocatedUnfairLock(initialState: [String: (model: String?, provider: String?, effort: String?, writesReasoning: Bool)]())
     private static let reasoningDefaults = OSAllocatedUnfairLock(initialState: (effort: "medium", thinking: true))
@@ -1546,7 +1548,7 @@ final class UITestFixtureURLProtocol: URLProtocol {
                 "files": ["agent", "webui", "gateway", "bootstrap"].map { ["id": $0, "exists": $0 != "bootstrap"] as [String: Any] }
             ])
         case "/api/updates/check":
-            let installed = serverUpdate.withLock { $0?.stage == .finished ? $0?.target : nil }
+            let installed = installedServerUpdate
             return json([
                 "webui": ["state": installed == "webui" ? "up_to_date" : "release_ready", "can_apply": installed != "webui", "behind": 1,
                           "current_version": "0.0.1-fixture", "target_version": "0.0.2-fixture", "summary_available": true,
@@ -1557,8 +1559,12 @@ final class UITestFixtureURLProtocol: URLProtocol {
                     : ["state": "up_to_date", "current_version": "0.0.1-fixture", "summary_available": false,
                        "latest_release_tag": "v0.0.3-fixture", "latest_release_tag_distinct": true]
             ])
+        case "/api/settings/overview":
+            // TAL-2845: the Settings root rows' state, agreeing with the fixture's update check and provider list.
+            return json(["default_model_label": "Fixture Model", "providers_configured": 1, "tools_enabled": 3,
+                         "update_pending": installedServerUpdate != "webui"])
         case "/api/settings":
-            let installed = serverUpdate.withLock { $0?.stage == .finished ? $0?.target : nil }
+            let installed = installedServerUpdate
             return serverSettings.withLock { settings in
                 if settings.isEmpty {
                     settings = [

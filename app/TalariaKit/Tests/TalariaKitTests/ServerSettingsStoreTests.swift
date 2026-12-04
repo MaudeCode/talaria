@@ -70,15 +70,21 @@ final class ServerSettingsStoreTests: XCTestCase {
             case ("PUT", "/api/toolsets/defaults"):
                 _ = writes.append(request)
                 arrived.fulfill()
+            case ("GET", "/api/settings/overview"):
+                // The server counts web once a read shows the timed-out write was stored.
+                request.complete(withJSON: #"{"tools_enabled":\#(reads.value >= 2 ? 2 : 1)}"#)
             default:
                 request.complete(withJSON: "{}", statusCode: 404)
             }
         }
         await model.loadIfNeeded()
+        await model.loadOverview()
         let web = try XCTUnwrap(model.toolsetCatalog?.toolsets.first { $0.name == "web" })
         XCTAssertFalse(model.isToolsetEnabled(web))
+        XCTAssertEqual(model.overview?.toolsEnabled, 1)
         let write = model.setToolsetDefault(name: web.name, enabled: true)
         XCTAssertTrue(model.isToolsetEnabled(web), "The toggle moves before any server response")
+        XCTAssertEqual(model.overview?.toolsEnabled, 2, "The Settings root's Tools count moves with the toggle")
         await fulfillment(of: [arrived], timeout: 10)
         guard writes.count == 1 else { return XCTFail("Expected one toolset write") }
         let put = writes.request(at: 0)
@@ -92,9 +98,67 @@ final class ServerSettingsStoreTests: XCTestCase {
         XCTAssertEqual(body, ["name": .string("web"), "enabled": .bool(true)])
         let confirmed = try XCTUnwrap(model.toolsetCatalog?.toolsets.first { $0.name == "web" })
         XCTAssertEqual(model.isToolsetEnabled(confirmed), !refused)
+        XCTAssertEqual(model.overview?.toolsEnabled, refused ? 1 : 2, "The count rolls back or converges on the server's")
         XCTAssertNotNil(model.errorMessage)
         XCTAssertEqual(reads.value, refused ? 1 : 2)
         XCTAssertEqual(writes.count, 1)
+    }
+
+    func testToolsCountFollowsTheLatestChoiceUntilTheServerCountsIt() async throws {
+        let catalog = String(decoding: try sharedContractFixture("toolsets"), as: UTF8.self)
+        var saved = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(catalog.utf8)) as? [String: Any])
+        var rows = try XCTUnwrap(saved["toolsets"] as? [[String: Any]])
+        rows[try XCTUnwrap(rows.firstIndex { $0["name"] as? String == "web" })]["selected"] = true
+        saved["toolsets"] = rows
+        let webOn = String(decoding: try JSONSerialization.data(withJSONObject: saved), as: UTF8.self)
+        // The fixture has file on and web off; the server counts web once a write turns it on.
+        let overviews = LockedTestValue([#"{"tools_enabled":1,"update_pending":true}"#, nil, #"{"tools_enabled":2}"#])
+        let writes = DeferredRequests()
+        let model = store(acceptsToolsets: true) { request in
+            switch (request.request.httpMethod, request.request.url?.path) {
+            case ("GET", "/api/settings"), ("POST", "/api/settings"): request.complete(withJSON: self.initial)
+            case ("GET", "/api/toolsets/defaults"): request.complete(withJSON: catalog)
+            case ("PUT", "/api/toolsets/defaults"): _ = writes.append(request)
+            case ("GET", "/api/settings/overview"):
+                let answer = overviews.value.isEmpty ? nil : overviews.value.removeFirst()
+                request.complete(withJSON: answer ?? "{}", statusCode: answer == nil ? 503 : 200)
+            default: request.complete(withJSON: "{}", statusCode: 404)
+            }
+        }
+        await model.loadIfNeeded()
+        await model.loadOverview()
+        XCTAssertEqual(model.overview?.toolsEnabled, 1)
+
+        // On, then off before the first write answers; the server refuses the first and accepts the second.
+        let on = model.setToolsetDefault(name: "web", enabled: true)
+        XCTAssertEqual(model.overview?.toolsEnabled, 2, "The count moves with the switch")
+        let off = model.setToolsetDefault(name: "web", enabled: false)
+        XCTAssertEqual(model.overview?.toolsEnabled, 1)
+        try await waitUntil { writes.count >= 1 }
+        writes.request(at: 0).complete(withJSON: #"{"error":"Owner only"}"#, statusCode: 403)
+        await on.value
+        XCTAssertEqual(model.overview?.toolsEnabled, 1, "A refused earlier write leaves the count on the latest choice")
+        try await waitUntil { writes.count >= 2 }
+        writes.request(at: 1).complete(withJSON: catalog)
+        await off.value
+        XCTAssertEqual(model.overview?.toolsEnabled, 1)
+
+        // An accepted write keeps counting while the next read fails, and a confirming read replaces it.
+        let accepted = model.setToolsetDefault(name: "web", enabled: true)
+        try await waitUntil { writes.count >= 3 }
+        writes.request(at: 2).complete(withJSON: webOn)
+        await accepted.value
+        XCTAssertEqual(model.overview?.toolsEnabled, 2)
+        await model.loadOverview()
+        XCTAssertEqual(model.overview?.toolsEnabled, 2, "A failed read keeps the accepted count")
+        await model.loadOverview()
+        XCTAssertEqual(model.overview?.toolsEnabled, 2, "The server's count replaces the choice, never adds to it")
+
+        // Turning update checks off clears the Update chip at once.
+        XCTAssertNotEqual(model.overview?.updatePending, false)
+        let checksOff = model.setCheckForUpdates(false)
+        XCTAssertEqual(model.overview?.updatePending, false)
+        await checksOff.value
     }
 
     private enum Choice: CaseIterable {

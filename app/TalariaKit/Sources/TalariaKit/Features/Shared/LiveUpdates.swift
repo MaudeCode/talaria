@@ -4,6 +4,9 @@ public import SwiftUI
 extension Notification.Name {
     /// Posted once each time the app comes back from the background (TAL-435).
     public static let talariaReturnedToForeground = Notification.Name("talariaReturnedToForeground")
+    /// TAL-2845: posted after each write the server accepted. The object is the server URL; a screen that summarises
+    /// state another screen edits, such as the Settings root beside an open page, rereads it.
+    public static let talariaServerWriteCompleted = Notification.Name("talariaServerWriteCompleted")
     /// Posted for each change the server announces on `/api/sessions/events` (TAL-434). The object
     /// is the server URL; `userInfo[SessionsChange.userInfoKey]` holds the `SessionsChange`.
     public static let talariaSessionsChanged = Notification.Name("talariaSessionsChanged")

@@ -30,6 +30,12 @@
   },
   "exceptions": [
     {
+      "rule": "card-fill",
+      "file": "app/Talaria/Features/Settings/SettingsItemRow.swift",
+      "count": 1,
+      "reason": "SettingsIconTile: the Settings root's 30pt icon tile, an approved design (TAL-2845), not a card around content"
+    },
+    {
       "rule": "settings-footnote",
       "file": "app/Talaria/Features/Settings/AddServerView.swift",
       "count": 2,

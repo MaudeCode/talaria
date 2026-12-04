@@ -126,6 +126,7 @@ public enum Endpoint: Sendable {
     case providers
     case providerQuotas(sourceID: String? = nil, refresh: Bool = false)
     case settings
+    case settingsOverview
     case talariaRelayPair
     case talariaViewed
     case updatesCheck
@@ -449,6 +450,8 @@ public enum Endpoint: Sendable {
             return "/api/logs"
         case .settings:
             return "/api/settings"
+        case .settingsOverview:
+            return "/api/settings/overview"
         case .talariaRelayPair:
             return "/api/talaria/relay/pair"
         case .talariaViewed:

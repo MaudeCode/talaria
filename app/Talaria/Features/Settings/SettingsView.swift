@@ -1,5 +1,82 @@
 import SwiftUI
 import TalariaKit
+import UserNotifications
+
+/// The Settings modal's navigation: pages push over the category list at compact width; at regular width (the unfolded
+/// Duo, iPad) the list sits in a leading column beside the open page, the first category open by default (TAL-2845).
+/// `path` is the modal's route either way: its first pane is the list's selection, the rest the open page's stack.
+/// The list's search lives here too, so the query survives the list moving between layouts.
+struct SettingsNavigation<Root: View, Page: View>: View {
+    @Binding var path: [SettingsPane]
+    let close: () -> Void
+    @ViewBuilder let root: (Binding<SettingsPane?>, SidebarSearchPull) -> Root
+    @ViewBuilder let page: (SettingsPane) -> Page
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @State private var search = SidebarSearchPull()
+
+    static var firstPane: SettingsPane { .category(SettingsCategory.rootCategories[0]) }
+
+    var body: some View {
+        let regular = horizontalSizeClass == .regular
+        // One page stack in one place at both widths, so a fold keeps every open page, including those a page pushes
+        // without a route (a picker and its draft). At regular width the list moves out of that stack into a column
+        // beside it. Two stacks rather than NavigationSplitView: in a sheet as narrow as the unfolded Duo's, the split
+        // view overlays its list on the page or collapses it behind a sidebar button.
+        HStack(spacing: 0) {
+            if regular {
+                NavigationStack { closable(root(selection(regular: true), search)) }
+                    .frame(width: 300)
+                Divider().ignoresSafeArea()
+            }
+            NavigationStack(path: regular ? Binding { openPath } set: { path = $0.isEmpty ? [openPath[0]] : $0 } : $path) {
+                Group {
+                    if regular { Color.clear } else { closable(root(selection(regular: false), search)) }
+                }
+                .navigationDestination(for: SettingsPane.self) { pane in
+                    if regular {
+                        // The list beside the page is the way back from a category's own page.
+                        pushed(pane).navigationBarBackButtonHidden(pane == openPath[0])
+                    } else {
+                        closable(pushed(pane))
+                    }
+                }
+            }
+        }
+        // The page open at regular width stays in `path`, so a fold to compact width keeps it pushed over the list.
+        .onChange(of: regular, initial: true) { _, isRegular in
+            if isRegular, path.isEmpty { path = [Self.firstPane] }
+        }
+    }
+
+    /// The route at regular width, which always has a page open.
+    private var openPath: [SettingsPane] { path.isEmpty ? [Self.firstPane] : path }
+
+    /// The list's selection: picking a category opens its page in place of the last one, without a push animation.
+    private func selection(regular: Bool) -> Binding<SettingsPane?> {
+        Binding {
+            regular ? openPath[0] : path.first
+        } set: { pane in
+            var transaction = Transaction()
+            transaction.disablesAnimations = regular
+            withTransaction(transaction) { path = pane.map { [$0] } ?? (regular ? [Self.firstPane] : []) }
+        }
+    }
+
+    /// NavigationStack does not install a toolbar on its hosted pages; the list and pushed pages carry Close.
+    private func closable(_ content: some View) -> some View {
+        content.toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                Button(action: close) { Image(systemName: "xmark") }
+                    .accessibilityLabel("Close")
+            }
+            .overflowPriority(.done, includesHorizontal: true)
+        }
+    }
+
+    private func pushed(_ pane: SettingsPane) -> some View {
+        page(pane).adaptiveSecondaryNavigationTitle()
+    }
+}
 
 /// The category directory at the root of the Settings modal.
 struct SettingsView: View {
@@ -7,8 +84,16 @@ struct SettingsView: View {
     var profileName: String?
     var serverName: String?
     @Binding var selection: SettingsPane?
-    @State private var search = SidebarSearchPull()
+    /// The search `SettingsNavigation` keeps across layouts; a list hosted on its own keeps its own.
+    var navigationSearch: SidebarSearchPull?
+    @State private var ownSearch = SidebarSearchPull()
+    @State private var notificationStatus: UNAuthorizationStatus?
+    /// The rereads a write or a return to the app starts; closing Settings cancels them.
+    @State private var reads = ScreenReads()
+    @AppStorage(AppTheme.storageKey) private var appThemeRawValue = AppTheme.system.rawValue
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+
+    private var search: SidebarSearchPull { navigationSearch ?? ownSearch }
 
     var body: some View {
         ServerSettingsScope(server: server) { store in directory(store) }.id(server)
@@ -17,7 +102,7 @@ struct SettingsView: View {
     private func directory(_ settingsStore: ServerSettingsStore) -> some View {
         VStack(spacing: 0) {
             if search.isSearchPresented {
-                SettingsPickerSearchField(text: $search.text, prompt: "Search settings", clearLabel: "Close search",
+                SettingsPickerSearchField(text: Bindable(search).text, prompt: "Search settings", clearLabel: "Close search",
                                           autofocus: true) {
                     search.text = ""
                     search.isSearchPresented = false
@@ -33,21 +118,33 @@ struct SettingsView: View {
             SearchToolbarItem(pull: search, usesBottomBar: horizontalSizeClass == .compact,
                               label: "Search settings", identifier: "settings-search-button")
         }
+        // The rows' state is read on appear, each time a page closes or another opens beside the list, after each write
+        // this server accepts (a page beside the list edits what its row shows), and on return to the app (iOS
+        // notification permission changes in the Settings app).
+        .task(id: selection) { await readRowState(settingsStore) }
+        .onReceive(NotificationCenter.default.publisher(for: .talariaServerWriteCompleted)) { notification in
+            guard notification.object as? URL == server else { return }
+            reads.start { await readRowState(settingsStore) }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .talariaReturnedToForeground)) { _ in
+            reads.start { await readRowState(settingsStore) }
+        }
+        .ownsReads(reads)
+    }
+
+    private func readRowState(_ settingsStore: ServerSettingsStore) async {
+        async let overview: Void = settingsStore.loadOverview()
+        notificationStatus = await NotificationSettingsServices.system.readAuthorization()
+        await overview
     }
 
     private func categories(_ settingsStore: ServerSettingsStore) -> some View {
-        SettingsPage(title: String(localized: "Settings")) {
+        SettingsPage(title: String(localized: "Settings"), largeTitle: true) {
             if search.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 SectionSelectionRow(item: .userProfile, selection: $selection) {
-                    UserProfileSettingsRow(server: server)
+                    UserProfileSettingsRow(subtitle: accountSubtitle)
                 }
                 .accessibilityIdentifier("settings-user-profile")
-
-                SectionSelectionRow(item: .appleAccount, selection: $selection) {
-                    AppleAccountSettingsRow()
-                }
-                .accessibilityHint("Opens Apple account, iCloud sync, and Talaria Relay settings.")
-                .accessibilityIdentifier("settings-apple-account")
 
                 ForEach(SettingsCategory.Group.allCases) { group in
                     SidebarSectionHeader(title: group.title) {
@@ -58,18 +155,17 @@ struct SettingsView: View {
                                 .lineLimit(1)
                         }
                     }
+                    if group == .device {
+                        SectionSelectionRow(item: .appleAccount, selection: $selection) {
+                            AppleAccountSettingsRow()
+                        }
+                        .accessibilityHint("Opens Apple account, iCloud sync, and Talaria Relay settings.")
+                        .accessibilityIdentifier("settings-apple-account")
+                    }
                     ForEach(SettingsCategory.rootCategories.filter {
                         $0.group == group && ($0 != .tools || settingsStore.showsTools)
                     }) { category in
-                        SectionSelectionRow(item: .category(category), selection: $selection) {
-                            Label {
-                                Text(category.title)
-                            } icon: {
-                                Image(systemName: category.systemImage)
-                                    .foregroundStyle(.tint)
-                            }
-                        }
-                        .accessibilityIdentifier("settings-category-\(category.id)")
+                        categoryRow(category, overview: settingsStore.overview)
                     }
                 }
             } else {
@@ -91,6 +187,49 @@ struct SettingsView: View {
             }
             if let error = settingsStore.errorMessage { SettingsErrorFootnote(SettingsErrorText(error)) }
         }
+    }
+
+    private func categoryRow(_ category: SettingsCategory, overview: SettingsOverview?) -> some View {
+        let state = rowState(category, overview: overview)
+        return SectionSelectionRow(item: .category(category), selection: $selection) {
+            SettingsItemRow(title: category.title, value: state?.isChip == false ? state?.text : nil) {
+                SettingsIconTile(systemImage: category.systemImage)
+            } badges: {
+                if let state, state.isChip { SettingsStatusPill(label: state.text, tint: state.tint) }
+            }
+        }
+        .accessibilityLabel(category.title)
+        .accessibilityValue(state?.text ?? "")
+        .accessibilityIdentifier("settings-category-\(category.id)")
+    }
+
+    /// One trailing state per row, only where it says something: device state for Appearance and Notifications, the
+    /// server's overview for the Profile rows and System (TAL-2845).
+    private func rowState(_ category: SettingsCategory, overview: SettingsOverview?) -> (text: String, isChip: Bool, tint: Color)? {
+        switch category {
+        case .appearance:
+            return AppTheme(rawValue: appThemeRawValue).map { ($0.title, false, .secondary) }
+        case .notificationsAndHaptics:
+            return notificationStatus == .denied || notificationStatus == .notDetermined
+                ? (String(localized: "Off"), true, .orange) : nil
+        case .models:
+            return overview?.defaultModelLabel.map { ($0, false, .secondary) }
+        case .providers:
+            return overview?.providersConfigured.map { ($0.formatted(), false, .secondary) }
+        case .tools:
+            return overview?.toolsEnabled.map { (String(localized: "\($0) on"), false, .secondary) }
+        case .system:
+            return overview?.updatePending == true ? (String(localized: "Update"), true, .accentColor) : nil
+        default:
+            return nil
+        }
+    }
+
+    /// "<server> · <profile>" under the user's name.
+    private var accountSubtitle: String {
+        let host = groupDetail(.server) ?? server.absoluteString
+        guard let profileName, !profileName.isEmpty else { return host }
+        return "\(host) · \(profileName)"
     }
 
     private func groupDetail(_ group: SettingsCategory.Group) -> String? {

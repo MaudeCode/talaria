@@ -69,7 +69,7 @@ public enum SettingsCategory: String, Identifiable, Sendable {
         case .logs: String(localized: "Logs")
         case .system: String(localized: "System")
         case .appearance: String(localized: "Appearance")
-        case .notificationsAndHaptics: String(localized: "Notifications & haptics")
+        case .notificationsAndHaptics: String(localized: "Notifications")
         case .chats: String(localized: "Chats")
         case .liveActivitiesAndWidgets: String(localized: "Live Activities & widgets")
         case .siriAndShortcuts: String(localized: "Siri & Shortcuts")

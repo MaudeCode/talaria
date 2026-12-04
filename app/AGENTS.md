@@ -69,12 +69,12 @@ Every exception requires a non-empty reason.
   `Talaria/Features/Settings/Settings*Row.swift` for their control type (§12).
   A new root category needs a distinct user-facing concern;
   a direct root action needs explicit justification as unusually important.
-  User Profile and Sign in with Apple are the approved root exceptions.
+  User Profile (above the groups) and Apple account (first in This iPhone) are the approved root exceptions.
   Settings categories are owned by scope, in this order:
 
   | Group | Categories |
   | --- | --- |
-  | Interface | Appearance, Chats, Navigation, Notifications & haptics, Speech |
+  | Interface | Appearance, Chats, Navigation, Notifications, Speech |
   | Profile (active profile name) | Models, Providers, Tools |
   | Server (active server name) | Profiles, Workspaces, System, Logs |
   | This iPhone | Servers, Live Activities & widgets, Siri & Shortcuts, Data & storage, About, Developer (DEBUG) |

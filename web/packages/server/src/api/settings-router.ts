@@ -4,7 +4,7 @@ import { dashboardScope } from '../tools/dashboard-plugins.js'
 import { implement } from '@orpc/server'
 import { RuntimeCredentialError, writeRuntimeCredential } from '../providers/runtime-env.js'
 import { QuotaChipWindowSchema, settingsContract } from '@maudecode/talaria-web-contracts'
-import { WEB_UPDATE_CHANNELS } from '../tools/updates.js'
+import { cachedUpdateCheck, updatePending, WEB_UPDATE_CHANNELS } from '../tools/updates.js'
 import { gatewayRecordedAt, type GatewayProcess } from '../tools/health.js'
 import { HttpError, type ApiContext } from './router.js'
 import { requestSessionIdGuard } from './session-visibility.js'
@@ -533,6 +533,29 @@ export async function profileList(deps: AppDeps) {
   return { profiles: rows as never[], active, single_profile_mode: deps.isolatedProfileMode(), inherit_credentials_available: deps.profiles.canInheritCredentials(), summary }
 }
 
+/**
+ * TAL-2845: the Settings root rows' state. Each value comes from the read its page makes (`/api/models`, `/api/providers`,
+ * `/api/toolsets/defaults`, the cached `/api/updates/check`); a source that cannot be read leaves its value null.
+ */
+async function settingsOverview(ctx: RequestContext) {
+  const profileHome = home(ctx)
+  const sidecar = ctx.deps.sidecar()
+  const [catalog, providers, toolsets, settings] = await Promise.all([
+    ctx.deps.catalog.models(profileHome).catch(() => null),
+    ctx.deps.catalog.providers(profileHome).catch(() => null),
+    sidecar ? sidecar.call('toolsets.defaults', { profile_home: profileHome }).catch(() => null) : Promise.resolve(null),
+    ctx.deps.settings.load(),
+  ])
+  const defaultModel = str(catalog?.default_model).trim()
+  const defaultEntry = catalog?.groups.flatMap((group) => group.models).find((entry) => entry.id === catalog.default_option_id)
+  return {
+    default_model_label: catalog && defaultModel ? defaultEntry?.label || labelForModel(defaultModel, catalog.groups) : null,
+    providers_configured: providers ? providers.providers.filter((row) => row.configured === true).length : null,
+    tools_enabled: toolsets ? toolsets.toolsets.filter((row) => row.available && row.selected).length : null,
+    update_pending: updatePending(cachedUpdateCheck(ctx.deps.updates, settings)),
+  }
+}
+
 export const settingsRouter = os.router({
   feedback: {
     diagnostics: os.feedback.diagnostics.handler(({ context: { ctx } }) => run(() => feedbackDiagnostics(ctx.deps, home(ctx)))),
@@ -542,6 +565,7 @@ export const settingsRouter = os.router({
   settings: {
     get: os.settings.get.handler(({ context: { ctx } }) => run(async () => (await settingsPayload(ctx)))),
     save: os.settings.save.handler(({ input, context: { ctx } }) => run(() => saveSettings(ctx, input))),
+    overview: os.settings.overview.handler(({ context: { ctx } }) => run(() => settingsOverview(ctx))),
     linkCheck: os.settings.linkCheck.handler(async ({ input, context: { ctx } }) => checkExternalLink(input.url, linkPreferences((await ctx.deps.settings.load())))),
   },
   profileImport: {

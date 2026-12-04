@@ -1,8 +1,9 @@
 import SwiftUI
 import TalariaKit
 
+/// The account row above the Settings groups: the user's name over "<server> · <profile>".
 struct UserProfileSettingsRow: View {
-    let server: URL
+    let subtitle: String
 
     @AppStorage(SessionIdentitySettings.displayNameKey) private var displayName = ""
     @AppStorage(SessionIdentitySettings.initialsKey) private var initials = ""
@@ -11,7 +12,7 @@ struct UserProfileSettingsRow: View {
     var body: some View {
         SettingsItemRow(
             title: displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? String(localized: "User profile") : displayName,
-            subtitle: server.host ?? server.absoluteString
+            subtitle: subtitle
         ) {
             ServerAvatarBadge(initials: previewInitials, colorHex: headerLogoColorHex, size: 48, font: .headline)
         }

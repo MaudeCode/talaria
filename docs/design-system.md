@@ -244,7 +244,8 @@ The content column is 640px wide at most, so a label stays near its control;
 Logs keeps the wider column its lines need.
 
 On the App, a page is `SettingsCategoryPage` on `SidebarList`, with no
-`SettingsCard` or `Form`. Shared rows live in
+`SettingsCard` or `Form`. The Settings root alone has a large leading title; its pages keep the
+inline title beside the back button. Shared rows live in
 `app/Talaria/Features/Settings/Settings*Row.swift`.
 
 App Settings titles, group headers and labels are sentence case, as on Web; only
@@ -262,6 +263,8 @@ keep their capitals (`SettingsNavigationTests`).
 | A control stored in this browser | For device storage, the matching shared row: `SettingsToggleRow`, `SettingsPickerRow`, `SettingsStepperRow`, `SettingsTextFieldRow`, `SettingsSliderRow` or `SettingsColorRow` | `SettingRow` wrapping the control |
 | A row whose control is a button | `SettingsButton` (destructive role on the button, never a tinted row) | `SettingAction` (danger styling on the button, never on the row) |
 | A row that opens a page or dialog | `SettingsItemRow` | `SettingLink` (external pages open in a new tab; a sub-page row names its row count in `detail`) |
+| A Settings root row | `SettingsItemRow` led by `SettingsIconTile` (a 17pt primary glyph on a 30pt `tertiarySystemFill` square at the default text size, radius 8, the same frame for every glyph, scaled with Dynamic Type) with one trailing state where it says something: its `value` in secondary type (the theme, the default model, a count) or a `SettingsStatusPill` chip ("Off" orange, "Update" accent). Server-owned states come from `GET /api/settings/overview`; the account row is the avatar, the user's name and "<server> · <profile>" | The Settings sidebar's section rows |
+| Settings at regular width (the unfolded Duo, iPad) | `SettingsNavigation`: the root list in a 300pt leading column beside the open page, the first category open on arrival; compact width pushes pages over the list. Only the Settings modal splits; the app keeps its one sidebar | The Settings sidebar beside the page |
 | Installed versions | `SettingsInfoRow` / `SettingsValueRow` | `SettingsStats` figures |
 | Read-only values (keyboard shortcuts) | `SettingsInfoRow` / `SettingsValueRow` | `SettingValue` rows with an `icon` in one `SettingValues` list; keys as `Keys` (`ui/Keys.tsx`) keycaps, the modifier ⌘ on Apple platforms and Ctrl elsewhere |
 | A continuous value | `SettingsSliderRow` | `Slider` in a `SettingRow`, with its value shown in tabular digits |
@@ -390,6 +393,7 @@ fields from the server, with optimistic preference writes and rollback.
 | Composer | The one floating card | `web/docs/UIUX-GUIDE.md`, "Composer and controls" |
 | Kanban | Cards stay because it is a board; their chrome (type, chips, spacing, colours) follows this document | TAL-1769 |
 | Dialogs, menus, popovers, sheets | Interaction surfaces, not content containers. Web motion comes only from `ui/popupMotion.ts`: every Base UI popup and backdrop uses its shared classes, opens slower than it closes, takes clicks from the first frame, and only fades under reduced motion | Platform defaults |
+| App Settings root icons | Each row's glyph sits on a 30pt `tertiarySystemFill` tile (`SettingsIconTile`), so every icon has one frame; the tile marks the row, it holds no content | TAL-2845 |
 | Widgets and Live Activities | System layouts with the shared meter and palette | `app/Talaria/Models/ProviderQuotaWidget*.swift` |
 | Paged dialogs (What's New) | Four items a page, every page the height of the tallest. One centred line between the items and the primary action holds a `chevron-left` arrow, one dot per page (an indicator, never a control, the current one in the accent) and a `chevron-right` arrow; an arrow at either end stays focusable but does nothing. The primary action keeps its label, turns the page and closes on the last page. A one-line muted text skip action under it closes the dialog from every earlier page; the last page keeps its space empty | App `WhatsNewSheet`; Web `WhatsNewDialog` (`features/whats-new/WhatsNew.tsx`) |
 
