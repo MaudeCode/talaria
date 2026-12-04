@@ -12,6 +12,10 @@ public enum PlatformHooks {
     /// Whether the App is the active, foreground application (`UIApplication.applicationState == .active`).
     public static var isApplicationActive: () -> Bool = { true }
 
+    /// Keeps the screen awake and the iPhone's orientation fixed while dictation captures audio (`true`), and gives
+    /// both back (`false`).
+    public static var holdScreenForDictation: (_ held: Bool) -> Void = { _ in }
+
     /// Puts text a Copy action copies on the general pasteboard. Hosted tests record it instead, so no test reads or
     /// writes the simulator-wide pasteboard.
     public static var copyText: (String) -> Void = { _ in }

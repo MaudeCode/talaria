@@ -92,6 +92,95 @@ final class ComposerVoiceServerRecordingTests: APIClientTestCase {
         XCTAssertEqual(outcome.controller.state, .idle)
     }
 
+    // MARK: - Leaving the foreground (TAL-970)
+
+    /// Auto-Lock, Control Center or a call takes the app out of the active state mid-recording: the clip stays, nothing
+    /// uploads while the app is away, and the clip lands in the draft once the app is active again.
+    @MainActor
+    func testInactiveSceneKeepsTheServerRecordingAndTranscribesItOnResume() async throws {
+        let recordingURL = try syntheticRecording()
+        let heard = try transcribeFixture("heard")
+        let controller = ComposerVoiceInputController(speechRecognizerFactory: { _ in nil }, speechLocale: { nil })
+        controller.apiClient = makeClient { request in apiTestJSONResponse(heard, for: request) }
+        controller.beginServerListeningForTesting(currentDraft: "Draft so far", recordingURL: recordingURL)
+
+        controller.suspendForInactiveScene()
+
+        XCTAssertTrue(FileManager.default.fileExists(atPath: recordingURL.path), "Leaving the foreground discarded the clip")
+        XCTAssertEqual(controller.state, .transcribing)
+        XCTAssertNil(controller.transcriptionTaskForTesting, "The clip uploaded while the app was away")
+
+        controller.resumeAfterInactiveScene()
+        let transcription = try XCTUnwrap(controller.transcriptionTaskForTesting, "Resuming did not transcribe the clip")
+        await transcription.value
+
+        XCTAssertEqual(controller.dictatedDraft?.text, "Draft so far Ship the release notes.")
+        XCTAssertEqual(controller.state, .idle)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: recordingURL.path))
+    }
+
+    /// The screen stays awake only while dictation captures audio, and each way capture ends gives it back.
+    @MainActor
+    func testScreenHoldLastsOnlyWhileCapturing() throws {
+        let holds = recordScreenHolds()
+        let controller = ComposerVoiceInputController(speechRecognizerFactory: { _ in nil }, speechLocale: { nil })
+        let onDevice = { controller.beginListeningForTesting(currentDraft: "") }
+        let server = { controller.beginServerListeningForTesting(currentDraft: "", recordingURL: try self.syntheticRecording()) }
+        let exits: [(String, () throws -> Void, () -> Void)] = [
+            ("stop", onDevice, controller.stopKeepingTranscript),
+            ("cancel", onDevice, controller.stopBeforeSubmittingDraft),
+            ("inactive scene", onDevice, controller.suspendForInactiveScene),
+            ("server stop", server, controller.stopKeepingTranscript),
+            ("server inactive scene", server, controller.suspendForInactiveScene)
+        ]
+        for (exit, begin, end) in exits {
+            holds.value = []
+            try begin()
+            XCTAssertEqual(holds.value, [true], "Capture did not hold the screen before \(exit)")
+            end()
+            XCTAssertEqual(holds.value, [true, false], "\(exit) did not give the screen back")
+            controller.stopBeforeSubmittingDraft()
+        }
+    }
+
+    /// A controller released mid-dictation gives the screen back.
+    @MainActor
+    func testScreenHoldEndsWhenTheDictatingControllerGoesAway() async throws {
+        let holds = recordScreenHolds()
+        var controller: ComposerVoiceInputController? = ComposerVoiceInputController(
+            speechRecognizerFactory: { _ in nil },
+            speechLocale: { nil }
+        )
+        controller?.beginListeningForTesting(currentDraft: "")
+        XCTAssertEqual(holds.value, [true])
+
+        controller = nil
+
+        try await waitUntil { holds.value == [true, false] }
+    }
+
+    @MainActor
+    private func recordScreenHolds() -> ScreenHolds {
+        let holds = ScreenHolds()
+        let installed = PlatformHooks.holdScreenForDictation
+        PlatformHooks.holdScreenForDictation = { holds.value.append($0) }
+        addTeardownBlock { MainActor.assumeIsolated { PlatformHooks.holdScreenForDictation = installed } }
+        return holds
+    }
+
+    @MainActor
+    private final class ScreenHolds {
+        var value: [Bool] = []
+    }
+
+    private func syntheticRecording() throws -> URL {
+        let recordingURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("talaria-stt-outcome-\(UUID().uuidString).m4a")
+        try Data("synthetic-clip".utf8).write(to: recordingURL)
+        addTeardownBlock { try? FileManager.default.removeItem(at: recordingURL) }
+        return recordingURL
+    }
+
     private struct TranscriptionOutcome {
         let controller: ComposerVoiceInputController
         let recordingURL: URL
@@ -102,10 +191,7 @@ final class ComposerVoiceServerRecordingTests: APIClientTestCase {
     /// counted, never built, so a fallback shows up as a request without touching speech recognition.
     @MainActor
     private func transcribe(responseBody: String) async throws -> TranscriptionOutcome {
-        let recordingURL = FileManager.default.temporaryDirectory
-            .appendingPathComponent("talaria-stt-outcome-\(UUID().uuidString).m4a")
-        try Data("synthetic-clip".utf8).write(to: recordingURL)
-        addTeardownBlock { try? FileManager.default.removeItem(at: recordingURL) }
+        let recordingURL = try syntheticRecording()
 
         var onDeviceRecognizerRequests = 0
         // A resolved speech locale, so a fallback reaches the engine factory.

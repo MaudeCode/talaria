@@ -25,7 +25,10 @@ public final class ComposerVoiceInputController {
         let revision: Int
     }
 
-    public private(set) var state: State = .idle
+    public private(set) var state: State = .idle {
+        // Every start and stop passes through here, so no exit path keeps the screen awake (TAL-970).
+        didSet { screenHold.update(held: state == .listening || state == .serverListening) }
+    }
     public private(set) var dictatedDraft: DictatedDraft?
     public private(set) var errorMessage: String?
     private(set) var liveTranscript = ""
@@ -46,6 +49,7 @@ public final class ComposerVoiceInputController {
     private var audioTapInstalled = false
     @ObservationIgnored private var transcriptionTask: Task<Void, Never>?
     private var activeTranscriptionID: UUID?
+    private let screenHold = ComposerDictationScreenHold()
     private let logger = Logger.talariaVoiceInput
 
     @ObservationIgnored public var apiClient: APIClient?
@@ -67,6 +71,11 @@ public final class ComposerVoiceInputController {
         self.speechLocale = speechLocale
         self.audioEngineFactory = audioEngineFactory
         self.microphonePermissionRequester = microphonePermissionRequester
+    }
+
+    deinit {
+        // A controller released mid-dictation gives the screen back.
+        Task { @MainActor [screenHold] in screenHold.update(held: false) }
     }
 
     public var isListening: Bool {
@@ -109,6 +118,26 @@ public final class ComposerVoiceInputController {
         discardServerRecording()
         stopAudio(cancelTask: true)
         state = .idle
+    }
+
+    /// The scene left the active state (Auto-Lock, Control Center, a call): capture stops, but the recognized text and
+    /// the server clip stay. The clip waits for `resumeAfterInactiveScene()` to upload (TAL-970).
+    public func suspendForInactiveScene() {
+        switch state {
+        case .serverListening:
+            guard finishServerCapture() != nil else { return stopKeepingTranscript() }
+            state = .transcribing
+        case .listening, .requestingPermission:
+            stopKeepingTranscript()
+        case .idle, .transcribing:
+            break
+        }
+    }
+
+    /// The scene is active again: a clip kept by `suspendForInactiveScene()` is transcribed into the draft.
+    public func resumeAfterInactiveScene() {
+        guard state == .transcribing, transcriptionTask == nil, let recordingURL else { return }
+        transcribeServerRecording(at: recordingURL)
     }
 
     private func start(currentDraft: String) async {
@@ -350,17 +379,19 @@ public final class ComposerVoiceInputController {
     }
 
     private func stopServerRecordingAndTranscribe() {
-        guard state == .serverListening,
-              let recorder = audioRecorder,
-              let recordingURL
-        else {
+        guard let recordingURL = finishServerCapture() else {
             discardServerRecording()
             stopAudio(cancelTask: true)
             state = .idle
             return
         }
+        transcribeServerRecording(at: recordingURL)
+    }
 
-        if recorder.isRecording {
+    /// Stops the server recorder and returns its finished clip, or nil when no server recording is running.
+    private func finishServerCapture() -> URL? {
+        guard state == .serverListening, let recordingURL else { return nil }
+        if let recorder = audioRecorder, recorder.isRecording {
             recorder.stop()
         }
         audioRecorder = nil
@@ -372,8 +403,7 @@ public final class ComposerVoiceInputController {
             #endif
             activatedAudioSessionForRecording = false
         }
-
-        transcribeServerRecording(at: recordingURL)
+        return recordingURL
     }
 
     private func transcribeServerRecording(at recordingURL: URL) {
@@ -712,6 +742,16 @@ public final class ComposerVoiceInputController {
         transcribeServerRecording(at: recordingURL)
         return transcriptionTask
     }
+
+    /// Stands in for a server recording in progress, for package tests without a microphone (TAL-970).
+    func beginServerListeningForTesting(currentDraft: String, recordingURL: URL) {
+        draftUpdateSession.begin(baseDraft: currentDraft)
+        self.recordingURL = recordingURL
+        state = .serverListening
+    }
+
+    /// The server transcription in flight, so a test can await its outcome.
+    var transcriptionTaskForTesting: Task<Void, Never>? { transcriptionTask }
     #endif
 
     private func stopAcceptingDraftUpdates() {
@@ -994,6 +1034,23 @@ enum ComposerVoiceDraftComposer {
         }
 
         return "\(trimmedTrailingDraft) \(trimmedTranscript)"
+    }
+}
+
+/// Holds the screen for dictation through `PlatformHooks.holdScreenForDictation` (TAL-970). Each controller holds at
+/// most once, and the hook hears only the first hold and the last release, however many composers dictate.
+@MainActor
+final class ComposerDictationScreenHold {
+    private static var holders = 0
+    private var isHeld = false
+
+    func update(held: Bool) {
+        guard held != isHeld else { return }
+        isHeld = held
+        Self.holders += held ? 1 : -1
+        if Self.holders == (held ? 1 : 0) {
+            PlatformHooks.holdScreenForDictation(held)
+        }
     }
 }
 

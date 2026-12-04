@@ -16,11 +16,70 @@ enum PlatformBridges {
         PlatformHooks.liveActivityManager = { AgentLiveActivityManager.shared }
         PlatformHooks.copyText = { UIPasteboard.general.string = $0 }
         PlatformHooks.isApplicationActive = { UIApplication.shared.applicationState == .active }
+        PlatformHooks.holdScreenForDictation = DictationScreenHold.hold
         PlatformHooks.authenticateInBrowser = { url, scheme in
             try await OIDCWebAuthenticationPresenter.shared.authenticate(url: url, callbackScheme: scheme)
         }
         _ = AppLockCoverPresenter.shared
         _ = WindowActivity.shared
+    }
+}
+
+/// TAL-970: while dictation records, the screen stays awake and, on iPhone, the window it started in keeps its
+/// orientation. `TalariaAppDelegate` answers UIKit's orientation question through `supportedOrientations(for:)`.
+@MainActor
+enum DictationScreenHold {
+    private static var lockedScene: (id: String, orientations: UIInterfaceOrientationMask)?
+    private static var idleTimerWasDisabled = false
+
+    static func hold(_ held: Bool) {
+        let application = UIApplication.shared
+        if held {
+            idleTimerWasDisabled = application.isIdleTimerDisabled
+            application.isIdleTimerDisabled = true
+            // The window dictation started in is the key one when several are open side by side.
+            let active = windowScenes.filter { $0.activationState == .foregroundActive }
+            guard UIDevice.current.userInterfaceIdiom == .phone,
+                  let scene = active.first(where: { $0.keyWindow != nil }) ?? active.first,
+                  let orientations = orientations(locking: scene.interfaceOrientation)
+            else { return }
+            lockedScene = (scene.session.persistentIdentifier, orientations)
+            updateOrientations(of: scene)
+        } else {
+            application.isIdleTimerDisabled = idleTimerWasDisabled
+            guard let locked = lockedScene else { return }
+            lockedScene = nil
+            windowScenes.filter { $0.session.persistentIdentifier == locked.id }.forEach(updateOrientations)
+        }
+    }
+
+    static func supportedOrientations(for window: UIWindow?) -> UIInterfaceOrientationMask {
+        if let lockedScene, window?.windowScene?.session.persistentIdentifier == lockedScene.id {
+            return lockedScene.orientations
+        }
+        // Info.plist's lists, which the delegate's answer replaces.
+        return UIDevice.current.userInterfaceIdiom == .pad ? .all : .allButUpsideDown
+    }
+
+    private static var windowScenes: [UIWindowScene] {
+        UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+    }
+
+    private static func orientations(locking orientation: UIInterfaceOrientation) -> UIInterfaceOrientationMask? {
+        switch orientation {
+        case .portrait: .portrait
+        case .portraitUpsideDown: .portraitUpsideDown
+        case .landscapeLeft: .landscapeLeft
+        case .landscapeRight: .landscapeRight
+        case .unknown: nil
+        @unknown default: nil
+        }
+    }
+
+    private static func updateOrientations(of scene: UIWindowScene) {
+        for window in scene.windows {
+            window.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
+        }
     }
 }
 

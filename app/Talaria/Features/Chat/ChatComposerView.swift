@@ -446,6 +446,8 @@ struct MessageComposerView: View {
         .task {
             // Cold path: the composer appears already active (the usual case for the
             // "New Chat with Voice" intent once its session is created) — start here.
+            // A composer rebuilt after the app came back also picks up a clip kept while it was away (TAL-970).
+            if scenePhase == .active { voiceInput.resumeAfterInactiveScene() }
             autoStartVoiceInputIfNeeded()
         }
         .task(id: voiceInputRequestID) {
@@ -467,11 +469,13 @@ struct MessageComposerView: View {
         }
         .onChange(of: scenePhase) { _, newPhase in
             if newPhase != .active {
-                voiceInput.stopBeforeSubmittingDraft()
+                // TAL-970: keep the clip and recognized text; the clip transcribes once the app is active again.
+                voiceInput.suspendForInactiveScene()
                 // Backgrounding stops the recorder's run-loop ticker, so cancel
                 // the in-flight recording rather than leave it silently stalled.
                 cancelVoiceNote()
             } else {
+                voiceInput.resumeAfterInactiveScene()
                 // An intent that opened this composer may have foregrounded the app
                 // a beat after it appeared; auto-start once we're active (#338).
                 autoStartVoiceInputIfNeeded()
