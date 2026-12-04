@@ -1084,8 +1084,9 @@ struct ComposerVoiceDraftUpdateSession {
     private var acceptsUpdates = false
     /// The draft as dictation last wrote it, or as it began; nil once another edit changed it.
     private var ownedDraft: String?
-    /// The draft dictation's newest result composed, which the composer may not show yet.
-    private var latestDraft: String?
+    /// Drafts dictation composed since the composer last reported one, oldest first: another partial can arrive
+    /// before the composer reports the one it applied.
+    private var unreportedDrafts: [String] = []
 
     /// `selection` is the composer's selected UTF-16 range; without one, or with one the draft cannot hold, dictation
     /// goes at the end.
@@ -1095,7 +1096,7 @@ struct ComposerVoiceDraftUpdateSession {
         suffix = baseDraft[insertion.upperBound...]
         acceptsUpdates = true
         ownedDraft = baseDraft
-        latestDraft = nil
+        unreportedDrafts = []
     }
 
     mutating func stopAcceptingUpdates() {
@@ -1106,7 +1107,7 @@ struct ComposerVoiceDraftUpdateSession {
         guard acceptsUpdates, ownedDraft != nil,
               let composed = ComposerVoiceDraftComposer.composedDraft(prefix: prefix, suffix: suffix, transcript: transcript)
         else { return nil }
-        latestDraft = composed
+        unreportedDrafts.append(composed)
         return composed
     }
 
@@ -1118,12 +1119,13 @@ struct ComposerVoiceDraftUpdateSession {
     /// The composer's draft changed. Returns false when the change was not dictation's, which ends its writes.
     mutating func draftChanged(to draft: String) -> Bool {
         guard draft != ownedDraft else { return true }
-        guard draft != latestDraft else {
+        if let reported = unreportedDrafts.lastIndex(of: draft) {
             ownedDraft = draft
+            unreportedDrafts.removeFirst(reported + 1)
             return true
         }
         ownedDraft = nil
-        latestDraft = nil
+        unreportedDrafts = []
         acceptsUpdates = false
         return false
     }

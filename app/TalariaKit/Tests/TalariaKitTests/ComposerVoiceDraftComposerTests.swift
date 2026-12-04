@@ -66,6 +66,19 @@ final class ComposerVoiceDraftComposerTests: XCTestCase {
         XCTAssertEqual(session.composedDraft(for: "new text"), "Send the new text now")
     }
 
+    /// A partial can arrive after the composer wrote the previous one and before the draft change reports it: that
+    /// report is still dictation's own write, so dictation keeps going and the newer partial still applies.
+    func testAnEarlierPartialReportedAfterANewerOneIsStillDictationsOwn() throws {
+        var session = ComposerVoiceDraftUpdateSession()
+        session.begin(baseDraft: "Hi")
+        let applied = try XCTUnwrap(session.composedDraft(for: "there"))
+        _ = session.composedDraft(for: "there now")
+
+        XCTAssertTrue(session.draftChanged(to: applied))
+        XCTAssertTrue(session.appliesResult(over: applied))
+        XCTAssertEqual(session.composedDraft(for: "there now again"), "Hi there now again")
+    }
+
     /// Text typed while dictation runs stays, a later result is not written over it, and dictation stops.
     @MainActor
     func testTypingDuringDictationKeepsTheTypedTextAndStopsDictation() {
