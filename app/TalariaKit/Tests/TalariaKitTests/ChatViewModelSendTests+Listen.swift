@@ -763,24 +763,6 @@ extension ChatViewModelSendTests {
         XCTAssertEqual(remoteControlCenter.snapshots, [])
     }
 
-    /// The real device voice renders audio the Listen player decodes, and leaves no render file behind.
-    func testTheDeviceVoiceRendersAudioTheListenPlayerCanPlay() async throws {
-        try XCTSkipIf(AVSpeechSynthesisVoice.speechVoices().isEmpty, "This host has no speech voices")
-        let directory = try FileManager.default.url(
-            for: .itemReplacementDirectory,
-            in: .userDomainMask,
-            appropriateFor: FileManager.default.temporaryDirectory,
-            create: true
-        )
-        defer { try? FileManager.default.removeItem(at: directory) }
-
-        let audio = try await OnDeviceSpeech.render("Talaria reads this reply aloud.", in: directory)
-        let player = try ListenAudioPlayer(data: audio)
-
-        XCTAssertGreaterThan(player.duration, 0.5)
-        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: directory.path), [])
-    }
-
     func listenContext(_ text: String, id: String, visibleIndex: Int = 0) throws -> MessageActionContext {
         try XCTUnwrap(MessageActionContext(
             message: ChatMessage(role: "assistant", content: text, timestamp: 1_770_000_100, messageId: id),
@@ -803,5 +785,101 @@ extension ChatViewModelSendTests {
             let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "audio/mpeg"])!
             return (response, Data([0xFF, 0xF3]))
         }
+    }
+}
+
+@MainActor
+final class OnDeviceSpeechTests: XCTestCase {
+    /// An iPhone voice that writes Float32 ends on a one-frame buffer, not an empty one; waiting for an empty one left
+    /// Listen loading forever on the phone (TAL-1619).
+    func testAOneFrameFloatBufferEndsTheRender() throws {
+        let float = try XCTUnwrap(AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 22_050, channels: 1, interleaved: false))
+        let int16 = try XCTUnwrap(AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 22_050, channels: 1, interleaved: false))
+        func buffer(_ format: AVAudioFormat, frames: AVAudioFrameCount) throws -> AVAudioPCMBuffer {
+            let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: max(frames, 1)))
+            buffer.frameLength = frames
+            return buffer
+        }
+
+        XCTAssertTrue(OnDeviceSpeech.isLastBuffer(try buffer(float, frames: 1)), "A one-frame Float32 buffer did not end the render")
+        XCTAssertTrue(OnDeviceSpeech.isLastBuffer(try buffer(int16, frames: 0)))
+        XCTAssertFalse(OnDeviceSpeech.isLastBuffer(try buffer(int16, frames: 1)))
+        XCTAssertFalse(OnDeviceSpeech.isLastBuffer(try buffer(float, frames: 512)))
+    }
+
+    /// A voice that stops sending buffers without marking the last one still ends, with what it spoke, once it has
+    /// been quiet for `quietLimit`, and leaves no render file behind.
+    func testAVoiceThatGoesQuietEndsWithWhatItSpoke() async throws {
+        let directory = try renderDirectory()
+        let clock = ManualTestClock()
+        let feed = SpeechBufferFeed()
+        let outcome = RenderOutcome()
+        Task { await outcome.record { try await OnDeviceSpeech.render("Quiet ending.", in: directory, clock: clock, speak: feed.speak) } }
+        try await waitUntil { feed.isSpeaking }
+
+        feed.send(try floatBuffer(frames: 11_025))
+        feed.send(try floatBuffer(frames: 11_025))
+        try await waitUntil { clock.sleeperCount == 1 }
+        await clock.advance(by: OnDeviceSpeech.quietLimit)
+        try await waitUntil { outcome.result != nil }
+        let audio = try XCTUnwrap(outcome.result).get()
+
+        XCTAssertEqual(try ListenAudioPlayer(data: audio).duration, 1, accuracy: 0.05)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: directory.path), [])
+    }
+
+    /// A voice that never sends a buffer fails the render after `startLimit`, so Listen does not load forever.
+    func testAVoiceThatNeverSpeaksFailsTheRender() async throws {
+        let clock = ManualTestClock()
+        let feed = SpeechBufferFeed()
+        let directory = try renderDirectory()
+        let outcome = RenderOutcome()
+        Task { await outcome.record { try await OnDeviceSpeech.render("Silence.", in: directory, clock: clock, speak: feed.speak) } }
+        try await waitUntil { feed.isSpeaking && clock.sleeperCount == 1 }
+
+        await clock.advance(by: OnDeviceSpeech.startLimit)
+
+        try await waitUntil { outcome.result != nil }
+        XCTAssertThrowsError(try XCTUnwrap(outcome.result).get(), "A voice that never spoke rendered audio")
+    }
+
+    private func renderDirectory() throws -> URL {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
+        return directory
+    }
+
+    private func floatBuffer(frames: AVAudioFrameCount) throws -> AVAudioPCMBuffer {
+        let format = try XCTUnwrap(AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 22_050, channels: 1, interleaved: false))
+        let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames))
+        buffer.frameLength = frames
+        return buffer
+    }
+}
+
+/// What a render returned, recorded so a test waits for it under the shared ceiling instead of awaiting it unbounded.
+@MainActor
+final class RenderOutcome {
+    private(set) var result: Result<Data, Error>?
+
+    func record(_ render: () async throws -> Data) async {
+        do { result = .success(try await render()) } catch { result = .failure(error) }
+    }
+}
+
+/// Stands in for `AVSpeechSynthesizer.write`: keeps the render's buffer callback so a test sends the buffers.
+final class SpeechBufferFeed: @unchecked Sendable {
+    private let lock = NSLock()
+    private var callback: ((AVAudioBuffer) -> Void)?
+
+    var isSpeaking: Bool { lock.withLock { callback != nil } }
+
+    func speak(_ utterance: AVSpeechUtterance, _ callback: @escaping (AVAudioBuffer) -> Void) {
+        lock.withLock { self.callback = callback }
+    }
+
+    func send(_ buffer: AVAudioBuffer) {
+        lock.withLock { callback }?(buffer)
     }
 }

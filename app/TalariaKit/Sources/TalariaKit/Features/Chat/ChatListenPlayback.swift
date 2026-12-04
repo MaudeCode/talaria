@@ -215,10 +215,26 @@ extension ListenAudioPlayer: AVAudioPlayerDelegate {
 /// and Lock Screen controls as server speech (TAL-1619). Cancelling the caller's task
 /// stops the render and throws `CancellationError`; the file is removed either way.
 enum OnDeviceSpeech {
-    static func render(_ text: String, in directory: URL = FileManager.default.temporaryDirectory) async throws -> Data {
+    /// Hands an utterance's audio buffers to the callback; `AVSpeechSynthesizer.write` in production.
+    typealias Speak = (AVSpeechUtterance, @escaping (AVAudioBuffer) -> Void) -> Void
+
+    /// Not every iPhone voice marks its last buffer (a Float32 voice can end on a one-frame
+    /// buffer, others on nothing), so a render also ends once its buffers stop: `quietLimit`
+    /// after the last one, or failing when none arrived within `startLimit`.
+    static let quietLimit: Duration = .seconds(2)
+    static let startLimit: Duration = .seconds(10)
+
+    static func render(
+        _ text: String,
+        in directory: URL = FileManager.default.temporaryDirectory,
+        clock: any Clock<Duration> = ContinuousClock(),
+        speak: Speak? = nil
+    ) async throws -> Data {
         let render = OnDeviceSpeechRender(
             text: text,
-            url: directory.appendingPathComponent("listen-\(UUID().uuidString).caf")
+            url: directory.appendingPathComponent("listen-\(UUID().uuidString).caf"),
+            clock: clock,
+            speak: speak
         )
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { render.start(resuming: $0) }
@@ -226,32 +242,53 @@ enum OnDeviceSpeech {
             render.cancel()
         }
     }
+
+    /// Whether `buffer` ends the render: an empty buffer, or the one-frame buffer a Float32 voice ends on.
+    static func isLastBuffer(_ buffer: AVAudioPCMBuffer) -> Bool {
+        buffer.frameLength == 0 || (buffer.format.commonFormat == .pcmFormatFloat32 && buffer.frameLength <= 1)
+    }
 }
 
-/// One `AVSpeechSynthesizer.write` run. The synthesizer delivers buffers on its own queue
-/// and ends with an empty one; the lock makes that and cancellation resume the
+/// One `AVSpeechSynthesizer.write` run. The synthesizer delivers buffers on its own queue;
+/// the lock makes the last buffer, the quiet watchdog and cancellation resume the
 /// continuation exactly once.
 private final class OnDeviceSpeechRender: @unchecked Sendable {
     private let text: String
     private let url: URL
-    private let synthesizer = AVSpeechSynthesizer()
+    private let clock: any Clock<Duration>
+    private let synthesizer: AVSpeechSynthesizer?
+    private let speak: OnDeviceSpeech.Speak
     private let lock = NSLock()
     private var continuation: CheckedContinuation<Data, Error>?
     private var isCancelled = false
     private var file: AVAudioFile?
+    private var watchdog: Task<Void, Never>?
+    private var watchdogGeneration = 0
 
-    init(text: String, url: URL) {
+    init(text: String, url: URL, clock: any Clock<Duration>, speak: OnDeviceSpeech.Speak?) {
         self.text = text
         self.url = url
+        self.clock = clock
+        if let speak {
+            synthesizer = nil
+            self.speak = speak
+        } else {
+            let synthesizer = AVSpeechSynthesizer()
+            self.synthesizer = synthesizer
+            self.speak = { synthesizer.write($0, toBufferCallback: $1) }
+        }
     }
 
     func start(resuming continuation: CheckedContinuation<Data, Error>) {
         let cancelled = lock.withLock {
-            if !isCancelled { self.continuation = continuation }
+            if !isCancelled {
+                self.continuation = continuation
+                armWatchdog(OnDeviceSpeech.startLimit)
+            }
             return isCancelled
         }
         guard !cancelled else { return continuation.resume(throwing: CancellationError()) }
-        synthesizer.write(AVSpeechUtterance(string: text)) { [weak self] buffer in
+        speak(AVSpeechUtterance(string: text)) { [weak self] buffer in
             self?.receive(buffer)
         }
     }
@@ -262,7 +299,7 @@ private final class OnDeviceSpeechRender: @unchecked Sendable {
             return takeContinuation()
         }
         guard let continuation else { return }
-        synthesizer.stopSpeaking(at: .immediate)
+        synthesizer?.stopSpeaking(at: .immediate)
         finish(continuation, with: .failure(CancellationError()))
     }
 
@@ -271,12 +308,12 @@ private final class OnDeviceSpeechRender: @unchecked Sendable {
         let ending: (CheckedContinuation<Data, Error>, Result<Void, Error>)? = lock.withLock {
             guard continuation != nil else { return nil }
             let outcome: Result<Void, Error>
-            if buffer.frameLength == 0 {
-                // The last buffer. No file means the voice spoke nothing.
-                outcome = file == nil ? .failure(CocoaError(.fileNoSuchFile)) : .success(())
+            if OnDeviceSpeech.isLastBuffer(buffer) {
+                outcome = writtenOutcome()
             } else {
                 do {
                     try write(buffer)
+                    armWatchdog(OnDeviceSpeech.quietLimit)
                     return nil
                 } catch {
                     outcome = .failure(error)
@@ -285,6 +322,33 @@ private final class OnDeviceSpeechRender: @unchecked Sendable {
             return takeContinuation().map { ($0, outcome) }
         }
         if let (continuation, outcome) = ending { finish(continuation, with: outcome) }
+    }
+
+    /// Call holding `lock`. Ends the render with what it wrote once `limit` passes with no newer buffer.
+    private func armWatchdog(_ limit: Duration) {
+        watchdog?.cancel()
+        watchdogGeneration += 1
+        let generation = watchdogGeneration
+        let clock = clock
+        watchdog = Task { [weak self] in
+            guard (try? await clock.sleep(for: limit)) != nil else { return }
+            self?.endQuietly(generation)
+        }
+    }
+
+    private func endQuietly(_ generation: Int) {
+        let ending: (CheckedContinuation<Data, Error>, Result<Void, Error>)? = lock.withLock {
+            guard generation == watchdogGeneration else { return nil }
+            return takeContinuation().map { ($0, writtenOutcome()) }
+        }
+        guard let (continuation, outcome) = ending else { return }
+        synthesizer?.stopSpeaking(at: .immediate)
+        finish(continuation, with: outcome)
+    }
+
+    /// Call holding `lock`. No file means the voice spoke nothing.
+    private func writtenOutcome() -> Result<Void, Error> {
+        file == nil ? .failure(CocoaError(.fileNoSuchFile)) : .success(())
     }
 
     /// Call holding `lock`.
@@ -311,7 +375,11 @@ private final class OnDeviceSpeechRender: @unchecked Sendable {
     /// megabytes; the mapping outlives the removed path), and removes it either way before
     /// the caller resumes, so a finished render has always cleaned up.
     private func finish(_ continuation: CheckedContinuation<Data, Error>, with outcome: Result<Void, Error>) {
-        lock.withLock { file = nil }
+        lock.withLock {
+            file = nil
+            watchdog?.cancel()
+            watchdog = nil
+        }
         let result = outcome.flatMap { Result { try Data(contentsOf: url, options: .alwaysMapped) } }
         try? FileManager.default.removeItem(at: url)
         continuation.resume(with: result)
