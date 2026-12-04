@@ -28,8 +28,7 @@ final class ChatHostedTests: XCTestCase {
         attachHostedScreenshot(window, name: "notification-offer-local")
     }
 
-    /// Every composer status is a notice chip the user can close, even one without a handler of its own.
-    func testOfflineComposerStatusDismisses() async throws {
+    func testOfflineComposerStatusShows() async throws {
         let fixture = try FixtureApp(for: self)
         let server = UITestFixtureEnvironment.serverURL
         let sessionID = "offline-composer"
@@ -50,13 +49,37 @@ final class ChatHostedTests: XCTestCase {
 
         let window = try hostWindow(fixture.chat(session, viewModel: model, loadsInitialMessages: false))
 
-        let status = "Reconnect to send messages."
-        _ = try await requireElement(in: window, label: status)
+        _ = try await requireElement(in: window, label: "Reconnect to send messages.")
         attachHostedScreenshot(window, name: "composer-offline-phone")
-        let dismiss = elements(named: "Dismiss notice", in: window).first { $0.accessibilityValue == status }
-        HostedAccessibility.activate(try XCTUnwrap(dismiss, "The offline status has no Dismiss"))
-        let dismissed = await awaitNoElement(in: window) { $0.accessibilityLabel == status }
-        XCTAssertTrue(dismissed, "Dismiss left the offline status up")
+    }
+
+    /// A long Agent stream warning above the composer is a two-line notice chip that opens on a tap and closes with its
+    /// Dismiss, though the warning itself has no dismiss handler (TAL-2865).
+    func testALongStreamWarningCollapsesAndDismisses() async throws {
+        let fixture = try FixtureApp(for: self)
+        let session = try await fixture.session()
+        let model = fixture.chatViewModel(session)
+        let warning = "Compression model fixture-small context is 272,000 tokens, but the main model fixture-large's "
+            + "compression threshold was 425,000 tokens. Auto-lowered this session's threshold to 272,000 tokens so "
+            + "compression can run. To make this permanent, use a larger compression model in config.yaml."
+        model.streamCoordinatorSetWarningMessage(warning)
+
+        let window = try hostWindow(fixture.chat(session, viewModel: model, loadsInitialMessages: false))
+        func chip() -> NSObject? { HostedAccessibility.elements(in: window).first { $0.accessibilityLabel == warning } }
+        func height() -> CGFloat { chip()?.accessibilityFrame.height ?? 0 }
+        _ = try await requireElement(in: window, label: warning, "The stream warning is not above the composer")
+        attachHostedScreenshot(window, name: "Long stream warning, collapsed")
+        func dismiss() -> NSObject? { elements(named: "Dismiss notice", in: window).first { $0.accessibilityValue == warning } }
+        XCTAssertNotNil(dismiss(), "The stream warning has no Dismiss")
+
+        let collapsed = height()
+        HostedAccessibility.activate(try XCTUnwrap(chip()))
+        let opened = await awaitCondition { height() > collapsed + 10 }
+        XCTAssertTrue(opened, "Tapping the warning left it at \(height()) pt, its two-line \(collapsed) pt")
+
+        HostedAccessibility.activate(try XCTUnwrap(dismiss(), "The open warning has no Dismiss"))
+        let dismissed = await awaitNoElement(in: window) { $0.accessibilityLabel == warning }
+        XCTAssertTrue(dismissed, "Dismiss left the stream warning up")
     }
 
     func testRestoringComposerDraftKeepsTheSendError() async throws {
