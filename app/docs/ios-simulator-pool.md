@@ -85,7 +85,8 @@ preset: the cover at 80 degrees, face down in Table Mode. Its screen turns to
 landscape only when the front app rotates. `rotate-right` and `rotate-left` turn
 the device a quarter turn, to the native sensor's `landscape-right` or
 `landscape-left`. The cover goes to landscape and the inner panel stands on end,
-669 by 951 points; after `tent` the two reach both Tent Stand directions.
+669 by 951 points. After `book` a turn is the laptop posture; after `tent` the
+two reach both Tent Stand directions.
 `open`, `closed`, `book` and `tent` set the device upright again. Repeating any
 settled target sends no command.
 The result is JSON containing the device, requested pose, native state, and
@@ -118,6 +119,16 @@ hinge capability, 3 for a missing or ambiguous booted Duo, 4 for failed pose or
 capture verification, and 64 for invalid arguments. `xcodebuild test` may close
 the Duo or select a clone when parallel testing is enabled; set the pose again
 on the actual test destination afterward.
+
+The hub sends input through CoreDevice. Exit 2 with `T3 cannot send input to
+this simulator` means `xcrun devicectl list devices` does not list the simulator:
+the per-user CoreDeviceService has stopped following CoreSimulator, and a
+deleted simulator still in that list confirms it. `pkill -x CoreDeviceService`
+restarts the service on the next request and can drop other sessions' device
+connections, so an agent asks the owner first. A simulator shut down and booted
+again while the hub serves it answers with the hub's recorded state while its
+panel never changes; the command reports that as an unverified pose. Create a
+new simulator instead.
 
 `scripts/test-duo-pose` runs only synthetic protocol tests and never consults a
 running simulator or T3 backend. Explicit `scripts/test-duo-pose --live`
