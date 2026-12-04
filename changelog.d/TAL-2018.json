@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Dictation now puts its words where the cursor is, replacing any selected text, and stops instead of overwriting anything you type while it listens.",
+      "highlight": false,
+      "components": [
+        "app"
+      ]
+    }
+  ]
+}

@@ -4,25 +4,23 @@ import XCTest
 
 final class ComposerVoiceDraftComposerTests: XCTestCase {
 
-    func testComposedDraftUsesTranscriptWhenDraftIsEmpty() {
-        XCTAssertEqual(
-            ComposerVoiceDraftComposer.composedDraft(baseDraft: "", transcript: "Open the workspace"),
-            "Open the workspace"
-        )
-    }
+    func testDictationJoinsWithOneSpaceExceptAtLineBreaksAndClosingPunctuation() {
+        let cases: [(draft: String, location: Int?, transcript: String, expected: String?)] = [
+            ("", nil, " Open the workspace\n", "Open the workspace"),
+            ("Please  ", nil, "summarize", "Please summarize"),
+            ("First line\n", nil, "second", "First line\nsecond"),
+            ("Ship it.", 7, "today", "Ship it today."),
+            ("Keep this", nil, "   \n", nil)
+        ]
+        for testCase in cases {
+            var session = ComposerVoiceDraftUpdateSession()
+            session.begin(
+                baseDraft: testCase.draft,
+                selection: testCase.location.map { NSRange(location: $0, length: 0) }
+            )
 
-    func testComposedDraftAppendsTranscriptToExistingDraft() {
-        XCTAssertEqual(
-            ComposerVoiceDraftComposer.composedDraft(baseDraft: "Please", transcript: "summarize this file"),
-            "Please summarize this file"
-        )
-    }
-
-    func testComposedDraftPreservesBaseDraftWhenTranscriptIsBlank() {
-        XCTAssertEqual(
-            ComposerVoiceDraftComposer.composedDraft(baseDraft: "Keep this", transcript: "   \n"),
-            "Keep this"
-        )
+            XCTAssertEqual(session.composedDraft(for: testCase.transcript), testCase.expected, "\(testCase)")
+        }
     }
 
     func testDraftUpdateSessionComposesWhileAcceptingUpdates() {
@@ -50,6 +48,53 @@ final class ComposerVoiceDraftComposerTests: XCTestCase {
         session.begin(baseDraft: "New")
 
         XCTAssertEqual(session.composedDraft(for: "transcript"), "New transcript")
+    }
+
+    func testDictationGoesInAtTheCaretWithOneSpaceAtEachJoin() {
+        var session = ComposerVoiceDraftUpdateSession()
+
+        session.begin(baseDraft: "ab", selection: NSRange(location: 1, length: 0))
+
+        XCTAssertEqual(session.composedDraft(for: "X"), "a X b")
+    }
+
+    func testDictationReplacesTheSelectedRange() {
+        var session = ComposerVoiceDraftUpdateSession()
+
+        session.begin(baseDraft: "Send the old words now", selection: NSRange(location: 9, length: 9))
+
+        XCTAssertEqual(session.composedDraft(for: "new text"), "Send the new text now")
+    }
+
+    /// A partial can arrive after the composer wrote the previous one and before the draft change reports it: that
+    /// report is still dictation's own write, so dictation keeps going and the newer partial still applies.
+    func testAnEarlierPartialReportedAfterANewerOneIsStillDictationsOwn() throws {
+        var session = ComposerVoiceDraftUpdateSession()
+        session.begin(baseDraft: "Hi")
+        let applied = try XCTUnwrap(session.composedDraft(for: "there"))
+        _ = session.composedDraft(for: "there now")
+
+        XCTAssertTrue(session.draftChanged(to: applied))
+        XCTAssertTrue(session.appliesResult(over: applied))
+        XCTAssertEqual(session.composedDraft(for: "there now again"), "Hi there now again")
+    }
+
+    /// Text typed while dictation runs stays, a later result is not written over it, and dictation stops.
+    @MainActor
+    func testTypingDuringDictationKeepsTheTypedTextAndStopsDictation() {
+        let controller = ComposerVoiceInputController(speechRecognizerFactory: { _ in nil }, speechLocale: { nil })
+        controller.beginListeningForTesting(currentDraft: "Hi")
+        controller.applyRecognizedTranscript("there")
+        let dictated = controller.dictatedText(over: "Hi")
+        XCTAssertEqual(dictated, "Hi there")
+        controller.draftDidChange(to: "Hi there")
+        XCTAssertEqual(controller.state, .listening)
+
+        controller.draftDidChange(to: "Hi there!")
+        controller.applyRecognizedTranscript("there now")
+
+        XCTAssertEqual(controller.state, .idle)
+        XCTAssertNil(controller.dictatedText(over: "Hi there!"))
     }
 
     func testVoiceInputPreflightAcceptsValidInputFormatValues() {

@@ -45,6 +45,13 @@ final class ComposerCaret {
         self.handoff = nil
     }
 
+    /// The focused editor's selection, where dictation goes in (TAL-2018). Nil, for the draft's end, while the
+    /// keyboard is down or the editor shows another draft.
+    func selection(forDictatingInto draft: String) -> NSRange? {
+        guard let textView, textView.window != nil, textView.isFirstResponder, textView.text == draft else { return nil }
+        return textView.selectedRange
+    }
+
     /// Inserts `text` at the caret, over any selection, through the text view's own input path so the draft follows.
     /// With no text view on screen, as in the one-line shell, it goes at the draft's end.
     func insert(_ text: String, into draft: Binding<String>) {

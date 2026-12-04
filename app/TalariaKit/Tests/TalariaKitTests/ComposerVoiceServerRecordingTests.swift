@@ -92,6 +92,33 @@ final class ComposerVoiceServerRecordingTests: APIClientTestCase {
         XCTAssertEqual(outcome.controller.state, .idle)
     }
 
+    /// Server First's one result goes in at the caret, like the on-device engine's (TAL-2018).
+    @MainActor
+    func testHeardTranscriptGoesInAtTheCaret() async throws {
+        let outcome = try await transcribe(responseBody: transcribeFixture("heard"), selection: NSRange(location: 5, length: 0))
+
+        XCTAssertEqual(outcome.controller.dictatedText(over: "Draft so far"), "Draft Ship the release notes. so far")
+    }
+
+    /// An edit while the clip uploads stops dictation: the result never lands and the clip is gone (TAL-2018).
+    @MainActor
+    func testEditWhileTranscribingKeepsTheEditAndDropsTheResult() async throws {
+        let recordingURL = try syntheticRecording()
+        let heard = try transcribeFixture("heard")
+        let controller = ComposerVoiceInputController(speechRecognizerFactory: { _ in nil }, speechLocale: { nil })
+        controller.apiClient = makeClient { request in apiTestJSONResponse(heard, for: request) }
+        let transcription = try XCTUnwrap(
+            controller.transcribeServerRecordingForTesting(currentDraft: "Draft so far", recordingURL: recordingURL)
+        )
+
+        controller.draftDidChange(to: "Draft so far, edited")
+        await transcription.value
+
+        XCTAssertNil(controller.dictatedDraft)
+        XCTAssertEqual(controller.state, .idle)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: recordingURL.path))
+    }
+
     // MARK: - Leaving the foreground (TAL-970)
 
     /// Auto-Lock, Control Center or a call takes the app out of the active state mid-recording: the clip stays, nothing
@@ -190,7 +217,7 @@ final class ComposerVoiceServerRecordingTests: APIClientTestCase {
     /// Runs one server transcription of a synthetic recording against `responseBody`. The on-device engine is
     /// counted, never built, so a fallback shows up as a request without touching speech recognition.
     @MainActor
-    private func transcribe(responseBody: String) async throws -> TranscriptionOutcome {
+    private func transcribe(responseBody: String, selection: NSRange? = nil) async throws -> TranscriptionOutcome {
         let recordingURL = try syntheticRecording()
 
         var onDeviceRecognizerRequests = 0
@@ -207,7 +234,11 @@ final class ComposerVoiceServerRecordingTests: APIClientTestCase {
         }
 
         let task = try XCTUnwrap(
-            controller.transcribeServerRecordingForTesting(currentDraft: "Draft so far", recordingURL: recordingURL)
+            controller.transcribeServerRecordingForTesting(
+                currentDraft: "Draft so far",
+                selection: selection,
+                recordingURL: recordingURL
+            )
         )
         await task.value
 

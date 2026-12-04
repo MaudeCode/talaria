@@ -105,6 +105,35 @@ final class ComposerVoiceDraftComposerTests: XCTestCase {
         XCTAssertEqual(textView.text, "か\n")
     }
 
+    /// The composer takes dictation at the editor's caret, and typing while it listens keeps the typed text and stops
+    /// it, so a later result changes nothing (TAL-2018).
+    func testTypingWhileDictatingKeepsTheTypedTextAndStopsDictation() async throws {
+        let fixture = try FixtureApp(for: self)
+        let session = try await fixture.session()
+        let viewModel = fixture.chatViewModel(session)
+        let window = try hostWindow(fixture.chat(session, viewModel: viewModel))
+        try await typeIntoComposer("ab", in: window)
+        let editor = try XCTUnwrap(window.firstView(ofType: ComposerTextView.PastingTextView.self))
+        editor.selectedRange = NSRange(location: 1, length: 0)
+        let caret = ComposerCaret()
+        caret.textView = editor
+
+        viewModel.voiceInput.beginListeningForTesting(currentDraft: "ab", selection: caret.selection(forDictatingInto: "ab"))
+        viewModel.voiceInput.applyRecognizedTranscript("X")
+        let inserted = await awaitCondition { self.composerDraftText(in: window) == "a X b" }
+        XCTAssertTrue(inserted, "Draft was \(composerDraftText(in: window) ?? "none")")
+        attachHostedScreenshot(window, name: "dictation-1-at-caret")
+
+        editor.insertText("!")
+        let stopped = await awaitCondition { viewModel.voiceInput.state == .idle }
+        XCTAssertTrue(stopped, "Typing did not stop dictation")
+        viewModel.voiceInput.applyRecognizedTranscript("X more")
+
+        XCTAssertEqual(viewModel.voiceInput.dictatedDraft?.text, "a X b", "A result after typing reached the composer")
+        XCTAssertEqual(composerDraftText(in: window), "a X b!")
+        attachHostedScreenshot(window, name: "dictation-2-typed-text-kept")
+    }
+
     func testVoiceInputAudioSessionConfigurationDoesNotDuckOtherAudio() {
         XCTAssertEqual(ComposerVoiceAudioSessionConfiguration.category, .playAndRecord)
         XCTAssertEqual(ComposerVoiceAudioSessionConfiguration.mode, .measurement)
