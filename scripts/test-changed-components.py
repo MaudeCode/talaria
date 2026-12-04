@@ -1134,7 +1134,8 @@ class BrowserPlanTests(unittest.TestCase):
              ("specs", ["e2e/approval-card.spec.ts", "e2e/composer.spec.ts"]), None),
             ("a spec name with regular-expression characters", {"e2e/a+b (1)[x].spec.ts": "// new\n"},
              ("specs", ["e2e/a+b (1)[x].spec.ts"]), None),
-            ("a spec another spec imports is shared", {"e2e/shared.spec.ts": "// edited\n"}, ("full", []),
+            ("a spec another spec imports is shared, and still runs", {"e2e/shared.spec.ts": "// edited\n"},
+             ("full", ["e2e/shared.spec.ts"]),
              imported + "e2e/uses-shared.spec.ts"),
             ("a Vitest file a spec imports is a browser input", {"src/lib/shared.test.ts": "// edited\n"}, ("full", []),
              imported + "e2e/uses-unit.spec.ts"),
@@ -1143,6 +1144,9 @@ class BrowserPlanTests(unittest.TestCase):
             ("the Playwright config", {"playwright.config.ts": "// edited\n"}, ("full", []), "reaches the browser suite"),
             ("test support the specs load", {"src/test/fixtures.ts": "// edited\n"}, ("full", []), "reaches the browser suite"),
             ("application code", {"src/main.tsx": "// edited\n"}, ("full", []), "reaches the browser suite"),
+            # Only a full run runs the shards (TAL-2828), so a pull request still runs the specs it changed.
+            ("a spec beside application code still runs", {"src/main.tsx": "// edited\n", "e2e/composer.spec.ts": "// edited\n"},
+             ("full", ["e2e/composer.spec.ts"]), "reaches the browser suite"),
             ("server code", {"../server/src/x.ts": "// edited\n"}, ("full", []), "reaches the browser suite"),
             (f"more than {MAX_SPECS} specs", {f"e2e/new-{index}.spec.ts": "// new\n" for index in range(MAX_SPECS + 1)},
              ("full", []), "changed specs"),
@@ -1170,8 +1174,8 @@ class BrowserPlanTests(unittest.TestCase):
         self.write(FRONTEND + "e2e/fixtures.ts", "export const load = (name) => import(name)\n")
         self.base = self.commit("computed")
         self.write(FRONTEND + "e2e/approval-card.spec.ts", "// edited\n")
-        frontend, mode, _, log = self.plan()
-        self.assertEqual(mode, "full")
+        frontend, mode, specs, log = self.plan()
+        self.assertEqual((mode, specs), ("full", ["e2e/approval-card.spec.ts"]))
         self.assertIn("loads a module by a computed name", log)
         # A base that cannot be read, and a run with no diff, plan every shard too.
         self.assertEqual(self.plan("--base=0123456789012345678901234567890123456789", "--head=HEAD")[1], "full")
