@@ -465,6 +465,43 @@ describe('chat turns through the sidecar', () => {
     expect(marks).toEqual([true, undefined])
   })
 
+  it('ends Talk mode on a spoken stop phrase without starting a turn, and admits anything else (TAL-2852)', async () => {
+    const sid = await newSession(s)
+    const sent: string[] = []
+    sidecar.respond('chat.start', (params) => {
+      sent.push(str(params.persist_user_message || params.user_message))
+      return completed([{ role: 'user', content: str(params.user_message) }, { role: 'assistant', content: 'ok' }])
+    })
+    const configPath = join(s.state, 'config.yaml')
+    const withPhrases = async (stop_phrases: string[], run: () => Promise<void>): Promise<void> => {
+      const prior = existsSync(configPath) ? readFileSync(configPath, 'utf8') : null
+      writeFileSync(configPath, `voice:\n  stop_phrases: ${JSON.stringify(stop_phrases)}\n`)
+      sidecar.respond('config.get', (p) => ({ path: join(p.profile_home, 'config.yaml'), exists: true, config: { voice: { stop_phrases } } }))
+      s.deps.agentConfig.invalidate()
+      try { await run() } finally {
+        if (prior === null) rmSync(configPath)
+        else writeFileSync(configPath, prior)
+        sidecar.respond('config.get', undefined)
+        s.deps.agentConfig.invalidate()
+      }
+    }
+    const send = async (body: Json): Promise<Json> => {
+      const start = await json(await post(s, '/api/chat/start', { session_id: sid, ...body }))
+      if (start.stream_id) await s.sse(`/api/chat/stream?stream_id=${str(start.stream_id)}`, (f) => f.event === 'done')
+      return start
+    }
+    await withPhrases(['stop'], async () => {
+      for (const message of ['Stop.', ' STOP ', 'stop!']) {
+        expect(await send({ message, voice_turn: true })).toEqual({ ok: true, status: 'suppressed', reason: 'voice_stopped', session_id: sid })
+      }
+      expect(sent).toEqual([])
+      await send({ message: 'stop the build', voice_turn: true })
+      await send({ message: 'stop' })
+    })
+    await withPhrases([], async () => { await send({ message: 'stop', voice_turn: true }) })
+    expect(sent).toEqual(['stop the build', 'stop', 'stop'])
+  })
+
   it('tells the Agent whether the workspace is a host path, so a remote backend\'s path never anchors host context (TAL-903)', async () => {
     const sid = await newSession(s)
     const marks: unknown[] = []

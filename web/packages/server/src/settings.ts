@@ -18,7 +18,7 @@ export type Settings = Record<string, unknown>
 
 export const SETTINGS_SPEECH_KEYS = new Set([
   'tts_enabled', 'tts_auto_read', 'tts_engine', 'tts_voice', 'tts_rate', 'tts_pitch',
-  'voice_mode_button', 'voice_continuous', 'voice_silence_ms', 'raw_audio_mode',
+  'raw_audio_mode',
 ])
 const PERSISTED_SPEECH_KEYS_FIELD = 'persisted_speech_keys'
 /**
@@ -35,7 +35,8 @@ const DEFAULT_ON_MIGRATIONS = {
   chat_switches_migrated: ['show_busy_placeholder_hint', 'session_endless_scroll'],
   stream_fade_migrated: ['fade_text_effect'],
 } as const
-const LEGACY_DROP_KEYS = new Set(['assistant_language', 'bubble_layout', 'default_model', 'activity_feed_expanded_default', 'simplified_tool_calling'])
+// TAL-2852: the pre-rewrite voice mode keys; Talk mode reads `talk` from the Agent config and `hide_composer_voice_mode`.
+const LEGACY_DROP_KEYS = new Set(['assistant_language', 'bubble_layout', 'default_model', 'activity_feed_expanded_default', 'simplified_tool_calling', 'voice_mode_button', 'voice_continuous', 'voice_silence_ms'])
 export const SETTINGS_THEME_VALUES = new Set(['light', 'dark', 'system'])
 export const SETTINGS_SKIN_VALUES = new Set([
   'default', 'ares', 'mono', 'graphite', 'slate', 'poseidon', 'sisyphus', 'charizard', 'sienna', 'catppuccin', 'nous',
@@ -95,9 +96,6 @@ export function settingsDefaults(opts: { defaultWorkspace: string; botName: stri
     tts_voice: '',
     tts_rate: 1.0,
     tts_pitch: 1.0,
-    voice_mode_button: false,
-    voice_continuous: false,
-    voice_silence_ms: 1800,
     raw_audio_mode: false,
     theme: 'dark',
     skin: 'default',
@@ -192,7 +190,6 @@ const INT_RANGES: Record<string, [number, number]> = {
   inflight_state_max_string_chars: [1000, 500000],
   inflight_state_max_json_chars: [100000, 4000000],
   structured_code_auto_tree_lines: [1, 1000],
-  voice_silence_ms: [200, 60000],
 }
 const FLOAT_RANGES: Record<string, [number, number]> = { tts_rate: [0.5, 2.0], tts_pitch: [0.0, 2.0] }
 const LANG_RE = /^[a-zA-Z]{2,10}(-[a-zA-Z0-9]{2,8})?$/

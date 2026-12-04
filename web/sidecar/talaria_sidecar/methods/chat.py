@@ -55,6 +55,8 @@ _SESSION_OPEN_TIMEOUT = 5.0
 _SESSION_OPEN_SLOTS = threading.BoundedSemaphore(4)
 _TOOL_RESULT_SNIPPET_MAX = 4000
 _STREAM_BATCH_SECONDS = 0.016
+# TAL-2852: mirrors the Agent CLI's API-call-local voice instruction (hermes_cli/cli_chat_turn_mixin.py, ``turn.voice_prefix``).
+_VOICE_TURN_PREFIX = "[Voice input — respond concisely and conversationally, 2-3 sentences max. No code blocks or markdown.] "
 # Predecessor ``_TOOL_ARG_CONTENT_KEYS`` (#4928): card content / diff-reconstruction inputs keep the long cap.
 _TOOL_ARG_CONTENT_KEYS = frozenset({"command", "cmd", "script", "code", "patch", "diff", "old_string", "new_string", "content", "path", "file_path"})
 
@@ -2505,6 +2507,10 @@ def start(ctx: CallContext, params: dict) -> dict:  # noqa: PLR0915 - one turn, 
             persist = user_message if isinstance(user_message, str) else None
         if "persist_user_message" in run_params and persist is not None:
             run_kwargs["persist_user_message"] = persist
+            # TAL-2852: a spoken turn asks for a short, speakable reply. Only the sent text carries the instruction; the
+            # Agent stores ``persist``, so the instruction is added only where the Agent can keep it out of state.db.
+            if params.get("voice_turn") is True and isinstance(user_message, str):
+                run_kwargs["user_message"] = _VOICE_TURN_PREFIX + user_message
         # TAL-801: a spoken turn runs on the profile's ``auxiliary.voice_chat`` slot; the Agent consumes the mark at turn
         # setup. Every turn sets it, as the Agent's own surfaces do, so a mark a failed turn never consumed cannot leak.
         agent._voice_turn_pending = params.get("voice_turn") is True

@@ -841,6 +841,44 @@
                             "tts_voice": {
                               "type": "string"
                             },
+                            "talk": {
+                              "type": "object",
+                              "properties": {
+                                "end_of_speech_ms": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991,
+                                  "description": "Silence that ends a spoken turn: `voice.silence_duration` in milliseconds (default 3000)."
+                                },
+                                "barge_in": {
+                                  "type": "boolean",
+                                  "description": "Speaking while a reply plays stops it: `voice.barge_in` (default true)."
+                                },
+                                "barge_in_grace_ms": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991,
+                                  "description": "How long after a reply starts playing speech cannot stop it: `voice.barge_in_grace_seconds` in milliseconds (default 500)."
+                                },
+                                "barge_in_threshold_multiplier": {
+                                  "type": "number",
+                                  "minimum": 0,
+                                  "description": "Speech that stops a reply is this many times louder than the room: `voice.barge_in_threshold_multiplier` (default 3.0)."
+                                },
+                                "thinking_sound": {
+                                  "type": "boolean",
+                                  "description": "Play the thinking tone while the Agent works: `voice.thinking_sound` (default true)."
+                                }
+                              },
+                              "required": [
+                                "end_of_speech_ms",
+                                "barge_in",
+                                "barge_in_grace_ms",
+                                "barge_in_threshold_multiplier",
+                                "thinking_sound"
+                              ],
+                              "description": "TAL-2852, every settings read and save: Talk mode timing from the active profile's Agent `voice` config, each missing key at the Agent default."
+                            },
                             "dictation_append": {
                               "type": "boolean"
                             },
@@ -124155,6 +124193,44 @@
                     "tts_voice": {
                       "type": "string"
                     },
+                    "talk": {
+                      "type": "object",
+                      "properties": {
+                        "end_of_speech_ms": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "Silence that ends a spoken turn: `voice.silence_duration` in milliseconds (default 3000)."
+                        },
+                        "barge_in": {
+                          "type": "boolean",
+                          "description": "Speaking while a reply plays stops it: `voice.barge_in` (default true)."
+                        },
+                        "barge_in_grace_ms": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "How long after a reply starts playing speech cannot stop it: `voice.barge_in_grace_seconds` in milliseconds (default 500)."
+                        },
+                        "barge_in_threshold_multiplier": {
+                          "type": "number",
+                          "minimum": 0,
+                          "description": "Speech that stops a reply is this many times louder than the room: `voice.barge_in_threshold_multiplier` (default 3.0)."
+                        },
+                        "thinking_sound": {
+                          "type": "boolean",
+                          "description": "Play the thinking tone while the Agent works: `voice.thinking_sound` (default true)."
+                        }
+                      },
+                      "required": [
+                        "end_of_speech_ms",
+                        "barge_in",
+                        "barge_in_grace_ms",
+                        "barge_in_threshold_multiplier",
+                        "thinking_sound"
+                      ],
+                      "description": "TAL-2852, every settings read and save: Talk mode timing from the active profile's Agent `voice` config, each missing key at the Agent default."
+                    },
                     "dictation_append": {
                       "type": "boolean"
                     },
@@ -124713,6 +124789,44 @@
                     },
                     "tts_voice": {
                       "type": "string"
+                    },
+                    "talk": {
+                      "type": "object",
+                      "properties": {
+                        "end_of_speech_ms": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "Silence that ends a spoken turn: `voice.silence_duration` in milliseconds (default 3000)."
+                        },
+                        "barge_in": {
+                          "type": "boolean",
+                          "description": "Speaking while a reply plays stops it: `voice.barge_in` (default true)."
+                        },
+                        "barge_in_grace_ms": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "How long after a reply starts playing speech cannot stop it: `voice.barge_in_grace_seconds` in milliseconds (default 500)."
+                        },
+                        "barge_in_threshold_multiplier": {
+                          "type": "number",
+                          "minimum": 0,
+                          "description": "Speech that stops a reply is this many times louder than the room: `voice.barge_in_threshold_multiplier` (default 3.0)."
+                        },
+                        "thinking_sound": {
+                          "type": "boolean",
+                          "description": "Play the thinking tone while the Agent works: `voice.thinking_sound` (default true)."
+                        }
+                      },
+                      "required": [
+                        "end_of_speech_ms",
+                        "barge_in",
+                        "barge_in_grace_ms",
+                        "barge_in_threshold_multiplier",
+                        "thinking_sound"
+                      ],
+                      "description": "TAL-2852, every settings read and save: Talk mode timing from the active profile's Agent `voice` config, each missing key at the Agent default."
                     },
                     "dictation_append": {
                       "type": "boolean"
