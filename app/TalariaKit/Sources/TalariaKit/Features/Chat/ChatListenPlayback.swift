@@ -307,12 +307,14 @@ private final class OnDeviceSpeechRender: @unchecked Sendable {
         return continuation
     }
 
-    /// Closes the file, hands back its bytes memory-mapped (a long reply renders to many
-    /// megabytes; the mapping outlives the removed path), and removes it either way.
+    /// Closes the file, reads its bytes memory-mapped (a long reply renders to many
+    /// megabytes; the mapping outlives the removed path), and removes it either way before
+    /// the caller resumes, so a finished render has always cleaned up.
     private func finish(_ continuation: CheckedContinuation<Data, Error>, with outcome: Result<Void, Error>) {
         lock.withLock { file = nil }
-        defer { try? FileManager.default.removeItem(at: url) }
-        continuation.resume(with: outcome.flatMap { Result { try Data(contentsOf: url, options: .alwaysMapped) } })
+        let result = outcome.flatMap { Result { try Data(contentsOf: url, options: .alwaysMapped) } }
+        try? FileManager.default.removeItem(at: url)
+        continuation.resume(with: result)
     }
 }
 
