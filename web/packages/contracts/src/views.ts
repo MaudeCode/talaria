@@ -1181,6 +1181,52 @@ export const TranscribeCapabilitySchema = z.looseObject({ ok: z.literal(true), a
 /** TAL-906: what read-aloud speaks for a message; clients play it as is. */
 export const SpeechPrepareSchema = z.object({ spoken_text: z.string() })
 /**
+ * TAL-2854: the profile's speaking voice (Settings › Speech). `providers` are the engines this profile can speak with, with
+ * the Agent's labels. `key_supported`: the engine takes an API key the server can save; `key_set`: the Agent resolves one
+ * (the key itself is never sent). `voice_supported`: the engine's voice and model are chosen here (ElevenLabs), with
+ * `voice_name` when the voice was picked from search, and `model_options` in display order, `fastest` marking Talk mode's
+ * pick. `voice_search_available`: `GET /api/speech/voices` answers (ElevenLabs with a key, on an Agent with voice search);
+ * otherwise the voice is typed as an ID.
+ */
+export const SpeechVoiceSchema = z.object({
+  provider: z.string(),
+  providers: z.array(z.object({ id: z.string(), label: z.string() })),
+  key_supported: z.boolean(),
+  key_set: z.boolean(),
+  voice_supported: z.boolean(),
+  voice_id: z.string().nullable(),
+  voice_name: z.string().nullable(),
+  model_id: z.string().nullable(),
+  model_options: z.array(z.object({ id: z.string(), label: z.string(), fastest: z.boolean() })),
+  voice_search_available: z.boolean(),
+})
+export const SpeechVoiceIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/)
+/** TAL-2854: change any of the profile's engine, ElevenLabs voice (with the name search showed) and model. */
+export const SpeechVoiceSetSchema = z.object({
+  provider: z.string().min(1).max(64).optional(),
+  voice_id: SpeechVoiceIdSchema.optional(),
+  voice_name: z.string().trim().min(1).max(120).optional(),
+  model_id: z.string().min(1).max(64).optional(),
+}).refine((input) => input.provider !== undefined || input.voice_id !== undefined || input.model_id !== undefined, { message: 'Choose an engine, voice or model' })
+/** TAL-2854: one page of ElevenLabs voices; `page` is the previous page's `next_page`. */
+export const SpeechVoicesQuerySchema = z.object({
+  source: z.enum(['account', 'library']),
+  query: z.string().max(200).optional(),
+  gender: z.string().max(40).optional(),
+  age: z.string().max(40).optional(),
+  accent: z.string().max(40).optional(),
+  language: z.string().max(40).optional(),
+  page: z.string().max(200).optional(),
+})
+export const SpeechVoicesSchema = z.object({
+  voices: z.array(z.object({ voice_id: z.string(), name: z.string(), detail: z.string().nullable(), preview_url: z.string().nullable() })),
+  next_page: z.string().nullable(),
+})
+export type SpeechVoice = z.infer<typeof SpeechVoiceSchema>
+export type SpeechVoiceSet = z.infer<typeof SpeechVoiceSetSchema>
+export type SpeechVoicesQuery = z.infer<typeof SpeechVoicesQuerySchema>
+export type SpeechVoices = z.infer<typeof SpeechVoicesSchema>
+/**
  * `POST /api/transcribe`: the recording's transcript; `filtered` (TAL-917) when the server emptied a phrase Whisper invents on silent audio.
  * `no_speech` (TAL-1608): the provider ran cleanly and produced no transcript.
  */

@@ -23,7 +23,7 @@ import { OnboardingError } from '../onboarding.js'
 import { EnvWriteError } from '../providers/env-file.js'
 import { composerQuota, displayName, labelForModel, providerEnvVar, providerListing, searchedCatalog, stampAuxiliarySelections, type QuotaSourceRow } from '../providers/catalog.js'
 import { OAUTH_PROVIDERS, SUPPORTED_PROVIDER_SETUPS } from '../providers/tables.js'
-import { displayBotName, KANBAN_PINS_BY_PROFILE_KEY, PINNED_SESSIONS_LIMIT_RANGE, MODEL_FAVORITES_BY_PROFILE_KEY, HIDDEN_MODELS_BY_PROFILE_KEY, QUOTA_THRESHOLDS_BY_PROFILE_KEY, SETTINGS_SPEECH_KEYS, pyBool, sidebarQuotaProjection, composerControlCount, navigationCounts } from '../settings.js'
+import { displayBotName, KANBAN_PINS_BY_PROFILE_KEY, PINNED_SESSIONS_LIMIT_RANGE, MODEL_FAVORITES_BY_PROFILE_KEY, HIDDEN_MODELS_BY_PROFILE_KEY, QUOTA_THRESHOLDS_BY_PROFILE_KEY, TTS_VOICE_NAMES_KEY, SETTINGS_SPEECH_KEYS, pyBool, sidebarQuotaProjection, composerControlCount, navigationCounts } from '../settings.js'
 import { str } from '../util.js'
 import { checkExternalLink, linkPreferences } from '../links.js'
 import { titleGenerationEnabled } from '../sessions/turn.js'
@@ -171,6 +171,7 @@ async function derivedFields(ctx: RequestContext, into: Dict): Promise<void> {
   Reflect.deleteProperty(into, QUOTA_THRESHOLDS_BY_PROFILE_KEY)
   Reflect.deleteProperty(into, MODEL_FAVORITES_BY_PROFILE_KEY)
   Reflect.deleteProperty(into, HIDDEN_MODELS_BY_PROFILE_KEY)
+  Reflect.deleteProperty(into, TTS_VOICE_NAMES_KEY)
   into.provider_quota_thresholds = (await deps.settings.quotaThresholds(activeProfileName(ctx)))
   into.compression_prepare_ahead = await compressionPrepareAhead(deps.agentConfig, home(ctx))
   into.redact_phone_numbers = await phoneRedaction(deps.agentConfig, home(ctx))

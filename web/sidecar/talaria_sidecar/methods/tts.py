@@ -161,7 +161,128 @@ def synthesize(text: str, provider: str, speed: float | None = None) -> dict:
         _edge_voice.reset(token)
 
 
+def _key_env(provider: str) -> tuple[str | None, tuple[str, ...]]:
+    """The provider's ``.env`` name to save and every name that satisfies it, from the Agent's own setup table."""
+    try:
+        from hermes_cli.setup_tts import _TTS_API_KEY_PROVIDERS
+    except ImportError:
+        return None, ()
+    entry = _TTS_API_KEY_PROVIDERS.get(provider)
+    return (entry[1], tuple(entry[0])) if entry else (None, ())
+
+
+def _voices_module():
+    """The Agent's ElevenLabs voice search (v0.23.4+), or ``None`` when this Agent has none."""
+    try:
+        from tools import tts_elevenlabs_voices
+    except ModuleNotFoundError as error:
+        if error.name not in ('tools', 'tools.tts_elevenlabs_voices'):
+            raise
+        return None
+    return tts_elevenlabs_voices if callable(getattr(tts_elevenlabs_voices, 'search_voices', None)) else None
+
+
+def _provider_labels(tts_tool, config: dict) -> dict:
+    """Every engine this profile can speak with, labelled by the Agent: Edge, the built-ins, then configured commands."""
+    try:
+        from hermes_cli.setup_tts import _TTS_PROVIDER_LABELS as setup_labels
+    except ImportError:
+        setup_labels = {}
+    labels = {'edge': setup_labels.get('edge', 'edge')}
+    for name, entry in tts_tool._BUILTIN_DISPATCH.items():
+        dispatch_label = entry[1] if isinstance(entry, tuple) and len(entry) > 1 and isinstance(entry[1], str) else name
+        labels[name] = setup_labels.get(name, dispatch_label)
+    commands = config.get('providers')
+    for name in commands if isinstance(commands, dict) else ():
+        if name not in labels and tts_tool._resolve_command_provider_config(name, config) is not None:
+            labels[name] = name
+    return labels
+
+
+def voice() -> dict:
+    """The profile's speaking voice: engine, whether its key resolves (never the key), and ElevenLabs voice and model."""
+    from tools import tts_tool
+
+    config = tts_tool._load_tts_config()
+    provider = tts_tool._get_provider(config)
+    labels = _provider_labels(tts_tool, config)
+    labels.setdefault(provider, provider)
+    key_env, satisfied = _key_env(provider)
+    key_set = any(tts_tool._resolve_provider_key(name, provider) for name in satisfied)
+    eleven = config.get('elevenlabs') if provider == 'elevenlabs' else None
+    eleven = eleven if isinstance(eleven, dict) else {}
+    return {'provider': provider, 'providers': [{'id': key, 'label': label} for key, label in labels.items()],
+            'key_env': key_env, 'key_set': key_set,
+            'voice_id': str(eleven.get('voice_id') or '').strip() or None,
+            'model_id': str(eleven.get('model_id') or '').strip() or None,
+            'voice_search_available': provider == 'elevenlabs' and key_set and _voices_module() is not None}
+
+
+def _voice_row(row: dict) -> dict | None:
+    voice_id = row.get('voice_id')
+    if not isinstance(voice_id, str) or not voice_id.strip():
+        return None
+    traits = [str(row[key]).replace('_', ' ') for key in ('gender', 'age', 'accent') if row.get(key)]
+    preview = row.get('preview_url')
+    return {'voice_id': voice_id.strip(), 'name': str(row.get('name') or voice_id).strip(),
+            'detail': str(row.get('description') or '').strip() or ' · '.join(traits) or None,
+            # The browser plays it directly, so only an https URL is passed on.
+            'preview_url': preview if isinstance(preview, str) and preview.startswith('https://') else None}
+
+
+def voices(find: dict) -> dict:
+    """One page of ElevenLabs voices through the Agent's ``search_voices``; refused unless ElevenLabs speaks with a key."""
+    from tools import tts_tool
+
+    config = tts_tool._load_tts_config()
+    if tts_tool._get_provider(config) != 'elevenlabs':
+        raise RpcError('Voice search needs the ElevenLabs speech provider', condition='voice_search_unconfigured')
+    _, satisfied = _key_env('elevenlabs')
+    key = next((value for name in satisfied or ('ELEVENLABS_API_KEY',)
+                if (value := tts_tool._resolve_provider_key(name, 'elevenlabs'))), '')
+    if not key:
+        raise RpcError('Set the ElevenLabs API key to search voices', condition='voice_search_unconfigured')
+    module = _voices_module()
+    if module is None:
+        raise RpcError('This Agent cannot search ElevenLabs voices', condition='voice_search_unavailable')
+    try:
+        result = json.loads(module.search_voices(find, config, key))
+    except (TypeError, ValueError) as error:
+        raise RpcError('ElevenLabs voice search returned an unreadable page', condition='voice_search_failed') from error
+    if not isinstance(result, dict) or result.get('success') is not True:
+        message = result.get('error') if isinstance(result, dict) else None
+        raise RpcError(str(message or 'ElevenLabs voice search failed'), condition='voice_search_failed')
+    rows = [row for raw in result.get('voices') or [] if isinstance(raw, dict) and (row := _voice_row(raw))]
+    next_page = result.get('next_page')
+    return {'voices': rows, 'next_page': str(next_page) if next_page not in (None, '') else None}
+
+
+_VOICE_FILTERS = ('query', 'gender', 'age', 'accent', 'language', 'page')
+
+
 def register(registry) -> None:
+    @registry.method('tts.voice')
+    def voice_(ctx: CallContext, params: dict) -> dict:
+        with scoped_home(profile_home_param(params)):
+            return voice()
+
+    @registry.method('tts.voices')
+    def voices_(ctx: CallContext, params: dict) -> dict:
+        source = params.get('source')
+        if source not in ('account', 'library'):
+            raise InvalidParams('source must be account or library')
+        find = {'source': source}
+        for name in _VOICE_FILTERS:
+            value = params.get(name)
+            if value is None:
+                continue
+            if not isinstance(value, str) or len(value) > 200:
+                raise InvalidParams(f'{name} must be a string of at most 200 characters')
+            if value.strip():
+                find[name] = value.strip()
+        with scoped_home(profile_home_param(params)):
+            return voices(find)
+
     @registry.method('tts.synthesize')
     def synthesize_(ctx: CallContext, params: dict) -> dict:
         text, provider, speed = params.get('text'), params.get('provider'), params.get('speed')

@@ -1113,6 +1113,13 @@ frames bumps it. The sidecar refuses to start on a mismatch. Both the fake
 sidecar and the real one are tested against the same fixtures, so a drift
 between them is a failing test, not a runtime surprise.
 
+RPC v112 adds `tts.voice` and `tts.voices` (TAL-2854). `tts.voice` reports the
+profile's speech engine, the engines it can use with the Agent's labels, the
+`.env` name its key is saved under and whether the Agent resolves that key (never
+the key), and ElevenLabs' voice and model. `tts.voices` returns one page of
+ElevenLabs voices through the Agent's `search_voices` and is refused unless
+ElevenLabs speaks with a key and the Agent ships voice search.
+
 RPC v111 adds the optional prompt-cache deadline to chat usage and owner
 snapshots. `chat.prompt_cache` reads the current direct chat's clock or its
 durable context generation without constructing an Agent. The unsolicited

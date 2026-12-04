@@ -53,9 +53,9 @@ export const OPERATOR_ONLY_PREFIXES = ['/api/terminal/', '/api/onboarding/oauth/
 
 /**
  * TAL-2201: reads stay open, every other method is owner-only. An MCP server's `command` runs on the host with the next
- * chat; `POST /api/providers` writes a provider key. Non-owners propose MCP servers through `/api/proposals`.
+ * chat; `POST /api/providers` and `POST /api/speech/voice/key` (TAL-2854) write a provider key. Non-owners propose MCP servers through `/api/proposals`.
  */
-export const OPERATOR_ONLY_WRITES = { paths: ['/api/mcp/servers', '/api/providers'], prefixes: ['/api/mcp/servers/'] }
+export const OPERATOR_ONLY_WRITES = { paths: ['/api/mcp/servers', '/api/providers', '/api/speech/voice/key'], prefixes: ['/api/mcp/servers/'] }
 
 /** Whether `method path` needs owner authority; `path` is the gate's normalized request path. */
 export function isOperatorOnly(method: string, path: string): boolean {

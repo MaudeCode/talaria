@@ -116,6 +116,7 @@ SCENARIOS: list[tuple[str, dict]] = [
     ("mcp.registry_tools", {"profile_home": "{home}"}),
     ("mcp.events", {"profile_home": "{home}", "servers": {"events": {"command": "never-spawn", "events": True}}}),
     ("stt.capability", {"profile_home": "{home}"}),
+    ("tts.voice", {"profile_home": "{home}"}),
     # TAL-2380: a home whose owner is not running has no screen; the call never starts one.
     ("display.status", {"profile_home": "{home}"}),
     ("stt.warm", {"profile_home": "{home}"}),
@@ -203,6 +204,8 @@ UNEXERCISED = {"plugins.catalog", "plugins.install", "plugins.update", "plugins.
                "providers.resolve_runtime", "oauth.start", "oauth.poll", "oauth.cancel", "oauth.submit_redirect", "plugins.oauth_logout", "aux.complete", "tts.synthesize", "stt.transcribe", "stt.stream", "stt.stream_audio", "display.view", "display.lease.acquire", "display.lease.release", "gateway.control", "gateway.restart", "mcp.reload", "cron.run",
                "worktree.create", "worktree.retain", "chat.start", "chat.interrupt", "chat.steer", "chat.steer_withdraw", "chat.steer_now", "chat.evict_agent", "chat.commit_memory", "chat.refine", "chat.compress", "chat.compress_finalize", "approval.respond", "approval.pending", "approval.set_yolo", "clarify.respond", "config.set"}
 
+# ElevenLabs voice search needs a key and the network; test_tts_voice and the installed-Agent check cover it.
+UNEXERCISED.add("tts.voices")
 # Enabling a plugin is covered with synthetic profile fixtures by test_dashboard_plugins.py and test_dashboard_host_compat.py.
 UNEXERCISED.add("plugins.dashboard_toggle")
 # Turning a plugin on and off is covered with a synthetic profile plugin by test_plugin_set_enabled.py.

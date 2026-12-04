@@ -25,6 +25,7 @@ import { buildInsights } from '../tools/insights.js'
 import { skillListing } from '../tools/skills.js'
 import { canonicalExecCommand, classifyCommand, COMMAND_REGISTRY_UNAVAILABLE, commandCatalog, commandToken, SESSION_EXEC_COMMANDS, suggestCommands } from '../tools/commands.js'
 import { spokenText } from './tools-raw.js'
+import { searchSpeechVoices, setSpeechKey, setSpeechVoice, speechVoice } from '../tools/speech-voice.js'
 import { agentHealth, applyDashboardConfig, dashboardConfig, dashboardStatus, forgetGatewayProbes, gatewayStatus, logCatalog, parseDashboardConfig, readLogTail, remoteGatewayBaseUrl, systemHealth } from '../tools/health.js'
 import { EXTERNALLY_MANAGED } from '../tools/gateway-lifecycle.js'
 import { assertAgentRestoreScope } from '../tools/agent-restore.js'
@@ -1191,6 +1192,10 @@ export const toolsRouter = os.router({
   })),
   speech: {
     prepare: os.speech.prepare.handler(({ input, context: { ctx } }) => run(async () => ({ spoken_text: await spokenText(ctx, input.text.trim()) }))),
+    voice: os.speech.voice.handler(({ context: { ctx } }) => run(() => speechVoice(ctx))),
+    setVoice: os.speech.setVoice.handler(({ input, context: { ctx } }) => run(() => setSpeechVoice(ctx, input))),
+    setKey: os.speech.setKey.handler(({ input, context: { ctx } }) => run(() => setSpeechKey(ctx, input.api_key))),
+    voices: os.speech.voices.handler(({ input, context: { ctx } }) => run(() => searchSpeechVoices(ctx, input))),
   },
   transcribeWarm: os.transcribeWarm.handler(({ context: { ctx } }) => run(() => {
     const sidecar = ctx.deps.sidecar()

@@ -2,5 +2,12 @@
   "tts.synthesize": [
     { "params": { "profile_home": "<HERMES_HOME>", "text": "Hello", "provider": "piper", "speed": 1.5 }, "result": { "provider": "piper", "format": "mp3", "audio_b64": "SUQzZmFrZS1tcDM=" } },
     { "params": { "profile_home": "<HERMES_HOME>", "text": "Hello", "provider": "mycmd" }, "result": { "provider": "mycmd", "format": "wav", "audio_b64": "UklGRmZha2Utd2F2" } }
+  ],
+  "tts.voice": [
+    {"params": {"profile_home": "<home>"}, "result": {"provider": "edge", "providers": [{"id": "edge", "label": "Edge TTS"}, {"id": "elevenlabs", "label": "ElevenLabs"}, {"id": "openai", "label": "OpenAI TTS"}, {"id": "deepinfra", "label": "DeepInfra TTS"}, {"id": "minimax", "label": "MiniMax TTS"}, {"id": "xai", "label": "xAI TTS"}, {"id": "mistral", "label": "Mistral Voxtral TTS"}, {"id": "gemini", "label": "Google Gemini TTS"}, {"id": "neutts", "label": "NeuTTS"}, {"id": "kittentts", "label": "KittenTTS"}, {"id": "piper", "label": "Piper (local)"}], "key_env": null, "key_set": false, "voice_id": null, "model_id": null, "voice_search_available": false}},
+    {"params": {"profile_home": "<home>"}, "result": {"provider": "elevenlabs", "providers": [{"id": "edge", "label": "Edge TTS"}, {"id": "elevenlabs", "label": "ElevenLabs"}, {"id": "openai", "label": "OpenAI TTS"}, {"id": "deepinfra", "label": "DeepInfra TTS"}, {"id": "minimax", "label": "MiniMax TTS"}, {"id": "xai", "label": "xAI TTS"}, {"id": "mistral", "label": "Mistral Voxtral TTS"}, {"id": "gemini", "label": "Google Gemini TTS"}, {"id": "neutts", "label": "NeuTTS"}, {"id": "kittentts", "label": "KittenTTS"}, {"id": "piper", "label": "Piper (local)"}], "key_env": "ELEVENLABS_API_KEY", "key_set": true, "voice_id": "pNInz6obpgDQGcFmaJgB", "model_id": "eleven_multilingual_v2", "voice_search_available": true}}
+  ],
+  "tts.voices": [
+    {"params": {"profile_home": "<home>", "source": "library", "query": "calm", "gender": "female", "page": "1"}, "result": {"voices": [{"voice_id": "synthetic-voice-1", "name": "Rachel", "detail": "Calm narrator", "preview_url": "https://cdn.example/synthetic-voice-1.mp3"}, {"voice_id": "synthetic-voice-2", "name": "Brian", "detail": "male · middle aged", "preview_url": null}], "next_page": "2"}}
   ]
 }

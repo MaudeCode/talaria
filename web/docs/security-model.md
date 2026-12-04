@@ -171,7 +171,8 @@ handler runs when `isOperatorOnly(method, path)` is true:
   `OPERATOR_ONLY_PREFIXES` (`/api/terminal/`, `/api/onboarding/oauth/`,
   `/api/groups/`, `/api/screen/`, `/api/agent-backup/`).
 - Every method but GET and HEAD on `OPERATOR_ONLY_WRITES`
-  (`/api/mcp/servers`, `/api/mcp/servers/{name}`, `/api/providers`).
+  (`/api/mcp/servers`, `/api/mcp/servers/{name}`, `/api/providers`,
+  `/api/speech/voice/key`).
 
 The path is the normalized request path (`http/context.ts`
 `normalizeRequestPath`). `auth/gate.test.ts`

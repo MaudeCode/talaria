@@ -8185,6 +8185,118 @@
     ],
     "additionalProperties": false
   },
+  "tts.voice": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "provider": {
+        "type": "string"
+      },
+      "providers": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "label": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "label"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "key_env": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "key_set": {
+        "type": "boolean"
+      },
+      "voice_id": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "model_id": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "voice_search_available": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "provider",
+      "providers",
+      "key_env",
+      "key_set",
+      "voice_id",
+      "model_id",
+      "voice_search_available"
+    ],
+    "additionalProperties": false
+  },
+  "tts.voices": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "voices": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "voice_id": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "detail": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "preview_url": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "voice_id",
+            "name",
+            "detail",
+            "preview_url"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "next_page": {
+        "type": [
+          "string",
+          "null"
+        ]
+      }
+    },
+    "required": [
+      "voices",
+      "next_page"
+    ],
+    "additionalProperties": false
+  },
   "cron.blueprints": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "type": "object",
