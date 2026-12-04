@@ -12,6 +12,7 @@ final class TalkModeControllerTests: XCTestCase {
     private var tone: FakeThinkingTone!
     private var defaults: UserDefaults!
     private var screenHolds: [Bool] = []
+    private var appLocked = false
     private var streamPlayers: [FakeTalkStreamPlayer] = []
     private var dataPlayers: [(audio: String, player: SpyListenAudioPlayer)] = []
     private var controller: TalkModeController!
@@ -24,6 +25,7 @@ final class TalkModeControllerTests: XCTestCase {
         tone = FakeThinkingTone()
         defaults = .ephemeral("talk-mode")
         screenHolds = []
+        appLocked = false
         streamPlayers = []
         dataPlayers = []
         controller = TalkModeController(
@@ -41,7 +43,8 @@ final class TalkModeControllerTests: XCTestCase {
                 return player
             },
             clock: clock,
-            defaults: defaults
+            defaults: defaults,
+            locksBackgroundWork: { [unowned self] in appLocked }
         )
     }
 
@@ -157,6 +160,17 @@ final class TalkModeControllerTests: XCTestCase {
         }
         try await assertEnded(.failed("No speech detected"), "silent stops")
         XCTAssertEqual(recognizer.startCount, TalkModeController.silentCaptureStopLimit)
+        XCTAssertEqual(conversation.sentTurns, [])
+    }
+
+    /// Once App Lock's background deadline passes, the locked phone stops listening and sends nothing (TAL-1470).
+    func testAppLockEndsListeningAndRefusesTheTurn() async throws {
+        try await startListening()
+        recognizer.talkTranscript = "Weather"
+        try await pass(100)
+        appLocked = true
+        try await pass(100)
+        try await assertEnded(.failed("Unlock Talaria in the app first."), "App Lock")
         XCTAssertEqual(conversation.sentTurns, [])
     }
 

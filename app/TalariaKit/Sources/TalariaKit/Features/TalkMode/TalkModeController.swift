@@ -53,6 +53,8 @@ public final class TalkModeController {
     @ObservationIgnored private var timing = TalkTiming.agentDefaults
     /// Bumped by every transition, so a callback from an earlier step changes nothing.
     @ObservationIgnored private var generation = 0
+    /// App Lock's background deadline (TAL-1470): once it passes, the locked phone may no longer listen or send.
+    @ObservationIgnored private let locksBackgroundWork: @MainActor () -> Bool
     @ObservationIgnored private var work: Task<Void, Never>?
     @ObservationIgnored private var speechFeed: Task<Void, Never>?
     @ObservationIgnored private var activePlayer: (any ListenAudioPlaying)?
@@ -66,8 +68,10 @@ public final class TalkModeController {
         makeStreamPlayer: @escaping @MainActor () -> any TalkStreamingAudioPlaying,
         makeDataPlayer: @escaping @MainActor (Data) throws -> any ListenAudioPlaying,
         clock: any Clock<Duration> = ContinuousClock(),
-        defaults: UserDefaults = .standard
+        defaults: UserDefaults = .standard,
+        locksBackgroundWork: @escaping @MainActor () -> Bool = { false }
     ) {
+        self.locksBackgroundWork = locksBackgroundWork
         self.audioSession = audioSession
         self.thinkingTone = thinkingTone
         self.holdScreen = holdScreen
@@ -164,7 +168,7 @@ public final class TalkModeController {
     // MARK: - Listening
 
     private func listen(_ generation: Int, silentStops: Int = 0) async {
-        guard self.generation == generation, isActive, let recognizer else { return }
+        guard self.generation == generation, isActive, let recognizer, !endedByAppLock() else { return }
         thinkingTone.stop()
         state = .listening
         caption = ""
@@ -196,7 +200,8 @@ public final class TalkModeController {
         var lastText = ""
         let endOfSpeech = Duration.milliseconds(timing.endOfSpeechMilliseconds)
         while self.generation == generation, !Task.isCancelled {
-            guard (try? await clock.sleep(for: Self.silenceTick)) != nil, self.generation == generation else { return }
+            guard (try? await clock.sleep(for: Self.silenceTick)) != nil, self.generation == generation,
+                  !endedByAppLock() else { return }
             let text = recognizer.talkTranscript.trimmingCharacters(in: .whitespacesAndNewlines)
             let voiced = recognizer.talkInputLevel >= Self.voiceThreshold
             if voiced || text != lastText {
@@ -224,6 +229,13 @@ public final class TalkModeController {
         await send(text, generation)
     }
 
+    /// Ends Talk mode once App Lock locks background work, so nobody at the locked phone takes a turn.
+    private func endedByAppLock() -> Bool {
+        guard locksBackgroundWork() else { return false }
+        end(.failed(String(localized: "Unlock Talaria in the app first.")))
+        return true
+    }
+
     private func listenAfterSilentStop(_ generation: Int, silentStops: Int) async {
         guard let recognizer else { return }
         let failure = recognizer.talkCaptureFailure
@@ -237,7 +249,7 @@ public final class TalkModeController {
     // MARK: - A turn
 
     private func send(_ text: String, _ generation: Int) async {
-        guard let conversation else { return }
+        guard let conversation, !endedByAppLock() else { return }
         state = .thinking
         caption = text
         captionIsDimmed = true
