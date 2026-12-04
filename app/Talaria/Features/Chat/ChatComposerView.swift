@@ -171,6 +171,8 @@ struct MessageComposerView: View {
     @State private var textInputHeight = ComposerCardSizing.defaultOneLineInputHeight
     @State private var textLineHeight = ComposerCardSizing.defaultOneLineInputHeight
     @State private var noticeMessage: String?
+    /// The status the user closed; it stays hidden until the composer shows a different one.
+    @State private var dismissedStatusText: String?
     @State private var showsAllModelsSheet = false
     @State private var showsWorkspaceSheet = false
     @State private var showsToolsetsSheet = false
@@ -305,12 +307,13 @@ struct MessageComposerView: View {
                     ComposerVoiceStatusView(status: voiceNoteStatus)
                 } else if let voiceStatus {
                     ComposerVoiceStatusView(status: voiceStatus)
-                } else if let composerStatus {
-                    ComposerStatusView(
-                        text: composerStatus.text,
-                        isError: composerStatus.isError,
-                        onDismiss: composerStatus.onDismiss
-                    )
+                } else if let composerStatus = visibleComposerStatus {
+                    // Every composer status is a dismissible notice chip: two lines, the rest on a tap.
+                    NoticeChip(text: composerStatus.text, level: composerStatus.level, expandsOnTap: true) {
+                        if let onDismiss = composerStatus.onDismiss { onDismiss() } else { dismissedStatusText = composerStatus.text }
+                    }
+                    .id(composerStatus.text)
+                    .padding(.horizontal, 16)
                 }
 
                 Group {
@@ -457,6 +460,8 @@ struct MessageComposerView: View {
             // Dictation can outlive the composer that started it (TAL-1477).
             if let dictated { draftMessage = dictated.text }
         }
+        // A closed status shows again once the composer has shown anything else.
+        .onChange(of: composerStatusText, resetDismissedStatus)
         .onChange(of: requiresExpandedPresentation) { _, isRequired in
             onExpandedPresentationRequirementChange(isRequired)
         }
@@ -1164,36 +1169,48 @@ struct MessageComposerView: View {
         isOfflineReadOnly || isSessionReadOnly
     }
 
-    private var composerStatus: (text: String, isError: Bool, onDismiss: (() -> Void)?)? {
+    private var composerStatusText: String? { composerStatus?.text }
+
+    private func resetDismissedStatus(_: String?, _ text: String?) {
+        if text != dismissedStatusText { dismissedStatusText = nil }
+    }
+
+    /// The composer status unless the user closed it.
+    private var visibleComposerStatus: (text: String, level: SessionNotice.Level, onDismiss: (() -> Void)?)? {
+        composerStatus.flatMap { $0.text == dismissedStatusText ? nil : $0 }
+    }
+
+    private var composerStatus: (text: String, level: SessionNotice.Level, onDismiss: (() -> Void)?)? {
         let dismissError = { onDismissComposerError(modelPreferences) }
         if isOfflineReadOnly {
-            return (String(localized: "Reconnect to send messages."), false, nil)
+            return (String(localized: "Reconnect to send messages."), .info, nil)
         } else if isSessionReadOnly {
-            return (isVerifyingSessionAccess ? String(localized: "Checking access...") : readOnlyStatusText, false, nil)
+            return (isVerifyingSessionAccess ? String(localized: "Checking access...") : readOnlyStatusText, .info, nil)
         } else if let ownerAttachment, !ownerAttachment.canSubmit {
             return (ownerAttachment.hasUnknownAdmission
                 ? String(localized: "Retry or discard the unknown input first.")
-                : String(localized: "The owning Agent isn't taking input."), false, nil)
+                : String(localized: "The owning Agent isn't taking input."), .info, nil)
         } else if isWaitingForStream && isCancellingStream {
-            return (String(localized: "Stopping response..."), false, nil)
+            return (String(localized: "Stopping response..."), .info, nil)
         } else if let uploadAttachmentErrorMessage {
-            return (uploadAttachmentErrorMessage, true, onDismissUploadAttachmentError)
+            return (uploadAttachmentErrorMessage, .error, onDismissUploadAttachmentError)
         } else if isSendingVoiceNote {
-            return (String(localized: "Sending voice note..."), false, nil)
+            return (String(localized: "Sending voice note..."), .info, nil)
         } else if isUploadingAttachment {
-            return (String(localized: "Uploading attachment..."), false, nil)
+            return (String(localized: "Uploading attachment..."), .info, nil)
         } else if let errorMessage {
-            return (errorMessage, true, dismissError)
+            return (errorMessage, .error, dismissError)
         } else if let preferenceError = modelPreferences?.preferenceError {
-            return (preferenceError, true, dismissError)
+            return (preferenceError, .error, dismissError)
         } else if let configurationErrorMessage {
-            return (configurationErrorMessage, true, dismissError)
+            return (configurationErrorMessage, .error, dismissError)
         } else if let ownerModelChangeMessage {
-            return (ownerModelChangeMessage, true, nil)
+            return (ownerModelChangeMessage, .error, nil)
         } else if let warningMessage {
-            return (warningMessage, false, nil)
+            // The server sends it as a `warning` stream event.
+            return (warningMessage, .warn, nil)
         } else if isUpdatingConfiguration {
-            return (String(localized: "Updating composer settings..."), false, nil)
+            return (String(localized: "Updating composer settings..."), .info, nil)
         }
 
         return nil
@@ -1377,7 +1394,7 @@ struct MessageComposerView: View {
     }
 
     private var requiresExpandedPresentation: Bool {
-        isAnsweringClarification || composerStatus != nil
+        isAnsweringClarification || visibleComposerStatus != nil
             || voiceStatus != nil
             || voiceNoteStatus != nil
             || voiceNoteRecorder.isRecording

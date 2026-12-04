@@ -346,7 +346,6 @@
 		C107N0000000000000000033 /* ComposerVoiceRecordingBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = C107N0000000000000000133 /* ComposerVoiceRecordingBar.swift */; };
 		C107N0000000000000000035 /* SwiftMathLabelView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C107N0000000000000000135 /* SwiftMathLabelView.swift */; };
 		C107N0000000000000000036 /* GoalSubmissionSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = C107N0000000000000000136 /* GoalSubmissionSheet.swift */; };
-		C107N0000000000000000037 /* ComposerStatusView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C107N0000000000000000137 /* ComposerStatusView.swift */; };
 		C107N0000000000000000038 /* ComposerTextView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C107N0000000000000000138 /* ComposerTextView.swift */; };
 		C107N0000000000000000039 /* ComposerWorkspacePickerSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = C107N0000000000000000139 /* ComposerWorkspacePickerSheet.swift */; };
 		C107N0000000000000000040 /* ComposerAttachmentThumbnailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C107N0000000000000000140 /* ComposerAttachmentThumbnailView.swift */; };
@@ -845,7 +844,6 @@
 		C107N0000000000000000133 /* ComposerVoiceRecordingBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposerVoiceRecordingBar.swift; sourceTree = "<group>"; };
 		C107N0000000000000000135 /* SwiftMathLabelView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SwiftMathLabelView.swift; sourceTree = "<group>"; };
 		C107N0000000000000000136 /* GoalSubmissionSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GoalSubmissionSheet.swift; sourceTree = "<group>"; };
-		C107N0000000000000000137 /* ComposerStatusView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposerStatusView.swift; sourceTree = "<group>"; };
 		C107N0000000000000000138 /* ComposerTextView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposerTextView.swift; sourceTree = "<group>"; };
 		C107N0000000000000000139 /* ComposerWorkspacePickerSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposerWorkspacePickerSheet.swift; sourceTree = "<group>"; };
 		C107N0000000000000000140 /* ComposerAttachmentThumbnailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposerAttachmentThumbnailView.swift; sourceTree = "<group>"; };
@@ -1338,7 +1336,6 @@
 				C107N0000000000000000133 /* ComposerVoiceRecordingBar.swift */,
 				C107N0000000000000000135 /* SwiftMathLabelView.swift */,
 				C107N0000000000000000136 /* GoalSubmissionSheet.swift */,
-				C107N0000000000000000137 /* ComposerStatusView.swift */,
 				C107N0000000000000000138 /* ComposerTextView.swift */,
 				C107N0000000000000000139 /* ComposerWorkspacePickerSheet.swift */,
 				C107N0000000000000000140 /* ComposerAttachmentThumbnailView.swift */,
@@ -2061,7 +2058,6 @@
 				C107N0000000000000000033 /* ComposerVoiceRecordingBar.swift in Sources */,
 				C107N0000000000000000035 /* SwiftMathLabelView.swift in Sources */,
 				C107N0000000000000000036 /* GoalSubmissionSheet.swift in Sources */,
-				C107N0000000000000000037 /* ComposerStatusView.swift in Sources */,
 				C107N0000000000000000038 /* ComposerTextView.swift in Sources */,
 				C107N0000000000000000039 /* ComposerWorkspacePickerSheet.swift in Sources */,
 				C107N0000000000000000040 /* ComposerAttachmentThumbnailView.swift in Sources */,
