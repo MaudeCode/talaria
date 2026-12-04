@@ -821,9 +821,10 @@ function viewEnvelope<T>(envelope: T, owner: boolean): T {
 export const handleApprovalStream = async (ctx: RequestContext): Promise<void> => { await promptStream(ctx, 'approval'); }
 export const handleClarifyStream = async (ctx: RequestContext): Promise<void> => { await promptStream(ctx, 'clarify'); }
 
-export function sessionEventsPathSessionId(path: string): string | null {
+/** The session of a `/api/sessions/{session_id}/<leaf>` path. */
+export function sessionPathSessionId(path: string, leaf: 'events' | 'speech'): string | null {
   const parts = path.replace(/^\/+|\/+$/g, '').split('/')
-  if (parts.length !== 4 || parts[0] !== 'api' || parts[1] !== 'sessions' || parts[3] !== 'events') return null
+  if (parts.length !== 4 || parts[0] !== 'api' || parts[1] !== 'sessions' || parts[3] !== leaf) return null
   const sid = str(parts[2]).trim()
   return sid || null
 }

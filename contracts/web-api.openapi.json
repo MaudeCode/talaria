@@ -187245,6 +187245,66 @@
         }
       }
     },
+    "/api/sessions/{session_id}/speech": {
+      "get": {
+        "summary": "TAL-2853: the turn's reply spoken while it is written, through the profile's configured `tts.provider`. The server cuts the visible reply prose (no reasoning, no tool arguments or output) at sentence ends and writes each synthesized MP3 part in text order, so playback starts after the first sentence. One stream per session and client: a newer request ends the older one. Stopping the turn ends the stream. Not limited like `/api/tts`.",
+        "tags": [
+          "tools"
+        ],
+        "parameters": [
+          {
+            "name": "turn",
+            "in": "query",
+            "required": false,
+            "description": "A completed turn's id (its `stream_id`): speak that whole reply. Without it, the session's live turn.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Chunked MP3 audio; ends with the turn, or early when synthesis fails (the cause is logged privately).",
+            "content": {
+              "audio/mpeg": {}
+            }
+          },
+          "204": {
+            "description": "Nothing to speak: the reply had no speakable text, or the turn stopped, or a newer request took over before the first part."
+          },
+          "400": {
+            "description": "Invalid `turn`, or the engine was refused.",
+            "content": {
+              "application/json": {}
+            }
+          },
+          "404": {
+            "description": "Session not found; `code: no_live_turn` without `turn` when none is running; `code: turn_not_found` for an unknown `turn`.",
+            "content": {
+              "application/json": {}
+            }
+          },
+          "409": {
+            "description": "`code: speech_stream_unsupported`: the provider returns audio other than MP3, which cannot be streamed; synthesize the finished reply with `POST /api/tts` instead. No audio is written.",
+            "content": {
+              "application/json": {}
+            }
+          },
+          "502": {
+            "description": "Speech synthesis failed before any audio.",
+            "content": {
+              "application/json": {}
+            }
+          },
+          "503": {
+            "description": "Speech synthesis unavailable; `code: tts_unconfigured` when no `tts.provider` is set.",
+            "content": {
+              "application/json": {}
+            }
+          }
+        }
+      }
+    },
     "/api/csp-report": {
       "post": {
         "summary": "Browser CSP report sink (public, rate limited, always 204).",

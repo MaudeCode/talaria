@@ -1,0 +1,254 @@
+/** TAL-2853: `GET /api/sessions/{session_id}/speech` speaks a turn's reply sentence by sentence while it is written. */
+import { readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { afterEach, expect, it, vi } from 'vitest'
+import { SidecarError } from '../sidecar/client.js'
+import { FakeSidecar } from '../sidecar/fake.js'
+import { bootTestServer, type TestServer } from '../test/harness.js'
+import type { StreamChannel } from '../sessions/streams.js'
+
+type Json = Record<string, unknown>
+const fixture = JSON.parse(readFileSync(join(import.meta.dirname, '../../../../../contracts/fixtures/speech-stream.json'), 'utf8')) as Record<'speech_stream_unsupported' | 'no_live_turn', Json>
+
+/** One `tts.synthesize` call the test answers when it chooses: its text, its cancellation, and how to settle it. */
+interface HeldSynthesis { text: string; signal: AbortSignal | undefined; answer: (format?: string) => void; fail: (error: Error) => void }
+
+let server: TestServer | undefined
+afterEach(async () => { await server?.close(); server = undefined })
+
+async function boot(options: { autoAnswer?: boolean } = {}) {
+  const sidecar = new FakeSidecar()
+  sidecar.respond('config.get', (params) => ({ path: join(params.profile_home, 'config.yaml'), exists: true, config: { tts: { provider: 'edge' } } }))
+  const held: HeldSynthesis[] = []
+  let running = 0
+  let maxRunning = 0
+  sidecar.respond('tts.synthesize', (params, _emit, opts) => new Promise<{ provider: string; format: string; audio_b64: string }>((resolve, reject) => {
+    running += 1
+    maxRunning = Math.max(maxRunning, running)
+    const settle = (): void => { running -= 1 }
+    const answer = (format = 'mp3'): void => { settle(); resolve({ provider: 'edge', format, audio_b64: Buffer.from(`<${params.text}>`).toString('base64') }) }
+    const fail = (error: Error): void => { settle(); reject(error) }
+    opts.signal?.addEventListener('abort', () => { fail(new SidecarError('cancelled', { condition: 'cancelled' })) }, { once: true })
+    held.push({ text: params.text, signal: opts.signal, answer, fail })
+    if (options.autoAnswer) answer()
+  }))
+  const s = server = await bootTestServer({ sidecar })
+  writeFileSync(join(s.state, 'config.yaml'), '# seed\n')
+  const sid = (await s.deps.sessionStore.newSession()).session_id
+  const spoken = (): string[] => held.map((call) => call.text)
+  return { s, sidecar, sid, held, spoken, maxRunning: () => maxRunning }
+}
+
+/** A running turn: each frame is journaled, then published on the run's channel, as the turn runner does. */
+async function liveRun(s: TestServer, sid: string, streamId = 'live') {
+  const channel = s.deps.registry.create(streamId, sid)
+  s.deps.registry.registerActiveRun({ stream_id: streamId, session_id: sid, started_at: 1, phase: 'running', workspace: '', model: null, provider: null, ephemeral: false })
+  const writer = await s.deps.journal.writer(sid, streamId)
+  const emit = async (event: string, payload: Json): Promise<void> => {
+    const row = await writer.appendSseEvent(event, payload)
+    channel.put([event, row.payload, row.event_id])
+  }
+  return { channel, emit, close: () => writer.close() }
+}
+
+/** Reads a streamed body part by part, so a test sees what arrived before the turn ends. */
+function audioReader(res: Response) {
+  const reader = res.body!.getReader()
+  let text = ''
+  return {
+    async until(expected: string): Promise<string> {
+      while (!text.includes(expected)) {
+        const chunk = await reader.read()
+        if (chunk.done) break
+        text += Buffer.from(chunk.value).toString()
+      }
+      return text
+    },
+    async rest(): Promise<string> {
+      for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) text += Buffer.from(chunk.value).toString()
+      return text
+    },
+  }
+}
+
+const subscribed = async (channel: StreamChannel, count: number): Promise<void> => { await vi.waitFor(() => { expect(channel.subscriberCount).toBe(count) }) }
+
+it('speaks the first sentence before the turn ends, then the reply in text order, two syntheses at a time', async () => {
+  const { s, sid, held, spoken, maxRunning } = await boot()
+  const run = await liveRun(s, sid)
+  await run.emit('reasoning', { text: 'Private reasoning. Never spoken. ' })
+  await run.emit('token', { text: 'Hello there. Still writing' })
+  const response = s.get(`/api/sessions/${sid}/speech`)
+  // The journal backfill finds the first sentence end and speaks it alone.
+  await vi.waitFor(() => { expect(spoken()).toEqual(['Hello there.']) })
+  await run.emit('token', { text: ' the second sentence. ' })
+  await run.emit('tool', { id: 'call-1', name: 'terminal', args: { command: 'echo ARGUMENT TEXT.' } })
+  await run.emit('tool_complete', { id: 'call-1', name: 'terminal', output: 'TOOL OUTPUT. ', result: 'TOOL RESULT. ' })
+  await run.emit('interim_assistant', { text: 'Still writing the second sentence.', already_streamed: true })
+  await run.emit('token', { text: 'After the tool. ' })
+  await run.emit('interim_assistant', { text: 'Reasoning echo.', reasoning_echo: true })
+  await vi.waitFor(() => { expect(spoken()).toEqual(['Hello there.', 'Still writing the second sentence.']) })
+  await run.emit('done', { session: {} })
+  // A later synthesis finishing first waits for the earlier part; the third segment waits for a free slot.
+  held[1]!.answer()
+  held[0]!.answer()
+  const res = await response
+  expect(res.status).toBe(200)
+  expect(res.headers.get('content-type')).toBe('audio/mpeg')
+  const body = audioReader(res)
+  expect(await body.until('<Hello there.>')).toMatch(/^<Hello there\.>/)
+  await vi.waitFor(() => { expect(spoken()).toHaveLength(3) })
+  held[2]!.answer()
+  expect(await body.rest()).toBe('<Hello there.><Still writing the second sentence.><After the tool.>')
+  expect(maxRunning()).toBe(2)
+  await run.close()
+})
+
+it('writes the first part while the turn is still running', async () => {
+  const { s, sid, held } = await boot()
+  const run = await liveRun(s, sid)
+  const response = s.get(`/api/sessions/${sid}/speech`)
+  await subscribed(run.channel, 1)
+  await run.emit('token', { text: 'First sentence. ' })
+  await vi.waitFor(() => { expect(held).toHaveLength(1) })
+  held[0]!.answer()
+  const body = audioReader(await response)
+  expect(await body.until('<First sentence.>')).toBe('<First sentence.>')
+  expect(s.deps.registry.activeRunStreamForSession(sid)).toBe('live')
+  await run.emit('token', { text: 'Second one.' })
+  await run.emit('done', { session: {} })
+  await vi.waitFor(() => { expect(held).toHaveLength(2) })
+  held[1]!.answer()
+  expect(await body.rest()).toBe('<First sentence.><Second one.>')
+  await run.close()
+})
+
+it('a client disconnect cancels in-flight and pending synthesis', async () => {
+  const { s, sid, held, sidecar } = await boot()
+  const run = await liveRun(s, sid)
+  const client = new AbortController()
+  const response = s.get(`/api/sessions/${sid}/speech`, { signal: client.signal }).catch(() => null)
+  await subscribed(run.channel, 1)
+  await run.emit('token', { text: 'One. ' })
+  await vi.waitFor(() => { expect(held).toHaveLength(1) })
+  await run.emit('token', { text: `${'Two is long. '.repeat(20)}Three. ${'Four is long. '.repeat(20)}` })
+  await vi.waitFor(() => { expect(held).toHaveLength(2) })
+  client.abort()
+  await response
+  await subscribed(run.channel, 0)
+  await vi.waitFor(() => { expect(held.every((call) => call.signal?.aborted)).toBe(true) })
+  expect(sidecar.calls.filter((call) => call.method === 'tts.synthesize')).toHaveLength(2)
+  await run.close()
+})
+
+it.each(['cancel', 'apperror'])('a turn stop ending in %s cancels pending synthesis and ends the stream after the parts already written', async (terminal) => {
+  const { s, sid, held, sidecar } = await boot()
+  const run = await liveRun(s, sid)
+  const response = s.get(`/api/sessions/${sid}/speech`)
+  await subscribed(run.channel, 1)
+  await run.emit('token', { text: 'Before the stop. ' })
+  await vi.waitFor(() => { expect(held).toHaveLength(1) })
+  held[0]!.answer()
+  const body = audioReader(await response)
+  await body.until('<Before the stop.>')
+  await run.emit('token', { text: `${'Long enough to send. '.repeat(15)}Pending. ${'Also long enough to wait. '.repeat(15)}` })
+  await vi.waitFor(() => { expect(held).toHaveLength(3) })
+  s.deps.registry.cancelled.add('live')
+  await run.emit(terminal, { type: 'cancelled', terminal_state: 'cancelled' })
+  expect(await body.rest()).toBe('<Before the stop.>')
+  expect(held.slice(1).every((call) => call.signal?.aborted)).toBe(true)
+  expect(sidecar.calls.filter((call) => call.method === 'tts.synthesize')).toHaveLength(3)
+  await run.close()
+})
+
+it('a second request for the session closes the first', async () => {
+  const { s, sid, held } = await boot()
+  const run = await liveRun(s, sid)
+  const first = s.get(`/api/sessions/${sid}/speech`)
+  await subscribed(run.channel, 1)
+  await run.emit('token', { text: 'Heard once. ' })
+  await vi.waitFor(() => { expect(held).toHaveLength(1) })
+  held[0]!.answer()
+  const older = audioReader(await first)
+  await older.until('<Heard once.>')
+  await run.emit('token', { text: 'In flight for the old stream. ' })
+  await run.emit('tool', { id: 'call-1', name: 'search' })
+  await vi.waitFor(() => { expect(held).toHaveLength(2) })
+  const second = s.get(`/api/sessions/${sid}/speech`)
+  expect(await older.rest()).toBe('<Heard once.>')
+  expect(held[1]!.signal?.aborted).toBe(true)
+  await run.emit('done', { session: {} })
+  // The newer stream starts from the run's journal: the whole reply so far.
+  await vi.waitFor(() => { expect(held.map((call) => call.text).slice(2)).toEqual(['Heard once.', 'In flight for the old stream.']) })
+  held[2]!.answer()
+  held[3]!.answer()
+  expect(await audioReader(await second).rest()).toBe('<Heard once.><In flight for the old stream.>')
+  await run.close()
+})
+
+it.each(['done', 'cancel'])('?turn= streams the whole reply of a turn that ended in %s', async (terminal) => {
+  const { s, sid } = await boot({ autoAnswer: true })
+  const writer = await s.deps.journal.writer(sid, 'past-turn')
+  for (const [event, payload] of [
+    ['token', { text: 'Looking it up. ' }], ['tool', { id: 'c1', name: 'search' }], ['tool_complete', { id: 'c1', output: 'RESULT.' }],
+    ['token', { text: 'Found it. It is ' }], ['token', { text: 'here' }], [terminal, {}],
+  ] as const) await writer.appendSseEvent(event, payload)
+  await writer.close()
+  const res = await s.get(`/api/sessions/${sid}/speech?turn=past-turn`)
+  expect(res.status).toBe(200)
+  expect(await audioReader(res).rest()).toBe('<Looking it up.><Found it. It is here>')
+})
+
+it('answers 409 speech_stream_unsupported with no audio when the provider returns WAV', async () => {
+  const { s, sid, held } = await boot()
+  const run = await liveRun(s, sid)
+  const response = s.get(`/api/sessions/${sid}/speech`)
+  await subscribed(run.channel, 1)
+  await run.emit('token', { text: 'Not streamable. ' })
+  await vi.waitFor(() => { expect(held).toHaveLength(1) })
+  held[0]!.answer('wav')
+  const res = await response
+  expect(res.status).toBe(409)
+  expect(res.headers.get('content-type')).toContain('application/json')
+  expect(await res.json()).toEqual(fixture.speech_stream_unsupported)
+  await run.close()
+})
+
+it('ends the stream without the provider error when a later synthesis fails', async () => {
+  const { s, sid, held } = await boot()
+  const run = await liveRun(s, sid)
+  const response = s.get(`/api/sessions/${sid}/speech`)
+  await subscribed(run.channel, 1)
+  await run.emit('token', { text: 'Spoken. ' })
+  await vi.waitFor(() => { expect(held).toHaveLength(1) })
+  held[0]!.answer()
+  const body = audioReader(await response)
+  await body.until('<Spoken.>')
+  await run.emit('token', { text: 'Fails.' })
+  await run.emit('done', { session: {} })
+  await vi.waitFor(() => { expect(held).toHaveLength(2) })
+  held[1]!.fail(new SidecarError('private provider detail', { condition: 'tts_failed' }))
+  const text = await body.rest()
+  expect(text).toBe('<Spoken.>')
+  expect(s.logs.some((line) => line.includes('private provider detail'))).toBe(true)
+  await run.close()
+})
+
+it('does not consult the /api/tts limiter', async () => {
+  const { s, sid } = await boot({ autoAnswer: true })
+  const limited = vi.spyOn(s.deps.ttsLimiter, 'limited').mockReturnValue(true)
+  const run = await liveRun(s, sid)
+  await run.emit('token', { text: 'Unlimited.' })
+  await run.emit('done', { session: {} })
+  const res = await s.get(`/api/sessions/${sid}/speech?turn=live`)
+  expect(await audioReader(res).rest()).toBe('<Unlimited.>')
+  expect(limited).not.toHaveBeenCalled()
+  await run.close()
+})
+
+it('answers 404 no_live_turn for a session with no running turn', async () => {
+  const { s, sid } = await boot()
+  const res = await s.get(`/api/sessions/${sid}/speech`)
+  expect(res.status).toBe(404)
+  expect(await res.json()).toEqual(fixture.no_live_turn)
+})

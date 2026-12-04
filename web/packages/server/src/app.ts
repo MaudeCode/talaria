@@ -25,7 +25,8 @@ import { decisionsRouter } from './api/decisions-router.js'
 import { proposalsRouter } from './api/proposals-router.js'
 import { showRouter } from './api/show-router.js'
 import { handleDashboardPlugin, handleExtensionSidecarProxy, handleExtensionStatic, handleKanbanEventsStream, handleTerminalOutput, matchSidecarProxy } from './api/automation-raw.js'
-import { handleApprovalStream, handleChatStream, handleClarifyStream, handleGatewayStream, handleSessionEvents, handleSessionJournalStream, handleSessionStream, sessionEventsPathSessionId } from './api/sse-routes.js'
+import { handleApprovalStream, handleChatStream, handleClarifyStream, handleGatewayStream, handleSessionEvents, handleSessionJournalStream, handleSessionStream, sessionPathSessionId } from './api/sse-routes.js'
+import { handleSessionSpeech } from './api/speech-stream.js'
 import { BodyError, RequestContext, acceptsEncoding, encodeJsonResponse, loggedUrl, type AppDeps, type HeaderMap } from './http/context.js'
 import { activeProfileName, checkAuth, checkCsrf, clearProfileCookieHeader, csrfError, getProfileCookie, isCsrfExemptPath, isPublicPath } from './auth/gate.js'
 import { guardQuerySessionId } from './api/session-visibility.js'
@@ -518,9 +519,14 @@ export function createApp(deps: AppDeps, opts: CreateAppOptions = {}): App {
           await sse(ctx)
           return
         }
-        const journalSessionId = sessionEventsPathSessionId(path)
+        const journalSessionId = sessionPathSessionId(path, 'events')
         if (journalSessionId !== null) {
           await handleSessionJournalStream(ctx, journalSessionId)
+          return
+        }
+        const speechSessionId = sessionPathSessionId(path, 'speech')
+        if (speechSessionId !== null) {
+          await runRaw(ctx, async (c) => { await handleSessionSpeech(c, speechSessionId) })
           return
         }
         if (RAW_POST_ROUTES[path]) {
