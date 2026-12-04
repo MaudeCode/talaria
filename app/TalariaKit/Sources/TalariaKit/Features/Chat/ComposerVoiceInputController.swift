@@ -51,6 +51,12 @@ public final class ComposerVoiceInputController {
     private var audioTapInstalled = false
     /// Talk mode's capture: no draft, no screen hold, no audio session of its own, and it runs in the background.
     private var isTalkCapture = false
+    /// Talk mode's open microphone while a reply plays, then the engine of the capture it was handed to (TAL-2857).
+    private var talkMonitor: TalkInputMonitor?
+    /// A monitor the starting capture takes over, holding the audio since the user talked over the reply.
+    private var talkHandOff: TalkInputMonitor?
+    /// The server clip a handed-over monitor writes while the turn is recorded.
+    private var talkRecordingFile: AVAudioFile?
     private var failureCategory: VoiceInputFailureLogCategory?
     /// The on-device engine's input level, written by its tap.
     private let inputLevel = OSAllocatedUnfairLock<Float>(initialState: 0)
@@ -356,6 +362,17 @@ public final class ComposerVoiceInputController {
         ]
     }
 
+    /// AAC at the microphone's own rate and channels, for a clip written from Talk mode's open microphone (TAL-2857):
+    /// the file encodes the buffers as they come.
+    nonisolated static func serverRecordingSettings(sampleRate: Double, channels: AVAudioChannelCount) -> [String: Any] {
+        [AVFormatIDKey: Int(kAudioFormatMPEG4AAC), AVSampleRateKey: sampleRate, AVNumberOfChannelsKey: Int(channels)]
+    }
+
+    /// Built outside the main actor: the audio thread calls it.
+    private nonisolated static func recordingSink(writingTo file: AVAudioFile) -> (AVAudioPCMBuffer) -> Void {
+        { buffer in try? file.write(from: buffer) }
+    }
+
     /// Client upload ceiling. The server's default multipart limit is 20 MiB
     /// (`TALARIA_WEB_MAX_UPLOAD_MB`) and rejects a larger `Content-Length` with 413,
     /// so leave room for the multipart envelope. A recording above this is never read
@@ -401,6 +418,23 @@ public final class ComposerVoiceInputController {
         try activateRecordingSession()
 
         let recordingURL = Self.makeServerRecordingURL()
+        if let monitor = talkHandOff {
+            // The clip is written from the open microphone, starting with the words that interrupted the reply.
+            let file = try AVAudioFile(
+                forWriting: recordingURL,
+                settings: Self.serverRecordingSettings(sampleRate: monitor.format.sampleRate, channels: monitor.format.channelCount),
+                commonFormat: monitor.format.commonFormat,
+                interleaved: monitor.format.isInterleaved
+            )
+            talkHandOff = nil
+            talkMonitor = monitor
+            talkRecordingFile = file
+            monitor.handOff(to: Self.recordingSink(writingTo: file))
+            self.recordingURL = recordingURL
+            ComposerAudioCaptureState.shared.setCapturing(true)
+            logger.info("Server voice input recording continued from Talk mode's microphone")
+            return
+        }
         let recorder = try AVAudioRecorder(url: recordingURL, settings: Self.serverRecordingSettings)
         recorder.isMeteringEnabled = true
         recorder.prepareToRecord()
@@ -432,6 +466,7 @@ public final class ComposerVoiceInputController {
             recorder.stop()
         }
         audioRecorder = nil
+        stopTalkMonitor()
         ComposerAudioCaptureState.shared.setCapturing(false)
 
         if activatedAudioSessionForRecording {
@@ -682,6 +717,21 @@ public final class ComposerVoiceInputController {
         request.requiresOnDeviceRecognition = true
         recognitionRequest = request
 
+        if let monitor = talkHandOff {
+            // Recognition hears the open microphone, starting with the words that interrupted the reply.
+            talkHandOff = nil
+            talkMonitor = monitor
+            monitor.handOff(to: Self.recognitionSink(appendingTo: request))
+            recognitionTask = speechRecognizer.recognitionTask(with: request) { [weak self] result, error in
+                Task { @MainActor in
+                    self?.handleRecognition(result: result, error: error)
+                }
+            }
+            ComposerAudioCaptureState.shared.setCapturing(true)
+            logger.info("Voice input continued from Talk mode's microphone")
+            return
+        }
+
         let audioEngine = audioEngineFactory()
         self.audioEngine = audioEngine
         try ComposerVoiceInputStartPolicy.validateAudioEngine(isRunning: audioEngine.isRunning)
@@ -720,6 +770,12 @@ public final class ComposerVoiceInputController {
             let normalized = AudioLevel.normalized(buffer: buffer)
             level.withLock { $0 = normalized }
         }
+    }
+
+    private nonisolated static func recognitionSink(
+        appendingTo request: SFSpeechAudioBufferRecognitionRequest
+    ) -> (AVAudioPCMBuffer) -> Void {
+        { [weak request] buffer in request?.append(buffer) }
     }
 
     private func handleRecognition(result: SFSpeechRecognitionResult?, error: Error?) {
@@ -824,6 +880,7 @@ public final class ComposerVoiceInputController {
             audioEngine.reset()
         }
         audioEngine = nil
+        stopTalkMonitor()
         inputLevel.withLock { $0 = 0 }
 
         recognitionRequest?.endAudio()
@@ -842,6 +899,14 @@ public final class ComposerVoiceInputController {
             activatedAudioSessionForRecording = false
             logger.info("Voice input audio session deactivated")
         }
+    }
+
+    /// Closes Talk mode's microphone and the clip it writes, which finishes the file.
+    private func stopTalkMonitor() {
+        talkMonitor?.stop()
+        talkMonitor = nil
+        talkRecordingFile?.close()
+        talkRecordingFile = nil
     }
 
     private func discardServerRecording() {
@@ -963,10 +1028,21 @@ public final class ComposerVoiceInputController {
 /// picks (TAL-1474). Its capture writes no draft, holds no screen, keeps running in the background, and records in the
 /// audio session Talk mode holds for the whole conversation.
 extension ComposerVoiceInputController: TalkRecognizing {
-    public func startTalkCapture() async throws {
+    public func startTalkCapture(replaying: Duration?) async throws {
+        let monitor = talkMonitor
+        talkMonitor = nil
+        if let monitor, let replaying {
+            monitor.hold(last: replaying)
+            talkHandOff = monitor
+        } else {
+            monitor?.stop()
+        }
         if isTalkCapture || state != .idle { stopBeforeSubmittingDraft() }
         isTalkCapture = true
         await start(currentDraft: "", selection: nil)
+        // An engine that could not take the microphone over leaves it closed.
+        talkHandOff?.stop()
+        talkHandOff = nil
         guard state == .listening || state == .serverListening else {
             let message = errorMessage ?? String(localized: "Speech-to-text is not available right now.")
             let category = failureCategory
@@ -978,17 +1054,33 @@ extension ComposerVoiceInputController: TalkRecognizing {
         }
     }
 
+    public func startTalkMonitor() throws {
+        stopTalkMonitor()
+        guard !isTalkCapture, state == .idle else { throw TalkCaptureError.unavailable(String(localized: "Speech-to-text is not available right now.")) }
+        // Talk mode's own voice-chat session is already active.
+        do {
+            talkMonitor = try TalkInputMonitor(engine: audioEngineFactory(), level: inputLevel)
+        } catch {
+            logger.error("Talk mode barge-in microphone failed to open")
+            throw TalkCaptureError.unavailable(error.localizedDescription)
+        }
+    }
+
     public var talkTranscript: String { liveTranscript }
 
     public var talkInputLevel: Double {
         switch state {
         case .serverListening:
-            guard let audioRecorder, audioRecorder.isRecording else { return 0 }
+            // A clip written from Talk mode's open microphone has no recorder to meter.
+            guard let audioRecorder else { return talkMonitor == nil ? 0 : Double(inputLevel.withLock { $0 }) }
+            guard audioRecorder.isRecording else { return 0 }
             audioRecorder.updateMeters()
             return Double(AudioLevel.normalized(decibels: audioRecorder.averagePower(forChannel: 0)))
         case .listening:
             return Double(inputLevel.withLock { $0 })
-        case .idle, .requestingPermission, .transcribing:
+        case .idle:
+            return talkMonitor == nil ? 0 : Double(inputLevel.withLock { $0 })
+        case .requestingPermission, .transcribing:
             return 0
         }
     }
@@ -1010,6 +1102,7 @@ extension ComposerVoiceInputController: TalkRecognizing {
     }
 
     public func cancelTalkCapture() {
+        stopTalkMonitor()
         guard isTalkCapture else { return }
         stopBeforeSubmittingDraft()
         liveTranscript = ""

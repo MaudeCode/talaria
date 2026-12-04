@@ -5,17 +5,17 @@ import XCTest
 /// (TAL-1474). The Agent's end-of-speech time is 1 s here.
 @MainActor
 final class TalkModeControllerTests: XCTestCase {
-    private var clock: ManualTestClock!
-    private var conversation: FakeTalkConversation!
-    private var recognizer: FakeTalkRecognizer!
+    var clock: ManualTestClock!
+    var conversation: FakeTalkConversation!
+    var recognizer: FakeTalkRecognizer!
     private var session: FakeTalkAudioSession!
     private var tone: FakeThinkingTone!
     private var defaults: UserDefaults!
     private var screenHolds: [Bool] = []
     private var appLocked = false
-    private var streamPlayers: [FakeTalkStreamPlayer] = []
+    var streamPlayers: [FakeTalkStreamPlayer] = []
     private var dataPlayers: [(audio: String, player: SpyListenAudioPlayer)] = []
-    private var controller: TalkModeController!
+    var controller: TalkModeController!
 
     override func setUp() async throws {
         clock = ManualTestClock()
@@ -54,21 +54,21 @@ final class TalkModeControllerTests: XCTestCase {
 
     // MARK: - Helpers
 
-    private var speech: FakeTalkSpeech { conversation.speech }
+    var speech: FakeTalkSpeech { conversation.speech }
 
-    private func startListening() async throws {
+    func startListening() async throws {
         let starts = recognizer.startCount
         controller.start(in: conversation, recognizer: recognizer)
         try await waitForListening(after: starts)
     }
 
     /// Waits for a new recording to start and its silence watch to wait on the clock.
-    private func waitForListening(after starts: Int) async throws {
+    func waitForListening(after starts: Int) async throws {
         try await waitUntil { self.recognizer.startCount > starts && self.clock.sleeperCount > 0 }
     }
 
     /// Lets `milliseconds` pass while the silence watch keeps waiting.
-    private func pass(_ milliseconds: Int) async throws {
+    func pass(_ milliseconds: Int) async throws {
         for _ in 0..<(milliseconds / 100) {
             try await waitUntil { self.clock.sleeperCount > 0 }
             await clock.advance(by: .milliseconds(100))
@@ -76,7 +76,7 @@ final class TalkModeControllerTests: XCTestCase {
     }
 
     /// Says `text`, then stays quiet for the whole end-of-speech time.
-    private func say(_ text: String) async throws {
+    func say(_ text: String) async throws {
         recognizer.talkTranscript = text
         recognizer.talkInputLevel = 0.6
         try await pass(100)
@@ -85,7 +85,7 @@ final class TalkModeControllerTests: XCTestCase {
     }
 
     /// A turn whose reply streams: the first part has arrived and plays.
-    private func speakStreamedReply() async throws -> FakeTalkStreamPlayer {
+    func speakStreamedReply() async throws -> FakeTalkStreamPlayer {
         speech.useLiveStream()
         conversation.talkReplyText = "Hello"
         try await startListening()

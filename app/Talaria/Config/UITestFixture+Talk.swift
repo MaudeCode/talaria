@@ -76,7 +76,10 @@ final class UITestScriptedTalkCapture: TalkRecognizing {
     private var finishedTurns = 0
     private var speaking: Task<Void, Never>?
 
-    func startTalkCapture() async throws {
+    /// The scripted conversation never talks over a reply.
+    func startTalkMonitor() throws { throw TalkCaptureError.unavailable("") }
+
+    func startTalkCapture(replaying: Duration?) async throws {
         talkTranscript = ""
         talkInputLevel = 0.04
         guard finishedTurns < UITestTalkFixture.questions.count else { return }
