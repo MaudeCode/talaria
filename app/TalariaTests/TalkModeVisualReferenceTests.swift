@@ -41,42 +41,61 @@ final class TalkModeVisualReferenceTests: XCTestCase {
             .environment(\.talkModeHoldsStill, true)
     }
 
-    func testPhoneReferences() throws {
+    /// One state per test: each renders six references, under the per-test budget.
+    func testPhoneListeningReferences() throws { try assertPhoneReferences(.listening) }
+    func testPhoneThinkingReferences() throws { try assertPhoneReferences(.thinking) }
+    func testPhoneSpeakingReferences() throws { try assertPhoneReferences(.speaking) }
+    func testPhoneMutedReferences() throws { try assertPhoneReferences(.muted) }
+
+    private func assertPhoneReferences(_ state: TalkModeState) throws {
         let variants: [(String, ColorScheme, String)] = [
             ("dark", .dark, HeaderLogoColor.defaultHex), ("light", .light, HeaderLogoColor.defaultHex), ("blue", .dark, Self.blue),
         ]
-        for state in [TalkModeState.listening, .thinking, .speaking, .muted] {
-            stage(state)
-            for (variant, scheme, accent) in variants {
-                try VisualReference.assertMatchesReference(
-                    fullScreen(accent: accent), named: "talk-full-\(state)-\(variant)",
-                    size: TalkModeLayout.phoneScreen, colorScheme: scheme
-                )
-                try VisualReference.assertMatchesReference(
-                    strip(accent: accent), named: "talk-strip-\(state)-\(variant)",
-                    size: CGSize(width: 402, height: 76), colorScheme: scheme
-                )
-            }
+        stage(state)
+        for (variant, scheme, accent) in variants {
+            try VisualReference.assertMatchesReference(
+                fullScreen(accent: accent), named: "talk-full-\(state)-\(variant)",
+                size: TalkModeLayout.phoneScreen, colorScheme: scheme
+            )
+            try VisualReference.assertMatchesReference(
+                strip(accent: accent), named: "talk-strip-\(state)-\(variant)",
+                size: CGSize(width: 402, height: 76), colorScheme: scheme
+            )
         }
     }
 
-    /// The Duo mock's `MODES`: each arrangement from window size, bar side and hinge alone.
-    func testDuoReferences() throws {
-        let modes: [(String, CGSize, HorizontalEdge?, SessionRunMonitor.HingeStatus)] = [
-            ("outer-portrait", HostedSize.duoOuter, .trailing, .closed),
-            ("outer-landscape", HostedSize.duoOuterLandscape, .leading, .closed),
-            ("inner-portrait", HostedSize.duoInner, nil, .fullyOpen),
-            ("inner-landscape", HostedSize.duoInnerLandscape, .trailing, .fullyOpen),
-            ("book", HostedSize.duoInnerLandscape, .trailing, .partiallyOpen),
-            ("laptop", HostedSize.duoInner, nil, .partiallyOpen),
-        ]
+    /// The Duo mock's `MODES`, one arrangement per test, each from window size, bar side and hinge alone.
+    func testDuoOuterPortraitReferences() throws {
+        try assertDuoReferences("outer-portrait", HostedSize.duoOuter, .trailing, .closed)
+    }
+
+    func testDuoOuterLandscapeReferences() throws {
+        try assertDuoReferences("outer-landscape", HostedSize.duoOuterLandscape, .leading, .closed)
+    }
+
+    func testDuoInnerPortraitReferences() throws {
+        try assertDuoReferences("inner-portrait", HostedSize.duoInner, nil, .fullyOpen)
+    }
+
+    func testDuoInnerLandscapeReferences() throws {
+        try assertDuoReferences("inner-landscape", HostedSize.duoInnerLandscape, .trailing, .fullyOpen)
+    }
+
+    func testDuoBookReferences() throws {
+        try assertDuoReferences("book", HostedSize.duoInnerLandscape, .trailing, .partiallyOpen)
+    }
+
+    func testDuoLaptopReferences() throws {
+        try assertDuoReferences("laptop", HostedSize.duoInner, nil, .partiallyOpen)
+    }
+
+    private func assertDuoReferences(_ mode: String, _ size: CGSize, _ bar: HorizontalEdge?,
+                                     _ hinge: SessionRunMonitor.HingeStatus) throws {
         for state in [TalkModeState.speaking, .muted] {
             stage(state)
-            for (mode, size, bar, hinge) in modes {
-                try VisualReference.assertMatchesReference(
-                    fullScreen(hinge: hinge, bar: bar), named: "talk-duo-\(mode)-\(state)", size: size, colorScheme: .dark
-                )
-            }
+            try VisualReference.assertMatchesReference(
+                fullScreen(hinge: hinge, bar: bar), named: "talk-duo-\(mode)-\(state)", size: size, colorScheme: .dark
+            )
         }
     }
 }

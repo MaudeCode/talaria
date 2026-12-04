@@ -66,7 +66,9 @@ final class TalkModeHostedTests: XCTestCase {
         let swapped = await awaitCondition { self.talkElement(in: window) == nil }
         XCTAssertTrue(swapped, "Typing brings Send back")
         _ = try await requireElement(in: window, label: "Send")
+    }
 
+    func testTheSwitchOffLeavesTheComposerAsItWas() async throws {
         defaults.set(false, forKey: ComposerVisibilitySettings.talkModeKey)
         let cleared = try await hostChat()
         // Send and the Talk button share one slot, so Send drawn means the Talk button is not.
