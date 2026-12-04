@@ -335,6 +335,15 @@
       },
       "message": "test-audit leak: never release a held fixture run in a test's last lines; the app applies what it sends after the test returns, into the next test. Leave it held for teardown's fixture reset to end (docs/testing.md)"
     },
+    "leak-bare-root": {
+      "paths": [
+        "app/TalariaTests/"
+      ],
+      "patterns": [
+        "\\bContentView\\("
+      ],
+      "message": "test-audit leak: host the App root through FixtureApp.root(...), which hands it the fixture's stores and active scene, and end a test that rebuilds it (sign-in, server switch) once the new screen shows its loaded content, e.g. expectSidebar (docs/testing.md)"
+    },
     "clock-advance-unwaited": {
       "paths": [
         "app/"

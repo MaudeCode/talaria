@@ -205,12 +205,15 @@ final class OnboardingServerHostedTests: XCTestCase {
         XCTAssertEqual(outcome, .added(UITestFixtureEnvironment.secondServerURL), auth.lastErrorMessage ?? "")
         return first
     }
+}
 
+extension XCTestCase {
     /// Opens the root window's sidebar and checks it lists `title` and no row titled `other`: one server's chats never
     /// appear under another. A server change rebuilds the root, closing a sidebar opened before it, sometimes after a
     /// sign-out's logout request; so the sidebar is opened again inside the wait for the row.
-    private func expectSidebar(in window: UIWindow, lists title: String, notListing other: String,
-                               file: StaticString = #filePath, line: UInt = #line) async throws {
+    @MainActor
+    func expectSidebar(in window: UIWindow, lists title: String, notListing other: String,
+                       file: StaticString = #filePath, line: UInt = #line) async throws {
         // Each toggle is pressed once: a rebuilt root brings a new one, and pressing one still opening could close it.
         var pressed: ObjectIdentifier?
         let listed = await awaitCondition {

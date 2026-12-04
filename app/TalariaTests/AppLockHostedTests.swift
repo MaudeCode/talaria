@@ -123,8 +123,7 @@ final class AppLockHostedTests: XCTestCase {
 
         let fixture = try FixtureApp(for: self)
         let window = try hostWindow(
-            ContentView(authManager: fixture.environment.authManager, appLock: model, intentRouter: router)
-                .modelContainer(fixture.cache)
+            fixture.root(intentRouter: router, appLock: model)
         )
         let link = try XCTUnwrap(TalariaDeepLink.openAppURL)
         router.requestDeepLink(link)
@@ -151,9 +150,7 @@ final class AppLockHostedTests: XCTestCase {
         let fixture = try FixtureApp(for: self)
         let servers = fixture.environment.authManager.servers
         let window = try hostWindow(
-            ContentView(authManager: fixture.environment.authManager, appLock: model, intentRouter: router,
-                        acceptsAddServerLinks: true)
-                .modelContainer(fixture.cache)
+            fixture.root(intentRouter: router, appLock: model, acceptsAddServerLinks: true)
         )
 
         router.requestDeepLink(Self.addServerLink)
@@ -194,9 +191,7 @@ final class AppLockHostedTests: XCTestCase {
         let router = AppIntentRouter()
         let fixture = try FixtureApp(for: self)
         let window = try hostWindow(
-            ContentView(authManager: fixture.environment.authManager, appLock: model(enabled: false), intentRouter: router,
-                        acceptsAddServerLinks: false)
-                .modelContainer(fixture.cache)
+            fixture.root(intentRouter: router, appLock: model(enabled: false), acceptsAddServerLinks: false)
         )
 
         router.requestDeepLink(Self.addServerLink)
@@ -222,11 +217,7 @@ final class AppLockHostedTests: XCTestCase {
         let fixture = try FixtureApp(for: self)
         let auth = fixture.environment.authManager
         let second = UITestFixtureEnvironment.secondServerURL
-        let window = try hostWindow(
-            ContentView(authManager: auth, appLock: model, intentRouter: AppIntentRouter(),
-                        preloadedServer: preloaded(second))
-                .modelContainer(fixture.cache)
-        )
+        let window = try hostWindow(fixture.root(appLock: model, preloadedServer: preloaded(second)))
 
         model.unlock()
         await model.authentication?.value
@@ -235,32 +226,34 @@ final class AppLockHostedTests: XCTestCase {
         }
         XCTAssertTrue(switched, "Unlocking signs in to the baked server under the link's name: \(auth.servers)")
         XCTAssertNil(window.rootViewController?.presentedViewController, "No sheet opens")
+        // The rebuilt root has loaded the baked server's chats, so teardown never lands inside the rebuild.
+        try await expectSidebar(in: window, lists: UITestFixtureURLProtocol.secondServerSessionTitle,
+                                notListing: UITestFixtureURLProtocol.sessionTitle)
     }
 
     /// TAL-2867: on a fresh install the baked server's chats replace onboarding.
     func testABakedServerReplacesOnboardingOnAFreshInstall() async throws {
         let fixture = try FixtureApp([UITestFixtureEnvironment.authRequiredArgument], configured: false, for: self)
-        let window = try hostWindow(
-            ContentView(authManager: fixture.environment.authManager, appLock: model(enabled: false), intentRouter: AppIntentRouter(),
-                        preloadedServer: preloaded(UITestFixtureEnvironment.serverURL, password: UITestFixtureEnvironment.fixturePassword))
-                .environment(\.scenePhase, .active)
-                .modelContainer(fixture.cache)
-        )
+        let window = try hostWindow(fixture.root(
+            appLock: model(enabled: false),
+            preloadedServer: preloaded(UITestFixtureEnvironment.serverURL, password: UITestFixtureEnvironment.fixturePassword)
+        ))
 
         _ = try await requireElement(in: window, "The baked server did not land on New Chat") {
             $0.accessibilityLabel?.hasPrefix("New Chat,") == true
         }
         XCTAssertEqual(fixture.environment.authManager.state, .loggedIn(server: UITestFixtureEnvironment.serverURL))
+        try await expectSidebar(in: window, lists: UITestFixtureURLProtocol.sessionTitle,
+                                notListing: UITestFixtureURLProtocol.secondServerSessionTitle)
     }
 
     /// TAL-2867: a baked server that refuses the password adds nothing and opens Add Server prefilled with the reason.
     func testARefusedBakedServerOpensAddServerWithTheReason() async throws {
         let fixture = try FixtureApp([UITestFixtureEnvironment.authRequiredArgument], configured: false, for: self)
-        let window = try hostWindow(
-            ContentView(authManager: fixture.environment.authManager, appLock: model(enabled: false), intentRouter: AppIntentRouter(),
-                        preloadedServer: preloaded(UITestFixtureEnvironment.serverURL, password: "not-the-password"))
-                .modelContainer(fixture.cache)
-        )
+        let window = try hostWindow(fixture.root(
+            appLock: model(enabled: false),
+            preloadedServer: preloaded(UITestFixtureEnvironment.serverURL, password: "not-the-password")
+        ))
 
         _ = try await requireElement(in: window, "Add Server did not open with the baked URL") {
             $0.accessibilityValue == UITestFixtureEnvironment.serverURL.absoluteString

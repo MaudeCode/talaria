@@ -163,9 +163,13 @@ final class FixtureApp {
     }
 
     /// The App's root, whose auth state picks onboarding or the session list, as a launch does.
-    func root(intentRouter: AppIntentRouter = AppIntentRouter()) -> some View {
+    func root(intentRouter: AppIntentRouter = AppIntentRouter(), appLock: AppLockModel? = nil,
+              acceptsAddServerLinks: Bool = TalariaDeepLink.acceptsAddServerLinks,
+              preloadedServer: PreloadedServer = PreloadedServer(accepts: false)) -> some View {
         // Its own router: the test host's ContentView drains the shared one.
-        ContentView(authManager: environment.authManager, draftStore: environment.draftStore, intentRouter: intentRouter)
+        ContentView(authManager: environment.authManager, draftStore: environment.draftStore, appLock: appLock,
+                    intentRouter: intentRouter, acceptsAddServerLinks: acceptsAddServerLinks,
+                    preloadedServer: preloadedServer)
             .environment(\.scenePhase, .active)
             .modelContainer(cache)
     }
