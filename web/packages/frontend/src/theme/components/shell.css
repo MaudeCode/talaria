@@ -22,6 +22,7 @@
 .has-tooltip--bottom::after{left:50%;top:auto;bottom:auto;transform:translateX(-50%);top:calc(100% + 8px)}
 .has-tooltip--bottom-right::after{left:auto;right:0;top:calc(100% + 8px);bottom:auto;transform:none}
 .has-tooltip--left::after{left:auto;right:calc(100% + 8px);top:50%;transform:translateY(-50%)}
+.has-tooltip--top::after{left:50%;top:auto;bottom:calc(100% + 8px);transform:translateX(-50%)}
 @media (prefers-reduced-motion:reduce){.has-tooltip::after{transition:none;transition-delay:0s}}
 .dashboard-link{position:relative}
 .panel-view{display:none;flex:1;overflow:hidden;flex-direction:column}

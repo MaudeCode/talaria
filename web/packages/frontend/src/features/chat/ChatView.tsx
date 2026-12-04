@@ -428,7 +428,6 @@ export function ChatView({ sessionId, fromTitle = null }: { sessionId: string | 
       case 'help': await navigate({ to: '/settings/$section', params: { section: 'about' } }); return true
       case 'skills': await navigate({ to: '/skills' }); return true
       case 'use': return false
-      case 'voice': showToast(m.voice_error(), 3000); return true
       default: return false
     }
   }
@@ -665,6 +664,8 @@ export function ChatView({ sessionId, fromTitle = null }: { sessionId: string | 
           onOwnerAction={onOwnerAction}
           clarify={clarify}
           notices={notices}
+          talkTitle={title}
+          talkWorkspace={wsLabel}
         />
         </div>
         </div>

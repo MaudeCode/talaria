@@ -1,0 +1,71 @@
+/* TAL-2855: Talk mode, from talk-mode-mock.html (sizes in CSS px) and talk-mode-duo-mock.html (the `web-` layouts).
+   Colours are theme tokens: the mock's black and white are --bg and --strong, its greys --muted, its yellow --accent
+   and its red --error, so every theme and skin colours Talk mode. Layout values (--a, --gap, --pat, --bt, --bp, --vb)
+   come from talkLayout() in TalkMode.tsx. */
+
+.talk-btn{background:var(--strong);color:var(--bg)}
+.talk-btn:hover{background:var(--strong);filter:brightness(.92)}
+
+/* The strip: the composer row's contents while Talk mode runs. */
+.talk-strip{display:flex;align-items:center;gap:10px;min-height:56px;padding:9px 12px;box-sizing:border-box;font-size:17px;line-height:1.32;color:var(--strong);animation:talk-in .22s ease both}
+.talk-xbtn{width:24px;height:30px;display:grid;place-items:center;flex:none;color:var(--muted);background:none;border:0;padding:0;cursor:pointer}
+.talk-meter{width:30px;height:24px;display:flex;align-items:center;justify-content:space-between;flex:none}
+.talk-meter i{width:3.5px;height:24px;border-radius:2px;background:var(--strong);transform:scaleY(.14);transition:background .2s}
+.talk-strip[data-state=speaking] .talk-meter i{background:var(--accent)}
+.talk-strip[data-state=muted] .talk-meter i{background:color-mix(in srgb,var(--muted) 55%,var(--bg))}
+.talk-dots{width:30px;height:24px;display:flex;align-items:center;justify-content:center;gap:5px;flex:none}
+.talk-dots i{width:5.5px;height:5.5px;border-radius:50%;background:var(--muted);animation:talk-dot 1.1s ease-in-out infinite}
+.talk-dots i:nth-child(2){animation-delay:.16s}.talk-dots i:nth-child(3){animation-delay:.32s}
+.talk-line{flex:1;min-width:0;padding-left:8px;margin-left:-8px;white-space:nowrap;overflow:hidden;-webkit-mask-image:linear-gradient(to right,transparent,rgb(0,0,0) 8px);mask-image:linear-gradient(to right,transparent,rgb(0,0,0) 8px)}
+.talk-line .talk-word{color:var(--muted)}
+.talk-line.has{display:flex;justify-content:flex-end}
+.talk-heard{flex:none;margin-right:auto}
+.talk-cbtn{width:38px;height:38px;border-radius:50%;display:grid;place-items:center;flex:none;border:0;padding:0;cursor:pointer;background:color-mix(in srgb,var(--strong) 22%,var(--bg));color:var(--strong)}
+.talk-cbtn.talk-end,.talk-vbtn.talk-end{background:var(--error);color:var(--accent-fg)}
+.talk-cbtn.is-muted,.talk-vbtn.is-muted{background:var(--strong);color:var(--bg)}
+/* Under a coarse pointer the drawn buttons keep their size and gain a 44px target. */
+@media (pointer:coarse){
+  .talk-xbtn,.talk-cbtn{position:relative}
+  .talk-xbtn::before,.talk-cbtn::before{content:'';position:absolute;inset:-3px}
+  .talk-xbtn::before{inset:-7px -10px}
+}
+.composer-box.is-talking>textarea,.composer-box.is-talking>.composer-footer,.composer-box.is-talking>.attach-tray{display:none}
+
+/* Full screen: the whole window, sidebar and side panels included. */
+.talk-voice{position:fixed;inset:0;height:100dvh;z-index:1000;background:var(--bg);color:var(--strong);display:grid;grid-template:var(--a) var(--gap) minmax(0,1fr)/minmax(0,1fr);
+  opacity:0;transform:translateY(48px);pointer-events:none;visibility:hidden;
+  transition:opacity .28s ease,transform .36s cubic-bezier(.2,.8,.2,1),visibility 0s linear .36s}
+.talk-voice.is-open{opacity:1;transform:none;pointer-events:auto;visibility:visible;transition:opacity .28s ease,transform .36s cubic-bezier(.2,.8,.2,1)}
+.talk-voice[data-orient=landscape]{grid-template:minmax(0,1fr)/var(--a) var(--gap) minmax(0,1fr)}
+.talk-pa{grid-area:1/1;display:flex;flex-direction:column;align-items:center;min-height:0;position:relative;padding-top:var(--pat)}
+.talk-pb{grid-area:3/1;display:flex;flex-direction:column;align-items:center;min-height:0;box-sizing:border-box;padding:var(--bt) var(--bp) 0}
+.talk-voice[data-orient=landscape] .talk-pb{grid-area:1/3}
+.talk-vtitle{position:absolute;left:0;right:0;top:30px;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 16px}
+.talk-vtitle b{display:block;font-size:16px;line-height:22px;font-weight:600;overflow:hidden;text-overflow:ellipsis}
+.talk-vtitle span{display:block;font-size:12px;line-height:15px;color:var(--muted)}
+.talk-ringbox{flex:1;width:100%;display:grid;place-items:center;position:relative}
+.talk-ring{display:block;grid-area:1/1}
+.talk-ringicon{grid-area:1/1;width:44px;height:44px;color:var(--muted);opacity:0;transition:opacity .2s}
+.talk-voice[data-state=muted] .talk-ringicon{opacity:1}
+.talk-vtext{flex:1;min-height:0;width:100%;max-width:420px;display:flex;flex-direction:column}
+.talk-voice[data-orient=landscape] .talk-vtext{justify-content:center}
+.talk-vstate{text-align:center;font-size:15px;line-height:20px;font-weight:500;color:var(--muted);margin-bottom:10px;min-height:20px}
+.talk-cap{height:calc(28.6px * 4);overflow:hidden;flex:none}
+.talk-cap p{margin:0;text-align:center;font-size:22px;line-height:1.3;font-weight:600;letter-spacing:-.2px;transition:color .2s;overflow-wrap:anywhere}
+.talk-cap p.dim{color:color-mix(in srgb,var(--muted) 62%,var(--bg))}
+.talk-vctl{display:flex;justify-content:center;gap:30px;flex:none;margin-bottom:calc(var(--vb) + env(safe-area-inset-bottom,0px))}
+.talk-vbtn{width:64px;height:64px;border-radius:50%;border:0;padding:0;cursor:pointer;background:color-mix(in srgb,var(--strong) 13%,var(--bg));color:var(--strong);display:grid;place-items:center}
+
+@keyframes talk-in{from{opacity:0;transform:scale(.98)}}
+@keyframes talk-dot{0%,70%,100%{opacity:.3;transform:translateY(0)}35%{opacity:1;transform:translateY(-3px)}}
+@keyframes talk-fade{from{opacity:.4}}
+@keyframes talk-out{to{opacity:0}}
+@keyframes talk-show{from{opacity:0}}
+.talk-ring.is-leaving{animation:talk-out .2s ease both}
+@media (prefers-reduced-motion:reduce){
+  .talk-dots i{animation:none}
+  .talk-strip{animation:talk-fade .2s ease both}
+  .talk-ring:not(.is-leaving){animation:talk-show .2s ease both}
+  .talk-voice,.talk-voice.is-open{transform:none;transition:opacity .2s ease,visibility 0s linear .2s}
+  .talk-voice.is-open{transition:opacity .2s ease}
+}

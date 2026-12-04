@@ -35,9 +35,15 @@ export function liveDictationSupported(): boolean {
   return typeof window !== 'undefined' && window.isSecureContext && typeof navigator.mediaDevices?.getUserMedia === 'function' && typeof AudioContext !== 'undefined' && typeof WebSocket !== 'undefined'
 }
 
-/** Start recording; `onPartial` receives the provider's text for the whole recording so far (each call replaces the last). */
-export async function startLiveDictation(onPartial: (text: string) => void): Promise<LiveDictation> {
-  const media = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } })
+/** The microphone as dictation records it. */
+export const openMicrophone = (): Promise<MediaStream> => navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } })
+
+/**
+ * Start recording; `onPartial` receives the provider's text for the whole recording so far (each call replaces the last).
+ * `microphone` records an already open stream (Talk mode meters it); its tracks stop with the recording either way.
+ */
+export async function startLiveDictation(onPartial: (text: string) => void, microphone?: MediaStream): Promise<LiveDictation> {
+  const media = microphone ?? await openMicrophone()
   const recorded: Blob[] = []
   const { recorder, audio, tap, source, ws } = await openCapture(media, recorded)
   const early: ArrayBuffer[] = []
@@ -224,7 +230,7 @@ export interface LiveDictationHandle {
  * the last); `onEnd` follows once, with the error when no transcript came (microphone refused, nothing recorded, the
  * fallback upload failed). Neither is called after `cancel`.
  */
-export function dictateLive(onText: (text: string) => void, onEnd: (error: unknown) => void): LiveDictationHandle {
+export function dictateLive(onText: (text: string) => void, onEnd: (error: unknown) => void, microphone?: MediaStream): LiveDictationHandle {
   let cancelled = false
   let stopRequested = false
   let session: LiveDictation | null = null
@@ -235,7 +241,7 @@ export function dictateLive(onText: (text: string) => void, onEnd: (error: unkno
       onEnd(null)
     }, (error: unknown) => { if (!cancelled) onEnd(error) })
   }
-  startLiveDictation((text) => { if (!cancelled) onText(text) }).then((started) => {
+  startLiveDictation((text) => { if (!cancelled) onText(text) }, microphone).then((started) => {
     session = started
     if (cancelled) started.cancel()
     else if (stopRequested) finish(started)

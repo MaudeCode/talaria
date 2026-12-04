@@ -1,0 +1,449 @@
+import { createServer, type ServerResponse } from 'node:http'
+import type { Page } from '@playwright/test'
+import { DUO_VIEWPORTS, expect, painted, settle, test } from './fixtures'
+
+/**
+ * TAL-2855: Talk mode over the real composer, chat stream and styles. Only the devices and the Agent are replaced: a
+ * recognizer the test speaks through, a microphone whose loudness the test sets, a server turn from a fixture stream
+ * and a speech stream of generated audio.
+ */
+
+test.use({ serviceWorkers: 'block', video: 'on' })
+
+const SESSION = 'talk'
+const TITLE = 'Weekend plans'
+
+/** A mono 16-bit WAV of `seconds` of a quiet tone, the stand-in for the session's speech stream. */
+function wav(seconds: number): Buffer {
+  const rate = 8000
+  const samples = Math.round(rate * seconds)
+  const out = Buffer.alloc(44 + samples * 2)
+  out.write('RIFF', 0); out.writeUInt32LE(36 + samples * 2, 4); out.write('WAVE', 8); out.write('fmt ', 12)
+  out.writeUInt32LE(16, 16); out.writeUInt16LE(1, 20); out.writeUInt16LE(1, 22); out.writeUInt32LE(rate, 24)
+  out.writeUInt32LE(rate * 2, 28); out.writeUInt16LE(2, 32); out.writeUInt16LE(16, 34); out.write('data', 36); out.writeUInt32LE(samples * 2, 40)
+  for (let i = 0; i < samples; i++) out.writeInt16LE(Math.round(Math.sin(i / rate * 2 * Math.PI * 220) * 6000), 44 + i * 2)
+  return out
+}
+
+/** The recognizer and microphone the page gets; `window.talkDevice` lets the test speak and set the loudness. */
+async function fakeDevices(page: Page, { recognition = true } = {}) {
+  await page.addInitScript((recognition) => {
+    const device = { level: 0, gains: [] as GainNode[], streams: [] as MediaStream[], locks: [] as string[], active: null as null | { say: (text: string) => void }, started: 0 }
+    Object.assign(window, { talkDevice: {
+      started: () => device.started, locks: () => device.locks, say: (text: string) => device.active?.say(text),
+      loud: (level: number) => { device.level = level; for (const g of device.gains) g.gain.value = level },
+      unplug: () => { for (const stream of device.streams) for (const track of stream.getTracks()) track.dispatchEvent(new Event('ended')) },
+    } })
+    // The page's screen wake lock, recorded; a hidden page loses it, as browsers release it then.
+    Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request: () => {
+      device.locks.push('acquire')
+      return Promise.resolve({ release: () => { device.locks.push('release'); return Promise.resolve() } })
+    } } })
+    Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia: async () => {
+      const context = new AudioContext()
+      await context.resume()
+      const tone = context.createOscillator()
+      const gain = context.createGain()
+      gain.gain.value = device.level
+      device.gains.push(gain)
+      const out = context.createMediaStreamDestination()
+      tone.connect(gain).connect(out)
+      tone.start()
+      device.streams.push(out.stream)
+      return out.stream
+    } } })
+    for (const name of ['SpeechRecognition', 'webkitSpeechRecognition']) Reflect.deleteProperty(window, name)
+    if (!recognition) return
+    class FakeRecognition {
+      lang = ''; continuous = false; interimResults = false
+      onresult: ((event: { results: { transcript: string }[][] }) => void) | null = null
+      onerror: ((event: { error: string }) => void) | null = null
+      onend: (() => void) | null = null
+      start() {
+        device.started += 1
+        device.active = { say: (text) => this.onresult?.({ results: [[{ transcript: text }]] }) }
+      }
+      stop() { device.active = null; setTimeout(() => this.onend?.(), 0) }
+      abort() { this.stop() }
+    }
+    Object.assign(window, { webkitSpeechRecognition: FakeRecognition })
+  }, recognition)
+  return {
+    say: (text: string) => page.evaluate((text) => { (window as unknown as { talkDevice: { say: (t: string) => void } }).talkDevice.say(text) }, text),
+    loud: (level: number) => page.evaluate((level) => { (window as unknown as { talkDevice: { loud: (l: number) => void } }).talkDevice.loud(level) }, level),
+    started: () => page.evaluate(() => (window as unknown as { talkDevice: { started: () => number } }).talkDevice.started()),
+    locks: () => page.evaluate(() => (window as unknown as { talkDevice: { locks: () => string[] } }).talkDevice.locks()),
+    unplug: () => page.evaluate(() => { (window as unknown as { talkDevice: { unplug: () => void } }).talkDevice.unplug() }),
+  }
+}
+
+/** A chat whose turns come from a fixture stream; `reply` writes the answer's first words, `finish` ends the turn. */
+async function talkChat(page: Page, { endOfSpeechMs = 400, hideTalk = false } = {}) {
+  const messages: { role: string; id: number; content: string; _turn_id?: string }[] = [
+    { role: 'user', id: 1, content: 'Plan the weekend' }, { role: 'assistant', id: 2, content: 'Saturday is free.' },
+  ]
+  const starts: Record<string, unknown>[] = []
+  const speech: string[] = []
+  let stream = ''
+  let active = false
+  const responses = new Set<ServerResponse>()
+  const server = createServer((request, response) => {
+    responses.add(response)
+    response.on('close', () => responses.delete(response))
+    response.writeHead(200, { 'Content-Type': 'text/event-stream', 'Access-Control-Allow-Origin': request.headers.origin ?? '*', 'Access-Control-Allow-Credentials': 'true' })
+    response.write(`id: ${stream}:1\nevent: server_turn_started\ndata: ${JSON.stringify({ session_id: SESSION, stream_id: stream, turn_id: stream, user_message_id: messages.length - 1 })}\n\n`)
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const address = server.address()
+  if (!address || typeof address === 'string') throw new Error('Missing talk fixture port')
+  const withTalk = (settings: Record<string, unknown>) => ({ ...settings, hide_composer_voice_mode: hideTalk, talk: { end_of_speech_ms: endOfSpeechMs, barge_in: true, barge_in_grace_ms: 500, barge_in_threshold_multiplier: 3, thinking_sound: true } })
+  await page.route('**/api/settings', async (route) => {
+    if (route.request().method() !== 'GET') return route.fallback()
+    const response = await route.fetch()
+    return route.fulfill({ response, json: withTalk(await response.json() as Record<string, unknown>) })
+  })
+  await page.route('**/api/bootstrap', async (route) => {
+    const response = await route.fetch()
+    const json = await response.json() as { settings?: Record<string, unknown> }
+    return route.fulfill({ response, json: json.settings ? { ...json, settings: withTalk(json.settings) } : json })
+  })
+  await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: { session_id: SESSION, title: TITLE, workspace_name: 'home', messages, is_streaming: active, ...(active ? { active_stream_id: stream } : {}) } } }))
+  await page.route('**/api/chat/stream/status?**', (route) => route.fulfill({ json: { active, stream_id: stream, replay_available: false } }))
+  await page.route('**/api/chat/stream?**', (route) => route.continue({ url: `http://127.0.0.1:${String(address.port)}${new URL(route.request().url()).search}` }))
+  await page.route('**/api/chat/start', (route) => {
+    const body = route.request().postDataJSON() as Record<string, unknown>
+    starts.push(body)
+    stream = `talk-run-${String(starts.length)}`
+    active = true
+    messages.push({ role: 'user', id: messages.length + 1, content: typeof body.message === 'string' ? body.message : '', _turn_id: stream })
+    return route.fulfill({ json: { status: 'streaming', stream_id: stream, turn_id: stream } })
+  })
+  await page.route('**/api/sessions/*/speech', (route) => { speech.push(new URL(route.request().url()).pathname); return route.fulfill({ status: 200, contentType: 'audio/wav', body: wav(0.6) }) })
+  return {
+    starts,
+    speech,
+    async reply(text: string) {
+      await expect.poll(() => responses.size).toBeGreaterThan(0)
+      for (const response of responses) response.write(`id: ${stream}:2\nevent: token\ndata: ${JSON.stringify({ text })}\n\n`)
+    },
+    finish(text: string) {
+      active = false
+      messages.push({ role: 'assistant', id: messages.length + 1, content: text, _turn_id: stream })
+      for (const response of responses) response.write(`id: ${stream}:3\nevent: done\ndata: ${JSON.stringify({ session: { session_id: SESSION, title: TITLE, workspace_name: 'home', messages } })}\n\n`)
+    },
+    close() { for (const response of responses) response.end(); server.closeAllConnections(); server.close() },
+  }
+}
+
+/** A screenshot once every finite transition has settled, as composer-send.spec.ts takes them. */
+async function settledShot(page: Page, path: string) {
+  await page.evaluate(() => Promise.all(document.getAnimations().filter((animation) => animation.effect?.getTiming().iterations !== Infinity).map((animation) => animation.finished.catch(() => undefined))))
+  await page.screenshot({ path })
+}
+
+const full = (page: Page) => page.locator('.talk-voice')
+const strip = (page: Page) => page.locator('.talk-strip')
+
+/** One spoken turn: the words, the silence that sends them, the reply streamed and spoken, then listening again. */
+async function turn(page: Page, devices: Awaited<ReturnType<typeof fakeDevices>>, chat: Awaited<ReturnType<typeof talkChat>>, view: ReturnType<typeof full>, question: string, answer: string, shot: (name: string) => Promise<void>, whileThinking?: () => Promise<void>) {
+  const listens = await devices.started()
+  await devices.loud(0.4)
+  await devices.say(question)
+  await expect(view).toHaveAttribute('data-state', 'listening')
+  await shot('listening')
+  await devices.loud(0)
+  await expect(view).toHaveAttribute('data-state', 'thinking')
+  await expect.poll(() => chat.starts.at(-1)?.voice_turn).toBe(true)
+  // The spoken message is in the transcript at once, as a typed send is.
+  await expect(page.getByRole('log').getByText(question, { exact: true })).toHaveCount(1)
+  await shot('thinking')
+  await whileThinking?.()
+  await chat.reply(answer.split(' ').slice(0, 3).join(' '))
+  await expect(view).toHaveAttribute('data-state', 'speaking')
+  await shot('speaking')
+  chat.finish(answer)
+  await expect(view).toHaveAttribute('data-state', 'listening')
+  await expect.poll(devices.started).toBe(listens + 1)
+}
+
+// With motion, so the recording shows the ring and the meter as people see them.
+test.describe('walkthrough', () => {
+  test.use({ reducedMotion: 'no-preference' })
+  for (const scheme of ['dark', 'light'] as const) test(`Talk mode holds two spoken turns, in full screen and in the strip, and keeps its size (${scheme})`, async ({ page }, testInfo) => {
+    await page.addInitScript((scheme) => { localStorage.setItem('hermes-theme', scheme) }, scheme)
+    const devices = await fakeDevices(page)
+    const chat = await talkChat(page)
+    const shot = (name: string) => settledShot(page, testInfo.outputPath(`${name}-${scheme}.png`))
+    try {
+      await page.goto(`/session/${SESSION}`)
+      await settle(page)
+      const talkButton = page.getByRole('button', { name: 'Talk mode', exact: true })
+      await expect(talkButton).toHaveAttribute('data-tooltip', 'Talk mode')
+      await expect(page.locator('#btnSend')).toHaveCount(0)
+      await page.locator('#msg').fill('typed')
+      await expect(talkButton).toHaveCount(0)
+      await expect(page.locator('#btnSend')).toBeVisible()
+      await page.locator('#msg').fill('')
+      await shot('composer-idle')
+
+      await talkButton.click()
+      const dialog = page.getByRole('dialog', { name: 'Talk mode' })
+      await expect(dialog).toBeVisible()
+      await expect(dialog.getByText(TITLE)).toBeVisible()
+      for (const name of ['Show chat', 'Mute', 'End Talk mode']) {
+        await expect(dialog.getByRole('button', { name, exact: true })).toBeInViewport({ ratio: 1 })
+        await expect(dialog.getByRole('button', { name, exact: true })).toHaveAttribute('data-tooltip', name)
+      }
+      // The dialog covers the window: the strip behind it takes no focus or presses.
+      await expect(strip(page)).toHaveAttribute('inert', '')
+      await turn(page, devices, chat, full(page), 'What is on Saturday?', 'Saturday you have the market at nine.', (name) => shot(`full-${name}`))
+      await dialog.getByRole('button', { name: 'Mute', exact: true }).click()
+      await expect(full(page)).toHaveAttribute('data-state', 'muted')
+      await shot('full-muted')
+      await dialog.getByRole('button', { name: 'Unmute', exact: true }).click()
+      await expect(full(page)).toHaveAttribute('data-state', 'listening')
+
+      await dialog.getByRole('button', { name: 'Show chat', exact: true }).click()
+      await expect(full(page)).not.toHaveClass(/is-open/)
+      await expect(strip(page)).toBeVisible()
+      await expect(strip(page)).not.toHaveAttribute('inert')
+      // The composer's settings row stays under the strip in every state, also on a phone's resting composer.
+      await expect(page.getByRole('group', { name: 'Composer settings' })).toBeVisible()
+      for (const name of ['Full screen', 'Mute', 'End Talk mode']) await expect(strip(page).getByRole('button', { name, exact: true })).toHaveAttribute('data-tooltip', name)
+      // Switching sizes mid-turn keeps the turn going.
+      await turn(page, devices, chat, strip(page), 'And Sunday?', 'Sunday is open all day.', (name) => shot(`strip-${name}`), async () => {
+        await strip(page).getByRole('button', { name: 'Full screen', exact: true }).click()
+        await expect(full(page)).toHaveClass(/is-open/)
+        await expect(full(page)).toHaveAttribute('data-state', 'thinking')
+        await full(page).getByRole('button', { name: 'Show chat', exact: true }).click()
+        await expect(strip(page)).toHaveAttribute('data-state', 'thinking')
+      })
+      expect(chat.starts.map((start) => [start.message, start.voice_turn])).toEqual([['What is on Saturday?', true], ['And Sunday?', true]])
+      expect(chat.speech).toEqual([`/api/sessions/${SESSION}/speech`, `/api/sessions/${SESSION}/speech`])
+
+      await strip(page).getByRole('button', { name: 'Mute', exact: true }).click()
+      await expect(strip(page)).toHaveAttribute('data-state', 'muted')
+      await expect(strip(page).getByRole('button', { name: 'Unmute', exact: true })).toHaveAttribute('aria-pressed', 'true')
+      await expect(strip(page).getByRole('button', { name: 'Unmute', exact: true })).toHaveAttribute('data-tooltip', 'Unmute')
+      await shot('strip-muted')
+
+      await strip(page).getByRole('button', { name: 'End Talk mode', exact: true }).click()
+      await expect(strip(page)).toHaveCount(0)
+      await expect(page.locator('#btnTalk')).toBeVisible()
+      // The next start opens in the size used last.
+      await page.locator('#btnTalk').click()
+      await expect(strip(page)).toBeVisible()
+      await expect(full(page)).not.toHaveClass(/is-open/)
+      await strip(page).getByRole('button', { name: 'End Talk mode', exact: true }).click()
+    } finally {
+      chat.close()
+    }
+  })
+})
+
+test.describe('motion', () => {
+  test.use({ reducedMotion: 'no-preference' })
+  test('the meter and the ring follow the microphone level', async ({ page }) => {
+    const devices = await fakeDevices(page)
+    const chat = await talkChat(page, { endOfSpeechMs: 60_000 })
+    try {
+      await page.goto(`/session/${SESSION}`)
+      await settle(page)
+    await settle(page)
+      await page.locator('#btnTalk').click()
+      await expect(full(page)).toHaveClass(/is-open/)
+      // With motion the ring redraws every frame; the reduced-motion test below proves the opposite.
+      const ring = full(page).locator('canvas')
+      const before = await ring.evaluate((el: HTMLCanvasElement) => el.toDataURL())
+      await painted(page)
+      expect(await ring.evaluate((el: HTMLCanvasElement) => el.toDataURL())).not.toBe(before)
+      await page.getByRole('button', { name: 'Show chat', exact: true }).click()
+      const bar = strip(page).locator('.talk-meter i').nth(2)
+      const scale = () => bar.evaluate((el) => new DOMMatrix(getComputedStyle(el).transform).d)
+      await expect.poll(scale).toBeLessThan(0.2)
+      await devices.loud(0.8)
+      await expect.poll(scale).toBeGreaterThan(0.3)
+      await devices.loud(0)
+      await expect.poll(scale).toBeLessThan(0.2)
+      await strip(page).getByRole('button', { name: 'End Talk mode', exact: true }).click()
+    } finally {
+      chat.close()
+    }
+  })
+})
+
+test('reduced motion holds the ring still', async ({ page }) => {
+  const devices = await fakeDevices(page)
+  const chat = await talkChat(page, { endOfSpeechMs: 60_000 })
+  try {
+    await page.goto(`/session/${SESSION}`)
+    await settle(page)
+    await page.locator('#btnTalk').click()
+    await devices.loud(0.8)
+    const ring = full(page).locator('canvas')
+    await painted(page)
+    const first = await ring.evaluate((el: HTMLCanvasElement) => el.toDataURL())
+    await painted(page)
+    expect(await ring.evaluate((el: HTMLCanvasElement) => el.toDataURL())).toBe(first)
+    // A state change fades the old still frame out and leaves the new state's frame alone.
+    await full(page).getByRole('button', { name: 'Mute', exact: true }).click()
+    await expect(ring).toHaveCount(1)
+    expect(await ring.evaluate((el: HTMLCanvasElement) => el.toDataURL())).not.toBe(first)
+    await full(page).getByRole('button', { name: 'End Talk mode', exact: true }).click()
+  } finally {
+    chat.close()
+  }
+})
+
+test('Talk mode holds the screen awake while it runs, and a lost microphone mutes it until unmuted', async ({ page }) => {
+  const devices = await fakeDevices(page)
+  const chat = await talkChat(page, { endOfSpeechMs: 60_000 })
+  try {
+    await page.goto(`/session/${SESSION}`)
+    await settle(page)
+    await page.locator('#btnTalk').click()
+    await expect.poll(devices.locks).toEqual(['acquire'])
+    // Hiding the page drops the lock; showing it again takes a new one.
+    for (const state of ['hidden', 'visible']) await page.evaluate((state) => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state })
+      document.dispatchEvent(new Event('visibilitychange'))
+    }, state)
+    await expect.poll(devices.locks).toEqual(['acquire', 'acquire'])
+    const listens = await devices.started()
+    await devices.unplug()
+    const mute = full(page).getByRole('button', { name: 'Unmute', exact: true })
+    await expect(mute).toBeVisible()
+    await expect(full(page)).toHaveAttribute('data-state', 'muted')
+    expect(await devices.started()).toBe(listens)
+    await mute.click()
+    await expect(full(page)).toHaveAttribute('data-state', 'listening')
+    await expect.poll(devices.started).toBe(listens + 1)
+    await full(page).getByRole('button', { name: 'End Talk mode', exact: true }).click()
+    await expect.poll(devices.locks).toEqual(['acquire', 'acquire', 'release'])
+  } finally {
+    chat.close()
+  }
+})
+
+test('Talk mode fits every foldable viewport and both themes', async ({ page }, testInfo) => {
+  // The System theme, so the colour scheme below switches the app between dark and light.
+  await page.addInitScript(() => { localStorage.setItem('hermes-theme', 'system') })
+  const devices = await fakeDevices(page)
+  const chat = await talkChat(page)
+  const shot = (name: string) => settledShot(page, testInfo.outputPath(`${name}.png`))
+  try {
+    await page.goto(`/session/${SESSION}`)
+    await settle(page)
+    await page.locator('#btnTalk').click()
+    await devices.say('What is on my calendar tomorrow?')
+    await expect(full(page)).toHaveAttribute('data-state', 'thinking')
+    // The turn never finishes here, so Speaking holds through every size.
+    await chat.reply('You have three things tomorrow. Standup at nine, lunch with Sam at noon, and the dentist at four thirty.')
+    await expect(full(page)).toHaveAttribute('data-state', 'speaking')
+    for (const { name, width, height } of DUO_VIEWPORTS) {
+      await page.setViewportSize({ width, height })
+      await painted(page)
+      await expect(full(page)).toHaveAttribute('data-orient', width > height ? 'landscape' : 'portrait')
+      for (const button of ['Show chat', 'Mute', 'End Talk mode']) await expect(full(page).getByRole('button', { name: button, exact: true })).toBeInViewport({ ratio: 1 })
+      const ring = (await full(page).locator('canvas').boundingBox())!.width
+      expect(ring).toBeGreaterThanOrEqual(160)
+      expect(ring).toBeLessThanOrEqual(width > height ? 340 : 320)
+      expect((await full(page).locator('.talk-cap').boundingBox())!.width).toBeLessThanOrEqual(420)
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+      await shot(`full-${name}`)
+    }
+    // The ring and the words take the theme's colours, also when it changes while Talk mode runs.
+    await page.emulateMedia({ colorScheme: 'light' })
+    await expect(page.locator('html')).not.toHaveClass(/dark/)
+    await shot('full-light-inner-split')
+    await page.getByRole('button', { name: 'Show chat', exact: true }).click()
+    for (const scheme of ['dark', 'light'] as const) {
+      await page.emulateMedia({ colorScheme: scheme })
+      for (const { name, width, height } of DUO_VIEWPORTS) {
+        await page.setViewportSize({ width, height })
+        await painted(page)
+        const box = (await strip(page).boundingBox())!
+        expect(box.height).toBeLessThanOrEqual(60)
+        for (const button of ['Full screen', 'End Talk mode']) await expect(strip(page).getByRole('button', { name: button, exact: true })).toBeInViewport({ ratio: 1 })
+        // The strip's line is one line: its height is the strip's text line, whatever the words.
+        expect((await strip(page).locator('.talk-line').boundingBox())!.height).toBeLessThanOrEqual(24)
+        await shot(`strip-${scheme}-${name}`)
+      }
+    }
+    await strip(page).getByRole('button', { name: 'End Talk mode', exact: true }).click()
+  } finally {
+    chat.close()
+  }
+})
+
+test('with two viewport segments each group keeps to its own segment, and a desktop window covers the sidebar', async ({ page }) => {
+  // A dual-screen browser side by side, as the Viewport Segments API reports it.
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'viewport', { configurable: true, value: { segments: [{ left: 0, top: 0, width: 560, height: 585 }, { left: 644, top: 0, width: 560, height: 585 }] } })
+  })
+  await fakeDevices(page)
+  const chat = await talkChat(page, { endOfSpeechMs: 60_000 })
+  try {
+    await page.setViewportSize({ width: 1204, height: 585 })
+    await page.goto(`/session/${SESSION}`)
+    await settle(page)
+    await page.locator('#btnTalk').click()
+    await expect(full(page)).toHaveClass(/is-open/)
+    await painted(page)
+    const ringGroup = (await full(page).locator('.talk-pa').boundingBox())!
+    const words = (await full(page).locator('.talk-pb').boundingBox())!
+    expect(ringGroup.x).toBeGreaterThanOrEqual(0)
+    expect(ringGroup.x + ringGroup.width).toBeLessThanOrEqual(560)
+    expect(words.x).toBeGreaterThanOrEqual(644)
+    expect(words.x + words.width).toBeLessThanOrEqual(1204)
+    // The view lies over the whole window, sidebar included.
+    expect(await page.evaluate(() => { const hit = document.elementFromPoint(8, innerHeight / 2); return !!hit?.closest('.talk-voice') })).toBe(true)
+    await full(page).getByRole('button', { name: 'End Talk mode', exact: true }).click()
+  } finally {
+    chat.close()
+  }
+})
+
+test('/voice starts Talk mode, and leaving the chat ends it', async ({ page }) => {
+  await fakeDevices(page)
+  const chat = await talkChat(page, { endOfSpeechMs: 60_000 })
+  try {
+    await page.goto(`/session/${SESSION}`)
+    await settle(page)
+    await page.locator('#msg').fill('/voice')
+    await page.locator('#btnSend').click()
+    await expect(full(page)).toHaveClass(/is-open/)
+    await full(page).getByRole('button', { name: 'Show chat', exact: true }).click()
+    await page.getByRole('button', { name: 'New conversation' }).click()
+    await expect(page).not.toHaveURL(new RegExp(`/session/${SESSION}$`))
+    await expect(strip(page)).toHaveCount(0)
+    await expect(full(page)).toHaveCount(0)
+    await expect(page.locator('#btnTalk')).toBeVisible()
+  } finally {
+    chat.close()
+  }
+})
+
+test('the composer offers no Talk mode when it is hidden or the browser cannot hear', async ({ page }) => {
+  const chat = await talkChat(page, { hideTalk: true })
+  await fakeDevices(page)
+  try {
+    await page.goto(`/session/${SESSION}`)
+    await settle(page)
+    await expect(page.locator('#btnSend')).toBeVisible()
+    await expect(page.locator('#btnTalk')).toHaveCount(0)
+  } finally {
+    chat.close()
+  }
+  const other = await page.context().newPage()
+  const second = await talkChat(other)
+  await fakeDevices(other, { recognition: false })
+  try {
+    await other.goto(`/session/${SESSION}`)
+    await expect(other.locator('#btnSend')).toBeVisible()
+    await expect(other.locator('#btnTalk')).toHaveCount(0)
+  } finally {
+    second.close()
+    await other.close()
+  }
+})

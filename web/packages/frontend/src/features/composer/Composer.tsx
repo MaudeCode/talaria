@@ -40,6 +40,11 @@ import { randomHex } from '../../lib/randomHex'
 import { QueueCard } from './QueueCard'
 import { composerStateId, type QueuedTurn } from './queue'
 import { stopSpeaking } from '../voice/tts'
+import { claimTalk, endTalk, getTalkSession, sendThroughOwner, startTalk, talkSender, useTalk, type TalkDeps } from '../voice/talk'
+import { createTalkMedia } from '../voice/talkMedia'
+import { TalkButton, TalkFullScreen, TalkStrip, talkReplyText } from '../voice/TalkMode'
+import { useLiveTurn } from '../../stream/store'
+import { isTerminal } from '../../stream/reducer'
 import { PHONE_QUERY } from '../../shell/useShellState'
 
 export type BusyMode = 'steer' | 'queue' | 'interrupt'
@@ -104,6 +109,9 @@ export interface ComposerProps {
   notices?: ComposerNotice[] | undefined
   /** An approval card holds the chip's place above the composer (TAL-1783). */
   liveStatusHidden?: boolean | undefined
+  /** TAL-2855: Talk mode's full-screen title and workspace line, as the chat header shows them. */
+  talkTitle?: string | undefined
+  talkWorkspace?: string | null | undefined
 }
 
 interface RoomComposerProps {
@@ -191,7 +199,7 @@ export function Composer(input: ComposerProps | RoomComposerProps) {
     terminalOpen: false, onToggleTerminal: unusedChatControl, onModelChange: unusedChatControl, onWorkspaceChange: unusedChatControl, onToolsetsChange: unusedChatControl,
     onReasoningChange: unusedChatControl, reasoning: null, yolo: false, onToggleYolo: unusedChatControl, queued: [], onQueue: unusedChatControl, onQueueChange: unusedChatControl,
     locked: !input.room.canSend }
-  const { sessionId, session, busy, streamId, settings, onEnsureSession, onLocalCommand, terminalOpen, onToggleTerminal, onModelChange, onWorkspaceChange, onNewWorktreeChat, onRemoveWorktree, onToolsetsChange, onExecutionModeChange, onReasoningChange, reasoning, reasoningLevels, reasoningSupported = true, speed, pendingChoices, locked = false, yolo, onToggleYolo, queued, onQueue, onQueueChange, clarify, notices = EMPTY_NOTICES, liveStatusHidden = false } = props
+  const { sessionId, session, busy, streamId, settings, onEnsureSession, onLocalCommand, terminalOpen, onToggleTerminal, onModelChange, onWorkspaceChange, onNewWorktreeChat, onRemoveWorktree, onToolsetsChange, onExecutionModeChange, onReasoningChange, reasoning, reasoningLevels, reasoningSupported = true, speed, pendingChoices, locked = false, yolo, onToggleYolo, queued, onQueue, onQueueChange, clarify, notices = EMPTY_NOTICES, liveStatusHidden = false, talkTitle, talkWorkspace } = props
   const bootstrap = useBootstrap()
   const launchBackground = useStartBackground()
   const room = props.room
@@ -311,7 +319,8 @@ export function Composer(input: ComposerProps | RoomComposerProps) {
   const recognition = useRef<ReturnType<typeof createRecognition>>(null)
   // TAL-802: the server's live stream when it reports `streaming`; the browser recognizer otherwise.
   const liveDictation = useRef<LiveDictationHandle | null>(null)
-  const liveOffered = !!useTranscribeCapabilityQuery().data?.streaming && liveDictationSupported()
+  const transcribe = useTranscribeCapabilityQuery().data
+  const liveOffered = !!transcribe?.streaming && liveDictationSupported()
   const dictationOwner = useRef<{ edited: boolean } | null>(null)
   const dropDictation = () => {
     dictationOwner.current = null
@@ -631,6 +640,80 @@ export function Composer(input: ComposerProps | RoomComposerProps) {
   const { run: runCommand, notice: commandNotice } = useCommandOutput(sessionId)
   const commandDecision = useCommandDecision(text, sessionId, !room && !readOnly)
 
+  const dictationError = (kind: DictationErrorKind, detail: string) => { showToast(kind === 'denied' ? m.mic_denied() : kind === 'no_speech' ? m.mic_no_speech() : kind === 'network' ? m.mic_network() : m.mic_error() + detail, 3000, 'error') }
+
+  // TAL-2855: Talk mode. Offered where the microphone button is (live dictation or browser recognition), hidden by
+  // `hide_composer_voice_mode`. The session outlives this composer only into the new chat its first spoken send creates.
+  const talk = useTalk()
+  const talkStarted = talk !== null
+  const talkSession = talk?.sessionId
+  const talkOffered = !room && !hideComposerControl(settings, answering, 'hide_composer_voice_mode') && (liveOffered || dictationSupported())
+  const ownTalk = talk?.sessionId === sessionId ? talk : null
+  const talkOwned = ownTalk !== null
+  useEffect(() => claimTalk(sessionId), [sessionId, talkStarted, talkSession])
+  // First send from the unsaved chat, typed or spoken: the hero gives way and the text shows as the pending user row at
+  // once, before the session or the turn exists. The index view unmounts mid-send, so a failure returns the text through
+  // the store. Null when the chat context changed underneath; a failure shows its error and rejects.
+  const sendFirst = async (value: string, request: { voice_turn?: true } = {}, onSession?: (id: string) => void) => {
+    const scope = getStreamContext()
+    beginFirstSend(value)
+    try {
+      const target = await onEnsureSession()
+      if (scope !== getStreamContext()) return null
+      onSession?.(target.session_id)
+      const res = await startTurn({ sessionId: target.session_id, message: value, request: { ...turnRequest(target, bootstrap.profile?.name ?? 'default'), ...request } })
+      if (scope !== getStreamContext()) return null
+      endFirstSend()
+      return res
+    } catch (e) {
+      if (scope === getStreamContext()) { showToast(e instanceof Error ? e.message : String(e), 5000, 'error'); failFirstSend() }
+      throw e
+    }
+  }
+  // TAL-2855: a spoken turn goes through the same sends with `voice_turn`; `stopped` when the server took a stop phrase.
+  const sendSpoken: TalkDeps['send'] = async (value) => {
+    requestScroll('end')
+    const sent = (res: Awaited<ReturnType<typeof startTurn>> | null) => {
+      if (!res) throw new Error(m.loading())
+      return res.reason === 'voice_stopped' || !res.stream_id ? 'stopped' as const : { streamId: res.stream_id }
+    }
+    if (!session) {
+      // The selected session's transcript is still loading: a spoken send must not start a new chat in its place.
+      if (sessionId || getFirstSend()) throw new Error(m.loading())
+      return sent(await sendFirst(value, { voice_turn: true }, (id) => getTalkSession()?.bind(id)))
+    }
+    const scope = getStreamContext()
+    try { return sent(await startTurn({ sessionId: session.session_id, message: value, request: { ...turnRequest(session, bootstrap.profile?.name ?? 'default'), voice_turn: true } })) } catch (e) {
+      if (scope === getStreamContext()) showToast(e instanceof Error ? e.message : String(e), 5000, 'error')
+      throw e
+    }
+  }
+  useLayoutEffect(() => { if (talkOwned) talkSender.send = sendSpoken })
+  const startTalkMode = () => {
+    stopSpeaking()
+    const media = createTalkMedia({ live: liveOffered, warm: !!transcribe?.warm_supported, lang: document.documentElement.lang || 'en-US', notice: m.talk_needs_you(), onLost: () => getTalkSession()?.mute(), onError: dictationError })
+    talkSender.send = sendSpoken
+    startTalk({ ...media, send: sendThroughOwner, timer: (run, ms) => { const id = setTimeout(run, ms); return () => clearTimeout(id) } },
+      { endOfSpeechMs: settings?.talk?.end_of_speech_ms ?? 3000, thinkingSound: settings?.talk?.thinking_sound ?? true }, sessionId)
+  }
+  // The live turn feeds the reply's text and end; an approval or clarification pauses listening until it is answered.
+  const liveTurn = useLiveTurn(talkOwned ? sessionId : null)
+  const talkReply = talkReplyText(liveTurn)
+  useEffect(() => {
+    if (!talkOwned || !liveTurn) return
+    getTalkSession()?.turn({ streamId: liveTurn.streamId, text: talkReply, done: isTerminal(liveTurn.status), failed: liveTurn.status === 'error' })
+  }, [talkOwned, liveTurn, talkReply])
+  const promptWaiting = !!clarify || !!liveTurn?.approval || !!liveTurn?.clarify
+  // A clarification is answered in the composer's own text field, so the strip gives the row back until it is answered.
+  const talkStrip = clarify ? null : ownTalk
+  useEffect(() => { if (talkOwned) getTalkSession()?.pause(promptWaiting) }, [talkOwned, promptWaiting])
+  // Closing the tab releases the microphone and audio.
+  useEffect(() => {
+    if (!talkOwned) return
+    window.addEventListener('pagehide', endTalk)
+    return () => window.removeEventListener('pagehide', endTalk)
+  }, [talkOwned])
+
   const send = async (mode: BusyMode = effectiveMode) => {
     if (locked) return
     const value = text.trim()
@@ -675,6 +758,8 @@ export function Composer(input: ComposerProps | RoomComposerProps) {
       const cmd = decision.kind === 'client' ? decision : null
       if (cmd) {
         if (cmd.name === 'theme') { const v = ThemeSchema.safeParse(cmd.args); if (v.success) setTheme(v.data); setText(''); return }
+        // TAL-2855: `/voice` starts or ends Talk mode.
+        if (cmd.name === 'voice') { setText(''); if (getTalkSession()) endTalk(); else if (talkOffered) startTalkMode(); else showToast(m.voice_error(), 3000, 'error'); return }
         // A refused command (e.g. `/goal gate add` without a goal) shows the server's reason and keeps the text.
         const commandScope = getStreamContext()
         const consumed = cmd.name === 'retry' || cmd.name === 'undo' || cmd.name === 'clear'
@@ -726,20 +811,8 @@ export function Composer(input: ComposerProps | RoomComposerProps) {
       // the session or the turn exists. The index view unmounts mid-send, so a failure returns the text through the store.
       if (!session) {
         if (getFirstSend()) return
-        const scope = getStreamContext()
-        beginFirstSend(value)
         setText('')
-        try {
-          const target = await onEnsureSession()
-          if (scope !== getStreamContext()) return
-          await startTurn({ sessionId: target.session_id, message: value, request: turnRequest(target, bootstrap.profile?.name ?? 'default') })
-          if (scope !== getStreamContext()) return
-          endFirstSend()
-        } catch (e) {
-          if (scope !== getStreamContext()) return
-          showToast(e instanceof Error ? e.message : String(e), 5000, 'error')
-          failFirstSend()
-        }
+        await sendFirst(value).catch(() => undefined)
         return
       }
       const scope = getStreamContext()
@@ -805,7 +878,6 @@ export function Composer(input: ComposerProps | RoomComposerProps) {
   }
   const onDrop = (e: DragEvent<HTMLDivElement>) => { e.preventDefault(); setDragOver(false); if (!clarify) addFiles(e.dataTransfer.files) }
 
-  const dictationError = (kind: DictationErrorKind, detail: string) => { showToast(kind === 'denied' ? m.mic_denied() : kind === 'no_speech' ? m.mic_no_speech() : kind === 'network' ? m.mic_network() : m.mic_error() + detail, 3000, 'error') }
   const toggleDictation = () => {
     if (dictating) { recognition.current?.stop(); liveDictation.current?.stop(); return }
     const owner = { edited: false }
@@ -866,8 +938,9 @@ export function Composer(input: ComposerProps | RoomComposerProps) {
     onCompress: sessionId && session?.can_compress ? onCompress : undefined, compressing: locked,
   })
   const canSend = (text.trim() !== '' || files.some((f) => f.status === 'done')) && !sending && !locked
-  // Phone composer at rest: one prompt row (UIUX guide), and the strip under it folds away too.
-  const collapsed = phone && !text && files.length === 0 && !busy && !focusWithin && !configOpen && !dragOver
+  // Phone composer at rest: one prompt row (UIUX guide), and the strip under it folds away too. Talk mode's strip keeps
+  // that row in every state.
+  const collapsed = phone && !text && files.length === 0 && !busy && !focusWithin && !configOpen && !dragOver && !talkOwned
   // Phones keep their own collapsed row; a multi-line draft, attachments, an open menu, or a clarification stay expanded.
   const restAllowed = !phone && !value.includes('\n') && files.length === 0 && !configOpen && !palette.open && !clarify && !dragOver
   const resting = restRequested && restAllowed
@@ -937,6 +1010,8 @@ export function Composer(input: ComposerProps | RoomComposerProps) {
   const stopping = busy || !!intent.stop
   const busySendVisible = stopping && !clarify && canSend
   const modeHeld = !plainBusySend && (modifiers.altKey || effectiveMode !== busyMode)
+  // TAL-2855: the Talk button takes Send's place while the draft is empty and nothing is sending.
+  const talkButton = talkOffered && !talk && !clarify && !text.trim() && files.length === 0 && !sending && !stopping && !locked
 
   // The server marks sessions Web may not continue (TAL-312); it would refuse every send, so none is offered.
   if (readOnly) return <div className="composer-wrap" id="composerWrap"><div className="mx-auto max-w-(--msg-max) px-3 py-2 text-center text-xs text-muted" role="note">{session?.owner_attachment?.reason === 'served_profile_sessions_unavailable' ? m.owner_profile_unverified() : m.session_read_only_notice()}</div></div>
@@ -950,7 +1025,7 @@ export function Composer(input: ComposerProps | RoomComposerProps) {
       <ComposerNotices key={sessionId ?? ''} notices={chipNotices} fallbackFocus={textarea} />
       {!clarify && <AttachmentTray files={files} placement="strip" onRemove={removeFile} onRetry={retryFile} />}
       <div
-        className={cn('composer-box relative z-[2] flex flex-col mx-auto max-w-(--msg-max) border-(length:--composer-border-width) border-(--composer-border-color) rounded-(--composer-radius) shadow-(--composer-shadow) transition-[border-color,box-shadow] duration-(--dur) ease-(--ease) focus-within:border-(--composer-focus-border) focus-within:shadow-(--composer-focus-shadow) focus-within:outline-none max-[641px]:rounded-(--composer-radius-phone)', dragOver && 'drag-over', clarify && 'clarify-active', resting && 'is-resting')}
+        className={cn('composer-box relative z-[2] flex flex-col mx-auto max-w-(--msg-max) border-(length:--composer-border-width) border-(--composer-border-color) rounded-(--composer-radius) shadow-(--composer-shadow) transition-[border-color,box-shadow] duration-(--dur) ease-(--ease) focus-within:border-(--composer-focus-border) focus-within:shadow-(--composer-focus-shadow) focus-within:outline-none max-[641px]:rounded-(--composer-radius-phone)', dragOver && 'drag-over', clarify && 'clarify-active', resting && 'is-resting', talkStrip && 'is-talking')}
         id="composerBox"
         ref={box}
         onFocus={() => { setFocusWithin(true); wake() }}
@@ -983,6 +1058,7 @@ export function Composer(input: ComposerProps | RoomComposerProps) {
           role={palette.open ? 'combobox' : undefined}
           aria-expanded={palette.open ? true : undefined}
         />
+        {talkStrip && <TalkStrip talk={talkStrip} />}
         <div ref={footer} className={cn('composer-footer', stage !== 'full' && 'cf-icons', stage === 'burger' && 'cf-burger', collapsed && 'cf-collapsed')}>
           {!room && <ComposerControls {...controls} placement="footer" />}
           <div className="composer-right flex gap-1.5 items-center shrink-0 max-[641px]:flex-none max-[641px]:w-auto max-[641px]:justify-end max-[641px]:min-w-0">
@@ -999,7 +1075,8 @@ export function Composer(input: ComposerProps | RoomComposerProps) {
                 <ArrowUp size={14} aria-hidden="true" />
               </button>
             )}
-            {(!clarify || stopping) && <div className="send-actions" data-stopping={stopping}>
+            {talkButton && <TalkButton onStart={startTalkMode} />}
+            {(!clarify || stopping) && !talkButton && <div className="send-actions" data-stopping={stopping}>
               <div className="send-primary">
                 {!clarify && <button type="button" onClick={() => { void send() }} disabled={stopping || !canSend} inert={stopping} aria-hidden={stopping} className="send-btn has-tooltip has-tooltip--left" id={stopping ? undefined : 'btnSend'} data-tooltip={m.composer_send()} aria-label={m.composer_send()} title={m.composer_send()}>
                   <ArrowUp size={14} aria-hidden="true" />
@@ -1021,6 +1098,7 @@ export function Composer(input: ComposerProps | RoomComposerProps) {
       </div>
       {/* T3 Code's context strip: where the message runs (workspace, toolsets, profile), tucked under the card. */}
       {!room && <ComposerControls {...controls} placement="strip" />}
+      {ownTalk && <TalkFullScreen talk={ownTalk} title={talkTitle ?? session?.title ?? bootstrap.bot_name} workspace={talkWorkspace ?? session?.workspace_name} reply={talkReply} />}
     </div>
   )
 }
