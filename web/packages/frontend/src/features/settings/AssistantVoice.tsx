@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Check, Cpu, Gauge, KeyRound, MicVocal, Pencil, Search, Trash2 } from 'lucide-react'
 import type { SpeechVoice, SpeechVoiceSet } from '@maudecode/talaria-web-contracts'
 import { m } from '../../paraglide/messages.js'
@@ -13,37 +13,35 @@ import { RowContextMenu, type RowAction } from '../../ui/Menu'
 import { Select } from '../../ui/Select'
 import { ErrorState, LoadingState } from '../../ui/States'
 import { showErrorToast } from '../toast/errorToast'
+import { useResourceEffects, useResourceMutation, withEffect } from '../sessions/useResourceMutation'
 import { ProviderKeyForm } from './ProvidersSection'
 import { SettingAction, SettingRow, SettingsGroup } from './SettingsGroup'
 import { VoicePicker } from './VoicePicker'
 
 type VoiceWrite = { patch: SpeechVoiceSet } | { key: string | null }
+/** The one resource every voice write owns: writes queue behind each other and the last one wins. */
+const VOICE = 'speech-voice'
 
-/** What the drawing shows for this tab's own write until the server's view arrives. */
-function optimistic(view: SpeechVoice, write: VoiceWrite): SpeechVoice {
-  if ('key' in write) return { ...view, key_set: write.key !== null }
+/** What the drawing shows for this tab's own write until the server's view settles it. */
+function shownFields(write: VoiceWrite): Partial<SpeechVoice> {
+  if ('key' in write) return { key_set: write.key !== null }
   const { provider, voice_id: voiceId, voice_name: voiceName, model_id: modelId } = write.patch
-  return { ...view, ...(provider ? { provider } : {}), ...(voiceId ? { voice_id: voiceId, voice_name: voiceName ?? null } : {}), ...(modelId ? { model_id: modelId } : {}) }
+  return { ...(provider ? { provider } : {}), ...(voiceId ? { voice_id: voiceId, voice_name: voiceName ?? null } : {}), ...(modelId ? { model_id: modelId } : {}) }
 }
 
-/** TAL-2854: each write shows at once; a refusal restores the last confirmed view, and the server's view is read again. */
+/**
+ * TAL-2854: each write shows at once (the shared optimistic-write owner): a refusal restores the confirmed view with its
+ * error, and a lost answer, timeout or 5xx keeps the shown value until a fresh read of the view decides it.
+ */
 function useVoiceWrite() {
   const qc = useQueryClient()
-  const mutation = useMutation({
+  const mutation = useResourceMutation({
+    resource: () => VOICE,
+    effect: (write: VoiceWrite) => ({ fields: shownFields(write) }),
+    queryKey: keys.speechVoice,
     mutationFn: (write: VoiceWrite) => ('key' in write ? setSpeechKey(write.key) : setSpeechVoice(write.patch)),
-    onMutate: async (write) => {
-      await qc.cancelQueries({ queryKey: keys.speechVoice })
-      const previous = qc.getQueryData<SpeechVoice>(keys.speechVoice)
-      if (previous) qc.setQueryData(keys.speechVoice, optimistic(previous, write))
-      return { previous }
-    },
-    onError: (error, _write, context) => {
-      if (context?.previous) qc.setQueryData(keys.speechVoice, context.previous)
-      showErrorToast(error)
-      // An unknown outcome (a dropped connection, a timeout) settles on what the server holds.
-      void qc.invalidateQueries({ queryKey: keys.speechVoice })
-    },
     onSuccess: (view) => { qc.setQueryData(keys.speechVoice, view) },
+    onError: showErrorToast,
   })
   return (write: VoiceWrite) => { mutation.mutate(write) }
 }
@@ -53,7 +51,7 @@ function KeyRow({ view, write }: { view: SpeechVoice; write: (w: VoiceWrite) => 
   const [removing, setRemoving] = useState(false)
   // TAL-2201: a key is the server owner's; anyone else reads whether it is set.
   const canManage = useBootstrap().auth.can_manage_server
-  const provider = view.providers.find((p) => p.id === view.provider)?.label ?? view.provider
+  const provider = view.providers.find((p) => p.id === view.provider)?.label ?? view.provider ?? ''
   const edit = view.key_set ? m.providers_key_replace() : m.providers_key_set()
   const actions = !canManage ? [] : [
     { label: edit, run: () => setEditing((v) => !v), icon: Pencil },
@@ -62,7 +60,7 @@ function KeyRow({ view, write }: { view: SpeechVoice; write: (w: VoiceWrite) => 
   return (
     <>
       <RowContextMenu label={m.providers_row_menu()} actions={actions} trigger={<div data-speech-key={view.key_set ? 'set' : 'unset'}>
-        <SettingAction label={m.providers_api_key()} icon={KeyRound} detail={view.key_set ? m.settings_speech_key_set() : m.settings_speech_key_unset()}>
+        <SettingAction label={m.providers_api_key()} icon={KeyRound} detail={view.key_set ? m.settings_speech_key_set() : m.settings_speech_unset()}>
           {canManage && <IconButton variant="default" label={edit} aria-expanded={editing} onClick={() => setEditing((v) => !v)}><Pencil aria-hidden="true" /></IconButton>}
           {canManage && view.key_set && <IconButton variant="danger" label={m.providers_key_remove()} onClick={() => setRemoving(true)}><Trash2 aria-hidden="true" /></IconButton>}
         </SettingAction>
@@ -109,14 +107,17 @@ function VoiceRow({ view, write }: { view: SpeechVoice; write: (w: VoiceWrite) =
 export function AssistantVoiceGroup({ sample }: { sample: React.ReactNode }) {
   const voice = useQuery({ queryKey: keys.speechVoice, queryFn: fetchSpeechVoice })
   const write = useVoiceWrite()
-  const view = voice.data
+  const effects = useResourceEffects()
+  const view = voice.data ? withEffect(voice.data, effects[VOICE]) : null
   return (
-    <SettingsGroup id="assistant-voice" title={m.settings_group_assistant_voice()} action={view ? sample : undefined}>
+    // A profile that names no engine has nothing to sample: `/api/tts` refuses it (the App then speaks on the device).
+    <SettingsGroup id="assistant-voice" title={m.settings_group_assistant_voice()} action={view?.provider ? sample : undefined}>
       {voice.isPending && <LoadingState compact />}
       {voice.isError && <ErrorState error={voice.error} onRetry={() => { void voice.refetch() }} />}
       {view && <>
         <SettingRow label={m.settings_label_tts_engine()} htmlFor="settingsSpeechProvider" icon={Cpu}>
-          <Select id="settingsSpeechProvider" className="max-w-56" value={view.provider} onValueChange={(provider) => { if (provider !== view.provider) write({ patch: { provider } }) }}>
+          <Select id="settingsSpeechProvider" className="max-w-56" value={view.provider ?? ''} onValueChange={(provider) => { if (provider && provider !== view.provider) write({ patch: { provider } }) }}>
+            {view.provider === null && <option value="" disabled>{m.settings_speech_unset()}</option>}
             {view.providers.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
           </Select>
         </SettingRow>

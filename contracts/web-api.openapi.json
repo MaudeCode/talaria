@@ -161686,7 +161686,15 @@
                   "type": "object",
                   "properties": {
                     "provider": {
-                      "type": "string"
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "The profile's `tts.provider`; null when it names none, which `/api/tts` refuses with `tts_unconfigured`."
                     },
                     "providers": {
                       "type": "array",
@@ -161835,7 +161843,15 @@
                   "type": "object",
                   "properties": {
                     "provider": {
-                      "type": "string"
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "The profile's `tts.provider`; null when it names none, which `/api/tts` refuses with `tts_unconfigured`."
                     },
                     "providers": {
                       "type": "array",
@@ -161981,7 +161997,15 @@
                   "type": "object",
                   "properties": {
                     "provider": {
-                      "type": "string"
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "The profile's `tts.provider`; null when it names none, which `/api/tts` refuses with `tts_unconfigured`."
                     },
                     "providers": {
                       "type": "array",

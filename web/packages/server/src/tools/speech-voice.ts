@@ -9,7 +9,8 @@ import { activeProfileName } from '../auth/gate.js'
 import type { RequestContext } from '../http/context.js'
 import { writeApiKey } from '../api/settings-router.js'
 import { SidecarError } from '../sidecar/client.js'
-import type { Dict } from '../config/agent-config.js'
+import { dict, type Dict } from '../config/agent-config.js'
+import { str } from '../util.js'
 
 const ELEVENLABS = 'elevenlabs'
 /** Talk mode's pick first: Flash answers fastest; Multilingual v2 is the Agent's default. */
@@ -37,8 +38,10 @@ function modelOptions(modelId: string | null): SpeechVoice['model_options'] {
 
 async function view(ctx: RequestContext, agent: SidecarResult<'tts.voice'>): Promise<SpeechVoice> {
   const eleven = agent.provider === ELEVENLABS
+  // `/api/tts` speaks only a named engine (`tts_unconfigured` otherwise), so the view shows the Agent's default as unset.
+  const named = !!str(dict((await ctx.deps.agentConfig.read(home(ctx))).tts).provider).trim()
   return {
-    provider: agent.provider,
+    provider: named ? agent.provider : null,
     providers: agent.providers,
     key_supported: agent.key_env !== null,
     key_set: agent.key_set,

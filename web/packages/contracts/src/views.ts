@@ -1189,7 +1189,7 @@ export const SpeechPrepareSchema = z.object({ spoken_text: z.string() })
  * otherwise the voice is typed as an ID.
  */
 export const SpeechVoiceSchema = z.object({
-  provider: z.string(),
+  provider: z.string().nullable().describe("The profile's `tts.provider`; null when it names none, which `/api/tts` refuses with `tts_unconfigured`."),
   providers: z.array(z.object({ id: z.string(), label: z.string() })),
   key_supported: z.boolean(),
   key_set: z.boolean(),

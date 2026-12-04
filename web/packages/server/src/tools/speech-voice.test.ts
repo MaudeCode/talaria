@@ -50,6 +50,12 @@ describe('speaking voice', () => {
       voice_search_available: true })
   })
 
+  it('shows no engine for a profile that names none, the profile /api/tts refuses', async () => {
+    config = { tts: { elevenlabs: { model_id: 'eleven_v3' } } }
+    expect((await read(await s.get('/api/speech/voice'))).body).toMatchObject({ provider: null, key_supported: false, voice_supported: false })
+    expect(await read(await post('/api/tts', { text: 'Hello' }))).toMatchObject({ status: 503, body: { code: 'tts_unconfigured' } })
+  })
+
   it('writes only the chosen tts keys, keeps the picked voice name, and replaces or clears the key in .env', async () => {
     let view = (await read(await post('/api/speech/voice', { provider: 'ElevenLabs' }))).body
     expect(view).toMatchObject({ provider: 'elevenlabs', voice_supported: true, key_set: false })

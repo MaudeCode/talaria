@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SpeechVoice, SpeechVoices } from '@maudecode/talaria-web-contracts'
 import { deferred } from '../../test/fixtures'
+import { ApiError } from '../../contracts/common'
 
 vi.mock(import('../../api/endpoints'), async (importOriginal) => ({ ...(await importOriginal()), fetchSpeechVoice: vi.fn(), setSpeechVoice: vi.fn(), setSpeechKey: vi.fn(), searchSpeechVoices: vi.fn() }))
 vi.mock('../../app/bootstrap', () => ({ useBootstrap: () => ({ auth: { can_manage_server: true } }) }))
@@ -31,7 +32,7 @@ class FakeAudio {
 function renderGroup(view: SpeechVoice) {
   vi.mocked(api.fetchSpeechVoice).mockResolvedValue(view)
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  render(<QueryClientProvider client={qc}><AssistantVoiceGroup sample={null} /></QueryClientProvider>)
+  render(<QueryClientProvider client={qc}><AssistantVoiceGroup sample={<button type="button">Sample</button>} /></QueryClientProvider>)
 }
 
 async function choose(name: string, option: string) {
@@ -58,9 +59,38 @@ describe('Assistant voice (TAL-2854)', () => {
     expect(showErrorToast).toHaveBeenCalledOnce()
   })
 
-  it('shows only whether a key is set and sends a replacement or removal', async () => {
-    vi.mocked(api.setSpeechKey).mockImplementation((key) => Promise.resolve({ ...ELEVEN, key_set: key !== null }))
+  it('keeps a write whose answer was lost until a fresh read of the view decides it', async () => {
+    const write = deferred<SpeechVoice>()
+    vi.mocked(api.setSpeechVoice).mockReturnValue(write.promise)
     renderGroup(ELEVEN)
+    await choose('Model', 'Flash v2.5, fastest for Talk mode')
+    // The server saved the model, then its answer was lost; the read that decides is still on its way.
+    const read = deferred<SpeechVoice>()
+    vi.mocked(api.fetchSpeechVoice).mockReturnValue(read.promise)
+    write.reject(new ApiError({ kind: 'http', status: 503, path: '/api/speech/voice', message: 'unavailable' }))
+    await vi.waitFor(() => { expect(api.fetchSpeechVoice).toHaveBeenCalledTimes(2) })
+    const model = screen.getByRole('combobox', { name: 'Model' })
+    expect(model).toHaveTextContent('Flash v2.5, fastest for Talk mode')
+    expect(showErrorToast).toHaveBeenCalledOnce()
+    read.resolve({ ...ELEVEN, model_id: 'eleven_flash_v2_5' })
+    await vi.waitFor(() => { expect(api.fetchSpeechVoice).toHaveBeenCalledTimes(2) })
+    expect(model).toHaveTextContent('Flash v2.5, fastest for Talk mode')
+  })
+
+  it('shows an engine the profile does not name as not set, with no sample to play', async () => {
+    renderGroup({ ...ELEVEN, provider: null, key_supported: false, voice_supported: false, voice_id: null, voice_name: null, model_id: null, model_options: [], voice_search_available: false })
+    expect(await screen.findByRole('combobox', { name: 'Engine' })).toHaveTextContent('Not set')
+    expect(screen.queryByRole('button', { name: 'Sample' })).toBeNull()
+  })
+
+  it('shows only whether a key is set and sends a replacement or removal', async () => {
+    renderGroup(ELEVEN)
+    // The stand-in server keeps what it was sent; the fresh read after each write reports it.
+    vi.mocked(api.setSpeechKey).mockImplementation((key) => {
+      const view = { ...ELEVEN, key_set: key !== null }
+      vi.mocked(api.fetchSpeechVoice).mockResolvedValue(view)
+      return Promise.resolve(view)
+    })
     const row = await screen.findByText('Set')
     await userEvent.click(screen.getByRole('button', { name: 'Replace key' }))
     const field = screen.getByLabelText<HTMLInputElement>('ElevenLabs API key')
