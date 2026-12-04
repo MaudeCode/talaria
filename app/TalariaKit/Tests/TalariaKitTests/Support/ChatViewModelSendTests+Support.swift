@@ -349,10 +349,12 @@ actor RecordingSendDraftAttachmentStore: ChatDraftAttachmentStoring {
 @MainActor
 final class SpyListenAudioPlayer: ListenAudioPlaying {
     var onFinish: (@MainActor () -> Void)?
+    var didFail = false
     var playResult = true
     var currentTime: TimeInterval = 0
     var duration: TimeInterval = 75
     var rate: Float = 1
+    var level: Float = 0
     private(set) var playCount = 0
     private(set) var pauseCount = 0
     private(set) var stopCount = 0

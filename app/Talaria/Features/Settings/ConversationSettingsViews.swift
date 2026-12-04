@@ -23,6 +23,7 @@ struct ChatsSettingsView: View {
     @AppStorage(ComposerVisibilitySettings.profileKey) private var showsComposerProfile = true
     @AppStorage(ComposerVisibilitySettings.gitBranchKey) private var showsComposerGitBranch = true
     @AppStorage(ComposerVisibilitySettings.contextUsageKey) private var showsComposerContextUsage = true
+    @AppStorage(ComposerVisibilitySettings.talkModeKey) private var showsComposerTalkMode = true
     var body: some View {
         SettingsCategoryPage(category: .chats) {
             SettingsSection(
@@ -80,6 +81,12 @@ struct ChatsSettingsView: View {
                     title: SettingsIndex.chatContextUsage.title,
                     systemImage: "gauge.with.dots.needle.67percent",
                     isOn: $showsComposerContextUsage
+                )
+
+                SettingsToggleRow(
+                    title: SettingsIndex.chatTalkMode.title,
+                    systemImage: "waveform",
+                    isOn: $showsComposerTalkMode
                 )
             }
 

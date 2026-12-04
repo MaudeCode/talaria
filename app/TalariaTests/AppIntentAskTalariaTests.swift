@@ -84,12 +84,12 @@ final class AppIntentAskTalariaTests: XCTestCase {
         }
         let shortcuts = TalariaShortcuts.appShortcuts
         let intents = try shortcuts.map { try XCTUnwrap(intent($0)) }
-        XCTAssertEqual(shortcuts.count, 9)
+        XCTAssertEqual(shortcuts.count, 10, "Apple allows an app ten App Shortcuts")
         XCTAssertEqual(
             intents.map { String(describing: type(of: $0)) }.sorted(),
             ["AskTalariaIntent", "ReplyToTalariaIntent", "TalariaStatusIntent",
              "RespondToApprovalByVoiceIntent", "RespondToApprovalByVoiceIntent",
-             "NewChatIntent", "NewChatVoiceIntent", "NewChatInProfileIntent", "NewChatWithTextIntent"].sorted()
+             "NewChatIntent", "NewChatVoiceIntent", "NewChatInProfileIntent", "NewChatWithTextIntent", "TalkToTalariaIntent"].sorted()
         )
         XCTAssertEqual(
             intents.compactMap { ($0 as? RespondToApprovalByVoiceIntent)?.answer },

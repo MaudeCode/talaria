@@ -135,6 +135,11 @@ struct MessageComposerView: View {
     /// The chat's editor handle, which outlives this view across a layout replacement (TAL-2565).
     let caret: ComposerCaret
 
+    /// Talk mode while this chat shows it as the strip (TAL-1474); the strip takes the card's place.
+    var talkStrip: TalkModeController? = nil
+    /// Starts Talk mode from the Talk button; nil offers no Talk button.
+    var onStartTalk: (() -> Void)? = nil
+
     var clarificationPrompt: ClarificationPromptState? = nil
     var clarificationErrorMessage: String? = nil
     var clarificationSelectedChoices: [String] = []
@@ -198,6 +203,7 @@ struct MessageComposerView: View {
     @AppStorage(ComposerVisibilitySettings.profileKey) private var showsProfileControl = true
     @AppStorage(ComposerVisibilitySettings.gitBranchKey) private var showsGitBranchControl = true
     @AppStorage(ComposerVisibilitySettings.contextUsageKey) private var showsContextUsageControl = true
+    @AppStorage(ComposerVisibilitySettings.talkModeKey) private var showsTalkModeControl = true
     @AppStorage(ComposerVisibilitySettings.controlStripKey) private var isControlStripExpanded = true
 
     private enum DeferredUploadFocusPhase: Equatable {
@@ -699,8 +705,15 @@ struct MessageComposerView: View {
                     .padding(.horizontal, 16)
             }
 
-            composerSurface
+            if let talkStrip {
+                TalkModeStrip(talk: talkStrip, accentHex: headerLogoColorHex)
+                    .transition(.opacity.combined(with: .scale(scale: 0.98)))
+            } else {
+                composerSurface
+                    .transition(.opacity.combined(with: .scale(scale: 0.98)))
+            }
         }
+        .animation(reduceMotion ? .easeInOut(duration: 0.15) : .easeInOut(duration: 0.22), value: talkStrip == nil)
     }
 
     private var maximumClarificationHeight: CGFloat {
@@ -855,7 +868,29 @@ struct MessageComposerView: View {
             voiceButton
             contextIndicator
         }
-        actionButton
+        if showsTalkButton { talkButton } else { actionButton }
+    }
+
+    /// The Talk button takes Send's place while there is nothing to send (TAL-1474).
+    private var showsTalkButton: Bool {
+        onStartTalk != nil && showsTalkModeControl && !isAnsweringClarification && !isReadOnly
+            && trimmedDraftMessage.isEmpty && pendingAttachments.isEmpty && !voiceInput.isListening
+            && !isSending && !showsStopButton && !isCompressingSession && !voiceNoteRecorder.isRecording
+    }
+
+    private var talkButton: some View {
+        ComposerSendButton(
+            glyph: .symbol("waveform"),
+            background: actionButtonBackground(isDisabled: false),
+            foreground: actionButtonForeground(isDisabled: false),
+            size: actionButtonSize,
+            iconSize: actionIconSize,
+            accessibilityLabel: TalkModeControl.name,
+            options: [],
+            isDisabled: false,
+            onTap: { onStartTalk?() },
+            onOption: { _ in }
+        )
     }
 
     private var maximumTextInputHeight: CGFloat { cardSizing.maximumInputHeight }
@@ -1351,30 +1386,35 @@ struct MessageComposerView: View {
             || isUpdatingConfiguration
     }
 
-    private var actionButtonBackground: Color {
+    private var actionButtonBackground: Color { actionButtonBackground(isDisabled: isActionButtonDisabled) }
+
+    /// Send's tint rule, which the Talk button follows while it is always enabled (TAL-1474).
+    private func actionButtonBackground(isDisabled: Bool) -> Color {
         if PrimaryActionTintSettings.usesThemeColor(
             isEnabled: tintsPrimaryActions,
-            controlIsEnabled: !isActionButtonDisabled
+            controlIsEnabled: !isDisabled
         ) {
             return HeaderLogoColor.color(for: headerLogoColorHex)
         }
 
-        if isActionButtonDisabled {
+        if isDisabled {
             return colorScheme == .dark ? Color.white.opacity(0.18) : Color.black.opacity(0.12)
         }
 
         return colorScheme == .dark ? .white : .black
     }
 
-    private var actionButtonForeground: Color {
+    private var actionButtonForeground: Color { actionButtonForeground(isDisabled: isActionButtonDisabled) }
+
+    private func actionButtonForeground(isDisabled: Bool) -> Color {
         if PrimaryActionTintSettings.usesThemeColor(
             isEnabled: tintsPrimaryActions,
-            controlIsEnabled: !isActionButtonDisabled
+            controlIsEnabled: !isDisabled
         ) {
             return HeaderLogoColor.prefersDarkForeground(for: headerLogoColorHex) ? .black : .white
         }
 
-        if isActionButtonDisabled {
+        if isDisabled {
             return Color(.secondaryLabel)
         }
 
@@ -1386,7 +1426,8 @@ struct MessageComposerView: View {
     }
 
     private var composerCornerRadius: CGFloat {
-        usesSingleLineShell ? 28 : (isComposerExpanded ? 26 : 22)
+        if talkStrip != nil { return 29 }
+        return usesSingleLineShell ? 28 : (isComposerExpanded ? 26 : 22)
     }
 
     private var usesSingleLineShell: Bool {

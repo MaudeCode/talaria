@@ -435,7 +435,7 @@ public actor APIClient {
         }
     }
 
-    private func downloadRequest(from url: URL, accept: String) -> URLRequest {
+    func downloadRequest(from url: URL, accept: String) -> URLRequest {
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
         request.cachePolicy = .reloadIgnoringLocalCacheData

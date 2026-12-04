@@ -1,0 +1,471 @@
+import Foundation
+import Observation
+
+/// One hands-free conversation in a chat (TAL-1474): it listens until the speaker pauses for the Agent's end-of-speech
+/// time, sends the words as a spoken turn, speaks the reply from the server's speech stream as it arrives, and listens
+/// again. Every entry (the composer's Talk button, the "Talk to Talaria" App Shortcut, the Action Button) drives this
+/// controller; its two presentations, the full screen and the composer strip, only render it.
+@MainActor
+@Observable
+public final class TalkModeController {
+    public private(set) var isActive = false
+    public private(set) var state: TalkModeState = .listening
+    /// Listening hears a voice now, so the ring and the meter swell.
+    public private(set) var isVoiced = false
+    /// The live recognized text while listening, the sent question while thinking, the reply while speaking.
+    public private(set) var caption = ""
+    /// The sent question shows dimmed while the reply is pending.
+    public private(set) var captionIsDimmed = false
+    /// An approval or a clarification waits in the chat: listening pauses and the chat shows its prompt.
+    public private(set) var isPausedForAttention = false
+    public private(set) var size: TalkModeSize
+    public private(set) var endReason: TalkModeEndReason?
+    /// The chat the session belongs to, so only that chat presents it.
+    public private(set) var conversationID: ObjectIdentifier?
+
+    /// The audio level the ring and the meter follow, 0 to 1: the microphone while listening, playback while speaking.
+    /// Read each frame by the views; not observed.
+    public var level: Double {
+        switch state {
+        case .listening: min(1, max(0, recognizer?.talkInputLevel ?? 0))
+        case .speaking: Double(min(1, max(0, activePlayer?.level ?? 0)))
+        case .thinking, .muted: 0
+        }
+    }
+
+    /// Microphone level that counts as a voice.
+    static let voiceThreshold = 0.18
+    static let silenceTick: Duration = .milliseconds(100)
+    static var playbackFailure: String { String(localized: "Talk mode couldn't play the reply.") }
+    /// Captures in a row that may stop on their own with nothing heard before Talk mode gives up on the microphone.
+    static let silentCaptureStopLimit = 3
+
+    @ObservationIgnored private weak var conversation: (any TalkConversation)?
+    @ObservationIgnored private var recognizer: (any TalkRecognizing)?
+    @ObservationIgnored private let audioSession: any TalkAudioSessionControlling
+    @ObservationIgnored private let thinkingTone: any TalkThinkingTonePlaying
+    @ObservationIgnored private let holdScreen: @MainActor (Bool) -> Void
+    @ObservationIgnored private let makeStreamPlayer: @MainActor () -> any TalkStreamingAudioPlaying
+    @ObservationIgnored private let makeDataPlayer: @MainActor (Data) throws -> any ListenAudioPlaying
+    @ObservationIgnored private let clock: any Clock<Duration>
+    @ObservationIgnored private let defaults: UserDefaults
+
+    @ObservationIgnored private var timing = TalkTiming.agentDefaults
+    /// Bumped by every transition, so a callback from an earlier step changes nothing.
+    @ObservationIgnored private var generation = 0
+    /// App Lock's background deadline (TAL-1470): once it passes, the locked phone may no longer listen or send.
+    @ObservationIgnored private let locksBackgroundWork: @MainActor () -> Bool
+    @ObservationIgnored private var work: Task<Void, Never>?
+    @ObservationIgnored private var speechFeed: Task<Void, Never>?
+    @ObservationIgnored private var activePlayer: (any ListenAudioPlaying)?
+    @ObservationIgnored private var mutedByInterruption = false
+    @ObservationIgnored private var spokeAttentionNotice = false
+
+    public init(
+        audioSession: any TalkAudioSessionControlling,
+        thinkingTone: any TalkThinkingTonePlaying,
+        holdScreen: @escaping @MainActor (Bool) -> Void,
+        makeStreamPlayer: @escaping @MainActor () -> any TalkStreamingAudioPlaying,
+        makeDataPlayer: @escaping @MainActor (Data) throws -> any ListenAudioPlaying,
+        clock: any Clock<Duration> = ContinuousClock(),
+        defaults: UserDefaults = .standard,
+        locksBackgroundWork: @escaping @MainActor () -> Bool = { false }
+    ) {
+        self.locksBackgroundWork = locksBackgroundWork
+        self.audioSession = audioSession
+        self.thinkingTone = thinkingTone
+        self.holdScreen = holdScreen
+        self.makeStreamPlayer = makeStreamPlayer
+        self.makeDataPlayer = makeDataPlayer
+        self.clock = clock
+        self.defaults = defaults
+        size = defaults.string(forKey: TalkModeSize.storageKey).flatMap(TalkModeSize.init) ?? .full
+    }
+
+    // MARK: - Entry and exit
+
+    /// Starts a session in `conversation`, in the size used last. A running session elsewhere ends first.
+    public func start(in conversation: any TalkConversation, recognizer: any TalkRecognizing) {
+        if isActive { end(.ended) }
+        self.conversation = conversation
+        self.recognizer = recognizer
+        conversationID = ObjectIdentifier(conversation)
+        endReason = nil
+        isActive = true
+        isPausedForAttention = false
+        spokeAttentionNotice = false
+        mutedByInterruption = false
+        size = defaults.string(forKey: TalkModeSize.storageKey).flatMap(TalkModeSize.init) ?? .full
+        holdScreen(true)
+        audioSession.onEvent = { [weak self] event in self?.handle(event) }
+        do {
+            try audioSession.activate()
+        } catch {
+            return end(.failed(error.localizedDescription))
+        }
+        let speech = conversation.talkSpeech
+        Task { await speech.warmTranscription() }
+        observeConversation()
+        let generation = advance()
+        work = Task { [weak self] in
+            let timing = await speech.timing()
+            guard let self, self.generation == generation else { return }
+            self.timing = timing
+            await self.listen(generation)
+        }
+        state = .listening
+    }
+
+    /// Ends the session and releases recording, playback, the stream, the tone, the audio session and the screen.
+    public func end(_ reason: TalkModeEndReason = .ended) {
+        guard isActive else { return }
+        _ = advance()
+        isActive = false
+        isPausedForAttention = false
+        endReason = reason
+        stopSpeaking()
+        recognizer?.cancelTalkCapture()
+        thinkingTone.stop()
+        audioSession.onEvent = nil
+        audioSession.restore()
+        holdScreen(false)
+        caption = ""
+        captionIsDimmed = false
+        isVoiced = false
+        state = .listening
+        recognizer = nil
+        conversation = nil
+        conversationID = nil
+    }
+
+    #if DEBUG
+    /// Shows a state with no audio behind it, for visual references.
+    public func stage(_ state: TalkModeState, isVoiced: Bool = false, caption: String = "", captionIsDimmed: Bool = false) {
+        self.state = state
+        self.isVoiced = isVoiced
+        self.caption = caption
+        self.captionIsDimmed = captionIsDimmed
+    }
+    #endif
+
+    /// Switches between the full screen and the strip; the conversation carries on.
+    public func setSize(_ size: TalkModeSize) {
+        self.size = size
+        defaults.set(size.rawValue, forKey: TalkModeSize.storageKey)
+    }
+
+    /// Mute stops the microphone and any reply in progress; a cut-off reply is never replayed. Unmute listens again.
+    public func toggleMute() {
+        guard isActive, !isPausedForAttention else { return }
+        if state == .muted {
+            mutedByInterruption = false
+            resumeListening()
+        } else {
+            mute()
+        }
+    }
+
+    // MARK: - Listening
+
+    private func listen(_ generation: Int, silentStops: Int = 0) async {
+        guard self.generation == generation, isActive, let recognizer, !endedByAppLock() else { return }
+        thinkingTone.stop()
+        state = .listening
+        caption = ""
+        captionIsDimmed = false
+        isVoiced = false
+        do {
+            try await recognizer.startTalkCapture()
+        } catch let error as TalkCaptureError {
+            guard self.generation == generation else { return }
+            switch error {
+            case .permissionDenied(let message): return end(.permissionDenied(message))
+            case .unavailable(let message): return end(.failed(message))
+            }
+        } catch {
+            guard self.generation == generation else { return }
+            return end(.failed(error.localizedDescription))
+        }
+        guard self.generation == generation else { return recognizer.cancelTalkCapture() }
+        await watchForEndOfSpeech(generation, silentStops: silentStops)
+    }
+
+    /// Counts quiet time after something was heard; a pause as long as the Agent's end-of-speech time ends the turn.
+    /// Capture that stops on its own (a recognition error or the engine's final result) sends what it heard at once, or
+    /// listens again when it heard nothing; repeated silent stops end Talk mode with the error.
+    private func watchForEndOfSpeech(_ generation: Int, silentStops: Int) async {
+        guard let recognizer else { return }
+        var heard = false
+        var quiet = Duration.zero
+        var lastText = ""
+        let endOfSpeech = Duration.milliseconds(timing.endOfSpeechMilliseconds)
+        while self.generation == generation, !Task.isCancelled {
+            guard (try? await clock.sleep(for: Self.silenceTick)) != nil, self.generation == generation,
+                  !endedByAppLock() else { return }
+            let text = recognizer.talkTranscript.trimmingCharacters(in: .whitespacesAndNewlines)
+            let voiced = recognizer.talkInputLevel >= Self.voiceThreshold
+            if voiced || text != lastText {
+                heard = heard || voiced || !text.isEmpty
+                quiet = .zero
+            } else {
+                quiet += Self.silenceTick
+            }
+            lastText = text
+            if isVoiced != voiced { isVoiced = voiced }
+            if caption != text { caption = text }
+            let stopped = recognizer.talkCaptureHasStopped
+            if heard, quiet >= endOfSpeech || stopped { break }
+            if stopped { return await listenAfterSilentStop(generation, silentStops: silentStops + 1) }
+        }
+        guard self.generation == generation else { return }
+        isVoiced = false
+        let text = await recognizer.finishTalkCapture().trimmingCharacters(in: .whitespacesAndNewlines)
+        guard self.generation == generation else { return }
+        guard !text.isEmpty else {
+            // A turn that failed to transcribe ends Talk mode with the error instead of vanishing unsent.
+            if let failure = recognizer.talkCaptureFailure { return end(.failed(failure)) }
+            return await listen(generation)
+        }
+        await send(text, generation)
+    }
+
+    /// Ends Talk mode once App Lock locks background work, so nobody at the locked phone takes a turn.
+    private func endedByAppLock() -> Bool {
+        guard locksBackgroundWork() else { return false }
+        end(.failed(String(localized: "Unlock Talaria in the app first.")))
+        return true
+    }
+
+    private func listenAfterSilentStop(_ generation: Int, silentStops: Int) async {
+        guard let recognizer else { return }
+        let failure = recognizer.talkCaptureFailure
+        recognizer.cancelTalkCapture()
+        guard silentStops < Self.silentCaptureStopLimit else {
+            return end(.failed(failure ?? String(localized: "Speech-to-text is not available right now.")))
+        }
+        await listen(generation, silentStops: silentStops)
+    }
+
+    // MARK: - A turn
+
+    private func send(_ text: String, _ generation: Int) async {
+        guard let conversation, !endedByAppLock() else { return }
+        state = .thinking
+        caption = text
+        captionIsDimmed = true
+        if timing.thinkingSound { thinkingTone.start() }
+        let result = await conversation.sendSpokenTurn(text)
+        guard self.generation == generation else { return }
+        switch result {
+        case .started:
+            await speakReply(generation)
+        case .voiceStopped:
+            end(.stopPhrase)
+        case .failed(let message):
+            end(.failed(message))
+        }
+    }
+
+    /// Speaks the reply from the server's stream as soon as its first part arrives. A provider that cannot stream
+    /// speaks the finished reply through `POST /api/tts`, then the on-device voice.
+    private func speakReply(_ generation: Int) async {
+        guard let conversation, let sessionID = conversation.talkSessionID else { return await speakFinishedReply(generation) }
+        let stream = (try? await conversation.talkSpeech.openSpeechStream(sessionID: sessionID)) ?? .unsupported
+        guard self.generation == generation else { return }
+        switch stream {
+        case .audio(let parts):
+            let player = makeStreamPlayer()
+            activePlayer = player
+            speechFeed = Task { [weak self] in
+                do {
+                    for try await part in parts {
+                        guard let self, self.generation == generation else { return }
+                        player.append(part)
+                        if self.state == .thinking { self.beginSpeaking(player, generation) }
+                    }
+                } catch {
+                    guard let self, self.generation == generation, !(error is CancellationError) else { return }
+                    return self.end(.failed(Self.playbackFailure))
+                }
+                guard let self, self.generation == generation else { return }
+                player.finishInput()
+                if self.state == .thinking {
+                    // The stream ended before any audio: nothing was spoken.
+                    self.activePlayer = nil
+                    await self.listenAfterTurn(generation)
+                }
+            }
+        case .unsupported:
+            await speakFinishedReply(generation)
+        case .empty:
+            await listenAfterTurn(generation)
+        }
+    }
+
+    private func speakFinishedReply(_ generation: Int) async {
+        guard await turnFinished(generation) else { return }
+        guard let speech = conversation?.talkSpeech,
+              let text = conversation?.talkReplyText?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty
+        else { return await listen(generation) }
+        let (script, served) = await speech.readAloud(text)
+        guard self.generation == generation else { return }
+        // Audio the player cannot decode falls back to the on-device voice, as Listen does.
+        var player = served.flatMap { try? makeDataPlayer($0) }
+        if player == nil, let device = try? await speech.renderOnDevice(script) {
+            guard self.generation == generation else { return }
+            player = try? makeDataPlayer(device)
+        }
+        guard self.generation == generation else { return }
+        guard let player else { return end(.failed(Self.playbackFailure)) }
+        activePlayer = player
+        beginSpeaking(player, generation)
+    }
+
+    private func beginSpeaking(_ player: any ListenAudioPlaying, _ generation: Int) {
+        guard let conversation else { return }
+        thinkingTone.stop()
+        let started = conversation.playTalkAudio(player) { [weak self] in
+            guard let self, self.generation == generation else { return }
+            self.activePlayer = nil
+            guard !player.didFail else { return self.end(.failed(Self.playbackFailure)) }
+            Task { await self.listenAfterTurn(generation) }
+        }
+        guard started else { return end(.failed(Self.playbackFailure)) }
+        state = .speaking
+        captionIsDimmed = false
+        caption = conversation.talkReplyText ?? ""
+    }
+
+    /// The next recording starts only once the reply has played and the turn has finished.
+    private func listenAfterTurn(_ generation: Int) async {
+        guard await turnFinished(generation) else { return }
+        thinkingTone.stop()
+        await listen(generation)
+    }
+
+    /// Waits for the turn to end; a turn that failed ends Talk mode. False when this step no longer counts.
+    private func turnFinished(_ generation: Int) async -> Bool {
+        while self.generation == generation, conversation?.talkTurnIsRunning == true, !Task.isCancelled {
+            guard (try? await clock.sleep(for: Self.silenceTick)) != nil else { return false }
+        }
+        guard self.generation == generation else { return false }
+        if let failure = conversation?.talkTurnFailure {
+            end(.failed(failure))
+            return false
+        }
+        return true
+    }
+
+    // MARK: - Mute, interruptions and attention
+
+    private func mute() {
+        _ = advance()
+        stopSpeaking()
+        recognizer?.cancelTalkCapture()
+        thinkingTone.stop()
+        state = .muted
+        caption = ""
+        captionIsDimmed = false
+        isVoiced = false
+    }
+
+    private func resumeListening() {
+        let generation = advance()
+        work = Task { [weak self] in await self?.listen(generation) }
+        state = .listening
+        caption = ""
+    }
+
+    private func handle(_ event: TalkAudioEvent) {
+        guard isActive else { return }
+        switch event {
+        case .interruptionBegan, .routeLost:
+            guard state != .muted else { return }
+            mutedByInterruption = event == .interruptionBegan
+            mute()
+        case .interruptionEnded(let shouldResume):
+            guard state == .muted, mutedByInterruption else { return }
+            mutedByInterruption = false
+            if shouldResume, !isPausedForAttention { resumeListening() }
+        }
+    }
+
+    private func observeConversation() {
+        guard isActive, let conversation else { return }
+        withObservationTracking {
+            _ = conversation.talkReplyText
+            _ = conversation.talkNeedsAttention
+        } onChange: { [weak self] in
+            Task { @MainActor [weak self] in self?.conversationChanged() }
+        }
+    }
+
+    private func conversationChanged() {
+        guard isActive, let conversation else { return }
+        if state == .speaking, let reply = conversation.talkReplyText, reply != caption { caption = reply }
+        if conversation.talkNeedsAttention != isPausedForAttention {
+            conversation.talkNeedsAttention ? pauseForAttention() : resumeAfterAttention()
+        }
+        observeConversation()
+    }
+
+    /// The chat shows its prompt; listening and speech stop, and a short notice says why.
+    private func pauseForAttention() {
+        isPausedForAttention = true
+        _ = advance()
+        stopSpeaking()
+        recognizer?.cancelTalkCapture()
+        thinkingTone.stop()
+        isVoiced = false
+        guard !spokeAttentionNotice else { return }
+        spokeAttentionNotice = true
+        let generation = generation
+        guard let speech = conversation?.talkSpeech else { return }
+        work = Task { [weak self] in
+            let notice = String(localized: "Talaria needs your answer in the chat.")
+            guard let audio = try? await speech.renderOnDevice(notice),
+                  let self, self.generation == generation, self.isPausedForAttention,
+                  let player = try? self.makeDataPlayer(audio) else { return }
+            self.activePlayer = player
+            _ = self.conversation?.playTalkAudio(player) { [weak self] in self?.activePlayer = nil }
+        }
+    }
+
+    /// After the answer, listening resumes in the size it had, once the turn has finished. The rest of the reply shows
+    /// in the chat unspoken: the speech stream starts again from the run's first sentence, which was already spoken.
+    private func resumeAfterAttention() {
+        isPausedForAttention = false
+        spokeAttentionNotice = false
+        guard state != .muted else { return }
+        let generation = advance()
+        stopSpeaking()
+        if conversation?.talkTurnIsRunning == true {
+            state = .thinking
+            captionIsDimmed = true
+            work = Task { [weak self] in await self?.listenAfterTurn(generation) }
+        } else {
+            work = Task { [weak self] in await self?.listen(generation) }
+        }
+    }
+
+    // MARK: - Helpers
+
+    /// Starts a new step: earlier callbacks and tasks stop counting.
+    private func advance() -> Int {
+        generation += 1
+        work?.cancel()
+        work = nil
+        speechFeed?.cancel()
+        speechFeed = nil
+        return generation
+    }
+
+    private func stopSpeaking() {
+        speechFeed?.cancel()
+        speechFeed = nil
+        if activePlayer != nil {
+            activePlayer = nil
+            conversation?.stopTalkAudio()
+        }
+    }
+}

@@ -48,6 +48,18 @@ extension APIClient {
             body: TTSSynthesisRequest(text: text, voice: voice)
         )
     }
+
+    /// Listen's and Talk mode's speech for `text`: the server's read-aloud script, and its audio from the server's
+    /// engine when the script fits the request cap and synthesis works. Nil audio means speak `script` on the device.
+    func readAloudAudio(_ text: String) async -> (script: String, audio: Data?) {
+        // A server without `speech.prepare` speaks the text as written.
+        let script = (try? await prepareSpeech(text: text)) ?? text
+        // Over the server's 5000-char request cap: the on-device voice (chunking is a non-goal of #15).
+        guard !script.isEmpty, ServerTTSPolicy.shouldUseServerTTS(for: script), !Task.isCancelled else {
+            return (script, nil)
+        }
+        return (script, try? await synthesizeSpeech(text: script, voice: ServerTTSPolicy.defaultVoice))
+    }
 }
 
 /// TAL-2854: `GET /api/speech/voice`, the profile's speaking voice (Settings › Speech › Assistant voice). The server

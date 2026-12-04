@@ -16,6 +16,10 @@ public enum PlatformHooks {
     /// both back (`false`).
     public static var holdScreenForDictation: (_ held: Bool) -> Void = { _ in }
 
+    /// Keeps the screen awake while Talk mode is on screen (`true`), and gives it back (`false`). The orientation stays
+    /// free, so the window can rotate and fold mid-conversation (TAL-1474).
+    public static var holdScreenForTalkMode: (_ held: Bool) -> Void = { _ in }
+
     /// Puts text a Copy action copies on the general pasteboard. Hosted tests record it instead, so no test reads or
     /// writes the simulator-wide pasteboard.
     public static var copyText: (String) -> Void = { _ in }

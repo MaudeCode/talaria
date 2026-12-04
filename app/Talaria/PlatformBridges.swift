@@ -17,6 +17,7 @@ enum PlatformBridges {
         PlatformHooks.copyText = { UIPasteboard.general.string = $0 }
         PlatformHooks.isApplicationActive = { UIApplication.shared.applicationState == .active }
         PlatformHooks.holdScreenForDictation = DictationScreenHold.hold
+        PlatformHooks.holdScreenForTalkMode = DictationScreenHold.keepAwake
         PlatformHooks.authenticateInBrowser = { url, scheme in
             try await OIDCWebAuthenticationPresenter.shared.authenticate(url: url, callbackScheme: scheme)
         }
@@ -27,16 +28,29 @@ enum PlatformBridges {
 
 /// TAL-970: while dictation records, the screen stays awake and, on iPhone, the window it started in keeps its
 /// orientation. `TalariaAppDelegate` answers UIKit's orientation question through `supportedOrientations(for:)`.
+/// Talk mode keeps the screen awake through `keepAwake` alone (TAL-1474).
 @MainActor
 enum DictationScreenHold {
     private static var lockedScene: (id: String, orientations: UIInterfaceOrientationMask)?
     private static var idleTimerWasDisabled = false
+    private static var awakeHolds = 0
 
-    static func hold(_ held: Bool) {
+    /// Each holder balances its `true` with one `false`; the idle timer returns to its own setting after the last.
+    static func keepAwake(_ held: Bool) {
         let application = UIApplication.shared
         if held {
-            idleTimerWasDisabled = application.isIdleTimerDisabled
+            if awakeHolds == 0 { idleTimerWasDisabled = application.isIdleTimerDisabled }
+            awakeHolds += 1
             application.isIdleTimerDisabled = true
+        } else if awakeHolds > 0 {
+            awakeHolds -= 1
+            if awakeHolds == 0 { application.isIdleTimerDisabled = idleTimerWasDisabled }
+        }
+    }
+
+    static func hold(_ held: Bool) {
+        keepAwake(held)
+        if held {
             // The window dictation started in is the key one when several are open side by side.
             let active = windowScenes.filter { $0.activationState == .foregroundActive }
             guard UIDevice.current.userInterfaceIdiom == .phone,
@@ -46,7 +60,6 @@ enum DictationScreenHold {
             lockedScene = (scene.session.persistentIdentifier, orientations)
             updateOrientations(of: scene)
         } else {
-            application.isIdleTimerDisabled = idleTimerWasDisabled
             guard let locked = lockedScene else { return }
             lockedScene = nil
             windowScenes.filter { $0.session.persistentIdentifier == locked.id }.forEach(updateOrientations)

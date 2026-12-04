@@ -952,6 +952,11 @@ public final class ChatViewModel {
     // starting audio the user no longer wants.
     private var activeListenRequestID: UUID?
     private var listenPlaybackTitle = String(localized: "Talaria response")
+    /// Talk mode's reply playing through Listen's owner, told when it finishes on its own (TAL-1474).
+    private var talkAudioFinish: (@MainActor () -> Void)?
+    /// Starts a new chat's session before Talk mode's first spoken turn, as the composer's send does.
+    @ObservationIgnored public var talkWaitForSession: (@MainActor () async -> Bool)?
+    @ObservationIgnored public var talkRunStarted: (@MainActor () -> Void)?
     public private(set) var listenPlaybackPhase: ListenPlaybackPhase = .idle
     private(set) var listenPlaybackElapsedTime: TimeInterval = 0
     public private(set) var listenPlaybackDuration: TimeInterval = 0
@@ -965,6 +970,8 @@ public final class ChatViewModel {
     /// Dictation into this chat's composer. It lives as long as the chat rather than its composer, so a composer the
     /// navigation rebuilds keeps dictating (TAL-1477). Lazy: SwiftUI builds a view model on every `ChatView` init.
     @ObservationIgnored public private(set) lazy var voiceInput = ComposerVoiceInputController()
+    /// Talk mode's own capture, so a spoken turn never touches the composer's dictation or draft (TAL-1474).
+    @ObservationIgnored public private(set) lazy var talkVoiceInput = ComposerVoiceInputController()
     private var showsLiveActivityResponseExcerpts: Bool
     private var hasCompletedCurrentResponse: Bool { streamCoordinator.hasCompletedCurrentResponse }
     private var isStreamConnectionSuspended: Bool { streamCoordinator.isConnectionSuspended }
@@ -1213,7 +1220,8 @@ extension ChatViewModel {
     }
 
     public var showsListenPlaybackBar: Bool {
-        listenPlaybackPhase != .idle
+        // Talk mode speaks through Listen's owner but shows its own surface (TAL-1474).
+        listenPlaybackPhase != .idle && talkAudioFinish == nil
     }
 
     public var listenPlaybackDisplayTime: TimeInterval {
@@ -3996,6 +4004,12 @@ extension ChatViewModel {
 
             guard let streamID = Self.nonEmpty(response.streamId) else {
                 guard ownership == sendOwnershipGeneration, !Task.isCancelled else { return ChatSendOutcome(didStart: false) }
+                if voiceTurn, response.isVoiceStopped {
+                    // A stop phrase starts nothing and is not kept (TAL-2852); Talk mode ends.
+                    rollbackOptimisticMessage(id: localMessageID)
+                    cacheCurrentMessages(sessionID: sessionID, modelContext: modelContext)
+                    return ChatSendOutcome(didStart: false, voiceStopped: true)
+                }
                 if response.ownerAttachment != nil {
                     // An owner response with no run converges on its transcript.
                     rollbackOptimisticMessage(id: localMessageID)
@@ -6228,20 +6242,7 @@ extension ChatViewModel {
                 // would be dropped anyway.
                 return
             }
-            // A server without `speech.prepare` speaks the message as written.
-            let spokenText = (try? await client.prepareSpeech(text: listenText)) ?? listenText
-            // Over the server's 5000-char request cap: go straight to the on-device
-            // voice (chunking is a non-goal of #15).
-            let usesServerTTS = !spokenText.isEmpty && ServerTTSPolicy.shouldUseServerTTS(for: spokenText)
-            let audioData: Data?
-            if usesServerTTS, !Task.isCancelled {
-                audioData = try? await client.synthesizeSpeech(
-                    text: spokenText,
-                    voice: ServerTTSPolicy.defaultVoice
-                )
-            } else {
-                audioData = nil
-            }
+            let (spokenText, audioData) = await client.readAloudAudio(listenText)
 
             guard let self, !Task.isCancelled, self.activeListenRequestID == requestID else {
                 // Stopped or superseded while the fetch was in flight — the user no
@@ -7595,6 +7596,7 @@ extension ChatViewModel {
     }
 
     private func finishListening() {
+        talkAudioFinish = nil
         activeListenPlayerID = nil
         activeListenRequestID = nil
         listenAudioPlayer = nil
@@ -7613,7 +7615,9 @@ extension ChatViewModel {
         listenAudioSession.deactivate()
     }
 
+    /// Talk mode keeps its own voice-chat session through a reply's start, pause and resume (TAL-1474).
     private func activateListenAudioSession() {
+        guard talkAudioFinish == nil else { return }
         listenHoldsAudioSession = true
         listenAudioSession.activate()
     }
@@ -7644,7 +7648,11 @@ extension ChatViewModel {
         guard let player = try? listenAudioPlayerFactory(audioData) else {
             return false
         }
+        return startListenAudioPlayback(player)
+    }
 
+    /// Every Listen and Talk mode reply plays through here, so Now Playing and the remote controls cover each.
+    private func startListenAudioPlayback(_ player: any ListenAudioPlaying) -> Bool {
         let playerID = ObjectIdentifier(player)
         player.onFinish = { [weak self] in
             self?.handleListenPlayerCompletion(for: playerID)
@@ -7749,7 +7757,9 @@ extension ChatViewModel {
     /// player must not clear the new listen state or deactivate the session.
     private func handleListenPlayerCompletion(for playerID: ObjectIdentifier) {
         guard playerID == activeListenPlayerID else { return }
+        let talkFinish = talkAudioFinish
         finishListening()
+        talkFinish?()
     }
 
     private func statusTokenLine() -> String {
@@ -8168,3 +8178,64 @@ extension ChatViewModel: UITestCacheOwner {
     }
 }
 #endif
+
+// MARK: - Talk mode (TAL-1474)
+
+extension ChatViewModel: TalkConversation {
+    public func sendSpokenTurn(_ text: String) async -> TalkSendResult {
+        let message = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !message.isEmpty, !isSubmittingMessage else { return .failed(String(localized: "Talk mode couldn't send that.")) }
+        guard !isViewingCachedData else { return .failed(String(localized: "Reconnect to the server to send a message.")) }
+        let waitForSession = sessionID == nil ? talkWaitForSession : nil
+        guard sessionID != nil || waitForSession != nil else {
+            return .failed(String(localized: "The server did not provide a session ID."))
+        }
+        let outcome = await performChatSend(
+            sessionID: sessionID, localMessageID: "local-\(UUID().uuidString)", displayContent: message,
+            messageForAPI: message, restoresAttachmentsOnFailure: false, voiceTurn: true, modelContext: nil,
+            waitForSession: waitForSession, onRunStarted: talkRunStarted
+        )
+        if outcome.didStart { return .started }
+        if outcome.voiceStopped { return .voiceStopped }
+        return .failed(sendErrorMessage ?? outcome.error?.localizedDescription ?? String(localized: "Talk mode couldn't send that."))
+    }
+
+    public var talkSessionID: String? { sessionID }
+
+    /// The newest assistant message after the newest user message. Client pairing by position until the server ships
+    /// the spoken turn's reply by turn ID (TAL-2898).
+    public var talkReplyText: String? {
+        guard let lastUser = messages.lastIndex(where: { $0.role == "user" }),
+              let reply = messages[messages.index(after: lastUser)...].last(where: { $0.role == "assistant" })
+        else { return nil }
+        let text = (reply.content ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.isEmpty ? nil : text
+    }
+
+    public var talkTurnIsRunning: Bool { activeStreamID != nil || isStartingChat }
+
+    /// A failed run reports its message here (`streamCoordinatorDidReceiveErrorMessage`).
+    public var talkTurnFailure: String? { sendErrorMessage }
+
+    public var talkNeedsAttention: Bool { approvalPrompt != nil || clarificationPrompt != nil }
+
+    public func playTalkAudio(_ player: any ListenAudioPlaying, onFinish: @escaping @MainActor () -> Void) -> Bool {
+        stopListening()
+        listenPlaybackTitle = displayTitle
+        talkAudioFinish = onFinish
+        guard startListenAudioPlayback(player) else {
+            talkAudioFinish = nil
+            return false
+        }
+        return true
+    }
+
+    public func stopTalkAudio() {
+        guard talkAudioFinish != nil else { return }
+        talkAudioFinish = nil
+        stopListening()
+    }
+
+    public var talkSpeech: any TalkSpeechProviding { ServerTalkSpeech(client: client, deviceVoice: renderOnDeviceSpeech) }
+
+}

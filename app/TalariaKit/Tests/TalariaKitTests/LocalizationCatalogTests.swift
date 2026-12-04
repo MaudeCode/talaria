@@ -423,7 +423,8 @@ final class LocalizationCatalogTests: XCTestCase {
             "New ${profile} chat in ${applicationName}",
             "Start a new ${profile} chat in ${applicationName}",
             "New chat in ${profile} on ${applicationName}",
-            "New chat with text in ${applicationName}"
+            "New chat with text in ${applicationName}",
+            "Talk to ${applicationName}"
         ]
 
         XCTAssertEqual(Set(strings.keys), Set(expectedPhrases))

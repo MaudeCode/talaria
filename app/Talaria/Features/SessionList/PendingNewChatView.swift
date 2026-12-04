@@ -14,7 +14,7 @@ struct PendingNewChatView: View {
     let onSessionCreated: (SessionSummary) -> Void
     let initialAttachments: [SharedAttachmentImport]
     let isExplicit: Bool
-    let autoStartsVoiceInput: Bool
+    let voiceStart: NewChatVoiceStart?
     let profileName: String?
     let providerID: String?
     let projectID: String?
@@ -37,7 +37,7 @@ struct PendingNewChatView: View {
         initialDraft: String? = nil,
         initialAttachments: [SharedAttachmentImport] = [],
         isExplicit: Bool = true,
-        autoStartsVoiceInput: Bool = false,
+        voiceStart: NewChatVoiceStart? = nil,
         profileName: String? = nil,
         providerID: String? = nil,
         projectID: String? = nil,
@@ -56,7 +56,7 @@ struct PendingNewChatView: View {
         self.onSessionCreated = onSessionCreated
         self.initialAttachments = initialAttachments
         self.isExplicit = isExplicit
-        self.autoStartsVoiceInput = autoStartsVoiceInput
+        self.voiceStart = voiceStart
         self.profileName = profileName
         self.providerID = providerID
         self.projectID = projectID
@@ -82,7 +82,7 @@ struct PendingNewChatView: View {
             initialDraft: draftMessage,
             initialAttachments: initialAttachments,
             loadsInitialMessages: false,
-            autoStartsVoiceInput: autoStartsVoiceInput,
+            voiceStart: voiceStart,
             isExplicitNewChat: isExplicit,
             draftStore: draftStore,
             restoresDraftSettings: true,

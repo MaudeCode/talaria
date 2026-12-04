@@ -224,6 +224,14 @@ struct TalariaShortcuts: AppShortcutsProvider {
             systemImageName: "mic.badge.plus"
         )
         AppShortcut(
+            intent: TalkToTalariaIntent(),
+            phrases: [
+                "Talk to \(.applicationName)"
+            ],
+            shortTitle: "Talk to Talaria",
+            systemImageName: "waveform"
+        )
+        AppShortcut(
             intent: NewChatInProfileIntent(),
             phrases: [
                 "New \(\.$profile) chat in \(.applicationName)",

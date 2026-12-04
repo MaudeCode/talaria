@@ -5,10 +5,13 @@ import Foundation
 public struct ChatSendOutcome: Sendable {
     public let didStart: Bool
     public let error: Error?
+    /// A spoken turn that was only a stop phrase: the server started nothing and Talk mode ends (TAL-2852).
+    public let voiceStopped: Bool
 
-    init(didStart: Bool, error: Error? = nil) {
+    init(didStart: Bool, error: Error? = nil, voiceStopped: Bool = false) {
         self.didStart = didStart
         self.error = error
+        self.voiceStopped = voiceStopped
     }
 }
 

@@ -651,6 +651,7 @@ struct SessionListView: View {
         } action: { size in
             observeSidebarLayout { $0.splitSize = size }
         }
+        .environment(\.windowHingeStatus, hingeStatus)
         .onAppear { observeSidebarLayout() }
         .onChange(of: observedHorizontalSizeClass) { observeSidebarLayout() }
         .onChange(of: observedHingeStatus) { previous, status in
@@ -1501,7 +1502,7 @@ struct SessionListView: View {
                 initialDraft: route.initialDraft,
                 initialAttachments: route.initialAttachments,
                 isExplicit: route.isExplicit,
-                autoStartsVoiceInput: route.autoStartsVoiceInput,
+                voiceStart: route.voiceStart,
                 profileName: route.profileName,
                 providerID: route.providerID,
                 projectID: route.projectID,
@@ -2546,7 +2547,7 @@ struct SessionListView: View {
     }
 
     /// Opens the New Chat composer in response to the "New Chat" App Intents (#337/#338),
-    /// mirroring the "+" button. Carries `autoStartsVoiceInput` so the voice variant begins
+    /// mirroring the "+" button. Carries `voiceStart` so the voice variants begin
     /// dictation once the composer appears. The request is cleared so it fires once per
     /// invocation.
     private func openRequestedNewChatIfNeeded() {
@@ -2555,7 +2556,7 @@ struct SessionListView: View {
         openNewChat(
             PendingNewChatRoute(
                 initialDraft: request.initialDraft,
-                autoStartsVoiceInput: request.autoStartsVoiceInput,
+                voiceStart: request.voiceStart,
                 profileName: request.profileName,
                 providerID: request.providerID
             )

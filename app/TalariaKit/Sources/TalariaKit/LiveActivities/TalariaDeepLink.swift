@@ -140,6 +140,22 @@ public enum TalariaDeepLink {
             && url.host?.lowercased() == newChatVoiceHost
     }
 
+    /// Host for "open a new chat in Talk mode", used by the "Talk to Talaria" App Shortcut (TAL-1474).
+    static let newChatTalkHost = "new-chat-talk"
+
+    /// `talaria://new-chat-talk` (scheme follows the active build).
+    public static var newChatTalkURL: URL? {
+        var components = URLComponents()
+        components.scheme = scheme
+        components.host = newChatTalkHost
+        return components.url
+    }
+
+    public static func isNewChatTalkURL(_ url: URL) -> Bool {
+        url.scheme?.lowercased() == scheme
+            && url.host?.lowercased() == newChatTalkHost
+    }
+
     /// Host for "open the New Chat composer pinned to a specific profile", used by the
     /// "New Chat in <Profile>" App Intent (issue #339). A distinct host from the other
     /// new-chat hosts so the three intents never alias; the profile name rides as a query

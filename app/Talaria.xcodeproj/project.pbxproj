@@ -383,6 +383,7 @@
 		C107L0000000000000000026 /* KanbanCardDetailContent.swift in Sources */ = {isa = PBXBuildFile; fileRef = C107L0000000000000000126 /* KanbanCardDetailContent.swift */; };
 		C06900000000000000000001 /* UITestFixture.swift in Sources */ = {isa = PBXBuildFile; fileRef = C06900000000000000000002 /* UITestFixture.swift */; };
 		C06900000000000000000003 /* UITestFixture+Kanban.swift in Sources */ = {isa = PBXBuildFile; fileRef = C06900000000000000000004 /* UITestFixture+Kanban.swift */; };
+		7A20FF0AD26127F1EA4FFB88 /* UITestFixture+Talk.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A21FF0AD26127F1EA4FFB88 /* UITestFixture+Talk.swift */; };
 		C06900000000000000000836 /* UITestFixture+Crons.swift in Sources */ = {isa = PBXBuildFile; fileRef = C06900000000000000000835 /* UITestFixture+Crons.swift */; };
 		C06900000000000000001044 /* UITestFixture+OwnerChat.swift in Sources */ = {isa = PBXBuildFile; fileRef = C06900000000000000001043 /* UITestFixture+OwnerChat.swift */; };
 		C1A132100000000000000005 /* UITestFixture+ConnectionOperation.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A132100000000000000006 /* UITestFixture+ConnectionOperation.swift */; };
@@ -443,6 +444,9 @@
 		A710739233F64F4FA4C2B701 /* ComposerVoiceDraftComposerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A710739233F64F4FA4C2B711 /* ComposerVoiceDraftComposerTests.swift */; };
 		C0CAM000000000000000B001 /* CameraPickerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0CAM000000000000000B002 /* CameraPickerView.swift */; };
 		C0DEC0DE0000000000000001 /* ChatComposerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DEC0DE0000000000000002 /* ChatComposerView.swift */; };
+		7A1CF535E7F846B86AC094F7 /* TalkModeStrip.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A1DF535E7F846B86AC094F7 /* TalkModeStrip.swift */; };
+		7A1C61363E426F0A7B88E968 /* TalkModeFullScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A1D61363E426F0A7B88E968 /* TalkModeFullScreen.swift */; };
+		7A1CAAB05B957AF14619AE80 /* TalkModeRingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A1DAAB05B957AF14619AE80 /* TalkModeRingView.swift */; };
 		D74A00000000000000000006 /* AgentRunLiveActivityStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = D74A00000000000000000001 /* AgentRunLiveActivityStyle.swift */; };
 		D74A00000000000000000007 /* AgentRunIslandCompactTrailing.swift in Sources */ = {isa = PBXBuildFile; fileRef = D74A00000000000000000002 /* AgentRunIslandCompactTrailing.swift */; };
 		D74A00000000000000000008 /* AgentRunStatusDot.swift in Sources */ = {isa = PBXBuildFile; fileRef = C107M0000000000000000220 /* AgentRunStatusDot.swift */; };
@@ -481,6 +485,9 @@
 		D74A00000000000000000019 /* VisualReference.swift in Sources */ = {isa = PBXBuildFile; fileRef = D74A00000000000000000003 /* VisualReference.swift */; };
 		D74A00000000000000000020 /* LiveActivityVisualReferenceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D74A00000000000000000004 /* LiveActivityVisualReferenceTests.swift */; };
 		D74A00000000000000000021 /* AppScreenVisualReferenceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D74A00000000000000000005 /* AppScreenVisualReferenceTests.swift */; };
+		7A1E2E9AC6D8B62CD62D9BEE /* TalkModeHostedTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A1F2E9AC6D8B62CD62D9BEE /* TalkModeHostedTests.swift */; };
+		7A1E8BAD697C5502003D65F4 /* TalkModeVisualReferenceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A1F8BAD697C5502003D65F4 /* TalkModeVisualReferenceTests.swift */; };
+		7A1EE3298E24F33CCB923F24 /* TalkModeHostedDoubles.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A1FE3298E24F33CCB923F24 /* TalkModeHostedDoubles.swift */; };
 		DF70F1E3194F55301886A523 /* LiveActivityReconciler+App.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9EC8D639E3A5818B98398993 /* LiveActivityReconciler+App.swift */; };
 		D399000000000000000000B1 /* TalariaKit in Frameworks */ = {isa = PBXBuildFile; productRef = D399000000000000000000A1 /* TalariaKit */; };
 		D399000000000000000000B2 /* TalariaKit in Frameworks */ = {isa = PBXBuildFile; productRef = D399000000000000000000A2 /* TalariaKit */; };
@@ -882,6 +889,7 @@
 		C107L0000000000000000126 /* KanbanCardDetailContent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KanbanCardDetailContent.swift; sourceTree = "<group>"; };
 		C06900000000000000000002 /* UITestFixture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UITestFixture.swift; sourceTree = "<group>"; };
 		C06900000000000000000004 /* UITestFixture+Kanban.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "UITestFixture+Kanban.swift"; sourceTree = "<group>"; };
+		7A21FF0AD26127F1EA4FFB88 /* UITestFixture+Talk.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "UITestFixture+Talk.swift"; sourceTree = "<group>"; };
 		C06900000000000000000835 /* UITestFixture+Crons.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "UITestFixture+Crons.swift"; sourceTree = "<group>"; };
 		C06900000000000000001043 /* UITestFixture+OwnerChat.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "UITestFixture+OwnerChat.swift"; sourceTree = "<group>"; };
 		C1A132100000000000000006 /* UITestFixture+ConnectionOperation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "UITestFixture+ConnectionOperation.swift"; sourceTree = "<group>"; };
@@ -958,6 +966,9 @@
 		A04500000000000000000018 /* LiveActivityTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveActivityTests.swift; sourceTree = "<group>"; };
 		C0CAM000000000000000B002 /* CameraPickerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraPickerView.swift; sourceTree = "<group>"; };
 		C0DEC0DE0000000000000002 /* ChatComposerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatComposerView.swift; sourceTree = "<group>"; };
+		7A1DF535E7F846B86AC094F7 /* TalkModeStrip.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TalkModeStrip.swift; sourceTree = "<group>"; };
+		7A1D61363E426F0A7B88E968 /* TalkModeFullScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TalkModeFullScreen.swift; sourceTree = "<group>"; };
+		7A1DAAB05B957AF14619AE80 /* TalkModeRingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TalkModeRingView.swift; sourceTree = "<group>"; };
 		FC2A37872AC842629FBDDFA4 /* SlashCommandAutocompleteView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SlashCommandAutocompleteView.swift; sourceTree = "<group>"; };
 		D74A00000000000000000001 /* AgentRunLiveActivityStyle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentRunLiveActivityStyle.swift; sourceTree = "<group>"; };
 		D74A00000000000000000002 /* AgentRunIslandCompactTrailing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentRunIslandCompactTrailing.swift; sourceTree = "<group>"; };
@@ -973,6 +984,9 @@
 		D74A00000000000000000003 /* VisualReference.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VisualReference.swift; sourceTree = "<group>"; };
 		D74A00000000000000000004 /* LiveActivityVisualReferenceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveActivityVisualReferenceTests.swift; sourceTree = "<group>"; };
 		D74A00000000000000000005 /* AppScreenVisualReferenceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppScreenVisualReferenceTests.swift; sourceTree = "<group>"; };
+		7A1F2E9AC6D8B62CD62D9BEE /* TalkModeHostedTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TalkModeHostedTests.swift; sourceTree = "<group>"; };
+		7A1F8BAD697C5502003D65F4 /* TalkModeVisualReferenceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TalkModeVisualReferenceTests.swift; sourceTree = "<group>"; };
+		7A1FE3298E24F33CCB923F24 /* TalkModeHostedDoubles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TalkModeHostedDoubles.swift; sourceTree = "<group>"; };
 		9EC8D639E3A5818B98398993 /* LiveActivityReconciler+App.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "LiveActivityReconciler+App.swift"; sourceTree = "<group>"; };
 		C21242000000000000000001 /* ChatDraftPersistenceTestSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ChatDraftPersistenceTestSupport.swift; path = ../TalariaKit/Tests/TalariaKitTests/ChatDraftPersistenceTestSupport.swift; sourceTree = "<group>"; };
 		D399000000000000000000C1 /* APITestSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = APITestSupport.swift; path = ../TalariaKit/Tests/TalariaKitTests/Support/APITestSupport.swift; sourceTree = "<group>"; };
@@ -1161,6 +1175,9 @@
 				D74A00000000000000000003 /* VisualReference.swift */,
 				D74A00000000000000000004 /* LiveActivityVisualReferenceTests.swift */,
 				D74A00000000000000000005 /* AppScreenVisualReferenceTests.swift */,
+				7A1F2E9AC6D8B62CD62D9BEE /* TalkModeHostedTests.swift */,
+				7A1F8BAD697C5502003D65F4 /* TalkModeVisualReferenceTests.swift */,
+				7A1FE3298E24F33CCB923F24 /* TalkModeHostedDoubles.swift */,
 				36CE849170EE288153088D77 /* CustomHeaderAPIClientInjectionTests.swift */,
 			);
 			path = TalariaTests;
@@ -1365,6 +1382,9 @@
 				C107O0000000000000000115 /* ComposerMetaControlLabel.swift */,
 				C0CAM000000000000000B002 /* CameraPickerView.swift */,
 				C0DEC0DE0000000000000002 /* ChatComposerView.swift */,
+				7A1DF535E7F846B86AC094F7 /* TalkModeStrip.swift */,
+				7A1D61363E426F0A7B88E968 /* TalkModeFullScreen.swift */,
+				7A1DAAB05B957AF14619AE80 /* TalkModeRingView.swift */,
 				C05000000000000000000002 /* ChatComposerAttachmentStripView.swift */,
 				C04900000000000000000002 /* ChatComposerTextInputView.swift */,
 				C042A000000000000000004 /* ChatComposerSelectorSheets.swift */,
@@ -1533,6 +1553,7 @@
 			children = (
 				C06900000000000000000002 /* UITestFixture.swift */,
 				C06900000000000000000004 /* UITestFixture+Kanban.swift */,
+				7A21FF0AD26127F1EA4FFB88 /* UITestFixture+Talk.swift */,
 				C06900000000000000000835 /* UITestFixture+Crons.swift */,
 				C06900000000000000001043 /* UITestFixture+OwnerChat.swift */,
 				C1A132100000000000000006 /* UITestFixture+ConnectionOperation.swift */,
@@ -2102,6 +2123,7 @@
 				C107L0000000000000000026 /* KanbanCardDetailContent.swift in Sources */,
 				C06900000000000000000001 /* UITestFixture.swift in Sources */,
 				C06900000000000000000003 /* UITestFixture+Kanban.swift in Sources */,
+				7A20FF0AD26127F1EA4FFB88 /* UITestFixture+Talk.swift in Sources */,
 				C06900000000000000000836 /* UITestFixture+Crons.swift in Sources */,
 				C06900000000000000001044 /* UITestFixture+OwnerChat.swift in Sources */,
 				C1A132100000000000000005 /* UITestFixture+ConnectionOperation.swift in Sources */,
@@ -2131,6 +2153,9 @@
 					C05100000000000000000004 /* ChatTranscriptSupportingViews.swift in Sources */,
 					C0CAM000000000000000B001 /* CameraPickerView.swift in Sources */,
 				C0DEC0DE0000000000000001 /* ChatComposerView.swift in Sources */,
+				7A1CF535E7F846B86AC094F7 /* TalkModeStrip.swift in Sources */,
+				7A1C61363E426F0A7B88E968 /* TalkModeFullScreen.swift in Sources */,
+				7A1CAAB05B957AF14619AE80 /* TalkModeRingView.swift in Sources */,
 					C05000000000000000000001 /* ChatComposerAttachmentStripView.swift in Sources */,
 					C04900000000000000000001 /* ChatComposerTextInputView.swift in Sources */,
 					C042A000000000000000003 /* ChatComposerSelectorSheets.swift in Sources */,
@@ -2327,6 +2352,9 @@
 				D74A00000000000000000019 /* VisualReference.swift in Sources */,
 				D74A00000000000000000020 /* LiveActivityVisualReferenceTests.swift in Sources */,
 				D74A00000000000000000021 /* AppScreenVisualReferenceTests.swift in Sources */,
+				7A1E2E9AC6D8B62CD62D9BEE /* TalkModeHostedTests.swift in Sources */,
+				7A1E8BAD697C5502003D65F4 /* TalkModeVisualReferenceTests.swift in Sources */,
+				7A1EE3298E24F33CCB923F24 /* TalkModeHostedDoubles.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

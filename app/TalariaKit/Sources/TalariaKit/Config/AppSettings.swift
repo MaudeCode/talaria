@@ -300,6 +300,8 @@ public enum ComposerVisibilitySettings {
     public static let profileKey = "composerVisibility.profile"
     public static let gitBranchKey = "composerVisibility.gitBranch"
     public static let contextUsageKey = "composerVisibility.contextUsage"
+    /// The composer's Talk button, in place of Send while the draft is empty (TAL-1474).
+    public static let talkModeKey = "composerVisibility.talkMode"
     /// The chevron beside + shows or hides the control strip under the composer, app-wide (TAL-630).
     public static let controlStripKey = "composerVisibility.controlStrip"
 }

@@ -136,7 +136,8 @@ public enum HeaderLogoColor {
         min(255, max(0, Int(round(component * 255))))
     }
 
-    private static func rgbComponents(for rawValue: String) -> (red: Double, green: Double, blue: Double)? {
+    /// 0 to 1 per channel; Talk mode mixes its ring toward them (TAL-1474).
+    public static func rgbComponents(for rawValue: String) -> (red: Double, green: Double, blue: Double)? {
         guard let hex = normalizedHex(rawValue),
               let value = UInt32(String(hex.dropFirst()), radix: 16)
         else {

@@ -156,16 +156,43 @@ enum ServerTTSPolicy {
 /// local adapter instead of constructing an `AVAudioPlayer` with real audio bytes.
 @MainActor
 public protocol ListenAudioPlaying: AnyObject {
-    /// Fired when playback finishes naturally. `stop()` must not fire it.
+    /// Fired when playback finishes naturally or fails. `stop()` must not fire it.
     var onFinish: (@MainActor () -> Void)? { get set }
+    /// Whether playback ended on an error rather than at the end of the audio.
+    var didFail: Bool { get }
     var currentTime: TimeInterval { get set }
     var duration: TimeInterval { get }
     var rate: Float { get set }
+
+    /// The output level, 0 to 1, which Talk mode's ring follows while it speaks (TAL-1474).
+    var level: Float { get }
 
     func prepareToPlay()
     @discardableResult func play() -> Bool
     func pause()
     func stop()
+}
+
+public extension ListenAudioPlaying {
+    var level: Float { 0 }
+    var didFail: Bool { false }
+}
+
+/// Maps a meter's average power in decibels to 0...1: silence below -50 dB, full scale at 0 dB.
+enum AudioLevel {
+    static func normalized(decibels: Float) -> Float {
+        guard decibels.isFinite else { return 0 }
+        return min(1, max(0, (decibels + 50) / 50))
+    }
+
+    /// The level of a buffer's first channel, from its RMS, for audio taps.
+    static func normalized(buffer: AVAudioPCMBuffer) -> Float {
+        guard let samples = buffer.floatChannelData?[0], buffer.frameLength > 0 else { return 0 }
+        var sum: Float = 0
+        for index in 0..<Int(buffer.frameLength) { sum += samples[index] * samples[index] }
+        let rms = (sum / Float(buffer.frameLength)).squareRoot()
+        return normalized(decibels: 20 * log10(max(rms, 1e-7)))
+    }
 }
 
 /// Production adapter around `AVAudioPlayer`. `init` throws when the bytes aren't
@@ -174,6 +201,7 @@ public protocol ListenAudioPlaying: AnyObject {
 final class ListenAudioPlayer: NSObject, ListenAudioPlaying {
     private let player: AVAudioPlayer
     var onFinish: (@MainActor () -> Void)?
+    private(set) var didFail = false
     var currentTime: TimeInterval {
         get { player.currentTime }
         set { player.currentTime = newValue }
@@ -189,6 +217,13 @@ final class ListenAudioPlayer: NSObject, ListenAudioPlaying {
         super.init()
         player.delegate = self
         player.enableRate = true
+        player.isMeteringEnabled = true
+    }
+
+    var level: Float {
+        guard player.isPlaying else { return 0 }
+        player.updateMeters()
+        return AudioLevel.normalized(decibels: player.averagePower(forChannel: 0))
     }
 
     func prepareToPlay() { player.prepareToPlay() }
@@ -200,13 +235,19 @@ final class ListenAudioPlayer: NSObject, ListenAudioPlaying {
 extension ListenAudioPlayer: AVAudioPlayerDelegate {
     // AVAudioPlayer may call its delegate off the main thread.
     nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
-        Task { @MainActor in self.onFinish?() }
+        Task { @MainActor in
+            if !flag { self.didFail = true }
+            self.onFinish?()
+        }
     }
 
     // Decode failures also end playback; a double callback is harmless because
     // the view model drops callbacks from an inactive player.
     nonisolated func audioPlayerDecodeErrorDidOccur(_ player: AVAudioPlayer, error: Error?) {
-        Task { @MainActor in self.onFinish?() }
+        Task { @MainActor in
+            self.didFail = true
+            self.onFinish?()
+        }
     }
 }
 
