@@ -782,7 +782,15 @@ final class UITestFixtureURLProtocol: URLProtocol {
             Self.targetedDirectoryReads.withLock { $0.append(sessionID) }
         }
         let avatar = url.path == "/api/profile/avatar"
-        let contentType = avatar ? "image/png" : url.path.hasSuffix("/stream") ? "text/event-stream" : "application/json"
+        let contentType = if avatar {
+            "image/png"
+        } else if url.path == "/api/tts", UITestTalkFixture.isActive {
+            "audio/wav"
+        } else if url.path.hasSuffix("/stream") {
+            "text/event-stream"
+        } else {
+            "application/json"
+        }
         let listFailure = url.path == "/api/sessions"
             ? Self.sessionListFailures.withLock { $0.isEmpty ? nil : $0.removeFirst() }
             : nil
@@ -1450,6 +1458,8 @@ final class UITestFixtureURLProtocol: URLProtocol {
             return json(["stream_id": turnID, "turn_id": turnID, "session_id": id])
         case "/api/chat/stream/status" where UITestTalkFixture.isActive:
             return json(["active": UITestTalkFixture.isRunning, "stream_id": UITestTalkFixture.currentTurnID, "replay_available": false])
+        case "/api/tts" where UITestTalkFixture.isActive:
+            return talkReplyAudio
         case "/api/chat/start":
             chatState.startChat()
             return json(["stream_id": chatStreamID, "session_id": sessionID])
@@ -2201,9 +2211,11 @@ final class UITestFixtureURLProtocol: URLProtocol {
         }
     }
 
-    /// Half a second of 8 kHz mono silence as WAV, which plays wherever the file is named `.mp3`.
-    private static let transcriptMediaAudio: Data = {
-        let samples = 4_000
+    private static let transcriptMediaAudio = silentWAV(samples: 4_000)
+    private static let talkReplyAudio = silentWAV(samples: 48_000)
+
+    /// 8 kHz mono silence as WAV, independent of the simulator's installed voices.
+    private static func silentWAV(samples: Int) -> Data {
         var data = Data("RIFF".utf8)
         func append<T: FixedWidthInteger>(_ value: T) { withUnsafeBytes(of: value.littleEndian) { data.append(contentsOf: $0) } }
         append(UInt32(36 + samples * 2))
@@ -2213,7 +2225,7 @@ final class UITestFixtureURLProtocol: URLProtocol {
         append(UInt32(samples * 2))
         data.append(Data(count: samples * 2))
         return data
-    }()
+    }
 
     private static var linkInteractionMessages: [[String: Any]] {
         [

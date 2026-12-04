@@ -1577,6 +1577,12 @@ export class TurnRunner {
       // TAL-493: the rows this turn's Agent wrote to state.db are now in the transcript, so the merge must not replay them
       // (all of them, the dropped summary request too).
       this.settleStateDb(s, streamId, agentRows, { previousContext, read: settlement })
+      if (opts.voiceTurn) {
+        const replies = s.messages.filter((row) => row._turn_id === streamId && isConversationalAssistant(row) && !row._partial)
+        const spokenReply = replies.map((row) => splitDisplayText(messageText(row.content))[0].trim()).filter(Boolean).join('\n\n')
+        const anchor = replies.at(-1)
+        if (anchor && spokenReply) anchor._spoken_reply = spokenReply
+      }
       recordBackgroundReview(s, streamId)
       await deps.store.save(s)
       deps.pending.clearApprovals(sessionId)

@@ -8209,17 +8209,12 @@ extension ChatViewModel: TalkConversation {
 
     public var talkReplyText: String? {
         guard let spokenRun, let turnID = spokenRun.turnID else { return nil }
-        let parts: [String]
-        if activeStreamID == spokenRun.streamID {
-            parts = liveAssistantActivity.rows.compactMap { row in
-                guard case .prose(let text) = row.content else { return nil }
-                return Self.nonEmpty(text)
-            }
-        } else {
-            parts = messages.compactMap { message in
-                guard message.turnId == turnID, message.role == "assistant" else { return nil }
-                return Self.nonEmpty(message.content)
-            }
+        guard activeStreamID == spokenRun.streamID else {
+            return messages.first { $0.turnId == turnID && $0.spokenReply != nil }?.spokenReply
+        }
+        let parts = liveAssistantActivity.rows.compactMap { row -> String? in
+            guard case .prose(let text) = row.content else { return nil }
+            return Self.nonEmpty(text)
         }
         return Self.nonEmpty(parts.joined(separator: "\n\n"))
     }

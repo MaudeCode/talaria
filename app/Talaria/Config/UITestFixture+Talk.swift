@@ -5,7 +5,7 @@ import TalariaKit
 
 /// `--ui-test-chat-talk`: Talk mode's walkthrough on a simulator with no microphone or speech provider (TAL-1474). A
 /// scripted capture says the approved mock's two questions, the fixture streams its two answers word by word, the
-/// speech stream is refused, so the reply plays through the device voice, as with a provider that cannot stream.
+/// speech stream is refused, so the finished reply plays through the fixture's single-shot TTS response.
 enum UITestTalkFixture {
     static let argument = "--ui-test-chat-talk"
     static let earlier = [
@@ -53,25 +53,28 @@ enum UITestTalkFixture {
     static func messages() -> [[String: Any]] {
         let spoken = turns.withLock(\.spoken)
         let settledTurns = settled.withLock { $0 }
-        var rows = earlier.map { ($0.0, $0.1, turnID(0)) }
+        var rows: [(role: String, text: String, turnID: String, spokenReply: String?)] =
+            earlier.map { ($0.0, $0.1, turnID(0), nil) }
         for (index, question) in spoken.enumerated() {
             let number = index + 1
-            rows.append(("user", question, turnID(number)))
+            rows.append(("user", question, turnID(number), nil))
             if index < settledTurns {
-                rows.append(("assistant", answers[min(index, answers.count - 1)], turnID(number)))
-                rows.append(("assistant", "A background task finished.", "ui-fixture-background-\(number)"))
+                let answer = answers[min(index, answers.count - 1)]
+                rows.append(("assistant", answer, turnID(number), answer))
+                rows.append(("assistant", "A background task finished.", "ui-fixture-background-\(number)", nil))
             }
         }
         return rows.enumerated().map { index, row in
             var message: [String: Any] = [
-                "role": row.0, "content": row.1, "_turn_id": row.2,
+                "role": row.role, "content": row.text, "_turn_id": row.turnID,
                 "message_id": "ui-fixture-talk-\(index)", "_ts": 2_000_000_100 + index
             ]
-            if row.0 == "assistant" {
+            if row.role == "assistant" {
                 message["_anchor_activity_scene"] = [
-                    "version": "activity_scene_v1", "final_answer": row.1, "terminal_state": "completed"
+                    "version": "activity_scene_v1", "final_answer": row.text, "terminal_state": "completed"
                 ]
             }
+            if let reply = row.spokenReply { message["_spoken_reply"] = reply }
             return message
         }
     }

@@ -522,6 +522,7 @@ export const MessageSchema = z.looseObject({
   provider_details: Json.optional(), provider_details_label: z.string().optional(), recovery_control: Json.optional(), _anchor_activity_scene: ActivitySceneSchema.optional(),
   /** The turn this row belongs to; the server stamps every row it sends, so clients group turns by equality alone. */
   _turn_id: z.string().optional(),
+  _spoken_reply: z.string().optional().describe('The settled voice turn’s visible reply, assembled by the server on its last assistant row.'),
   /** On a turn's last assistant row: seconds the turn ran. */
   _turnDuration: z.number().optional(),
   /** On a turn's last assistant row: output tokens per second, when the turn reported usage. */

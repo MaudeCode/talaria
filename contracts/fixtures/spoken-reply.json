@@ -1,0 +1,9 @@
+{
+  "session_id": "session-abc",
+  "messages": [
+    { "role": "user", "content": "What changed?", "message_id": "user-1", "_turn_id": "spoken-turn" },
+    { "role": "assistant", "content": "First transcript fragment.", "message_id": "reply-1", "_turn_id": "spoken-turn" },
+    { "role": "assistant", "content": "Second transcript fragment.", "message_id": "reply-2", "_turn_id": "spoken-turn", "_spoken_reply": "The first part.\n\nThe second part." },
+    { "role": "assistant", "content": "An unrelated result.", "message_id": "other-1", "_turn_id": "background-turn", "_spoken_reply": "Another turn’s reply." }
+  ]
+}
