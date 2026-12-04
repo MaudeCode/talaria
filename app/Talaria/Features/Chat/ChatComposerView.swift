@@ -1205,8 +1205,9 @@ struct MessageComposerView: View {
         } else if let configurationErrorMessage {
             return (configurationErrorMessage, .error, dismissError)
         } else if let ownerModelChangeMessage {
-            return (ownerModelChangeMessage, .warn, nil)
+            return (ownerModelChangeMessage, .error, nil)
         } else if let warningMessage {
+            // The server sends it as a `warning` stream event.
             return (warningMessage, .warn, nil)
         } else if isUpdatingConfiguration {
             return (String(localized: "Updating composer settings..."), .info, nil)
