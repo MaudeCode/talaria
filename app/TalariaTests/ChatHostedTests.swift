@@ -28,7 +28,8 @@ final class ChatHostedTests: XCTestCase {
         attachHostedScreenshot(window, name: "notification-offer-local")
     }
 
-    func testOfflineComposerStatusHasNoDismissButton() async throws {
+    /// Every composer status is a notice chip the user can close, even one without a handler of its own.
+    func testOfflineComposerStatusDismisses() async throws {
         let fixture = try FixtureApp(for: self)
         let server = UITestFixtureEnvironment.serverURL
         let sessionID = "offline-composer"
@@ -49,9 +50,13 @@ final class ChatHostedTests: XCTestCase {
 
         let window = try hostWindow(fixture.chat(session, viewModel: model, loadsInitialMessages: false))
 
-        _ = try await requireElement(in: window, label: "Reconnect to send messages.")
-        XCTAssertFalse(HostedAccessibility.labels(in: window).contains("Dismiss"))
+        let status = "Reconnect to send messages."
+        _ = try await requireElement(in: window, label: status)
         attachHostedScreenshot(window, name: "composer-offline-phone")
+        let dismiss = elements(named: "Dismiss notice", in: window).first { $0.accessibilityValue == status }
+        HostedAccessibility.activate(try XCTUnwrap(dismiss, "The offline status has no Dismiss"))
+        let dismissed = await awaitNoElement(in: window) { $0.accessibilityLabel == status }
+        XCTAssertTrue(dismissed, "Dismiss left the offline status up")
     }
 
     func testRestoringComposerDraftKeepsTheSendError() async throws {

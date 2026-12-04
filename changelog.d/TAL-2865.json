@@ -1,0 +1,10 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Notices above the iPhone composer show two lines, open on a tap and close with their ✕.",
+      "highlight": false,
+      "announce": false
+    }
+  ]
+}
