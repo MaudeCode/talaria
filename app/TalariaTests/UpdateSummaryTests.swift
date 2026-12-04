@@ -331,11 +331,15 @@ final class UpdateSummaryTests: APIClientTestCase {
         _ = try await requireElement(in: window, label: "Restart later")
         attachHostedScreenshot(window, name: "updating-gateway-wait")
 
+        let record = try XCTUnwrap(updates.updating)
+        let restartAction = try XCTUnwrap(record.actions.first { $0.id == actionID })
         let restart = try await requireElement(in: window, label: "Restart now")
         XCTAssertTrue(restart.accessibilityTraits.contains(.button))
         XCTAssertTrue(HostedAccessibility.activate(restart))
-        try await pollUntil { performed.value == [actionID] }
+        // The action rereads the inbox after its write; wait until it finishes, so that read never outlives this test.
+        try await pollUntil { performed.value == [actionID] && !updates.isPerforming(restartAction, for: record) }
         XCTAssertEqual(performed.value, [actionID])
+        XCTAssertNil(updates.lastError)
         XCTAssertEqual(updates.updating?.id, recordID)
     }
 
