@@ -78,12 +78,13 @@ async function fakeDevices(page: Page, { recognition = true } = {}) {
 }
 
 /** A chat whose turns come from a fixture stream; `reply` writes the answer's first words, `finish` ends the turn. */
-async function talkChat(page: Page, { endOfSpeechMs = 400, hideTalk = false } = {}) {
+async function talkChat(page: Page, { endOfSpeechMs = 400, hideTalk = false, speechSeconds = 0.6 } = {}) {
   const messages: { role: string; id: number; content: string; _turn_id?: string }[] = [
     { role: 'user', id: 1, content: 'Plan the weekend' }, { role: 'assistant', id: 2, content: 'Saturday is free.' },
   ]
   const starts: Record<string, unknown>[] = []
   const speech: string[] = []
+  const cancels: string[] = []
   let stream = ''
   let active = false
   const responses = new Set<ServerResponse>()
@@ -108,7 +109,8 @@ async function talkChat(page: Page, { endOfSpeechMs = 400, hideTalk = false } = 
     return route.fulfill({ response, json: json.settings ? { ...json, settings: withTalk(json.settings) } : json })
   })
   await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: { session_id: SESSION, title: TITLE, workspace_name: 'home', messages, is_streaming: active, ...(active ? { active_stream_id: stream } : {}) } } }))
-  await page.route('**/api/chat/stream/status?**', (route) => route.fulfill({ json: { active, stream_id: stream, replay_available: false } }))
+  await page.route('**/api/chat/stream/status?**', (route) => route.fulfill({ json: { active, stream_id: stream, replay_available: false, blocking_stream_id: null } }))
+  await page.route('**/api/chat/cancel?**', (route) => { cancels.push(new URL(route.request().url()).searchParams.get('stream_id') ?? ''); active = false; return route.fulfill({ json: { ok: true } }) })
   await page.route('**/api/chat/stream?**', (route) => route.continue({ url: `http://127.0.0.1:${String(address.port)}${new URL(route.request().url()).search}` }))
   await page.route('**/api/chat/start', (route) => {
     const body = route.request().postDataJSON() as Record<string, unknown>
@@ -118,10 +120,11 @@ async function talkChat(page: Page, { endOfSpeechMs = 400, hideTalk = false } = 
     messages.push({ role: 'user', id: messages.length + 1, content: typeof body.message === 'string' ? body.message : '', _turn_id: stream })
     return route.fulfill({ json: { status: 'streaming', stream_id: stream, turn_id: stream } })
   })
-  await page.route('**/api/sessions/*/speech', (route) => { speech.push(new URL(route.request().url()).pathname); return route.fulfill({ status: 200, contentType: 'audio/wav', body: wav(0.6) }) })
+  await page.route('**/api/sessions/*/speech', (route) => { speech.push(new URL(route.request().url()).pathname); return route.fulfill({ status: 200, contentType: 'audio/wav', body: wav(speechSeconds) }) })
   return {
     starts,
     speech,
+    cancels,
     async reply(text: string) {
       await expect.poll(() => responses.size).toBeGreaterThan(0)
       for (const response of responses) response.write(`id: ${stream}:2\nevent: token\ndata: ${JSON.stringify({ text })}\n\n`)
@@ -289,6 +292,39 @@ test('reduced motion holds the ring still', async ({ page }) => {
     await full(page).getByRole('button', { name: 'Mute', exact: true }).click()
     await expect(ring).toHaveCount(1)
     expect(await ring.evaluate((el: HTMLCanvasElement) => el.toDataURL())).not.toBe(first)
+    await full(page).getByRole('button', { name: 'End Talk mode', exact: true }).click()
+  } finally {
+    chat.close()
+  }
+})
+
+test('speaking over a reply stops its audio and its turn, and the words become the next turn (TAL-2856)', async ({ page }) => {
+  // The reply's <audio> element: the one Talk mode creates when it starts.
+  await page.addInitScript(() => {
+    const NativeAudio = window.Audio
+    window.Audio = class extends NativeAudio { constructor(src?: string) { super(src); Object.assign(window, { talkAudio: this }) } }
+  })
+  const devices = await fakeDevices(page)
+  const chat = await talkChat(page, { speechSeconds: 30 })
+  const audio = () => page.evaluate(() => { const a = (window as unknown as { talkAudio?: HTMLMediaElement }).talkAudio; return a ? { playing: !a.paused, src: a.getAttribute('src') } : null })
+  try {
+    await page.goto(`/session/${SESSION}`)
+    await settle(page)
+    await page.locator('#btnTalk').click()
+    await devices.say('Plan my week')
+    await expect(full(page)).toHaveAttribute('data-state', 'thinking')
+    await chat.reply('Monday you have')
+    await expect(full(page)).toHaveAttribute('data-state', 'speaking')
+    await expect.poll(audio).toMatchObject({ playing: true })
+    const listens = await devices.started()
+    await devices.loud(0.4)
+    await expect(full(page)).toHaveAttribute('data-state', 'listening')
+    await expect.poll(audio).toEqual({ playing: false, src: null })
+    await expect.poll(() => chat.cancels).toEqual(['talk-run-1'])
+    await expect.poll(devices.started).toBe(listens + 1)
+    await devices.say('Actually just Tuesday')
+    await devices.loud(0)
+    await expect.poll(() => chat.starts.map((start) => [start.message, start.voice_turn])).toEqual([['Plan my week', true], ['Actually just Tuesday', true]])
     await full(page).getByRole('button', { name: 'End Talk mode', exact: true }).click()
   } finally {
     chat.close()

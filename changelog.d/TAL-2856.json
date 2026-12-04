@@ -1,0 +1,13 @@
+{
+  "entries": [
+    {
+      "category": "Added",
+      "summary": "In Talaria Web's Talk mode you can interrupt the assistant by speaking: its voice stops, a reply still being written stops, and what you say becomes your next turn.",
+      "highlight": false,
+      "components": [
+        "web"
+      ],
+      "announce": false
+    }
+  ]
+}

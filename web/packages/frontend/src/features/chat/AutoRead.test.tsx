@@ -133,7 +133,7 @@ describe('auto-read (TAL-568)', () => {
   it('leaves a reply to Talk mode when Talk mode holds this chat (TAL-2855)', async () => {
     const idle = () => undefined
     startTalk({ listen: () => ({ stop: idle, cancel: idle }), send: () => new Promise(idle), playStream: () => Promise.resolve(), playTts: () => Promise.resolve(), speakBrowser: () => Promise.resolve(),
-      notice: idle, stopAudio: idle, tone: idle, wakeLock: idle, warm: idle, release: idle, timer: () => idle, level: () => 0 }, { endOfSpeechMs: 3000, thinkingSound: false }, 's')
+      notice: idle, stopAudio: idle, tone: idle, wakeLock: idle, warm: idle, release: idle, timer: () => idle, level: () => 0, bargeInMic: () => { throw new Error('barge-in is off') }, stopTurn: idle, now: () => 0 }, { endOfSpeechMs: 3000, thinkingSound: false }, 's')
     vi.mocked(claimAutoRead).mockClear()
     try {
       const { running, done } = turns()
