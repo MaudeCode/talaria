@@ -914,7 +914,9 @@ public final class ChatViewModel {
     private let attachmentCoordinator: ChatAttachmentCoordinator
     private let btwStreamClient: SSEStreamingClient
     private let liveActivityManager: any AgentLiveActivityManaging
-    private let speechSynthesizerFactory: () -> any ChatSpeechSynthesizing
+    // A reply spoken by the on-device voice, as playable audio (TAL-1619). Injectable so tests
+    // never run the real synthesizer.
+    private let renderOnDeviceSpeech: @MainActor (String) async throws -> Data
     private let listenAudioSession: any ListenAudioSessionControlling
     /// Whether Listen activated the shared session since it last released it.
     private var listenHoldsAudioSession = false
@@ -932,20 +934,14 @@ public final class ChatViewModel {
     private let streamingHeldFragmentRevealDelayNanoseconds: UInt64
     /// Whether the last paced tick held back a trailing fragment.
     @ObservationIgnored private var streamingRevealHeldFragment = false
-    private var speechSynthesizer: (any ChatSpeechSynthesizing)?
-    private var speechDelegate: SpeechSynthesizerDelegate?
-    // Identity of the utterance currently being spoken. A stale finish/cancel callback
-    // from a superseded utterance (e.g. switching messages mid-playback) is ignored so
-    // it can't clear the new listen state or deactivate the session. See #252.
-    private var activeListeningUtteranceID: ObjectIdentifier?
-    // Server-TTS playback seam (#15): the factory builds an audio player from the
-    // server's synthesized bytes; injectable so tests never construct a real
+    // Listen playback seam (#15): the factory builds an audio player from the server's
+    // or the on-device voice's bytes; injectable so tests never construct a real
     // `AVAudioPlayer` (which requires decodable audio data).
-    private let serverTTSAudioPlayerFactory: @MainActor (Data) throws -> any ListenAudioPlaying
+    private let listenAudioPlayerFactory: @MainActor (Data) throws -> any ListenAudioPlaying
     private var listenAudioPlayer: (any ListenAudioPlaying)?
-    // Identity of the server-TTS player currently playing. Mirrors
-    // `activeListeningUtteranceID`: a stale finish callback from a superseded player
-    // must not clear the new listen state or deactivate the session.
+    // Identity of the Listen player currently playing. A stale finish callback from a
+    // superseded player (e.g. switching messages mid-playback) must not clear the new
+    // listen state or deactivate the session. See #252.
     private var activeListenPlayerID: ObjectIdentifier?
     // In-flight `POST /api/tts` fetch for the Listen action. Cancelled by
     // `stopListening()`; exposed (read-only) so tests can await the async
@@ -962,6 +958,10 @@ public final class ChatViewModel {
     private(set) var listenPlaybackScrubTime: TimeInterval?
     public private(set) var listenPlaybackSpeed: ListenPlaybackSpeed
     @ObservationIgnored private var listenPlaybackTicker: Task<Void, Never>?
+    /// Times the Now Playing refresh after a speed change. Injectable so tests advance it.
+    @ObservationIgnored var listenClock: any Clock<Duration> = ContinuousClock()
+    /// The pending Now Playing refresh after a speed change; readable so tests await it.
+    @ObservationIgnored private(set) var listenNowPlayingRefreshTask: Task<Void, Never>?
     /// Dictation into this chat's composer. It lives as long as the chat rather than its composer, so a composer the
     /// navigation rebuilds keeps dictating (TAL-1477). Lazy: SwiftUI builds a view model on every `ChatView` init.
     @ObservationIgnored public private(set) lazy var voiceInput = ComposerVoiceInputController()
@@ -1082,10 +1082,10 @@ public final class ChatViewModel {
         pollingIntervals: ChatPollingIntervals = .standard,
         streamingScrollCoalescingDelayNanoseconds: UInt64 = 16_000_000,
         streamingHeldFragmentRevealDelayNanoseconds: UInt64 = 48_000_000,
-        speechSynthesizerFactory: @escaping () -> any ChatSpeechSynthesizing = { AVSpeechSynthesizer() },
+        renderOnDeviceSpeech: (@MainActor (String) async throws -> Data)? = nil,
         listenAudioSession: (any ListenAudioSessionControlling)? = nil,
         listenRemoteControlCenter: (any ListenRemoteControlControlling)? = nil,
-        serverTTSAudioPlayerFactory: (@MainActor (Data) throws -> any ListenAudioPlaying)? = nil,
+        listenAudioPlayerFactory: (@MainActor (Data) throws -> any ListenAudioPlaying)? = nil,
         draftAttachmentStore: any ChatDraftAttachmentStoring = ChatDraftAttachmentStore.shared,
         userDefaults: UserDefaults = .standard,
         responseCache: ResponseCache? = nil,
@@ -1150,13 +1150,13 @@ public final class ChatViewModel {
         self.pollingIntervals = pollingIntervals
         self.streamingScrollCoalescingDelayNanoseconds = streamingScrollCoalescingDelayNanoseconds
         self.streamingHeldFragmentRevealDelayNanoseconds = streamingHeldFragmentRevealDelayNanoseconds
-        self.speechSynthesizerFactory = speechSynthesizerFactory
+        self.renderOnDeviceSpeech = renderOnDeviceSpeech ?? { try await OnDeviceSpeech.render($0) }
         self.listenAudioSession = listenAudioSession ?? ListenAudioSessionController()
         self.listenRemoteControlCenter = listenRemoteControlCenter ?? ListenRemoteControlController()
         self.userDefaults = userDefaults
         self.listenPlaybackSpeed = ListenPlaybackSpeed.stored(in: userDefaults)
-        self.serverTTSAudioPlayerFactory = serverTTSAudioPlayerFactory
-            ?? { try ServerTTSAudioPlayer(data: $0) }
+        self.listenAudioPlayerFactory = listenAudioPlayerFactory
+            ?? { try ListenAudioPlayer(data: $0) }
         displayTitle = Self.displayTitle(from: session.title)
         self.streamCoordinator.attach(delegate: self)
         self.pendingActionCoordinator.delegate = self
@@ -6209,18 +6209,19 @@ extension ChatViewModel {
         // The audio session is NOT activated here: `/api/tts` can be slow or
         // unreachable, and activating the non-mixable playback session before the
         // fetch would silence other audio while Talaria has nothing to play (review
-        // on #35). Activation happens at the two playback-start points instead —
-        // `startServerAudioPlayback` and `speakWithOnDeviceSynthesizer`.
+        // on #35). Activation happens only once audio is in hand, in
+        // `startListenAudioPlayback`.
         listeningMessageID = context.messageID
         beginListenPlaybackPreparation(for: context)
 
         // Speak the server's read-aloud script (TAL-906) on whichever engine plays it.
         // Prefer the server's neural TTS; on any failure (offline, 4xx/5xx, rate
-        // limit, undecodable audio) fall back silently to the on-device
-        // synthesizer — no error alert (#15).
+        // limit, undecodable audio, a player that won't start) fall back silently to
+        // the on-device voice — no error alert (#15). Both play through the same
+        // player, so the playback bar and Lock Screen controls cover either (TAL-1619).
         let requestID = UUID()
         activeListenRequestID = requestID
-        listenPreparationTask = Task { [weak self, client] in
+        listenPreparationTask = Task { [weak self, client, renderOnDeviceSpeech] in
             guard !Task.isCancelled else {
                 // Stopped before the fetch began (e.g. a rapid second tap): skip
                 // the request entirely instead of issuing one whose response
@@ -6230,7 +6231,7 @@ extension ChatViewModel {
             // A server without `speech.prepare` speaks the message as written.
             let spokenText = (try? await client.prepareSpeech(text: listenText)) ?? listenText
             // Over the server's 5000-char request cap: go straight to the on-device
-            // path (chunking is a non-goal of #15).
+            // voice (chunking is a non-goal of #15).
             let usesServerTTS = !spokenText.isEmpty && ServerTTSPolicy.shouldUseServerTTS(for: spokenText)
             let audioData: Data?
             if usesServerTTS, !Task.isCancelled {
@@ -6253,11 +6254,15 @@ extension ChatViewModel {
                 self.messageActionErrorMessage = String(localized: "There is no assistant text to listen to.")
                 return
             }
-            if let audioData, self.startServerAudioPlayback(audioData, title: self.listenPlaybackTitle) {
+            if let audioData, self.startListenAudioPlayback(audioData) {
                 return
             }
-            self.clearListenPlaybackState()
-            self.speakWithOnDeviceSynthesizer(spokenText)
+            let deviceAudio = try? await renderOnDeviceSpeech(spokenText)
+            guard !Task.isCancelled, self.activeListenRequestID == requestID else { return }
+            if let deviceAudio, self.startListenAudioPlayback(deviceAudio) {
+                return
+            }
+            self.finishListening()
         }
     }
 
@@ -6271,10 +6276,6 @@ extension ChatViewModel {
         // `AVAudioPlayer.stop()` does not fire the finish delegate, so no stale
         // callback follows; state is torn down synchronously in `finishListening()`.
         listenAudioPlayer?.stop()
-
-        if let speechSynthesizer, speechSynthesizer.isSpeaking || speechSynthesizer.isPaused {
-            speechSynthesizer.stopSpeaking(at: .immediate)
-        }
         finishListening()
     }
 
@@ -6295,6 +6296,18 @@ extension ChatViewModel {
         userDefaults.set(speed.rawValue, forKey: ListenPlaybackSpeed.storageKey)
         listenAudioPlayer?.rate = Float(speed.rawValue)
         updateListenNowPlaying()
+        // iOS reads Now Playing's state from the audio itself, and a rate change mid-play
+        // makes it report Stopped moments later while speech carries on, so the Lock Screen
+        // would show a paused reply whose play button does nothing. Send Now Playing again
+        // once that settles, for this player only.
+        listenNowPlayingRefreshTask?.cancel()
+        guard let playerID = activeListenPlayerID else { return }
+        let clock = listenClock
+        listenNowPlayingRefreshTask = Task { @MainActor [weak self] in
+            guard (try? await clock.sleep(for: .seconds(1))) != nil,
+                  let self, self.activeListenPlayerID == playerID else { return }
+            self.updateListenNowPlaying()
+        }
     }
 
     public func scrubListenPlayback(to time: TimeInterval) {
@@ -7582,14 +7595,19 @@ extension ChatViewModel {
     }
 
     private func finishListening() {
-        activeListeningUtteranceID = nil
         activeListenPlayerID = nil
         activeListenRequestID = nil
         listenAudioPlayer = nil
         listeningMessageID = nil
+        listenNowPlayingRefreshTask?.cancel()
+        listenNowPlayingRefreshTask = nil
         clearListenPlaybackState()
-        // Release the shared session so any audio we interrupted can resume. A chat whose Listen never
-        // played skips it: closing every chat would otherwise block the main thread on the audio server (TAL-1549).
+        releaseListenAudioSession()
+    }
+
+    /// Releases the shared session so any audio we interrupted can resume. A chat whose Listen never
+    /// played skips it: closing every chat would otherwise block the main thread on the audio server (TAL-1549).
+    private func releaseListenAudioSession() {
         guard listenHoldsAudioSession else { return }
         listenHoldsAudioSession = false
         listenAudioSession.deactivate()
@@ -7619,26 +7637,11 @@ extension ChatViewModel {
         listenRemoteControlCenter.clear()
     }
 
-    /// Speaks `text` with the on-device `AVSpeechSynthesizer` — the pre-#15 Listen
-    /// path, kept as the offline/failure fallback for server TTS.
-    private func speakWithOnDeviceSynthesizer(_ text: String) {
-        // Route speech to the speaker (not the receiver/earpiece) immediately before
-        // speech starts — not when the Listen tap lands — so a slow `/api/tts` fetch
-        // never interrupts other audio while Talaria is silent (review on #35).
-        // Released again in `finishListening()` once playback ends. See #252.
-        activateListenAudioSession()
-        let speechSynthesizer = speechSynthesizerForListening()
-        let utterance = AVSpeechUtterance(string: text)
-        utterance.rate = AVSpeechUtteranceDefaultSpeechRate
-        activeListeningUtteranceID = ObjectIdentifier(utterance)
-        speechSynthesizer.speak(utterance)
-    }
-
-    /// Attempts to start playback of server-synthesized audio bytes. Returns
-    /// `false` when the bytes can't be decoded into a player or playback fails to
-    /// start, so the caller can fall back to the on-device synthesizer.
-    private func startServerAudioPlayback(_ audioData: Data, title: String) -> Bool {
-        guard let player = try? serverTTSAudioPlayerFactory(audioData) else {
+    /// Attempts to start playback of Listen audio, the server's or the on-device voice's.
+    /// Returns `false` when the bytes can't be decoded into a player or playback fails to
+    /// start, so the caller can fall back to the on-device voice; the loading bar stays.
+    private func startListenAudioPlayback(_ audioData: Data) -> Bool {
+        guard let player = try? listenAudioPlayerFactory(audioData) else {
             return false
         }
 
@@ -7648,21 +7651,19 @@ extension ChatViewModel {
         }
         player.prepareToPlay()
         player.rate = Float(listenPlaybackSpeed.rawValue)
-        listenPlaybackTitle = title
-        listenPlaybackElapsedTime = player.currentTime
-        listenPlaybackDuration = player.duration
-        listenPlaybackScrubTime = nil
-        configureListenRemoteControls()
 
         // Activate the session only once decodable audio is in hand, immediately
-        // before playback, so the network wait never held it (review on #35). If
-        // `play()` still fails, the on-device fallback re-activates for itself —
-        // `activate()` is idempotent, and `finishListening()` releases it either way.
+        // before playback, so the network wait or the on-device render never held it
+        // (review on #35). Routes speech to the speaker, not the earpiece (#252). If
+        // `play()` fails, release it so other audio resumes while the on-device voice renders.
         activateListenAudioSession()
         guard player.play() else {
+            releaseListenAudioSession()
             return false
         }
 
+        listenPlaybackScrubTime = nil
+        configureListenRemoteControls()
         listenAudioPlayer = player
         activeListenPlayerID = playerID
         listenPlaybackPhase = .playing
@@ -7744,37 +7745,11 @@ extension ChatViewModel {
         ))
     }
 
-    /// Completion routed from the server-TTS audio player. Mirrors
-    /// `handleListenCompletion(for:)`: a stale callback from a superseded player
-    /// must not clear the new listen state or deactivate the session.
+    /// Completion routed from the Listen audio player. A stale callback from a superseded
+    /// player must not clear the new listen state or deactivate the session.
     private func handleListenPlayerCompletion(for playerID: ObjectIdentifier) {
         guard playerID == activeListenPlayerID else { return }
         finishListening()
-    }
-
-    /// Completion routed from the speech-synthesizer delegate. Switching messages mid-
-    /// playback cancels the previous utterance, whose `didCancel` arrives asynchronously
-    /// *after* the next utterance has started — ignore that stale callback so we don't
-    /// clear the new listen state or deactivate the session under live speech. See #252.
-    private func handleListenCompletion(for utteranceID: ObjectIdentifier) {
-        guard utteranceID == activeListeningUtteranceID else { return }
-        finishListening()
-    }
-
-    private func speechSynthesizerForListening() -> any ChatSpeechSynthesizing {
-        if let speechSynthesizer {
-            return speechSynthesizer
-        }
-
-        let speechSynthesizer = speechSynthesizerFactory()
-        if speechDelegate == nil {
-            speechDelegate = SpeechSynthesizerDelegate { [weak self] finishedUtteranceID in
-                self?.handleListenCompletion(for: finishedUtteranceID)
-            }
-        }
-        speechSynthesizer.delegate = speechDelegate
-        self.speechSynthesizer = speechSynthesizer
-        return speechSynthesizer
     }
 
     private func statusTokenLine() -> String {

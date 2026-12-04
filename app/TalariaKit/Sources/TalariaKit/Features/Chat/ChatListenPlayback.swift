@@ -137,11 +137,11 @@ final class ListenRemoteControlController: ListenRemoteControlControlling {
 }
 
 /// Routing policy for the "Listen" action (#15): prefer the server's configured
-/// TTS engine (`POST /api/tts`) and fall back to the on-device synthesizer when
+/// TTS engine (`POST /api/tts`) and fall back to the on-device voice when
 /// the server can't serve the request.
 enum ServerTTSPolicy {
     /// Server-enforced request cap (`400 text too long` above it); longer text
-    /// routes straight to the on-device synthesizer (chunking is a non-goal).
+    /// routes straight to the on-device voice (chunking is a non-goal).
     static let maximumTextLength = 5000
     /// Sent with every request; the server's configured engine uses its own
     /// configured voice. A voice picker remains outside this module's current scope.
@@ -152,8 +152,8 @@ enum ServerTTSPolicy {
     }
 }
 
-/// Playback seam for server-synthesized audio. Tests use a local adapter instead
-/// of constructing an `AVAudioPlayer` with real audio bytes.
+/// Playback seam for Listen audio, the server's or the on-device voice's. Tests use a
+/// local adapter instead of constructing an `AVAudioPlayer` with real audio bytes.
 @MainActor
 public protocol ListenAudioPlaying: AnyObject {
     /// Fired when playback finishes naturally. `stop()` must not fire it.
@@ -168,9 +168,10 @@ public protocol ListenAudioPlaying: AnyObject {
     func stop()
 }
 
-/// Production adapter around `AVAudioPlayer`.
+/// Production adapter around `AVAudioPlayer`. `init` throws when the bytes aren't
+/// decodable audio, which the caller treats as "fall back to the on-device voice".
 @MainActor
-final class ServerTTSAudioPlayer: NSObject, ListenAudioPlaying {
+final class ListenAudioPlayer: NSObject, ListenAudioPlaying {
     private let player: AVAudioPlayer
     var onFinish: (@MainActor () -> Void)?
     var currentTime: TimeInterval {
@@ -196,7 +197,7 @@ final class ServerTTSAudioPlayer: NSObject, ListenAudioPlaying {
     func stop() { player.stop() }
 }
 
-extension ServerTTSAudioPlayer: AVAudioPlayerDelegate {
+extension ListenAudioPlayer: AVAudioPlayerDelegate {
     // AVAudioPlayer may call its delegate off the main thread.
     nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
         Task { @MainActor in self.onFinish?() }
@@ -209,15 +210,111 @@ extension ServerTTSAudioPlayer: AVAudioPlayerDelegate {
     }
 }
 
-public protocol ChatSpeechSynthesizing: AnyObject {
-    var delegate: (any AVSpeechSynthesizerDelegate)? { get set }
-    var isSpeaking: Bool { get }
-    var isPaused: Bool { get }
-    func speak(_ utterance: AVSpeechUtterance)
-    @discardableResult func stopSpeaking(at boundary: AVSpeechBoundary) -> Bool
+/// Speaks a reply with the on-device voice into playable audio, 16-bit PCM in a CAF
+/// file, so on-device Listen plays through the same `ListenAudioPlayer`, playback bar
+/// and Lock Screen controls as server speech (TAL-1619). Cancelling the caller's task
+/// stops the render and throws `CancellationError`; the file is removed either way.
+enum OnDeviceSpeech {
+    static func render(_ text: String, in directory: URL = FileManager.default.temporaryDirectory) async throws -> Data {
+        let render = OnDeviceSpeechRender(
+            text: text,
+            url: directory.appendingPathComponent("listen-\(UUID().uuidString).caf")
+        )
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { render.start(resuming: $0) }
+        } onCancel: {
+            render.cancel()
+        }
+    }
 }
 
-extension AVSpeechSynthesizer: ChatSpeechSynthesizing {}
+/// One `AVSpeechSynthesizer.write` run. The synthesizer delivers buffers on its own queue
+/// and ends with an empty one; the lock makes that and cancellation resume the
+/// continuation exactly once.
+private final class OnDeviceSpeechRender: @unchecked Sendable {
+    private let text: String
+    private let url: URL
+    private let synthesizer = AVSpeechSynthesizer()
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<Data, Error>?
+    private var isCancelled = false
+    private var file: AVAudioFile?
+
+    init(text: String, url: URL) {
+        self.text = text
+        self.url = url
+    }
+
+    func start(resuming continuation: CheckedContinuation<Data, Error>) {
+        let cancelled = lock.withLock {
+            if !isCancelled { self.continuation = continuation }
+            return isCancelled
+        }
+        guard !cancelled else { return continuation.resume(throwing: CancellationError()) }
+        synthesizer.write(AVSpeechUtterance(string: text)) { [weak self] buffer in
+            self?.receive(buffer)
+        }
+    }
+
+    func cancel() {
+        let continuation = lock.withLock {
+            isCancelled = true
+            return takeContinuation()
+        }
+        guard let continuation else { return }
+        synthesizer.stopSpeaking(at: .immediate)
+        finish(continuation, with: .failure(CancellationError()))
+    }
+
+    private func receive(_ buffer: AVAudioBuffer) {
+        guard let buffer = buffer as? AVAudioPCMBuffer else { return }
+        let ending: (CheckedContinuation<Data, Error>, Result<Void, Error>)? = lock.withLock {
+            guard continuation != nil else { return nil }
+            let outcome: Result<Void, Error>
+            if buffer.frameLength == 0 {
+                // The last buffer. No file means the voice spoke nothing.
+                outcome = file == nil ? .failure(CocoaError(.fileNoSuchFile)) : .success(())
+            } else {
+                do {
+                    try write(buffer)
+                    return nil
+                } catch {
+                    outcome = .failure(error)
+                }
+            }
+            return takeContinuation().map { ($0, outcome) }
+        }
+        if let (continuation, outcome) = ending { finish(continuation, with: outcome) }
+    }
+
+    /// Call holding `lock`.
+    private func write(_ buffer: AVAudioPCMBuffer) throws {
+        if file == nil {
+            file = try AVAudioFile(forWriting: url, settings: [
+                AVFormatIDKey: kAudioFormatLinearPCM,
+                AVSampleRateKey: buffer.format.sampleRate,
+                AVNumberOfChannelsKey: buffer.format.channelCount,
+                AVLinearPCMBitDepthKey: 16,
+                AVLinearPCMIsFloatKey: false
+            ], commonFormat: buffer.format.commonFormat, interleaved: buffer.format.isInterleaved)
+        }
+        try file?.write(from: buffer)
+    }
+
+    /// Call holding `lock`.
+    private func takeContinuation() -> CheckedContinuation<Data, Error>? {
+        defer { continuation = nil }
+        return continuation
+    }
+
+    /// Closes the file, hands back its bytes memory-mapped (a long reply renders to many
+    /// megabytes; the mapping outlives the removed path), and removes it either way.
+    private func finish(_ continuation: CheckedContinuation<Data, Error>, with outcome: Result<Void, Error>) {
+        lock.withLock { file = nil }
+        defer { try? FileManager.default.removeItem(at: url) }
+        continuation.resume(with: outcome.flatMap { Result { try Data(contentsOf: url, options: .alwaysMapped) } })
+    }
+}
 
 /// Audio-session policy for synthesized speech. Playback routes to the speaker;
 /// spokenAudio coordinates with other spoken-word apps.
@@ -261,27 +358,5 @@ final class ListenAudioSessionController: ListenAudioSessionControlling {
             options: ListenAudioSessionConfiguration.deactivationOptions
         )
         #endif
-    }
-}
-
-final class SpeechSynthesizerDelegate: NSObject, AVSpeechSynthesizerDelegate {
-    private let onFinished: @MainActor @Sendable (ObjectIdentifier) -> Void
-
-    init(onFinished: @escaping @MainActor @Sendable (ObjectIdentifier) -> Void) {
-        self.onFinished = onFinished
-    }
-
-    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
-        finishOnMainActor(for: utterance)
-    }
-
-    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
-        finishOnMainActor(for: utterance)
-    }
-
-    private func finishOnMainActor(for utterance: AVSpeechUtterance) {
-        // Capture only the sendable identity before hopping actors.
-        let utteranceID = ObjectIdentifier(utterance)
-        Task { @MainActor [onFinished] in onFinished(utteranceID) }
     }
 }

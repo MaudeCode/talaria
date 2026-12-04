@@ -1,0 +1,9 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Listen keeps its playback bar and Lock Screen controls when a reply is read by the iPhone's own voice, and Lock Screen playback stays correct after you change the speed.",
+      "highlight": false
+    }
+  ]
+}

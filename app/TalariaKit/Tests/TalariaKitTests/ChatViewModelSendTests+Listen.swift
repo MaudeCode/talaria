@@ -7,80 +7,20 @@ import UniformTypeIdentifiers
 
 @MainActor
 extension ChatViewModelSendTests {
-    func testOpeningSessionDoesNotCreateSpeechSynthesizer() throws {
-        var createdSynthesizers = 0
-
-        _ = try makeViewModel(
-            speechSynthesizerFactory: {
-                createdSynthesizers += 1
-                return SpySpeechSynthesizer()
-            }
-        ) { request in
-            XCTFail("Opening a session should not request network work in this test.")
-            return apiTestJSONResponse("{}", for: request)
-        }
-
-        XCTAssertEqual(createdSynthesizers, 0)
-    }
-
     @MainActor
-    func testListenCreatesSpeechSynthesizerOnlyWhenRequested() async throws {
-        let speechSynthesizer = SpySpeechSynthesizer()
-        var createdSynthesizers = 0
-        let viewModel = try makeViewModel(
-            speechSynthesizerFactory: {
-                createdSynthesizers += 1
-                return speechSynthesizer
-            }
-        ) { request in
-            // Listen now prefers server TTS (#15); refuse it so the on-device
-            // fallback path is what creates the synthesizer.
-            XCTAssertEqual(request.url?.path, "/api/tts")
-            return Self.ttsUnavailableResponse(for: request)
-        }
-        let context = try XCTUnwrap(MessageActionContext(
-            message: ChatMessage(
-                role: "assistant",
-                content: "Playback should be explicit.",
-                timestamp: 1_770_000_001,
-                messageId: "assistant-1"
-            ),
-            visibleIndex: 0,
-            messagesOffset: 0
-        ))
-
-        viewModel.toggleListening(to: context)
-        XCTAssertEqual(viewModel.listeningMessageID, "assistant-1")
-        await viewModel.listenPreparationTask?.value
-
-        XCTAssertEqual(createdSynthesizers, 1)
-        XCTAssertEqual(speechSynthesizer.spokenStrings, ["Playback should be explicit."])
-        XCTAssertEqual(viewModel.listeningMessageID, "assistant-1")
-    }
-
-    @MainActor
-    func testListenActivatesAudioSessionBeforeSpeaking() async throws {
+    func testListenActivatesAudioSessionOnlyOnceOnDeviceSpeechIsReady() async throws {
         let recorder = ListenCallRecorder()
-        let speechSynthesizer = SpySpeechSynthesizer(recorder: recorder)
+        let speech = SpyOnDeviceSpeech(recorder: recorder)
         let audioSession = SpyListenAudioSession(recorder: recorder)
         let viewModel = try makeViewModel(
-            speechSynthesizerFactory: { speechSynthesizer },
-            listenAudioSession: audioSession
+            renderOnDeviceSpeech: speech.render,
+            listenAudioSession: audioSession,
+            listenAudioPlayerFactory: { _ in SpyListenAudioPlayer() }
         ) { request in
             Self.ttsUnavailableResponse(for: request)
         }
-        let context = try XCTUnwrap(MessageActionContext(
-            message: ChatMessage(
-                role: "assistant",
-                content: "Out loud, please.",
-                timestamp: 1_770_000_002,
-                messageId: "assistant-2"
-            ),
-            visibleIndex: 0,
-            messagesOffset: 0
-        ))
 
-        viewModel.toggleListening(to: context)
+        viewModel.toggleListening(to: try listenContext("Out loud, please.", id: "assistant-2"))
         // Regression (review on #35): the tap itself must NOT activate the session —
         // a slow `/api/tts` fetch would otherwise silence other audio while Talaria
         // has nothing to play. Activation belongs to the moment playback starts.
@@ -88,88 +28,66 @@ extension ChatViewModelSendTests {
         await viewModel.listenPreparationTask?.value
 
         XCTAssertEqual(audioSession.activateCount, 1)
-        XCTAssertEqual(speechSynthesizer.spokenStrings, ["Out loud, please."])
-        // Prove activate precedes speak on a single interleaved timeline shared by both
-        // spies (the audio session and the synthesizer), so the "before speaking" claim
-        // is provable rather than relying on two independent logs (review on #332).
+        XCTAssertEqual(speech.spokenStrings, ["Out loud, please."])
+        // One interleaved timeline shared by both spies (review on #332): the session is
+        // activated only after the on-device render, never held while it runs.
+        let renderIndex = try XCTUnwrap(recorder.events.firstIndex(of: "render"))
         let activateIndex = try XCTUnwrap(recorder.events.firstIndex(of: "activate"))
-        let speakIndex = try XCTUnwrap(recorder.events.firstIndex(of: "speak"))
-        XCTAssertLessThan(activateIndex, speakIndex)
+        XCTAssertLessThan(renderIndex, activateIndex)
     }
 
     @MainActor
-    func testStaleCancelAfterSwitchingMessagesKeepsNewListenActive() async throws {
-        let speechSynthesizer = SpySpeechSynthesizer()
+    func testStaleCompletionAfterSwitchingMessagesKeepsNewListenActive() async throws {
+        let firstPlayer = SpyListenAudioPlayer()
+        let secondPlayer = SpyListenAudioPlayer()
+        var players = [firstPlayer, secondPlayer]
         let audioSession = SpyListenAudioSession()
         let viewModel = try makeViewModel(
-            speechSynthesizerFactory: { speechSynthesizer },
-            listenAudioSession: audioSession
+            listenAudioSession: audioSession,
+            listenAudioPlayerFactory: { _ in players.removeFirst() }
         ) { request in
             Self.ttsUnavailableResponse(for: request)
         }
-        func makeContext(_ id: String, _ text: String, _ timestamp: Double) throws -> MessageActionContext {
-            try XCTUnwrap(MessageActionContext(
-                message: ChatMessage(role: "assistant", content: text, timestamp: timestamp, messageId: id),
-                visibleIndex: 0,
-                messagesOffset: 0
-            ))
-        }
 
-        // Start listening to A, then switch to B while A is still "speaking".
-        viewModel.toggleListening(to: try makeContext("assistant-A", "First message.", 1_770_000_010))
+        viewModel.toggleListening(to: try listenContext("First message.", id: "assistant-A"))
         await viewModel.listenPreparationTask?.value
-        let utteranceA = try XCTUnwrap(speechSynthesizer.spokenUtterances.first)
-        viewModel.toggleListening(to: try makeContext("assistant-B", "Second message.", 1_770_000_011))
+        viewModel.toggleListening(to: try listenContext("Second message.", id: "assistant-B"))
         await viewModel.listenPreparationTask?.value
-
         XCTAssertEqual(viewModel.listeningMessageID, "assistant-B")
         let deactivationsBeforeStaleCallback = audioSession.deactivateCount
 
-        // A's cancel callback now arrives late, after B has started speaking. It must be
-        // ignored so it can't clear B's "now playing" state or deactivate the session.
-        speechSynthesizer.fireDidCancel(utteranceA)
-        await drainMainActor()
-
+        // A's finish arrives late, after B started. It must not clear B or release the session.
+        firstPlayer.finishPlayback()
         XCTAssertEqual(viewModel.listeningMessageID, "assistant-B")
+        XCTAssertEqual(viewModel.listenPlaybackPhase, .playing)
         XCTAssertEqual(audioSession.deactivateCount, deactivationsBeforeStaleCallback)
 
-        // A matching completion (for the live utterance B) still tears down cleanly.
-        let utteranceB = try XCTUnwrap(speechSynthesizer.spokenUtterances.last)
-        speechSynthesizer.fireDidCancel(utteranceB)
-        await drainMainActor()
-
+        // B's own natural finish tears down cleanly.
+        secondPlayer.finishPlayback()
         XCTAssertNil(viewModel.listeningMessageID)
+        XCTAssertFalse(viewModel.showsListenPlaybackBar)
         XCTAssertEqual(audioSession.deactivateCount, deactivationsBeforeStaleCallback + 1)
     }
 
     @MainActor
     func testStoppingListeningReleasesAudioSession() async throws {
-        let speechSynthesizer = SpySpeechSynthesizer()
         let audioSession = SpyListenAudioSession()
+        let player = SpyListenAudioPlayer()
         let viewModel = try makeViewModel(
-            speechSynthesizerFactory: { speechSynthesizer },
-            listenAudioSession: audioSession
+            listenAudioSession: audioSession,
+            listenAudioPlayerFactory: { _ in player }
         ) { request in
             Self.ttsUnavailableResponse(for: request)
         }
-        let context = try XCTUnwrap(MessageActionContext(
-            message: ChatMessage(
-                role: "assistant",
-                content: "Stop me cleanly.",
-                timestamp: 1_770_000_003,
-                messageId: "assistant-3"
-            ),
-            visibleIndex: 0,
-            messagesOffset: 0
-        ))
 
-        viewModel.toggleListening(to: context)
+        viewModel.toggleListening(to: try listenContext("Stop me cleanly.", id: "assistant-3"))
         await viewModel.listenPreparationTask?.value
         let deactivationsAfterStart = audioSession.deactivateCount
 
         viewModel.stopListening()
 
-        XCTAssertGreaterThan(audioSession.deactivateCount, deactivationsAfterStart)
+        XCTAssertEqual(player.stopCount, 1)
+        XCTAssertEqual(audioSession.deactivateCount, deactivationsAfterStart + 1)
         XCTAssertNil(viewModel.listeningMessageID)
     }
 
@@ -197,16 +115,13 @@ extension ChatViewModelSendTests {
         let player = SpyListenAudioPlayer()
         player.duration = 83
         var receivedAudioData: [Data] = []
-        var createdSynthesizers = 0
+        let speech = SpyOnDeviceSpeech()
         let serverAudio = Data([0xFF, 0xF3, 0x18, 0xC4])
         let viewModel = try makeViewModel(
-            speechSynthesizerFactory: {
-                createdSynthesizers += 1
-                return SpySpeechSynthesizer()
-            },
+            renderOnDeviceSpeech: speech.render,
             listenAudioSession: audioSession,
             listenRemoteControlCenter: remoteControlCenter,
-            serverTTSAudioPlayerFactory: { data in
+            listenAudioPlayerFactory: { data in
                 receivedAudioData.append(data)
                 return player
             },
@@ -247,12 +162,12 @@ extension ChatViewModelSendTests {
         XCTAssertEqual(audioSession.activateCount, 0)
         await viewModel.listenPreparationTask?.value
 
-        // Server audio plays; the on-device synthesizer is never touched.
+        // Server audio plays; the on-device voice is never touched.
         XCTAssertEqual(receivedAudioData, [serverAudio])
         XCTAssertEqual(player.prepareToPlayCount, 1)
         XCTAssertEqual(player.playCount, 1)
         XCTAssertEqual(player.rate, Float(1))
-        XCTAssertEqual(createdSynthesizers, 0)
+        XCTAssertEqual(speech.spokenStrings, [])
         XCTAssertEqual(viewModel.listeningMessageID, "assistant-20")
         XCTAssertTrue(viewModel.showsListenPlaybackBar)
         XCTAssertEqual(viewModel.listenPlaybackPhase, .playing)
@@ -284,7 +199,7 @@ extension ChatViewModelSendTests {
         let remoteControlCenter = SpyListenRemoteControlCenter()
         let viewModel = try makeViewModel(
             listenRemoteControlCenter: remoteControlCenter,
-            serverTTSAudioPlayerFactory: { _ in player }
+            listenAudioPlayerFactory: { _ in player }
         ) { request in
             let response = HTTPURLResponse(
                 url: request.url!,
@@ -338,7 +253,7 @@ extension ChatViewModelSendTests {
         let remoteControlCenter = SpyListenRemoteControlCenter()
         let viewModel = try makeViewModel(
             listenRemoteControlCenter: remoteControlCenter,
-            serverTTSAudioPlayerFactory: { _ in player }
+            listenAudioPlayerFactory: { _ in player }
         ) { request in
             let response = HTTPURLResponse(
                 url: request.url!,
@@ -380,7 +295,7 @@ extension ChatViewModelSendTests {
         let player = SpyListenAudioPlayer()
         player.duration = 120
         let viewModel = try makeViewModel(
-            serverTTSAudioPlayerFactory: { _ in player },
+            listenAudioPlayerFactory: { _ in player },
             userDefaults: userDefaults
         ) { request in
             let response = HTTPURLResponse(
@@ -417,6 +332,8 @@ extension ChatViewModelSendTests {
         viewModel.setListenPlaybackSpeed(.oneAndHalf)
         XCTAssertEqual(player.rate, Float(1.5))
         XCTAssertEqual(userDefaults.double(forKey: ListenPlaybackSpeed.storageKey), 1.5)
+        // Ends the speed change's pending Now Playing refresh with the test.
+        viewModel.stopListening()
 
         let reloadedViewModel = try makeViewModel(userDefaults: userDefaults) { request in
             XCTFail("Reading stored playback speed should not hit \(request.url?.path ?? "unknown path")")
@@ -431,7 +348,7 @@ extension ChatViewModelSendTests {
         let secondPlayer = SpyListenAudioPlayer()
         var players = [firstPlayer, secondPlayer]
         let viewModel = try makeViewModel(
-            serverTTSAudioPlayerFactory: { _ in
+            listenAudioPlayerFactory: { _ in
                 players.removeFirst()
             }
         ) { request in
@@ -463,141 +380,224 @@ extension ChatViewModelSendTests {
     }
 
     @MainActor
-    func testListenFallsBackToSynthesizerSilentlyWhenServerTTSFails() async throws {
-        let speechSynthesizer = SpySpeechSynthesizer()
-        var playerFactoryCalls = 0
+    func testListenFallsBackToTheDeviceVoiceSilentlyWhenServerTTSFails() async throws {
+        let speech = SpyOnDeviceSpeech()
+        var playedAudio: [Data] = []
         let viewModel = try makeViewModel(
-            speechSynthesizerFactory: { speechSynthesizer },
-            serverTTSAudioPlayerFactory: { _ in
-                playerFactoryCalls += 1
+            renderOnDeviceSpeech: speech.render,
+            listenAudioPlayerFactory: { data in
+                playedAudio.append(data)
                 return SpyListenAudioPlayer()
             }
         ) { request in
             // A raw 429 from the ~2 s rate limit must never surface to the user.
-            let response = HTTPURLResponse(
-                url: request.url!,
-                statusCode: 429,
-                httpVersion: nil,
-                headerFields: ["Content-Type": "application/json"]
-            )!
+            let response = HTTPURLResponse(url: request.url!, statusCode: 429, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!
             return (response, Data(#"{"error": "rate limit exceeded — please wait"}"#.utf8))
         }
-        let context = try XCTUnwrap(MessageActionContext(
-            message: ChatMessage(
-                role: "assistant",
-                content: "Fall back quietly.",
-                timestamp: 1_770_000_021,
-                messageId: "assistant-21"
-            ),
-            visibleIndex: 0,
-            messagesOffset: 0
-        ))
 
-        viewModel.toggleListening(to: context)
+        viewModel.toggleListening(to: try listenContext("Fall back quietly.", id: "assistant-21"))
         await viewModel.listenPreparationTask?.value
 
-        XCTAssertEqual(playerFactoryCalls, 0)
-        XCTAssertEqual(speechSynthesizer.spokenStrings, ["Fall back quietly."])
+        XCTAssertEqual(speech.spokenStrings, ["Fall back quietly."])
+        XCTAssertEqual(playedAudio, [SpyOnDeviceSpeech.audio])
         XCTAssertEqual(viewModel.listeningMessageID, "assistant-21")
         // Silent fallback: no error alert for the user (#15).
         XCTAssertNil(viewModel.messageActionErrorMessage)
     }
 
     @MainActor
-    func testListenFallsBackToSynthesizerWhenServerAudioIsUndecodable() async throws {
-        let speechSynthesizer = SpySpeechSynthesizer()
+    func testListenFallsBackToTheDeviceVoiceWhenServerAudioIsUndecodable() async throws {
+        let speech = SpyOnDeviceSpeech()
+        let player = SpyListenAudioPlayer()
         let viewModel = try makeViewModel(
-            speechSynthesizerFactory: { speechSynthesizer },
-            serverTTSAudioPlayerFactory: { _ in
-                throw URLError(.cannotDecodeContentData)
+            renderOnDeviceSpeech: speech.render,
+            listenAudioPlayerFactory: { data in
+                guard data == SpyOnDeviceSpeech.audio else { throw URLError(.cannotDecodeContentData) }
+                return player
             }
         ) { request in
-            let response = HTTPURLResponse(
-                url: request.url!,
-                statusCode: 200,
-                httpVersion: nil,
-                headerFields: ["Content-Type": "audio/mpeg"]
-            )!
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "audio/mpeg"])!
             return (response, Data("not really audio".utf8))
         }
-        let context = try XCTUnwrap(MessageActionContext(
-            message: ChatMessage(
-                role: "assistant",
-                content: "Bad bytes, good fallback.",
-                timestamp: 1_770_000_022,
-                messageId: "assistant-22"
-            ),
-            visibleIndex: 0,
-            messagesOffset: 0
-        ))
 
-        viewModel.toggleListening(to: context)
+        viewModel.toggleListening(to: try listenContext("Bad bytes, good fallback.", id: "assistant-22"))
         await viewModel.listenPreparationTask?.value
 
-        XCTAssertEqual(speechSynthesizer.spokenStrings, ["Bad bytes, good fallback."])
+        XCTAssertEqual(speech.spokenStrings, ["Bad bytes, good fallback."])
+        XCTAssertEqual(player.playCount, 1)
+        XCTAssertEqual(viewModel.listenPlaybackPhase, .playing)
         XCTAssertNil(viewModel.messageActionErrorMessage)
+    }
+
+    /// Server audio whose player won't start hands the session back before the device voice renders, and the
+    /// loading bar never shows the failed audio's length.
+    @MainActor
+    func testServerAudioThatWontPlayReleasesTheSessionBeforeTheDeviceVoice() async throws {
+        let recorder = ListenCallRecorder()
+        let speech = SpyOnDeviceSpeech(recorder: recorder)
+        let audioSession = SpyListenAudioSession(recorder: recorder)
+        let serverPlayer = SpyListenAudioPlayer()
+        serverPlayer.playResult = false
+        serverPlayer.duration = 999
+        let devicePlayer = SpyListenAudioPlayer()
+        devicePlayer.duration = 42
+        weak var model: ChatViewModel?
+        var durationWhileRendering: TimeInterval?
+        let viewModel = try makeViewModel(
+            renderOnDeviceSpeech: { text in
+                durationWhileRendering = model?.listenPlaybackDuration
+                return try await speech.render(text)
+            },
+            listenAudioSession: audioSession,
+            listenAudioPlayerFactory: { $0 == SpyOnDeviceSpeech.audio ? devicePlayer : serverPlayer }
+        ) { request in
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "audio/mpeg"])!
+            return (response, Data([0xFF, 0xF3]))
+        }
+        model = viewModel
+
+        viewModel.toggleListening(to: try listenContext("Won't play.", id: "assistant-wont-play"))
+        await viewModel.listenPreparationTask?.value
+
+        XCTAssertEqual(recorder.events, ["activate", "deactivate", "render", "activate"])
+        XCTAssertEqual(durationWhileRendering, 0)
+        XCTAssertEqual(devicePlayer.playCount, 1)
+        XCTAssertEqual(viewModel.listenPlaybackDuration, 42)
+        XCTAssertEqual(viewModel.listenPlaybackPhase, .playing)
+    }
+
+    /// A device voice that fails to render ends Listen quietly without ever taking the audio session.
+    @MainActor
+    func testADeviceVoiceThatFailsToRenderEndsListenWithoutTheSession() async throws {
+        let speech = SpyOnDeviceSpeech()
+        speech.failure = CocoaError(.fileNoSuchFile)
+        let audioSession = SpyListenAudioSession()
+        let viewModel = try makeViewModel(
+            renderOnDeviceSpeech: speech.render,
+            listenAudioSession: audioSession,
+            listenAudioPlayerFactory: { _ in
+                XCTFail("A failed render must not create a player")
+                return SpyListenAudioPlayer()
+            }
+        ) { request in
+            Self.ttsUnavailableResponse(for: request)
+        }
+
+        viewModel.toggleListening(to: try listenContext("Nothing to say.", id: "assistant-render-fails"))
+        await viewModel.listenPreparationTask?.value
+
+        XCTAssertNil(viewModel.listeningMessageID)
+        XCTAssertFalse(viewModel.showsListenPlaybackBar)
+        XCTAssertEqual(audioSession.activateCount, 0)
+        XCTAssertEqual(audioSession.deactivateCount, 0)
+    }
+
+    @MainActor
+    func testStoppingWhileTheDeviceVoiceRendersPlaysNothing() async throws {
+        let speech = SpyOnDeviceSpeech()
+        let rendering = expectation(description: "on-device render started")
+        var release: CheckedContinuation<Void, Never>?
+        speech.hold = { await withCheckedContinuation { release = $0; rendering.fulfill() } }
+        let audioSession = SpyListenAudioSession()
+        let viewModel = try makeViewModel(
+            renderOnDeviceSpeech: speech.render,
+            listenAudioSession: audioSession,
+            listenAudioPlayerFactory: { _ in
+                XCTFail("A stopped Listen must not create a player")
+                return SpyListenAudioPlayer()
+            }
+        ) { request in
+            Self.ttsUnavailableResponse(for: request)
+        }
+
+        viewModel.toggleListening(to: try listenContext("Stop mid-render.", id: "assistant-render"))
+        let pending = viewModel.listenPreparationTask
+        await fulfillment(of: [rendering], timeout: 10)
+        XCTAssertEqual(viewModel.listenPlaybackPhase, .loading)
+        viewModel.stopListening()
+        release?.resume()
+        await pending?.value
+
+        XCTAssertEqual(audioSession.activateCount, 0)
+        XCTAssertNil(viewModel.listeningMessageID)
+        XCTAssertEqual(viewModel.listenPlaybackPhase, .idle)
+    }
+
+    /// Switching messages while the first reply still renders plays only the second.
+    @MainActor
+    func testSwitchingMessagesWhileTheDeviceVoiceRendersPlaysOnlyTheNewMessage() async throws {
+        let firstSpeech = SpyOnDeviceSpeech()
+        let rendering = expectation(description: "first render started")
+        var release: CheckedContinuation<Void, Never>?
+        firstSpeech.hold = { await withCheckedContinuation { release = $0; rendering.fulfill() } }
+        let secondSpeech = SpyOnDeviceSpeech()
+        var renders = 0
+        var playedAudio = 0
+        let viewModel = try makeViewModel(
+            renderOnDeviceSpeech: { text in
+                renders += 1
+                return try await (renders == 1 ? firstSpeech : secondSpeech).render(text)
+            },
+            listenAudioPlayerFactory: { _ in
+                playedAudio += 1
+                return SpyListenAudioPlayer()
+            }
+        ) { request in
+            Self.ttsUnavailableResponse(for: request)
+        }
+
+        viewModel.toggleListening(to: try listenContext("First.", id: "assistant-first"))
+        let first = viewModel.listenPreparationTask
+        await fulfillment(of: [rendering], timeout: 10)
+        viewModel.toggleListening(to: try listenContext("Second.", id: "assistant-second"))
+        await viewModel.listenPreparationTask?.value
+        release?.resume()
+        await first?.value
+
+        XCTAssertEqual(secondSpeech.spokenStrings, ["Second."])
+        XCTAssertEqual(playedAudio, 1)
+        XCTAssertEqual(viewModel.listeningMessageID, "assistant-second")
+        XCTAssertEqual(viewModel.listenPlaybackPhase, .playing)
     }
 
     @MainActor
     func testListenOverServerLimitSkipsServerTTSEntirely() async throws {
-        let speechSynthesizer = SpySpeechSynthesizer()
+        let speech = SpyOnDeviceSpeech()
         let viewModel = try makeViewModel(
-            speechSynthesizerFactory: { speechSynthesizer }
+            renderOnDeviceSpeech: speech.render,
+            listenAudioPlayerFactory: { _ in SpyListenAudioPlayer() }
         ) { request in
             XCTFail("A script over the 5000-char cap must not hit /api/tts.")
             return apiTestJSONResponse("{}", for: request)
         }
         let longText = String(repeating: "a", count: ServerTTSPolicy.maximumTextLength + 1)
-        let context = try XCTUnwrap(MessageActionContext(
-            message: ChatMessage(
-                role: "assistant",
-                content: longText,
-                timestamp: 1_770_000_023,
-                messageId: "assistant-23"
-            ),
-            visibleIndex: 0,
-            messagesOffset: 0
-        ))
 
-        viewModel.toggleListening(to: context)
+        viewModel.toggleListening(to: try listenContext(longText, id: "assistant-23"))
         await viewModel.listenPreparationTask?.value
 
-        // A script over the cap goes straight to the on-device path.
-        XCTAssertEqual(speechSynthesizer.spokenStrings, [longText])
+        // A script over the cap goes straight to the device voice, still with its controls.
+        XCTAssertEqual(speech.spokenStrings, [longText])
         XCTAssertEqual(viewModel.listeningMessageID, "assistant-23")
+        XCTAssertEqual(viewModel.listenPlaybackPhase, .playing)
     }
 
     @MainActor
     func testSecondTapWhileFetchingServerAudioStopsInsteadOfRestarting() async throws {
-        let speechSynthesizer = SpySpeechSynthesizer()
+        let speech = SpyOnDeviceSpeech()
         var playerFactoryCalls = 0
         var ttsRequests = 0
         let viewModel = try makeViewModel(
-            speechSynthesizerFactory: { speechSynthesizer },
-            serverTTSAudioPlayerFactory: { _ in
+            renderOnDeviceSpeech: speech.render,
+            listenAudioPlayerFactory: { _ in
                 playerFactoryCalls += 1
                 return SpyListenAudioPlayer()
             }
         ) { request in
             ttsRequests += 1
-            let response = HTTPURLResponse(
-                url: request.url!,
-                statusCode: 200,
-                httpVersion: nil,
-                headerFields: ["Content-Type": "audio/mpeg"]
-            )!
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "audio/mpeg"])!
             return (response, Data([0xFF, 0xF3]))
         }
-        let context = try XCTUnwrap(MessageActionContext(
-            message: ChatMessage(
-                role: "assistant",
-                content: "Tap tap.",
-                timestamp: 1_770_000_024,
-                messageId: "assistant-24"
-            ),
-            visibleIndex: 0,
-            messagesOffset: 0
-        ))
+        let context = try listenContext("Tap tap.", id: "assistant-24")
 
         viewModel.toggleListening(to: context)
         let firstFetch = viewModel.listenPreparationTask
@@ -612,7 +612,7 @@ extension ChatViewModelSendTests {
         // ID must not start playback or speech.
         await firstFetch?.value
         XCTAssertEqual(playerFactoryCalls, 0)
-        XCTAssertTrue(speechSynthesizer.spokenStrings.isEmpty)
+        XCTAssertTrue(speech.spokenStrings.isEmpty)
         XCTAssertNil(viewModel.listeningMessageID)
         XCTAssertLessThanOrEqual(ttsRequests, 1)
     }
@@ -628,8 +628,8 @@ extension ChatViewModelSendTests {
 extension ChatViewModelSendTests {
     /// TAL-906: a message whose server script says nothing (only code or paths) is not spoken.
     func testListenWithAnEmptyServerScriptSpeaksNothing() async throws {
-        let speechSynthesizer = SpySpeechSynthesizer()
-        let viewModel = try makeViewModel(speechSynthesizerFactory: { speechSynthesizer }, spokenText: { _ in "" }) { request in
+        let speech = SpyOnDeviceSpeech()
+        let viewModel = try makeViewModel(renderOnDeviceSpeech: speech.render, spokenText: { _ in "" }) { request in
             XCTFail("An empty script must not reach \(request.url?.path ?? "")")
             return Self.ttsUnavailableResponse(for: request)
         }
@@ -642,7 +642,7 @@ extension ChatViewModelSendTests {
         viewModel.toggleListening(to: context)
         await viewModel.listenPreparationTask?.value
 
-        XCTAssertEqual(speechSynthesizer.spokenStrings, [])
+        XCTAssertEqual(speech.spokenStrings, [])
         XCTAssertNil(viewModel.listeningMessageID)
         XCTAssertFalse(viewModel.showsListenPlaybackBar)
         XCTAssertNotNil(viewModel.messageActionErrorMessage)
@@ -653,9 +653,9 @@ extension ChatViewModelSendTests {
         let exchange = try XCTUnwrap(JSONSerialization.jsonObject(with: sharedContractFixture("speech-prepare")) as? [String: [String: String]])
         let message = try XCTUnwrap(exchange["request"]?["text"])
         let spoken = try XCTUnwrap(exchange["response"]?["spoken_text"])
-        let speechSynthesizer = SpySpeechSynthesizer()
+        let speech = SpyOnDeviceSpeech()
         var paths: [String] = []
-        let viewModel = try makeViewModel(speechSynthesizerFactory: { speechSynthesizer }, spokenText: nil) { request in
+        let viewModel = try makeViewModel(renderOnDeviceSpeech: speech.render, spokenText: nil) { request in
             paths.append(request.url?.path ?? "")
             let text = try apiTestJSONBody(from: request)["text"] as? String
             switch request.url?.path {
@@ -677,6 +677,131 @@ extension ChatViewModelSendTests {
         await viewModel.listenPreparationTask?.value
 
         XCTAssertEqual(paths, ["/api/speech/prepare", "/api/tts"])
-        XCTAssertEqual(speechSynthesizer.spokenStrings, [spoken])
+        XCTAssertEqual(speech.spokenStrings, [spoken])
+    }
+}
+
+@MainActor
+extension ChatViewModelSendTests {
+    /// TAL-1619: when server speech fails, the device voice keeps the playback bar and the Lock Screen controls.
+    func testListenFallbackToTheDeviceVoiceKeepsPlaybackControls() async throws {
+        let remoteControlCenter = SpyListenRemoteControlCenter()
+        let viewModel = try makeViewModel(
+            listenRemoteControlCenter: remoteControlCenter,
+            listenAudioPlayerFactory: { _ in SpyListenAudioPlayer() }
+        ) { request in
+            Self.ttsUnavailableResponse(for: request)
+        }
+
+        viewModel.toggleListening(to: try listenContext("Keep my controls.", id: "assistant-fallback"))
+        await viewModel.listenPreparationTask?.value
+
+        XCTAssertTrue(viewModel.showsListenPlaybackBar, "The device voice played without the playback bar")
+        XCTAssertEqual(viewModel.listenPlaybackPhase, .playing)
+        XCTAssertEqual(remoteControlCenter.configureCount, 1, "The device voice played without Lock Screen controls")
+        XCTAssertEqual(remoteControlCenter.snapshots.last?.isPlaying, true)
+    }
+
+    /// TAL-1619: iOS reports Now Playing as stopped just after a mid-play rate change, so Listen sends it again
+    /// once that settles.
+    func testChangingSpeedWhilePlayingSendsNowPlayingAgainOnceItSettles() async throws {
+        let remoteControlCenter = SpyListenRemoteControlCenter()
+        let viewModel = try playingServerListen(remoteControlCenter: remoteControlCenter)
+        let clock = ManualTestClock()
+        viewModel.listenClock = clock
+        viewModel.toggleListening(to: try listenContext("Faster, please.", id: "assistant-speed"))
+        await viewModel.listenPreparationTask?.value
+
+        viewModel.setListenPlaybackSpeed(.oneAndHalf)
+        let refresh = try XCTUnwrap(viewModel.listenNowPlayingRefreshTask, "A speed change sent Now Playing only once")
+        let sentAtChange = remoteControlCenter.snapshots.count
+        try await waitUntil { clock.sleeperCount == 1 }
+        await clock.advance(by: .seconds(1))
+        await refresh.value
+
+        XCTAssertEqual(remoteControlCenter.snapshots.count, sentAtChange + 1)
+        XCTAssertEqual(remoteControlCenter.snapshots.last?.isPlaying, true)
+        XCTAssertEqual(remoteControlCenter.snapshots.last?.speed, .oneAndHalf)
+    }
+
+    /// The refresh sends the player's current state: a reply paused before it settles stays paused.
+    func testTheSpeedChangeRefreshKeepsAPausedReplyPaused() async throws {
+        let remoteControlCenter = SpyListenRemoteControlCenter()
+        let viewModel = try playingServerListen(remoteControlCenter: remoteControlCenter)
+        let clock = ManualTestClock()
+        viewModel.listenClock = clock
+        viewModel.toggleListening(to: try listenContext("Then pause.", id: "assistant-speed-pause"))
+        await viewModel.listenPreparationTask?.value
+
+        viewModel.setListenPlaybackSpeed(.double)
+        let refresh = try XCTUnwrap(viewModel.listenNowPlayingRefreshTask)
+        viewModel.toggleListenPlaybackPlayPause()
+        try await waitUntil { clock.sleeperCount == 1 }
+        await clock.advance(by: .seconds(1))
+        await refresh.value
+
+        XCTAssertEqual(remoteControlCenter.snapshots.last?.isPlaying, false)
+        XCTAssertEqual(viewModel.listenPlaybackPhase, .paused)
+    }
+
+    /// Stopping drops the pending refresh, so Now Playing never comes back for a reply that ended.
+    func testStoppingCancelsThePendingNowPlayingRefresh() async throws {
+        let remoteControlCenter = SpyListenRemoteControlCenter()
+        let viewModel = try playingServerListen(remoteControlCenter: remoteControlCenter)
+        let clock = ManualTestClock()
+        viewModel.listenClock = clock
+        viewModel.toggleListening(to: try listenContext("Then stop.", id: "assistant-speed-stop"))
+        await viewModel.listenPreparationTask?.value
+
+        viewModel.setListenPlaybackSpeed(.double)
+        let refresh = try XCTUnwrap(viewModel.listenNowPlayingRefreshTask)
+        viewModel.stopListening()
+        await refresh.value
+
+        XCTAssertNil(viewModel.listenNowPlayingRefreshTask)
+        XCTAssertEqual(clock.sleeperCount, 0)
+        XCTAssertEqual(remoteControlCenter.snapshots, [])
+    }
+
+    /// The real device voice renders audio the Listen player decodes, and leaves no render file behind.
+    func testTheDeviceVoiceRendersAudioTheListenPlayerCanPlay() async throws {
+        try XCTSkipIf(AVSpeechSynthesisVoice.speechVoices().isEmpty, "This host has no speech voices")
+        let directory = try FileManager.default.url(
+            for: .itemReplacementDirectory,
+            in: .userDomainMask,
+            appropriateFor: FileManager.default.temporaryDirectory,
+            create: true
+        )
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let audio = try await OnDeviceSpeech.render("Talaria reads this reply aloud.", in: directory)
+        let player = try ListenAudioPlayer(data: audio)
+
+        XCTAssertGreaterThan(player.duration, 0.5)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: directory.path), [])
+    }
+
+    func listenContext(_ text: String, id: String, visibleIndex: Int = 0) throws -> MessageActionContext {
+        try XCTUnwrap(MessageActionContext(
+            message: ChatMessage(role: "assistant", content: text, timestamp: 1_770_000_100, messageId: id),
+            visibleIndex: visibleIndex,
+            messagesOffset: 0
+        ))
+    }
+
+    /// A chat whose server speech plays through `player`.
+    func playingServerListen(
+        player: SpyListenAudioPlayer = SpyListenAudioPlayer(),
+        audioSession: SpyListenAudioSession = SpyListenAudioSession(),
+        remoteControlCenter: SpyListenRemoteControlCenter = SpyListenRemoteControlCenter()
+    ) throws -> ChatViewModel {
+        try makeViewModel(
+            listenAudioSession: audioSession,
+            listenRemoteControlCenter: remoteControlCenter,
+            listenAudioPlayerFactory: { _ in player }
+        ) { request in
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "audio/mpeg"])!
+            return (response, Data([0xFF, 0xF3]))
+        }
     }
 }
