@@ -86,12 +86,28 @@ public final class ComposerVoiceInputController {
         state == .requestingPermission
     }
 
-    public func toggle(currentDraft: String) async {
+    /// `selection` is the composer's selected UTF-16 range: dictation goes in there, over any selected text, and at the
+    /// draft's end without one (TAL-2018).
+    public func toggle(currentDraft: String, selection: NSRange? = nil) async {
         if isListening {
             stopKeepingTranscript()
         } else {
-            await start(currentDraft: currentDraft)
+            await start(currentDraft: currentDraft, selection: selection)
         }
+    }
+
+    /// The text a composer showing `draft` puts in place for dictation's newest result, or nil when the draft is not
+    /// dictation's own: an edit it did not make is never overwritten (TAL-2018).
+    public func dictatedText(over draft: String) -> String? {
+        guard let dictatedDraft, dictatedDraft.text != draft, draftUpdateSession.appliesResult(over: draft) else { return nil }
+        return dictatedDraft.text
+    }
+
+    /// The composer's draft changed. An edit dictation did not make stops it; the words already written and the
+    /// draft as the user left it stay (TAL-2018).
+    public func draftDidChange(to draft: String) {
+        guard !draftUpdateSession.draftChanged(to: draft), state != .idle else { return }
+        stopBeforeSubmittingDraft()
     }
 
     public func stopKeepingTranscript() {
@@ -140,7 +156,7 @@ public final class ComposerVoiceInputController {
         transcribeServerRecording(at: recordingURL)
     }
 
-    private func start(currentDraft: String) async {
+    private func start(currentDraft: String, selection: NSRange?) async {
         guard state == .idle else { return }
         if let previous = Self.recordingOwner, previous !== self, previous.state != .transcribing {
             // Stop capture while keeping recognized text and finishing an existing server recording.
@@ -154,7 +170,7 @@ public final class ComposerVoiceInputController {
         suppressNextRecognitionError = false
         cancelServerTranscription()
         discardServerRecording()
-        draftUpdateSession.begin(baseDraft: currentDraft)
+        draftUpdateSession.begin(baseDraft: currentDraft, selection: selection)
         state = .requestingPermission
 
         let canUseServer = apiClient != nil
@@ -719,7 +735,7 @@ public final class ComposerVoiceInputController {
         }
     }
 
-    /// Recognized speech so far, from either engine, written into the draft after the text dictation began with.
+    /// Recognized speech so far, from either engine, written into dictation's own span of the draft.
     func applyRecognizedTranscript(_ transcript: String) {
         liveTranscript = transcript
         if let composedDraft = draftUpdateSession.composedDraft(for: transcript) {
@@ -729,23 +745,27 @@ public final class ComposerVoiceInputController {
 
     #if DEBUG
     /// Stands in for a recognizer that has started listening, for hosted tests without a microphone (TAL-1477).
-    func beginListeningForTesting(currentDraft: String) {
-        draftUpdateSession.begin(baseDraft: currentDraft)
+    func beginListeningForTesting(currentDraft: String, selection: NSRange? = nil) {
+        draftUpdateSession.begin(baseDraft: currentDraft, selection: selection)
         state = .listening
     }
 
     /// Stands in for a finished server recording, for package tests without a microphone (TAL-1609). Returns the
     /// transcription task so the test can await its outcome.
-    func transcribeServerRecordingForTesting(currentDraft: String, recordingURL: URL) -> Task<Void, Never>? {
-        draftUpdateSession.begin(baseDraft: currentDraft)
+    func transcribeServerRecordingForTesting(
+        currentDraft: String,
+        selection: NSRange? = nil,
+        recordingURL: URL
+    ) -> Task<Void, Never>? {
+        draftUpdateSession.begin(baseDraft: currentDraft, selection: selection)
         self.recordingURL = recordingURL
         transcribeServerRecording(at: recordingURL)
         return transcriptionTask
     }
 
     /// Stands in for a server recording in progress, for package tests without a microphone (TAL-970).
-    func beginServerListeningForTesting(currentDraft: String, recordingURL: URL) {
-        draftUpdateSession.begin(baseDraft: currentDraft)
+    func beginServerListeningForTesting(currentDraft: String, selection: NSRange? = nil, recordingURL: URL) {
+        draftUpdateSession.begin(baseDraft: currentDraft, selection: selection)
         self.recordingURL = recordingURL
         state = .serverListening
     }
@@ -1022,19 +1042,21 @@ enum ComposerVoiceInputPreflight {
 }
 
 enum ComposerVoiceDraftComposer {
-    static func composedDraft(baseDraft: String, transcript: String) -> String {
-        let trimmedTranscript = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedTranscript.isEmpty else {
-            return baseDraft
-        }
+    /// The draft with the trimmed transcript between `prefix` and `suffix`, one space at each join that needs one
+    /// (TAL-2018). A blank transcript changes nothing yet, so a selection stays until words arrive.
+    static func composedDraft(prefix: Substring, suffix: Substring, transcript: String) -> String? {
+        let transcript = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !transcript.isEmpty else { return nil }
 
-        let trimmedTrailingDraft = baseDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedTrailingDraft.isEmpty else {
-            return trimmedTranscript
-        }
-
-        return "\(trimmedTrailingDraft) \(trimmedTranscript)"
+        let isSpace = { (character: Character) in character.isWhitespace && !character.isNewline }
+        let before = prefix[..<(prefix.lastIndex { !isSpace($0) }.map(prefix.index(after:)) ?? prefix.startIndex)]
+        let after = suffix.drop(while: isSpace)
+        let leading = before.last.map { $0.isNewline ? "" : " " } ?? ""
+        let trailing = after.first.map { $0.isNewline || closingPunctuation.contains($0) ? "" : " " } ?? ""
+        return String(before) + leading + transcript + trailing + String(after)
     }
+
+    private static let closingPunctuation: Set<Character> = [".", ",", ";", ":", "!", "?", ")", "]", "}"]
 }
 
 /// Holds the screen for dictation through `PlatformHooks.holdScreenForDictation` (TAL-970). Each controller holds at
@@ -1054,28 +1076,56 @@ final class ComposerDictationScreenHold {
     }
 }
 
+/// Dictation's own span of the draft (TAL-2018): it starts at the caret, or replaces the selection, and each result
+/// rewrites only that span. Any edit dictation did not make ends the session's writes.
 struct ComposerVoiceDraftUpdateSession {
-    private var baseDraft = ""
+    private var prefix: Substring = ""
+    private var suffix: Substring = ""
     private var acceptsUpdates = false
+    /// The draft as dictation last wrote it, or as it began; nil once another edit changed it.
+    private var ownedDraft: String?
+    /// The draft dictation's newest result composed, which the composer may not show yet.
+    private var latestDraft: String?
 
-    mutating func begin(baseDraft: String) {
-        self.baseDraft = baseDraft
+    /// `selection` is the composer's selected UTF-16 range; without one, or with one the draft cannot hold, dictation
+    /// goes at the end.
+    mutating func begin(baseDraft: String, selection: NSRange? = nil) {
+        let insertion = selection.flatMap { Range($0, in: baseDraft) } ?? baseDraft.endIndex..<baseDraft.endIndex
+        prefix = baseDraft[..<insertion.lowerBound]
+        suffix = baseDraft[insertion.upperBound...]
         acceptsUpdates = true
+        ownedDraft = baseDraft
+        latestDraft = nil
     }
 
     mutating func stopAcceptingUpdates() {
         acceptsUpdates = false
     }
 
-    func composedDraft(for transcript: String) -> String? {
-        guard acceptsUpdates else {
-            return nil
-        }
+    mutating func composedDraft(for transcript: String) -> String? {
+        guard acceptsUpdates, ownedDraft != nil,
+              let composed = ComposerVoiceDraftComposer.composedDraft(prefix: prefix, suffix: suffix, transcript: transcript)
+        else { return nil }
+        latestDraft = composed
+        return composed
+    }
 
-        return ComposerVoiceDraftComposer.composedDraft(
-            baseDraft: baseDraft,
-            transcript: transcript
-        )
+    /// Whether the composer showing `draft` takes dictation's newest result: only while the draft is dictation's own.
+    func appliesResult(over draft: String) -> Bool {
+        ownedDraft == draft
+    }
+
+    /// The composer's draft changed. Returns false when the change was not dictation's, which ends its writes.
+    mutating func draftChanged(to draft: String) -> Bool {
+        guard draft != ownedDraft else { return true }
+        guard draft != latestDraft else {
+            ownedDraft = draft
+            return true
+        }
+        ownedDraft = nil
+        latestDraft = nil
+        acceptsUpdates = false
+        return false
     }
 }
 

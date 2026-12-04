@@ -458,10 +458,11 @@ struct MessageComposerView: View {
         .onAppear {
             onExpandedPresentationRequirementChange(requiresExpandedPresentation)
         }
-        .onChange(of: voiceInput.dictatedDraft) { _, dictated in
-            // Dictation can outlive the composer that started it (TAL-1477).
-            if let dictated { draftMessage = dictated.text }
+        .onChange(of: voiceInput.dictatedDraft) {
+            // Dictation can outlive the composer that started it (TAL-1477), and never overwrites an edit (TAL-2018).
+            if let dictated = voiceInput.dictatedText(over: draftMessage) { draftMessage = dictated }
         }
+        .onChange(of: draft) { _, draft in voiceInput.draftDidChange(to: draft) }
         // A closed status shows again once the composer has shown anything else.
         .onChange(of: composerStatusText, resetDismissedStatus)
         .onChange(of: requiresExpandedPresentation) { _, isRequired in
@@ -1515,7 +1516,7 @@ struct MessageComposerView: View {
         guard !isVoiceInputDisabled else { return }
         voiceInput.apiClient = apiClient
         voiceInput.providerPreference = ComposerSTTProviderPreference.storedValue(sttProviderPreferenceRawValue)
-        await voiceInput.toggle(currentDraft: draftMessage)
+        await voiceInput.toggle(currentDraft: draftMessage, selection: caret.selection(forDictatingInto: draftMessage))
     }
 
     /// Hold recognized → start recording a voice note. Gated by the recording
