@@ -80,7 +80,7 @@ public protocol TalkRecognizing: AnyObject {
     var talkInputLevel: Double { get }
     /// Capture stopped on its own before the turn finished: a recognition error or the engine's final result.
     var talkCaptureHasStopped: Bool { get }
-    /// The error that stopped capture, if one did.
+    /// The error that stopped capture or failed its transcription, if one did.
     var talkCaptureFailure: String? { get }
     /// Stops capture and returns the turn's text, empty when nothing was recognized.
     func finishTalkCapture() async -> String

@@ -31,6 +31,22 @@ final class ScriptedTalkCapture: TalkRecognizing {
     func cancelTalkCapture() {}
 }
 
+/// A reply that plays until the test finishes it.
+@MainActor
+final class ScriptedReplyPlayer: ListenAudioPlaying {
+    var onFinish: (@MainActor () -> Void)?
+    var currentTime: TimeInterval = 0
+    let duration: TimeInterval = 1
+    var rate: Float = 1
+    let level: Float = 0
+    private(set) var stopCount = 0
+    func prepareToPlay() {}
+    func play() -> Bool { true }
+    func pause() {}
+    func stop() { stopCount += 1 }
+    func finish() { onFinish?() }
+}
+
 @MainActor
 private final class SilentAudioSession: TalkAudioSessionControlling {
     var onEvent: (@MainActor (TalkAudioEvent) -> Void)?

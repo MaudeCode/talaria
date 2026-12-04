@@ -11,6 +11,7 @@ final class TalkModeHostedTests: XCTestCase {
     private var talk: TalkModeController!
     private var capture: ScriptedTalkCapture!
     private var defaults: UserDefaults!
+    private var chat: ChatViewModel!
 
     override func setUp() async throws {
         talk = TalkModeHostedDoubles.controller()
@@ -24,11 +25,13 @@ final class TalkModeHostedTests: XCTestCase {
 
     private func hostChat(voiceStart: NewChatVoiceStart? = nil, size: CGSize = HostedSize.phone) async throws -> UIWindow {
         let fixture = try FixtureApp(for: self)
-        let chat = fixture.chat(try await fixture.session(), voiceStart: voiceStart)
+        let session = try await fixture.session()
+        chat = fixture.chatViewModel(session)
+        let view = fixture.chat(session, viewModel: chat, voiceStart: voiceStart)
             .environment(\.talkModeController, talk)
             .environment(\.talkModeRecognizer, capture)
             .defaultAppStorage(defaults)
-        let window = try hostWindow(chat, size: size)
+        let window = try hostWindow(view, size: size)
         _ = try await requireElement(in: window, where: FixtureApp.isLoadedTranscriptRow)
         return window
     }
@@ -150,11 +153,21 @@ final class TalkModeHostedTests: XCTestCase {
         attachHostedScreenshot(window, name: "talk-strip-muted")
         try await tap("Unmute", in: window)
 
-        // Full screen again, then End.
+        // Full screen again over a reply playing in the strip, then End.
+        let reply = ScriptedReplyPlayer()
+        var replyEnded = false
+        XCTAssertTrue(chat.playTalkAudio(reply) { replyEnded = true })
         try await tap("Full screen", in: window)
         let presented = await presentedController(in: window)
         XCTAssertNotNil(presented, "Full screen covers the chat")
         XCTAssertEqual(talk.size, .full)
+        // The chat leaves the window once the cover's presentation completes.
+        let covered = await awaitCondition { presented?.isBeingPresented == false && presented?.transitionCoordinator == nil }
+        XCTAssertTrue(covered, "The full screen finished presenting")
+        _ = await awaitRenderedQuiet(in: window) { reply.stopCount }
+        XCTAssertEqual(reply.stopCount, 0, "Covering the chat never stops the reply")
+        reply.finish()
+        XCTAssertTrue(replyEnded, "The reply's end still reaches Talk mode")
         try await tap("End Talk mode", in: window)
         let ended = await awaitCondition {
             !self.talk.isActive && window.rootViewController?.presentedViewController == nil && self.talkElement(in: window) != nil

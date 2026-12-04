@@ -216,7 +216,11 @@ public final class TalkModeController {
         isVoiced = false
         let text = await recognizer.finishTalkCapture().trimmingCharacters(in: .whitespacesAndNewlines)
         guard self.generation == generation else { return }
-        guard !text.isEmpty else { return await listen(generation) }
+        guard !text.isEmpty else {
+            // A turn that failed to transcribe ends Talk mode with the error instead of vanishing unsent.
+            if let failure = recognizer.talkCaptureFailure { return end(.failed(failure)) }
+            return await listen(generation)
+        }
         await send(text, generation)
     }
 

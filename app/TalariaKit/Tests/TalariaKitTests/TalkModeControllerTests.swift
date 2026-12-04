@@ -119,12 +119,18 @@ final class TalkModeControllerTests: XCTestCase {
         XCTAssertTrue(tone.isPlaying)
     }
 
-    func testEmptyRecognitionListensAgainWithoutSending() async throws {
+    /// No words listens again; a turn whose transcription failed ends Talk mode with the error instead of vanishing.
+    func testEmptyRecognitionListensAgainAndAFailedTranscriptionEnds() async throws {
         try await startListening()
         recognizer.finishedText = "  "
         try await say("")
         try await waitForListening(after: 1)
         XCTAssertEqual(recognizer.finishCount, 1)
+        XCTAssertEqual(conversation.sentTurns, [])
+
+        recognizer.talkCaptureFailure = "Transcription failed"
+        try await say("Weather")
+        try await assertEnded(.failed("Transcription failed"), "failed transcription")
         XCTAssertEqual(conversation.sentTurns, [])
     }
 

@@ -928,8 +928,12 @@ struct ChatView: View {
     private func withVisibility(_ chat: some View) -> some View {
         withLifecycle(chat)
             .onDisappear {
-                // Talk mode's own full screen covers the chat without leaving it.
-                if isTalkHere, !talkFullPresented { talk.end(.leftChat) }
+                // Talk mode's own full screen covers the chat without leaving it: its reply, stream and Listen
+                // playback carry on underneath.
+                if isTalkHere {
+                    guard !talkFullPresented else { return }
+                    talk.end(.leftChat)
+                }
                 sessionStartGeneration &+= 1
                 notificationOffer = nil
                 sessionStartTask?.cancel()
