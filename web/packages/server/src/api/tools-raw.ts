@@ -4,7 +4,7 @@ import type { RequestContext } from '../http/context.js'
 import { activeProfileName } from '../auth/gate.js'
 import { sanitizeUploadName } from '../workspace/upload.js'
 import { dict } from '../config/agent-config.js'
-import { SidecarError } from '../sidecar/client.js'
+import { SidecarError, type SidecarLike } from '../sidecar/client.js'
 import { str } from '../util.js'
 import { rateLimitClientIp } from './router.js'
 import { readUploadForm, uploadFile } from './raw-routes.js'
@@ -64,17 +64,45 @@ function prosody(value: unknown, unit: string): string | null {
  * TAL-906: the Agent's read-aloud script for `text`, which every engine and client speaks; the text as written when the
  * sidecar cannot prepare it. Either way it keeps the Agent's spoken-text cap.
  */
-export async function spokenText(ctx: RequestContext, text: string): Promise<string> {
+export async function spokenText(ctx: RequestContext, text: string, signal?: AbortSignal): Promise<string> {
   const sidecar = ctx.deps.sidecar()
   let spoken = text
   if (sidecar) {
     try {
-      spoken = (await sidecar.call('text.spoken', { text }, { timeoutMs: SPOKEN_TEXT_TIMEOUT_MS })).spoken_text
+      spoken = (await sidecar.call('text.spoken', { text }, { timeoutMs: SPOKEN_TEXT_TIMEOUT_MS, ...(signal ? { signal } : {}) })).spoken_text
     } catch (error) {
+      if (signal?.aborted) throw error
       ctx.deps.log(`[tts] spoken text unavailable: ${str((error as Error).message)}`)
     }
   }
   return spoken.slice(0, SPOKEN_TEXT_MAX_CHARS).trimEnd()
+}
+
+/**
+ * The profile home and Agent engine a synthesis uses: `requested`, else the profile's configured `tts.provider`. Answers
+ * the refusal itself and returns null when the config is unreadable or names no engine.
+ */
+export async function ttsEngine(ctx: RequestContext, requested = ''): Promise<{ home: string; engine: string } | null> {
+  const home = ctx.deps.profileHome(activeProfileName(ctx))
+  // An unreadable config must not degrade to the public defaults: the operator's endpoint, model, and voice are unknown.
+  let config: Record<string, unknown>
+  try { config = await ctx.deps.agentConfig.read(home) } catch (error) {
+    ctx.deps.log(`[tts] config.yaml unavailable: ${str((error as Error).message)}`)
+    await ctx.json({ error: 'Agent configuration is unavailable; retry shortly' }, { status: 503 }); return null
+  }
+  const engine = (requested.trim() || str(dict(config.tts).provider).trim()).toLowerCase()
+  if (!engine) { (await ctx.json({ error: 'No text-to-speech engine is configured', code: 'tts_unconfigured' }, { status: 503 })); return null }
+  return { home, engine }
+}
+
+/** One `tts.synthesize` call's audio, refused when its format is not one clients play or its size is out of bounds. */
+export async function synthesizeAudio(sidecar: SidecarLike, params: { profile_home: string; text: string; provider: string; speed?: number }, signal?: AbortSignal): Promise<{ format: string; contentType: string; audio: Buffer }> {
+  const result = await sidecar.call('tts.synthesize', params, { timeoutMs: TTS_TIMEOUT_MS, ...(signal ? { signal } : {}) })
+  const contentType = TTS_CONTENT_TYPES.get(result.format)
+  if (!contentType || result.audio_b64.length > Math.ceil(TTS_MAX_AUDIO_BYTES / 3) * 4) throw new Error('unsupported or oversized audio')
+  const audio = Buffer.from(result.audio_b64, 'base64')
+  if (!audio.length || audio.length > TTS_MAX_AUDIO_BYTES) throw new Error('empty or oversized audio')
+  return { format: result.format, contentType, audio }
 }
 
 export async function handleTts(ctx: RequestContext): Promise<void> {
@@ -89,18 +117,9 @@ export async function handleTts(ctx: RequestContext): Promise<void> {
   if (raw.length > 5000) { (await ctx.json({ error: 'text too long (max 5000 characters)' }, { status: 400 })); return }
   // Python `_client_ip_for_rate_limit`: the peer address, or the forwarded client only behind an opted-in trusted proxy.
   if (ctx.deps.ttsLimiter.limited(rateLimitClientIp(ctx) || 'unknown')) { (await ctx.json({ error: 'rate limit exceeded — please wait' }, { status: 429 })); return }
-  const profile = activeProfileName(ctx)
-  const home = ctx.deps.profileHome(profile)
-  // An unreadable config must not degrade to the public defaults: the operator's endpoint, model, and voice are unknown.
-  let config: Record<string, unknown>
-  try { config = await ctx.deps.agentConfig.read(home) } catch (error) {
-    ctx.deps.log(`[tts] config.yaml unavailable: ${str((error as Error).message)}`)
-    await ctx.json({ error: 'Agent configuration is unavailable; retry shortly' }, { status: 503 }); return
-  }
-  const tts = dict(config.tts)
-  // A request that names no engine uses the profile's configured `tts.provider`.
-  const engine = (str(body.engine).trim() || str(tts.provider).trim()).toLowerCase()
-  if (!engine) { (await ctx.json({ error: 'No text-to-speech engine is configured', code: 'tts_unconfigured' }, { status: 503 })); return }
+  const target = await ttsEngine(ctx, str(body.engine))
+  if (!target) return
+  const { home, engine } = target
   const text = await spokenText(ctx, raw)
   if (!text) { (await ctx.json({ error: 'text has nothing to speak' }, { status: 400 })); return }
   const sidecar = ctx.deps.sidecar()
@@ -108,28 +127,29 @@ export async function handleTts(ctx: RequestContext): Promise<void> {
     await ctx.json({ error: 'Speech synthesis is unavailable on this server', condition: 'sidecar_unavailable' }, { status: 503 }); return
   }
   try {
-    const result = await sidecar.call('tts.synthesize', {
+    const { contentType, audio } = await synthesizeAudio(sidecar, {
       profile_home: home, text, provider: engine,
       ...(rate ? { speed: Math.max(0.5, Math.min(2, 1 + Number.parseFloat(rate) / 100)) } : {}),
-    }, { timeoutMs: TTS_TIMEOUT_MS })
-    const contentType = TTS_CONTENT_TYPES.get(result.format)
-    if (!contentType || result.audio_b64.length > Math.ceil(TTS_MAX_AUDIO_BYTES / 3) * 4) throw new Error('unsupported or oversized audio')
-    const audio = Buffer.from(result.audio_b64, 'base64')
-    if (!audio.length || audio.length > TTS_MAX_AUDIO_BYTES) throw new Error('empty or oversized audio')
+    })
     await ctx.send({ status: 200, headers: { 'Content-Type': contentType, 'Cache-Control': 'no-store' }, body: audio, security: true })
   } catch (error) {
-    ctx.deps.log(`[tts] synthesis failed: ${str((error as Error).message)}`)
-    if (error instanceof SidecarError) {
-      // The sidecar names the refused engine: unknown, or not the profile's configured `tts.provider`.
-      if (error.code === RPC_ERROR_CODES.invalidParams) {
-        await ctx.json({ error: error.message }, { status: 400 }); return
-      }
-      if (error.condition !== 'tts_failed') {
-        await ctx.json({ error: 'Speech synthesis is unavailable on this server', condition: error.condition }, { status: 503 }); return
-      }
-    }
-    await ctx.json({ error: 'Text-to-speech generation failed' }, { status: 502 })
+    await ttsFailure(ctx, error)
   }
+}
+
+/** Log a failed synthesis privately and answer it; a provider's own failure is never disclosed. */
+export async function ttsFailure(ctx: RequestContext, error: unknown): Promise<void> {
+  ctx.deps.log(`[tts] synthesis failed: ${str((error as Error).message)}`)
+  if (error instanceof SidecarError) {
+    // The sidecar names the refused engine: unknown, or not the profile's configured `tts.provider`.
+    if (error.code === RPC_ERROR_CODES.invalidParams) {
+      await ctx.json({ error: error.message }, { status: 400 }); return
+    }
+    if (error.condition !== 'tts_failed') {
+      await ctx.json({ error: 'Speech synthesis is unavailable on this server', condition: error.condition }, { status: 503 }); return
+    }
+  }
+  await ctx.json({ error: 'Text-to-speech generation failed' }, { status: 502 })
 }
 
 /** Public sink: always 204, rate limited per client, payload logged. */

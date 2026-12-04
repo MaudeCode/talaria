@@ -441,6 +441,28 @@ normalizer, validation, per-client limiter and `tts_unconfigured` fallback, maps
 rate percentages to speed [0.5, 2], and validates but ignores pitch. Provider errors
 are logged privately and returned as a generic 502. Node sends no provider request.
 
+`GET /api/sessions/{session_id}/speech` (TAL-2853) speaks a turn's reply while it
+is written, as one chunked `audio/mpeg` response. It is a session read. Without
+`turn` it follows the session's live run: the run journal up to the attach point,
+then the run's live frames. With `turn=<stream_id>` it reads that run's journal.
+Only the transcript's reply prose is spoken: `token` text and non-echo
+`interim_assistant` text, never reasoning or tool frames. A `tool` frame ends the
+current text, so prose on each side of a call is spoken in order. The prose is
+cut at sentence ends outside code fences: the first segment at the first
+sentence end, later segments grouping sentences up to 250 characters. Each
+segment goes through the spoken-text normalizer, then `tts.synthesize` with the
+profile's `tts.provider`; an empty result is skipped. At most two segments are
+in flight, and parts are written in text order. A first part other than MP3
+answers `409 speech_stream_unsupported` before any audio, and clients fall back
+to `/api/tts` on the finished reply. A later synthesis failure ends the response
+and is logged privately. The `/api/tts` limiter does not apply. Each principal
+holds one stream per session: a newer request ends the older one and takes its
+slot. A principal holds at most two streams across its sessions, so at most four
+syntheses, and a request for a third session answers `429 speech_stream_limit`.
+A client
+disconnect, a Stop or the run's channel closing cancels pending normalizer and
+synthesis calls.
+
 The sidecar loads the Agent's transcription, streaming, warmup, silence filter,
 and spoken-text helpers from `speech.*` on Agent v0.23.6 and later. It falls
 back to the retained `tools.*` paths when those modules are absent. This works

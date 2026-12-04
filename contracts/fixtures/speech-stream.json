@@ -1,0 +1,14 @@
+{
+  "speech_stream_unsupported": {
+    "error": "This speech provider cannot stream; synthesize the finished reply instead",
+    "code": "speech_stream_unsupported"
+  },
+  "no_live_turn": {
+    "error": "The session has no live turn",
+    "code": "no_live_turn"
+  },
+  "speech_stream_limit": {
+    "error": "Too many speech streams for this client; end one first",
+    "code": "speech_stream_limit"
+  }
+}
