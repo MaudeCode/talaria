@@ -1,0 +1,3 @@
+{
+  "skip": "The repair isolates a hosted iOS test from the simulator speech service."
+}

@@ -157,6 +157,17 @@
       ],
       "message": "test-audit leak: verify the App removed the report view and dropped its navigation and callbacks (docs/testing.md)"
     },
+    "host-speech-service": {
+      "paths": [
+        "app/TalariaTests/",
+        "app/TalariaKit/Tests/"
+      ],
+      "patterns": [
+        "\\bAVSpeechSynthesisVoice\\s*\\.\\s*speechVoices\\s*\\(",
+        "\\bAVSpeechSynthesizer\\s*\\("
+      ],
+      "message": "test-audit host: feed test-owned PCM buffers to the renderer instead of enumerating installed voices or starting Apple's speech service"
+    },
     "heavy-streaming-report-server": {
       "paths": [
         "app/TalariaTests/TranscriptMediaRenderingTests.swift"
