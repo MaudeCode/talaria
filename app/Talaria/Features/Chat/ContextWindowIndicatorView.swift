@@ -102,4 +102,3 @@ struct ContextWindowIndicatorView: View {
         return colorScheme == .dark ? Color.white.opacity(0.92) : Color.black.opacity(0.82)
     }
 }
-
