@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "When the server hears no speech in a dictation, Talaria now says so right away instead of trying the recording again on the iPhone, and your draft stays as it was.",
+      "highlight": false,
+      "components": [
+        "app"
+      ]
+    }
+  ]
+}
