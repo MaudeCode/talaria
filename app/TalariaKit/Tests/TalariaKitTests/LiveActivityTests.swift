@@ -417,6 +417,27 @@ final class LiveActivityTests: XCTestCase {
         }
     }
 
+    /// TAL-2858: Talk mode keeps the activity live between turns, reading as the reply unless the turn waits on the user;
+    /// once it ends, the activity is the run's again.
+    func testTalkModeKeepsTheActivityLiveAndReadingAsTheReply() {
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        let initial = AgentRunActivityStateReducer.initialState(sessionID: "talk", sessionTitle: "Talk", startedAt: start)
+        let failed = AgentRunActivityStateReducer.final(status: .failed, activity: "Response failed", state: initial, errorSummary: "Boom")
+
+        let talking = AgentRunActivityStateReducer.talking(.listening, state: failed)
+        XCTAssertEqual(talking.talk, .listening)
+        XCTAssertEqual(talking.status, .responding)
+        XCTAssertFalse(talking.isFinal)
+        XCTAssertNil(talking.errorSummary)
+
+        let asking = AgentRunActivityStateReducer.waitingForApproval(state: talking, approvalHeadID: "head", now: start)
+        XCTAssertEqual(AgentRunActivityStateReducer.talking(.listening, state: asking).status, .waitingForApproval)
+
+        let ended = AgentRunActivityStateReducer.talking(nil, state: talking)
+        XCTAssertNil(ended.talk)
+        XCTAssertEqual(ended.status, .responding)
+    }
+
     func testCompactIslandShowsAWordOnlyForAsksAndOutcomes() {
         let expected: [AgentRunActivityStatus: String?] = [
             .starting: nil, .thinking: nil, .usingTool: nil, .searchingFiles: nil, .readingFiles: nil,

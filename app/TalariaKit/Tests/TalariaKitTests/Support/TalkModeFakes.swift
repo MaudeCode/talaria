@@ -18,6 +18,8 @@ final class FakeTalkConversation: TalkConversation {
     @ObservationIgnored private(set) var played: [any ListenAudioPlaying] = []
     @ObservationIgnored private(set) var stopCount = 0
     @ObservationIgnored private(set) var stopTurnCount = 0
+    /// Every state Talk mode showed on the Live Activity; nil removed it.
+    @ObservationIgnored private(set) var activityStates: [TalkModeState?] = []
     @ObservationIgnored private var finish: (@MainActor () -> Void)?
     /// Every reply's finish callback, kept after a stop so a test can fire a stale one.
     @ObservationIgnored private(set) var finishes: [@MainActor () -> Void] = []
@@ -43,6 +45,8 @@ final class FakeTalkConversation: TalkConversation {
     }
 
     func stopTalkTurn() { stopTurnCount += 1 }
+
+    func showTalkActivity(_ state: TalkModeState?) { activityStates.append(state) }
 
     /// The playing reply ends on its own.
     func finishPlayback() {

@@ -414,6 +414,97 @@ final class LiveActivityTests: XCTestCase {
         XCTAssertEqual(updates.filter(\.isStale).count, 1)
     }
 
+    // MARK: - TAL-2858: Talk mode on the run activity
+
+    private let talkServer = URL(string: "https://fixture.example")!
+
+    /// Talk mode starts its own activity; a turn in its chat joins it, and the turn's end keeps it live for the next
+    /// one. Ending Talk mode removes it.
+    func testATurnJoinsTalkModesActivityAndItsEndKeepsItLive() async throws {
+        var updates: [AgentRunActivityAttributes.ContentState] = []
+        let manager = AgentLiveActivityManager(minimumUpdateInterval: 0, updateActivity: { updates.append($0) })
+        manager.showTalk(.listening, sessionID: nil, sessionTitle: "New chat")
+        let talkStart = try XCTUnwrap(updates.first?.startedAt)
+        XCTAssertEqual(updates.map(\.talk), [.listening])
+
+        manager.showTalk(.thinking, sessionID: nil, sessionTitle: "New chat")
+        manager.start(sessionID: "talk-session", sessionTitle: "New chat", streamID: "turn-1", publisherURL: talkServer)
+        manager.end(status: .complete, activity: "Response complete")
+        await yieldToPendingTasks()
+
+        let between = try XCTUnwrap(manager.currentState)
+        XCTAssertEqual(between.sessionID, "talk-session")
+        XCTAssertEqual(between.talk, .thinking)
+        XCTAssertFalse(between.isFinal, "The activity stays for the next turn")
+        XCTAssertEqual(between.startedAt, talkStart, "One timer counts the whole conversation")
+        XCTAssertEqual(updates.last, between)
+
+        manager.showTalk(nil, sessionID: "talk-session", sessionTitle: "New chat")
+        XCTAssertNil(manager.currentState, "Ending Talk mode removes its activity")
+    }
+
+    /// Talk mode started during a turn shows on that turn's activity; ending it while the turn runs leaves the turn's
+    /// activity as it was.
+    func testTalkModeJoinsARunningTurnsActivityAndLeavesItToTheTurn() async throws {
+        var updates: [AgentRunActivityAttributes.ContentState] = []
+        let manager = AgentLiveActivityManager(minimumUpdateInterval: 0, updateActivity: { updates.append($0) })
+        let runStart = Date(timeIntervalSince1970: 1_800_000_000)
+        manager.start(sessionID: "run-session", sessionTitle: "Run", streamID: "turn-1", publisherURL: talkServer, startedAt: runStart)
+
+        manager.showTalk(.listening, sessionID: "run-session", sessionTitle: "Run")
+        await yieldToPendingTasks()
+        XCTAssertEqual(updates.last?.talk, .listening)
+        XCTAssertEqual(updates.last?.startedAt, runStart)
+
+        manager.showTalk(nil, sessionID: "run-session", sessionTitle: "Run")
+        await yieldToPendingTasks()
+        XCTAssertEqual(manager.currentStreamID, "turn-1")
+        XCTAssertNil(manager.currentState?.talk)
+        XCTAssertEqual(updates.last, manager.currentState)
+    }
+
+    /// States that change within one update interval reach ActivityKit once, as the latest.
+    func testTalkModeStatesWithinAnIntervalCoalesceIntoOneUpdate() async throws {
+        let clock = ManualTestClock()
+        var now = Date(timeIntervalSince1970: 1_800_000_000)
+        var updates: [AgentRunActivityAttributes.ContentState] = []
+        let manager = AgentLiveActivityManager(
+            minimumUpdateInterval: 1.5, now: { now }, clock: clock, updateActivity: { updates.append($0) }
+        )
+        manager.showTalk(.listening, sessionID: "s1", sessionTitle: "Talk")
+        manager.showTalk(.thinking, sessionID: "s1", sessionTitle: "Talk")
+        manager.showTalk(.speaking, sessionID: "s1", sessionTitle: "Talk")
+        let waiting = await awaitCondition { clock.sleeperCount > 0 }
+        XCTAssertTrue(waiting)
+        XCTAssertEqual(updates.map(\.talk), [.listening])
+
+        now += 1.5
+        await clock.advance(by: .seconds(1.5))
+        let sent = await awaitCondition { updates.count == 2 }
+        XCTAssertTrue(sent)
+        XCTAssertEqual(updates.map(\.talk), [.listening, .speaking])
+    }
+
+    /// Mute and End reach the running session; once it ended they change nothing.
+    func testMuteAndEndActOnTheRunningSessionOnly() async throws {
+        let fixture = try FixtureApp(for: self)
+        let chat = fixture.chatViewModel(try await fixture.session())
+        let talk = TalkModeHostedDoubles.controller()
+        TalkModeActivityIntent.controller = { talk }
+        defer { TalkModeActivityIntent.controller = { .shared } }
+        talk.start(in: chat, recognizer: ScriptedTalkCapture())
+
+        _ = try await TalkModeActivityIntent(.mute).perform()
+        XCTAssertEqual(talk.state, .muted)
+        _ = try await TalkModeActivityIntent(.end).perform()
+        XCTAssertFalse(talk.isActive)
+        XCTAssertEqual(talk.endReason, .ended)
+
+        _ = try await TalkModeActivityIntent(.mute).perform()
+        XCTAssertFalse(talk.isActive)
+        XCTAssertEqual(talk.state, .listening)
+    }
+
     // MARK: - TAL-1463: Allow, Deny and Open on the Live Activity
 
     func testWaitingRunsOfferAllowAndDenyOrOpenAndRunningOffersNothing() throws {

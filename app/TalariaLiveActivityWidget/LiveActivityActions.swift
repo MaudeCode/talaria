@@ -76,6 +76,49 @@ struct UndoDenialIntent: LiveActivityIntent {
     }
 }
 
+/// TAL-2858: Mute and End on Talk mode's Live Activity. They act on the running session, and do nothing once Talk mode
+/// has ended.
+struct TalkModeActivityIntent: LiveActivityIntent {
+    enum Action: String, AppEnum {
+        case mute
+        case end
+
+        static let typeDisplayRepresentation: TypeDisplayRepresentation = "Talk mode action"
+        static let caseDisplayRepresentations: [Self: DisplayRepresentation] = [.mute: "Mute", .end: "End Talk mode"]
+    }
+
+    static let title: LocalizedStringResource = "Talk Mode"
+    static let isDiscoverable = false
+
+    @Parameter(title: "Action") var action: Action
+
+    init() {}
+
+    init(_ action: Action) {
+        self.action = action
+    }
+
+    #if !TALARIA_WIDGET_EXTENSION
+    /// The session every entry drives; tests substitute their own.
+    @MainActor static var controller: () -> TalkModeController = { .shared }
+    #endif
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        #if !TALARIA_WIDGET_EXTENSION
+        let talk = Self.controller()
+        switch action {
+        case .mute: talk.toggleMute()
+        case .end:
+            talk.end()
+            // An activity a terminated process left behind has no session to end; End clears it.
+            await AgentLiveActivityManager.shared.endLeftoverTalkActivities()
+        }
+        #endif
+        return .result()
+    }
+}
+
 /// What a waiting Live Activity row offers. An approval the activity names offers Deny and, when the activity also
 /// shows what it runs, Allow; Open lands in the chat for an input request or any approval to review there. A stale row
 /// keeps its buttons, since the server refuses an answer to an approval that is no longer the one shown; a finished run

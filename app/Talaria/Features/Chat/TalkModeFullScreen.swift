@@ -245,32 +245,6 @@ extension TalkModeController {
     var visual: TalkModeVisualState { TalkModeVisualState(state: state, isVoiced: isVoiced) }
 }
 
-/// Talk mode's three controls, one icon and accessibility name each.
-enum TalkModeControl {
-    case showChat, fullScreen, mute, end
-
-    /// The Talk button's name, which the ring and the strip's meter also carry, with the state word as their value.
-    static var name: String { String(localized: "Talk mode") }
-
-    func symbol(isMuted: Bool) -> String {
-        switch self {
-        case .showChat: "text.bubble"
-        case .fullScreen: "arrow.down.left.and.arrow.up.right"
-        case .mute: isMuted ? "mic.slash" : "mic"
-        case .end: "xmark"
-        }
-    }
-
-    func label(isMuted: Bool) -> LocalizedStringKey {
-        switch self {
-        case .showChat: "Show chat"
-        case .fullScreen: "Full screen"
-        case .mute: isMuted ? "Unmute" : "Mute"
-        case .end: "End Talk mode"
-        }
-    }
-}
-
 /// A bar item: the icon alone, the system draws the glass.
 private struct TalkModeActionButton: View {
     let kind: TalkModeControl
@@ -297,7 +271,7 @@ struct TalkModeRoundButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: kind.symbol(isMuted: isMuted))
-                .font(.system(size: glyphSize, weight: kind == .end ? .semibold : .medium))
+                .font(.system(size: kind.glyphSize(in: size), weight: kind.glyphWeight))
                 .foregroundStyle(foreground)
                 .frame(width: size, height: size)
                 .background(background, in: Circle())
@@ -306,18 +280,6 @@ struct TalkModeRoundButton: View {
         .buttonStyle(.plain)
         .accessibilityLabel(Text(kind.label(isMuted: isMuted)))
         .help(Text(kind.label(isMuted: isMuted)))
-    }
-
-    /// The mock's glyph sizes: 27, 28 and 26 pt in the 64 pt row; 20 and 18 pt in the strip. They size the mock's SVG
-    /// boxes, whose strokes fill about 0.8 of the box; an SF Symbol fills its point size, so 0.8 draws the same glyph.
-    private var glyphSize: CGFloat {
-        let mock: CGFloat = switch kind {
-        case .showChat: 27
-        case .mute: size >= 64 ? 28 : 20
-        case .end: size >= 64 ? 26 : 18
-        case .fullScreen: 19
-        }
-        return mock * 0.8
     }
 
     private var background: Color {

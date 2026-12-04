@@ -1,7 +1,7 @@
 import Foundation
 
-/// What Talk mode shows: the ring's and the strip's state word.
-public enum TalkModeState: Equatable, Sendable {
+/// What Talk mode shows: the ring's and the strip's state word, and the Live Activity's (TAL-2858).
+public enum TalkModeState: String, Codable, Hashable, Sendable {
     case listening, thinking, speaking, muted
 
     public var title: String {
@@ -71,6 +71,8 @@ public protocol TalkConversation: AnyObject {
     func stopTalkTurn()
     /// The chat's server speech.
     var talkSpeech: any TalkSpeechProviding { get }
+    /// Shows Talk mode's state on the chat's Live Activity, or removes it with nil (TAL-2858).
+    func showTalkActivity(_ state: TalkModeState?)
 }
 
 /// Speech recognition for a spoken turn: the composer's dictation owner (`ComposerVoiceInputController`).

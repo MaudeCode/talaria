@@ -190,6 +190,38 @@ final class LiveActivityVisualReferenceTests: XCTestCase {
         }
     }
 
+    // MARK: - TAL-2858: Talk mode, one state per test
+
+    func testTalkModeListeningLockScreenReference() throws { try assertTalkModeLockScreen(.listening) }
+    func testTalkModeThinkingLockScreenReference() throws { try assertTalkModeLockScreen(.thinking) }
+    func testTalkModeSpeakingLockScreenReference() throws { try assertTalkModeLockScreen(.speaking) }
+    func testTalkModeMutedLockScreenReference() throws { try assertTalkModeLockScreen(.muted) }
+
+    /// The island's expanded view gains the Lock Screen's row; its other layouts are the run's.
+    func testTalkModeExpandedIslandReference() throws {
+        try VisualReference.assertMatchesReference(
+            expandedIsland(AgentRunScenario.talk(.speaking))
+                .environment(\.agentRunFrozenClock, AgentRunScenario.frozenClock),
+            named: "live-activity-island-expanded-talk-speaking",
+            size: CGSize(width: 360, height: 150),
+            colorScheme: .dark,
+            background: .black
+        )
+    }
+
+    private func assertTalkModeLockScreen(_ talk: TalkModeState, file: StaticString = #filePath, line: UInt = #line) throws {
+        try VisualReference.assertMatchesReference(
+            AgentRunLockScreenView(state: AgentRunScenario.talk(talk))
+                .environment(\.agentRunFrozenClock, AgentRunScenario.frozenClock),
+            named: "live-activity-lock-screen-talk-\(talk.rawValue)",
+            size: CGSize(width: 360, height: 170),
+            colorScheme: .dark,
+            background: AgentRunLiveActivityTheme.background,
+            file: file,
+            line: line
+        )
+    }
+
     func testDynamicIslandCompactReferences() throws {
         for scenario in AgentRunScenario.allCases {
             try VisualReference.assertMatchesReference(
@@ -450,6 +482,16 @@ enum AgentRunScenario: String, CaseIterable {
     static let frozenClock = startedAt.addingTimeInterval(125)
     static let approvalHeadID = "visual-approval-head"
     static let approvalText = "rm -rf build/cache"
+
+    /// TAL-2858: the Talk mode activity the design shows, in `talk`.
+    static func talk(_ talk: TalkModeState) -> AgentRunActivityAttributes.ContentState {
+        AgentRunActivityStateReducer.talking(talk, state: AgentRunActivityAttributes.ContentState(
+            sessionID: "session-visual-reference", sessionTitle: "Tomorrow's schedule", status: .responding,
+            currentActivity: "Writing response",
+            responseExcerpt: "You have three things tomorrow. Standup at nine, lunch with Sam at noon, and the dentist at four thirty.",
+            startedAt: startedAt, updatedAt: frozenClock
+        ))
+    }
 
     var state: AgentRunActivityAttributes.ContentState {
         switch self {

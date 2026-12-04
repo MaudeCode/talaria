@@ -11,6 +11,10 @@ struct AgentRunExpandedIslandBottomView: View {
     var body: some View {
         let actions = LiveActivityRowActions(state: state, publisherID: publisherID)
         VStack(alignment: .leading, spacing: 4) {
+            // TAL-2858: Talk mode's row, as on the Lock Screen.
+            if let talk = state.talk {
+                TalkModeActivityRow(talk: talk)
+            }
             if let actions {
                 // The island has no activity line, so a refused answer's error shows with the choices.
                 LiveActivityActionButtons(actions: actions, error: state.errorSummary)
@@ -24,7 +28,7 @@ struct AgentRunExpandedIslandBottomView: View {
                     .foregroundStyle(palette.secondaryText)
                     .lineLimit(2)
                     .truncationMode(.tail)
-            } else {
+            } else if state.talk == nil {
                 Text(state.currentActivity)
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(palette.secondaryText)

@@ -35,6 +35,9 @@ public struct AgentRunActivityAttributes: Codable, Sendable {
         /// TAL-2336: the run's current call, from Relay or the App's own stream; nil before its first call, once the run
         /// moved on to thinking or writing, and from an older Relay or Web.
         public var currentTool: AgentRunActivityTool?
+        /// TAL-2858: Talk mode's state while it runs in this chat; the activity then shows it with Mute and End. Device-local:
+        /// Relay never sends it.
+        public var talk: TalkModeState?
 
         /// TAL-1422: the plan and worker counts to show, or nil when there are none.
         public var workCounts: AgentRunWorkCounts? {
@@ -91,7 +94,8 @@ public struct AgentRunActivityAttributes: Codable, Sendable {
             planCompleted: Int? = nil,
             planTotal: Int? = nil,
             workerCount: Int? = nil,
-            currentTool: AgentRunActivityTool? = nil
+            currentTool: AgentRunActivityTool? = nil,
+            talk: TalkModeState? = nil
         ) {
             self.sessionID = sessionID
             self.sessionTitle = AgentRunActivitySanitizer.sessionTitle(sessionTitle)
@@ -111,6 +115,7 @@ public struct AgentRunActivityAttributes: Codable, Sendable {
             self.planTotal = planTotal
             self.workerCount = workerCount
             self.currentTool = currentTool
+            self.talk = talk
         }
     }
 
@@ -849,6 +854,24 @@ public enum AgentRunActivityStateReducer {
     ) -> AgentRunActivityAttributes.ContentState {
         var result = keepingWorkCounts(of: state, in: next)
         result.currentTool = state.currentTool
+        return result
+    }
+
+    /// TAL-2858: Talk mode's state, or nil once it ends. While it runs the activity stays live between turns and reads
+    /// as the reply, whatever the turn is doing, unless the turn waits on the user.
+    public static func talking(
+        _ talk: TalkModeState?,
+        state: AgentRunActivityAttributes.ContentState
+    ) -> AgentRunActivityAttributes.ContentState {
+        var result = state
+        result.talk = talk
+        guard talk != nil else { return result }
+        if state.status != .waitingForApproval, state.status != .waitingForClarification {
+            result.status = .responding
+        }
+        result.isStale = false
+        result.isFinal = false
+        result.errorSummary = nil
         return result
     }
 

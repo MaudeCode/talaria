@@ -90,9 +90,16 @@ public struct TalkModeRing: Equatable, Sendable {
 /// The strip's meter, ported from the mock's `quiet` and `loud` keyframes: five bars, each scaled on the vertical axis.
 public enum TalkModeMeter {
     public static let barCount = 5
+    /// The meter's box and each bar's width, in points.
+    public static let width = 30.0
+    public static let height = 24.0
+    public static let barWidth = 3.5
     /// The mock's per-bar animation delays, in seconds.
     public static let delays: [Double] = [-0.5, -0.15, -0.72, -0.33, -0.6]
     public static let restingScale = 0.14
+    /// TAL-2858: a Live Activity cannot animate, so it draws the meter still at this moment of the cycle, the frame the
+    /// Lock Screen mock shows.
+    public static let stillTime = 0.615
 
     /// The bar's scale at `time`. Unvoiced listening breathes; voiced listening and speaking follow `level`, reaching
     /// the mock's loud keyframes at full level. Thinking hides the meter, and muted rests.
@@ -107,6 +114,15 @@ public enum TalkModeMeter {
         case .thinking, .muted:
             return restingScale
         }
+    }
+
+    /// The mock's `dot` keyframes for Thinking's dots: each rises and brightens in turn, 1.1 s a cycle. 0 at 0 %, 70 %
+    /// and 100 % of the cycle, 1 at 35 %, eased in and out.
+    public static func dotRise(dot: Int, at time: Double) -> Double {
+        var phase = (time - Double(dot) * 0.16).truncatingRemainder(dividingBy: 1.1) / 1.1
+        if phase < 0 { phase += 1 }
+        guard phase < 0.7 else { return 0 }
+        return easeInOut(phase < 0.35 ? phase / 0.35 : 1 - (phase - 0.35) / 0.35)
     }
 
     private static let quiet: [(Double, Double)] = [(0, 0.14), (0.5, 0.26), (1, 0.14)]

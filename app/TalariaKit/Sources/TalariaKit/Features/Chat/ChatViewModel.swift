@@ -8249,4 +8249,7 @@ extension ChatViewModel: TalkConversation {
 
     public var talkSpeech: any TalkSpeechProviding { ServerTalkSpeech(client: client, deviceVoice: renderOnDeviceSpeech) }
 
+    public func showTalkActivity(_ state: TalkModeState?) {
+        liveActivityManager.showTalk(state, sessionID: sessionID, sessionTitle: displayTitle)
+    }
 }

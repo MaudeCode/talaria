@@ -300,6 +300,14 @@ final class TalkModeControllerTests: XCTestCase {
         XCTAssertEqual(screenHolds, [true, false], name)
         XCTAssertFalse(tone.isPlaying, name)
         XCTAssertGreaterThan(recognizer.cancelCount, 0, name)
+        XCTAssertEqual(conversation.activityStates.last, .some(nil), "\(name) removes the Live Activity")
+    }
+
+    /// TAL-2858: the Live Activity shows each state as it comes, once.
+    func testTheLiveActivityShowsEachStateOnce() async throws {
+        _ = try await speakStreamedReply()
+        controller.toggleMute()
+        XCTAssertEqual(conversation.activityStates, [.listening, .thinking, .speaking, .muted])
     }
 
     func testEndStopsTheReplyAndALatePartChangesNothing() async throws {

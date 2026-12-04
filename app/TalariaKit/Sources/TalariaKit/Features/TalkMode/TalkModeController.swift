@@ -9,7 +9,9 @@ import Observation
 @Observable
 public final class TalkModeController {
     public private(set) var isActive = false
-    public private(set) var state: TalkModeState = .listening
+    public private(set) var state: TalkModeState = .listening {
+        didSet { if state != oldValue { showActivity() } }
+    }
     /// Listening hears a voice now, so the ring and the meter swell.
     public private(set) var isVoiced = false
     /// The live recognized text while listening, the sent question while thinking, the reply while speaking.
@@ -121,6 +123,7 @@ public final class TalkModeController {
             await self.listen(generation)
         }
         state = .listening
+        showActivity()
     }
 
     /// Ends the session and releases recording, playback, the stream, the tone, the audio session and the screen.
@@ -130,6 +133,7 @@ public final class TalkModeController {
         isActive = false
         isPausedForAttention = false
         endReason = reason
+        conversation?.showTalkActivity(nil)
         stopSpeaking()
         recognizer?.cancelTalkCapture()
         thinkingTone.stop()
@@ -507,6 +511,12 @@ public final class TalkModeController {
     }
 
     // MARK: - Helpers
+
+    /// The Live Activity follows every state while the session runs (TAL-2858); `end` removes it.
+    private func showActivity() {
+        guard isActive else { return }
+        conversation?.showTalkActivity(state)
+    }
 
     /// Starts a new step: earlier callbacks and tasks stop counting.
     private func advance() -> Int {

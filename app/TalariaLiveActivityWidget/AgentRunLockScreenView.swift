@@ -21,11 +21,16 @@ struct AgentRunLockScreenView: View {
         VStack(alignment: .leading, spacing: 10) {
             header
             if !showsApprovalText {
-                activityRow
+                // TAL-2858: Talk mode's row takes the activity line's place.
+                if let talk = state.talk {
+                    TalkModeActivityRow(talk: talk)
+                } else {
+                    activityRow
+                }
             }
             if let actions {
                 LiveActivityActionButtons(actions: actions, error: showsApprovalText ? state.errorSummary : nil)
-            } else {
+            } else if state.talk == nil || !state.responseExcerpt.isEmpty {
                 transcriptPanel
             }
         }
@@ -173,6 +178,66 @@ struct AgentRunToolLine: View {
         case .error: palette.color(for: .failed, isStale: false)
         case .neutral, nil: palette.secondaryText
         }
+    }
+}
+
+/// TAL-2858: Talk mode's row on the Lock Screen and in the expanded island: the meter and state word, then Mute and End.
+/// A Live Activity cannot animate, so the meter holds still in each state's shape.
+struct TalkModeActivityRow: View {
+    @Environment(\.liveActivityPalette) private var palette
+    let talk: TalkModeState
+
+    var body: some View {
+        HStack(spacing: 12) {
+            meter
+                .accessibilityHidden(true)
+            Text(talk.title)
+                .font(.headline.weight(.semibold))
+                .foregroundStyle(palette.primaryText)
+                .lineLimit(1)
+                .minimumScaleFactor(0.82)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button(intent: TalkModeActivityIntent(.mute)) {
+                control(.mute,
+                        fill: isMuted ? palette.talkSelectedFill : palette.talkControlFill,
+                        glyph: isMuted ? palette.talkSelectedGlyph : palette.primaryText)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text(TalkModeControl.mute.label(isMuted: isMuted)))
+            Button(intent: TalkModeActivityIntent(.end)) {
+                control(.end, fill: palette.talkEndFill, glyph: .white)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text(TalkModeControl.end.label(isMuted: isMuted)))
+        }
+    }
+
+    private var isMuted: Bool { talk == .muted }
+
+    @ViewBuilder private var meter: some View {
+        if talk == .thinking {
+            TalkModeMeterDots(color: palette.secondaryText) { TalkModeMeter.dotRise(dot: $0, at: TalkModeMeter.stillTime) }
+        } else {
+            TalkModeMeterBars(color: meterColor) {
+                TalkModeMeter.scale(bar: $0, at: TalkModeMeter.stillTime, state: talk, isVoiced: false, level: 1)
+            }
+        }
+    }
+
+    private var meterColor: Color {
+        switch talk {
+        case .speaking: palette.color(for: .responding, isStale: false)
+        case .muted: palette.talkMutedMeter
+        case .listening, .thinking: palette.primaryText
+        }
+    }
+
+    private func control(_ kind: TalkModeControl, fill: Color, glyph: Color) -> some View {
+        Image(systemName: kind.symbol(isMuted: isMuted))
+            .font(.system(size: kind.glyphSize(in: 38), weight: kind.glyphWeight))
+            .foregroundStyle(glyph)
+            .frame(width: 38, height: 38)
+            .background(fill, in: Circle())
     }
 }
 
