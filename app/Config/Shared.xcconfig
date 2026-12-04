@@ -17,6 +17,9 @@ ICLOUD_CONTAINER_IDENTIFIER = iCloud.dev.kil.talaria$(APP_IDENTIFIER_SUFFIX)
 APP_ICON_NAME = Talaria
 // Add-server links carry a password, so only Talaria Dev opens them (TAL-2623); Config/Dev.xcconfig turns them on.
 APP_ACCEPTS_ADD_SERVER_LINKS = NO
+// The add-server link a Talaria Dev build signs in to at launch (TAL-2867). Pass it on the xcodebuild command line
+// only: `//` starts a comment in an xcconfig, so a URL written here is cut short.
+APP_PRELOADED_SERVER_LINK =
 
 // Optional per-machine overrides. This include must stay last: later
 // assignments win, so Local.xcconfig values override the defaults above.

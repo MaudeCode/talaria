@@ -1,15 +1,21 @@
 #!/usr/bin/env python3
 """Start or stop a disposable Talaria Web server the phone reaches over Tailscale (TAL-2621).
 
-  scripts/phone-test-server start [--scenario FILE] [--no-build] [--host IP] [--tailscale CLI]
+  scripts/phone-test-server start [--scenario FILE] [--name TEXT] [--no-build] [--host IP] [--tailscale CLI]
       Builds contracts and server from this checkout, boots the replay-sidecar server under `env -i` with a temp
       HOME on the Mac's Tailscale IPv4, port 8790 when free (else any free port) and a random password, waits for
       /health and a password login, and prints {url, password, addServerLink, pid, stateDir, log} as one JSON object
-      on stdout. addServerLink opens Talaria Dev's Add Server prefilled with the URL and password (TAL-2623).
+      on stdout. addServerLink opens Talaria Dev's Add Server prefilled with the URL and password (TAL-2623); --name
+      adds the name the server switcher shows, such as the ticket key. Archived into a Talaria Dev build as
+      APP_PRELOADED_SERVER_LINK, the build signs in to it at launch (TAL-2867).
       --scenario seeds the server from a JSON file (TAL-2622; scripts/phone-test-scenarios/example.json shows every
       field): its files go into the default workspace before boot, then its projects and chats are created through the
       HTTP API as the App would, each turn played by the replay sidecar, and the result is read back and compared. A
       turn with an approval or clarify must be its chat's last; it stays waiting until answered on the phone.
+  scripts/phone-test-server verify-build IPA
+      Reads TalariaPreloadedServerLink from the IPA's Payload/*.app/Info.plist, checks /health and a password login
+      against its URL and prints the URL. Exits non-zero with the reason when the key is missing or empty, the link
+      does not parse or the server refuses (TAL-2867).
   scripts/phone-test-server stop STATE_DIR
       Signals only the PID recorded in STATE_DIR/server.json, waits for it to exit and deletes STATE_DIR.
 
@@ -22,6 +28,7 @@ import http.cookiejar
 import ipaddress
 import json
 import os
+import plistlib
 import re
 import secrets
 import shlex
@@ -35,6 +42,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -143,9 +151,27 @@ def server_port(host, preferred=PREFERRED_PORT):
             return probe.getsockname()[1]
 
 
-def add_server_link(url, password):
-    """Talaria Dev's link that opens Add Server prefilled with URL and PASSWORD."""
-    return f"{DEV_URL_SCHEME}://add-server?" + urllib.parse.urlencode({"url": url, "password": password}, quote_via=urllib.parse.quote)
+def add_server_link(url, password, name=None):
+    """Talaria Dev's link that opens Add Server prefilled with URL, PASSWORD and, when given, NAME."""
+    query = {"url": url, "password": password} | ({"name": name} if name else {})
+    return f"{DEV_URL_SCHEME}://add-server?" + urllib.parse.urlencode(query, quote_via=urllib.parse.quote)
+
+
+def refusal(url, password):
+    """Checks /health, then a password login, once; returns why the server does not serve the login, or None."""
+    try:
+        urllib.request.urlopen(f"{url}/health", timeout=2).close()
+        login = urllib.request.Request(
+            f"{url}/api/auth/login",
+            data=json.dumps({"password": password}).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        with urllib.request.urlopen(login, timeout=5) as response:
+            return None if json.load(response).get("ok") is True else "the password login was refused"
+    except urllib.error.HTTPError as error:
+        return f"{urllib.parse.urlsplit(error.url).path} answered {error.code}"
+    except (OSError, ValueError) as error:
+        return f"{url} is unreachable: {error}"
 
 
 def ready(url, password, server):
@@ -154,18 +180,33 @@ def ready(url, password, server):
     while time.monotonic() < deadline:
         if server.poll() is not None:
             return False
-        try:
-            urllib.request.urlopen(f"{url}/health", timeout=2).close()
-            login = urllib.request.Request(
-                f"{url}/api/auth/login",
-                data=json.dumps({"password": password}).encode(),
-                headers={"Content-Type": "application/json"},
-            )
-            with urllib.request.urlopen(login, timeout=5) as response:
-                return json.load(response).get("ok") is True
-        except (OSError, ValueError):
-            time.sleep(0.25)
+        if refusal(url, password) is None:
+            return True
+        time.sleep(0.25)
     return False
+
+
+def verify_build(ipa):
+    """Checks that the Talaria Dev build IPA was archived with a link to a server that serves its password login, and
+    prints that server's URL (TAL-2867)."""
+    with zipfile.ZipFile(ipa) as archive:
+        plist = next((name for name in archive.namelist() if re.fullmatch(r"Payload/[^/]+\.app/Info\.plist", name)), None)
+        if plist is None:
+            raise Failure(f"{ipa} has no Payload/*.app/Info.plist")
+        link = plistlib.loads(archive.read(plist)).get("TalariaPreloadedServerLink") or ""
+    if not link:
+        raise Failure(f"{plist} has no TalariaPreloadedServerLink; archive with --build-setting APP_PRELOADED_SERVER_LINK=<addServerLink>")
+    parts = urllib.parse.urlsplit(link)
+    query = urllib.parse.parse_qs(parts.query)
+    url = (query.get("url") or [""])[0]
+    server = urllib.parse.urlsplit(url)
+    # The message never repeats the link, which carries the password.
+    if (parts.scheme, parts.netloc) != (DEV_URL_SCHEME, "add-server") or server.scheme not in ("http", "https") or not server.hostname:
+        raise Failure(f"TalariaPreloadedServerLink is not a {DEV_URL_SCHEME}://add-server link with an http(s) url")
+    reason = refusal(url, (query.get("password") or [""])[0])
+    if reason:
+        raise Failure(f"the baked server {url} refuses: {reason}")
+    print(url)
 
 
 def load_scenario(path):
@@ -341,7 +382,7 @@ def start(args):
         if mismatches:
             stop(state_dir)
             raise Failure("the seeded server does not match the scenario:\n" + "\n".join(f"  {m}" for m in mismatches))
-    print(json.dumps({"url": url, "password": record["password"], "addServerLink": add_server_link(url, record["password"]), "pid": json.loads((state_dir / "server.json").read_text())["pid"],
+    print(json.dumps({"url": url, "password": record["password"], "addServerLink": add_server_link(url, record["password"], args.name), "pid": json.loads((state_dir / "server.json").read_text())["pid"],
                       "stateDir": str(state_dir), "log": str(state_dir / "server.log")}))
     print(f"Stop it with: {Path(__file__).resolve()} stop {state_dir}", file=sys.stderr)
 
@@ -448,15 +489,23 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     start_parser = commands.add_parser("start")
     start_parser.add_argument("--scenario", help="seed chats, projects and files from this JSON scenario")
+    start_parser.add_argument("--name", help="the name Talaria Dev shows for the server, such as the ticket key")
     start_parser.add_argument("--no-build", action="store_true", help="skip npm ci and the builds (caller just built)")
     start_parser.add_argument("--host", help="bind this address instead of the Tailscale IPv4 (loopback for tests)")
     start_parser.add_argument("--tailscale", default=shutil.which("tailscale") or "tailscale", help="tailscale CLI path")
+    verify_parser = commands.add_parser("verify-build")
+    verify_parser.add_argument("ipa")
     stop_parser = commands.add_parser("stop")
     stop_parser.add_argument("state_dir")
     args = parser.parse_args()
     try:
-        start(args) if args.command == "start" else stop(args.state_dir)
-    except (Failure, subprocess.CalledProcessError, OSError, ValueError) as error:
+        if args.command == "start":
+            start(args)
+        elif args.command == "verify-build":
+            verify_build(args.ipa)
+        else:
+            stop(args.state_dir)
+    except (Failure, subprocess.CalledProcessError, OSError, ValueError, zipfile.BadZipFile) as error:
         print(f"phone-test-server: {error}", file=sys.stderr)
         return 1
     return 0

@@ -16,9 +16,11 @@ struct AddServerView: View {
     @State private var initials = ""
     @State private var colorHex = HeaderLogoColor.defaultHex
 
-    /// `prefill` is an add-server link's server (TAL-2623); the view still adds nothing until it is submitted.
+    /// `prefill` is an add-server link's server (TAL-2623); the view still adds nothing until it is submitted. Its
+    /// `failure`, why a build's preloaded server did not sign in (TAL-2867), shows until Add retries.
     init(authManager: AuthManager, prefill: TalariaDeepLink.AddServer? = nil) {
         _authManager = Bindable(authManager)
+        _errorMessage = State(initialValue: prefill?.failure)
         _serverURLString = State(initialValue: prefill?.url ?? "")
         _password = State(initialValue: prefill?.password ?? "")
         _needsPassword = State(initialValue: prefill?.password.isEmpty == false)
@@ -179,29 +181,7 @@ struct AddServerView: View {
     }
 
     private func finishAdding(_ url: URL) {
-        applyIdentity(to: url)
+        authManager.applyAddedServerIdentity(url, displayName: displayName, initials: initials, headerLogoColorHex: colorHex)
         dismiss()
-    }
-
-    /// Overrides the new server's seeded identity (the registry seeds it from the
-    /// previous active server's global defaults) with the add-flow's chosen values.
-    private func applyIdentity(to url: URL) {
-        guard let account = authManager.servers.first(where: { $0.id == url.absoluteString }) else { return }
-
-        let finalName = displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            ? (url.host ?? account.displayName)
-            : displayName
-        let finalInitials = SessionIdentitySettings.displayInitials(
-            displayName: finalName,
-            storedInitials: initials,
-            fallbackFullName: url.host ?? finalName
-        )
-        authManager.updateServerIdentity(
-            account,
-            displayName: finalName,
-            initials: finalInitials,
-            headerLogoColorHex: colorHex
-        )
-        authManager.flushServerIdentityEdits()
     }
 }

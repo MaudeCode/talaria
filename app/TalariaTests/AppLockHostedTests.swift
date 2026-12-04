@@ -205,4 +205,72 @@ final class AppLockHostedTests: XCTestCase {
         attachHostedScreenshot(window, name: "add-server-link-ignored")
         XCTAssertNil(window.rootViewController?.presentedViewController, "No sheet opens")
     }
+
+    /// TAL-2867: a Talaria Dev build's baked add-server link for `server`, applied once for build "1".
+    private func preloaded(_ server: URL, password: String = "", name: String = "TAL-1") -> PreloadedServer {
+        var link = URLComponents(string: "\(TalariaDeepLink.scheme)://add-server")!
+        link.queryItems = [URLQueryItem(name: "url", value: server.absoluteString),
+                           URLQueryItem(name: "password", value: password), URLQueryItem(name: "name", value: name)]
+        return PreloadedServer(accepts: true, link: link.url!.absoluteString, build: "1", defaults: defaults)
+    }
+
+    /// TAL-2867: after unlock, the build signs in to its baked server and names it, presenting nothing.
+    func testABakedServerSignsInAfterUnlockWithNoSheet() async throws {
+        let model = model(results: [.cancelled])
+        model.sceneDidChange(.active, scene: "hosted")
+        await model.authentication?.value
+        let fixture = try FixtureApp(for: self)
+        let auth = fixture.environment.authManager
+        let second = UITestFixtureEnvironment.secondServerURL
+        let window = try hostWindow(
+            ContentView(authManager: auth, appLock: model, intentRouter: AppIntentRouter(),
+                        preloadedServer: preloaded(second))
+                .modelContainer(fixture.cache)
+        )
+
+        model.unlock()
+        await model.authentication?.value
+        let switched = await awaitCondition {
+            auth.state == .loggedIn(server: second) && auth.servers.first { $0.id == second.absoluteString }?.displayName == "TAL-1"
+        }
+        XCTAssertTrue(switched, "Unlocking signs in to the baked server under the link's name: \(auth.servers)")
+        XCTAssertNil(window.rootViewController?.presentedViewController, "No sheet opens")
+    }
+
+    /// TAL-2867: on a fresh install the baked server's chats replace onboarding.
+    func testABakedServerReplacesOnboardingOnAFreshInstall() async throws {
+        let fixture = try FixtureApp([UITestFixtureEnvironment.authRequiredArgument], configured: false, for: self)
+        let window = try hostWindow(
+            ContentView(authManager: fixture.environment.authManager, appLock: model(enabled: false), intentRouter: AppIntentRouter(),
+                        preloadedServer: preloaded(UITestFixtureEnvironment.serverURL, password: UITestFixtureEnvironment.fixturePassword))
+                .environment(\.scenePhase, .active)
+                .modelContainer(fixture.cache)
+        )
+
+        _ = try await requireElement(in: window, "The baked server did not land on New Chat") {
+            $0.accessibilityLabel?.hasPrefix("New Chat,") == true
+        }
+        XCTAssertEqual(fixture.environment.authManager.state, .loggedIn(server: UITestFixtureEnvironment.serverURL))
+    }
+
+    /// TAL-2867: a baked server that refuses the password adds nothing and opens Add Server prefilled with the reason.
+    func testARefusedBakedServerOpensAddServerWithTheReason() async throws {
+        let fixture = try FixtureApp([UITestFixtureEnvironment.authRequiredArgument], configured: false, for: self)
+        let window = try hostWindow(
+            ContentView(authManager: fixture.environment.authManager, appLock: model(enabled: false), intentRouter: AppIntentRouter(),
+                        preloadedServer: preloaded(UITestFixtureEnvironment.serverURL, password: "not-the-password"))
+                .modelContainer(fixture.cache)
+        )
+
+        _ = try await requireElement(in: window, "Add Server did not open with the baked URL") {
+            $0.accessibilityValue == UITestFixtureEnvironment.serverURL.absoluteString
+        }
+        attachHostedScreenshot(window, name: "baked-server-refused")
+        // The reason sits below the form's fold, where a lazy row exists only once scrolled to.
+        let message = APIError.unauthorized.localizedDescription
+        _ = try await requireElementScrolling(in: window, "Add Server showed no reason") {
+            $0.accessibilityLabel?.contains(message) == true
+        }
+        XCTAssertEqual(fixture.environment.authManager.servers, [], "A refused password added a server")
+    }
 }

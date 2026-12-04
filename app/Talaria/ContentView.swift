@@ -26,9 +26,11 @@ struct ContentView: View {
     @State private var pendingDestination: SessionListUtilityDestination?
     @State private var opensProviderQuotaWidgetSettings = false
     @State private var pendingNewChatRequest: NewChatRequest?
-    /// TAL-2623: the server an add-server link opens Add Server prefilled with.
+    /// TAL-2623: the server an add-server link opens Add Server prefilled with; TAL-2867: or the build's preloaded server
+    /// that did not sign in, with the reason.
     @State private var pendingAddServer: TalariaDeepLink.AddServer?
     private let acceptsAddServerLinks: Bool
+    private let preloadedServer: PreloadedServer
     @State private var intentRouter: AppIntentRouter
     @Bindable private var whatsNew: WhatsNewPresenter
     private let appLock: AppLockModel
@@ -40,10 +42,12 @@ struct ContentView: View {
         appLock: AppLockModel? = nil,
         intentRouter: AppIntentRouter? = nil,
         sharedImports: SharedImportRouter? = nil,
-        acceptsAddServerLinks: Bool = TalariaDeepLink.acceptsAddServerLinks
+        acceptsAddServerLinks: Bool = TalariaDeepLink.acceptsAddServerLinks,
+        preloadedServer: PreloadedServer = PreloadedServer()
     ) {
         self.authManager = authManager
         self.acceptsAddServerLinks = acceptsAddServerLinks
+        self.preloadedServer = preloadedServer
         self.draftStore = draftStore ?? .shared
         self.whatsNew = whatsNew ?? WhatsNewPresenter(pending: nil)
         self.appLock = appLock ?? .shared
@@ -97,6 +101,7 @@ struct ContentView: View {
                 // Cold launch: an App Intent may have queued a deep link before this
                 // view appeared (e.g. Action button "New Chat"). Drain it now (#337).
                 drainPendingIntentRoute()
+                await signInToPreloadedServer()
             }
             .onChange(of: intentRouter.pendingRoute) {
                 drainPendingIntentRoute()
@@ -113,6 +118,7 @@ struct ContentView: View {
                     drainPendingIntentRoute()
                 }
                 Task { await importSharedDraftsUnlessLocked() }
+                Task { await signInToPreloadedServer() }
             }
             // Inactive still counts: Control Center must not hand a share in flight to this window twice.
             .onChange(of: scenePhase, initial: true) {
@@ -314,6 +320,14 @@ struct ContentView: View {
         }
 
         Task { await sharedImports.importIfAvailable() }
+    }
+
+    /// TAL-2867: Talaria Dev signs in to the server it was archived with once unlocked, like a deep link, presenting
+    /// nothing; when that fails, Add Server opens prefilled with the reason.
+    private func signInToPreloadedServer() async {
+        guard !appLock.isLocked,
+              let failure = await preloadedServer.apply(to: authManager) else { return }
+        pendingAddServer = failure
     }
 
     private func relayPublisherAccount(_ publisherID: String) -> ServerAccount? {

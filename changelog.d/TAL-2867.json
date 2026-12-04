@@ -1,0 +1,11 @@
+{
+  "entries": [
+    {
+      "category": "Added",
+      "summary": "A Talaria Dev build archived with a phone test server signs in to it when opened, with no link to tap.",
+      "highlight": false,
+      "components": ["app"],
+      "announce": false
+    }
+  ]
+}
