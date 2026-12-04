@@ -214,7 +214,7 @@ it('answers 409 speech_stream_unsupported with no audio when the provider return
   await run.close()
 })
 
-it('ends the stream without the provider error when a later synthesis fails', async () => {
+it('a synthesis failure while the turn runs ends the stream at once, cancelling the other synthesis, without the provider error', async () => {
   const { s, sid, held } = await boot()
   const run = await liveRun(s, sid)
   const response = s.get(`/api/sessions/${sid}/speech`)
@@ -224,13 +224,33 @@ it('ends the stream without the provider error when a later synthesis fails', as
   held[0]!.answer()
   const body = audioReader(await response)
   await body.until('<Spoken.>')
-  await run.emit('token', { text: 'Fails.' })
-  await run.emit('done', { session: {} })
-  await vi.waitFor(() => { expect(held).toHaveLength(2) })
+  await run.emit('token', { text: 'Fails. ' })
+  await run.emit('tool', { id: 'call-1', name: 'search' })
+  await run.emit('token', { text: 'Still in flight. ' })
+  await run.emit('tool', { id: 'call-2', name: 'search' })
+  await vi.waitFor(() => { expect(held).toHaveLength(3) })
   held[1]!.fail(new SidecarError('private provider detail', { condition: 'tts_failed' }))
-  const text = await body.rest()
-  expect(text).toBe('<Spoken.>')
+  // The turn has not ended: the stream stops following it and cancels the other synthesis.
+  await vi.waitFor(() => { expect(held[2]!.signal?.aborted).toBe(true) })
+  await subscribed(run.channel, 0)
+  expect(await body.rest()).toBe('<Spoken.>')
   expect(s.logs.some((line) => line.includes('private provider detail'))).toBe(true)
+  await run.close()
+})
+
+it('a synthesis failure before any audio answers at once like /api/tts, without the provider error', async () => {
+  const { s, sid, held } = await boot()
+  const run = await liveRun(s, sid)
+  const response = s.get(`/api/sessions/${sid}/speech`)
+  await subscribed(run.channel, 1)
+  await run.emit('token', { text: 'Fails first. ' })
+  await vi.waitFor(() => { expect(held).toHaveLength(1) })
+  held[0]!.fail(new SidecarError('private provider detail', { condition: 'tts_failed' }))
+  await subscribed(run.channel, 0)
+  const res = await response
+  expect(res.status).toBe(502)
+  expect(await res.text()).not.toContain('private provider detail')
+  expect(s.deps.registry.activeRunStreamForSession(sid)).toBe('live')
   await run.close()
 })
 

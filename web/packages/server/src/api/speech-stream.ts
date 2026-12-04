@@ -263,10 +263,11 @@ export async function handleSessionSpeech(ctx: RequestContext, sessionId: string
   }
 
   try {
-    const [read, played] = await Promise.allSettled([source(), queue.run(write)])
+    // A failed synthesis ends the stream now: the source stops following the turn and the other synthesis is cancelled.
+    const playing = queue.run(write).catch((error: unknown) => { controller.abort(); throw error })
+    const [read, played] = await Promise.allSettled([source(), playing])
     if (read.status === 'rejected') ctx.deps.log(`[tts] speech stream lost its turn: ${str((read.reason as Error).message)}`)
     if (played.status === 'rejected') {
-      controller.abort()
       if (!res.headersSent && !ctx.isFinished) { await ttsFailure(ctx, played.reason); return }
       ctx.deps.log(`[tts] speech stream ended early: ${str((played.reason as Error).message)}`)
     }
