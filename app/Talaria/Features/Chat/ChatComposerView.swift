@@ -1511,7 +1511,6 @@ struct MessageComposerView: View {
         guard !isVoiceInputDisabled else { return }
         voiceInput.apiClient = apiClient
         voiceInput.providerPreference = ComposerSTTProviderPreference.storedValue(sttProviderPreferenceRawValue)
-        voiceInput.locale = .current
         await voiceInput.toggle(currentDraft: draftMessage)
     }
 

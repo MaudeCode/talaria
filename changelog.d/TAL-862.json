@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "On-device dictation works when your region has no speech model, using your other languages or US English.",
+      "highlight": false,
+      "components": [
+        "app"
+      ]
+    }
+  ]
+}
