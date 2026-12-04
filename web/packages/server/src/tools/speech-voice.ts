@@ -18,6 +18,11 @@ const ELEVENLABS_MODELS = [
   { id: 'eleven_flash_v2_5', label: 'Flash v2.5', fastest: true },
   { id: 'eleven_multilingual_v2', label: 'Multilingual v2', fastest: false },
 ]
+const ELEVENLABS_FILTERS: SpeechVoice['voice_filters'] = {
+  gender: ['female', 'male', 'neutral'],
+  age: ['young', 'middle_aged', 'old'],
+  language: ['en', 'es', 'fr', 'de', 'it', 'pt', 'pl', 'hi', 'ja', 'zh', 'ko', 'ar'],
+}
 const SEARCH_REFUSALS: Record<string, number> = { voice_search_unconfigured: 409, voice_search_unavailable: 409, voice_search_failed: 502 }
 
 const home = (ctx: RequestContext): string => ctx.deps.profileHome(activeProfileName(ctx))
@@ -51,6 +56,7 @@ async function view(ctx: RequestContext, agent: SidecarResult<'tts.voice'>): Pro
     model_id: eleven ? agent.model_id : null,
     model_options: eleven ? modelOptions(agent.model_id) : [],
     voice_search_available: agent.voice_search_available,
+    voice_filters: agent.voice_search_available ? ELEVENLABS_FILTERS : { gender: [], age: [], language: [] },
   }
 }
 

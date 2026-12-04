@@ -100,7 +100,7 @@ function VoiceRow({ view, write, canManage }: RowProps) {
           {canManage && <IconButton variant="default" label={m.settings_speech_voice_choose()} onClick={() => setPicking(true)}><Search aria-hidden="true" /></IconButton>}
         </SettingAction>
       </div>} />
-      <VoicePicker open={picking} onOpenChange={setPicking} current={view.voice_id} onChoose={(voice) => { setPicking(false); write({ patch: { voice_id: voice.voice_id, voice_name: voice.name } }) }} />
+      <VoicePicker open={picking} onOpenChange={setPicking} current={view.voice_id} voiceFilters={view.voice_filters} onChoose={(voice) => { setPicking(false); write({ patch: { voice_id: voice.voice_id, voice_name: voice.name } }) }} />
     </>
   )
 }

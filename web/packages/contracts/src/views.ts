@@ -1186,7 +1186,7 @@ export const SpeechPrepareSchema = z.object({ spoken_text: z.string() })
  * (the key itself is never sent). `voice_supported`: the engine's voice and model are chosen here (ElevenLabs), with
  * `voice_name` when the voice was picked from search, and `model_options` in display order, `fastest` marking Talk mode's
  * pick. `voice_search_available`: `GET /api/speech/voices` answers (ElevenLabs with a key, on an Agent with voice search);
- * otherwise the voice is typed as an ID.
+ * otherwise the voice is typed as an ID. `voice_filters` lists the available voice search options in display order.
  */
 export const SpeechVoiceSchema = z.object({
   provider: z.string().nullable().describe("The profile's `tts.provider`; null when it names none, which `/api/tts` refuses with `tts_unconfigured`."),
@@ -1199,6 +1199,8 @@ export const SpeechVoiceSchema = z.object({
   model_id: z.string().nullable(),
   model_options: z.array(z.object({ id: z.string(), label: z.string(), fastest: z.boolean() })),
   voice_search_available: z.boolean(),
+  voice_filters: z.object({ gender: z.array(z.string()), age: z.array(z.string()), language: z.array(z.string()) })
+    .describe('Voice search filter values in display order. Each list is empty when voice search is unavailable.'),
 })
 export const SpeechVoiceIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/)
 /** TAL-2854: change any of the profile's engine, ElevenLabs voice (with the name search showed) and model. */

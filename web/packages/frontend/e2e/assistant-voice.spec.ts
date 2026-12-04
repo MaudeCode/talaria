@@ -22,7 +22,8 @@ async function standIn(page: Page) {
     HTMLMediaElement.prototype.play = function () { played.push(this.src); return Promise.resolve() }
   })
   let view: SpeechVoice = { provider: 'elevenlabs', providers: PROVIDERS, key_supported: true, key_set: true, voice_supported: true, voice_id: 'voice-a', voice_name: 'Adam',
-    model_id: 'eleven_multilingual_v2', model_options: MODELS, voice_search_available: true }
+    model_id: 'eleven_multilingual_v2', model_options: MODELS, voice_search_available: true,
+    voice_filters: { gender: ['female'], age: [], language: [] } }
   const writes: unknown[] = [], searches: Record<string, string>[] = [], spoken: unknown[] = []
   let refuse: Promise<undefined> | null = null
   await page.route('**/api/speech/voice', async (route) => {

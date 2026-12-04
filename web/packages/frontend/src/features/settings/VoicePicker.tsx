@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { Check, Play, Search, Square, X } from 'lucide-react'
-import type { SpeechVoices, SpeechVoicesQuery } from '@maudecode/talaria-web-contracts'
+import type { SpeechVoice, SpeechVoices, SpeechVoicesQuery } from '@maudecode/talaria-web-contracts'
 import { m } from '../../paraglide/messages.js'
 import { searchSpeechVoices } from '../../api/endpoints'
 import { keys } from '../../api/queryKeys'
@@ -17,13 +17,13 @@ import { EmptyState, ErrorState, LoadingState } from '../../ui/States'
 import { stopSpeaking } from '../voice/tts'
 
 type Voice = SpeechVoices['voices'][number]
-type Filters = Pick<SpeechVoicesQuery, 'gender' | 'age' | 'language'> & { source: SpeechVoicesQuery['source'] }
-type FilterKey = 'query' | 'source' | 'gender' | 'age' | 'language'
+type VoiceFilters = SpeechVoice['voice_filters']
+type Filters = Pick<SpeechVoicesQuery, keyof VoiceFilters | 'source'>
+type FilterKey = 'query' | keyof Filters
 
-// ElevenLabs' own label values; the menu words are this page's.
-const GENDERS = { female: m.settings_speech_voices_female, male: m.settings_speech_voices_male, neutral: m.settings_speech_voices_neutral }
-const AGES = { young: m.settings_speech_voices_young, middle_aged: m.settings_speech_voices_middle_aged, old: m.settings_speech_voices_old }
-const LANGUAGES = ['en', 'es', 'fr', 'de', 'it', 'pt', 'pl', 'hi', 'ja', 'zh', 'ko', 'ar']
+const GENDER_LABELS = new Map([['female', m.settings_speech_voices_female], ['male', m.settings_speech_voices_male], ['neutral', m.settings_speech_voices_neutral]])
+const AGE_LABELS = new Map([['young', m.settings_speech_voices_young], ['middle_aged', m.settings_speech_voices_middle_aged], ['old', m.settings_speech_voices_old]])
+const FILTER_KEYS = ['gender', 'age', 'language'] as const satisfies readonly (keyof VoiceFilters)[]
 const SOURCES = { account: m.settings_speech_voices_account, library: m.settings_speech_voices_library }
 const DEFAULT_FILTERS: Filters = { source: 'account' }
 
@@ -51,7 +51,7 @@ function usePreview() {
  * TAL-2854: ElevenLabs voices from the account or the public library, searched and filtered through the one filter
  * button, each with its preview. Choosing one closes the picker.
  */
-export function VoicePicker({ open, onOpenChange, current, onChoose }: { open: boolean; onOpenChange: (open: boolean) => void; current: string | null; onChoose: (voice: Voice) => void }) {
+export function VoicePicker({ open, onOpenChange, current, voiceFilters, onChoose }: { open: boolean; onOpenChange: (open: boolean) => void; current: string | null; voiceFilters: VoiceFilters; onChoose: (voice: Voice) => void }) {
   const locale = useLocale()
   const [filters, setFilters] = useState<Filters>(DEFAULT_FILTERS)
   const [query, setQuery] = useState('')
@@ -68,18 +68,24 @@ export function VoicePicker({ open, onOpenChange, current, onChoose }: { open: b
   const preview = usePreview()
   const close = (next: boolean) => { if (!next) preview.stop(); onOpenChange(next) }
   const choose = (voice: Voice) => { preview.stop(); onChoose(voice) }
-  const languageName = (code: string) => { try { return new Intl.DisplayNames([locale], { type: 'language' }).of(code) ?? code } catch { return code } }
+  const options = {
+    gender: { title: m.settings_speech_voices_gender, label: (value: string) => GENDER_LABELS.get(value)?.() ?? value },
+    age: { title: m.settings_speech_voices_age, label: (value: string) => AGE_LABELS.get(value)?.() ?? value },
+    language: { title: m.settings_speech_voices_language, label: (code: string) => {
+      try { return new Intl.DisplayNames([locale], { type: 'language', fallback: 'none' }).of(code) ?? code } catch { return code }
+    } },
+  }
   const voices = pages.data?.pages.flatMap((page) => page.voices) ?? []
   const set = (patch: Partial<Filters>) => setFilters((cur) => ({ ...cur, ...patch }))
   const active: { key: FilterKey; label: string }[] = [
     ...(query.trim() ? [{ key: 'query' as const, label: query.trim() }] : []),
     ...(filters.source !== DEFAULT_FILTERS.source ? [{ key: 'source' as const, label: SOURCES[filters.source]() }] : []),
-    ...(filters.gender ? [{ key: 'gender' as const, label: GENDERS[filters.gender as keyof typeof GENDERS]() }] : []),
-    ...(filters.age ? [{ key: 'age' as const, label: AGES[filters.age as keyof typeof AGES]() }] : []),
-    ...(filters.language ? [{ key: 'language' as const, label: languageName(filters.language) }] : []),
+    ...FILTER_KEYS.flatMap((key) => {
+      const value = filters[key]
+      return value ? [{ key, label: options[key].label(value) }] : []
+    }),
   ]
   const clear = (key: FilterKey) => { if (key === 'query') setQuery(''); else if (key === 'source') set({ source: DEFAULT_FILTERS.source }); else set({ [key]: undefined }) }
-  const radio = (key: 'gender' | 'age' | 'language') => (value: string) => { set({ [key]: value || undefined }) }
   const filterMenu = (
     <FilterMenu label={m.settings_speech_voices_filters()} filtered={active.length > 0} search={searchInput} header={<div className="relative w-56 max-w-full px-1 pt-1 pb-2">
       <Search size={14} aria-hidden="true" className="pointer-events-none absolute start-4 top-4 text-muted" />
@@ -89,24 +95,17 @@ export function VoicePicker({ open, onOpenChange, current, onChoose }: { open: b
         <MenuGroupLabel>{m.settings_speech_voices_source()}</MenuGroupLabel>
         {Object.entries(SOURCES).map(([value, label]) => <FilterRadioItem key={value} value={value}>{label()}</FilterRadioItem>)}
       </MenuRadioGroup>
-      <MenuSeparator />
-      <MenuRadioGroup value={filters.gender ?? ''} onValueChange={radio('gender')}>
-        <MenuGroupLabel>{m.settings_speech_voices_gender()}</MenuGroupLabel>
-        <FilterRadioItem value="">{m.settings_speech_voices_any()}</FilterRadioItem>
-        {Object.entries(GENDERS).map(([value, label]) => <FilterRadioItem key={value} value={value}>{label()}</FilterRadioItem>)}
-      </MenuRadioGroup>
-      <MenuSeparator />
-      <MenuRadioGroup value={filters.age ?? ''} onValueChange={radio('age')}>
-        <MenuGroupLabel>{m.settings_speech_voices_age()}</MenuGroupLabel>
-        <FilterRadioItem value="">{m.settings_speech_voices_any()}</FilterRadioItem>
-        {Object.entries(AGES).map(([value, label]) => <FilterRadioItem key={value} value={value}>{label()}</FilterRadioItem>)}
-      </MenuRadioGroup>
-      <MenuSeparator />
-      <MenuRadioGroup value={filters.language ?? ''} onValueChange={radio('language')}>
-        <MenuGroupLabel>{m.settings_speech_voices_language()}</MenuGroupLabel>
-        <FilterRadioItem value="">{m.settings_speech_voices_any()}</FilterRadioItem>
-        {LANGUAGES.map((code) => <FilterRadioItem key={code} value={code}>{languageName(code)}</FilterRadioItem>)}
-      </MenuRadioGroup>
+      {FILTER_KEYS.map((key) => {
+        const { title, label } = options[key]
+        return <Fragment key={key}>
+          <MenuSeparator />
+          <MenuRadioGroup value={filters[key] ?? ''} onValueChange={(value: string) => set({ [key]: value || undefined })}>
+            <MenuGroupLabel>{title()}</MenuGroupLabel>
+            <FilterRadioItem value="">{m.settings_speech_voices_any()}</FilterRadioItem>
+            {voiceFilters?.[key]?.map((value) => <FilterRadioItem key={value} value={value}>{label(value)}</FilterRadioItem>)}
+          </MenuRadioGroup>
+        </Fragment>
+      })}
     </FilterMenu>
   )
   return (

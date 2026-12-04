@@ -6,11 +6,6 @@ import Observation
 @MainActor
 @Observable
 public final class SpeechVoicePicker {
-    /// ElevenLabs' own label values for each filter (TAL-2854's Web picker sends the same); TAL-2872 moves them to the server.
-    public static let genders = ["female", "male", "neutral"]
-    public static let ages = ["young", "middle_aged", "old"]
-    public static let languages = ["en", "es", "fr", "de", "it", "pt", "pl", "hi", "ja", "zh", "ko", "ar"]
-
     public var searchText = ""
     public var source = SpeechVoicesQuery.Source.account
     public var gender: String?
