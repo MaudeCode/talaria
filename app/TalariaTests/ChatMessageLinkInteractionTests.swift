@@ -175,43 +175,41 @@ final class ChatMarkdownLinkGeometryTests: XCTestCase {
     }
 }
 
-/// One paragraph with hundreds of inline elements, laid out and committed with an iPhone's 1 MB main-thread stack left
+/// One paragraph with hundreds of inline elements, laid out with an iPhone's 1 MB main-thread stack left
 /// (TAL-2024). MarkdownUI joins a paragraph's inlines with `Text` `+`, which SwiftUI resolves recursively; the
 /// simulator's 8 MB stack hides the overflow, so each render runs with only the phone's stack remaining.
 @MainActor
 final class ChatMarkdownInlineStackDepthTests: XCTestCase {
-    func testInlineCodeHeavyParagraphRendersOnAPhoneStack() throws {
-        try renderOnPhoneStack((0..<400).map { "`path/file\($0).swift`" }.joined(separator: " "))
+    func testInlineCodeHeavyParagraphRendersOnAPhoneStack() {
+        layoutOnPhoneStack((0..<400).map { "`path/file\($0).swift`" }.joined(separator: " "))
     }
 
-    func testBareURLParagraphRendersOnAPhoneStack() throws {
-        try renderOnPhoneStack((0..<400).map { "https://example.invalid/p/\($0)" }.joined(separator: " "))
+    func testBareURLParagraphRendersOnAPhoneStack() {
+        layoutOnPhoneStack((0..<400).map { "https://example.invalid/p/\($0)" }.joined(separator: " "))
     }
 
     /// TAL-971: adjacent copies of one cached expression share an attributed run, yet each is its own attachment.
-    func testRepeatedInlineMathParagraphRendersOnAPhoneStack() throws {
+    func testRepeatedInlineMathParagraphRendersOnAPhoneStack() {
         for scale in [2.0, 3.0] {
             InlineMathImages.draw("x", style: InlineMathImageStyle(colorScheme: .light, scale: scale))
         }
-        try renderOnPhoneStack(String(repeating: #"\(x\)"#, count: 1_000))
+        layoutOnPhoneStack(String(repeating: #"\(x\)"#, count: 1_000))
     }
 
-    private func renderOnPhoneStack(_ markdown: String) throws {
-        let window = try HostedScene.window(size: CGSize(width: 390, height: 900))
-        addTeardownBlock { MainActor.assumeIsolated { window.isHidden = true; window.rootViewController = nil } }
+    private func layoutOnPhoneStack(_ markdown: String) {
+        let host = UIHostingController(rootView:
+            MarkdownRenderer(content: markdown)
+                .environment(\.chatMessageLinkRegionStore, ChatMessageLinkRegionStore())
+                .coordinateSpace(.named(ChatMessageInteraction.rowCoordinateSpace))
+        )
         let thread = pthread_self()
         let bottom = Int(bitPattern: pthread_get_stackaddr_np(thread)) - pthread_get_stacksize_np(thread)
+        var size = CGSize.zero
         withStack(left: 1_008 * 1024, above: bottom) {
-            window.rootViewController = UIHostingController(
-                rootView: ScrollView {
-                    MarkdownRenderer(content: markdown)
-                        .environment(\.chatMessageLinkRegionStore, ChatMessageLinkRegionStore())
-                }
-                .coordinateSpace(.named(ChatMessageInteraction.rowCoordinateSpace))
-            )
-            window.isHidden = false
-            commitDisplay(of: window)
+            // Waiting for a scene commit can run unrelated App layouts on this reduced stack.
+            size = host.sizeThatFits(in: HostedSize.phone)
         }
+        XCTAssertGreaterThan(size.height, 0, "The paragraph must lay out on the reduced stack")
     }
 }
 

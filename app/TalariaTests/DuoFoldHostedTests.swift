@@ -68,7 +68,15 @@ final class DuoFoldHostedTests: XCTestCase {
         try XCTSkipUnless(scene.traitCollection.verticalBarEdge != .unspecified, "Requires the Duo outer display")
         let fixture = try FixtureApp([UITestFixtureEnvironment.forkSessionArgument], for: self)
         let recorder = ChatBodyEvaluationRecorder()
-        fixture.pendingSessionID = UITestFixtureURLProtocol.sessionID
+        let sessionID = UITestFixtureURLProtocol.sessionID
+        let server = UITestFixtureEnvironment.serverURL
+        // Start from a cached chat so its cold load does not compete with the toolbar transition.
+        let response = try await fixture.client.session(id: sessionID)
+        let session = try XCTUnwrap(response.session)
+        let messages = try XCTUnwrap(session.messages)
+        try CacheStore.cacheSession(SessionSummary(from: session), serverURL: server, in: fixture.cache.mainContext)
+        try CacheStore.cacheMessages(messages, serverURL: server, sessionID: sessionID, in: fixture.cache.mainContext)
+        fixture.pendingSessionID = sessionID
         let window = try hostWindow(fixture.sessionList().environment(\.chatBodyEvaluation, recorder),
                                     size: scene.coordinateSpace.bounds.size)
         // The compact transcript opens at the latest reply. Earlier rows can sit above the lazy viewport.
