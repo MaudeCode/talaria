@@ -53,6 +53,9 @@ public protocol AgentLiveActivityManaging: AnyObject {
     func update(_ event: AgentLiveActivityEvent)
     func markStale()
     func end(status: AgentRunActivityStatus, activity: String, errorSummary: String?)
+    /// TAL-2858: Talk mode's state in the chat of `sessionID` (nil before its first turn creates the session), or nil
+    /// once Talk mode ends. It shares the chat's run activity, which stays up from Talk mode's start to its end.
+    func showTalk(_ talk: TalkModeState?, sessionID: String?, sessionTitle: String)
     /// Persisted Live Activities left over from a previous launch that this manager
     /// isn't currently driving — reconciliation candidates (#246).
     func orphanedActivities() -> [OrphanedLiveActivity]
@@ -69,6 +72,7 @@ extension AgentLiveActivityManaging {
     var currentSessionID: String? { nil }
     var currentStreamID: String? { nil }
     func armAggregateForLocalWork(sessionID: String, sessionTitle: String, publisherURL: URL) {}
+    func showTalk(_ talk: TalkModeState?, sessionID: String?, sessionTitle: String) {}
     // Defaults so test spies and non-ActivityKit conformers don't have to care
     // about reconciliation; the real manager overrides both.
     func orphanedActivities() -> [OrphanedLiveActivity] { [] }

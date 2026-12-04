@@ -518,6 +518,8 @@ extension TalariaApp {
         }
         if activation == .launch {
             ConfigurationSyncCoordinator.shared.attach(authManager: authManager)
+            // TAL-2858: Talk mode never outlives its process; a terminated one leaves its activity behind.
+            Task { await AgentLiveActivityManager.shared.endLeftoverTalkActivities() }
         }
         try? CacheStore.maintainCache(in: cacheContainer.mainContext)
         Task {

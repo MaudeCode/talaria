@@ -285,6 +285,17 @@ final class SpyChatLiveActivityManager: AgentLiveActivityManaging {
     func end(status: AgentRunActivityStatus, activity: String, errorSummary: String?) {
         ends.append(End(status: status, activity: activity, errorSummary: errorSummary))
     }
+
+    struct Talk: Equatable {
+        let state: TalkModeState?
+        let sessionID: String?
+        let sessionTitle: String
+    }
+
+    private(set) var talks: [Talk] = []
+    func showTalk(_ talk: TalkModeState?, sessionID: String?, sessionTitle: String) {
+        talks.append(Talk(state: talk, sessionID: sessionID, sessionTitle: sessionTitle))
+    }
 }
 
 /// Shared, interleaved call log so tests can prove ordering ACROSS the audio-session

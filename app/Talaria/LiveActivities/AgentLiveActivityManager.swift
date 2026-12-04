@@ -39,6 +39,11 @@ final class AgentLiveActivityManager: AgentLiveActivityManaging {
     static let relayHandoffLimit: Duration = .seconds(10)
     /// Times the update throttle and the relay handoff limit.
     private let clock: any Clock<Duration>
+    /// TAL-2858: Talk mode's state while it runs, its chat ("" until its first turn creates the session) and when it
+    /// started, which the activity's timer counts from. Talk mode and the chat's turns share one activity.
+    private(set) var talk: TalkModeState?
+    private var talkSessionID: String?
+    private var talkStartedAt: Date?
 
     init(
         minimumUpdateInterval: TimeInterval = 1.5,
@@ -97,6 +102,25 @@ final class AgentLiveActivityManager: AgentLiveActivityManaging {
             return
         }
 
+        // A turn in Talk mode's chat joins its activity rather than replacing it.
+        if talk != nil, talkSessionID == normalizedSessionID || talkSessionID?.isEmpty == true {
+            talkSessionID = normalizedSessionID
+            currentSessionID = normalizedSessionID
+            currentStreamID = normalizedStreamID
+            responsePrefix = (text: "", isFull: false)
+            bindTalkActivityToCurrentStream()
+            let startedAt = talkStartedAt ?? startedAt
+            updateCurrentState { state in
+                var next = AgentRunActivityStateReducer.initialState(
+                    sessionID: normalizedSessionID, sessionTitle: sessionTitle, startedAt: startedAt, updatedAt: Date()
+                )
+                // The last reply stays until this turn's first words replace it.
+                next.responseExcerpt = state.responseExcerpt
+                return next
+            }
+            return
+        }
+
         pendingUpdateTask?.cancel()
         pendingUpdateTask = nil
         cancelDeferredStale()
@@ -147,6 +171,8 @@ final class AgentLiveActivityManager: AgentLiveActivityManaging {
     func refreshForCurrentMode() async {
         switch TalariaLiveActivityMode.current {
         case .allRunning:
+            // Talk mode keeps its activity in either mode.
+            guard talk == nil else { return }
             pendingUpdateTask?.cancel()
             pendingUpdateTask = nil
             _ = nextLifecycleGeneration()
@@ -174,7 +200,8 @@ final class AgentLiveActivityManager: AgentLiveActivityManaging {
                 sessionTitle: state.sessionTitle,
                 state: state,
                 lifecycle: lifecycle,
-                publisherURL: currentPublisherURL
+                // Relay never drives a Talk mode activity.
+                publisherURL: talk == nil ? currentPublisherURL : nil
             )
         }
     }
@@ -296,6 +323,16 @@ final class AgentLiveActivityManager: AgentLiveActivityManaging {
         activeConnectedStreamID = nil
         guard let currentState else { return }
 
+        // In Talk mode the turn ends but the activity stays for the next one.
+        if talk != nil {
+            currentStreamID = nil
+            responsePrefix = (text: "", isFull: false)
+            updateCurrentState { state in
+                AgentRunActivityStateReducer.final(status: status, activity: activityLine, state: state, errorSummary: errorSummary)
+            }
+            return
+        }
+
         pendingUpdateTask?.cancel()
         pendingUpdateTask = nil
         cancelDeferredStale()
@@ -323,6 +360,40 @@ final class AgentLiveActivityManager: AgentLiveActivityManaging {
                 endingStreamID: endingStreamID,
                 lifecycle: lifecycle
             )
+        }
+    }
+
+    func showTalk(_ next: TalkModeState?, sessionID: String?, sessionTitle: String) {
+        guard let next else { return endTalk() }
+        let sessionID = sessionID?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if talk != nil {
+            talk = next
+            // Coalesced: a burst of state changes reaches ActivityKit once per update interval.
+            updateCurrentState(immediate: false) { $0 }
+            return
+        }
+        talk = next
+        talkSessionID = sessionID
+        if let currentState, !currentState.isFinal, !sessionID.isEmpty, currentSessionID == sessionID {
+            // Talk mode joins the chat's running turn. The App drives the activity from now on, so Relay's pushes,
+            // which carry no Talk mode, stop.
+            talkStartedAt = currentState.startedAt
+            if let relayActivityID = relayRegistration.activityID {
+                unregisterRelayInBackground(activityID: relayActivityID, fallbackCredentials: TalariaRelayConfigurationStore.load())
+            }
+            updateCurrentState { $0 }
+            return
+        }
+        startTalkActivity(sessionID: sessionID, sessionTitle: sessionTitle)
+    }
+
+    /// Ends Talk mode activities a terminated process left behind; no Talk mode outlives its process. The manager's own
+    /// activity is skipped: a turn still running keeps it, and its Talk row goes with the turn's next update.
+    func endLeftoverTalkActivities() async {
+        guard talk == nil else { return }
+        for leftover in Activity<AgentRunActivityAttributes>.activities
+        where leftover.content.state.talk != nil && leftover.id != activity?.id {
+            await leftover.end(nil, dismissalPolicy: .immediate)
         }
     }
 
@@ -430,6 +501,72 @@ final class AgentLiveActivityManager: AgentLiveActivityManaging {
 }
 
 private extension AgentLiveActivityManager {
+    /// Talk mode's own activity, until a turn joins it. Relay never drives it.
+    func startTalkActivity(sessionID: String, sessionTitle: String) {
+        pendingUpdateTask?.cancel()
+        pendingUpdateTask = nil
+        cancelDeferredStale()
+        relayRegistration.cancelObservation()
+        responsePrefix = (text: "", isFull: false)
+        let startedAt = now()
+        talkStartedAt = startedAt
+        currentSessionID = sessionID
+        currentStreamID = nil
+        currentPublisherURL = nil
+        activeConnectedStreamID = nil
+        let state = AgentRunActivityStateReducer.talking(talk, state: AgentRunActivityAttributes.ContentState(
+            sessionID: sessionID, sessionTitle: sessionTitle, status: .responding, currentActivity: "",
+            startedAt: startedAt, updatedAt: startedAt
+        ))
+        currentState = state
+        lastSentUpdateAt = nil
+        lastSentState = nil
+        let lifecycle = nextLifecycleGeneration()
+        _ = nextUpdateGeneration()
+
+        if let updateActivity {
+            updateActivity(state)
+            recordSentUpdate(state)
+            return
+        }
+        // Talk mode shows in either Live Activity mode: the all-sessions activity has no Mute or End.
+        guard ActivityAuthorizationInfo().areActivitiesEnabled else {
+            activity = nil
+            return
+        }
+        Task { [weak self, lifecycle] in
+            await self?.requestOrUpdateActivity(
+                sessionID: sessionID, streamID: nil, sessionTitle: state.sessionTitle, state: state,
+                lifecycle: lifecycle, publisherURL: nil
+            )
+        }
+    }
+
+    /// The turn in Talk mode's chat owns Talk mode's activity, so that turn's end reaches it: `endActivity` acts only on
+    /// an activity bound to the ending stream.
+    func bindTalkActivityToCurrentStream() {
+        guard let activity, Self.candidate(for: activity).streamID != currentStreamID else { return }
+        AgentLiveActivityReusePolicy.bindStream(
+            currentStreamID, toActivityID: activity.id,
+            liveActivityIDs: Set(Activity<AgentRunActivityAttributes>.activities.map(\.id))
+        )
+    }
+
+    /// A turn still running keeps the activity as its own; otherwise Talk mode owned it, and it goes at once.
+    func endTalk() {
+        guard talk != nil else { return }
+        talk = nil
+        talkSessionID = nil
+        talkStartedAt = nil
+        if currentStreamID != nil, currentState != nil {
+            updateCurrentState { AgentRunActivityStateReducer.talking(nil, state: $0) }
+            return
+        }
+        let ending = activity
+        reset()
+        guard let ending else { return }
+        Task { await ending.end(nil, dismissalPolicy: .immediate) }
+    }
     private func requestOrUpdateActivity(
         sessionID: String,
         streamID: String?,
@@ -509,8 +646,14 @@ private extension AgentLiveActivityManager {
                 content: ActivityContent(state: state, staleDate: staleDate(for: state)),
                 pushType: relayContext == nil ? nil : .token
             )
-            guard lifecycle == lifecycleGeneration else { return }
+            // A run or Talk mode that ended while this request was on its way leaves nothing behind.
+            guard lifecycle == lifecycleGeneration else {
+                await requestedActivity.end(nil, dismissalPolicy: .immediate)
+                return
+            }
             activity = requestedActivity
+            // A turn that joined Talk mode while its activity was on its way owns it now.
+            if talk != nil { bindTalkActivityToCurrentStream() }
             if let relayContext {
                 relayRegistration.observe(
                     activity: requestedActivity,
@@ -582,6 +725,7 @@ private extension AgentLiveActivityManager {
         guard let currentState else { return }
 
         var updatedState = transform(currentState)
+        if talk != nil { updatedState = AgentRunActivityStateReducer.talking(talk, state: updatedState) }
         let changed = !updatedState.hasSameContent(as: currentState)
         self.currentState = updatedState
 

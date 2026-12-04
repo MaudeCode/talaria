@@ -1,0 +1,13 @@
+{
+  "entries": [
+    {
+      "category": "Added",
+      "summary": "Talk mode shows on the Lock Screen and in the Dynamic Island with what it is doing, a level meter, and Mute and End buttons, so a voice conversation can be paused or ended without opening the app.",
+      "highlight": false,
+      "announce": false,
+      "components": [
+        "app"
+      ]
+    }
+  ]
+}

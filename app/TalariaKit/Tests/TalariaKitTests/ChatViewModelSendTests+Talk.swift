@@ -99,6 +99,25 @@ extension ChatViewModelSendTests {
         XCTAssertNil(viewModel.talkReplyText)
     }
 
+    /// TAL-2858: Talk mode's state reaches the chat's Live Activity with the chat's session and title.
+    func testTalkModesStateReachesTheChatsLiveActivity() throws {
+        let activities = SpyChatLiveActivityManager()
+        let viewModel = try makeViewModel(liveActivityManager: activities) { request in
+            XCTFail("Unexpected request \(request.url?.path ?? "")")
+            throw URLError(.badURL)
+        }
+
+        viewModel.showTalkActivity(.speaking)
+        viewModel.showTalkActivity(nil)
+
+        let chat = (sessionID: viewModel.talkSessionID, title: viewModel.displayTitle)
+        XCTAssertNotNil(chat.sessionID)
+        XCTAssertEqual(activities.talks, [
+            .init(state: .speaking, sessionID: chat.sessionID, sessionTitle: chat.title),
+            .init(state: nil, sessionID: chat.sessionID, sessionTitle: chat.title),
+        ])
+    }
+
     /// The whole turn was a stop phrase (TAL-2852): nothing started, so the spoken message rolls back.
     func testAStopPhraseEndsWithoutLeavingTheSpokenMessage() async throws {
         let viewModel = try makeViewModel { request in

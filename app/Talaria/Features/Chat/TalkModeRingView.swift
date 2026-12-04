@@ -120,14 +120,9 @@ struct TalkModeMeterView: View {
                 TimelineView(.animation(paused: reduceMotion)) { timeline in
                     let time = timeline.date.timeIntervalSinceReferenceDate
                     let audio = min(1, max(0, level()))
-                    HStack(spacing: (30 - 3.5 * 5) / 4) {
-                        ForEach(0..<TalkModeMeter.barCount, id: \.self) { bar in
-                            Capsule()
-                                .fill(barColor)
-                                .frame(width: 3.5, height: 24)
-                                .scaleEffect(y: reduceMotion ? TalkModeMeter.restingScale
-                                    : TalkModeMeter.scale(bar: bar, at: time, state: visual.state, isVoiced: visual.isVoiced, level: audio))
-                        }
+                    TalkModeMeterBars(color: barColor) { bar in
+                        reduceMotion ? TalkModeMeter.restingScale
+                            : TalkModeMeter.scale(bar: bar, at: time, state: visual.state, isVoiced: visual.isVoiced, level: audio)
                     }
                 }
             }
@@ -144,31 +139,16 @@ struct TalkModeMeterView: View {
     }
 }
 
-/// The mock's `dot` keyframes: each dot rises and brightens in turn, 1.1 s a cycle.
+/// Thinking's dots, rising in turn.
 private struct TalkModeThinkingDots: View {
     @Environment(\.talkModeHoldsStill) private var reduceMotion
 
     var body: some View {
         TimelineView(.animation(paused: reduceMotion)) { timeline in
             let time = timeline.date.timeIntervalSinceReferenceDate
-            HStack(spacing: 5) {
-                ForEach(0..<3, id: \.self) { dot in
-                    let rise = reduceMotion ? 0 : Self.rise(at: time - Double(dot) * 0.16)
-                    Circle()
-                        .fill(Color(.secondaryLabel))
-                        .frame(width: 5.5, height: 5.5)
-                        .opacity(0.3 + 0.7 * rise)
-                        .offset(y: -3 * rise)
-                }
+            TalkModeMeterDots(color: Color(.secondaryLabel)) { dot in
+                reduceMotion ? 0 : TalkModeMeter.dotRise(dot: dot, at: time)
             }
         }
-    }
-
-    /// 0 at 0 %, 70 % and 100 % of the cycle, 1 at 35 %, eased in and out.
-    private static func rise(at time: Double) -> Double {
-        var phase = time.truncatingRemainder(dividingBy: 1.1) / 1.1
-        if phase < 0 { phase += 1 }
-        guard phase < 0.7 else { return 0 }
-        return TalkModeMeter.easeInOut(phase < 0.35 ? phase / 0.35 : 1 - (phase - 0.35) / 0.35)
     }
 }

@@ -46,6 +46,28 @@ extension LiveActivityPalette {
         return color(for: tint(isWorking: true), bright: hue.bright, deep: hue.deep)
     }
 
+    /// TAL-2858: Talk mode's controls, the mock's colours on the dark card. They keep their hue when dimmed, like the
+    /// answer buttons.
+    var talkControlFill: Color {
+        ink == .white ? Color(red: 58 / 255, green: 58 / 255, blue: 60 / 255) : primaryText.opacity(0.12)
+    }
+
+    /// Mute while muted: the light fill with a dark glyph.
+    var talkSelectedFill: Color {
+        ink == .white ? Color(red: 242 / 255, green: 242 / 255, blue: 247 / 255) : primaryText
+    }
+
+    var talkSelectedGlyph: Color { ink == .black ? .white : .black }
+
+    var talkEndFill: Color {
+        color(for: tint(isWorking: true), bright: Color(red: 1, green: 69 / 255, blue: 58 / 255), deep: Color(red: 215 / 255, green: 0, blue: 21 / 255))
+    }
+
+    /// The meter while muted.
+    var talkMutedMeter: Color {
+        color(for: tint(isWorking: true), bright: Color(red: 99 / 255, green: 99 / 255, blue: 102 / 255), deep: Color(red: 174 / 255, green: 174 / 255, blue: 178 / 255))
+    }
+
     func color(for status: AgentRunActivityStatus, isStale: Bool) -> Color {
         let hue = isStale ? AgentRunStatusStyle.neutral : AgentRunStatusStyle.hue(for: status)
         return color(for: tint(isWorking: status.isWorking && !isStale), bright: hue.bright, deep: hue.deep)
