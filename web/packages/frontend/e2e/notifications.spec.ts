@@ -13,7 +13,7 @@ const row = (id: string, overrides: Partial<NotificationRow> = {}): Notification
   title: 'Server notice', message: 'A notification arrived.', created_at: '2026-09-26T12:00:00Z', updated_at: '2026-09-26T12:00:00Z',
   read_at: null, acknowledged_at: null, acknowledged_action_id: null, verified_revision: null, verified_version: null, detail: null,
   unread: true, active: false, requires_interaction: false, can_dismiss: true,
-  steps: [], presents_dialog: false, dialog_close: 'close',
+  steps: [], waiting_for_restart: false, presents_dialog: false, dialog_close: 'close',
   ...overrides,
 })
 

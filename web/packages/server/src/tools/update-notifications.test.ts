@@ -652,9 +652,11 @@ describe('UpdateNotificationStore', () => {
         { kind: 'run', label: 'Agent run', session_id: null },
       ])
       store.restartWaiting([])
-      expect((await store.list(alice)).notifications[0]!.restart_waiting_for).toEqual([])
+      expect((await store.list(alice)).notifications[0]).toMatchObject({ restart_waiting_for: [], waiting_for_restart: false })
       const agent = await store.begin(alice, 'agent')
       await store.transition(agent.id, 'waiting_for_idle')
+      expect((await store.list(alice)).notifications.find((entry) => entry.id === agent.id))
+        .toMatchObject({ restart_waiting_for: [], waiting_for_restart: true })
       await store.gatewayWaiting(agent.id, 2, [])
       expect((await store.list(alice)).notifications.find((entry) => entry.id === agent.id)!.restart_waiting_for).toEqual([{ kind: 'run', label: 'Gateway task', session_id: null }, { kind: 'run', label: 'Gateway task', session_id: null }])
       // Outside a wait the record names nothing.
@@ -707,6 +709,9 @@ describe('UpdateNotificationStore', () => {
       await restarted.transition(failedAgent.id, 'failed', null, undefined, 'fetch failed: Could not reach the remote repository.')
       const failed = id((await restarted.list(scope)).notifications.find((entry) => entry.id === failedAgent.id)!, 3)
       const phases = { installing, waiting, restarting, succeeded, failed }
+      expect(installing).toMatchObject({ waiting_for_restart: false })
+      expect(waiting).toMatchObject({ waiting_for_restart: true })
+      expect(restarting).toMatchObject({ waiting_for_restart: true })
       for (const value of Object.values(phases)) expect(UpdateNotificationSchema.safeParse(value).error).toBeUndefined()
       const path = join(import.meta.dirname, '../../../../../contracts/fixtures/update-progress.json')
       if (process.env.RECORD_TAL2841) writeFileSync(path, `${JSON.stringify(phases, null, 2)}\n`)

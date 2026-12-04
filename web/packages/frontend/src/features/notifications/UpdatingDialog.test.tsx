@@ -21,6 +21,18 @@ const times = (dialog: HTMLElement) => [...dialog.querySelectorAll('[data-step-t
 const states = (dialog: HTMLElement) => [...dialog.querySelectorAll('li[data-step]')].map((item) => item.getAttribute('data-step'))
 
 describe('UpdatingDialog step details (TAL-2843)', () => {
+  it('uses the server waiting flag even without the legacy wait indicators', () => {
+    const row = { ...FIXTURES.installing, waiting_for_restart: true }
+    const { dialog } = show(row)
+    expect(step(dialog, 'Downloading')).toHaveAttribute('data-waiting')
+  })
+
+  it('uses the server running flag even with a legacy waiting phase', () => {
+    const row = { ...FIXTURES.waiting, waiting_for_restart: false }
+    const { dialog } = show(row)
+    expect(step(dialog, 'Waiting for 1 gateway task')).not.toHaveAttribute('data-waiting')
+  })
+
   it('shows the installing step\'s measured download as a bar beside the versions', () => {
     const { dialog } = show(FIXTURES.installing)
     expect(dialog.querySelector('[data-update-summary]')).toHaveTextContent(/^1\.25\.2 → 1\.25\.3 · /)

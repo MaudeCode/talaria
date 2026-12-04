@@ -133,6 +133,9 @@ export function SystemSection() {
   const canManage = bootstrap.auth.can_manage_server
   const webUpdate = updates.data?.webui
   const agentUpdate = updates.data?.agent
+  const canApply = (t: Target | null | undefined) => t?.availability === undefined ? t?.can_apply === true : t.availability === 'available'
+  const canApplyWeb = canApply(webUpdate)
+  const canApplyAgent = canApply(agentUpdate)
   // One failed poll is a transport blip, not a failed check: keep rendering the last server payload
   // while it still answers the selected channels.
   const cachedCurrent = updates.data !== undefined && (updates.data.channel ?? channel) === channel && (updates.data.agent_channel ?? agentChannel) === agentChannel
@@ -162,9 +165,9 @@ export function SystemSection() {
             channel={<Select id="settingsUpdateChannel" aria-label={m.settings_label_web_update_channel()} disabled={!canManage} value={channel} onValueChange={setChannel}>
               {webChannels.map((c) => <option key={c} value={c}>{CHANNEL_LABELS[c]()}</option>)}
             </Select>}
-            action={canManage && webUpdate?.can_apply ? <IconButton variant="default" label={applyWeb.isPending && !applyWeb.variables.version ? m.update_updating() : webUpdate.state === 'finish' ? m.system_finish_update() : m.system_apply_web_update()} onClick={() => applyWeb.mutate({})} disabled={applyWeb.isPending}><CircleArrowUp aria-hidden="true" /></IconButton> : null}
+            action={canManage && canApplyWeb ? <IconButton variant="default" label={applyWeb.isPending && !applyWeb.variables.version ? m.update_updating() : webUpdate?.state === 'finish' ? m.system_finish_update() : m.system_apply_web_update()} onClick={() => applyWeb.mutate({})} disabled={applyWeb.isPending}><CircleArrowUp aria-hidden="true" /></IconButton> : null}
             older={canManage ? webUpdate?.versions.filter((v) => !v.latest) : undefined} install={install(applyWeb)}
-            support={webUpdate?.can_apply ? supportOf(webUpdate) : null}
+            support={canApplyWeb && webUpdate ? supportOf(webUpdate) : null}
             manualLink={webUpdate?.manual_link === true}
             summary={webUpdate?.summary_available ? <UpdateSummary target="webui" name={WEB} info={webUpdate} /> : null} />
           <UpdatePath id="systemAgentPath" title={AGENT} icon={Bot} installed={agentInstalled} status={agentStatus}
@@ -172,9 +175,9 @@ export function SystemSection() {
               <option value="stable">{m.settings_update_channel_stable()}</option>
               <option value="experimental">{m.settings_update_channel_experimental()}</option>
             </Select>}
-            action={canManage && agentUpdate?.can_apply ? <IconButton variant="default" label={applyAgent.isPending && !applyAgent.variables.version ? m.update_updating() : m.system_apply_agent_update()} onClick={() => applyAgent.mutate({})} disabled={applyAgent.isPending}><CircleArrowUp aria-hidden="true" /></IconButton> : null}
+            action={canManage && canApplyAgent ? <IconButton variant="default" label={applyAgent.isPending && !applyAgent.variables.version ? m.update_updating() : m.system_apply_agent_update()} onClick={() => applyAgent.mutate({})} disabled={applyAgent.isPending}><CircleArrowUp aria-hidden="true" /></IconButton> : null}
             older={canManage ? agentUpdate?.versions.filter((v) => !v.latest) : undefined} install={install(applyAgent)}
-            support={agentUpdate?.can_apply ? supportOf(agentUpdate) : null}
+            support={canApplyAgent && agentUpdate ? supportOf(agentUpdate) : null}
             installedNote={agentUpdate?.current_support_label ?? null}
             summary={agentUpdate?.summary_available ? <UpdateSummary target="agent" name={AGENT} info={agentUpdate} /> : null} />
         </div></div>
@@ -248,16 +251,30 @@ function pathStatus(t: Target | null | undefined, name: string, { failed, pendin
 function checkedPathStatus(t: Target, name: string): PathStatus {
   const target = t.target_version ?? undefined
   const detail = typeof t.message === 'string' ? t.message : undefined
-  switch (t.state) {
+  // Older servers supply only state here. Remove this fallback once availability ships.
+  const availability = t.availability ?? legacyPathAvailability(t.state)
+  switch (availability) {
     case 'off': return { tone: 'quiet', text: m.system_checks_off({ name }) }
     case 'check_failed': return { tone: 'warn', text: m.system_check_failed_named({ name }), detail: t.error }
-    case 'local_changes': return { tone: 'warn', text: m.system_local_changes_named({ name }), detail }
-    case 'finish': return { tone: 'update', text: m.system_finish_named({ name }), target, detail }
-    case 'manual': return { tone: 'warn', text: m.system_manual_named({ name }), target, detail }
-    case 'release_ready': return { tone: 'update', text: m.system_release_ready({ name }), target, detail: t.installed_unverified ? m.system_installed_unverified() : undefined }
-    case 'commits_behind': return { tone: 'update', text: m.system_commits_behind({ name, n: t.behind ?? 0 }) }
+    case 'on_server': return {
+      tone: 'warn', text: t.state === 'local_changes' ? m.system_local_changes_named({ name }) : m.system_manual_named({ name }),
+      target, detail,
+    }
+    case 'available':
+      // State supplies the specific wording for an available update.
+      if (t.state === 'finish') return { tone: 'update', text: m.system_finish_named({ name }), target, detail }
+      if (t.state === 'commits_behind') return { tone: 'update', text: m.system_commits_behind({ name, n: t.behind ?? 0 }) }
+      return { tone: 'update', text: m.system_release_ready({ name }), target, detail: t.installed_unverified ? m.system_installed_unverified() : undefined }
     case 'up_to_date': return { tone: 'ok', text: m.system_up_to_date_named({ name }) }
-    case 'unknown': return { tone: 'quiet', text: m.system_status_unknown_named({ name }) }
+    default: return { tone: 'quiet', text: m.system_status_unknown_named({ name }) }
+  }
+}
+
+function legacyPathAvailability(state: Target['state']): Target['availability'] {
+  switch (state) {
+    case 'release_ready': case 'commits_behind': case 'finish': return 'available'
+    case 'manual': case 'local_changes': return 'on_server'
+    default: return state
   }
 }
 

@@ -42,22 +42,21 @@ struct ComponentUpdateLine: Equatable {
 
     init(version: String?, info: UpdateTargetInfo?) {
         self.version = version
-        isUpToDate = info?.state == "up_to_date"
-        if info?.canApply == true {
+        let availability = info?.updateAvailability ?? .unknown
+        isUpToDate = availability == .upToDate
+        switch availability {
+        case .available:
             let behind = info?.behind ?? 0
             status = info?.targetVersion.map { String(localized: "\($0) available") }
                 ?? (behind > 0 ? String(localized: "\(behind) commits behind") : String(localized: "Update available"))
             tone = .accentColor
-            return
-        }
-        switch info?.state {
-        case "release_ready", "commits_behind", "finish", "manual", "local_changes":
+        case .onServer:
             (status, tone) = (String(localized: "Update on the server"), .orange)
-        case "check_failed":
+        case .checkFailed:
             (status, tone) = (String(localized: "Couldn't check for updates"), .orange)
-        case "off":
+        case .off:
             (status, tone) = (String(localized: "Update checks are off"), .secondary)
-        default:
+        case .upToDate, .unknown:
             (status, tone) = (nil, .secondary)
         }
     }
