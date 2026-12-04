@@ -2,27 +2,29 @@ import AVFoundation
 import XCTest
 @testable import TalariaKit
 
-/// The device voice Listen falls back to renders, on iOS, into audio the Listen player plays and scrubs, and leaves
-/// no render file behind (TAL-1619). Runs hosted because the render is the iOS synthesizer's, not the Mac's.
-@MainActor
+/// iOS Listen can decode the CAF written by the device-voice renderer, which removes its temporary file (TAL-1619).
 final class ListenOnDeviceSpeechTests: XCTestCase {
     func testTheDeviceVoiceRendersAudioTheListenPlayerCanPlay() async throws {
-        try XCTSkipIf(AVSpeechSynthesisVoice.speechVoices().isEmpty, "This simulator has no speech voices")
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
 
-        let rendered = expectation(description: "The device voice finished rendering")
-        var outcome: Result<Data, Error>?
-        let render = Task {
-            do { outcome = .success(try await OnDeviceSpeech.render("Talaria reads this reply aloud.", in: directory)) } catch { outcome = .failure(error) }
-            rendered.fulfill()
-        }
-        await fulfillment(of: [rendered], timeout: 10)
-        render.cancel()
+        let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 22_050, channels: 1))
+        let frames = AVAudioFrameCount(format.sampleRate)
+        let speech = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames))
+        speech.frameLength = frames
+        let samples = try XCTUnwrap(speech.floatChannelData)[0]
+        samples.update(repeating: 0.25, count: Int(frames))
+        let end = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 1))
+        end.frameLength = 0
 
-        let player = try ListenAudioPlayer(data: try XCTUnwrap(outcome, "The render never finished").get())
-        XCTAssertGreaterThan(player.duration, 0.5)
+        let audio = try await OnDeviceSpeech.render("Read this reply aloud.", in: directory) { _, receive in
+            receive(speech)
+            receive(end)
+        }
+
+        let duration = try await MainActor.run { try ListenAudioPlayer(data: audio).duration }
+        XCTAssertEqual(duration, 1, accuracy: 0.01)
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: directory.path), [])
     }
 }
