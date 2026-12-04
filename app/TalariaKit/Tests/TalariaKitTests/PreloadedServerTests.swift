@@ -72,6 +72,16 @@ final class PreloadedServerTests: XCTestCase {
         XCTAssertEqual(active(manager), "https://d.test")
     }
 
+    func testABakedURLAlreadyAddedByHandIsNeverRemovedByALaterBuild() async {
+        let manager = await manager()
+        _ = await manager.addServer(serverURLString: "https://c.test", password: "")
+        _ = await build("1", links: "c.test").apply(to: manager)
+
+        _ = await build("2", links: "d.test", name: "TAL-2").apply(to: manager)
+
+        XCTAssertEqual(Set(manager.servers.map(\.id)), ["https://a.test", "https://c.test", "https://d.test"])
+    }
+
     func testARefusedSignInAddsNothingAndReturnsTheLinkWithTheReasonOnce() async {
         let manager = await manager()
         let preloaded = build("1", links: "refuses.test")

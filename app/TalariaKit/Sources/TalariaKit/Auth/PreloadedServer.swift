@@ -25,7 +25,8 @@ public struct PreloadedServer {
     }
 
     /// Signs in to this build's server and names it after the link, once per `CFBundleVersion` whatever the outcome, and
-    /// removes the server an earlier build preloaded at another URL. Servers added any other way stay. When the server is
+    /// removes the server an earlier build preloaded at another URL. Servers added any other way stay, even when a build
+    /// bakes their URL in. When the server is
     /// not added, returns its link with the reason, for Add Server to open prefilled; nil when it was, or when there is
     /// nothing to do.
     @MainActor
@@ -51,7 +52,9 @@ public struct PreloadedServer {
             )
         }
         let earlier = defaults.string(forKey: Self.urlKey)
-        defaults.set(added.absoluteString, forKey: Self.urlKey)
+        // The test-server slot holds only an entry a preload created; signing in to one added by hand leaves it empty.
+        let created = registered == nil || registered?.id == earlier
+        defaults.set(created ? added.absoluteString : nil, forKey: Self.urlKey)
         if let earlier, earlier != added.absoluteString, let stale = authManager.servers.first(where: { $0.id == earlier }) {
             await authManager.removeServer(stale)
         }

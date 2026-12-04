@@ -99,12 +99,14 @@ class TailscaleTests(unittest.TestCase):
         self.assertEqual(pts.server_port("127.0.0.1", preferred=held), held)
 
 
-def verify_build(test, link):
-    """Runs verify-build on a test-owned IPA whose Info.plist bakes LINK in, or omits the key when LINK is None."""
+def verify_build(test, link, accepts="YES"):
+    """Runs verify-build on a test-owned IPA whose Info.plist bakes LINK in, or omits the key when LINK is None, with
+    TalariaAcceptsAddServerLinks set to ACCEPTS as Config/Dev.xcconfig does."""
     directory = Path(os.path.realpath(tempfile.mkdtemp()))
     test.addCleanup(shutil.rmtree, directory)
     ipa = directory / "Talaria Dev.ipa"
-    info = {"CFBundleVersion": "1"} | ({"TalariaPreloadedServerLink": link} if link is not None else {})
+    info = {"CFBundleVersion": "1", "TalariaAcceptsAddServerLinks": accepts} | (
+        {"TalariaPreloadedServerLink": link} if link is not None else {})
     with zipfile.ZipFile(ipa, "w") as archive:
         archive.writestr("Payload/Talaria Dev.app/Info.plist", plistlib.dumps(info, fmt=plistlib.FMT_BINARY))
     return subprocess.run([sys.executable, str(SCRIPT), "verify-build", str(ipa)], capture_output=True, text=True)
@@ -116,6 +118,11 @@ class VerifyBuildTests(unittest.TestCase):
             missing = verify_build(self, link)
             self.assertEqual(missing.returncode, 1, link)
             self.assertIn("has no TalariaPreloadedServerLink", missing.stderr)
+
+    def test_a_build_that_ignores_add_server_links_fails_with_the_reason(self):
+        ignored = verify_build(self, "talaria-branch://add-server?url=http%3A%2F%2F127.0.0.1%3A1&password=p", accepts="NO")
+        self.assertEqual(ignored.returncode, 1)
+        self.assertIn("TalariaAcceptsAddServerLinks is not YES", ignored.stderr)
 
 
 def disposable_checkout(test):

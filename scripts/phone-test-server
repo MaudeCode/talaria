@@ -14,8 +14,9 @@
       turn with an approval or clarify must be its chat's last; it stays waiting until answered on the phone.
   scripts/phone-test-server verify-build IPA
       Reads TalariaPreloadedServerLink from the IPA's Payload/*.app/Info.plist, checks /health and a password login
-      against its URL and prints the URL. Exits non-zero with the reason when the key is missing or empty, the link
-      does not parse or the server refuses (TAL-2867).
+      against its URL and prints the URL. Exits non-zero with the reason when the key is missing or empty, the build is
+      not Talaria Dev (TalariaAcceptsAddServerLinks is not YES), the link does not parse or the server refuses
+      (TAL-2867).
   scripts/phone-test-server stop STATE_DIR
       Signals only the PID recorded in STATE_DIR/server.json, waits for it to exit and deletes STATE_DIR.
 
@@ -193,9 +194,13 @@ def verify_build(ipa):
         plist = next((name for name in archive.namelist() if re.fullmatch(r"Payload/[^/]+\.app/Info\.plist", name)), None)
         if plist is None:
             raise Failure(f"{ipa} has no Payload/*.app/Info.plist")
-        link = plistlib.loads(archive.read(plist)).get("TalariaPreloadedServerLink") or ""
+        info = plistlib.loads(archive.read(plist))
+    link = info.get("TalariaPreloadedServerLink") or ""
     if not link:
         raise Failure(f"{plist} has no TalariaPreloadedServerLink; archive with --build-setting APP_PRELOADED_SERVER_LINK=<addServerLink>")
+    # The App reads a baked link only where it takes add-server links: Talaria Dev, from Config/Dev.xcconfig.
+    if info.get("TalariaAcceptsAddServerLinks") != "YES":
+        raise Failure(f"{plist}: TalariaAcceptsAddServerLinks is not YES, so the build ignores its link; archive with -xcconfig app/Config/Dev.xcconfig")
     parts = urllib.parse.urlsplit(link)
     query = urllib.parse.parse_qs(parts.query)
     url = (query.get("url") or [""])[0]
