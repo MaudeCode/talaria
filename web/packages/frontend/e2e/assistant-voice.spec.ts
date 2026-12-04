@@ -24,7 +24,7 @@ async function standIn(page: Page) {
   let view: SpeechVoice = { provider: 'elevenlabs', providers: PROVIDERS, key_supported: true, key_set: true, voice_supported: true, voice_id: 'voice-a', voice_name: 'Adam',
     model_id: 'eleven_multilingual_v2', model_options: MODELS, voice_search_available: true }
   const writes: unknown[] = [], searches: Record<string, string>[] = [], spoken: unknown[] = []
-  let refuse: Promise<void> | null = null
+  let refuse: Promise<undefined> | null = null
   await page.route('**/api/speech/voice', async (route) => {
     if (route.request().method() !== 'POST') return route.fulfill({ json: view })
     const body = route.request().postDataJSON() as Partial<SpeechVoice>
@@ -47,7 +47,7 @@ async function standIn(page: Page) {
   await page.route('https://cdn.example/**', (route) => route.fulfill({ contentType: 'audio/mpeg', body: WAV }))
   await page.route('**/api/tts', (route) => { spoken.push(route.request().postDataJSON()); return route.fulfill({ contentType: 'audio/wav', body: WAV }) })
   const played = () => page.evaluate(() => (window as unknown as { played: string[] }).played)
-  return { writes, searches, spoken, played, holdRefusal: () => { let release = () => undefined as void; refuse = new Promise((r) => { release = r }); return () => { release(); refuse = null } } }
+  return { writes, searches, spoken, played, holdRefusal: () => { const held = Promise.withResolvers<undefined>(); refuse = held.promise; return () => { held.resolve(undefined); refuse = null } } }
 }
 
 test('the assistant voice applies at once, rolls back a refusal, keeps the key hidden, and picks a voice', async ({ page, errors }, testInfo) => {

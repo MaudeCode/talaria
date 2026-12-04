@@ -7,8 +7,7 @@ import type { SidecarResult, SpeechVoice, SpeechVoiceSet, SpeechVoices, SpeechVo
 import { HttpError } from '../api/router.js'
 import { activeProfileName } from '../auth/gate.js'
 import type { RequestContext } from '../http/context.js'
-import { EnvWriteError } from '../providers/env-file.js'
-import { RuntimeCredentialError, writeRuntimeCredential } from '../providers/runtime-env.js'
+import { writeApiKey } from '../api/settings-router.js'
 import { SidecarError } from '../sidecar/client.js'
 import type { Dict } from '../config/agent-config.js'
 
@@ -83,18 +82,9 @@ export async function setSpeechVoice(ctx: RequestContext, input: SpeechVoiceSet)
 
 /** The current engine's key, through the same credential writer as Settings › Providers; it is never read back. */
 export async function setSpeechKey(ctx: RequestContext, apiKey: string | null): Promise<SpeechVoice> {
-  const key = apiKey?.trim() || null
-  if (key && /[\r\n]/.test(key)) throw new HttpError(400, 'API key must not contain newline characters.')
-  if (key && key.length < 8) throw new HttpError(400, 'API key appears too short.')
   const { key_env: envVar } = await agentVoice(ctx)
   if (!envVar) throw new HttpError(409, 'This speech engine takes no API key', { condition: 'key_unsupported' })
-  try {
-    await writeRuntimeCredential({ env: ctx.deps.config.env, sidecar: ctx.deps.sidecar, log: ctx.deps.log }, ctx.deps.isRootProfile(activeProfileName(ctx)), home(ctx), envVar, key)
-  } catch (error) {
-    if (error instanceof RuntimeCredentialError) throw new HttpError(503, error.message)
-    if (error instanceof EnvWriteError) throw new HttpError(error.status, `Failed to save API key: ${error.message}`, { condition: error.condition })
-    throw error
-  }
+  await writeApiKey(ctx, envVar, apiKey?.trim() || null)
   return speechVoice(ctx)
 }
 

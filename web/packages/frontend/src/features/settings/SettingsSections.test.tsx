@@ -488,7 +488,7 @@ describe('the browser notification permission (TAL-2146)', () => {
 it('plays a sample through the read-aloud function and stops it on a second press (TAL-2146)', async () => {
   await renderSection(<SettingsSection section="speech" />)
   await userEvent.click(await screen.findByRole('button', { name: 'Play a sample' }))
-  expect(speak).toHaveBeenCalledExactlyOnceWith('This is how replies will sound.', expect.any(Function))
+  expect(speak).toHaveBeenCalledExactlyOnceWith('This is how replies will sound.', expect.any(Function), undefined)
   await userEvent.click(screen.getByRole('button', { name: 'Stop the sample' }))
   expect(stopSpeaking).toHaveBeenCalledOnce()
   // A sample that finishes on its own puts the button back.

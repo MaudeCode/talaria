@@ -25,7 +25,7 @@ describe('speaking voice', () => {
     sidecar.respond('config.set', (params) => { config = structuredClone(params.config); writes += 1; writeFileSync(join(params.profile_home, 'config.yaml'), `# write ${String(writes)}\n`); return { ok: true as const, path: join(params.profile_home, 'config.yaml') } })
     // A fake Agent over that config and the `.env` the key writer saves: ElevenLabs keys under ELEVENLABS_API_KEY.
     sidecar.respond('tts.voice', () => {
-      const provider = String(tts().provider ?? 'edge')
+      const provider = typeof tts().provider === 'string' ? tts().provider as string : 'edge'
       const eleven = (tts().elevenlabs ?? {}) as Json
       const keyEnv = provider === 'elevenlabs' ? 'ELEVENLABS_API_KEY' : null
       const keySet = keyEnv !== null && envFile().includes(`${keyEnv}=`)
