@@ -306,6 +306,8 @@ struct ChatView: View {
     /// Talk mode's full screen is presented, and separately shown, so it can fade out before it goes (TAL-1474).
     @State private var talkFullPresented = false
     @State private var talkFullShown = false
+    /// The vertical bar's side as the full screen opened, which it keeps until it closes (TAL-2917).
+    @State private var talkBarEdge: HorizontalEdge?
     @State private var didAutoStartTalk = false
     private var hasVerticalToolbar: Bool { navigationHasVerticalToolbar == true || observedVerticalToolbar }
     /// The Duo's vertical bar inset, which the leading pane's copy of the bar mirrors.
@@ -1043,7 +1045,14 @@ struct ChatView: View {
             .navigationBarTitleDisplayMode(.inline)
             // The bar never tracks the transcript's scroll view: clear over its soft edge, opaque otherwise (TAL-968, TAL-2829).
             .adaptiveNavigationBarBackground()
-            .onToolbarVerticalEdge { observedVerticalToolbarEdge = $0 }
+            // Talk mode's full screen and the edge it sees feed each other on the Duo: covering the chat moves its
+            // bar, and a moved bar re-laid the cover's items, round and round until the watchdog killed the App
+            // (TAL-2917). The chat stops reading the edge while covered; a new reader reads it afresh once uncovered.
+            .background {
+                Color.clear
+                    .onToolbarVerticalEdge { edge in if !talkFullPresented { observedVerticalToolbarEdge = edge } }
+                    .id(talkFullPresented)
+            }
             .toolbarTitleMenu { if !isSplitPane { sessionMenuContent } }
             .toolbar {
                 // The trailing chat of two owns the system bar; the leading one draws its copy of it.
@@ -1769,6 +1778,7 @@ struct ChatView: View {
         var instant = Transaction()
         instant.disablesAnimations = true
         if wantsFull {
+            talkBarEdge = observedVerticalToolbarEdge
             withTransaction(instant) { talkFullPresented = true }
         } else if talkFullPresented {
             talkFullShown = false
@@ -1788,7 +1798,7 @@ struct ChatView: View {
     private var talkFullScreen: some View {
         NavigationStack {
             TalkModeFullScreen(talk: talk, title: displayTitle, subtitle: headerSubtitle, accentHex: talkAccentHex,
-                               hinge: windowHingeStatus, barEdge: observedVerticalToolbarEdge)
+                               hinge: windowHingeStatus, barEdge: talkBarEdge)
         }
         .environment(\.talkModeIsShown, talkFullShown)
         .presentationBackground(.clear)

@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Talk mode opens full screen on iPhone Duo without freezing.",
+      "highlight": false,
+      "components": [
+        "app"
+      ]
+    }
+  ]
+}

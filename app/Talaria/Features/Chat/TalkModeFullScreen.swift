@@ -11,7 +11,7 @@ struct TalkModeFullScreen: View {
     let subtitle: String?
     let accentHex: String
     let hinge: SessionRunMonitor.HingeStatus?
-    /// The side of the window's vertical bar, as the chat underneath reads it.
+    /// The side of the window's vertical bar, as the chat underneath read it when the full screen opened.
     let barEdge: HorizontalEdge?
 
     /// The mock's caption: 22 pt type on a 1.3 line height, scaled with Dynamic Type as `title2` is. The text style
