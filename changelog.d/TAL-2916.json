@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Talk mode no longer freezes on iPhone Duo while it thinks.",
+      "highlight": false,
+      "components": [
+        "app"
+      ]
+    }
+  ]
+}
