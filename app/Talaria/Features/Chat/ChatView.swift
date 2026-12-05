@@ -802,6 +802,9 @@ struct ChatView: View {
     /// resize each other every frame (TAL-2919).
     private var holdsLayout: Bool { holdsForegroundLayout || talkFullPresented }
 
+    /// Talk's full screen, this chat's or the one beside it, owns the bar: every chat's own items step aside.
+    private var talkHoldsBar: Bool { talkFullPresented || talk.fullScreenIsOnScreen }
+
     private var layoutInputs: ChatLayoutInputs {
         ChatLayoutInputs(
             holdsForegroundLayout: holdsLayout,
@@ -1030,7 +1033,7 @@ struct ChatView: View {
         #endif
         // Erased to keep the body's stack small; see `chatWithNavigation` (TAL-2909).
         return AnyView(chatLayout
-            .accessibilityHidden(talkFullPresented)
+            .accessibilityHidden(talkHoldsBar)
             .onChange(of: showsEmptyTranscript,
                       initial: true) { _, isEmpty in splitFilesInspector?.reportEmptyTranscript(isEmpty) }
             .onChange(of: showsFilesInspector, initial: true) { splitFilesInspector?.reportShown(showsFilesInspector) }
@@ -1047,11 +1050,10 @@ struct ChatView: View {
             }
             // Two chats show their titles inline, so neither offers the bar a title.
             .navigationTitle(isSplitPane ? "" : displayTitle)
-            .navigationBarBackButtonHidden(talkFullPresented)
+            .navigationBarBackButtonHidden(talkHoldsBar)
             .navigationBarTitleDisplayMode(.inline)
             // The bar never tracks the transcript's scroll view: clear over its soft edge, opaque otherwise (TAL-968, TAL-2829).
             .adaptiveNavigationBarBackground()
-            .overlay { talkFullScreen }
             // Talk mode's full screen and the edge it sees feed each other on the Duo: covering the chat moves its
             // bar, and a moved bar re-laid the cover's items, round and round until the watchdog killed the App
             // (TAL-2917). The chat ignores the edge while covered, except to give a full screen that opened before
@@ -1067,16 +1069,16 @@ struct ChatView: View {
                     }
                     .id(talkFullPresented)
             }
-            .toolbarTitleMenu { if !isSplitPane, !talkFullPresented { sessionMenuContent } }
+            .toolbarTitleMenu { if !isSplitPane, !talkHoldsBar { sessionMenuContent } }
             .toolbar {
                 // The trailing chat of two owns the system bar; the leading one draws its copy of it.
                 // Talk mode's full screen brings its own items to this bar.
-                let actions = secondaryChatIsBeside || talkFullPresented ? [] : chatActionButtons
+                let actions = secondaryChatIsBeside || talkHoldsBar ? [] : chatActionButtons
                 // Under Talk the title stays, unseen, so the bar keeps its height and the chat beneath never moves.
                 if !isSplitPane {
                     ToolbarItem(placement: .principal) {
-                        paneTitle.opacity(talkFullPresented ? 0 : 1).allowsHitTesting(!talkFullPresented)
-                            .accessibilityHidden(talkFullPresented)
+                        paneTitle.opacity(talkHoldsBar ? 0 : 1).allowsHitTesting(!talkHoldsBar)
+                            .accessibilityHidden(talkHoldsBar)
                     }
                 }
                 // Native toolbar metadata stays current only when each item has a static identity.
@@ -1716,7 +1718,8 @@ struct ChatView: View {
     // Each modifier stack-allocates a copy of the whole view it wraps, and the chat holds copies of this 7 KB view, so
     // the chain overflowed the iPhone's 1 MB main stack at launch; `AnyView` boxes the chat on the heap (TAL-2909).
     private var chatWithNavigation: some View {
-        withVisibility(AnyView(withSidebarChatDrop(withCompanionPage(presentedChat))))
+        // Talk's full screen covers the whole arrangement, a second chat beside this one included (TAL-2919).
+        withVisibility(AnyView(withSidebarChatDrop(withCompanionPage(presentedChat).overlay { talkFullScreen })))
             .onChange(of: splitFilesInspector?.secondaryChat != nil) { wasOpen, isOpen in
                 if wasOpen && !isOpen { viewModel.setCompanionPageHidden(false) }
                 reportFilesInspector()
