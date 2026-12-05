@@ -85,6 +85,7 @@ exports[`preserves main JSON bytes for every document namespace and run-journal 
   "agent_update_channel": "stable",
   "ignore_agent_updates": false,
   "continue_interrupted_chats": false,
+  "talk_thinking_sound": true,
   "theme": "light",
   "skin": "default",
   "font_size": "default",
