@@ -676,15 +676,18 @@ export async function setMaxTokens(store: AgentConfig, home: string, value: unkn
 export const configBoolean = (value: unknown): boolean => typeof value === 'string' ? truthy(value) : pyBool(value)
 
 /** TAL-2852: the Agent's `VOICE_DEFAULTS` (`hermes_cli/config_defaults_voice.py`) for each `voice.*` key a profile leaves out. */
-const VOICE_DEFAULTS = { silence_duration: 3.0, barge_in: true, barge_in_grace_seconds: 0.5, barge_in_threshold_multiplier: 3.0, thinking_sound: true, stop_phrases: ['stop'] }
+const VOICE_DEFAULTS = { barge_in: true, barge_in_grace_seconds: 0.5, barge_in_threshold_multiplier: 3.0, thinking_sound: true, stop_phrases: ['stop'] }
 const voiceNumber = (value: unknown, fallback: number): number => typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : fallback
 const voiceSwitch = (voice: Dict, key: 'barge_in' | 'thinking_sound'): boolean => key in voice && voice[key] !== null ? configBoolean(voice[key]) : VOICE_DEFAULTS[key]
 
-/** TAL-2852: the profile's Talk mode timing from its `voice` block; each missing or malformed key takes the Agent default. */
+/** TAL-2908: Talk mode's own end-of-speech silence; the Agent's `voice.silence_duration` tunes its local microphone loop, not Talaria's. */
+const TALK_END_OF_SPEECH_MS = 1200
+
+/** TAL-2852: the profile's Talk mode timing from its `voice` block; each missing or malformed key takes the Agent default. End of speech is Talaria's (TAL-2908). */
 export function talkTiming(config: Config): TalkTiming {
   const voice = dict(config.voice)
   return {
-    end_of_speech_ms: Math.round(voiceNumber(voice.silence_duration, VOICE_DEFAULTS.silence_duration) * 1000),
+    end_of_speech_ms: TALK_END_OF_SPEECH_MS,
     barge_in: voiceSwitch(voice, 'barge_in'),
     barge_in_grace_ms: Math.round(voiceNumber(voice.barge_in_grace_seconds, VOICE_DEFAULTS.barge_in_grace_seconds) * 1000),
     barge_in_threshold_multiplier: voiceNumber(voice.barge_in_threshold_multiplier, VOICE_DEFAULTS.barge_in_threshold_multiplier),

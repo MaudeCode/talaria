@@ -98,7 +98,7 @@
     "sync_to_insights": false,
     "tab_order": [],
     "talk": {
-      "end_of_speech_ms": 3000,
+      "end_of_speech_ms": 1200,
       "barge_in": true,
       "barge_in_grace_ms": 500,
       "barge_in_threshold_multiplier": 3.0,

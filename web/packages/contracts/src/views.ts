@@ -1256,7 +1256,7 @@ export const QuotaChipWindowSchema = z.enum(['most_constrained', 'shortest', 'lo
 export type QuotaChipWindow = z.infer<typeof QuotaChipWindowSchema>
 /** TAL-2852: the Agent's voice conversation timing (`voice.*`, defaults from its `VOICE_DEFAULTS`) for both clients' Talk mode. */
 export const TalkTimingSchema = z.object({
-  end_of_speech_ms: z.number().int().nonnegative().describe('Silence that ends a spoken turn: `voice.silence_duration` in milliseconds (default 3000).'),
+  end_of_speech_ms: z.number().int().nonnegative().describe('Silence that ends a spoken turn, in milliseconds: fixed at 1200 by Talaria, independent of the Agent `voice` block.'),
   barge_in: z.boolean().describe('Speaking while a reply plays stops it: `voice.barge_in` (default true).'),
   barge_in_grace_ms: z.number().int().nonnegative().describe('How long after a reply starts playing speech cannot stop it: `voice.barge_in_grace_seconds` in milliseconds (default 500).'),
   barge_in_threshold_multiplier: z.number().nonnegative().describe('Speech that stops a reply is this many times louder than the room: `voice.barge_in_threshold_multiplier` (default 3.0).'),

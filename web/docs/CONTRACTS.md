@@ -1196,11 +1196,12 @@ whitespace stripped, is one of the profile's `voice.stop_phrases` (Agent default
 `{ok: true, status: "suppressed", reason: "voice_stopped", session_id}`; a
 native owner applies the phrases itself and answers the same way.
 
-Every settings read and save carries `talk`, the active profile's Agent `voice`
-timing for both clients' Talk mode: `end_of_speech_ms` (`voice.silence_duration`
-× 1000), `barge_in`, `barge_in_grace_ms` (`voice.barge_in_grace_seconds` × 1000),
+Every settings read and save carries `talk`, the timing for both clients' Talk
+mode: `end_of_speech_ms`, Talaria's fixed 1200 ms whatever the Agent's
+`voice.silence_duration` says (TAL-2908), then the active profile's Agent `voice`
+timing: `barge_in`, `barge_in_grace_ms` (`voice.barge_in_grace_seconds` × 1000),
 `barge_in_threshold_multiplier` and `thinking_sound`. A missing or malformed key
-takes the Agent's `VOICE_DEFAULTS` value (3000, true, 500, 3.0, true). The
+takes the Agent's `VOICE_DEFAULTS` value (true, 500, 3.0, true). The
 retired `voice_mode_button`, `voice_continuous` and `voice_silence_ms` settings
 are ignored on read and dropped on the next save; `hide_composer_voice_mode`
 controls the Talk mode button.
