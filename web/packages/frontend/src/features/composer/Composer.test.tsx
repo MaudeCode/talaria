@@ -59,10 +59,10 @@ const decide = (extra: Record<string, CommandDecision> = {}) => vi.mocked(api.cl
 const client = (name: string, args = ''): CommandDecision => ({ kind: 'client', name, args })
 function renderComposer(session: Session | null, live: LiveTurn | null = null, onQueue: (entry: QueuedTurn) => void = noop, settings?: Settings, onEnsureSession: () => Promise<Session> = () => Promise.resolve(session!), onLocalCommand: ComposerProps['onLocalCommand'] = () => Promise.resolve(false), overrides: Partial<ComposerProps> = {}, bootstrap = DEFAULT_BOOTSTRAP) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  const tree = (turn: LiveTurn | null, record = session, shown = settings) => (
+  const tree = (turn: LiveTurn | null, record = session, shown = settings, chat?: string) => (
     <QueryClientProvider client={qc}>
       <BootstrapContext.Provider value={bootstrap}>
-        <Composer
+        <Composer key={chat}
           sessionId={record?.session_id ?? null} session={record} busy={!!turn && !isTerminal(turn.status)} streamId={turn?.streamId ?? null} settings={shown} onEnsureSession={onEnsureSession} onLocalCommand={onLocalCommand}
           terminalOpen={false} onToggleTerminal={noop} onModelChange={noop} onWorkspaceChange={noop} onToolsetsChange={noop} onReasoningChange={noop} reasoning={null}
           yolo={false} onToggleYolo={noop} queued={[]} onQueue={onQueue} onQueueChange={noop} {...overrides}
@@ -71,7 +71,9 @@ function renderComposer(session: Session | null, live: LiveTurn | null = null, o
     </QueryClientProvider>
   )
   const view = render(tree(live))
-  return { ...view, qc, rerenderWith: (turn: LiveTurn | null) => view.rerender(tree(turn)), rerenderSession: (record: Session) => view.rerender(tree(live, record)), rerenderSettings: (next: Settings) => view.rerender(tree(live, session, next)) }
+  return { ...view, qc, rerenderWith: (turn: LiveTurn | null) => view.rerender(tree(turn)), rerenderSession: (record: Session) => view.rerender(tree(live, record)), rerenderSettings: (next: Settings) => view.rerender(tree(live, session, next)),
+    // ChatPage mounts one view per chat, so a switch remounts the composer.
+    switchChat: (record: Session | null) => view.rerender(tree(null, record, settings, record?.session_id ?? 'new')) }
 }
 
 describe('Composer', () => {
@@ -1228,6 +1230,76 @@ describe('Composer', () => {
     await waitFor(() => expect(api.execCommand).toHaveBeenCalledTimes(runs))
     expect(box).toHaveValue(runs ? '' : left)
     if (changed === 'the attachments') expect(screen.getByRole('button', { name: 'Remove late.txt' })).toBeVisible()
+  })
+
+  // TAL-2922: the unsaved chat sends a command, then another chat sends while it is classified. `reopened` returns to New
+  // Chat before or after the classification is answered; the exec answer would run it if anything still acted on it.
+  async function leaveNewChatMidClassification(reopened: 'before' | 'after') {
+    const classified = deferred<CommandDecision>()
+    vi.mocked(api.classifyCommand).mockReset().mockImplementation((text) => text === '/reload-skills' ? classified.promise : Promise.resolve({ kind: 'text' }))
+    vi.mocked(api.execCommand).mockReset().mockResolvedValue({ output: 'Reloaded.' })
+    const start = deferred<Awaited<ReturnType<typeof api.startChat>>>()
+    vi.mocked(api.startChat).mockReturnValueOnce(start.promise)
+    vi.mocked(showToast).mockClear()
+    const ensure = vi.fn(() => new Promise<Session>(noop))
+    const onQueue = vi.fn()
+    // Slash text turns the box into the palette's combobox; the id names it in every state.
+    const box = () => document.querySelector<HTMLTextAreaElement>('#msg')!
+    const view = renderComposer(null, null, onQueue, undefined, ensure, undefined, { newChatKey: 'default\0' })
+    fireEvent.change(box(), { target: { value: '/reload-skills' } })
+    fireEvent.keyDown(box(), { key: 'Enter' })
+    view.switchChat({ ...writable, is_streaming: false })
+    await userEvent.type(box(), 'Hello there{Enter}')
+    await waitFor(() => expect(api.startChat).toHaveBeenCalledWith(expect.objectContaining({ session_id: 's1', message: 'Hello there' })))
+    await userEvent.type(box(), 'newer draft')
+    if (reopened === 'before') {
+      view.switchChat(null)
+      await waitFor(() => expect(box()).toHaveValue('/reload-skills'))
+      await userEvent.type(box(), ' now')
+    }
+    await act(async () => { classified.resolve({ kind: 'exec', name: 'reload-skills', args: '' }); await classified.promise })
+    if (reopened === 'after') {
+      expect(box()).toHaveValue('newer draft')
+      view.switchChat(null)
+    }
+    await act(async () => { start.resolve({ stream_id: 'run', session_id: 's1' }); await start.promise })
+    return { view, box, ensure, onQueue }
+  }
+
+  it.each(['after', 'before'] as const)('returns a New Chat command to that New Chat, reopened %s its late decision, and runs nothing (TAL-2922)', async (reopened) => {
+    const { box, ensure, onQueue } = await leaveNewChatMidClassification(reopened)
+    await waitFor(() => expect(box()).toHaveValue(reopened === 'after' ? '/reload-skills' : '/reload-skills now'))
+    expect(api.execCommand).not.toHaveBeenCalled()
+    expect(api.startChat).toHaveBeenCalledOnce()
+    expect(ensure).not.toHaveBeenCalled()
+    expect(onQueue).not.toHaveBeenCalled()
+    expect(showToast).not.toHaveBeenCalled()
+  })
+
+  it('sends a returned New Chat command once through the normal path, and returns it no more (TAL-2922)', async () => {
+    const { view, box } = await leaveNewChatMidClassification('after')
+    await waitFor(() => expect(box()).toHaveValue('/reload-skills'))
+    fireEvent.keyDown(box(), { key: 'Enter' })
+    await waitFor(() => expect(api.execCommand).toHaveBeenCalledOnce())
+    expect(box()).toHaveValue('')
+    view.switchChat({ ...writable, is_streaming: false })
+    view.switchChat(null)
+    expect(box()).toHaveValue('')
+  })
+
+  // TAL-2922: a chat left mid-classification keeps its stored draft and shows no error for the classification it cancelled.
+  it('shows no error when a chat closes while its text is being classified (TAL-2922)', async () => {
+    vi.mocked(api.classifyCommand).mockReset().mockReturnValue(new Promise<CommandDecision>(noop))
+    vi.mocked(showToast).mockClear()
+    const view = renderComposer({ ...writable, is_streaming: false })
+    const box = () => document.querySelector<HTMLTextAreaElement>('#msg')!
+    fireEvent.change(box(), { target: { value: '/reload-skills' } })
+    fireEvent.keyDown(box(), { key: 'Enter' })
+    await waitFor(() => expect(api.classifyCommand).toHaveBeenCalled())
+    view.switchChat({ ...writable, session_id: 's2', is_streaming: false })
+    view.switchChat({ ...writable, is_streaming: false })
+    await waitFor(() => expect(box()).toHaveValue('/reload-skills'))
+    expect(showToast).not.toHaveBeenCalled()
   })
 
   it('keeps the draft when classifying fails, and never replays a start whose outcome is unknown (TAL-1927)', async () => {

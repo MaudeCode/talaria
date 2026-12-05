@@ -112,6 +112,8 @@ export interface ComposerProps {
   /** TAL-2855: Talk mode's full-screen title and workspace line, as the chat header shows them. */
   talkTitle?: string | undefined
   talkWorkspace?: string | null | undefined
+  /** TAL-2922: the unsaved chat's profile and project; text it was classifying when it closed comes back to it here. */
+  newChatKey?: string | undefined
 }
 
 interface RoomComposerProps {
@@ -199,7 +201,7 @@ export function Composer(input: ComposerProps | RoomComposerProps) {
     terminalOpen: false, onToggleTerminal: unusedChatControl, onModelChange: unusedChatControl, onWorkspaceChange: unusedChatControl, onToolsetsChange: unusedChatControl,
     onReasoningChange: unusedChatControl, reasoning: null, yolo: false, onToggleYolo: unusedChatControl, queued: [], onQueue: unusedChatControl, onQueueChange: unusedChatControl,
     locked: !input.room.canSend }
-  const { sessionId, session, busy, streamId, settings, onEnsureSession, onLocalCommand, terminalOpen, onToggleTerminal, onModelChange, onWorkspaceChange, onNewWorktreeChat, onRemoveWorktree, onToolsetsChange, onExecutionModeChange, onReasoningChange, reasoning, reasoningLevels, reasoningSupported = true, speed, pendingChoices, locked = false, yolo, onToggleYolo, queued, onQueue, onQueueChange, clarify, notices = EMPTY_NOTICES, liveStatusHidden = false, talkTitle, talkWorkspace } = props
+  const { sessionId, session, busy, streamId, settings, onEnsureSession, onLocalCommand, terminalOpen, onToggleTerminal, onModelChange, onWorkspaceChange, onNewWorktreeChat, onRemoveWorktree, onToolsetsChange, onExecutionModeChange, onReasoningChange, reasoning, reasoningLevels, reasoningSupported = true, speed, pendingChoices, locked = false, yolo, onToggleYolo, queued, onQueue, onQueueChange, clarify, notices = EMPTY_NOTICES, liveStatusHidden = false, talkTitle, talkWorkspace, newChatKey } = props
   const bootstrap = useBootstrap()
   const launchBackground = useStartBackground()
   const room = props.room
@@ -210,6 +212,8 @@ export function Composer(input: ComposerProps | RoomComposerProps) {
   // identity is known they wait under the selected session's id; the empty chat's tray ends with this composer.
   const [unsavedTray] = useState(() => `unsaved:${randomHex()}`)
   const trayId = localStateId ?? (sessionId ? `session:${sessionId}` : unsavedTray)
+  // Returned text reaches a chat's composer by its id; the unsaved chat's, by its profile and project.
+  const returnId = sessionId ?? (!room && newChatKey !== undefined ? `new:${newChatKey}` : null)
   const [files, setFiles] = useStagedFiles(trayId, sessionId)
   useLayoutEffect(() => {
     if (!sessionId || !localStateId) return
@@ -594,19 +598,19 @@ export function Composer(input: ComposerProps | RoomComposerProps) {
 
   // Returned turns keep their existing behavior; selection quotes preserve the exact draft and cursor.
   useLayoutEffect(() => {
-    if (!sessionId) return
+    if (!returnId) return
     const scope = getStreamContext()
-    return onReturnToComposer(sessionId, (returned, kind, attachments) => {
+    return onReturnToComposer(returnId, (returned, kind, attachments) => {
       if (kind === 'quote') {
         const el = textarea.current
-        if (!el || readOnly || clarify || draftIdentity !== localStateId || scope !== getStreamContext()) return
+        if (!el || !sessionId || readOnly || clarify || draftIdentity !== localStateId || scope !== getStreamContext()) return
         dropDictation()
         setDictating(false)
         quoteCursor.current = draftCursor(el, lastCursor.current, sessionId)
         setText((prev) => `${prev}${prev ? '\n\n' : ''}${returned}`)
       } else {
         setText((prev) => (prev.trim() ? `${prev.replace(/\s+$/, '')}\n\n${returned}` : returned))
-        if (attachments?.length) {
+        if (attachments?.length && sessionId) {
           const restored: PendingFile[] = attachments.flatMap(({ path, rollback_token: _receipt, ...attachment }) => {
             if (!path) return []
             const filename = attachment.filename ?? attachment.name ?? path
@@ -624,7 +628,7 @@ export function Composer(input: ComposerProps | RoomComposerProps) {
         textarea.current?.focus()
       }
     })
-  }, [sessionId, readOnly, clarify, draftIdentity, localStateId, dropDictation, setFiles])
+  }, [returnId, sessionId, readOnly, clarify, draftIdentity, localStateId, dropDictation, setFiles])
 
   // TAL-1915: a long paste's chip gives its text back at the cursor; the remove path rolls its upload back.
   const editPaste = (key: string) => {
@@ -756,9 +760,16 @@ export function Composer(input: ComposerProps | RoomComposerProps) {
       // TAL-1927: the server decides what the text does. A decision that arrives after the chat changed, or after the draft's
       // text or attachments changed, acts on nothing; the draft stays for the user to send again.
       const decisionScope = getStreamContext()
+      // TAL-2922: the unsaved chat has no stored draft, so text it closed on goes back to that New Chat to send again. A
+      // closed composer's cancelled classification is no error to show.
+      const closedUnsaved = () => {
+        if (sessionId || !returnId || textarea.current || decisionScope !== getStreamContext()) return false
+        returnToComposer(returnId, text)
+        return true
+      }
       let decision: CommandDecision
-      try { decision = await commandDecision.decide(value) } catch (e) { showErrorToast(e); return }
-      if (decisionScope !== getStreamContext() || textarea.current?.value.trim() !== value || stagedFiles(trayId) !== files) return
+      try { decision = await commandDecision.decide(value) } catch (e) { if (!closedUnsaved() && textarea.current) showErrorToast(e); return }
+      if (closedUnsaved() || decisionScope !== getStreamContext() || textarea.current?.value.trim() !== value || stagedFiles(trayId) !== files) return
       // TAL-314: a command Web cannot run shows the server's message and keeps the text.
       if (decision.kind === 'unsupported') { showToast(decision.message, 3000); return }
       // TAL-561: a command the server runs shows its output behind a composer chip; it never reaches the model.
