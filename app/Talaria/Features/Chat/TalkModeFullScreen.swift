@@ -28,7 +28,7 @@ struct TalkModeFullScreen: View {
         .background(Color(.systemBackground))
         .modifier(TalkModeEntrance())
         .modifier(TalkModeMotion())
-        .toolbar { if barEdge != nil { barItems } }
+        .modifier(TalkModeBarItems(talk: talk, hasBar: barEdge != nil))
     }
 
 
@@ -177,10 +177,23 @@ struct TalkModeFullScreen: View {
             TalkModeRoundButton(kind: .end, isMuted: false, size: 64) { talk.end() }
         }
     }
+}
 
-    /// Show chat and Mute share one glass, End stands apart in red: the Duo mock's bar.
+/// Show chat and Mute share one glass, End stands apart in red: the Duo mock's bar. Its own modifier on only the
+/// controller and whether a bar exists, with Talk mode's state read inside the Mute item, so the chat's redraws (a
+/// turn's tokens, its new title) and the turn's states leave the bar alone and only Mute's own content changes, on
+/// muting: each rebuild beside a Live Activity in the Duo's vertical island sent UIKit's bar layout round in a loop
+/// until the watchdog killed the App (TAL-2916).
+private struct TalkModeBarItems: ViewModifier {
+    let talk: TalkModeController
+    let hasBar: Bool
+
+    func body(content: Content) -> some View {
+        content.toolbar { if hasBar { items } }
+    }
+
     @ToolbarContentBuilder
-    private var barItems: some ToolbarContent {
+    private var items: some ToolbarContent {
         if #available(iOS 27.1, *) {
             // The mock rests these at the bar's far end, where the chat keeps Notifications (`.bottomBar`).
             ToolbarItem(placement: .bottomBar) {
@@ -189,18 +202,8 @@ struct TalkModeFullScreen: View {
             }
             .axisBehavior(.verticalPreferred)
             ToolbarItem(placement: .bottomBar) {
-                // Muted fills the item, as the round Mute button fills on the iPhone.
-                Group {
-                    if talk.state == .muted {
-                        TalkModeActionButton(kind: .mute, isMuted: true) { talk.toggleMute() }
-                            .buttonStyle(.borderedProminent)
-                            .tint(TalkModePalette.mutedButton(colorScheme))
-                            .foregroundStyle(colorScheme == .dark ? Color.black : Color.white)
-                    } else {
-                        TalkModeActionButton(kind: .mute, isMuted: false) { talk.toggleMute() }
-                    }
-                }
-                .modifier(TalkModeEntrance(rises: false))
+                TalkModeBarMuteButton(talk: talk)
+                    .modifier(TalkModeEntrance(rises: false))
             }
             .axisBehavior(.verticalPreferred)
             ToolbarSpacer(.fixed, placement: .bottomBar)
@@ -211,6 +214,24 @@ struct TalkModeFullScreen: View {
                     .modifier(TalkModeEntrance(rises: false))
             }
             .axisBehavior(.verticalPreferred)
+        }
+    }
+}
+
+/// The bar's Mute; muted fills the item, as the round Mute button fills on the iPhone.
+private struct TalkModeBarMuteButton: View {
+    let talk: TalkModeController
+
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        if talk.state == .muted {
+            TalkModeActionButton(kind: .mute, isMuted: true) { talk.toggleMute() }
+                .buttonStyle(.borderedProminent)
+                .tint(TalkModePalette.mutedButton(colorScheme))
+                .foregroundStyle(TalkModePalette.mutedGlyph(colorScheme))
+        } else {
+            TalkModeActionButton(kind: .mute, isMuted: false) { talk.toggleMute() }
         }
     }
 }
@@ -293,7 +314,7 @@ struct TalkModeRoundButton: View {
     private var foreground: Color {
         switch kind {
         case .end: .white
-        case .mute where isMuted: colorScheme == .dark ? .black : .white
+        case .mute where isMuted: TalkModePalette.mutedGlyph(colorScheme)
         case .showChat, .fullScreen, .mute: Color(.label)
         }
     }
@@ -310,6 +331,9 @@ enum TalkModePalette {
     static func mutedButton(_ scheme: ColorScheme) -> Color {
         Color(UIColor.systemGray6.resolvedColor(with: UITraitCollection(userInterfaceStyle: scheme == .dark ? .light : .dark)))
     }
+
+    /// The glyph on Muted's Mute button.
+    static func mutedGlyph(_ scheme: ColorScheme) -> Color { scheme == .dark ? .black : .white }
 }
 
 /// Shows its content from the start while it fits, and its end once it does not: the newest lines of a caption, the
