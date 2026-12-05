@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Talaria Web's log now warns at startup when a malloc arena setting on Linux may have left the server without its memory cap, naming the setting to review.",
+      "highlight": false,
+      "components": [
+        "web"
+      ]
+    }
+  ]
+}
