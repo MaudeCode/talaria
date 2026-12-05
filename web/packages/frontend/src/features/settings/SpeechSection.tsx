@@ -1,6 +1,6 @@
 import { useContext, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { AudioWaveform, Cpu, Gauge, MicVocal, Play, Repeat, Square, Volume2 } from 'lucide-react'
+import { AudioWaveform, Cpu, Gauge, Hourglass, MicVocal, Play, Repeat, Square, Volume2 } from 'lucide-react'
 import { m } from '../../paraglide/messages.js'
 import { Slider } from '../../ui/Field'
 import { Select } from '../../ui/Select'
@@ -65,7 +65,7 @@ function SampleButton() {
   return slots?.actions ? createPortal(<SampleToggle label={m.settings_tts_sample_play()} />, slots.actions) : null
 }
 
-/** Read-aloud and auto-read are server settings, the assistant voice the Agent's; engine, voice, rate and pitch belong to this device. */
+/** Read-aloud, auto-read and Talk mode's thinking sound are server settings, the assistant voice the Agent's; engine, voice, rate and pitch belong to this device. */
 export function SpeechSection() {
   const { settings } = useSettingField(['tts_enabled', 'tts_auto_read'])
   const engines = useTtsEngines()
@@ -87,6 +87,10 @@ export function SpeechSection() {
         <SettingToggle label={m.settings_label_tts_auto_read()} settingKey="tts_auto_read" hint={m.settings_desc_tts_auto_read()} icon={Repeat} />
       </SettingsGroup>
       <AssistantVoiceGroup sample={<SampleToggle engine={ASSISTANT_ENGINE} label={m.settings_speech_sample_assistant()} />} />
+      {/* TAL-2915: the server ships this switch as `talk.thinking_sound`, Talk mode's tone while the Agent works. */}
+      <SettingsGroup id="talk-mode" title={m.talk_mode()}>
+        <SettingToggle label={m.settings_label_talk_thinking_sound()} settingKey="talk_thinking_sound" fallback icon={Hourglass} />
+      </SettingsGroup>
       <SettingsGroup id="voice-device" title={m.settings_group_voice_device()}>
         <SettingRow label={m.settings_label_tts_engine()} htmlFor="settingsTtsEngine" icon={Cpu}>
           {/* §12: three engines or fewer side by side, more in a select. */}

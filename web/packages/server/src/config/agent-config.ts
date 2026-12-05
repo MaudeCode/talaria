@@ -676,22 +676,24 @@ export async function setMaxTokens(store: AgentConfig, home: string, value: unkn
 export const configBoolean = (value: unknown): boolean => typeof value === 'string' ? truthy(value) : pyBool(value)
 
 /** TAL-2852: the Agent's `VOICE_DEFAULTS` (`hermes_cli/config_defaults_voice.py`) for each `voice.*` key a profile leaves out. */
-const VOICE_DEFAULTS = { barge_in: true, barge_in_grace_seconds: 0.5, barge_in_threshold_multiplier: 3.0, thinking_sound: true, stop_phrases: ['stop'] }
+const VOICE_DEFAULTS = { barge_in: true, barge_in_grace_seconds: 0.5, barge_in_threshold_multiplier: 3.0, stop_phrases: ['stop'] }
 const voiceNumber = (value: unknown, fallback: number): number => typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : fallback
-const voiceSwitch = (voice: Dict, key: 'barge_in' | 'thinking_sound'): boolean => key in voice && voice[key] !== null ? configBoolean(voice[key]) : VOICE_DEFAULTS[key]
 
 /** TAL-2908: Talk mode's own end-of-speech silence; the Agent's `voice.silence_duration` tunes its local microphone loop, not Talaria's. */
 const TALK_END_OF_SPEECH_MS = 1200
 
-/** TAL-2852: the profile's Talk mode timing from its `voice` block; each missing or malformed key takes the Agent default. End of speech is Talaria's (TAL-2908). */
-export function talkTiming(config: Config): TalkTiming {
+/**
+ * TAL-2852: the profile's Talk mode timing from its `voice` block; each missing or malformed key takes the Agent default.
+ * End of speech (TAL-2908) and the thinking tone (TAL-2915, the `talk_thinking_sound` setting) are Talaria's.
+ */
+export function talkTiming(config: Config, thinkingSound: boolean): TalkTiming {
   const voice = dict(config.voice)
   return {
     end_of_speech_ms: TALK_END_OF_SPEECH_MS,
-    barge_in: voiceSwitch(voice, 'barge_in'),
+    barge_in: 'barge_in' in voice && voice.barge_in !== null ? configBoolean(voice.barge_in) : VOICE_DEFAULTS.barge_in,
     barge_in_grace_ms: Math.round(voiceNumber(voice.barge_in_grace_seconds, VOICE_DEFAULTS.barge_in_grace_seconds) * 1000),
     barge_in_threshold_multiplier: voiceNumber(voice.barge_in_threshold_multiplier, VOICE_DEFAULTS.barge_in_threshold_multiplier),
-    thinking_sound: voiceSwitch(voice, 'thinking_sound'),
+    thinking_sound: thinkingSound,
   }
 }
 

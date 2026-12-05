@@ -3785,12 +3785,36 @@ describe('speech settings', () => {
       writeFileSync(join(other.state, 'config.yaml'), '# seed\n')
       configs.set(other.state, { voice: { silence_duration: 3.0, barge_in: false, barge_in_grace_seconds: 0.2, barge_in_threshold_multiplier: 4.5, thinking_sound: 'off' } })
       other.deps.agentConfig.invalidate()
-      expect((await json(await other.get('/api/settings'))).talk).toEqual({ end_of_speech_ms: 1200, barge_in: false, barge_in_grace_ms: 200, barge_in_threshold_multiplier: 4.5, thinking_sound: false })
+      expect((await json(await other.get('/api/settings'))).talk).toEqual({ end_of_speech_ms: 1200, barge_in: false, barge_in_grace_ms: 200, barge_in_threshold_multiplier: 4.5, thinking_sound: true })
       configs.set(other.state, { voice: { silence_duration: 0.4 } })
       writeFileSync(join(other.state, 'config.yaml'), '# edited\n')
       other.deps.agentConfig.invalidate()
       expect((await json(await other.get('/api/settings'))).talk).toEqual({ end_of_speech_ms: 1200, barge_in: true, barge_in_grace_ms: 500, barge_in_threshold_multiplier: 3, thinking_sound: true })
       expect(readFileSync(join(other.state, 'config.yaml'), 'utf8')).toBe('# edited\n')
+    } finally { await other.close() }
+  })
+})
+
+describe('Talk mode thinking sound (TAL-2915)', () => {
+  it('ships Talaria\'s own talk_thinking_sound as talk.thinking_sound, whatever the profile\'s voice.thinking_sound, and never writes config.yaml', async () => {
+    const sidecar = new FakeSidecar()
+    const other = await bootTestServer({ sidecar })
+    try {
+      const configs = fakeConfigStore(sidecar)
+      writeFileSync(join(other.state, 'config.yaml'), '# seed\n')
+      configs.set(other.state, { voice: { thinking_sound: true } })
+      other.deps.agentConfig.invalidate()
+      const initial = await json(await other.get('/api/settings'))
+      expect(initial).toMatchObject({ talk_thinking_sound: true, talk: { thinking_sound: true } })
+      const saved = await json(await post(other, '/api/settings', { talk_thinking_sound: false }))
+      expect(saved).toMatchObject({ talk_thinking_sound: false, talk: { thinking_sound: false } })
+      expect(await json(await other.get('/api/settings'))).toMatchObject({ talk_thinking_sound: false, talk: { thinking_sound: false } })
+      expect(JSON.parse(readFileSync(join(other.state, 'settings.json'), 'utf8'))).toMatchObject({ talk_thinking_sound: false })
+      configs.set(other.state, { voice: { thinking_sound: false } })
+      other.deps.agentConfig.invalidate()
+      await post(other, '/api/settings', { talk_thinking_sound: true })
+      expect((await json(await other.get('/api/settings'))).talk).toMatchObject({ thinking_sound: true })
+      expect(readFileSync(join(other.state, 'config.yaml'), 'utf8')).toBe('# seed\n')
     } finally { await other.close() }
   })
 })

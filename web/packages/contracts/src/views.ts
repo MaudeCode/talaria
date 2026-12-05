@@ -1260,7 +1260,7 @@ export const TalkTimingSchema = z.object({
   barge_in: z.boolean().describe('Speaking while a reply plays stops it: `voice.barge_in` (default true).'),
   barge_in_grace_ms: z.number().int().nonnegative().describe('How long after a reply starts playing speech cannot stop it: `voice.barge_in_grace_seconds` in milliseconds (default 500).'),
   barge_in_threshold_multiplier: z.number().nonnegative().describe('Speech that stops a reply is this many times louder than the room: `voice.barge_in_threshold_multiplier` (default 3.0).'),
-  thinking_sound: z.boolean().describe('Play the thinking tone while the Agent works: `voice.thinking_sound` (default true).'),
+  thinking_sound: z.boolean().describe('Play the thinking tone while the Agent works: the `talk_thinking_sound` setting (TAL-2915, default true), independent of the Agent `voice.thinking_sound`.'),
 })
 export type TalkTiming = z.infer<typeof TalkTimingSchema>
 export const SettingsSchema = z.looseObject({
@@ -1268,6 +1268,7 @@ export const SettingsSchema = z.looseObject({
   kanban_pinned_boards: KanbanPinnedBoardsSchema.optional().describe('TAL-1851: replace the active profile ordered board pins; stored in Talaria settings, independently of the Agent.'),
   bot_name: z.string().optional(), default_model: z.string().optional(), default_workspace: z.string().optional(), language: z.string().optional(), send_key: z.string().optional(), font_size: z.string().optional(),
   full_width_chat: z.boolean().optional(), chat_width: z.enum(['comfortable', 'wide', 'full']).optional(), auto_scroll_follow: z.boolean().optional(), render_user_markdown: z.boolean().optional(), chat_activity_display_mode: z.string().optional(), default_message_mode: z.string().optional(),
+  talk_thinking_sound: z.boolean().optional().describe('TAL-2915: Talk mode plays its thinking tone while the Agent works (default true); the server ships it as `talk.thinking_sound`.'),
   fade_text_effect: z.boolean().optional().describe('TAL-2148: fade the streaming reply\'s new words in (default true); clients skip code and honour reduced motion.'),
   explain_approvals: z.boolean().optional().describe('TAL-2022: approval cards show an AI summary of what the command does (default false); off, the server generates none and sends no `explanation`. Changing it needs an owner session.'),
   show_tool_lookups: z.boolean().optional().describe('TAL-2331: show the Agent\'s `tool_search` and `tool_describe` calls in the transcript (default false); off, the server marks them `hidden`.'),

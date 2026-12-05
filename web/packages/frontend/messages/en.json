@@ -2949,6 +2949,7 @@
 	"settings_label_status_chip_current_action": "Current action in status",
 	"settings_label_summarize_updates_automatically": "Summarize updates with AI",
 	"settings_label_sync_insights": "Add Talaria chats to the Agent’s insights",
+	"settings_label_talk_thinking_sound": "Thinking sound",
 	"settings_label_terminal_auto_expand": "Auto-expand terminal on output",
 	"settings_label_terminal_screen_reader": "Terminal screen reader mode",
 	"settings_label_theme": "Theme",

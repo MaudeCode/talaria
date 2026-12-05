@@ -552,6 +552,10 @@
                             "default_message_mode": {
                               "type": "string"
                             },
+                            "talk_thinking_sound": {
+                              "type": "boolean",
+                              "description": "TAL-2915: Talk mode plays its thinking tone while the Agent works (default true); the server ships it as `talk.thinking_sound`."
+                            },
                             "fade_text_effect": {
                               "type": "boolean",
                               "description": "TAL-2148: fade the streaming reply's new words in (default true); clients skip code and honour reduced motion."
@@ -867,7 +871,7 @@
                                 },
                                 "thinking_sound": {
                                   "type": "boolean",
-                                  "description": "Play the thinking tone while the Agent works: `voice.thinking_sound` (default true)."
+                                  "description": "Play the thinking tone while the Agent works: the `talk_thinking_sound` setting (TAL-2915, default true), independent of the Agent `voice.thinking_sound`."
                                 }
                               },
                               "required": [
@@ -123956,6 +123960,10 @@
                     "default_message_mode": {
                       "type": "string"
                     },
+                    "talk_thinking_sound": {
+                      "type": "boolean",
+                      "description": "TAL-2915: Talk mode plays its thinking tone while the Agent works (default true); the server ships it as `talk.thinking_sound`."
+                    },
                     "fade_text_effect": {
                       "type": "boolean",
                       "description": "TAL-2148: fade the streaming reply's new words in (default true); clients skip code and honour reduced motion."
@@ -124271,7 +124279,7 @@
                         },
                         "thinking_sound": {
                           "type": "boolean",
-                          "description": "Play the thinking tone while the Agent works: `voice.thinking_sound` (default true)."
+                          "description": "Play the thinking tone while the Agent works: the `talk_thinking_sound` setting (TAL-2915, default true), independent of the Agent `voice.thinking_sound`."
                         }
                       },
                       "required": [
@@ -124553,6 +124561,10 @@
                     "default_message_mode": {
                       "type": "string"
                     },
+                    "talk_thinking_sound": {
+                      "type": "boolean",
+                      "description": "TAL-2915: Talk mode plays its thinking tone while the Agent works (default true); the server ships it as `talk.thinking_sound`."
+                    },
                     "fade_text_effect": {
                       "type": "boolean",
                       "description": "TAL-2148: fade the streaming reply's new words in (default true); clients skip code and honour reduced motion."
@@ -124868,7 +124880,7 @@
                         },
                         "thinking_sound": {
                           "type": "boolean",
-                          "description": "Play the thinking tone while the Agent works: `voice.thinking_sound` (default true)."
+                          "description": "Play the thinking tone while the Agent works: the `talk_thinking_sound` setting (TAL-2915, default true), independent of the Agent `voice.thinking_sound`."
                         }
                       },
                       "required": [

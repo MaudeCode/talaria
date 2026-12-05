@@ -130,6 +130,7 @@ struct SpeechSettingsView: View {
                 }
             }
             AssistantVoiceSection(server: server, canManage: authManager.canManageServer(on: server))
+            ServerSettingsSections(page: .talkMode)
         }
     }
 }

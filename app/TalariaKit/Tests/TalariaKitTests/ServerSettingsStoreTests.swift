@@ -162,7 +162,7 @@ final class ServerSettingsStoreTests: XCTestCase {
     }
 
     private enum Choice: CaseIterable {
-        case approval, channel, maximum, noLimit, botName, continueChats, toolLookups, callDetails, currentCall
+        case approval, channel, maximum, noLimit, botName, continueChats, toolLookups, callDetails, currentCall, thinkingSound
         var key: String {
             switch self {
             case .botName: "bot_name"
@@ -170,6 +170,7 @@ final class ServerSettingsStoreTests: XCTestCase {
             case .toolLookups: "show_tool_lookups"
             case .callDetails: "activity_call_details"
             case .currentCall: "live_activity_current_tool"
+            case .thinkingSound: "talk_thinking_sound"
             case .approval: "agent_approvals"
             case .channel: "update_channel"
             case .maximum, .noLimit: "max_tokens"
@@ -179,7 +180,7 @@ final class ServerSettingsStoreTests: XCTestCase {
             switch self {
             case .botName: .string("Assistant")
             case .continueChats, .toolLookups: .bool(true)
-            case .approval, .callDetails, .currentCall: .bool(false)
+            case .approval, .callDetails, .currentCall, .thinkingSound: .bool(false)
             case .channel: .string("nightly")
             case .maximum: .number(4096)
             case .noLimit: .null
@@ -193,6 +194,7 @@ final class ServerSettingsStoreTests: XCTestCase {
             case .toolLookups: .bool(store.settings?.toolCallSettings[.showToolLookups] ?? false)
             case .callDetails: .bool(store.settings?.activityCallDetails ?? true)
             case .currentCall: .bool(store.settings?.liveActivityCurrentTool ?? true)
+            case .thinkingSound: .bool(store.settings?.talkThinkingSound ?? true)
             case .approval: .bool(store.settings?.agentApprovals ?? false)
             case .channel: .string(store.settings?.updateChannel ?? "")
             case .maximum, .noLimit: store.settings?.maxTokens.map { .number(Double($0)) } ?? .null
@@ -206,6 +208,7 @@ final class ServerSettingsStoreTests: XCTestCase {
             case .toolLookups: store.setToolCallSetting(.showToolLookups, true)
             case .callDetails: store.setActivityCallDetails(false)
             case .currentCall: store.setLiveActivityCurrentTool(false)
+            case .thinkingSound: store.setTalkThinkingSound(false)
             case .approval: store.setAgentApprovals(false)
             case .channel: store.setUpdateChannel("nightly")
             case .maximum: store.setMaxTokensText("4096")!

@@ -22,7 +22,7 @@ struct ServerSettingsScope<Content: View>: View {
 /// Extends SettingsSection and its shared control rows for the server-owned preferences.
 struct ServerSettingsSections: View {
     /// `titles` (System's Server behavior rows) and `liveActivity` are rows inside another page's section; the rest bring their own sections.
-    enum Page { case tools, limits, titles, updates, toolCalls, liveActivity }
+    enum Page { case tools, limits, titles, updates, toolCalls, liveActivity, talkMode }
     let page: Page
     @Environment(ServerSettingsStore.self) private var store: ServerSettingsStore?
     @Environment(\.settingsScrollAnchor) private var scrollAnchor
@@ -85,6 +85,13 @@ struct ServerSettingsSections: View {
                 toolCallsSection(String(localized: "Around the chat"), settings, [
                     (.statusChipCurrentAction, "ellipsis.bubble"), (.turnSummary, "text.badge.checkmark"), (.explainApprovals, "text.bubble")
                 ])
+            case .talkMode:
+                if let value = settings.talkThinkingSound {
+                    SettingsSection(title: SettingsIndex.speechTalkThinkingSound.section) {
+                        toggle(SettingsIndex.speechTalkThinkingSound.titleResource, "hourglass", \.talkThinkingSound, value,
+                               SettingsIndex.speechTalkThinkingSound.id, store.setTalkThinkingSound)
+                    }
+                }
             case .liveActivity:
                 // TAL-2341: off, Live Activities and push alerts name no call.
                 if let value = settings.liveActivityCurrentTool {
@@ -206,6 +213,7 @@ struct ServerSettingsSections: View {
         case (.updates, .systemWebChannel): available = settings?.updateChannel != nil && settings?.updateChannels != nil
         case (.updates, .systemAgentChannel): available = settings?.agentUpdateChannel != nil
         case (.updates, .systemIgnoreAgentUpdates): available = settings?.ignoreAgentUpdates != nil
+        case (.talkMode, .speechTalkThinkingSound): available = settings?.talkThinkingSound != nil
         default: return nil
         }
         return available ? nil : entry

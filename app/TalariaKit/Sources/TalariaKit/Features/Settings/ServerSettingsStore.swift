@@ -258,6 +258,11 @@ public final class ServerSettingsStore {
     public func setContinueInterruptedChats(_ value: Bool) -> Task<Void, Never> {
         save("continue_interrupted_chats", \.continueInterruptedChats, value)
     }
+    /// TAL-2915: the next Talk mode conversation reads it back as `talk.thinkingSound`.
+    @discardableResult
+    public func setTalkThinkingSound(_ value: Bool) -> Task<Void, Never> {
+        save("talk_thinking_sound", \.talkThinkingSound, value)
+    }
     /// TAL-2331, TAL-2341: the server applies this switch to the transcripts it sends, so open chats reread theirs once the
     /// save settles.
     @discardableResult

@@ -102,6 +102,7 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
     [key('notify_on_update_available'), m.settings_label_notify_update_available, key('web_push')],
   ]),
   ...rows('speech', m.settings_group_read_aloud, 'interface', [[key('tts_enabled'), m.settings_label_tts], [key('tts_auto_read'), m.settings_label_tts_auto_read]]),
+  ...rows('speech', m.talk_mode, 'interface', [[key('talk_thinking_sound'), m.settings_label_talk_thinking_sound]]),
   ...rows('speech', m.settings_group_voice_device, 'device', [
     ['settingsTtsEngine', m.settings_label_tts_engine], ['settingsTtsVoice', m.settings_label_tts_voice, 'settingsTtsEngine'], ['settingsTtsRate', m.settings_label_tts_rate], ['settingsTtsPitch', m.settings_label_tts_pitch],
   ]),

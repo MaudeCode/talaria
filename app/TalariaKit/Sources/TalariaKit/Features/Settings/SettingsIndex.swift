@@ -69,6 +69,7 @@ public enum SettingsIndex: String, CaseIterable, Identifiable, Sendable {
     case speechAssistantKey = "settings-speech-assistant-key"
     case speechAssistantVoice = "settings-speech-assistant-voice"
     case speechAssistantModel = "settings-speech-assistant-model"
+    case speechTalkThinkingSound = "settings-speech-talk-thinking-sound"
     case modelsDefaultModel = "settings-models-default-model"
     case modelsDefaultReasoning = "settings-models-default-reasoning"
     case modelsShowThinking = "settings-models-show-thinking"
@@ -310,6 +311,8 @@ public enum SettingsIndex: String, CaseIterable, Identifiable, Sendable {
         case .speechAssistantKey: .init(category: .speech, section: "Assistant voice", title: "API key", scope: .profile)
         case .speechAssistantVoice: .init(category: .speech, section: "Assistant voice", title: "Voice", scope: .profile)
         case .speechAssistantModel: .init(category: .speech, section: "Assistant voice", title: "Model", scope: .profile)
+        // TAL-2915: Talaria's own switch in `settings.json`, never the Agent's `voice.thinking_sound`.
+        case .speechTalkThinkingSound: .init(category: .speech, section: "Talk mode", title: "Thinking sound", scope: .interface)
         case .modelsDefaultModel: .init(category: .models, section: "Models", title: "Default model", scope: .profile)
         case .modelsDefaultReasoning: .init(category: .models, section: "Models", title: "Default reasoning", scope: .profile)
         case .modelsShowThinking: .init(category: .models, section: "Models", title: "Show thinking", scope: .profile)
