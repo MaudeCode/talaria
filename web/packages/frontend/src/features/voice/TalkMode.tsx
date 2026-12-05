@@ -248,11 +248,11 @@ function useTalkLayout(): Layout {
   return layout
 }
 
-export function TalkFullScreen({ talk, title, workspace, reply }: { talk: TalkSnapshot; title: string; workspace: string | null | undefined; reply: string }) {
+export function TalkFullScreen({ talk, title, workspace }: { talk: TalkSnapshot; title: string; workspace: string | null | undefined }) {
   const state = talkState(talk)
   const open = talk.size === 'full'
   const layout = useTalkLayout()
-  const caption = state === 'listening' ? talk.heard : state === 'thinking' ? talk.question : state === 'speaking' ? reply || talk.question : ''
+  const caption = state === 'listening' ? talk.heard : state === 'thinking' ? talk.question : state === 'speaking' ? talk.replyText || talk.question : ''
   // The newest lines stay in view when the words outgrow the caption.
   const cap = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => { const el = cap.current; if (el) el.scrollTop = el.scrollHeight }, [caption, layout])

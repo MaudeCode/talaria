@@ -186994,7 +186994,7 @@
     },
     "/api/session/stream": {
       "get": {
-        "summary": "Persistent per-session channel (`initial`, `server_turn_started`, `session-updated`, `bg_task_complete`).",
+        "summary": "Persistent per-session channel (`initial`, `server_turn_started`, `session-updated`, `bg_task_complete`). Spoken wakeups set `voice_turn: true` and include the `turn_id` to play.",
         "tags": [
           "chat"
         ],

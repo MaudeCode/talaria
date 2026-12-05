@@ -22,6 +22,7 @@ export interface TalkSnapshot {
   heard: string
   /** The sent question while thinking and speaking. */
   question: string
+  replyText: string
   /** An approval or clarification waits: the chat shows it and the mic stays closed. */
   paused: boolean
   sessionId: string | null
@@ -52,15 +53,15 @@ export interface BargeInMic {
 }
 
 /** The reply turn this session is waiting on, as the chat's live stream reports it. */
-export interface TalkTurn { streamId: string; text: string; done: boolean; failed: boolean }
+export interface TalkTurn { streamId: string; text: string; done: boolean; failed: boolean; turnId?: string; voiceTurn?: boolean; startedAt?: number | null | undefined }
 
 export interface TalkDeps {
   /** `onText` gets each partial; `onEnd` the final text ('' when none was heard), or `failed` when listening cannot go on. */
   listen: (onText: (text: string) => void, onEnd: (text: string, failed?: boolean) => void, heard?: Heard) => Listening
   /** The composer's send with `voice_turn: true`; `stopped` when the server took it as a stop phrase. */
-  send: (text: string) => Promise<{ streamId: string } | 'stopped'>
+  send: (text: string) => Promise<{ streamId: string; startedAt?: number | null | undefined } | 'stopped'>
   /** The session's speech stream through the one `<audio>` element; settles when it ends, rejects when it cannot play. */
-  playStream: (sessionId: string) => Promise<void>
+  playStream: (sessionId: string, turnId?: string, onPlaying?: () => void) => Promise<void>
   /** `POST /api/tts` of the finished reply. */
   playTts: (text: string) => Promise<void>
   speakBrowser: (text: string) => Promise<void>
@@ -78,7 +79,7 @@ export interface TalkDeps {
   /** Opens the microphone with echo cancellation, noise suppression and gain control for barge-in. */
   bargeInMic: () => BargeInMic
   /** The composer's Stop for the session's running turn. */
-  stopTurn: (sessionId: string) => void
+  stopTurn: (sessionId: string, streamId: string) => void
   now: () => number
 }
 
@@ -87,7 +88,7 @@ export interface BargeInTiming { graceMs: number; multiplier: number }
 export interface TalkTiming { endOfSpeechMs: number; thinkingSound: boolean; bargeIn?: BargeInTiming | null }
 
 type Audio = 'idle' | 'stream' | 'failed' | 'fallback' | 'ended'
-interface Reply { streamId: string; sessionId: string | null; text: string; started: boolean; done: boolean; audio: Audio }
+interface Reply { streamId: string; sessionId: string | null; text: string; started: boolean; done: boolean; audio: Audio; turnId?: string; startedAt?: number | null | undefined }
 
 /** Empty recognition listens again after this pause, so a recognizer that ends at once never spins. */
 const RELISTEN_MS = 250
@@ -148,11 +149,13 @@ export class TalkSession {
   private relisten: (() => void) | null = null
   private reply: Reply | null = null
   private lastTurn: TalkTurn | null = null
+  private readonly wakeups = new Map<string, TalkTurn>()
+  private readonly seenWakeups = new Set<string>()
   private resumeSize: TalkSize = 'full'
   private barge: Armed | null = null
 
   constructor(private readonly deps: TalkDeps, private readonly timing: TalkTiming, size: TalkSize, sessionId: string | null, private readonly emit: () => void) {
-    this.state = { phase: 'listening', muted: false, size, heard: '', question: '', paused: false, sessionId }
+    this.state = { phase: 'listening', muted: false, size, heard: '', question: '', replyText: '', paused: false, sessionId }
     deps.wakeLock(true)
     deps.warm()
     this.listen()
@@ -170,6 +173,7 @@ export class TalkSession {
     if (!this.active || this.listening || phase !== 'listening' || muted || paused) { heard?.discard(); return }
     this.relisten?.()
     this.relisten = null
+    if (!heard && this.playWakeup()) return
     const generation = this.generation
     let handle: Listening | null = null
     const own = () => this.live(generation) && this.listening === handle
@@ -237,10 +241,10 @@ export class TalkSession {
     const heard = barge.mic.take(since)
     this.deps.stopAudio()
     const sessionId = reply.sessionId ?? this.state.sessionId
-    if (!reply.done && sessionId) this.deps.stopTurn(sessionId)
+    if (!reply.done && sessionId) this.deps.stopTurn(sessionId, reply.streamId)
     this.reply = null
     this.lastTurn = null
-    this.set({ phase: 'listening', question: '' })
+    this.set({ phase: 'listening', question: '', replyText: '' })
     this.listen(heard)
   }
 
@@ -256,31 +260,43 @@ export class TalkSession {
 
   private async sendTurn(text: string): Promise<void> {
     const generation = this.generation
-    this.set({ phase: 'thinking', heard: '', question: text })
+    this.set({ phase: 'thinking', heard: '', question: text, replyText: '' })
     if (this.timing.thinkingSound) this.deps.tone(true)
     this.armBargeIn()
     let sent: Awaited<ReturnType<TalkDeps['send']>>
     try { sent = await this.deps.send(text) } catch { if (this.live(generation)) this.end(); return }
     if (!this.live(generation)) return
     if (sent === 'stopped') { this.end(); return }
-    this.reply = { streamId: sent.streamId, sessionId: this.state.sessionId, text: '', started: false, done: false, audio: 'idle' }
+    const reply: Reply = { streamId: sent.streamId, startedAt: sent.startedAt, sessionId: this.state.sessionId, text: '', started: false, done: false, audio: 'idle' }
+    this.reply = reply
+    this.releaseReplyBeforeWakeup()
     // The stream may have reported the turn before the send answered.
-    if (this.lastTurn) this.turn(this.lastTurn)
+    if (this.reply === reply && this.lastTurn) this.turn(this.lastTurn)
   }
 
   /** The chat's live turn changed. */
   turn(update: TalkTurn): void {
+    if (update.voiceTurn && update.turnId) {
+      if (!this.active || this.seenWakeups.has(update.turnId)) return
+      this.seenWakeups.add(update.turnId)
+      this.wakeups.set(update.streamId, update)
+      this.releaseReplyBeforeWakeup(update)
+      this.playWakeup()
+      return
+    }
+    const queued = this.wakeups.get(update.streamId)
+    if (queued) { this.wakeups.set(update.streamId, { ...queued, ...update }); return }
     this.lastTurn = update
     const reply = this.reply
     if (!this.active || !reply || update.streamId !== reply.streamId) return
     if (update.failed) { this.end(); return }
-    reply.text = update.text
+    if (reply.text !== update.text) {
+      reply.text = update.text
+      this.set({ replyText: update.text })
+    }
     if (!reply.started && update.text.trim()) {
-      reply.started = true
-      this.deps.tone(false)
-      this.set({ phase: 'speaking' })
-      this.barge?.detector.start(this.deps.now())
-      this.playStream(reply)
+      this.beginSpeaking(reply)
+      if (!reply.turnId) this.playStream(reply)
     }
     if (update.done && !reply.done) {
       reply.done = true
@@ -289,12 +305,62 @@ export class TalkSession {
     }
   }
 
+  private releaseReplyBeforeWakeup(announcement?: TalkTurn): void {
+    const reply = this.reply
+    if (!reply || reply.done) return
+    const followsReply = (wakeup: TalkTurn) => {
+      if (wakeup.streamId === reply.streamId) return false
+      if (wakeup.startedAt != null && reply.startedAt != null) return wakeup.startedAt > reply.startedAt
+      return wakeup === announcement
+    }
+    // Admission can arrive before the previous turn's final frame or even before its send response.
+    if (!(announcement ? followsReply(announcement) : [...this.wakeups.values()].some(followsReply))) return
+    reply.done = true
+    this.deps.tone(false)
+    this.afterReply(reply)
+  }
+
+  /** The exact settled reply still exists if the next run replaced the live stream before this one played. */
+  settledWakeup(turnId: string, text: string): void {
+    const streamId = this.reply?.turnId === turnId ? this.reply.streamId : [...this.wakeups.values()].find((wakeup) => wakeup.turnId === turnId)?.streamId
+    if (streamId) this.turn({ streamId, text, done: true, failed: false })
+  }
+
+  private playWakeup(): boolean {
+    const next = this.wakeups.values().next().value
+    const { sessionId, phase, heard, paused, muted } = this.state
+    if (!next?.turnId || !sessionId || phase !== 'listening' || heard.trim() || paused || muted) return false
+    // A live microphone can hear the user's first words before the recognizer produces a partial.
+    if (this.listening && this.deps.level() >= VOICED) {
+      this.relisten ??= this.deps.timer(() => { this.relisten = null; this.playWakeup() }, this.timing.endOfSpeechMs)
+      return false
+    }
+    this.wakeups.delete(next.streamId)
+    if (next.failed) return this.playWakeup()
+    this.closeMic()
+    const reply: Reply = { streamId: next.streamId, turnId: next.turnId, startedAt: next.startedAt, sessionId, text: next.text, started: false, done: next.done, audio: 'idle' }
+    this.reply = reply
+    this.set({ phase: 'thinking', question: '', replyText: reply.text })
+    this.armBargeIn()
+    this.playStream(reply)
+    return true
+  }
+
+  private beginSpeaking(reply: Reply): void {
+    if (reply.started) return
+    reply.started = true
+    this.deps.tone(false)
+    this.set({ phase: 'speaking' })
+    this.barge?.detector.start(this.deps.now())
+  }
+
   private playStream(reply: Reply): void {
     const generation = this.generation
     reply.audio = 'stream'
     const sessionId = reply.sessionId ?? this.state.sessionId
-    const playing = sessionId ? this.deps.playStream(sessionId) : Promise.reject(new Error('no session'))
-    playing.then(() => { if (this.live(generation) && this.reply === reply) { reply.audio = 'ended'; this.afterReply(reply) } },
+    const ownsReply = () => this.live(generation) && this.reply === reply
+    const playing = sessionId ? this.deps.playStream(sessionId, reply.turnId, () => { if (ownsReply()) this.beginSpeaking(reply) }) : Promise.reject(new Error('no session'))
+    playing.then(() => { if (ownsReply()) { reply.audio = 'ended'; if (reply.turnId) reply.done = true; this.afterReply(reply) } },
       () => { if (this.live(generation) && this.reply === reply) { reply.audio = 'failed'; this.afterReply(reply) } })
   }
 
@@ -303,16 +369,19 @@ export class TalkSession {
     if (!reply.done || reply.audio === 'stream' || reply.audio === 'fallback') return
     const generation = this.generation
     if (reply.audio === 'failed') {
-      reply.audio = 'fallback'
       const text = reply.text
-      const finished = () => { if (this.live(generation) && this.reply === reply) { reply.audio = 'ended'; this.afterReply(reply) } }
-      this.deps.playTts(text).catch(() => this.live(generation) ? this.deps.speakBrowser(text) : undefined).then(finished, finished)
-      return
+      if (text.trim()) {
+        reply.audio = 'fallback'
+        this.beginSpeaking(reply)
+        const finished = () => { if (this.live(generation) && this.reply === reply) { reply.audio = 'ended'; this.afterReply(reply) } }
+        this.deps.playTts(text).catch(() => this.live(generation) ? this.deps.speakBrowser(text) : undefined).then(finished, finished)
+        return
+      }
     }
     this.disarmBargeIn()
     this.reply = null
     this.lastTurn = null
-    this.set({ phase: 'listening', question: '' })
+    this.set({ phase: 'listening', question: '', replyText: '' })
     this.listen()
   }
 
@@ -363,6 +432,8 @@ export class TalkSession {
     this.disarmBargeIn()
     this.active = false
     this.reply = null
+    this.wakeups.clear()
+    this.seenWakeups.clear()
     this.deps.tone(false)
     this.deps.stopAudio()
     this.deps.wakeLock(false)

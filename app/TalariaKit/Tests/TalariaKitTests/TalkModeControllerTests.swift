@@ -184,6 +184,38 @@ final class TalkModeControllerTests: XCTestCase {
 
     // MARK: - Speaking
 
+    func testSpokenWakeupPlaysItsOwnTurnOnceAndReturnsToListening() async throws {
+        speech.useLiveStream()
+        try await startListening()
+        receiveWakeup()
+        receiveWakeup()
+        try await waitUntil { self.streamPlayers.count == 1 }
+        XCTAssertEqual(speech.openedTurnIDs, ["wake-1"])
+        speech.yield("result")
+        speech.finishStream()
+        try await waitUntil { self.controller.state == .speaking && self.streamPlayers.first?.inputFinished == true }
+        conversation.finishPlayback()
+        try await waitForListening(after: 1)
+        XCTAssertTrue(conversation.sentTurns.isEmpty)
+    }
+
+    func testSpokenWakeupWaitsForTheActiveReplyToFinishPlaying() async throws {
+        let first = try await speakStreamedReply()
+        receiveWakeup()
+        XCTAssertEqual(speech.openedTurnIDs, ["turn-1"])
+        speech.finishStream()
+        try await waitUntil { first.inputFinished }
+        speech.useLiveStream()
+        conversation.talkTurnIsRunning = false
+        conversation.finishPlayback()
+        try await waitUntil { self.speech.openedTurnIDs.count == 2 }
+        XCTAssertEqual(speech.openedTurnIDs, ["turn-1", "wake-1"])
+    }
+
+    func receiveWakeup() {
+        controller.receiveSpokenWakeup(sessionID: "session-1", streamID: "wake-stream-1", turnID: "wake-1", in: conversation)
+    }
+
     func testWithoutATurnIDTalkListensAgainWithoutOpeningSpeech() async throws {
         conversation.talkTurnID = nil
         speech.stream = .empty

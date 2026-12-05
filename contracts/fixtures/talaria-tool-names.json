@@ -35,6 +35,7 @@
     "show",
     "request_secret",
     "notify",
+    "background_start",
     "deliver",
     "terminal_open",
     "terminal_read",

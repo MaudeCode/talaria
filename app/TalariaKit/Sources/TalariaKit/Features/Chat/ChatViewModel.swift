@@ -954,7 +954,7 @@ public final class ChatViewModel {
     private var listenPlaybackTitle = String(localized: "Talaria response")
     /// Talk mode's reply playing through Listen's owner, told when it finishes on its own (TAL-1474).
     private var talkAudioFinish: (@MainActor () -> Void)?
-    private var spokenRun: (streamID: String, turnID: String?)?
+    private var spokenRun: (streamID: String, turnID: String?, automatic: Bool)?
     /// Starts a new chat's session before Talk mode's first spoken turn, as the composer's send does.
     @ObservationIgnored public var talkWaitForSession: (@MainActor () async -> Bool)?
     @ObservationIgnored public var talkRunStarted: (@MainActor () -> Void)?
@@ -4033,7 +4033,7 @@ extension ChatViewModel {
             guard ownership == sendOwnershipGeneration, !Task.isCancelled else { return ChatSendOutcome(didStart: true) }
             pendingActionCoordinator.clearWithdrawal(sessionID: sessionID)
             completeExplicitModelPickForChatStart(explicitModelPick)
-            if isTalkModeTurn { spokenRun = (streamID, Self.nonEmpty(response.turnId)) }
+            if isTalkModeTurn { spokenRun = (streamID, Self.nonEmpty(response.turnId), false) }
             streamCoordinator.start(
                 streamID: streamID,
                 armsAggregateForLocalWork: true,
@@ -8207,6 +8207,10 @@ extension ChatViewModel: TalkConversation {
     public var talkSessionID: String? { sessionID }
     public var talkTurnID: String? { spokenRun?.turnID }
 
+    public func adoptSpokenWakeup(streamID: String, turnID: String) {
+        spokenRun = (streamID, turnID, true)
+    }
+
     public var talkReplyText: String? {
         guard let spokenRun, let turnID = spokenRun.turnID else { return nil }
         guard activeStreamID == spokenRun.streamID else {
@@ -8219,10 +8223,17 @@ extension ChatViewModel: TalkConversation {
         return Self.nonEmpty(parts.joined(separator: "\n\n"))
     }
 
-    public var talkTurnIsRunning: Bool { activeStreamID != nil || isStartingChat }
+    public var talkTurnIsRunning: Bool {
+        if let spokenRun, spokenRun.automatic { return activeStreamID == spokenRun.streamID }
+        return activeStreamID != nil || isStartingChat
+    }
 
     /// A failed run reports its message here (`streamCoordinatorDidReceiveErrorMessage`).
-    public var talkTurnFailure: String? { sendErrorMessage }
+    public var talkTurnFailure: String? {
+        // An automatic reply may be played from history after a different turn has taken over.
+        if spokenRun?.automatic == true { return nil }
+        return sendErrorMessage
+    }
 
     public var talkNeedsAttention: Bool { approvalPrompt != nil || clarificationPrompt != nil }
 
@@ -8244,7 +8255,11 @@ extension ChatViewModel: TalkConversation {
     }
 
     public func stopTalkTurn() {
-        Task { await cancelActiveStream() }
+        let target = spokenRun?.streamID ?? activeStreamID
+        Task {
+            guard let target, self.activeStreamID == target else { return }
+            await cancelActiveStream()
+        }
     }
 
     public var talkSpeech: any TalkSpeechProviding { ServerTalkSpeech(client: client, deviceVoice: renderOnDeviceSpeech) }

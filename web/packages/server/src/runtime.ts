@@ -23,7 +23,7 @@ import { GatewayWatcherRegistry } from './sessions/gateway-watcher.js'
 import { GatewaySessions, gatewayStreamVisible } from './sessions/gateway-sessions.js'
 import { readImportableAgentSessionRowsAsync } from './sessions/state-db.js'
 import { CompletionDrain } from './sessions/completions.js'
-import { BackgroundActivity, BackgroundTaskStore, settledActivityPhase } from './sessions/background-tasks.js'
+import { BackgroundActivity, BackgroundTaskStore, settledActivityPhase, startBackgroundCommand } from './sessions/background-tasks.js'
 import { PromptQueues } from './sessions/prompt-queues.js'
 import { DecisionReviews } from './sessions/decisions.js'
 import { Proposals } from './sessions/proposals.js'
@@ -786,12 +786,12 @@ export async function createDeps(opts: CreateDepsOptions): Promise<AppDeps> {
       },
     }
   }
-  completions = new CompletionDrain({ documents: storage.documents, sidecar: () => sidecar, configPath: (home) => agentConfig.path(home), readConfig: (home) => agentConfig.read(home), env, baseHome, profileHome: (p) => profileHome(p ?? activeProfile()), activeProfile, store, channels, registry, isReadOnly: async (session) => (await sessions.isReadOnly(session)), startTurn: async (session, prompt, completionKeys, backgroundUpdate) => {
+  completions = new CompletionDrain({ documents: storage.documents, sidecar: () => sidecar, configPath: (home) => agentConfig.path(home), readConfig: (home) => agentConfig.read(home), env, baseHome, profileHome: (p) => profileHome(p ?? activeProfile()), activeProfile, store, channels, registry, isReadOnly: async (session) => (await sessions.isReadOnly(session)), startTurn: async (session, prompt, completionKeys, backgroundUpdate, voiceTurn) => {
     // TAL-577: a wakeup passes the user-turn admission; a stale runtime answers a retryable 409, which defers it on a retry timer.
     // TAL-542: its model repair reads the cached catalog only (Python `prefer_cached_catalog`), never waiting on a build.
     try {
       await ensureAgentRuntimeCurrent(sidecar)
-      return (await turns.startServerTurn(session, { msg: prompt, source: 'process_wakeup', completionKeys, backgroundUpdate }))
+      return (await turns.startServerTurn(session, { msg: prompt, source: 'process_wakeup', completionKeys, backgroundUpdate, ...(voiceTurn ? { voiceTurn } : {}) }))
     } catch (error) {
       if (error instanceof HttpFailure) return { _status: error.status, error: error.message, retryable: error.extra.retryable === true }
       throw error
@@ -989,6 +989,12 @@ export async function createDeps(opts: CreateDepsOptions): Promise<AppDeps> {
       return { session_id: target.session_id, summary: (await sessions.compressNow(target.session_id, null)).summary }
     }),
     'server.background_list': ({ caller_session_id }) => asCaller(caller_session_id, (caller) => sessionBackgroundTasks(deps, caller)),
+    'server.background_start': ({ caller_session_id, prompt }) => asCaller(caller_session_id, async (caller) => {
+      const stream = registry.activeRunStreamForSession(caller.session_id)
+      const run = stream ? registry.activeRuns.get(stream) : undefined
+      if (!run || run.origin === 'background' || run.activity_parent_session_id) throw new SidecarServerError('Only a foreground chat turn can start a background task', 'refused')
+      return startBackgroundCommand(deps, caller, prompt, { spokenOrigin: run.voiceTurn === true, enabledToolsets: caller.enabled_toolsets })
+    }),
     // TAL-1168: the prompts behind `/api/{approval,clarify}/pending` and the service behind `/api/clarify/respond`.
     'server.pending_list': ({ caller_session_id, session_id }) => asCaller(caller_session_id, async (caller) => {
       if (session_id) return { pending: await pendingEntries(await promptTarget(caller, session_id)) }

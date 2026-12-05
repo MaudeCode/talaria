@@ -837,7 +837,7 @@ struct ChatView: View {
                 guard notification.object as? URL == server else { return }
                 Task { await loadMessages(appliesInitialFocus: false) }
             }
-            .modifier(ChatLiveSync(viewModel: viewModel, server: server, sessionID: session.sessionId, onAPIError: onAPIError))
+            .modifier(ChatLiveSync(viewModel: viewModel, talk: talk, server: server, sessionID: session.sessionId, onAPIError: onAPIError))
             .modifier(VisibleChatTracking(chat: .init(server: server, sessionID: session.sessionId), handoff: handoffTarget))
             .onChange(of: showsLiveActivityResponseExcerpts) {
                 viewModel.setShowsLiveActivityResponseExcerpts(showsLiveActivityResponseExcerpts)
@@ -4952,6 +4952,7 @@ private struct VisibleChatTracking: ViewModifier {
 /// server announces a change to this chat; a run the chat is already streaming is left alone.
 private struct ChatLiveSync: ViewModifier {
     let viewModel: ChatViewModel
+    let talk: TalkModeController
     let server: URL
     let sessionID: String?
     let onAPIError: (Error) -> Void
@@ -4968,6 +4969,9 @@ private struct ChatLiveSync: ViewModifier {
                     onChange: { change in
                         await viewModel.handleSessionsChange(change, modelContext: modelContext)
                         reportLastError()
+                    },
+                    onSpokenTurn: { sessionID, streamID, turnID in
+                        talk.receiveSpokenWakeup(sessionID: sessionID, streamID: streamID, turnID: turnID, in: viewModel)
                     },
                     onDecisionReview: { event in
                         // The review's transcript card and open screen reread it.

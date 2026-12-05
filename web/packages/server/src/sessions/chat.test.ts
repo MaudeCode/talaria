@@ -465,6 +465,100 @@ describe('chat turns through the sidecar', () => {
     expect(marks).toEqual([true, undefined])
   })
 
+  it.each(['completed', 'failed'] as const)('relays a %s Talk background task as a spoken turn after the active turn', async (outcome) => {
+    const sid = await newSession(s)
+    const parent = await s.deps.sessionStore.get(sid)
+    parent.model = 'chat-model'
+    parent.model_provider = 'openrouter'
+    parent.reasoning_effort = 'high'
+    parent.service_tier = 'priority'
+    await s.deps.sessionStore.save(parent)
+    const foreground = deferred()
+    const admitted = deferred()
+    const prompt = 'Compare the two sample schedules'
+    const wakeups: Json[] = []
+    sidecar.respond('chat.start', async (params) => {
+      const message = str(params.user_message)
+      if (message === 'Research this') {
+        admitted.resolve()
+        await foreground.promise
+      } else if (message === prompt) {
+        expect(params).toMatchObject({ model: 'chat-model', model_provider: 'openrouter', reasoning_config: { enabled: true, effort: 'high' }, service_tier: 'priority', conversation_history: [] })
+        expect(params.voice_turn).toBeUndefined()
+        if (outcome === 'failed') throw new Error('Synthetic background failure')
+      } else {
+        wakeups.push(params)
+      }
+      return completed([...params.conversation_history, { role: 'user', content: message }, { role: 'assistant', content: 'Here is the result.' }])
+    })
+    const first = await json(await post(s, '/api/chat/start', { session_id: sid, message: 'Research this', voice_turn: true }))
+    const firstId = str(first.stream_id)
+    await admitted.promise
+    try {
+      const launch = await sidecar.serverRequest('server.background_start', { caller_session_id: sid, prompt })
+      expect(launch).toMatchObject({ result: { ok: true, task_id: expect.any(String) as unknown, stream_id: expect.any(String) as unknown } })
+      if (!('result' in launch)) throw new Error('Background task refused')
+      const task = launch.result as Json
+      await s.deps.turns.finished(str(task.stream_id))
+      expect(await s.deps.background.receipts(sid)).toMatchObject([{ task_id: task.task_id, status: outcome, spoken_origin: true }])
+      expect(wakeups).toEqual([])
+
+      const spokenWakeup = (frame: SseFrame) => frame.event === 'server_turn_started' && (frame.data as Json).source === 'process_wakeup'
+      const { frames } = await subscribe(s, `/api/session/stream?session_id=${sid}`, spokenWakeup)
+      foreground.resolve()
+      const start = (await frames).find(spokenWakeup)?.data as Json
+      expect(start).toMatchObject({ session_id: sid, voice_turn: true, source: 'process_wakeup' })
+      await s.deps.turns.finished(str(start.stream_id))
+      expect(wakeups).toMatchObject([{ session_id: sid, voice_turn: true, enabled_toolsets: [] }])
+      const rows = ((await json(await s.get(`/api/session?session_id=${sid}`))).session as Json).messages as Json[]
+      expect(rows.find((row) => row._turn_id === start.turn_id && row.role === 'user')).toMatchObject({
+        _source: 'process_wakeup', _background_update: { lines: [{ kind: 'command', status: outcome, label: prompt }] },
+      })
+      expect(rows.find((row) => row._turn_id === start.turn_id && row.role === 'assistant')).toMatchObject({ _spoken_reply: 'Here is the result.' })
+    } finally {
+      foreground.resolve()
+      await s.deps.turns.finished(firstId)
+    }
+  })
+
+  it('holds a finished Talk background task after Stop until the next user turn ends', async () => {
+    const sid = await newSession(s)
+    const admitted = deferred()
+    const voice = deferred()
+    const task = deferred()
+    const wakeups: string[] = []
+    sidecar.respond('chat.interrupt', () => { voice.resolve(); return { ok: true, pending_steer: '' } })
+    sidecar.respond('chat.start', async (params) => {
+      const message = str(params.user_message)
+      if (message === 'Find it') { admitted.resolve(); await voice.promise }
+      else if (message === 'Find the schedule') await task.promise
+      else if (params.voice_turn) wakeups.push(message)
+      return completed([...params.conversation_history, { role: 'user', content: message }, { role: 'assistant', content: 'Here it is.' }])
+    })
+    const first = await json(await post(s, '/api/chat/start', { session_id: sid, message: 'Find it', voice_turn: true }))
+    await admitted.promise
+    try {
+      const launch = await sidecar.serverRequest('server.background_start', { caller_session_id: sid, prompt: 'Find the schedule' })
+      expect(launch).toMatchObject({ result: { stream_id: expect.any(String) as unknown } })
+      if (!('result' in launch)) throw new Error('Background task refused')
+      expect(await json(await s.get(`/api/chat/cancel?stream_id=${str(first.stream_id)}`))).toMatchObject({ cancelled: true })
+      await s.deps.turns.finished(str(first.stream_id))
+      task.resolve()
+      await s.deps.turns.finished(str((launch.result as Json).stream_id))
+      expect(await s.deps.completions.drainDeferred(sid)).toBe(0)
+      expect(wakeups).toEqual([])
+      const { frames } = await subscribe(s, `/api/session/stream?session_id=${sid}`, (frame) => frame.event === 'server_turn_started')
+      const next = await json(await post(s, '/api/chat/start', { session_id: sid, message: 'Resume' }))
+      expect(next.stream_id).toBeTypeOf('string')
+      const wakeup = (await frames).find((frame) => frame.event === 'server_turn_started')?.data as Json
+      await s.deps.turns.finished(str(wakeup.stream_id))
+      expect(wakeups).toEqual([expect.stringContaining('Find the schedule')])
+    } finally {
+      voice.resolve()
+      task.resolve()
+    }
+  })
+
   it('publishes the settled spoken reply for its turn on done and reload (TAL-2898)', async () => {
     const sid = await newSession(s)
     sidecar.respond('chat.start', (params) => completed([

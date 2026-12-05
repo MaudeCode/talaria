@@ -59,7 +59,7 @@ const StateSaved = z.looseObject({ session_id: z.string().optional(), status: z.
 /** TAL-397: the `todo` tool's new list, sent live as the tool completes (`source: 'live'`); the settled session's `todo_state` matches it. */
 const TodoState = TodoStateSchema.extend({ stream_id: z.string().optional() })
 const BgTask = z.looseObject({ session_id: z.string().optional(), task_id: z.string().optional(), id: z.string().optional(), title: z.string().optional(), status: z.string().optional(), summary: z.string().optional(), error: z.string().optional() })
-const ServerTurn = z.looseObject({ session_id: z.string().optional(), stream_id: z.string().optional(), turn_id: z.string().optional(), user_message_id: z.union([z.string(), z.number()]).optional() })
+const ServerTurn = z.looseObject({ session_id: z.string().optional(), stream_id: z.string().optional(), turn_id: z.string().optional(), user_message_id: z.union([z.string(), z.number()]).optional(), voice_turn: z.boolean().optional() })
 const Loose = z.looseObject({})
 export const CHAT_EVENT_NAMES = [
   'session_snapshot', 'token', 'reasoning', 'tool', 'tool_progress', 'tool_complete', 'tool_approval', 'interim_assistant', 'approval', 'approval_cleared', 'clarify', 'compressing', 'compressed',
@@ -151,9 +151,10 @@ export type SessionListEvent = z.infer<typeof SessionListEventSchema>
 /** TAL-1963: `decision_review` carries a review's `review_id`, `status` and `progress` (`DecisionReviewEventSchema`) after each change. */
 /** TAL-1967: `proposal` carries a proposal's `proposal_id` and `status` (`ProposalEventSchema`) after each change. */
 export const SESSION_STREAM_EVENT_NAMES = ['initial', 'session-updated', 'server_turn_started', 'bg_task_complete', 'process_complete', 'decision_review', 'proposal'] as const
-export const SessionStreamEventSchema = z.object({
-  event: z.enum(SESSION_STREAM_EVENT_NAMES), data: z.looseObject({ session_id: z.string() }),
-})
+export const SessionStreamEventSchema = z.discriminatedUnion('event', [
+  z.object({ event: z.literal('server_turn_started'), data: ServerTurn.extend({ session_id: z.string() }) }),
+  z.object({ event: z.enum(SESSION_STREAM_EVENT_NAMES).exclude(['server_turn_started']), data: z.looseObject({ session_id: z.string() }) }),
+])
 export type SessionStreamEvent = z.infer<typeof SessionStreamEventSchema>
 
 /** Parse a raw SSE frame (`event` name + JSON `data`) into a typed chat event; unknown names are dropped, malformed data rejected. */

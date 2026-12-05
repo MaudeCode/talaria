@@ -16,6 +16,7 @@ import { getStreamState, useLiveTurn } from '../../stream/store'
 import type { LiveTurn } from '../../stream/reducer'
 import { openSessionStream } from '../../api/sse'
 import { writePersisted } from '../../lib/persisted'
+import { getTalkSession } from '../voice/talk'
 
 export { TRANSCRIPT_WINDOW } from '@maudecode/talaria-web-contracts'
 
@@ -153,6 +154,14 @@ export function useTranscript(sessionId: string | null, equalLive?: (previous: L
 
   useEffect(() => { attachedStream.current = null }, [sessionId])
 
+  useEffect(() => {
+    const talk = getTalkSession()
+    if (!talk || talk.state.sessionId !== sessionId) return
+    for (const row of session?.messages ?? []) {
+      if (row._turn_id && row._spoken_reply) talk.settledWakeup(row._turn_id, row._spoken_reply)
+    }
+  }, [sessionId, session])
+
   // Reattach to an active run the server reports (hard refresh, sidebar switch, restored tab).
   useEffect(() => {
     if (!sessionId || !session) return
@@ -177,6 +186,10 @@ export function useTranscript(sessionId: string | null, equalLive?: (previous: L
         const reconnect = initialized
         initialized = true
         if (!reconnect) return
+      }
+      if (event === 'server_turn_started' && data.voice_turn && data.turn_id && data.stream_id) {
+        const talk = getTalkSession()
+        if (talk?.state.sessionId === sessionId) talk.turn({ streamId: data.stream_id, turnId: data.turn_id, startedAt: typeof data.pending_started_at === 'number' ? data.pending_started_at : undefined, voiceTurn: true, text: '', done: false, failed: false })
       }
       // TAL-1964: the review's transcript card follows its progress and status.
       if (event === 'decision_review' && typeof data.review_id === 'string') void qc.invalidateQueries({ queryKey: keys.decisionReview(data.review_id) })

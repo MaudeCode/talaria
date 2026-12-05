@@ -1190,6 +1190,15 @@ that text from the turn's own visible prose and applies the transcript's
 redaction policy. A client reads the field by turn ID. If the ID or field is
 absent, there is no settled reply to read aloud.
 
+The `harness` tool `background_start` starts a self-contained task with the
+chat's model, provider, reasoning effort and service tier. The server records
+whether the task came from a spoken turn. A spoken task's result starts another
+voice turn after the active turn, subject to the same Stop hold as Agent
+wakeups. `/api/session/stream` announces it as `server_turn_started` with
+`voice_turn: true`. Talk clients play that `turn_id` through the speech stream
+once their microphone and player are free. Ordinary `/background` commands
+settle their task records without starting a reply.
+
 A spoken turn whose whole text, lowercased with surrounding punctuation and
 whitespace stripped, is one of the profile's `voice.stop_phrases` (Agent default
 `["stop"]`; `[]` disables) starts nothing. The direct path answers

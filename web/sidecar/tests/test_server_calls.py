@@ -349,6 +349,9 @@ HARNESS_FORWARDS = [
     # TAL-1970: title, body and level; a missing body is refused before any call.
     *(pytest.param("notify", "server.notify", recorded, ("title is 81 characters; at most 80", "title_too_long"), ("body", "body is required"), id=f"notify-{name}")
       for name, recorded in zip(("sent", "rate_limited"), NOTIFY_FIXTURES["server.notify"], strict=True)),
+    pytest.param("background_start", "server.background_start", SERVER_FIXTURES["server.background_start"][0],
+                 ("Only a foreground chat turn can start a background task", "refused"), ("prompt", "prompt is required"),
+                 id="background-start"),
     # TAL-1971: path and title; a missing path is refused before any call.
     *(pytest.param("deliver", "server.deliver", recorded, ("../secret.txt is outside this session's workspace", "outside_workspace"), ("path", "path is required"), id=f"deliver-{name}")
       for name, recorded in zip(("titled_pdf", "untitled_download"), DELIVER_FIXTURES["server.deliver"], strict=True)),
@@ -407,6 +410,7 @@ def test_the_harness_toolset_registers_its_tools_and_the_talaria_one_stays_separ
         ("show", "harness", "show"),
         ("request_secret", "harness", "request_secret"),
         ("notify", "harness", "notify"),
+        ("background_start", "harness", "background_start"),
         ("deliver", "harness", "deliver"),
         ("terminal_open", "harness", "terminal_open"),
         ("terminal_read", "harness", "terminal_read"),

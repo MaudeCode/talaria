@@ -177,8 +177,8 @@ export async function startSessionChat(deps: AppDeps, body: Record<string, unkno
     if (isVoiceStopPhrase(msg, voiceStopPhrases(config))) return { ok: true, status: 'suppressed', reason: 'voice_stopped', session_id: sid }
   }
   const prompt = await measure('prompt_preparation', () => expandPromptBuiltin(deps, s, msg, body.workspace, serverOwner))
-  // TAL-460: the user's message never joins a background turn; that turn stops quietly and this one takes its place.
-  const yielded = fence ? false : await measure('background_yield', () => deps.turns.yieldBackgroundTurn(sid))
+  // TAL-460: a new user message gets its own turn. Spoken results survive a question the user was already saying.
+  const yielded = fence ? false : await measure('background_yield', () => deps.turns.yieldBackgroundTurn(sid, body.voice_turn === true))
   if (prompt !== null || yielded) {
     s = (await deps.sessionStore.get(sid))
     visibleOrRetag(deps, s, requestedProfile)
