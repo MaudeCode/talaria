@@ -115,6 +115,11 @@ final class TalkModeControllerTests: XCTestCase {
         try await waitUntil { self.controller.caption == "The station opens at nine." && self.conversation.played.count == 2 }
         XCTAssertEqual(conversation.stopCount, 1)
         controller.receiveCheckin(sessionID: "session-1", text: "Drop this while playing the reply.")
+        speech.finishStream()
+        try await waitUntil { self.streamPlayers[0].inputFinished }
+        conversation.talkTurnIsRunning = false
+        conversation.finishPlayback()
+        try await waitForListening(after: 1)
         XCTAssertEqual(speech.readAloudTexts, ["I’m still checking the timetable."])
     }
 

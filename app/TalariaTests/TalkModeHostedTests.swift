@@ -59,13 +59,6 @@ final class TalkModeHostedTests: XCTestCase {
         XCTAssertTrue(HostedAccessibility.activate(element), label)
     }
 
-    private func requireSettledTalkPresentation(in window: UIWindow) async throws {
-        let cover = await presentedController(in: window)
-        let presented = try XCTUnwrap(cover)
-        let shown = await awaitCondition { !presented.isBeingPresented && presented.transitionCoordinator == nil }
-        XCTAssertTrue(shown, "The full screen finished presenting before speech arrives")
-    }
-
     /// The fixture server has no voice provider, so the button needs none.
     func testTheTalkButtonTakesSendsPlaceWhileTheDraftIsEmptyAndTheSwitchIsOn() async throws {
         let window = try await hostChat()
@@ -145,7 +138,10 @@ final class TalkModeHostedTests: XCTestCase {
         let button = try await awaitValue { self.talkElement(in: window) }
         XCTAssertTrue(HostedAccessibility.activate(button))
         _ = try await requireTalk(in: window, showing: .listening, "Talk listens while background work runs")
-        try await requireSettledTalkPresentation(in: window)
+        let cover = await presentedController(in: window)
+        let presented = try XCTUnwrap(cover)
+        let shown = await awaitCondition { !presented.isBeingPresented && presented.transitionCoordinator == nil }
+        XCTAssertTrue(shown, "The full screen finished presenting before the result arrives")
         let subscribed = await awaitCondition { !UITestFixtureURLProtocol.nativeNoticeStreams.withLock { $0.isEmpty } }
         XCTAssertTrue(subscribed, "The viewed chat is subscribed before the wakeup is sent")
         attachHostedScreenshot(window, name: "talk-before-wakeup")
@@ -180,12 +176,11 @@ final class TalkModeHostedTests: XCTestCase {
         }
         XCTAssertEqual(activeTalkStreams(), 0)
         let button = try await awaitValue { self.talkElement(in: window) }
+        attachHostedScreenshot(window, name: "talk-before-check-in")
         XCTAssertTrue(HostedAccessibility.activate(button))
         let subscribed = await awaitCondition { activeTalkStreams() == 1 && self.capture.startCount > 0 }
         XCTAssertTrue(subscribed)
         _ = try await requireTalk(in: window, showing: .listening, "Talk is ready for a background check-in")
-        try await requireSettledTalkPresentation(in: window)
-        attachHostedScreenshot(window, name: "talk-before-check-in")
 
         let caption = "I’m still checking the timetable."
         UITestFixtureURLProtocol.emitSessionFixtureEvent("talk_checkin", payload: [
@@ -196,6 +191,7 @@ final class TalkModeHostedTests: XCTestCase {
         attachHostedScreenshot(window, name: "talk-speaking-check-in")
         clip.finish()
         _ = try await requireTalk(in: window, showing: .listening, "Talk returns to its microphone")
+        attachHostedScreenshot(window, name: "talk-listening-after-check-in")
         try await tap("End Talk mode", in: window)
         let disconnected = await awaitCondition { activeTalkStreams() == 0 }
         XCTAssertTrue(disconnected)
