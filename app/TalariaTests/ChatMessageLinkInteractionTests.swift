@@ -181,11 +181,11 @@ final class ChatMarkdownLinkGeometryTests: XCTestCase {
 @MainActor
 final class ChatMarkdownInlineStackDepthTests: XCTestCase {
     func testInlineCodeHeavyParagraphRendersOnAPhoneStack() {
-        layoutOnPhoneStack((0..<400).map { "`path/file\($0).swift`" }.joined(separator: " "))
+        assertLaysOutOnAPhoneStack((0..<400).map { "`path/file\($0).swift`" }.joined(separator: " "))
     }
 
     func testBareURLParagraphRendersOnAPhoneStack() {
-        layoutOnPhoneStack((0..<400).map { "https://example.invalid/p/\($0)" }.joined(separator: " "))
+        assertLaysOutOnAPhoneStack((0..<400).map { "https://example.invalid/p/\($0)" }.joined(separator: " "))
     }
 
     /// TAL-971: adjacent copies of one cached expression share an attributed run, yet each is its own attachment.
@@ -193,31 +193,13 @@ final class ChatMarkdownInlineStackDepthTests: XCTestCase {
         for scale in [2.0, 3.0] {
             InlineMathImages.draw("x", style: InlineMathImageStyle(colorScheme: .light, scale: scale))
         }
-        layoutOnPhoneStack(String(repeating: #"\(x\)"#, count: 1_000))
+        assertLaysOutOnAPhoneStack(String(repeating: #"\(x\)"#, count: 1_000))
     }
 
-    private func layoutOnPhoneStack(_ markdown: String) {
-        let host = UIHostingController(rootView:
-            MarkdownRenderer(content: markdown)
-                .environment(\.chatMessageLinkRegionStore, ChatMessageLinkRegionStore())
-                .coordinateSpace(.named(ChatMessageInteraction.rowCoordinateSpace))
-        )
-        let thread = pthread_self()
-        let bottom = Int(bitPattern: pthread_get_stackaddr_np(thread)) - pthread_get_stacksize_np(thread)
-        var size = CGSize.zero
-        withStack(left: 1_008 * 1024, above: bottom) {
-            // Waiting for a scene commit can run unrelated App layouts on this reduced stack.
-            size = host.sizeThatFits(in: HostedSize.phone)
-        }
+    private func assertLaysOutOnAPhoneStack(_ markdown: String) {
+        let size = layoutOnPhoneStack(MarkdownRenderer(content: markdown)
+            .environment(\.chatMessageLinkRegionStore, ChatMessageLinkRegionStore())
+            .coordinateSpace(.named(ChatMessageInteraction.rowCoordinateSpace)))
         XCTAssertGreaterThan(size.height, 0, "The paragraph must lay out on the reduced stack")
     }
-}
-
-/// Recurses until about `limit` bytes of stack remain, then runs `body`.
-@inline(never)
-private func withStack(left limit: Int, above bottom: Int, _ body: () -> Void) {
-    var marker = 0
-    let sp = withUnsafeMutablePointer(to: &marker) { Int(bitPattern: $0) }
-    if sp - bottom > limit { withStack(left: limit, above: bottom, body) } else { body() }
-    withExtendedLifetime(marker) {}
 }

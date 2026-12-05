@@ -10,6 +10,15 @@ import XCTest
 /// The fixture chat's media, long bodies, background work and pending steers, hosted in process (TAL-856).
 @MainActor
 final class ChatHostedTests: XCTestCase {
+    /// A chat lays out with only an iPhone's 1 MB main stack left: one that needed more crashed the App at launch
+    /// (TAL-2909).
+    func testChatLaysOutOnAPhoneStack() throws {
+        let fixture = try FixtureApp(for: self)
+        let chat = fixture.chat(SessionSummary(sessionId: "stack-budget", title: "Stack budget"),
+                                asNavigationDestination: false, loadsInitialMessages: false)
+        XCTAssertGreaterThan(layoutOnPhoneStack(NavigationStack { chat }).height, 0)
+    }
+
     func testNormalComposerSendPresentsTheNotificationOffer() async throws {
         let window = try await hostFixtureChat([UITestFixtureEnvironment.notificationOfferArgument])
         _ = try await requireElement(in: window, where: FixtureApp.isLoadedTranscriptRow)

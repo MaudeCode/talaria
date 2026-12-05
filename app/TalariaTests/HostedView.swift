@@ -884,3 +884,24 @@ final class HostedWindowFailureImageTests: XCTestCase {
         XCTAssertTrue(inspected, "The loaded Models page was inspected")
     }
 }
+
+/// `view`'s size at phone width, laid out with only an iPhone's 1 MB main-thread stack left: the simulator's 8 MB stack
+/// hides an overflow a phone crashes on. Only the subject lays out there; waiting for a scene commit could run
+/// unrelated App layouts on the reduced stack.
+@MainActor
+func layoutOnPhoneStack(_ view: some View) -> CGSize {
+    let host = UIHostingController(rootView: view)
+    let thread = pthread_self()
+    let bottom = Int(bitPattern: pthread_get_stackaddr_np(thread)) - pthread_get_stacksize_np(thread)
+    var size = CGSize.zero
+    recurse(toStackLeft: 1_008 * 1024, above: bottom) { size = host.sizeThatFits(in: HostedSize.phone) }
+    return size
+}
+
+@inline(never)
+private func recurse(toStackLeft limit: Int, above bottom: Int, _ body: () -> Void) {
+    var marker = 0
+    let sp = withUnsafeMutablePointer(to: &marker) { Int(bitPattern: $0) }
+    if sp - bottom > limit { recurse(toStackLeft: limit, above: bottom, body) } else { body() }
+    withExtendedLifetime(marker) {}
+}
