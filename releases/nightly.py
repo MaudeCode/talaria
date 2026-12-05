@@ -38,12 +38,15 @@ def cutover_running():
                for workflow in ("production-cutover.yml", "recover-cutover.yml") for status in ("queued", "in_progress", "waiting"))
 
 
-def select(root, green):
+def select(root, green, force=False):
     """The newest green commit on HEAD's history after the last Nightly; whether the App changed since then; its version.
 
     An unchanged run still names the last source, so Web's `nightly` tag picks up an Experimental build that was
-    published only after that source was recorded."""
+    published only after that source was recorded. A forced run counts HEAD as green, so an urgent fix ships before its
+    CI finishes (TAL-2918)."""
     previous = last_nightly(root)
+    if force:
+        green = [*green, subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()]
     source = newest_published(root, previous, green, "HEAD")
     if source is None or source == previous:
         return {"changed": "false", "source": previous or ""}
@@ -73,7 +76,8 @@ def record(source):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="action", required=True)
-    commands.add_parser("select", help="Print the selection as GITHUB_OUTPUT lines.")
+    commands.add_parser("select", help="Print the selection as GITHUB_OUTPUT lines.").add_argument(
+        "--force", action="store_true", help="Take HEAD without waiting for its CI.")
     commands.add_parser("require-no-cutover", help="Fail while a production cutover is queued or running.")
     checking = commands.add_parser("verify", help="Verify the exported IPA's Nightly identity and write its TestFlight notes.")
     checking.add_argument("--ipa", type=Path, required=True)
@@ -84,7 +88,7 @@ def main():
     commands.add_parser("record", help="Move the nightly tag to a completed source.").add_argument("source")
     args = parser.parse_args()
     if args.action == "select":
-        selection = {"changed": "false", "source": ""} if cutover_running() else select(ROOT, green_commits())
+        selection = {"changed": "false", "source": ""} if cutover_running() else select(ROOT, green_commits(), args.force)
         print(json.dumps(selection), file=sys.stderr)
         print("\n".join(f"{key}={value}" for key, value in selection.items()))
     elif args.action == "require-no-cutover":
