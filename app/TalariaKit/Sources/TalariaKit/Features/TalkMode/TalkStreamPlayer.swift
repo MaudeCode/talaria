@@ -145,12 +145,7 @@ final class TalkStreamPlayer: TalkStreamingAudioPlaying {
             guard let base = raw.baseAddress else { return }
             compressed.data.copyMemory(from: base, byteCount: packets.bytes.count)
         }
-        if let target = compressed.packetDescriptions {
-            for (index, var packet) in packets.descriptions.enumerated() {
-                packet.mStartOffset -= packets.descriptions[0].mStartOffset
-                target[index] = packet
-            }
-        }
+        compressed.packetDescriptions?.update(from: packets.descriptions, count: packets.descriptions.count)
         compressed.packetCount = AVAudioPacketCount(packets.descriptions.count)
         compressed.byteLength = UInt32(packets.bytes.count)
         let framesPerPacket = max(1, description.mFramesPerPacket)
@@ -205,9 +200,19 @@ final class MP3PacketParser: @unchecked Sendable {
         }, { context, byteCount, packetCount, bytes, descriptions in
             let parser = Unmanaged<MP3PacketParser>.fromOpaque(context).takeUnretainedValue()
             guard let format = parser.format, let descriptions, packetCount > 0 else { return }
-            let packets = Array(UnsafeBufferPointer(start: descriptions, count: Int(packetCount)))
-            parser.collected.append(Packets(format: format, bytes: Data(bytes: bytes, count: Int(byteCount)),
-                                            descriptions: packets))
+            // The bytes can hold more than the packets: a tag between two concatenated MP3 streams sits among
+            // them (TAL-2911). Copy only the packets, back to back, so the bytes always fit the decoder's buffer.
+            var packetDescriptions: [AudioStreamPacketDescription] = []
+            var data = Data()
+            for var packet in UnsafeBufferPointer(start: descriptions, count: Int(packetCount)) {
+                let start = Int(packet.mStartOffset), size = Int(packet.mDataByteSize)
+                guard start >= 0, start + size <= Int(byteCount) else { continue }
+                packet.mStartOffset = Int64(data.count)
+                data.append(contentsOf: UnsafeRawBufferPointer(start: bytes + start, count: size))
+                packetDescriptions.append(packet)
+            }
+            guard !packetDescriptions.isEmpty else { return }
+            parser.collected.append(Packets(format: format, bytes: data, descriptions: packetDescriptions))
         }, kAudioFileMP3Type, &stream)
     }
 
