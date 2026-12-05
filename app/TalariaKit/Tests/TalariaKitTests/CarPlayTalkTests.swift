@@ -151,7 +151,7 @@ final class CarPlayTalkTests: XCTestCase {
 
         car.tap(.selectChat("a"))
 
-        XCTAssertEqual(car.stack, [.voiceControl])
+        try await waitUntil { self.car.stack == [.voiceControl] }
         XCTAssertEqual(source.continued, ["a"])
         XCTAssertEqual(talk.conversationID, ObjectIdentifier(chat))
         try await waitForListening(after: 0)
@@ -313,7 +313,7 @@ private final class FakeCarPlayChatSource: CarPlayChatSource {
         return makeChat()
     }
 
-    func chat(id: String) -> CarPlayTalkChat? {
+    func chat(id: String) async -> CarPlayTalkChat? {
         continued.append(id)
         return makeChat()
     }

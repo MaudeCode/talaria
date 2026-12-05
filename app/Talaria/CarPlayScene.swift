@@ -5,7 +5,14 @@ import UIKit
 /// Talaria on the car's screen (TAL-2269): opening it starts Talk mode in a new chat. `CarPlayTalkCoordinator` decides
 /// what shows; this scene only turns its templates into CarPlay's.
 final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate {
-    private let coordinator = CarPlayTalkCoordinator(talk: .shared, source: CarPlayServerChats())
+    /// The signed-in server; `TalariaApp` sets it at launch.
+    static var signedInServer: @MainActor () -> URL? = { nil }
+
+    private let coordinator = CarPlayTalkCoordinator(talk: .shared, source: CarPlayServerChats(
+        signedInServer: { CarPlaySceneDelegate.signedInServer() },
+        makeList: { SessionListViewModel(server: $0, responseCache: .app(server: $0)) },
+        makeChat: { ChatView.makeViewModel(session: $0, server: $1, sessionListOwner: $2) }
+    ))
     private var interface: CarPlayTemplateInterface?
 
     func templateApplicationScene(
@@ -155,67 +162,5 @@ private extension CarPlayAction {
         case .end: "xmark"
         default: "waveform"
         }
-    }
-}
-
-/// The signed-in server's chats for CarPlay: new chats start their session on the first spoken turn, as the
-/// composer's do, and Chats lists the session list's rows in the server's order.
-@MainActor
-final class CarPlayServerChats: CarPlayChatSource {
-    /// The signed-in server; `TalariaApp` sets it at launch.
-    static var signedInServer: @MainActor () -> URL? = { nil }
-
-    private var list: (server: URL, viewModel: SessionListViewModel)?
-
-    private func sessionList() -> (server: URL, viewModel: SessionListViewModel)? {
-        guard let server = Self.signedInServer() else {
-            list = nil
-            return nil
-        }
-        if list?.server != server {
-            list = (server, SessionListViewModel(server: server, responseCache: .app(server: server)))
-        }
-        return list
-    }
-
-    func newChat() -> CarPlayTalkChat? {
-        guard let (server, list) = sessionList() else { return nil }
-        let chat = ChatView.makeViewModel(session: SessionSummary(title: String(localized: "New Chat")), server: server,
-                                          sessionListOwner: list)
-        // One creation identity across the turn's retries; the server returns the chat it already made.
-        let requestID = UUID().uuidString
-        chat.talkWaitForSession = { [weak chat] in
-            guard let chat else { return false }
-            if chat.hasSession { return true }
-            guard case .started(let session, let detail) = await list.createSessionResult(requestID: requestID) else {
-                return false
-            }
-            chat.adoptCreatedSession(session, detail: detail)
-            return true
-        }
-        return talkChat(chat)
-    }
-
-    func chat(id: String) -> CarPlayTalkChat? {
-        guard let (server, list) = sessionList(),
-              let session = list.sessions.first(where: { $0.sessionId == id }) else { return nil }
-        return talkChat(ChatView.makeViewModel(session: session, server: server, sessionListOwner: list))
-    }
-
-    func chats() async throws -> [CarPlayChatRow] {
-        guard let (_, list) = sessionList() else { throw URLError(.userAuthenticationRequired) }
-        guard await list.load(waitForResult: true) else { throw URLError(.cannotLoadFromNetwork) }
-        return list.visibleSessions(searchText: "", selectedProjectID: nil).compactMap { session in
-            session.sessionId.map { CarPlayChatRow(id: $0, title: SessionRowPresentation.displayTitle(for: session)) }
-        }
-    }
-
-    /// Talk mode captures through the chat's own controller, with the Speech settings' provider, as in the chat.
-    private func talkChat(_ chat: ChatViewModel) -> CarPlayTalkChat {
-        let capture = chat.talkVoiceInput
-        capture.apiClient = chat.client
-        capture.providerPreference = UserDefaults.standard.string(forKey: ComposerSTTProviderPreference.storageKey)
-            .flatMap(ComposerSTTProviderPreference.init(rawValue:)) ?? .defaultValue
-        return CarPlayTalkChat(conversation: chat, recognizer: capture)
     }
 }

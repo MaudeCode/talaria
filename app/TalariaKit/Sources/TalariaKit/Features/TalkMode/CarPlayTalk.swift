@@ -110,8 +110,8 @@ public struct CarPlayTalkChat {
 public protocol CarPlayChatSource: AnyObject {
     /// A new chat whose session starts with its first spoken turn; nil when no server is signed in.
     func newChat() -> CarPlayTalkChat?
-    /// The chat a Chats row continues.
-    func chat(id: String) -> CarPlayTalkChat?
+    /// The chat a Chats row continues, once the server confirms its access; nil when it cannot open.
+    func chat(id: String) async -> CarPlayTalkChat?
     /// The server's chats in the server's order.
     func chats() async throws -> [CarPlayChatRow]
 }
@@ -135,7 +135,8 @@ public final class CarPlayTalkCoordinator {
     private var current: CarPlayTalkChat?
     /// Bumped by every connect and disconnect, so a callback from an earlier connection changes nothing.
     private var connection = 0
-    private var chatsLoad: Task<Void, Never>?
+    /// Loading the chats list or the chat a row continues.
+    private var load: Task<Void, Never>?
     /// Chats muted Talk mode, so the voice control screen unmutes it when it returns.
     private var mutedForChats = false
     private var shownState: CarPlayVoiceState?
@@ -174,8 +175,8 @@ public final class CarPlayTalkCoordinator {
         connection += 1
         interface.onAction = nil
         self.interface = nil
-        chatsLoad?.cancel()
-        chatsLoad = nil
+        load?.cancel()
+        load = nil
         if ownsTalk { talk.end(.ended) }
         current = nil
         mutedForChats = false
@@ -222,12 +223,18 @@ public final class CarPlayTalkCoordinator {
     }
 
     private func continueChat(_ id: String) {
-        guard let chat = source.chat(id: id) else {
-            return presentNotice(String(localized: "Couldn't open that chat."))
+        guard load == nil else { return }
+        let connection = connection
+        let source = source
+        load = Task { [weak self] in
+            let chat = await source.chat(id: id)
+            guard let self, self.connection == connection, !Task.isCancelled else { return }
+            self.load = nil
+            guard let chat else { return self.presentNotice(String(localized: "Couldn't open that chat.")) }
+            self.mutedForChats = false
+            self.interface?.popToRoot()
+            self.start(chat)
         }
-        mutedForChats = false
-        interface?.popToRoot()
-        start(chat)
     }
 
     private func start(_ chat: CarPlayTalkChat) {
@@ -239,13 +246,13 @@ public final class CarPlayTalkCoordinator {
     /// Loads the server's chats, then shows them; recording stops while the list is on screen.
     private func openChats() {
         // Chats opens from the root only, so the list sits at depth 2.
-        guard let interface, interface.depth == 1, chatsLoad == nil else { return }
+        guard let interface, interface.depth == 1, load == nil else { return }
         let connection = connection
         let source = source
-        chatsLoad = Task { [weak self] in
+        load = Task { [weak self] in
             let rows = try? await source.chats()
             guard let self, self.connection == connection, !Task.isCancelled else { return }
-            self.chatsLoad = nil
+            self.load = nil
             guard let rows else { return self.presentNotice(String(localized: "Couldn't load your chats.")) }
             guard let interface = self.interface, interface.depth == 1 else { return }
             if self.ownsTalk, self.talk.state != .muted, !self.talk.isPausedForAttention {
@@ -323,5 +330,83 @@ public final class CarPlayTalkCoordinator {
             interface.present(.alert(message))
         }
         talkWasOwn = owns
+    }
+}
+
+/// The signed-in server's chats for CarPlay: a new chat starts its session on the first spoken turn, as the composer's
+/// does, Chats lists the session list's rows in the server's order, and a row opens through the list's access check.
+@MainActor
+public final class CarPlayServerChats: CarPlayChatSource {
+    private let signedInServer: @MainActor () -> URL?
+    private let makeList: @MainActor (URL) -> SessionListViewModel
+    private let makeChat: @MainActor (SessionSummary, URL, SessionListViewModel) -> ChatViewModel
+    private let defaults: UserDefaults
+    private var list: (server: URL, viewModel: SessionListViewModel)?
+
+    public init(
+        signedInServer: @escaping @MainActor () -> URL?,
+        makeList: @escaping @MainActor (URL) -> SessionListViewModel,
+        makeChat: @escaping @MainActor (SessionSummary, URL, SessionListViewModel) -> ChatViewModel,
+        defaults: UserDefaults = .standard
+    ) {
+        self.signedInServer = signedInServer
+        self.makeList = makeList
+        self.makeChat = makeChat
+        self.defaults = defaults
+    }
+
+    private func sessionList() -> (server: URL, viewModel: SessionListViewModel)? {
+        guard let server = signedInServer() else {
+            list = nil
+            return nil
+        }
+        if list?.server != server { list = (server, makeList(server)) }
+        return list
+    }
+
+    public func newChat() -> CarPlayTalkChat? {
+        guard let (server, list) = sessionList() else { return nil }
+        let chat = makeChat(SessionSummary(title: String(localized: "New Chat")), server, list)
+        // One creation identity across the turn's retries; the server returns the chat it already made.
+        let requestID = UUID().uuidString
+        chat.talkWaitForSession = { [weak chat] in
+            guard let chat else { return false }
+            if chat.hasSession { return true }
+            guard case .started(let session, let detail) = await list.createSessionResult(requestID: requestID) else {
+                return false
+            }
+            chat.adoptCreatedSession(session, detail: detail)
+            return true
+        }
+        return talkChat(chat)
+    }
+
+    /// Opens a row as a tap in the list does: a row the server marks `access_provisional` (CLI, Claude Code, messaging)
+    /// stays locked until the chat's first load applies its detail, so Talk mode starts only after that load.
+    public func chat(id: String) async -> CarPlayTalkChat? {
+        guard let (server, list) = sessionList(),
+              let row = list.sessions.first(where: { $0.sessionId == id }),
+              let session = await list.sessionToOpen(for: row) else { return nil }
+        let chat = makeChat(session, server, list)
+        await chat.loadInitialMessages()
+        guard !chat.isVerifyingSessionAccess else { return nil }
+        return talkChat(chat)
+    }
+
+    public func chats() async throws -> [CarPlayChatRow] {
+        guard let (_, list) = sessionList() else { throw URLError(.userAuthenticationRequired) }
+        guard await list.load(waitForResult: true) else { throw URLError(.cannotLoadFromNetwork) }
+        return list.visibleSessions(searchText: "", selectedProjectID: nil).compactMap { session in
+            session.sessionId.map { CarPlayChatRow(id: $0, title: SessionRowPresentation.displayTitle(for: session)) }
+        }
+    }
+
+    /// Talk mode captures through the chat's own controller, with the Speech settings' provider, as in the chat.
+    private func talkChat(_ chat: ChatViewModel) -> CarPlayTalkChat {
+        let capture = chat.talkVoiceInput
+        capture.apiClient = chat.client
+        capture.providerPreference = defaults.string(forKey: ComposerSTTProviderPreference.storageKey)
+            .flatMap(ComposerSTTProviderPreference.init(rawValue:)) ?? .defaultValue
+        return CarPlayTalkChat(conversation: chat, recognizer: capture)
     }
 }

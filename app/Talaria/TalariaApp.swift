@@ -425,7 +425,7 @@ struct TalariaApp: App {
             return await refresh.reload(list, in: context)
         }
         // CarPlay talks to the signed-in server, with or without a window (TAL-2269).
-        CarPlayServerChats.signedInServer = {
+        CarPlaySceneDelegate.signedInServer = {
             guard authManager.pendingReauthentication == nil, case .loggedIn(let server) = authManager.state else { return nil }
             return server
         }
