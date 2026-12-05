@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Talk mode no longer crashes while it speaks a reply.",
+      "highlight": false,
+      "components": [
+        "app"
+      ]
+    }
+  ]
+}
