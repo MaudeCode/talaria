@@ -872,6 +872,9 @@ struct SessionListView: View {
                     )
             } detail: {
                 conversationStack
+                    // A split that opens with its column hidden, as under Talk mode, has not built the sidebar that
+                    // removes the system toggle; the detail removes it too, or it shows until the column does.
+                    .toolbar(removing: .sidebarToggle)
                     // The live size class, not the admitted layout: a fold that is still settling must not let the
                     // collapsing split re-present the inspector as an empty sheet on the outer display.
                     .inspector(isPresented: Binding(

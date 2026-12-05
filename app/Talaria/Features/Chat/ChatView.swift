@@ -1064,7 +1064,7 @@ struct ChatView: View {
                     }
                     .id(talkFullPresented)
             }
-            .toolbarTitleMenu { if !isSplitPane { sessionMenuContent } }
+            .toolbarTitleMenu { if !isSplitPane, !talkFullPresented { sessionMenuContent } }
             .toolbar {
                 // The trailing chat of two owns the system bar; the leading one draws its copy of it.
                 // Talk mode's full screen brings its own items to this bar.
