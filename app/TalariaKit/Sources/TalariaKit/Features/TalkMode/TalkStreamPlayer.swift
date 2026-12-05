@@ -35,7 +35,8 @@ final class TalkStreamPlayer: TalkStreamingAudioPlaying {
 
     var currentTime: TimeInterval {
         get {
-            guard let time = node.lastRenderTime, let played = node.playerTime(forNodeTime: time) else { return 0 }
+            // An unattached node throws an Objective-C exception rather than returning nil (TAL-2919).
+            guard node.engine != nil, let time = node.lastRenderTime, let played = node.playerTime(forNodeTime: time) else { return 0 }
             return max(0, Double(played.sampleTime) / played.sampleRate)
         }
         set {}

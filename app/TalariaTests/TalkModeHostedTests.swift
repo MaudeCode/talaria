@@ -48,6 +48,11 @@ final class TalkModeHostedTests: XCTestCase {
         }
     }
 
+    /// Show chat is the full screen's alone; the strip offers Full screen instead.
+    private func showsFullScreen(in window: UIWindow) -> Bool {
+        HostedAccessibility.elements(in: window).contains { $0.accessibilityLabel == "Show chat" }
+    }
+
     private func requireTalk(in window: UIWindow, showing state: TalkModeState, _ message: String) async throws -> NSObject {
         let shown = await awaitCondition { self.talkElement(in: window, showing: state) != nil }
         XCTAssertTrue(shown, message)
@@ -113,7 +118,7 @@ final class TalkModeHostedTests: XCTestCase {
             XCTAssertTrue(moved, "\(size): the ring sits inside the new window")
             XCTAssertTrue(talk.isActive)
             XCTAssertEqual(talk.size, .full)
-            XCTAssertNotNil(window.rootViewController?.presentedViewController, "\(size): the full screen stays up")
+            XCTAssertTrue(showsFullScreen(in: window), "\(size): the full screen stays up")
         }
         XCTAssertEqual(capture.startCount, starts, "Moving never restarts listening")
     }
@@ -217,7 +222,7 @@ final class TalkModeHostedTests: XCTestCase {
         // Show chat: the strip in the composer, the same session.
         let starts = capture.startCount
         try await tap("Show chat", in: window)
-        let dismissed = await awaitCondition { self.talk.size == .strip && window.rootViewController?.presentedViewController == nil }
+        let dismissed = await awaitCondition { self.talk.size == .strip && !self.showsFullScreen(in: window) }
         XCTAssertTrue(dismissed, "Show chat closes the full screen")
         _ = try await requireTalk(in: window, showing: .listening, "The strip's meter carries the state word")
         XCTAssertEqual(capture.startCount, starts, "Switching sizes never restarts listening")
@@ -231,19 +236,16 @@ final class TalkModeHostedTests: XCTestCase {
         var replyEnded = false
         XCTAssertTrue(chat.playTalkAudio(reply) { replyEnded = true })
         try await tap("Full screen", in: window)
-        let presented = await presentedController(in: window)
-        XCTAssertNotNil(presented, "Full screen covers the chat")
+        let covered = await awaitCondition { self.showsFullScreen(in: window) }
+        XCTAssertTrue(covered, "Full screen covers the chat")
         XCTAssertEqual(talk.size, .full)
-        // The chat leaves the window once the cover's presentation completes.
-        let covered = await awaitCondition { presented?.isBeingPresented == false && presented?.transitionCoordinator == nil }
-        XCTAssertTrue(covered, "The full screen finished presenting")
         _ = await awaitRenderedQuiet(in: window) { reply.stopCount }
         XCTAssertEqual(reply.stopCount, 0, "Covering the chat never stops the reply")
         reply.finish()
         XCTAssertTrue(replyEnded, "The reply's end still reaches Talk mode")
         try await tap("End Talk mode", in: window)
         let ended = await awaitCondition {
-            !self.talk.isActive && window.rootViewController?.presentedViewController == nil && self.talkElement(in: window) != nil
+            !self.talk.isActive && !self.showsFullScreen(in: window) && self.talkElement(in: window) != nil
         }
         XCTAssertTrue(ended, "End closes Talk mode and the composer offers Talk again")
     }

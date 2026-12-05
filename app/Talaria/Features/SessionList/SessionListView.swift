@@ -930,12 +930,12 @@ struct SessionListView: View {
                 }
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    if showsDetailNewChatButton {
+                    if showsDetailNewChatButton, !talkHoldsDetailBar {
                         ToolbarItem(placement: .topBarTrailing) { regularNewChatButton }
                             .overflowPriority(.newChat)
                     }
                     updateNotificationsToolbar
-                    if #available(iOS 27.1, *), detailHostsSidebarActions {
+                    if #available(iOS 27.1, *), detailHostsSidebarActions, !talkHoldsDetailBar {
                         sidebarSettingsActions(placement: .bottomBar, prefersVertical: true)
                     }
                 }
@@ -980,7 +980,7 @@ struct SessionListView: View {
 
     @ToolbarContentBuilder
     private var updateNotificationsToolbar: some ToolbarContent {
-        if updateNotificationViewModel.supportsNotifications {
+        if updateNotificationViewModel.supportsNotifications, !talkHoldsDetailBar {
             if #available(iOS 27.1, *) {
                 ToolbarItem(placement: detailHasVerticalBar ? .bottomBar : .topBarTrailing) {
                     updateNotificationsButton
@@ -1395,9 +1395,12 @@ struct SessionListView: View {
         .accessibilityLabel("Sidebar")
     }
 
+    /// Talk mode's full screen takes the chat's bar for its own items (TAL-2919).
+    private var talkHoldsDetailBar: Bool { TalkModeController.shared.showsFullScreen }
+
     @ToolbarContentBuilder
     private var drawerToolbarItem: some ToolbarContent {
-        if !sidebarPresentation.columnIsForced && sectionPath.wrappedValue.isEmpty {
+        if !talkHoldsDetailBar, !sidebarPresentation.columnIsForced && sectionPath.wrappedValue.isEmpty {
             if horizontalSizeClass == .regular {
                 if #available(iOS 27.1, *) {
                     ToolbarItem(placement: .topBarLeading) { regularSidebarToggleButton }
