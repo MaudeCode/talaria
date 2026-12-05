@@ -53,13 +53,13 @@ export interface BargeInMic {
 }
 
 /** The reply turn this session is waiting on, as the chat's live stream reports it. */
-export interface TalkTurn { streamId: string; text: string; done: boolean; failed: boolean; turnId?: string; voiceTurn?: boolean }
+export interface TalkTurn { streamId: string; text: string; done: boolean; failed: boolean; turnId?: string; voiceTurn?: boolean; startedAt?: number | null | undefined }
 
 export interface TalkDeps {
   /** `onText` gets each partial; `onEnd` the final text ('' when none was heard), or `failed` when listening cannot go on. */
   listen: (onText: (text: string) => void, onEnd: (text: string, failed?: boolean) => void, heard?: Heard) => Listening
   /** The composer's send with `voice_turn: true`; `stopped` when the server took it as a stop phrase. */
-  send: (text: string) => Promise<{ streamId: string } | 'stopped'>
+  send: (text: string) => Promise<{ streamId: string; startedAt?: number | null | undefined } | 'stopped'>
   /** The session's speech stream through the one `<audio>` element; settles when it ends, rejects when it cannot play. */
   playStream: (sessionId: string, turnId?: string, onPlaying?: () => void) => Promise<void>
   /** `POST /api/tts` of the finished reply. */
@@ -88,7 +88,7 @@ export interface BargeInTiming { graceMs: number; multiplier: number }
 export interface TalkTiming { endOfSpeechMs: number; thinkingSound: boolean; bargeIn?: BargeInTiming | null }
 
 type Audio = 'idle' | 'stream' | 'failed' | 'fallback' | 'ended'
-interface Reply { streamId: string; sessionId: string | null; text: string; started: boolean; done: boolean; audio: Audio; turnId?: string }
+interface Reply { streamId: string; sessionId: string | null; text: string; started: boolean; done: boolean; audio: Audio; turnId?: string; startedAt?: number | null | undefined }
 
 /** Empty recognition listens again after this pause, so a recognizer that ends at once never spins. */
 const RELISTEN_MS = 250
@@ -267,9 +267,11 @@ export class TalkSession {
     try { sent = await this.deps.send(text) } catch { if (this.live(generation)) this.end(); return }
     if (!this.live(generation)) return
     if (sent === 'stopped') { this.end(); return }
-    this.reply = { streamId: sent.streamId, sessionId: this.state.sessionId, text: '', started: false, done: false, audio: 'idle' }
+    const reply: Reply = { streamId: sent.streamId, startedAt: sent.startedAt, sessionId: this.state.sessionId, text: '', started: false, done: false, audio: 'idle' }
+    this.reply = reply
+    this.releaseReplyBeforeWakeup()
     // The stream may have reported the turn before the send answered.
-    if (this.lastTurn) this.turn(this.lastTurn)
+    if (this.reply === reply && this.lastTurn) this.turn(this.lastTurn)
   }
 
   /** The chat's live turn changed. */
@@ -278,11 +280,7 @@ export class TalkSession {
       if (!this.active || this.seenWakeups.has(update.turnId)) return
       this.seenWakeups.add(update.turnId)
       this.wakeups.set(update.streamId, update)
-      // The server admitted this after the turn whose audio still owns the player. Its stream may trail this event.
-      if (this.reply?.started && this.reply.streamId !== update.streamId) {
-        this.reply.done = true
-        this.afterReply(this.reply)
-      }
+      this.releaseReplyBeforeWakeup(update)
       this.playWakeup()
       return
     }
@@ -307,6 +305,21 @@ export class TalkSession {
     }
   }
 
+  private releaseReplyBeforeWakeup(announcement?: TalkTurn): void {
+    const reply = this.reply
+    if (!reply || reply.done) return
+    const followsReply = (wakeup: TalkTurn) => {
+      if (wakeup.streamId === reply.streamId) return false
+      if (wakeup.startedAt != null && reply.startedAt != null) return wakeup.startedAt > reply.startedAt
+      return wakeup === announcement
+    }
+    // Admission can arrive before the previous turn's final frame or even before its send response.
+    if (!(announcement ? followsReply(announcement) : [...this.wakeups.values()].some(followsReply))) return
+    reply.done = true
+    this.deps.tone(false)
+    this.afterReply(reply)
+  }
+
   /** The exact settled reply still exists if the next run replaced the live stream before this one played. */
   settledWakeup(turnId: string, text: string): void {
     const streamId = this.reply?.turnId === turnId ? this.reply.streamId : [...this.wakeups.values()].find((wakeup) => wakeup.turnId === turnId)?.streamId
@@ -325,7 +338,7 @@ export class TalkSession {
     this.wakeups.delete(next.streamId)
     if (next.failed) return this.playWakeup()
     this.closeMic()
-    const reply: Reply = { streamId: next.streamId, turnId: next.turnId, sessionId, text: next.text, started: false, done: next.done, audio: 'idle' }
+    const reply: Reply = { streamId: next.streamId, turnId: next.turnId, startedAt: next.startedAt, sessionId, text: next.text, started: false, done: next.done, audio: 'idle' }
     this.reply = reply
     this.set({ phase: 'thinking', question: '', replyText: reply.text })
     this.armBargeIn()

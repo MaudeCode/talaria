@@ -681,7 +681,7 @@ export function Composer(input: ComposerProps | RoomComposerProps) {
     requestScroll('end')
     const sent = (res: Awaited<ReturnType<typeof startTurn>> | null) => {
       if (!res) throw new Error(m.loading())
-      return res.reason === 'voice_stopped' || !res.stream_id ? 'stopped' as const : { streamId: res.stream_id }
+      return res.reason === 'voice_stopped' || !res.stream_id ? 'stopped' as const : { streamId: res.stream_id, startedAt: res.pending_started_at }
     }
     if (!session) {
       // The selected session's transcript is still loading: a spoken send must not start a new chat in its place.

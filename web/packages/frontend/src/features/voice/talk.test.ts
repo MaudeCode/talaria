@@ -20,13 +20,13 @@ function harness(timing: Partial<TalkTiming> = {}) {
   const mics: { input: number | null; heard: Heard; take: ReturnType<typeof vi.fn>; close: ReturnType<typeof vi.fn> }[] = []
   const clock = { now: 0, level: 0 }
   const timers: { run: () => void; ms: number; cleared: boolean }[] = []
-  const sends: { text: string; reply: ReturnType<typeof held<{ streamId: string } | 'stopped'>> }[] = []
+  const sends: { text: string; reply: ReturnType<typeof held<{ streamId: string; startedAt?: number } | 'stopped'>> }[] = []
   const streams: Settle[] = []
   const tts: Settle[] = []
   const browser: Settle[] = []
   const deps: TalkDeps = {
     listen: (onText, onEnd, heard) => { const l = { onText, onEnd, heard, stop: vi.fn(), cancel: vi.fn() }; listens.push(l); calls.push('listen'); return l },
-    send: (text) => { const reply = held<{ streamId: string } | 'stopped'>(); sends.push({ text, reply }); return reply.promise },
+    send: (text) => { const reply = held<{ streamId: string; startedAt?: number } | 'stopped'>(); sends.push({ text, reply }); return reply.promise },
     playStream: (sessionId, turnId) => { calls.push(turnId ? `stream:${sessionId}:${turnId}` : `stream:${sessionId}`); const h = held(); streams.push(h); return h.promise },
     playTts: (text) => { calls.push(`tts:${text}`); const h = held(); tts.push(h); return h.promise },
     speakBrowser: (text) => { calls.push(`browser:${text}`); const h = held(); browser.push(h); return h.promise },
@@ -153,6 +153,36 @@ describe('Talk mode loop (TAL-2855)', () => {
     expect(calls.filter((call) => call.startsWith('stream:'))).toEqual(['stream:s1'])
     streams[0]!.resolve()
     await flush()
+    expect(calls.filter((call) => call.startsWith('stream:'))).toEqual(['stream:s1', 'stream:s1:wake-1'])
+  })
+
+  it.each([false, true])('plays a fast spoken wakeup without waiting for lost foreground events (wakeup before admission reply: %s)', async (earlyWakeup) => {
+    const { turn, sends, listens, calls, streams, session, flush } = harness()
+    const wakeup = { streamId: 'wake-1', turnId: 'wake-1', voiceTurn: true, startedAt: 2 }
+    listens[0]!.onEnd('Find it')
+    if (earlyWakeup) turn(wakeup)
+    sends[0]!.reply.resolve({ streamId: 'run-1', startedAt: 1 })
+    await flush()
+    if (!earlyWakeup) turn(wakeup)
+    expect(calls).toContain('stream:s1:wake-1')
+    expect(calls.filter((call) => call.startsWith('tone:')).at(-1)).toBe('tone:false')
+    streams[0]!.resolve()
+    await flush()
+    expect(session.state.phase).toBe('listening')
+  })
+
+  it('keeps the newer foreground reply when an earlier spoken wakeup arrives late', async () => {
+    const { turn, calls, sends, listens, streams, flush } = harness()
+    listens[0]!.onEnd('One more thing')
+    sends[0]!.reply.resolve({ streamId: 'run-1', startedAt: 2 })
+    await flush()
+    turn({ text: 'Of course.' })
+    const older = { streamId: 'wake-1', turnId: 'wake-1', voiceTurn: true, startedAt: 1 }
+    turn(older)
+    streams[0]!.resolve()
+    await flush()
+    expect(calls.filter((call) => call.startsWith('stream:'))).toEqual(['stream:s1'])
+    turn({ text: 'Of course.', done: true })
     expect(calls.filter((call) => call.startsWith('stream:'))).toEqual(['stream:s1', 'stream:s1:wake-1'])
   })
 

@@ -189,7 +189,7 @@ export function useTranscript(sessionId: string | null, equalLive?: (previous: L
       }
       if (event === 'server_turn_started' && data.voice_turn && data.turn_id && data.stream_id) {
         const talk = getTalkSession()
-        if (talk?.state.sessionId === sessionId) talk.turn({ streamId: data.stream_id, turnId: data.turn_id, voiceTurn: true, text: '', done: false, failed: false })
+        if (talk?.state.sessionId === sessionId) talk.turn({ streamId: data.stream_id, turnId: data.turn_id, startedAt: typeof data.pending_started_at === 'number' ? data.pending_started_at : undefined, voiceTurn: true, text: '', done: false, failed: false })
       }
       // TAL-1964: the review's transcript card follows its progress and status.
       if (event === 'decision_review' && typeof data.review_id === 'string') void qc.invalidateQueries({ queryKey: keys.decisionReview(data.review_id) })
