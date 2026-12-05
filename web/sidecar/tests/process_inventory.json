@@ -3204,10 +3204,17 @@
     },
     "tests/test_dashboard_host_compat.py::test_native_dashboard_toggle_runs_the_agent_admission": {
       "layer": "compatibility",
-      "reason": "A dashboard switch runs the installed Agent's plugin admission transaction, which builds a real environment, and persists for one profile only. [off] also proves the Agent's own admission refusal reaches Web as a typed refusal that writes nothing; [on] turns on a board the profile's config left off. Synthetic homes/plugins only; only the release's admission and config writer prove this.",
+      "reason": "Each dashboard switch runs the installed Agent's plugin admission transaction, which builds a real environment, and persists for one profile only. [on] turns on a board the profile's config left off. Synthetic homes/plugins only; only the release's admission and config writer prove this.",
       "cases": [
         "[off]",
         "[on]"
+      ]
+    },
+    "tests/test_dashboard_host_compat.py::test_native_dashboard_refusal_classes_match_the_agent": {
+      "layer": "compatibility",
+      "reason": "The installed release supplies the exception classes the dashboard RPC maps to a typed refusal. Import the real Agent without starting its package-manager transaction; the fast RPC test owns refusal and rollback.",
+      "cases": [
+        ""
       ]
     },
     "tests/test_mcp_cost_policy.py::test_native_mcp_cost_policy_and_budget_approval": {

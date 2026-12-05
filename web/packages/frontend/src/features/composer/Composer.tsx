@@ -228,15 +228,23 @@ export function Composer(input: ComposerProps | RoomComposerProps) {
   const [focusWithin, setFocusWithin] = useState(false)
   // TAL-698: focus on the card unfolds a phone's empty composer. "Within" is then the composer's React tree: the card,
   // the strip under it and the menus a strip chip portals out. A focus that lands outside it folds the composer. A tap that starts inside defers a blur to nowhere
-  // (iOS does not focus a tapped button) until the tap has run: it folds then unless focus came back or a chip's menu
-  // opened.
+  // (iOS does not focus a tapped button) until the tap has run. The dock's flyouts share its geometry, so a press
+  // there also defers folding until release: moving a button during focus transfer can swallow the click.
   const focusedHere = useRef(false)
   const pressedHere = useRef(false)
   const blurDeferred = useRef(false)
   const wrapper = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const arm = () => { focusedHere.current = false }
-    const leave = () => { if (!focusedHere.current) setFocusWithin(false) }
+    const press = (event: PointerEvent) => {
+      const dock = wrapper.current?.closest('.composer-dock')
+      if (event.target instanceof Node && dock?.contains(event.target)) pressedHere.current = true
+    }
+    const leave = () => {
+      if (focusedHere.current) return
+      if (pressedHere.current) blurDeferred.current = true
+      else setFocusWithin(false)
+    }
     const release = () => {
       pressedHere.current = false
       setTimeout(() => {
@@ -247,41 +255,19 @@ export function Composer(input: ComposerProps | RoomComposerProps) {
     }
     document.addEventListener('focusin', arm, true)
     document.addEventListener('focusin', leave)
+    window.addEventListener('pointerdown', press, true)
     window.addEventListener('click', release, true)
     window.addEventListener('pointercancel', release, true)
     return () => {
       document.removeEventListener('focusin', arm, true)
       document.removeEventListener('focusin', leave)
+      window.removeEventListener('pointerdown', press, true)
       window.removeEventListener('click', release, true)
       window.removeEventListener('pointercancel', release, true)
     }
   }, [])
   const [stage, setStage] = useState<'full' | 'icons' | 'burger'>('full')
   const footer = useRef<HTMLDivElement>(null)
-  // Fit pass (legacy _fitComposerFooter): try full labels, then icon-only chips, then move the chips into the panel.
-  const fitFooter = () => {
-    const f = footer.current
-    const left = f?.querySelector<HTMLElement>('.composer-left')
-    if (!f || !left?.clientWidth) return
-    // Sum the in-flow children: scrollWidth also counts tooltip pseudo-elements that hang off the buttons.
-    const overflows = () => {
-      const kids = Array.from(left.children).filter((e) => getComputedStyle(e).position !== 'absolute')
-      const gap = parseFloat(getComputedStyle(left).columnGap) || 0
-      const need = kids.reduce((sum, e) => sum + e.getBoundingClientRect().width, 0) + gap * Math.max(0, kids.length - 1)
-      return need > left.clientWidth + 1
-    }
-    f.classList.remove('cf-icons', 'cf-burger')
-    let next: 'full' | 'icons' | 'burger' = 'full'
-    if (window.matchMedia(PHONE_QUERY).matches) next = 'burger'
-    else if (overflows()) { f.classList.add('cf-icons'); next = 'icons'; if (overflows()) next = 'burger' }
-    // Restore the classes here: React only re-renders when the stage actually changes.
-    f.classList.toggle('cf-icons', next !== 'full')
-    f.classList.toggle('cf-burger', next === 'burger')
-    setStage(next)
-  }
-  // Refit only when the footer's geometry or content changes (viewport, chips, buttons, labels). Typing and stream
-  // renders change neither, so they never force the measuring layout pass (TAL-278). Class changes are not observed:
-  // the fit pass sets them itself.
   const nativeOwner = session?.owner_attachment?.state === 'attached'
   // An unsaved chat in a chosen mode attaches only where the server's mode list says so (TAL-1040); unknown is no.
   const pendingMode = session ? undefined : pendingChoices?.execution_mode
@@ -291,18 +277,38 @@ export function Composer(input: ComposerProps | RoomComposerProps) {
   // TAL-1344: an owner chat takes only the image kinds its server lists; a long paste stays text there.
   const attachmentKinds = session?.owner_attachment?.attachment_mimes
   const readOnly = !!session?.read_only && !nativeOwner
+  // Resize covers space taken by the right-hand actions. Observe content only in the left group whose chips we
+  // measure: typing can swap Talk for Send at the same width without changing the fit (TAL-278).
   useLayoutEffect(() => {
     const f = footer.current
-    const left = f?.querySelector('.composer-left')
+    const left = f?.querySelector<HTMLElement>('.composer-left')
     if (!f || !left) return
+    const fitFooter = () => {
+      if (!left.clientWidth) return
+      // Sum in-flow children since scrollWidth also counts the tooltip pseudo-elements.
+      const overflows = () => {
+        const kids = Array.from(left.children).filter((e) => getComputedStyle(e).position !== 'absolute')
+        const gap = parseFloat(getComputedStyle(left).columnGap) || 0
+        const need = kids.reduce((sum, e) => sum + e.getBoundingClientRect().width, 0) + gap * Math.max(0, kids.length - 1)
+        return need > left.clientWidth + 1
+      }
+      f.classList.remove('cf-icons', 'cf-burger')
+      let next: 'full' | 'icons' | 'burger' = 'full'
+      if (window.matchMedia(PHONE_QUERY).matches) next = 'burger'
+      else if (overflows()) { f.classList.add('cf-icons'); next = 'icons'; if (overflows()) next = 'burger' }
+      // Restore the classes here since React only re-renders if the stage changes.
+      f.classList.toggle('cf-icons', next !== 'full')
+      f.classList.toggle('cf-burger', next === 'burger')
+      setStage(next)
+    }
     fitFooter()
-    const ro = new ResizeObserver(() => fitFooter())
+    const ro = new ResizeObserver(fitFooter)
     ro.observe(f)
     ro.observe(left)
-    const mo = new MutationObserver(() => fitFooter())
-    mo.observe(f, { childList: true, subtree: true, characterData: true })
+    const mo = new MutationObserver(fitFooter)
+    mo.observe(left, { childList: true, subtree: true, characterData: true })
     return () => { ro.disconnect(); mo.disconnect() }
-  }, [fitFooter, readOnly])
+  }, [readOnly, room])
   const phone = usePhone()
   const box = useRef<HTMLDivElement>(null)
   // The overflow panel closes on any pointer-down outside the composer box. TAL-1131: a press in a menu the panel opened

@@ -76,6 +76,15 @@
       ],
       "message": "test-audit fake: resolve the installed Agent's approval prompt module and patch its object (docs/testing.md)"
     },
+    "heavy-dashboard-admission-refusal": {
+      "paths": [
+        "web/sidecar/tests/probe_dashboard_plugins.py"
+      ],
+      "patterns": [
+        "\\bplugins_admission\\.admit_plugin_set_change\\s*=(?!=)"
+      ],
+      "message": "test-audit heavy: keep synthetic dashboard admission refusals in the fast RPC test and run real admission on its own (docs/testing.md)"
+    },
     "snapshot-runloop-sample": {
       "paths": [
         ""

@@ -4,7 +4,7 @@ import subprocess
 
 import pytest
 
-from conftest import AGENT_DIR, AGENT_PYTHON, isolated_env, requires_agent, share_pm_store
+from conftest import AGENT_DIR, AGENT_PYTHON, agent_script, isolated_env, requires_agent, share_pm_store
 
 
 def run_probe(tmp_path, scenario):
@@ -26,3 +26,17 @@ def test_native_dashboard_host_profile_and_request_admission(tmp_path):
 @pytest.mark.parametrize('switch', ['off', 'on'])
 def test_native_dashboard_toggle_runs_the_agent_admission(tmp_path, switch):
     run_probe(tmp_path, 'toggle-' + switch)
+
+
+@requires_agent
+def test_native_dashboard_refusal_classes_match_the_agent(tmp_path):
+    # The fast dashboard router test owns refusal serialization and rollback. Here the installed
+    # Agent supplies the real exception classes, with no package-manager transaction.
+    home = tmp_path / '.hermes'
+    home.mkdir()
+    agent_script(home, """
+from hermes_cli import plugins_admission, plugins_cmd
+from talaria_sidecar.methods.dashboard_plugins import _toggle_refusals
+
+assert set(_toggle_refusals()) == {plugins_cmd.PluginOperationError, plugins_admission.AdmissionRefused}
+""")

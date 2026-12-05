@@ -16,7 +16,6 @@ scenario = sys.argv[2]
 assert scenario in ('hosts', 'toggle-off', 'toggle-on'), scenario
 from talaria_sidecar.methods import Registry, dashboard_plugins
 from talaria_sidecar.home import scoped_home
-from talaria_sidecar.errors import RpcError
 
 base = Path(os.environ['HERMES_HOME'])
 other = base / 'profiles' / 'beta'
@@ -130,22 +129,7 @@ try:
         assert not board_enabled(other)
         assert board_enabled(base)
         assert call('request', other, name='board', **request_params)['status'] == 404, 'a disabled plugin serves nothing'
-        # TAL-2055: the Agent's own refusal from its admission transaction is a typed refusal that writes nothing.
-        from hermes_cli import plugins_admission, plugins_cmd
-        assert set(dashboard_plugins._toggle_refusals()) == {plugins_cmd.PluginOperationError, plugins_admission.AdmissionRefused}
-        admit = plugins_admission.admit_plugin_set_change
-        def refuse(*args, **kwargs):
-            raise plugins_admission.AdmissionRefused('synthetic admission refusal')
-        plugins_admission.admit_plugin_set_change = refuse
-        try:
-            call('toggle', other, name='board', enabled=True)
-            raise AssertionError('a refused admission enabled the plugin')
-        except RpcError as exc:
-            assert exc.data == {'condition': 'plugin_toggle_refused'} and str(exc) == 'synthetic admission refusal', exc.to_json()
-        finally:
-            plugins_admission.admit_plugin_set_change = admit
-        assert not board_enabled(other)
-        print('a real switch off persisted for one profile and a refused admission wrote nothing')
+        print('a real switch off persisted for one profile')
     else:
         assert not board_enabled(other)
         call('toggle', other, name='board', enabled=True)

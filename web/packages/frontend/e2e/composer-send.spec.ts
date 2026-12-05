@@ -17,6 +17,12 @@ test.describe('composer send motion (TAL-1796)', () => {
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
     const address = server.address()
     if (!address || typeof address === 'string') throw new Error('Missing fixture port')
+    // This scenario owns Send motion. With Talk visible, an empty composer shows Talk instead of idle Send.
+    await page.route('**/api/settings', async (route) => {
+      if (route.request().method() !== 'GET') return route.fallback()
+      const response = await route.fetch()
+      return route.fulfill({ response, json: { ...await response.json(), hide_composer_voice_mode: true } })
+    })
     await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: { session_id: sid, title: 'Release checks', messages: [{ role: 'user', id: 1, content: 'Check the release' }, { role: 'assistant', id: 2, content: 'Ready to check.' }], is_streaming: active, ...(active ? { active_stream_id: streamId } : {}) } } }))
     await page.route('**/api/chat/stream/status?**', (route) => route.fulfill({ json: { active, stream_id: streamId, replay_available: false } }))
     await page.route('**/api/chat/stream?**', (route) => route.continue({ url: `http://127.0.0.1:${String(address.port)}${new URL(route.request().url()).search}` }))
@@ -29,6 +35,7 @@ test.describe('composer send motion (TAL-1796)', () => {
       await page.goto(`/session/${sid}`)
       const input = page.locator('#msg')
       const primary = page.locator('.send-primary')
+      await expect(primary).toBeVisible()
       const idleBackground = await primary.evaluate((element) => getComputedStyle(element).backgroundColor)
       await input.fill('Run the full suite')
       await expect(primary).not.toHaveCSS('background-color', idleBackground)
