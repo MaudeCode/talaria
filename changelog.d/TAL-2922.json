@@ -1,0 +1,10 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "A slash command sent from a new chat comes back to that new chat if you switch to another chat before it runs, instead of disappearing.",
+      "highlight": false,
+      "components": ["web"]
+    }
+  ]
+}

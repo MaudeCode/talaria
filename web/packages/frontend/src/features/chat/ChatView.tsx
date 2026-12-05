@@ -636,6 +636,7 @@ export function ChatView({ sessionId, fromTitle = null }: { sessionId: string | 
           sessionId={sessionId}
           session={composerSession}
           pendingChoices={sessionId ? undefined : shownChoices}
+          newChatKey={sessionId ? undefined : draftKey}
           busy={!!live && !isTerminal(live.status)}
           streamId={live?.streamId ?? null}
           settings={settings.data}
