@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -32,17 +33,51 @@ def _apply_resource_limits() -> None:
 
     glibc never unmaps an arena, so this must run before the first worker thread exists. The helpers
     read the profile config themselves, are no-ops off Linux/glibc, and must never stop startup;
-    older Agents have no ``hermes_cli.resource_limits`` at all.
+    older Agents have no ``hermes_cli.resource_limits`` at all. On glibc it then warns once about an
+    operator arena setting glibc may not have applied (see ``_suspicious_arena_settings``).
     """
     try:
         from hermes_cli import resource_limits
     except Exception:
         return
+    log = logging.getLogger("talaria_sidecar")
     for name in ("apply_malloc_arena_max", "apply_nofile_soft_limit"):
         try:
             getattr(resource_limits, name)()
         except Exception:
-            logging.getLogger("talaria_sidecar").debug("%s failed", name, exc_info=True)
+            log.debug("%s failed", name, exc_info=True)
+    try:
+        suspicious = _suspicious_arena_settings(os.environ) if resource_limits.glibc_malloc() is not None else []
+    except Exception:  # older Agents have no glibc_malloc: keep their startup unchanged
+        suspicious = []
+    if suspicious:
+        log.warning("malloc arena setting needs review: %s; glibc may have left this process without an arena cap", ", ".join(suspicious))
+
+
+_ARENA_TUNABLE = "glibc.malloc.arena_max"
+_PLAIN_POSITIVE = re.compile(r"[1-9][0-9]*")
+
+
+def _suspicious_arena_settings(env) -> list[str]:
+    """Names of arena settings in *env* that glibc may not have applied; never their values.
+
+    The Agent's ``apply_malloc_arena_max`` decides and applies the cap. This only flags, without
+    emulating glibc's version-specific parser, a non-blank value that is not a plain positive integer,
+    an arena tunable in a malformed ``GLIBC_TUNABLES`` string (a bare name, an empty item, a second
+    ``=``), and a ``MALLOC_ARENA_MAX`` item inside ``GLIBC_TUNABLES``, which glibc ignores.
+    """
+    names = []
+    items = [item.partition("=") for item in (env.get("GLIBC_TUNABLES") or "").split(":")]
+    arena = [value for name, sep, value in items if sep and name == _ARENA_TUNABLE and value.strip()]
+    well_formed = all(name and sep and "=" not in value for name, sep, value in items)
+    if arena and not (well_formed and all(_PLAIN_POSITIVE.fullmatch(value) for value in arena)):
+        names.append(f"GLIBC_TUNABLES item {_ARENA_TUNABLE}")
+    if any(sep and name == "MALLOC_ARENA_MAX" and value.strip() for name, sep, value in items):
+        names.append("GLIBC_TUNABLES item MALLOC_ARENA_MAX")
+    value = env.get("MALLOC_ARENA_MAX") or ""
+    if value.strip() and not _PLAIN_POSITIVE.fullmatch(value):
+        names.append("MALLOC_ARENA_MAX")
+    return names
 
 
 def main() -> int:
