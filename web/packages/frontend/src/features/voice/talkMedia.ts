@@ -7,7 +7,7 @@ import { synthesizeSpeech, warmTranscribe } from '../../api/endpoints'
 import { browserUtterance, speechRate, spokenText } from './tts'
 import { classifyDictationError, createRecognition, type DictationErrorKind } from './dictation'
 import { dictateLive, liveDictationErrorKind, openMicrophone, openPcmTap, type PcmCapture, type PcmTap } from './liveDictation'
-import { VOICED, type BargeInMic, type TalkDeps } from './talk'
+import { VOICED, type BargeInMic, type SpeechPlaybackEvent, type TalkDeps } from './talk'
 
 export interface TalkMediaOptions {
   /** Live dictation over the server stream; browser recognition otherwise. */
@@ -51,29 +51,34 @@ export function createTalkMedia(options: TalkMediaOptions): TalkMedia {
   void audio?.resume().catch(() => undefined)
   const element = new Audio()
   element.preload = 'auto'
+  const checkinElement = new Audio()
   const analyser = audio?.createAnalyser() ?? null
   if (analyser) analyser.fftSize = 512
   const samples = analyser ? new Uint8Array(analyser.fftSize) : null
-  let elementSource: MediaElementAudioSourceNode | null = null
-  try {
-    if (audio && analyser) {
-      elementSource = audio.createMediaElementSource(element)
-      elementSource.connect(audio.destination)
-    }
-  } catch { elementSource = null }
+  const connectPlayback = (media: HTMLAudioElement): MediaElementAudioSourceNode | null => {
+    if (!audio || !analyser) return null
+    try {
+      const source = audio.createMediaElementSource(media)
+      source.connect(audio.destination)
+      return source
+    } catch { return null }
+  }
+  const elementSource = connectPlayback(element)
+  const checkinSource = connectPlayback(checkinElement)
   let microphone: MediaStream | null = null
   let micSource: MediaStreamAudioSourceNode | null = null
-  let metering: 'mic' | 'reply' | null = null
+  let metering: 'mic' | 'reply' | 'checkin' | null = null
   let released = false
-  let objectUrl: string | null = null
 
-  const meter = (next: 'mic' | 'reply' | null) => {
+  const meter = (next: typeof metering) => {
     if (!analyser || metering === next) return
     micSource?.disconnect()
     try { elementSource?.disconnect(analyser) } catch { /* not connected */ }
+    try { checkinSource?.disconnect(analyser) } catch { /* not connected */ }
     metering = next
     if (next === 'mic' && micSource) micSource.connect(analyser)
     if (next === 'reply') elementSource?.connect(analyser)
+    if (next === 'checkin') checkinSource?.connect(analyser)
   }
   const lost = () => { if (!released) options.onLost() }
   if (audio) audio.onstatechange = () => { if ((audio.state as string) === 'interrupted' || audio.state === 'suspended') lost() }
@@ -250,17 +255,41 @@ export function createTalkMedia(options: TalkMediaOptions): TalkMedia {
     }
   }
 
-  /** Plays `src` through the one element; settles when it ends, rejects when it cannot play. */
-  const play = (src: string, onPlaying?: () => void): Promise<void> => new Promise<void>((resolve, reject) => {
+  const playing = new Map<HTMLAudioElement, () => void>()
+  /** A short clip uses its own element, so cancelling it cannot close the live reply. */
+  const play = (media: HTMLAudioElement, src: string, activity?: (event: SpeechPlaybackEvent) => void, signal?: AbortSignal): Promise<void> => new Promise<void>((resolve, reject) => {
     if (released) { reject(new Error('Talk mode ended')); return }
+    if (signal?.aborted) { resolve(); return }
+    playing.get(media)?.()
     wake()
-    element.onended = () => { element.onended = element.onerror = null; meter(null); resolve() }
-    element.onerror = () => { element.onended = element.onerror = null; meter(null); reject(new Error('playback failed')) }
-    element.src = src
-    meter('reply')
-    element.play().then(onPlaying, (error: unknown) => { element.onended = element.onerror = null; meter(null); reject(error instanceof Error ? error : new Error(String(error))) })
+    const slot = media === element ? 'reply' : 'checkin'
+    const clear = () => {
+      media.onended = media.onerror = media.oncanplay = media.onplaying = media.onwaiting = null
+      signal?.removeEventListener('abort', stop)
+      playing.delete(media)
+      if (metering === slot) meter(null)
+    }
+    const stop = () => {
+      clear()
+      media.pause()
+      media.removeAttribute('src')
+      media.load()
+      resolve()
+    }
+    playing.set(media, stop)
+    signal?.addEventListener('abort', stop, { once: true })
+    media.onended = () => { clear(); resolve() }
+    media.onerror = () => { clear(); reject(new Error('playback failed')) }
+    const replyReady = (event: 'ready' | 'playing') => {
+      activity?.(event)
+      if (media === element) media.muted = false
+    }
+    media.oncanplay = () => { replyReady('ready') }
+    media.onplaying = () => { replyReady('playing'); meter(slot) }
+    media.onwaiting = () => { activity?.('waiting') }
+    media.src = src
+    void media.play().catch((error: unknown) => { if (playing.get(media) === stop) { clear(); reject(error instanceof Error ? error : new Error(String(error))) } })
   })
-  const revoke = () => { if (objectUrl) URL.revokeObjectURL(objectUrl); objectUrl = null }
   let noticeClip: HTMLAudioElement | null = null
   /** Counts `stopAudio` calls: speech prepared before one is dropped, not played. */
   let stops = 0
@@ -268,11 +297,7 @@ export function createTalkMedia(options: TalkMediaOptions): TalkMedia {
     stops += 1
     noticeClip?.pause()
     noticeClip = null
-    element.onended = element.onerror = null
-    element.pause()
-    element.removeAttribute('src')
-    element.load()
-    revoke()
+    for (const stop of playing.values()) stop()
     meter(null)
     if ('speechSynthesis' in window) window.speechSynthesis.cancel()
   }
@@ -284,12 +309,22 @@ export function createTalkMedia(options: TalkMediaOptions): TalkMedia {
     return prepared.spoken
   }
   /** The browser voice with this device's Speech settings; settles when it ends or cannot speak. */
-  const say = (text: string) => new Promise<void>((resolve) => {
-    if (released || !('speechSynthesis' in window) || !text.trim()) { resolve(); return }
+  const say = (text: string, signal?: AbortSignal) => new Promise<void>((resolve) => {
+    if (released || signal?.aborted || !('speechSynthesis' in window) || !text.trim()) { resolve(); return }
     const utterance = browserUtterance(text)
-    utterance.onend = utterance.onerror = () => resolve()
+    const done = () => { signal?.removeEventListener('abort', cancel); resolve() }
+    const cancel = () => { window.speechSynthesis.cancel(); done() }
+    signal?.addEventListener('abort', cancel, { once: true })
+    utterance.onend = utterance.onerror = done
     window.speechSynthesis.speak(utterance)
   })
+
+  const speak = async (utter: () => Promise<void>, checkin?: AbortSignal): Promise<void> => {
+    if (!checkin) return utter()
+    // Reply bytes may reach the player before its canplay handler runs. Keep the reply quiet until that handler stops the clip.
+    element.muted = true
+    try { await utter() } finally { element.muted = false }
+  }
 
   let tone: { stop: () => void } | null = null
   const setTone = (on: boolean) => {
@@ -331,23 +366,23 @@ export function createTalkMedia(options: TalkMediaOptions): TalkMedia {
 
   return {
     listen,
-    playStream: (sessionId, turnId, onPlaying) => {
+    playStream: (sessionId, turnId, onActivity) => {
       const url = resolveApiUrl(`api/sessions/${encodeURIComponent(sessionId)}/speech`)
       if (turnId) url.searchParams.set('turn', turnId)
-      return play(url.href, onPlaying)
+      return play(element, url.href, onActivity)
     },
-    playTts: async (text) => {
+    playTts: async (text, ready, checkin) => {
       const stop = stops
-      const blob = await synthesizeSpeech(await spoken(text), speechRate())
-      if (released || stop !== stops) return
-      revoke()
-      objectUrl = URL.createObjectURL(blob)
-      await play(objectUrl)
+      const blob = await synthesizeSpeech(await spoken(text), speechRate(), checkin)
+      if (released || checkin?.aborted || stop !== stops || ready?.() === false) return
+      const url = URL.createObjectURL(blob)
+      try { await speak(() => play(checkin ? checkinElement : element, url, undefined, checkin), checkin) }
+      finally { URL.revokeObjectURL(url) }
     },
-    speakBrowser: async (text) => {
+    speakBrowser: async (text, ready, checkin) => {
       const stop = stops
       const words = await spoken(text)
-      if (stop === stops) await say(words)
+      if (!checkin?.aborted && stop === stops && ready?.() !== false) await speak(() => say(words, checkin), checkin)
     },
     notice: () => {
       // Beside the reply's element, so a reply still playing is not cut; End and release stop it.

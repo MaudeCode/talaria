@@ -8205,6 +8205,7 @@ extension ChatViewModel: TalkConversation {
     }
 
     public var talkSessionID: String? { sessionID }
+    public var talkEventsURL: URL? { sessionID.map { Endpoint.sessionStream(sessionID: $0, talk: true).url(relativeTo: client.baseURL) } }
     public var talkTurnID: String? { spokenRun?.turnID }
 
     public func adoptSpokenWakeup(streamID: String, turnID: String) {

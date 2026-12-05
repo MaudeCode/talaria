@@ -172,11 +172,12 @@ final class FakeTalkStreamPlayer: TalkStreamingAudioPlaying {
     var duration: TimeInterval = 0
     var rate: Float = 1
     var level: Float = 0
+    var hasBufferedAudio = true
     private(set) var parts: [String] = []
     private(set) var inputFinished = false
     private(set) var stopCount = 0
 
-    func append(_ data: Data) { parts.append(String(decoding: data, as: UTF8.self)) }
+    func append(_ data: Data) { hasBufferedAudio = true; parts.append(String(decoding: data, as: UTF8.self)) }
     func finishInput() { inputFinished = true }
     func prepareToPlay() {}
     func play() -> Bool { true }

@@ -9,6 +9,7 @@ public enum SessionEventFrame: Equatable, Sendable {
     case keepalive
     case changed(SessionsChange)
     case spokenTurnStarted(sessionID: String, streamID: String, turnID: String, source: String?)
+    case talkCheckin(sessionID: String, text: String, workID: String)
     /// TAL-1965: a decision review of the session changed; the chat rereads it and the session detail.
     case decisionReview(DecisionReviewEvent)
     /// TAL-1967: a proposal of the session changed; its card rereads it.
@@ -18,7 +19,13 @@ public enum SessionEventFrame: Equatable, Sendable {
 
 enum SessionEventFrameDecoder {
     static func decode(eventType: String, data: String) -> SessionEventFrame {
-        guard let payload = try? JSONDecoder().decode(Payload.self, from: Data(data.utf8)) else {
+        let bytes = Data(data.utf8)
+        if eventType == "talk_checkin" {
+            guard let event = try? JSONDecoder().decode(Checkin.self, from: bytes),
+                  !event.session_id.isEmpty, !event.text.isEmpty, !event.work_id.isEmpty else { return .ignored }
+            return .talkCheckin(sessionID: event.session_id, text: event.text, workID: event.work_id)
+        }
+        guard let payload = try? JSONDecoder().decode(Payload.self, from: bytes) else {
             return .ignored
         }
         if eventType == "initial", let sessionID = payload.session_id, !sessionID.isEmpty { return .keepalive }
@@ -53,6 +60,12 @@ enum SessionEventFrameDecoder {
         let voice_turn: JSONValue?
         let turn_id: JSONValue?
         let stream_id: JSONValue?
+    }
+
+    private struct Checkin: Decodable {
+        let session_id: String
+        let text: String
+        let work_id: String
     }
 }
 
@@ -173,6 +186,7 @@ public enum SessionEventsMonitor {
         client: SessionEventStreaming,
         onChange: @escaping @MainActor (SessionsChange) async -> Void,
         onSpokenTurn: @MainActor (String, String, String) -> Void = { _, _, _ in },
+        onTalkCheckin: @MainActor (String, String) -> Void = { _, _ in },
         onDecisionReview: @MainActor (DecisionReviewEvent) async -> Void = { _ in },
         onProposal: @MainActor (ProposalEvent) async -> Void = { _ in },
         onLiveChange: @MainActor (Bool) -> Void = { _ in },
@@ -204,6 +218,8 @@ public enum SessionEventsMonitor {
                 case .spokenTurnStarted(let sessionID, let streamID, let turnID, let source):
                     await onChange(.changed(reason: "server_turn_started", sessionID: sessionID, source: source))
                     if !Task.isCancelled { onSpokenTurn(sessionID, streamID, turnID) }
+                case .talkCheckin(let sessionID, let text, _):
+                    if !Task.isCancelled { onTalkCheckin(sessionID, text) }
                 case .decisionReview(let event):
                     await onDecisionReview(event)
                 case .proposal(let event):

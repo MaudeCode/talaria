@@ -30,7 +30,7 @@ public final class TalkModeController {
     public var level: Double {
         switch state {
         case .listening: min(1, max(0, recognizer?.talkInputLevel ?? 0))
-        case .speaking: Double(min(1, max(0, activePlayer?.level ?? 0)))
+        case .speaking: Double(min(1, max(0, (gapCheckinPlayer ?? activePlayer)?.level ?? 0)))
         case .thinking, .muted: 0
         }
     }
@@ -61,6 +61,14 @@ public final class TalkModeController {
     @ObservationIgnored private let locksBackgroundWork: @MainActor () -> Bool
     @ObservationIgnored private var work: Task<Void, Never>?
     @ObservationIgnored private var speechFeed: Task<Void, Never>?
+    @ObservationIgnored private var checkinFeed: Task<Void, Never>?
+    @ObservationIgnored private var checkinURL: URL?
+    @ObservationIgnored private var checkinTask: Task<Void, Never>?
+    @ObservationIgnored private var checkinID: UUID?
+    @ObservationIgnored private var checkinResume: TalkModeState?
+    @ObservationIgnored private var checkinPreviousCaption = ""
+    @ObservationIgnored private var checkinReplyText: String?
+    @ObservationIgnored private var gapCheckinPlayer: (any ListenAudioPlaying)?
     @ObservationIgnored private var wakeups: [(streamID: String, turnID: String)] = []
     @ObservationIgnored private var seenWakeups: Set<String> = []
     @ObservationIgnored private var heardSpeech = false
@@ -122,6 +130,7 @@ public final class TalkModeController {
         }
         let speech = conversation.talkSpeech
         Task { await speech.warmTranscription() }
+        followCheckins(at: conversation.talkEventsURL)
         observeConversation()
         let generation = advance()
         work = Task { [weak self] in
@@ -138,6 +147,7 @@ public final class TalkModeController {
     public func end(_ reason: TalkModeEndReason = .ended) {
         guard isActive else { return }
         _ = advance()
+        followCheckins(at: nil)
         isActive = false
         isPausedForAttention = false
         endReason = reason
@@ -281,6 +291,7 @@ public final class TalkModeController {
         guard isActive, conversationID == ObjectIdentifier(conversation), conversation.talkSessionID == sessionID,
               seenWakeups.insert(turnID).inserted else { return }
         wakeups.append((streamID, turnID))
+        if checkinResume == .listening || state == .listening { stopCheckin() }
         _ = playNextWakeup()
     }
 
@@ -303,6 +314,7 @@ public final class TalkModeController {
 
     private func send(_ text: String, _ generation: Int) async {
         guard let conversation, !endedByAppLock() else { return }
+        stopCheckin()
         state = .thinking
         caption = text
         captionIsDimmed = true
@@ -331,13 +343,18 @@ public final class TalkModeController {
         switch stream {
         case .audio(let parts):
             let player = makeStreamPlayer()
-            activePlayer = player
             speechFeed = Task { [weak self] in
+                var started = false
                 do {
                     for try await part in parts {
                         guard let self, self.generation == generation else { return }
+                        self.stopCheckin()
                         player.append(part)
-                        if self.state == .thinking { self.beginSpeaking(player, generation) }
+                        if !started {
+                            started = true
+                            self.activePlayer = player
+                            self.beginSpeaking(player, generation)
+                        }
                     }
                 } catch {
                     guard let self, self.generation == generation, !(error is CancellationError) else { return }
@@ -345,9 +362,8 @@ public final class TalkModeController {
                 }
                 guard let self, self.generation == generation else { return }
                 player.finishInput()
-                if self.state == .thinking {
+                if !started {
                     // The stream ended before any audio: nothing was spoken.
-                    self.activePlayer = nil
                     await self.listenAfterTurn(generation)
                 }
             }
@@ -363,14 +379,8 @@ public final class TalkModeController {
         guard let speech = conversation?.talkSpeech,
               let text = conversation?.talkReplyText?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty
         else { return await listen(generation) }
-        let (script, served) = await speech.readAloud(text)
-        guard self.generation == generation else { return }
-        // Audio the player cannot decode falls back to the on-device voice, as Listen does.
-        var player = served.flatMap { try? makeDataPlayer($0) }
-        if player == nil, let device = try? await speech.renderOnDevice(script) {
-            guard self.generation == generation else { return }
-            player = try? makeDataPlayer(device)
-        }
+        stopCheckin()
+        let player = await readAloud(text, speech: speech)
         guard self.generation == generation else { return }
         guard let player else { return end(.failed(Self.playbackFailure)) }
         activePlayer = player
@@ -382,6 +392,7 @@ public final class TalkModeController {
         thinkingTone.stop()
         let started = conversation.playTalkAudio(player) { [weak self] in
             guard let self, self.generation == generation else { return }
+            self.stopCheckin()
             self.activePlayer = nil
             guard !player.didFail else { return self.end(.failed(Self.playbackFailure)) }
             Task { await self.listenAfterTurn(generation) }
@@ -396,6 +407,7 @@ public final class TalkModeController {
     /// The next recording starts only once the reply has played and the turn has finished.
     private func listenAfterTurn(_ generation: Int) async {
         guard await turnFinished(generation) else { return }
+        stopCheckin()
         thinkingTone.stop()
         await listen(generation)
     }
@@ -446,7 +458,7 @@ public final class TalkModeController {
     /// composer's Stop, and the next turn listens on the open microphone from the interrupting words on.
     private func interrupt(replaying: Duration) {
         guard isActive, let conversation else { return }
-        let turnIsRunning = conversation.talkTurnIsRunning
+        let turnIsRunning = checkinResume != .listening && conversation.talkTurnIsRunning
         let generation = advance()
         stopSpeaking()
         thinkingTone.stop()
@@ -496,6 +508,7 @@ public final class TalkModeController {
         withObservationTracking {
             _ = conversation.talkReplyText
             _ = conversation.talkNeedsAttention
+            _ = conversation.talkEventsURL
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in self?.conversationChanged() }
         }
@@ -503,7 +516,9 @@ public final class TalkModeController {
 
     private func conversationChanged() {
         guard isActive, let conversation else { return }
-        if state == .speaking, let reply = conversation.talkReplyText, reply != caption { caption = reply }
+        followCheckins(at: conversation.talkEventsURL)
+        if checkinID != nil, let reply = conversation.talkReplyText, !reply.isEmpty, reply != checkinReplyText { stopCheckin() }
+        if state == .speaking, checkinResume == nil, let reply = conversation.talkReplyText, reply != caption { caption = reply }
         if conversation.talkNeedsAttention != isPausedForAttention {
             conversation.talkNeedsAttention ? pauseForAttention() : resumeAfterAttention()
         }
@@ -569,11 +584,122 @@ public final class TalkModeController {
     }
 
     private func stopSpeaking() {
+        stopCheckin()
         speechFeed?.cancel()
         speechFeed = nil
         if activePlayer != nil {
             activePlayer = nil
             conversation?.stopTalkAudio()
         }
+    }
+
+    private func followCheckins(at url: URL?) {
+        guard url != checkinURL else { return }
+        checkinFeed?.cancel()
+        checkinFeed = nil
+        checkinURL = url
+        guard let url else { return }
+        let client = SessionEventStreamClient()
+        checkinFeed = Task { [weak self] in
+            await SessionEventsMonitor.run(url: url, client: client, onChange: { _ in }, onTalkCheckin: { sessionID, text in
+                self?.receiveCheckin(sessionID: sessionID, text: text)
+            })
+        }
+    }
+
+    private var canPlayCheckin: Bool {
+        guard isActive, !isPausedForAttention, let recognizer else { return false }
+        if state == .speaking {
+            guard let stream = activePlayer as? any TalkStreamingAudioPlaying,
+                  !stream.hasBufferedAudio, conversation?.talkTurnIsRunning == true else { return false }
+        } else if state == .muted { return false }
+        if state == .listening, heardSpeech || !recognizer.talkTranscript.isEmpty { return false }
+        if state == .thinking, conversation?.talkReplyText?.isEmpty == false { return false }
+        return recognizer.talkInputLevel < Self.voiceThreshold
+    }
+
+    func receiveCheckin(sessionID: String, text: String) {
+        guard canPlayCheckin, checkinID == nil, !endedByAppLock(),
+              let conversation, conversation.talkSessionID == sessionID else { return }
+        let id = UUID()
+        checkinID = id
+        checkinReplyText = conversation.talkReplyText
+        let speech = conversation.talkSpeech
+        checkinTask = Task { [weak self] in
+            guard let self else { return }
+            let player = await self.readAloud(text, speech: speech)
+            guard self.checkinID == id, !Task.isCancelled else { return }
+            self.checkinTask = nil
+            guard self.canPlayCheckin, let player else { self.stopCheckin(); return }
+            self.playCheckin(player, text: text, id: id)
+        }
+    }
+
+    private func playCheckin(_ player: any ListenAudioPlaying, text: String, id: UUID) {
+        guard let conversation else { return }
+        checkinResume = state
+        checkinPreviousCaption = caption
+        if state == .listening {
+            let roomLevel = recognizer?.talkInputLevel ?? 0
+            _ = advance()
+            recognizer?.cancelTalkCapture()
+            armBargeIn(generation)
+            _ = bargeInDetector?.sample(at: bargeInTime, level: roomLevel)
+        }
+        thinkingTone.stop()
+        let liveReply = checkinResume == .speaking
+        if liveReply {
+            player.rate = activePlayer?.rate ?? 1
+            gapCheckinPlayer = player
+        } else {
+            activePlayer = player
+        }
+        bargeInDetector?.playbackStarted(at: bargeInTime)
+        state = .speaking
+        caption = text
+        captionIsDimmed = false
+        let finish: @MainActor () -> Void = { [weak self] in
+            guard let self, self.checkinID == id else { return }
+            let shouldListen = self.checkinResume == .listening
+            self.stopCheckin(stopAudio: false)
+            if shouldListen { self.resumeListening() }
+        }
+        if liveReply {
+            // Keep the conversation's streaming player and its queued reply under the existing Listen owner.
+            player.onFinish = finish
+            player.prepareToPlay()
+            if !player.play() { finish() }
+        } else if !conversation.playTalkAudio(player, onFinish: finish) { finish() }
+    }
+
+    private func stopCheckin(stopAudio: Bool = true) {
+        guard checkinID != nil else { return }
+        checkinTask?.cancel()
+        checkinTask = nil
+        checkinID = nil
+        checkinReplyText = nil
+        guard let resume = checkinResume else { return }
+        checkinResume = nil
+        if let clip = gapCheckinPlayer {
+            gapCheckinPlayer = nil
+            clip.onFinish = nil
+            if stopAudio { clip.stop() }
+        } else {
+            if stopAudio { conversation?.stopTalkAudio() }
+            activePlayer = nil
+        }
+        state = resume
+        caption = checkinPreviousCaption
+        captionIsDimmed = resume == .thinking
+        if resume == .thinking, timing.thinkingSound { thinkingTone.start() }
+    }
+
+    private func readAloud(_ text: String, speech: any TalkSpeechProviding) async -> (any ListenAudioPlaying)? {
+        let (script, served) = await speech.readAloud(text)
+        guard !Task.isCancelled else { return nil }
+        if let served, let player = try? makeDataPlayer(served) { return player }
+        // Audio the player cannot decode falls back to the on-device voice, as Listen does.
+        guard let device = try? await speech.renderOnDevice(script), !Task.isCancelled else { return nil }
+        return try? makeDataPlayer(device)
     }
 }

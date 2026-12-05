@@ -25,6 +25,13 @@ describe('contracts package', () => {
     expect(SessionStreamEventSchema.safeParse({ event, data: { ...data, voice_turn: 'true' } }).success).toBe(false)
   })
 
+  it('requires text and work identity on a Talk check-in', () => {
+    const data = shared('fixtures/talk-checkin.json') as Record<string, unknown>
+    const event = 'talk_checkin'
+    expect(SessionStreamEventSchema.parse({ event, data }).data).toEqual(data)
+    expect(SessionStreamEventSchema.safeParse({ event, data: { ...data, work_id: '' } }).success).toBe(false)
+  })
+
   it('accepts an optional settled spoken reply as text (TAL-2898)', () => {
     const fixture = shared('fixtures/spoken-reply.json') as { messages: Record<string, unknown>[] }
     const row = fixture.messages[2]!

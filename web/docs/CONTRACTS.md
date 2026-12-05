@@ -1199,6 +1199,17 @@ wakeups. `/api/session/stream` announces it as `server_turn_started` with
 once their microphone and player are free. Ordinary `/background` commands
 settle their task records without starting a reply.
 
+`GET /api/session/stream?session_id=…&talk=1` registers Talk presence for the
+life of an authorized connection. During a silent tool call in a spoken turn
+or a background task launched from one, Web asks the profile's `voice_chat`
+auxiliary model for a short check-in after 5 seconds and every 15 seconds
+thereafter. Audio and new turn activity reset the silence clock. The last Talk
+listener leaving suspends check-ins, and returning starts a fresh silence
+window. `talk_checkin` carries `session_id`, `text`, and `work_id` only to Talk
+listeners. It has no replay cursor and never enters the transcript, journal or
+Agent state.db. Talk clients use their read-aloud path while it is free and
+drop check-ins during user speech or a reply.
+
 A spoken turn whose whole text, lowercased with surrounding punctuation and
 whitespace stripped, is one of the profile's `voice.stop_phrases` (Agent default
 `["stop"]`; `[]` disables) starts nothing. The direct path answers

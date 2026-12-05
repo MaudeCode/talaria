@@ -5,6 +5,7 @@
  * send remounts the composer for the session it creates (see `claimTalk`).
  */
 import { useSyncExternalStore } from 'react'
+import type { TalkCheckin } from '@maudecode/talaria-web-contracts'
 import { readPersisted, writePersisted } from '../../lib/persisted'
 import { getFirstSend } from '../chat/firstSend'
 import type { PcmCapture } from './liveDictation'
@@ -54,6 +55,7 @@ export interface BargeInMic {
 
 /** The reply turn this session is waiting on, as the chat's live stream reports it. */
 export interface TalkTurn { streamId: string; text: string; done: boolean; failed: boolean; turnId?: string; voiceTurn?: boolean; startedAt?: number | null | undefined }
+export type SpeechPlaybackEvent = 'ready' | 'playing' | 'waiting'
 
 export interface TalkDeps {
   /** `onText` gets each partial; `onEnd` the final text ('' when none was heard), or `failed` when listening cannot go on. */
@@ -61,10 +63,10 @@ export interface TalkDeps {
   /** The composer's send with `voice_turn: true`; `stopped` when the server took it as a stop phrase. */
   send: (text: string) => Promise<{ streamId: string; startedAt?: number | null | undefined } | 'stopped'>
   /** The session's speech stream through the one `<audio>` element; settles when it ends, rejects when it cannot play. */
-  playStream: (sessionId: string, turnId?: string, onPlaying?: () => void) => Promise<void>
+  playStream: (sessionId: string, turnId?: string, onActivity?: (event: SpeechPlaybackEvent) => void) => Promise<void>
   /** `POST /api/tts` of the finished reply. */
-  playTts: (text: string) => Promise<void>
-  speakBrowser: (text: string) => Promise<void>
+  playTts: (text: string, ready?: () => boolean, checkin?: AbortSignal) => Promise<void>
+  speakBrowser: (text: string, ready?: () => boolean, checkin?: AbortSignal) => Promise<void>
   /** The short spoken "Needs you" beside the reply's audio: the speech provider, else the browser voice. */
   notice: () => void
   stopAudio: () => void
@@ -88,7 +90,7 @@ export interface BargeInTiming { graceMs: number; multiplier: number }
 export interface TalkTiming { endOfSpeechMs: number; thinkingSound: boolean; bargeIn?: BargeInTiming | null }
 
 type Audio = 'idle' | 'stream' | 'failed' | 'fallback' | 'ended'
-interface Reply { streamId: string; sessionId: string | null; text: string; started: boolean; done: boolean; audio: Audio; turnId?: string; startedAt?: number | null | undefined }
+interface Reply { streamId: string; sessionId: string | null; text: string; started: boolean; done: boolean; audio: Audio; streamGap?: boolean; turnId?: string; startedAt?: number | null | undefined }
 
 /** Empty recognition listens again after this pause, so a recognizer that ends at once never spins. */
 const RELISTEN_MS = 250
@@ -118,11 +120,9 @@ export class BargeInDetector {
   /** One reading; returns when the triggering input began, once it has held long enough. */
   sample(at: number, level: number | null): number | null {
     if (level === null || this.fired) return null
-    if (this.threshold === null) {
-      this.calibration.push({ at, level })
-      while (this.calibration[0] && this.calibration[0].at < at - CALIBRATE_MS) this.calibration.shift()
-      return null
-    }
+    this.calibration.push({ at, level })
+    while (this.calibration[0] && this.calibration[0].at < at - CALIBRATE_MS) this.calibration.shift()
+    if (this.threshold === null) return null
     if (at < this.onset + this.timing.graceMs || level <= this.threshold) { this.above = null; return null }
     this.above ??= at
     if (at - this.above < HOLD_MS) return null
@@ -135,10 +135,12 @@ export class BargeInDetector {
     const recent = this.calibration.filter((s) => s.at >= at - CALIBRATE_MS)
     this.threshold = recent.length ? Math.max(VOICED, recent.reduce((sum, s) => sum + s.level, 0) / recent.length * this.timing.multiplier) : Infinity
     this.onset = at
+    this.above = null
   }
 }
 
 interface Armed { mic: BargeInMic; detector: BargeInDetector; stopSampling: () => void }
+interface CheckinPlayback { resume: TalkPhase; started: boolean; abort: AbortController }
 
 export class TalkSession {
   state: TalkSnapshot
@@ -148,6 +150,7 @@ export class TalkSession {
   private silence: (() => void) | null = null
   private relisten: (() => void) | null = null
   private reply: Reply | null = null
+  private checkin: CheckinPlayback | null = null
   private lastTurn: TalkTurn | null = null
   private readonly wakeups = new Map<string, TalkTurn>()
   private readonly seenWakeups = new Set<string>()
@@ -234,14 +237,15 @@ export class TalkSession {
   private interrupt(since: number): void {
     const reply = this.reply
     const barge = this.barge
-    if (!reply || !barge) return
+    if ((!reply && !this.checkin?.started) || !barge) return
     this.barge = null
     // The interrupted reply's pending fallback speech must not start.
     this.generation += 1
     const heard = barge.mic.take(since)
+    this.stopCheckin(false)
     this.deps.stopAudio()
-    const sessionId = reply.sessionId ?? this.state.sessionId
-    if (!reply.done && sessionId) this.deps.stopTurn(sessionId, reply.streamId)
+    const sessionId = reply?.sessionId ?? this.state.sessionId
+    if (reply && !reply.done && sessionId) this.deps.stopTurn(sessionId, reply.streamId)
     this.reply = null
     this.lastTurn = null
     this.set({ phase: 'listening', question: '', replyText: '' })
@@ -259,6 +263,7 @@ export class TalkSession {
   }
 
   private async sendTurn(text: string): Promise<void> {
+    this.stopCheckin()
     const generation = this.generation
     this.set({ phase: 'thinking', heard: '', question: text, replyText: '' })
     if (this.timing.thinkingSound) this.deps.tone(true)
@@ -278,6 +283,7 @@ export class TalkSession {
   turn(update: TalkTurn): void {
     if (update.voiceTurn && update.turnId) {
       if (!this.active || this.seenWakeups.has(update.turnId)) return
+      if (!this.reply) this.stopCheckin()
       this.seenWakeups.add(update.turnId)
       this.wakeups.set(update.streamId, update)
       this.releaseReplyBeforeWakeup(update)
@@ -290,6 +296,7 @@ export class TalkSession {
     const reply = this.reply
     if (!this.active || !reply || update.streamId !== reply.streamId) return
     if (update.failed) { this.end(); return }
+    if ((update.text !== reply.text && update.text.trim()) || update.done) this.stopCheckin()
     if (reply.text !== update.text) {
       reply.text = update.text
       this.set({ replyText: update.text })
@@ -354,14 +361,77 @@ export class TalkSession {
     this.barge?.detector.start(this.deps.now())
   }
 
+  /** A check-in is a disposable clip. A reply, the user's speech or a newer Talk session can take over. */
+  receiveCheckin({ session_id: sessionId, text }: TalkCheckin): void {
+    const { phase, muted, paused } = this.state
+    const streamGap = this.reply?.audio === 'stream' && this.reply.streamGap === true && !this.reply.done
+    const replyOwnsAudio = !streamGap && (phase === 'speaking' || this.reply?.audio === 'stream')
+    if (!this.active || sessionId !== this.state.sessionId || this.checkin || muted || paused || replyOwnsAudio || this.userIsSpeaking()) return
+    const checkin: CheckinPlayback = { resume: phase, started: false, abort: new AbortController() }
+    this.checkin = checkin
+    const owns = () => this.checkin === checkin
+    const ready = () => {
+      if (!owns() || this.userIsSpeaking()) return false
+      if (!checkin.started) {
+        checkin.started = true
+        const roomLevel = checkin.resume === 'listening' ? this.deps.level() : null
+        this.closeMic()
+        this.armBargeIn()
+        this.deps.tone(false)
+        this.barge?.detector.sample(this.deps.now(), roomLevel)
+        this.barge?.detector.start(this.deps.now())
+        this.set({ phase: 'speaking', replyText: text })
+      }
+      return true
+    }
+    void this.readAloud(text, owns, ready, checkin.abort.signal).finally(() => {
+      if (!owns()) return
+      this.restoreAfterCheckin(checkin)
+      if (checkin.started && checkin.resume === 'listening') { this.disarmBargeIn(); this.listen() }
+    })
+  }
+
+  private userIsSpeaking(): boolean {
+    const level = this.barge?.mic.level() ?? (this.state.phase === 'listening' ? this.deps.level() : 0)
+    return Boolean(this.state.heard.trim()) || level >= VOICED
+  }
+
+  private restoreAfterCheckin(checkin: CheckinPlayback): void {
+    this.checkin = null
+    if (checkin.started) {
+      this.set({ phase: checkin.resume, replyText: this.reply?.text ?? '' })
+      if (checkin.resume === 'thinking' && this.timing.thinkingSound) this.deps.tone(true)
+    }
+  }
+
+  private stopCheckin(restore = true): void {
+    if (!this.checkin) return
+    this.checkin.abort.abort()
+    if (restore) this.restoreAfterCheckin(this.checkin)
+    else this.checkin = null
+  }
+
+  private async readAloud(text: string, owns: () => boolean, ready?: () => boolean, checkin?: AbortSignal): Promise<void> {
+    try { await this.deps.playTts(text, ready, checkin) }
+    catch { if (owns() && !checkin?.aborted) { try { await this.deps.speakBrowser(text, ready, checkin) } catch { /* Audio can be unavailable. */ } } }
+  }
+
   private playStream(reply: Reply): void {
     const generation = this.generation
     reply.audio = 'stream'
     const sessionId = reply.sessionId ?? this.state.sessionId
     const ownsReply = () => this.live(generation) && this.reply === reply
-    const playing = sessionId ? this.deps.playStream(sessionId, reply.turnId, () => { if (ownsReply()) this.beginSpeaking(reply) }) : Promise.reject(new Error('no session'))
-    playing.then(() => { if (ownsReply()) { reply.audio = 'ended'; if (reply.turnId) reply.done = true; this.afterReply(reply) } },
-      () => { if (this.live(generation) && this.reply === reply) { reply.audio = 'failed'; this.afterReply(reply) } })
+    let heardAudio = false
+    const activity = (event: SpeechPlaybackEvent) => {
+      if (!ownsReply()) return
+      if (event === 'waiting') { reply.streamGap = heardAudio; return }
+      reply.streamGap = false
+      this.stopCheckin()
+      if (event === 'playing') { heardAudio = true; this.beginSpeaking(reply) }
+    }
+    const playing = sessionId ? this.deps.playStream(sessionId, reply.turnId, activity) : Promise.reject(new Error('no session'))
+    playing.then(() => { if (ownsReply()) { this.stopCheckin(); reply.audio = 'ended'; if (reply.turnId) reply.done = true; this.afterReply(reply) } },
+      () => { if (ownsReply()) { this.stopCheckin(); reply.audio = 'failed'; this.afterReply(reply) } })
   }
 
   /** Once the turn is done and its audio has finished: a failed stream speaks the finished reply, else listen again. */
@@ -374,7 +444,7 @@ export class TalkSession {
         reply.audio = 'fallback'
         this.beginSpeaking(reply)
         const finished = () => { if (this.live(generation) && this.reply === reply) { reply.audio = 'ended'; this.afterReply(reply) } }
-        this.deps.playTts(text).catch(() => this.live(generation) ? this.deps.speakBrowser(text) : undefined).then(finished, finished)
+        void this.readAloud(text, () => this.live(generation)).then(finished)
         return
       }
     }
@@ -389,6 +459,7 @@ export class TalkSession {
   pause(paused: boolean): void {
     if (!this.active || paused === this.state.paused) return
     if (paused) {
+      this.stopCheckin()
       this.resumeSize = this.state.size
       this.closeMic()
       this.disarmBargeIn()
@@ -409,6 +480,7 @@ export class TalkSession {
   /** Mute, also when the microphone track ended or the browser suspended audio: never restarts by itself. */
   mute(): void {
     if (!this.active) return
+    this.stopCheckin()
     this.closeMic()
     this.disarmBargeIn()
     this.set({ muted: true, heard: '' })
@@ -431,6 +503,7 @@ export class TalkSession {
     this.closeMic()
     this.disarmBargeIn()
     this.active = false
+    this.stopCheckin(false)
     this.reply = null
     this.wakeups.clear()
     this.seenWakeups.clear()
@@ -458,6 +531,8 @@ const read = () => snapshot
 
 /** The running Talk mode, or null. */
 export const useTalk = (): TalkSnapshot | null => useSyncExternalStore(subscribe, read, read)
+const readSessionId = () => snapshot?.sessionId ?? null
+export const useTalkSessionId = (): string | null => useSyncExternalStore(subscribe, readSessionId, readSessionId)
 export const getTalkSession = (): TalkSession | null => current
 
 /** The size used last in this browser; full screen the first time. */

@@ -38,8 +38,11 @@ export async function startBackgroundCommand(deps: AppDeps, parent: Session, pro
   const bg = await deps.sessionStore.newSession({ workspace: parent.workspace, model, modelProvider, profile: parent.profile, reasoningEffort: parent.reasoning_effort, serviceTier: parent.service_tier, ...(options.enabledToolsets !== undefined ? { enabledToolsets: options.enabledToolsets } : {}) })
   bg.title = `bg: ${prompt.slice(0, 60)}`
   const taskId = randomUUID().replace(/-/g, '').slice(0, 8)
+  const profile = parent.profile ?? 'default'
+  const stopCheckins = () => { if (options.spokenOrigin) deps.talkCheckins.stop(parent.session_id, profile, taskId, true) }
   const cleanup = async (): Promise<void> => { try { await deps.sessionStore.delete(bg.session_id, { tombstone: false }) } catch { /* best effort */ } }
   const settle = async (outcome: 'completed' | 'failed', text: string): Promise<void> => {
+    stopCheckins()
     await deps.background.settleCommand(parent.session_id, taskId, outcome, text)
     if (options.spokenOrigin) await deps.completions.enqueueSpokenCommand(parent.session_id, taskId, taskTitle(prompt), outcome, bounded(text))
   }
@@ -47,14 +50,17 @@ export async function startBackgroundCommand(deps: AppDeps, parent: Session, pro
   try {
     await deps.sessionStore.save(bg)
     await deps.background.trackCommand(parent.session_id, taskId, prompt, options.spokenOrigin)
+    if (options.spokenOrigin) deps.talkCheckins.start(parent.session_id, profile, taskId, taskTitle(prompt))
     started = await deps.turns.start(bg, {
       msg: prompt, attachments: [], workspace: parent.workspace, model, modelProvider, activityParentSessionId: parent.session_id, source: 'webui',
       onDone: async (answer) => { try { await settle('completed', answer || '(no answer produced)') } finally { await cleanup() } },
       onFailing: () => settle('failed', '(background task failed)'),
       onFailed: cleanup,
+      ...(options.spokenOrigin ? { onToolProgress: (text: string) => { deps.talkCheckins.progress(parent.session_id, profile, taskId, text) } } : {}),
     })
     if (!started.stream_id) throw new HttpFailure(started._status ?? 500, started.error ?? 'background start failed')
   } catch (error) {
+    stopCheckins()
     try { await deps.background.forgetCommand(parent.session_id, taskId) } finally { await cleanup() }
     throw error
   }

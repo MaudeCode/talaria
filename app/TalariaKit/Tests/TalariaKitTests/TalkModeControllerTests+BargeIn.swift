@@ -71,6 +71,22 @@ extension TalkModeControllerTests {
         try await waitUntil { self.conversation.sentTurns == ["hi", "wait"] }
     }
 
+    func testTalkingOverABackgroundCheckinStartsTheNextTurnWithThoseWords() async throws {
+        speech.timingValue = Self.bargeIn
+        speech.serverAudio = Data("check-in".utf8)
+        try await startListening()
+        controller.receiveCheckin(sessionID: "session-1", text: "Still looking through those logs.")
+        try await waitUntil { self.controller.state == .speaking }
+        try await read(500)
+        try await talkOverReply()
+        XCTAssertEqual(conversation.stopCount, 1)
+        XCTAssertEqual(conversation.stopTurnCount, 0)
+        XCTAssertEqual(recognizer.replays, [nil, .milliseconds(220)])
+        recognizer.finishedText = "Check this file too"
+        try await pass(1_000)
+        try await waitUntil { self.conversation.sentTurns == ["Check this file too"] }
+    }
+
     func testTalkingOverAFinishedTurnsReplyOnlyStopsItsAudio() async throws {
         _ = try await playReplyWithBargeIn()
         conversation.talkTurnIsRunning = false

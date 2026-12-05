@@ -74,9 +74,10 @@ export function openSessionListStream(cb: SessionFeedCallbacks<SessionListEvent>
   return openSessionFeed(`api/sessions/events?${params.toString()}`, ['initial', 'sessions_changed', 'gateway_status', 'hello'], (value) => SessionListEventSchema.safeParse(value), cb)
 }
 
-export function openSessionStream(sessionId: string, cb: SessionFeedCallbacks<SessionStreamEvent>, knownCount?: number): SseHandle {
+export function openSessionStream(sessionId: string, cb: SessionFeedCallbacks<SessionStreamEvent>, knownCount?: number, talk = false): SseHandle {
   const params = new URLSearchParams({ session_id: sessionId })
   if (knownCount !== undefined) params.set('known_count', String(knownCount))
+  if (talk) params.set('talk', '1')
   return openSessionFeed(`api/session/stream?${params.toString()}`, SESSION_STREAM_EVENT_NAMES, (value) => SessionStreamEventSchema.safeParse(value), cb)
 }
 

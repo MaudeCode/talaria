@@ -1,0 +1,15 @@
+{
+  "entries": [
+    {
+      "category": "Added",
+      "summary": "Hear short check-ins in Talk mode while longer work runs.",
+      "highlight": false,
+      "components": ["app", "web"],
+      "announcement": {
+        "title": "Talk while it works",
+        "description": "In Talk mode the assistant answers right away and keeps you posted while longer work runs.",
+        "icon": "voice"
+      }
+    }
+  ]
+}

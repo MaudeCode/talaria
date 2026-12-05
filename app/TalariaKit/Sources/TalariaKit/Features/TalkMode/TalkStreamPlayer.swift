@@ -42,6 +42,7 @@ final class TalkStreamPlayer: TalkStreamingAudioPlaying {
     }
 
     var level: Float { isPlaying ? meter.withLock { $0 } : 0 }
+    var hasBufferedAudio: Bool { playedBuffers < scheduledBuffers }
 
     func append(_ data: Data) {
         guard !didFinish else { return }

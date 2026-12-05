@@ -25,6 +25,13 @@ function wav(seconds: number): Buffer {
   return out
 }
 
+/** An independent 44.1 kHz, 128 kbps MP3 silence frame with no bit reservoir. */
+function mp3Silence(frames: number): Buffer {
+  const frame = Buffer.alloc(417)
+  Buffer.from('fffb90c40003c00001a400000020000034800000044c414d45342e30', 'hex').copy(frame)
+  return Buffer.concat(Array.from({ length: frames }, () => frame))
+}
+
 /** The recognizer and microphone the page gets; `window.talkDevice` lets the test speak and set the loudness. */
 async function fakeDevices(page: Page, { recognition = true } = {}) {
   await page.addInitScript((recognition) => {
@@ -78,7 +85,7 @@ async function fakeDevices(page: Page, { recognition = true } = {}) {
 }
 
 /** A chat whose turns come from a fixture stream; `reply` writes the answer's first words, `finish` ends the turn. */
-async function talkChat(page: Page, { endOfSpeechMs = 400, hideTalk = false, speechSeconds = 0.6 } = {}) {
+async function talkChat(page: Page, { endOfSpeechMs = 400, hideTalk = false, speechSeconds = 0.6, holdSpeech = false } = {}) {
   const messages: { role: string; id: number; content: string; _turn_id?: string }[] = [
     { role: 'user', id: 1, content: 'Plan the weekend' }, { role: 'assistant', id: 2, content: 'Saturday is free.' },
   ]
@@ -86,14 +93,29 @@ async function talkChat(page: Page, { endOfSpeechMs = 400, hideTalk = false, spe
   const speech: string[] = []
   const cancels: string[] = []
   let stream = ''
+  let frame = 1
   let active = false
   const responses = new Set<ServerResponse>()
   const sessionFeeds = new Set<ServerResponse>()
+  const talkFeeds = new Set<ServerResponse>()
+  const checkinSpeech: unknown[] = []
+  const speechAudio = holdSpeech ? mp3Silence(200) : null
+  let speechResponse: ServerResponse | undefined
   const server = createServer((request, response) => {
+    if (request.url === '/speech' && speechAudio) {
+      speechResponse = response
+      response.writeHead(200, { 'Content-Type': 'audio/mpeg', 'Access-Control-Allow-Origin': request.headers.origin ?? '*', 'Access-Control-Allow-Credentials': 'true' })
+      response.write(speechAudio)
+      return
+    }
     const sessionFeed = request.url?.startsWith('/events') === true
     const peers = sessionFeed ? sessionFeeds : responses
     peers.add(response)
     response.on('close', () => peers.delete(response))
+    if (new URL(request.url ?? '/', 'http://localhost').searchParams.get('talk') === '1') {
+      talkFeeds.add(response)
+      response.on('close', () => talkFeeds.delete(response))
+    }
     response.writeHead(200, { 'Content-Type': 'text/event-stream', 'Access-Control-Allow-Origin': request.headers.origin ?? '*', 'Access-Control-Allow-Credentials': 'true' })
     if (sessionFeed) { response.write(`event: initial\ndata: ${JSON.stringify({ session_id: SESSION })}\n\n`); return }
     response.write(`id: ${stream}:1\nevent: server_turn_started\ndata: ${JSON.stringify({ session_id: SESSION, stream_id: stream, turn_id: stream, user_message_id: messages.length - 1 })}\n\n`)
@@ -116,11 +138,16 @@ async function talkChat(page: Page, { endOfSpeechMs = 400, hideTalk = false, spe
   await page.route('**/api/chat/stream/status?**', (route) => route.fulfill({ json: { active, stream_id: stream, replay_available: false, blocking_stream_id: null } }))
   await page.route('**/api/chat/cancel?**', (route) => { cancels.push(new URL(route.request().url()).searchParams.get('stream_id') ?? ''); active = false; return route.fulfill({ json: { ok: true } }) })
   await page.route('**/api/chat/stream?**', (route) => route.continue({ url: `http://127.0.0.1:${String(address.port)}${new URL(route.request().url()).search}` }))
-  await page.route('**/api/session/stream?**', (route) => route.continue({ url: `http://127.0.0.1:${String(address.port)}/events` }))
+  await page.route('**/api/session/stream?**', (route) => route.continue({ url: `http://127.0.0.1:${String(address.port)}/events${new URL(route.request().url()).search}` }))
+  await page.route('**/api/tts', (route) => {
+    checkinSpeech.push((route.request().postDataJSON() as { text?: unknown }).text)
+    return route.fulfill({ contentType: 'audio/wav', body: wav(speechSeconds) })
+  })
   await page.route('**/api/chat/start', (route) => {
     const body = route.request().postDataJSON() as Record<string, unknown>
     starts.push(body)
     stream = `talk-run-${String(starts.length)}`
+    frame = 1
     active = true
     messages.push({ role: 'user', id: messages.length + 1, content: typeof body.message === 'string' ? body.message : '', _turn_id: stream })
     return route.fulfill({ json: { status: 'streaming', stream_id: stream, turn_id: stream } })
@@ -128,26 +155,36 @@ async function talkChat(page: Page, { endOfSpeechMs = 400, hideTalk = false, spe
   await page.route((url) => /^\/api\/sessions\/[^/]+\/speech$/.test(url.pathname), (route) => {
     const url = new URL(route.request().url())
     speech.push(url.pathname + url.search)
+    if (holdSpeech) return route.continue({ url: `http://127.0.0.1:${String(address.port)}/speech` })
     return route.fulfill({ status: 200, contentType: 'audio/wav', body: wav(speechSeconds) })
   })
   return {
     starts,
     speech,
     cancels,
+    talkPresence: () => talkFeeds.size,
+    checkinSpeech,
+    finishSpeech() { speechResponse?.end(mp3Silence(90)) },
+    checkin(text: string) {
+      for (const response of talkFeeds) response.write(`event: talk_checkin\ndata: ${JSON.stringify({ session_id: SESSION, work_id: stream || 'background-task', text })}\n\n`)
+    },
     async wakeup(turnId: string) {
       await expect.poll(() => sessionFeeds.size).toBeGreaterThan(0)
       stream = turnId
+      frame = 1
       active = true
       for (const response of sessionFeeds) response.write(`event: server_turn_started\ndata: ${JSON.stringify({ session_id: SESSION, stream_id: stream, turn_id: turnId, source: 'process_wakeup', voice_turn: true })}\n\n`)
     },
     async reply(text: string) {
       await expect.poll(() => responses.size).toBeGreaterThan(0)
-      for (const response of responses) response.write(`id: ${stream}:2\nevent: token\ndata: ${JSON.stringify({ text })}\n\n`)
+      frame += 1
+      for (const response of responses) response.write(`id: ${stream}:${String(frame)}\nevent: token\ndata: ${JSON.stringify({ text })}\n\n`)
     },
     finish(text: string) {
       active = false
       messages.push({ role: 'assistant', id: messages.length + 1, content: text, _turn_id: stream })
-      for (const response of responses) response.write(`id: ${stream}:3\nevent: done\ndata: ${JSON.stringify({ session: { session_id: SESSION, title: TITLE, workspace_name: 'home', messages } })}\n\n`)
+      frame += 1
+      for (const response of responses) response.write(`id: ${stream}:${String(frame)}\nevent: done\ndata: ${JSON.stringify({ session: { session_id: SESSION, title: TITLE, workspace_name: 'home', messages } })}\n\n`)
     },
     close() { for (const response of [...responses, ...sessionFeeds]) response.end(); server.closeAllConnections(); server.close() },
   }
@@ -161,6 +198,98 @@ async function settledShot(page: Page, path: string) {
 
 const full = (page: Page) => page.locator('.talk-voice')
 const strip = (page: Page) => page.locator('.talk-strip')
+
+/** Follow the element that loads the session speech URL, even after it clears its source. */
+async function trackReplyAudio(page: Page) {
+  await page.addInitScript(() => {
+    const playback = { audio: null as HTMLAudioElement | null, events: [] as string[] }
+    const NativeAudio = window.Audio
+    Object.assign(window, { talkPlayback: playback })
+    window.Audio = class extends NativeAudio {
+      constructor(src?: string) {
+        super(src)
+        this.addEventListener('loadstart', () => {
+          if (this.getAttribute('src')?.split('?')[0]?.endsWith('/speech')) playback.audio = this
+        })
+        for (const event of ['playing', 'waiting']) this.addEventListener(event, () => {
+          if (playback.audio === this) playback.events.push(event)
+        })
+      }
+    }
+  })
+  return {
+    events: () => page.evaluate(() => (window as unknown as { talkPlayback: { events: string[] } }).talkPlayback.events),
+    state: () => page.evaluate(() => {
+      const audio = (window as unknown as { talkPlayback: { audio: HTMLMediaElement | null } }).talkPlayback.audio
+      return audio ? { playing: !audio.paused, src: audio.getAttribute('src') } : null
+    }),
+  }
+}
+
+test.describe('Talk check-ins', () => {
+  test.use({ reducedMotion: 'no-preference' })
+
+  test('speaks during an open speech response and yields when its audio returns', async ({ page }, info) => {
+    const { events: replyEvents } = await trackReplyAudio(page)
+    const devices = await fakeDevices(page)
+    const chat = await talkChat(page, { holdSpeech: true, speechSeconds: 3 })
+    const view = full(page)
+    try {
+      await page.goto(`/session/${SESSION}`)
+      await settle(page)
+      await page.locator('#btnTalk').click()
+      await expect.poll(chat.talkPresence).toBe(1)
+      await expect.poll(devices.started).toBe(1)
+      await devices.say('Check the timetable.')
+      await expect.poll(() => chat.starts).toHaveLength(1)
+      await chat.reply('I’ll look up the timetable.')
+      await expect.poll(replyEvents).toContain('playing')
+      await expect.poll(async () => (await replyEvents()).at(-1)).toBe('waiting')
+
+      chat.checkin('I’m still checking the timetable.')
+      await expect(view.getByText('I’m still checking the timetable.', { exact: true })).toBeVisible()
+      await settledShot(page, info.outputPath('live-stream-gap.png'))
+      chat.finishSpeech()
+      await expect.poll(async () => (await replyEvents()).filter((event) => event === 'playing')).toHaveLength(2)
+      await expect(view.getByText('I’ll look up the timetable.', { exact: true })).toBeVisible()
+      await chat.reply(' The station opens at nine.')
+      chat.finish('The station opens at nine.')
+      await expect(view).toHaveAttribute('data-state', 'listening')
+      expect(chat.speech).toHaveLength(1)
+    } finally { chat.close() }
+  })
+
+  for (const viewport of [null, ...DUO_VIEWPORTS]) test(`speaks a waiting check-in and yields to the reply (${viewport?.name ?? 'default'})`, async ({ page }, info) => {
+    if (viewport) await page.setViewportSize(viewport)
+    const devices = await fakeDevices(page)
+    const chat = await talkChat(page, { speechSeconds: 2 })
+    const view = full(page)
+    try {
+      await page.goto(`/session/${SESSION}`)
+      await settle(page)
+      expect(chat.talkPresence()).toBe(0)
+      await page.locator('#btnTalk').click()
+      await expect.poll(chat.talkPresence).toBe(1)
+      await expect.poll(devices.started).toBe(1)
+      await devices.say('Check the weekend timetable.')
+      await expect(view).toHaveAttribute('data-state', 'thinking')
+      await expect.poll(() => chat.starts).toHaveLength(1)
+      await settledShot(page, info.outputPath('waiting.png'))
+      chat.checkin('I’m still checking the timetable.')
+      await expect.poll(() => chat.checkinSpeech).toEqual(['I’m still checking the timetable.'])
+      await expect(view).toHaveAttribute('data-state', 'speaking')
+      await settledShot(page, info.outputPath('check-in.png'))
+      await chat.reply('The station opens at nine.')
+      await expect(view.getByText('The station opens at nine.', { exact: true })).toBeVisible()
+      chat.checkin('This should stay quiet.')
+      chat.finish('The station opens at nine.')
+      await expect(view).toHaveAttribute('data-state', 'listening')
+      expect(chat.checkinSpeech).toHaveLength(1)
+      await view.getByRole('button', { name: 'End Talk mode', exact: true }).click()
+      await expect.poll(chat.talkPresence).toBe(0)
+    } finally { chat.close() }
+  })
+})
 
 test.describe('spoken background results', () => {
   test.use({ reducedMotion: 'no-preference' })
@@ -345,14 +474,9 @@ test('reduced motion holds the ring still', async ({ page }) => {
 })
 
 test('speaking over a reply stops its audio and its turn, and the words become the next turn (TAL-2856)', async ({ page }) => {
-  // The reply's <audio> element: the one Talk mode creates when it starts.
-  await page.addInitScript(() => {
-    const NativeAudio = window.Audio
-    window.Audio = class extends NativeAudio { constructor(src?: string) { super(src); Object.assign(window, { talkAudio: this }) } }
-  })
+  const { state: audio } = await trackReplyAudio(page)
   const devices = await fakeDevices(page)
   const chat = await talkChat(page, { speechSeconds: 30 })
-  const audio = () => page.evaluate(() => { const a = (window as unknown as { talkAudio?: HTMLMediaElement }).talkAudio; return a ? { playing: !a.paused, src: a.getAttribute('src') } : null })
   try {
     await page.goto(`/session/${SESSION}`)
     await settle(page)

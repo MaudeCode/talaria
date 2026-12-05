@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { beginFirstSend, bindFirstSend, endFirstSend } from '../chat/firstSend'
-import { BargeInDetector, claimTalk, endTalk, getTalkSession, SAMPLE_MS, startTalk, TalkSession, type Heard, type TalkDeps, type TalkTiming, type TalkTurn } from './talk'
+import { BargeInDetector, claimTalk, endTalk, getTalkSession, SAMPLE_MS, startTalk, TalkSession, type Heard, type SpeechPlaybackEvent, type TalkDeps, type TalkTiming, type TalkTurn } from './talk'
 
 /** Settles a promise the test resolves or rejects by hand. */
 function held<T = void>() {
@@ -22,13 +22,20 @@ function harness(timing: Partial<TalkTiming> = {}) {
   const timers: { run: () => void; ms: number; cleared: boolean }[] = []
   const sends: { text: string; reply: ReturnType<typeof held<{ streamId: string; startedAt?: number } | 'stopped'>> }[] = []
   const streams: Settle[] = []
-  const tts: Settle[] = []
+  const playback: ((event: SpeechPlaybackEvent) => void)[] = []
+  const tts: (Settle & { signal?: AbortSignal | undefined })[] = []
   const browser: Settle[] = []
   const deps: TalkDeps = {
     listen: (onText, onEnd, heard) => { const l = { onText, onEnd, heard, stop: vi.fn(), cancel: vi.fn() }; listens.push(l); calls.push('listen'); return l },
     send: (text) => { const reply = held<{ streamId: string; startedAt?: number } | 'stopped'>(); sends.push({ text, reply }); return reply.promise },
-    playStream: (sessionId, turnId) => { calls.push(turnId ? `stream:${sessionId}:${turnId}` : `stream:${sessionId}`); const h = held(); streams.push(h); return h.promise },
-    playTts: (text) => { calls.push(`tts:${text}`); const h = held(); tts.push(h); return h.promise },
+    playStream: (sessionId, turnId, onActivity) => {
+      calls.push(turnId ? `stream:${sessionId}:${turnId}` : `stream:${sessionId}`)
+      const h = held()
+      streams.push(h)
+      playback.push(onActivity ?? (() => undefined))
+      return h.promise
+    },
+    playTts: (text, ready, signal) => { if (ready?.() === false) return Promise.resolve(); calls.push(`tts:${text}`); const h = held(); tts.push({ ...h, signal }); return h.promise },
     speakBrowser: (text) => { calls.push(`browser:${text}`); const h = held(); browser.push(h); return h.promise },
     notice: () => calls.push('notice'),
     stopAudio: () => calls.push('stopAudio'),
@@ -72,10 +79,35 @@ function harness(timing: Partial<TalkTiming> = {}) {
       fire(SAMPLE_MS)
     }
   }
-  return { session, calls, listens, timers, sends, streams, tts, browser, mics, clock, fire, flush, turn, ask, hear }
+  return { session, calls, listens, timers, sends, streams, tts, browser, mics, clock, fire, flush, turn, ask, hear, playback }
 }
 
 describe('Talk mode loop (TAL-2855)', () => {
+  it('speaks a check-in in the silent gap after a heads-up and keeps the reply stream', async () => {
+    const { session, calls, streams, tts, turn, ask, flush, playback } = harness()
+    await ask('Check the timetable')
+    turn({ text: 'I’ll look it up.' })
+    const audio = playback[0]!
+    audio('playing')
+    session.receiveCheckin({ session_id: 's1', work_id: 'run-1', text: 'Drop while the heads-up plays.' })
+    audio('waiting')
+    session.receiveCheckin({ session_id: 's1', work_id: 'run-1', text: 'Still checking the timetable.' })
+    expect(calls.filter((call) => call.startsWith('tts:'))).toEqual(['tts:Still checking the timetable.'])
+    expect(session.state.replyText).toBe('Still checking the timetable.')
+
+    audio('ready')
+    expect(tts[0]?.signal?.aborted).toBe(true)
+    expect(session.state.replyText).toBe('I’ll look it up.')
+    expect(calls).not.toContain('stopAudio')
+    turn({ text: 'The station opens at nine.', done: true })
+    audio('playing')
+    expect(session.state).toMatchObject({ phase: 'speaking', replyText: 'The station opens at nine.' })
+    expect(streams).toHaveLength(1)
+    streams[0]!.resolve()
+    await flush()
+    expect(session.state.phase).toBe('listening')
+  })
+
   it('starts listening with the wake lock held and the speech engine warmed', () => {
     const { session, calls } = harness()
     expect(session.state).toMatchObject({ phase: 'listening', size: 'full', muted: false })
@@ -364,6 +396,27 @@ describe('barge-in (TAL-2856)', () => {
     turn({ text: 'Monday you have standup.', done: true })
     hear(0.5, 800)
     expect(calls.filter((c) => c.startsWith('stopTurn') || c === 'stopAudio')).toEqual(['stopAudio'])
+  })
+
+  it('takes the interrupting words into the next turn when the user talks over a background check-in', () => {
+    const { session, calls, listens, mics, hear, sends } = harness({ bargeIn })
+    session.receiveCheckin({ session_id: 's1', work_id: 'task-1', text: 'Still checking the logs.' })
+    expect(session.state.phase).toBe('speaking')
+    hear(0.02, 600)
+    hear(0.5, 260)
+    expect(calls.filter((c) => c.startsWith('stopTurn') || c === 'stopAudio')).toEqual(['stopAudio'])
+    const current = listens.at(-1)!
+    expect(current.heard).toBe(mics[0]!.heard)
+    current.onEnd('Check this file too')
+    expect(sends.map(({ text }) => text)).toEqual(['Check this file too'])
+  })
+
+  it('drops a check-in while the microphone has the user’s words', () => {
+    const { session, listens, calls } = harness()
+    listens[0]!.onText('I have a new question')
+    session.receiveCheckin({ session_id: 's1', work_id: 'task-1', text: 'Still checking the logs.' })
+    expect(session.state.heard).toBe('I have a new question')
+    expect(calls.some((call) => call.startsWith('tts:'))).toBe(false)
   })
 
   it('calibrates a new floor for each reply', async () => {

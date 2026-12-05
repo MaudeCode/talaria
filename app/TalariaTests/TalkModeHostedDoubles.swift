@@ -6,13 +6,16 @@ import XCTest
 @MainActor
 enum TalkModeHostedDoubles {
     /// Its size choice lives in throwaway defaults.
-    static func controller(makeStreamPlayer: @escaping @MainActor () -> any TalkStreamingAudioPlaying = { SilentStreamPlayer() }) -> TalkModeController {
+    static func controller(
+        makeStreamPlayer: @escaping @MainActor () -> any TalkStreamingAudioPlaying = { SilentStreamPlayer() },
+        makeDataPlayer: @escaping @MainActor (Data) throws -> any ListenAudioPlaying = { _ in SilentStreamPlayer() }
+    ) -> TalkModeController {
         TalkModeController(
             audioSession: SilentAudioSession(),
             thinkingTone: SilentTone(),
             holdScreen: { _ in },
             makeStreamPlayer: makeStreamPlayer,
-            makeDataPlayer: { _ in SilentStreamPlayer() },
+            makeDataPlayer: makeDataPlayer,
             defaults: .ephemeral("talk-mode")
         )
     }

@@ -187006,7 +187006,7 @@
     },
     "/api/session/stream": {
       "get": {
-        "summary": "Persistent per-session channel (`initial`, `server_turn_started`, `session-updated`, `bg_task_complete`). Spoken wakeups set `voice_turn: true` and include the `turn_id` to play.",
+        "summary": "Persistent per-session channel (`initial`, `server_turn_started`, `session-updated`, `bg_task_complete`, `talk_checkin`). Spoken wakeups set `voice_turn: true` and include the `turn_id` to play.",
         "tags": [
           "chat"
         ],
@@ -187025,6 +187025,15 @@
             "in": "query",
             "required": false,
             "description": "Last message count the tab rendered; a higher persisted count triggers `session-updated`.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "talk",
+            "in": "query",
+            "required": false,
+            "description": "`1` registers Talk mode presence for this connection and receives live, non-replayed `talk_checkin` events.",
             "schema": {
               "type": "string"
             }

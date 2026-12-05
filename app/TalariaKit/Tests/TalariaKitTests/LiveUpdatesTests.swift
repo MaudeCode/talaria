@@ -70,6 +70,15 @@ final class ForegroundReturnDetectorTests: XCTestCase {
 }
 
 final class SessionEventFrameDecoderTests: XCTestCase {
+    func testDecodesTheLiveTalkCheckin() throws {
+        let data = String(decoding: try sharedContractFixture("talk-checkin"), as: UTF8.self)
+        XCTAssertEqual(SessionEventFrameDecoder.decode(eventType: "talk_checkin", data: data),
+                       .talkCheckin(sessionID: "chat-1", text: "I’m still checking the timetable.", workID: "task-1"))
+        let url = Endpoint.sessionStream(sessionID: "chat-1", talk: true).url(relativeTo: URL(string: "https://example.test/prefix/")!)
+        XCTAssertEqual(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems,
+                       [URLQueryItem(name: "session_id", value: "chat-1"), URLQueryItem(name: "talk", value: "1")])
+    }
+
     func testSpokenServerTurnCarriesMoreThanAnInvalidation() throws {
         let wakeup = SessionEventFrameDecoder.decode(
             eventType: "server_turn_started", data: String(decoding: try sharedContractFixture("spoken-server-turn"), as: UTF8.self)

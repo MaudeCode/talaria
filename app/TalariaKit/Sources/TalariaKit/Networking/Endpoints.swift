@@ -173,7 +173,7 @@ public enum Endpoint: Sendable {
     case kanbanEvents(KanbanEventsRequest)
     case kanbanEventsStream(KanbanEventsStreamRequest)
     case sessionEvents
-    case sessionStream(sessionID: String)
+    case sessionStream(sessionID: String, talk: Bool = false)
     case kanbanCardDetail(KanbanCardDetailRequest)
     case kanbanWorkerLog(KanbanWorkerLogRequest)
     case kanbanAddComment(KanbanAddCommentRequest)
@@ -653,8 +653,10 @@ public enum Endpoint: Sendable {
             return [URLQueryItem(name: "file", value: file), URLQueryItem(name: "tail", value: String(tail))]
         case let .speechVoices(query):
             return query.queryItems
-        case let .sessionStream(sessionID):
-            return [URLQueryItem(name: "session_id", value: sessionID)]
+        case let .sessionStream(sessionID, talk):
+            var query = [URLQueryItem(name: "session_id", value: sessionID)]
+            if talk { query.append(URLQueryItem(name: "talk", value: "1")) }
+            return query
         case let .sessions(includeArchived, archivedLimit, visibility):
             // Opt-in (issue #17): the server's default response excludes archived
             // rows, so the main list request stays byte-identical when off.

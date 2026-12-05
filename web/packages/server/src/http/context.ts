@@ -36,6 +36,7 @@ import type { Session } from '../sessions/session.js'
 import type { SidecarLike } from '../sidecar/client.js'
 import type { TurnRunner } from '../sessions/turn.js'
 import type { SessionChannels, StreamRegistry } from '../sessions/streams.js'
+import type { TalkCheckins } from '../sessions/talk-checkins.js'
 import type { PendingPrompts } from '../sessions/pending.js'
 import type { RunJournal } from '../sessions/journal.js'
 import type { BackgroundActivity } from '../sessions/background-tasks.js'
@@ -176,6 +177,7 @@ export interface AppDeps {
   turns: TurnRunner
   registry: StreamRegistry
   channels: SessionChannels
+  talkCheckins: TalkCheckins
   pending: PendingPrompts
   journal: RunJournal
   background: BackgroundActivity
