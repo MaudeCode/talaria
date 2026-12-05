@@ -32,7 +32,10 @@ final class TalkModeHostedTests: XCTestCase {
             .environment(\.talkModeRecognizer, capture)
             .defaultAppStorage(defaults)
         let window = try hostWindow(view, size: size)
-        if scenario.contains(UITestTalkFixture.argument) {
+        if voiceStart == .talkMode {
+            // Talk's full screen opens first and hides the chat beneath it from VoiceOver.
+            _ = try await requireElement(in: window, label: "Show chat")
+        } else if scenario.contains(UITestTalkFixture.argument) {
             _ = try await requireElement(in: window, label: try XCTUnwrap(UITestTalkFixture.earlier.last?.1))
         } else {
             _ = try await requireElement(in: window, where: FixtureApp.isLoadedTranscriptRow)
@@ -143,10 +146,8 @@ final class TalkModeHostedTests: XCTestCase {
         let button = try await awaitValue { self.talkElement(in: window) }
         XCTAssertTrue(HostedAccessibility.activate(button))
         _ = try await requireTalk(in: window, showing: .listening, "Talk listens while background work runs")
-        let cover = await presentedController(in: window)
-        let presented = try XCTUnwrap(cover)
-        let shown = await awaitCondition { !presented.isBeingPresented && presented.transitionCoordinator == nil }
-        XCTAssertTrue(shown, "The full screen finished presenting before the result arrives")
+        let shown = await awaitCondition { self.showsFullScreen(in: window) }
+        XCTAssertTrue(shown, "The full screen is up before the result arrives")
         let subscribed = await awaitCondition { !UITestFixtureURLProtocol.nativeNoticeStreams.withLock { $0.isEmpty } }
         XCTAssertTrue(subscribed, "The viewed chat is subscribed before the wakeup is sent")
         attachHostedScreenshot(window, name: "talk-before-wakeup")

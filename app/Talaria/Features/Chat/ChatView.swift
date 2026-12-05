@@ -934,12 +934,9 @@ struct ChatView: View {
     private func withVisibility(_ chat: some View) -> some View {
         withLifecycle(chat)
             .onDisappear {
-                // Talk mode's own full screen covers the chat without leaving it: its reply, stream and Listen
-                // playback carry on underneath.
-                if isTalkHere {
-                    guard !talkFullPresented else { return }
-                    talk.end(.leftChat)
-                }
+                // A rebuilt navigation, as a fold swaps layouts, hands the chat on without ending a full-screen Talk;
+                // the chat itself is still released or handed over below.
+                if isTalkHere, !talkFullPresented { talk.end(.leftChat) }
                 sessionStartGeneration &+= 1
                 notificationOffer = nil
                 sessionStartTask?.cancel()
