@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Talk mode opens full screen on iPhone Duo's outer screen without freezing, and no longer crashes as a reply starts speaking.",
+      "highlight": false,
+      "components": [
+        "app"
+      ]
+    }
+  ]
+}

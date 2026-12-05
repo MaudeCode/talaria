@@ -872,6 +872,9 @@ struct SessionListView: View {
                     )
             } detail: {
                 conversationStack
+                    // A split that opens with its column hidden, as under Talk mode, has not built the sidebar that
+                    // removes the system toggle; the detail removes it too, or it shows until the column does.
+                    .toolbar(removing: .sidebarToggle)
                     // The live size class, not the admitted layout: a fold that is still settling must not let the
                     // collapsing split re-present the inspector as an empty sheet on the outer display.
                     .inspector(isPresented: Binding(
@@ -930,12 +933,12 @@ struct SessionListView: View {
                 }
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    if showsDetailNewChatButton {
+                    if showsDetailNewChatButton, !talkHoldsDetailBar {
                         ToolbarItem(placement: .topBarTrailing) { regularNewChatButton }
                             .overflowPriority(.newChat)
                     }
                     updateNotificationsToolbar
-                    if #available(iOS 27.1, *), detailHostsSidebarActions {
+                    if #available(iOS 27.1, *), detailHostsSidebarActions, !talkHoldsDetailBar {
                         sidebarSettingsActions(placement: .bottomBar, prefersVertical: true)
                     }
                 }
@@ -980,7 +983,7 @@ struct SessionListView: View {
 
     @ToolbarContentBuilder
     private var updateNotificationsToolbar: some ToolbarContent {
-        if updateNotificationViewModel.supportsNotifications {
+        if updateNotificationViewModel.supportsNotifications, !talkHoldsDetailBar {
             if #available(iOS 27.1, *) {
                 ToolbarItem(placement: detailHasVerticalBar ? .bottomBar : .topBarTrailing) {
                     updateNotificationsButton
@@ -1086,9 +1089,11 @@ struct SessionListView: View {
     }
 
     private var regularColumnVisibility: Binding<NavigationSplitViewVisibility> {
+        // Talk mode's full screen fills the window; the column comes back as it was when Talk leaves (TAL-2919).
         Binding {
-            sidebarPresentation.tiled ? nativeColumnVisibility : .detailOnly
+            sidebarPresentation.tiled && !talkHoldsDetailBar ? nativeColumnVisibility : .detailOnly
         } set: { visibility in
+            guard !talkHoldsDetailBar else { return }
             nativeColumnJump.columnReported(visibility)
             if sidebarPresentation.tiled { updateSidebarColumn(observedVisibility: visibility) }
             else { reconcileSidebarColumn() }
@@ -1395,9 +1400,12 @@ struct SessionListView: View {
         .accessibilityLabel("Sidebar")
     }
 
+    /// Talk mode's full screen takes the chat's bar for its own items (TAL-2919).
+    private var talkHoldsDetailBar: Bool { TalkModeController.shared.fullScreenIsOnScreen }
+
     @ToolbarContentBuilder
     private var drawerToolbarItem: some ToolbarContent {
-        if !sidebarPresentation.columnIsForced && sectionPath.wrappedValue.isEmpty {
+        if !talkHoldsDetailBar, !sidebarPresentation.columnIsForced && sectionPath.wrappedValue.isEmpty {
             if horizontalSizeClass == .regular {
                 if #available(iOS 27.1, *) {
                     ToolbarItem(placement: .topBarLeading) { regularSidebarToggleButton }
