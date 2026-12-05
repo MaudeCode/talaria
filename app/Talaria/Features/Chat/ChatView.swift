@@ -1046,7 +1046,7 @@ struct ChatView: View {
                 FileBrowserView(session: session, server: server, onAPIError: onAPIError)
             }
             // Two chats show their titles inline, so neither offers the bar a title.
-            .navigationTitle(isSplitPane || talkFullPresented ? "" : displayTitle)
+            .navigationTitle(isSplitPane ? "" : displayTitle)
             .navigationBarBackButtonHidden(talkFullPresented)
             .navigationBarTitleDisplayMode(.inline)
             // The bar never tracks the transcript's scroll view: clear over its soft edge, opaque otherwise (TAL-968, TAL-2829).
@@ -1067,12 +1067,18 @@ struct ChatView: View {
                     }
                     .id(talkFullPresented)
             }
-            .toolbarTitleMenu { if !isSplitPane, !talkFullPresented { sessionMenuContent } }
+            .toolbarTitleMenu { if !isSplitPane { sessionMenuContent } }
             .toolbar {
                 // The trailing chat of two owns the system bar; the leading one draws its copy of it.
                 // Talk mode's full screen brings its own items to this bar.
                 let actions = secondaryChatIsBeside || talkFullPresented ? [] : chatActionButtons
-                if !isSplitPane, !talkFullPresented { ToolbarItem(placement: .principal) { paneTitle } }
+                // Under Talk the title stays, unseen, so the bar keeps its height and the chat beneath never moves.
+                if !isSplitPane {
+                    ToolbarItem(placement: .principal) {
+                        paneTitle.opacity(talkFullPresented ? 0 : 1).allowsHitTesting(!talkFullPresented)
+                            .accessibilityHidden(talkFullPresented)
+                    }
+                }
                 // Native toolbar metadata stays current only when each item has a static identity.
                 nativeChatToolbarItem(.chatMore, from: actions)
                 nativeChatToolbarItem(.chatGoal, from: actions)

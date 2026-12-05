@@ -1086,9 +1086,11 @@ struct SessionListView: View {
     }
 
     private var regularColumnVisibility: Binding<NavigationSplitViewVisibility> {
+        // Talk mode's full screen fills the window; the column comes back as it was when Talk leaves (TAL-2919).
         Binding {
-            sidebarPresentation.tiled ? nativeColumnVisibility : .detailOnly
+            sidebarPresentation.tiled && !talkHoldsDetailBar ? nativeColumnVisibility : .detailOnly
         } set: { visibility in
+            guard !talkHoldsDetailBar else { return }
             nativeColumnJump.columnReported(visibility)
             if sidebarPresentation.tiled { updateSidebarColumn(observedVisibility: visibility) }
             else { reconcileSidebarColumn() }
