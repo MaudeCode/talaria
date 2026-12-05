@@ -150,10 +150,13 @@ export type SessionListEvent = z.infer<typeof SessionListEventSchema>
 /** `/api/session/stream`: invalidate session detail, including while its native owner is idle. */
 /** TAL-1963: `decision_review` carries a review's `review_id`, `status` and `progress` (`DecisionReviewEventSchema`) after each change. */
 /** TAL-1967: `proposal` carries a proposal's `proposal_id` and `status` (`ProposalEventSchema`) after each change. */
-export const SESSION_STREAM_EVENT_NAMES = ['initial', 'session-updated', 'server_turn_started', 'bg_task_complete', 'process_complete', 'decision_review', 'proposal'] as const
+export const TalkCheckinSchema = z.object({ session_id: z.string().min(1), text: z.string().min(1), work_id: z.string().min(1) })
+export type TalkCheckin = z.infer<typeof TalkCheckinSchema>
+export const SESSION_STREAM_EVENT_NAMES = ['initial', 'session-updated', 'server_turn_started', 'bg_task_complete', 'process_complete', 'decision_review', 'proposal', 'talk_checkin'] as const
 export const SessionStreamEventSchema = z.discriminatedUnion('event', [
   z.object({ event: z.literal('server_turn_started'), data: ServerTurn.extend({ session_id: z.string() }) }),
-  z.object({ event: z.enum(SESSION_STREAM_EVENT_NAMES).exclude(['server_turn_started']), data: z.looseObject({ session_id: z.string() }) }),
+  z.object({ event: z.literal('talk_checkin'), data: TalkCheckinSchema }),
+  z.object({ event: z.enum(SESSION_STREAM_EVENT_NAMES).exclude(['server_turn_started', 'talk_checkin']), data: z.looseObject({ session_id: z.string() }) }),
 ])
 export type SessionStreamEvent = z.infer<typeof SessionStreamEventSchema>
 

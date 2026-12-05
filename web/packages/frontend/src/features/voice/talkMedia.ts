@@ -336,18 +336,18 @@ export function createTalkMedia(options: TalkMediaOptions): TalkMedia {
       if (turnId) url.searchParams.set('turn', turnId)
       return play(url.href, onPlaying)
     },
-    playTts: async (text) => {
+    playTts: async (text, ready) => {
       const stop = stops
       const blob = await synthesizeSpeech(await spoken(text), speechRate())
-      if (released || stop !== stops) return
+      if (released || stop !== stops || ready?.() === false) return
       revoke()
       objectUrl = URL.createObjectURL(blob)
       await play(objectUrl)
     },
-    speakBrowser: async (text) => {
+    speakBrowser: async (text, ready) => {
       const stop = stops
       const words = await spoken(text)
-      if (stop === stops) await say(words)
+      if (stop === stops && ready?.() !== false) await say(words)
     },
     notice: () => {
       // Beside the reply's element, so a reply still playing is not cut; End and release stop it.

@@ -294,12 +294,13 @@ export class StreamRegistry {
 }
 
 /** A channel frame; `cursor` is its SSE `id:`, which also names its replay position. */
-export type SessionChannelItem = [event: string, data: unknown, cursor: string]
+export type SessionChannelItem = [event: string, data: unknown, cursor?: string]
 
 export interface SessionChannelSubscriber {
   queue: SessionChannelItem[]
   wake: (() => void) | null
   closed: boolean
+  talk: boolean
   channelKey: string
   /** The `initial` frame's cursor: the resume position when replay frames follow it, else the channel's head. */
   initialCursor: string
@@ -382,13 +383,13 @@ export class SessionChannels {
     this.reap(key, channel)
   }
 
-  subscribe(sessionId: string, profile = this.activeProfile(), lastEventId?: string | null): SessionChannelSubscriber {
+  subscribe(sessionId: string, profile = this.activeProfile(), lastEventId?: string | null, talk = false): SessionChannelSubscriber {
     const channelKey = this.key(sessionId, profile)
     const channel = this.channel(channelKey)
     if (channel.reap) { clearTimeout(channel.reap); channel.reap = null }
     const resumed = resumeSeq(channel, lastEventId)
     const queue = resumed === null ? [] : channel.history.slice(channel.history.length - (channel.seq - resumed))
-    const sub: SessionChannelSubscriber = { queue, wake: null, closed: false, channelKey, initialCursor: cursorAt(channel, resumed ?? channel.seq) }
+    const sub: SessionChannelSubscriber = { queue, wake: null, closed: false, talk, channelKey, initialCursor: cursorAt(channel, resumed ?? channel.seq) }
     channel.subscribers.add(sub)
     if (!channel.cacheTimer) this.armCacheExpiry(channel, sessionId, profile)
     return sub
@@ -410,12 +411,16 @@ export class SessionChannels {
   emit(sessionId: string, event: string, data: unknown, profile = this.activeProfile()): number {
     const channel = this.channels.get(this.key(sessionId, profile))
     if (!channel) return 0
-    channel.seq += 1
-    const item: SessionChannelItem = [event, data, cursorAt(channel, channel.seq)]
-    channel.history.push(item)
-    if (channel.history.length > SESSION_CHANNEL_HISTORY_MAX) channel.history.shift()
+    const talk = event === 'talk_checkin'
+    const item: SessionChannelItem = [event, data]
+    if (!talk) {
+      item[2] = cursorAt(channel, ++channel.seq)
+      channel.history.push(item)
+      if (channel.history.length > SESSION_CHANNEL_HISTORY_MAX) channel.history.shift()
+    }
     let delivered = 0
     for (const sub of channel.subscribers) {
+      if (talk && !sub.talk) continue
       // These are refetch signals for server records: a stalled subscriber keeps the newest 64, never refusing the latest.
       const newest = sub.queue.at(-1)
       if (event === 'session-updated' && newest?.[0] === event && isDeepStrictEqual(newest[1], data)) {

@@ -466,9 +466,11 @@ export async function handleSessionStream(ctx: RequestContext): Promise<void> {
   const sse = (await claimOrReject(ctx, false))
   if (!sse) return
   const profile = ctx.deps.activeProfile()
-  const sub = ctx.deps.channels.subscribe(sid, profile, ctx.header('last-event-id'))
+  const talk = ctx.query.get('talk') === '1'
+  const sub = ctx.deps.channels.subscribe(sid, profile, ctx.header('last-event-id'), talk)
+  const leaveTalk = talk ? ctx.deps.talkCheckins.join(sid, profile) : null
   const controller = new AbortController()
-  const abort = () => { controller.abort(); sub.wake?.() }
+  const abort = () => { if (!controller.signal.aborted) leaveTalk?.(); controller.abort(); sub.wake?.() }
   ctx.res.once('close', abort)
   let releaseObservation: () => void = () => undefined
   let nativeEnded = false
@@ -513,7 +515,7 @@ export async function handleSessionStream(ctx: RequestContext): Promise<void> {
     }
   } finally {
     ctx.res.removeListener('close', abort)
-    controller.abort()
+    abort()
     releaseObservation()
     ctx.deps.channels.unsubscribe(sid, sub)
     sse.end()

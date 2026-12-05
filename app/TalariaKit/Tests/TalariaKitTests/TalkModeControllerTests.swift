@@ -98,6 +98,36 @@ final class TalkModeControllerTests: XCTestCase {
 
     // MARK: - Listening and sending
 
+    func testCheckinSpeaksWhileWaitingAndTheFirstReplyAudioTakesOver() async throws {
+        speech.useLiveStream()
+        speech.serverAudio = Data("check-in".utf8)
+        try await startListening()
+        try await say("Check the timetable")
+        try await waitUntil { self.speech.openedStreamCount == 1 }
+
+        controller.receiveCheckin(sessionID: "session-1", text: "I’m still checking the timetable.")
+        try await waitUntil { self.controller.state == .speaking }
+        XCTAssertEqual(controller.caption, "I’m still checking the timetable.")
+        XCTAssertEqual(dataPlayers.map(\.audio), ["check-in"])
+
+        conversation.talkReplyText = "The station opens at nine."
+        speech.yield("reply")
+        try await waitUntil { self.controller.caption == "The station opens at nine." && self.conversation.played.count == 2 }
+        XCTAssertEqual(conversation.stopCount, 1)
+        controller.receiveCheckin(sessionID: "session-1", text: "Drop this while playing the reply.")
+        XCTAssertEqual(speech.readAloudTexts, ["I’m still checking the timetable."])
+    }
+
+    func testDropsCheckinsWhileTheUserSpeaks() async throws {
+        try await startListening()
+        recognizer.talkTranscript = "A new question"
+        recognizer.talkInputLevel = 0.6
+        controller.receiveCheckin(sessionID: "session-1", text: "Drop this while listening.")
+        try await say("A new question")
+        try await waitUntil { self.conversation.sentTurns == ["A new question"] }
+        XCTAssertTrue(speech.readAloudTexts.isEmpty)
+    }
+
     func testAPauseAsLongAsTheEndOfSpeechTimeSendsTheTurnAndAShorterOneDoesNot() async throws {
         try await startListening()
         XCTAssertEqual(speech.warmCount, 1)

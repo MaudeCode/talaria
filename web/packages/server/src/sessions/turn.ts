@@ -15,6 +15,7 @@ import { isWithin, resolvePathLikePython } from '../workspace/paths.js'
 import type { SidecarLike } from '../sidecar/client.js'
 import { runtimeFailureDetails, SidecarError } from '../sidecar/client.js'
 import type { SessionStore } from './store.js'
+import type { TalkCheckins } from './talk-checkins.js'
 import type { SessionService, TitleProvenance } from './service.js'
 import type { StateDbRead, StateDbSettlementRead } from './state-db.js'
 import { HttpFailure, markSessionTitleGenerated, UNSAVED_REPLY } from './service.js'
@@ -91,6 +92,7 @@ export interface DrainResult { completed: number; interrupted: number; unresolve
 export type InterruptedChat = Pick<ContinuationRun, 'session_id' | 'stream_id'>
 
 export interface TurnRunnerDeps {
+  talkCheckins: TalkCheckins
   /** TAL-2270: whether a shutdown's drain records the chats it interrupts so they continue on the next start. */
   continueInterruptedChats?: () => boolean
   /** TAL-2270: records them; called once per drain, before storage closes. */
@@ -198,6 +200,7 @@ export interface StartTurnOptions {
   admissionCheck?: ((session: Session) => void) | undefined
   /** The settled turn's answer: its last non-error assistant reply, or `` when it produced none. */
   onDone?: (answer: string) => void | Promise<void>
+  onToolProgress?: (text: string) => void
   /** TAL-1841: the outcome write of a turn that did not complete. It runs once, before the frame announcing that end: `apperror` or `cancel`. A rejection is logged and never holds the frame back. */
   onFailing?: () => void | Promise<void>
   /** Runs on every other end, after teardown: an error, a cancel, or a writeback another stream took over. */
@@ -799,6 +802,10 @@ export class TurnRunner {
       this.deps.pending.clearWithdrawal(s.session_id)
       const channel = this.registry.create(streamId, s.session_id)
       admission.admitting = false
+      const talkProfile = s.profile ?? 'default'
+      const userMessage = admission.origin === 'user' ? opts.msg : undefined
+      if (admission.voiceTurn) this.deps.talkCheckins.start(s.session_id, talkProfile, streamId, null, userMessage)
+      else this.deps.talkCheckins.reset(s.session_id, talkProfile, userMessage)
       if (admission.voiceTurn && admission.origin === 'background') {
         this.deps.channels.emit(s.session_id, 'server_turn_started', { session_id: s.session_id, stream_id: streamId, turn_id: streamId, pending_started_at: s.pending_started_at, source, voice_turn: true }, s.profile ?? 'default')
       }
@@ -806,10 +813,14 @@ export class TurnRunner {
       timing.end('admission')
       // TAL-1649: the clear generation this run's skill loads count under; a clear during the run fences them out.
       const skillFence = skillGeneration(s)
-      const worker = this.run(s.session_id, streamId, channel, opts, compactionDue, skillFence).catch((error: unknown) => {
+      const worker = this.run(s, streamId, channel, opts, compactionDue, skillFence).catch((error: unknown) => {
         timing.finish(timingOutcome(error))
         this.deps.log(`[webui] ERROR turn ${streamId} crashed\n${error instanceof Error ? (error.stack ?? error.message) : String(error)}`)
-      }).finally(() => { timing.finish(this.registry.cancelled.has(streamId) ? 'cancelled' : undefined); this.workers.delete(streamId) })
+      }).finally(() => {
+        if (admission.voiceTurn) this.deps.talkCheckins.stop(s.session_id, talkProfile, streamId, true)
+        timing.finish(this.registry.cancelled.has(streamId) ? 'cancelled' : undefined)
+        this.workers.delete(streamId)
+      })
       this.workers.set(streamId, worker)
     } finally {
       this.admissions.delete(streamId)
@@ -861,8 +872,10 @@ export class TurnRunner {
 
   // ── worker ───────────────────────────────────────────────────────────────
 
-  private async run(sessionId: string, streamId: string, channel: StreamChannel, opts: StartTurnOptions, compactionDue: boolean, skillFence: number): Promise<void> {
+  private async run(session: Session, streamId: string, channel: StreamChannel, opts: StartTurnOptions, compactionDue: boolean, skillFence: number): Promise<void> {
     const { deps } = this
+    const sessionId = session.session_id
+    const talkProfile = session.profile ?? 'default'
     const timing = opts.timing
     const closePreparation = timing?.begin('worker_preparation')
     let writer: RunJournalWriter | null = null
@@ -908,6 +921,11 @@ export class TurnRunner {
       }
       if (event === 'stream_end' && streamEnded) return
       const terminal = ['done', 'cancel', 'apperror', 'error', 'stream_end'].includes(event)
+      if (opts.voiceTurn) {
+        const reply = (event === 'token' || event === 'interim_assistant') && !data.already_streamed && !data.reasoning_echo && str(data.speech_text ?? data.text).trim()
+        if (terminal || reply) deps.talkCheckins.stop(sessionId, talkProfile, streamId, terminal)
+        if (terminal) deps.talkCheckins.reset(sessionId, talkProfile)
+      }
       if (terminal) {
         statusEnded = true
         for (const call of this.registry.liveToolCalls.get(streamId) ?? []) delete call.progress
@@ -1007,6 +1025,7 @@ export class TurnRunner {
     }
     // Before the first await: a Stop can land at any point after admission.
     const controller = new AbortController()
+    if (opts.voiceTurn) controller.signal.addEventListener('abort', () => { deps.talkCheckins.stop(sessionId, talkProfile, streamId, true) }, { once: true })
     this.abortControllers.set(streamId, controller)
     let { previousMessages, previousContext, apiHistory } = await history()
     // TAL-1005: an over-threshold session compacts in its joinable compression job before the turn reads its history, so
@@ -1207,6 +1226,7 @@ export class TurnRunner {
                 toolIds.set(call, call.tid || mintToolId())
                 toolStartedAt.set(call, receivedAt)
                 this.registry.noteToolEvent(streamId, receivedAt, true, call)
+                if (opts.voiceTurn && !controller.signal.aborted) deps.talkCheckins.start(sessionId, talkProfile, streamId, str(data.name) || 'Tool call', turnOrigin(opts.source) === 'user' ? msgText : undefined)
                 // TAL-2330: a connector call no catalog read has covered reads it, so its completion and a reload show its app's logo.
                 if (sidecar && connectorLogoUnread(data.name)) {
                   const home = deps.profileHome(s.profile)
@@ -1222,7 +1242,11 @@ export class TurnRunner {
                 const tc = liveToolCalls.findLast((call) => !call.done && call.tid === data.tool_call_id && Boolean(data.tool_call_id))
                 if (!tc) return
                 const redacted = deps.redactEnabled()
-                tc.progress = toolProgress({ ...data, message: typeof data.message === 'string' ? redactString(data.message, redacted) : null })
+                const displayProgress = toolProgress({ ...data, message: typeof data.message === 'string' ? redactString(data.message, redacted) : null })
+                tc.progress = displayProgress
+                const progress = displayProgress.message ?? ''
+                if (opts.voiceTurn) deps.talkCheckins.progress(sessionId, talkProfile, streamId, progress)
+                opts.onToolProgress?.(progress)
                 await emitFrame('tool_progress', { id: toolIds.get(tc)!, progress: tc.progress }, { redacted })
                 return
               }
@@ -1252,6 +1276,7 @@ export class TurnRunner {
                   Object.assign(tc, { done: true, progress: null, snippet: complete.preview, is_error: complete.is_error, duration: complete.duration ?? null, ...(complete.result_view ? { result_view: complete.result_view } : {}), ...(editDiff ? { edit_diff: editDiff } : {}), ...(processId ? { process_id: processId } : {}) })
                 }
                 this.registry.noteToolEvent(streamId, receivedAt, false, tc)
+                if (opts.voiceTurn && liveToolCalls.every((call) => call.done)) deps.talkCheckins.stop(sessionId, talkProfile, streamId)
                 if (startsBackgroundWork(data.name, rawResult)) deps.onBackgroundWork?.(sessionId, s.profile ?? null)
                 const id = (tc && toolIds.get(tc)) || str(data.tid) || mintToolId()
                 this.lastCompletedTool.set(streamId, id)
@@ -1711,6 +1736,7 @@ export class TurnRunner {
       payload.old_session_id = sessionId
       await put('apperror', payload)
     } finally {
+      if (opts.voiceTurn) deps.talkCheckins.stop(sessionId, talkProfile, streamId, true)
       await this.teardown(sessionId, streamId)
       // After persistence and teardown: a background route's failure cleanup deletes the hidden session, which must
       // not race the error writeback above (a re-saved session would resurface in the sidebar).

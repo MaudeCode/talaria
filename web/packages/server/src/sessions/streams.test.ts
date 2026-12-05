@@ -43,6 +43,22 @@ it('a reconnect in one profile cannot read another profile\'s channel', () => {
   channels.unsubscribe('chat', other)
 })
 
+it('delivers a check-in only to current Talk listeners without adding it to resume history', () => {
+  const channels = new SessionChannels()
+  const ordinary = channels.subscribe('chat')
+  const listening = channels.subscribe('chat', 'default', null, true)
+  const checkin = { session_id: 'chat', text: 'Still checking the logs.', work_id: 'task' }
+  channels.emit('chat', 'talk_checkin', checkin)
+  channels.emit('chat', 'session-updated', { session_id: 'chat' })
+  expect(ordinary.queue.map(([event]) => event)).toEqual(['session-updated'])
+  expect(listening.queue[0]).toEqual(['talk_checkin', checkin])
+  channels.unsubscribe('chat', listening)
+  const resumed = channels.subscribe('chat', 'default', listening.initialCursor, true)
+  expect(resumed.queue.map(([event]) => event)).toEqual(['session-updated'])
+  channels.unsubscribe('chat', resumed)
+  channels.unsubscribe('chat', ordinary)
+})
+
 it('announces cache expiry once to the profile that saw the live deadline before subscribing', () => {
   vi.useFakeTimers()
   const channels = new SessionChannels()

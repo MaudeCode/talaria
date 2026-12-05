@@ -53,6 +53,8 @@ public protocol TalkConversation: AnyObject {
     func sendSpokenTurn(_ text: String) async -> TalkSendResult
     /// The session the turn runs in, once it exists.
     var talkSessionID: String? { get }
+    /// The authenticated session event feed with Talk presence enabled.
+    var talkEventsURL: URL? { get }
     /// The spoken turn's server identity, when supplied.
     var talkTurnID: String? { get }
     /// Selects a server-started spoken reply when its playback reaches the front of the queue.
@@ -75,6 +77,10 @@ public protocol TalkConversation: AnyObject {
     var talkSpeech: any TalkSpeechProviding { get }
     /// Shows Talk mode's state on the chat's Live Activity, or removes it with nil (TAL-2858).
     func showTalkActivity(_ state: TalkModeState?)
+}
+
+public extension TalkConversation {
+    var talkEventsURL: URL? { nil }
 }
 
 /// Speech recognition for a spoken turn: the composer's dictation owner (`ComposerVoiceInputController`).

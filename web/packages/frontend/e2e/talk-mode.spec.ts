@@ -89,11 +89,17 @@ async function talkChat(page: Page, { endOfSpeechMs = 400, hideTalk = false, spe
   let active = false
   const responses = new Set<ServerResponse>()
   const sessionFeeds = new Set<ServerResponse>()
+  const talkFeeds = new Set<ServerResponse>()
+  const checkinSpeech: unknown[] = []
   const server = createServer((request, response) => {
     const sessionFeed = request.url?.startsWith('/events') === true
     const peers = sessionFeed ? sessionFeeds : responses
     peers.add(response)
     response.on('close', () => peers.delete(response))
+    if (new URL(request.url ?? '/', 'http://localhost').searchParams.get('talk') === '1') {
+      talkFeeds.add(response)
+      response.on('close', () => talkFeeds.delete(response))
+    }
     response.writeHead(200, { 'Content-Type': 'text/event-stream', 'Access-Control-Allow-Origin': request.headers.origin ?? '*', 'Access-Control-Allow-Credentials': 'true' })
     if (sessionFeed) { response.write(`event: initial\ndata: ${JSON.stringify({ session_id: SESSION })}\n\n`); return }
     response.write(`id: ${stream}:1\nevent: server_turn_started\ndata: ${JSON.stringify({ session_id: SESSION, stream_id: stream, turn_id: stream, user_message_id: messages.length - 1 })}\n\n`)
@@ -116,7 +122,11 @@ async function talkChat(page: Page, { endOfSpeechMs = 400, hideTalk = false, spe
   await page.route('**/api/chat/stream/status?**', (route) => route.fulfill({ json: { active, stream_id: stream, replay_available: false, blocking_stream_id: null } }))
   await page.route('**/api/chat/cancel?**', (route) => { cancels.push(new URL(route.request().url()).searchParams.get('stream_id') ?? ''); active = false; return route.fulfill({ json: { ok: true } }) })
   await page.route('**/api/chat/stream?**', (route) => route.continue({ url: `http://127.0.0.1:${String(address.port)}${new URL(route.request().url()).search}` }))
-  await page.route('**/api/session/stream?**', (route) => route.continue({ url: `http://127.0.0.1:${String(address.port)}/events` }))
+  await page.route('**/api/session/stream?**', (route) => route.continue({ url: `http://127.0.0.1:${String(address.port)}/events${new URL(route.request().url()).search}` }))
+  await page.route('**/api/tts', (route) => {
+    checkinSpeech.push((route.request().postDataJSON() as { text?: unknown }).text)
+    return route.fulfill({ contentType: 'audio/wav', body: wav(speechSeconds) })
+  })
   await page.route('**/api/chat/start', (route) => {
     const body = route.request().postDataJSON() as Record<string, unknown>
     starts.push(body)
@@ -134,6 +144,11 @@ async function talkChat(page: Page, { endOfSpeechMs = 400, hideTalk = false, spe
     starts,
     speech,
     cancels,
+    talkPresence: () => talkFeeds.size,
+    checkinSpeech,
+    checkin(text: string) {
+      for (const response of talkFeeds) response.write(`event: talk_checkin\ndata: ${JSON.stringify({ session_id: SESSION, work_id: stream || 'background-task', text })}\n\n`)
+    },
     async wakeup(turnId: string) {
       await expect.poll(() => sessionFeeds.size).toBeGreaterThan(0)
       stream = turnId
@@ -161,6 +176,40 @@ async function settledShot(page: Page, path: string) {
 
 const full = (page: Page) => page.locator('.talk-voice')
 const strip = (page: Page) => page.locator('.talk-strip')
+
+test.describe('Talk check-ins', () => {
+  test.use({ reducedMotion: 'no-preference' })
+  for (const viewport of [null, ...DUO_VIEWPORTS]) test(`speaks a waiting check-in and yields to the reply (${viewport?.name ?? 'default'})`, async ({ page }, info) => {
+    if (viewport) await page.setViewportSize(viewport)
+    const devices = await fakeDevices(page)
+    const chat = await talkChat(page, { speechSeconds: 2 })
+    const view = full(page)
+    try {
+      await page.goto(`/session/${SESSION}`)
+      await settle(page)
+      expect(chat.talkPresence()).toBe(0)
+      await page.locator('#btnTalk').click()
+      await expect.poll(chat.talkPresence).toBe(1)
+      await expect.poll(devices.started).toBe(1)
+      await devices.say('Check the weekend timetable.')
+      await expect(view).toHaveAttribute('data-state', 'thinking')
+      await expect.poll(() => chat.starts).toHaveLength(1)
+      await settledShot(page, info.outputPath('waiting.png'))
+      chat.checkin('I’m still checking the timetable.')
+      await expect.poll(() => chat.checkinSpeech).toEqual(['I’m still checking the timetable.'])
+      await expect(view).toHaveAttribute('data-state', 'speaking')
+      await settledShot(page, info.outputPath('check-in.png'))
+      await chat.reply('The station opens at nine.')
+      await expect(view.getByText('The station opens at nine.', { exact: true })).toBeVisible()
+      chat.checkin('This should stay quiet.')
+      chat.finish('The station opens at nine.')
+      await expect(view).toHaveAttribute('data-state', 'listening')
+      expect(chat.checkinSpeech).toHaveLength(1)
+      await view.getByRole('button', { name: 'End Talk mode', exact: true }).click()
+      await expect.poll(chat.talkPresence).toBe(0)
+    } finally { chat.close() }
+  })
+})
 
 test.describe('spoken background results', () => {
   test.use({ reducedMotion: 'no-preference' })

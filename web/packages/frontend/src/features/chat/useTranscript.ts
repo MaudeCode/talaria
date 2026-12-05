@@ -16,7 +16,7 @@ import { getStreamState, useLiveTurn } from '../../stream/store'
 import type { LiveTurn } from '../../stream/reducer'
 import { openSessionStream } from '../../api/sse'
 import { writePersisted } from '../../lib/persisted'
-import { getTalkSession } from '../voice/talk'
+import { getTalkSession, useTalkSessionId } from '../voice/talk'
 
 export { TRANSCRIPT_WINDOW } from '@maudecode/talaria-web-contracts'
 
@@ -79,6 +79,8 @@ const nextPageReader = () => ++lastPageReader
 export function useTranscript(sessionId: string | null, equalLive?: (previous: LiveTurn | null, next: LiveTurn | null) => boolean) {
   const qc = useQueryClient()
   const streamContext = useStreamContext()
+  const talkSessionId = useTalkSessionId()
+  const talkPresent = Boolean(sessionId && sessionId === talkSessionId)
   const query = useQuery({
     queryKey: keys.sessions.detail(sessionId ?? ''),
     queryFn: async ({ signal }) => {
@@ -182,6 +184,7 @@ export function useTranscript(sessionId: string | null, equalLive?: (previous: L
     const cached = qc.getQueryData<{ session: Session }>(keys.sessions.detail(sessionId))
     const stream = openSessionStream(sessionId, { onEvent: ({ event, data }) => {
       if (retired || scope !== getStreamContext() || data.session_id !== sessionId) return
+      if (event === 'talk_checkin') { if (talkPresent) getTalkSession()?.receiveCheckin(data); return }
       if (event === 'initial') {
         const reconnect = initialized
         initialized = true
@@ -207,9 +210,9 @@ export function useTranscript(sessionId: string | null, equalLive?: (previous: L
           if (!retired && scope === getStreamContext()) return qc.invalidateQueries(filter)
         })
       }
-    } }, cached?.session.message_count)
+    } }, cached?.session.message_count, talkPresent)
     return () => { retired = true; stream.close() }
-  }, [qc, sessionId, streamContext])
+  }, [qc, sessionId, streamContext, talkPresent])
 
   // Passive exit: leaving the session releases the EventSource, never cancels the backend run.
   useEffect(() => {

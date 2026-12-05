@@ -106,6 +106,32 @@ function audioReader(res: Response) {
 
 const subscribed = async (channel: StreamChannel, count: number): Promise<void> => { await vi.waitFor(() => { expect(channel.subscriberCount).toBe(count) }) }
 
+it('restarts the Talk silence window when the reply stream writes audio', async () => {
+  const { s, sid, sidecar } = await boot({ autoAnswer: true })
+  const run = await liveRun(s, sid)
+  const checkin = vi.fn(() => ({ model: 'test-voice', text: 'I’m still checking the logs.', usage: null }))
+  sidecar.respond('aux.complete', checkin)
+  vi.useFakeTimers({ now: Date.now(), toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+  const leave = s.deps.talkCheckins.join(sid, 'default')
+  try {
+    s.deps.talkCheckins.start(sid, 'default', 'background', 'Inspect logs')
+    await vi.advanceTimersByTimeAsync(4_000)
+    await run.emit('interim_assistant', { text: 'I’ll look into it.' })
+    await run.emit('done', { session: {} })
+    const response = await s.get(`/api/sessions/${sid}/speech`)
+    expect(await response.text()).toBe('<I’ll look into it.>')
+    await vi.advanceTimersByTimeAsync(4_999)
+    expect(checkin).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    await vi.waitFor(() => { expect(checkin).toHaveBeenCalledOnce() })
+  } finally {
+    s.deps.talkCheckins.stop(sid, 'default', 'background', true)
+    leave()
+    vi.useRealTimers()
+    await run.close()
+  }
+})
+
 it('speaks the first sentence before the turn ends, then the reply in text order, two syntheses at a time', async () => {
   const { s, sid, held, spoken, maxRunning } = await boot()
   const run = await liveRun(s, sid)

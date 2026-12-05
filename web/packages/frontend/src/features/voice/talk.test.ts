@@ -28,7 +28,7 @@ function harness(timing: Partial<TalkTiming> = {}) {
     listen: (onText, onEnd, heard) => { const l = { onText, onEnd, heard, stop: vi.fn(), cancel: vi.fn() }; listens.push(l); calls.push('listen'); return l },
     send: (text) => { const reply = held<{ streamId: string; startedAt?: number } | 'stopped'>(); sends.push({ text, reply }); return reply.promise },
     playStream: (sessionId, turnId) => { calls.push(turnId ? `stream:${sessionId}:${turnId}` : `stream:${sessionId}`); const h = held(); streams.push(h); return h.promise },
-    playTts: (text) => { calls.push(`tts:${text}`); const h = held(); tts.push(h); return h.promise },
+    playTts: (text, ready) => { if (ready?.() === false) return Promise.resolve(); calls.push(`tts:${text}`); const h = held(); tts.push(h); return h.promise },
     speakBrowser: (text) => { calls.push(`browser:${text}`); const h = held(); browser.push(h); return h.promise },
     notice: () => calls.push('notice'),
     stopAudio: () => calls.push('stopAudio'),
@@ -364,6 +364,27 @@ describe('barge-in (TAL-2856)', () => {
     turn({ text: 'Monday you have standup.', done: true })
     hear(0.5, 800)
     expect(calls.filter((c) => c.startsWith('stopTurn') || c === 'stopAudio')).toEqual(['stopAudio'])
+  })
+
+  it('takes the interrupting words into the next turn when the user talks over a background check-in', () => {
+    const { session, calls, listens, mics, hear, sends } = harness({ bargeIn })
+    session.receiveCheckin({ session_id: 's1', work_id: 'task-1', text: 'Still checking the logs.' })
+    expect(session.state.phase).toBe('speaking')
+    hear(0.02, 600)
+    hear(0.5, 260)
+    expect(calls.filter((c) => c.startsWith('stopTurn') || c === 'stopAudio')).toEqual(['stopAudio'])
+    const current = listens.at(-1)!
+    expect(current.heard).toBe(mics[0]!.heard)
+    current.onEnd('Check this file too')
+    expect(sends.map(({ text }) => text)).toEqual(['Check this file too'])
+  })
+
+  it('drops a check-in while the microphone has the user’s words', () => {
+    const { session, listens, calls } = harness()
+    listens[0]!.onText('I have a new question')
+    session.receiveCheckin({ session_id: 's1', work_id: 'task-1', text: 'Still checking the logs.' })
+    expect(session.state.heard).toBe('I have a new question')
+    expect(calls.some((call) => call.startsWith('tts:'))).toBe(false)
   })
 
   it('calibrates a new floor for each reply', async () => {

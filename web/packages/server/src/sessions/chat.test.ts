@@ -465,6 +465,98 @@ describe('chat turns through the sidecar', () => {
     expect(marks).toEqual([true, undefined])
   })
 
+  it('publishes a live talk check-in after five seconds in a spoken tool call', async () => {
+    const sid = await newSession(s)
+    const finished = deferred()
+    const originalAux = sidecar.responderFor('aux.complete')
+    const checkin = vi.fn((_params: { task: string; messages: Json[] }) => ({ model: 'test-voice', text: 'I’m still checking the sample logs.', usage: null }))
+    sidecar.respond('aux.complete', (params, emit, opts) => params.task === 'voice_chat' ? checkin(params) : originalAux!(params, emit, opts))
+    sidecar.respond('chat.start', async (params, emit) => {
+      emit({ event: 'tool', data: { name: 'read_file', args: {}, tid: 'sample-tool' } })
+      await finished.promise
+      return completed([{ role: 'user', content: str(params.user_message) }, { role: 'assistant', content: 'The logs are ready.' }])
+    })
+    const controller = new AbortController()
+    let streamId = ''
+    try {
+      const channel = await s.get(`/api/session/stream?session_id=${sid}&talk=1`, { signal: controller.signal })
+      const reader = channel.body!.getReader()
+      const first = await reader.read()
+      expect(new TextDecoder().decode(first.value as Uint8Array)).toContain('event: initial')
+      vi.useFakeTimers({ now: Date.now(), toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+      streamId = str((await json(await post(s, '/api/chat/start', { session_id: sid, message: 'Check my sample logs', voice_turn: true }))).stream_id)
+      await s.sse(`/api/chat/stream?stream_id=${streamId}`, (frame) => frame.event === 'tool')
+      await vi.advanceTimersByTimeAsync(4_999)
+      expect(checkin).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(1)
+      await vi.waitFor(() => { expect(checkin).toHaveBeenCalledOnce() })
+      const prompt = checkin.mock.calls[0]![0]
+      expect(prompt.task).toBe('voice_chat')
+      expect(JSON.parse(str(prompt.messages[1]?.content))).toMatchObject({ title: 'read_file', elapsed_seconds: 5, last_user_message: 'Check my sample logs', earlier_checkins: [] })
+      const decoder = new TextDecoder()
+      let received = ''
+      while (!received.includes('I’m still checking the sample logs.')) {
+        const frame = await reader.read()
+        if (frame.done) break
+        received += decoder.decode(frame.value as Uint8Array, { stream: true })
+      }
+      expect(received).toContain('event: talk_checkin')
+      expect(received).toContain(`"work_id":"${streamId}"`)
+    } finally {
+      vi.useRealTimers()
+      controller.abort()
+      finished.resolve()
+      if (streamId) await s.deps.turns.finished(streamId)
+      sidecar.respond('aux.complete', originalAux)
+    }
+  })
+
+  it.each([{ voice: true, expected: 1 }, { voice: false, expected: 0 }])('uses the originating turn’s voice flag for background check-ins ($voice)', async ({ voice, expected }) => {
+    const sid = await newSession(s)
+    const foreground = deferred()
+    const background = deferred()
+    const originalAux = sidecar.responderFor('aux.complete')
+    const checkin = vi.fn(() => ({ model: 'test-voice', text: 'I’m still comparing the schedules.', usage: null }))
+    sidecar.respond('aux.complete', (params, emit, opts) => params.task === 'voice_chat' ? checkin() : originalAux!(params, emit, opts))
+    sidecar.respond('chat.start', async (params) => {
+      const message = str(params.user_message)
+      if (message === 'Compare both schedules') await foreground.promise
+      if (message === 'Read both timetables') await background.promise
+      return completed([{ role: 'user', content: message }, { role: 'assistant', content: 'The schedules are ready.' }])
+    })
+    const controller = new AbortController()
+    let foregroundID = ''
+    let backgroundID = ''
+    try {
+      const feed = await s.get(`/api/session/stream?session_id=${sid}&talk=1`, { signal: controller.signal })
+      expect(feed.status).toBe(200)
+      vi.useFakeTimers({ now: Date.now(), toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+      foregroundID = str((await json(await post(s, '/api/chat/start', { session_id: sid, message: 'Compare both schedules', voice_turn: voice }))).stream_id)
+      const launch = await sidecar.serverRequest('server.background_start', { caller_session_id: sid, prompt: 'Read both timetables' })
+      if (!('result' in launch)) throw new Error('Background task refused')
+      const task = launch.result as Json
+      backgroundID = str(task.stream_id)
+      expect(backgroundID).not.toBe('')
+      await vi.advanceTimersByTimeAsync(5_000)
+      if (voice) await vi.waitFor(() => { expect(checkin).toHaveBeenCalledOnce() })
+      expect(checkin).toHaveBeenCalledTimes(expected)
+
+      background.resolve()
+      await s.deps.turns.finished(backgroundID)
+      await vi.advanceTimersByTimeAsync(15_000)
+      expect(checkin).toHaveBeenCalledTimes(expected)
+      const reply = await json(await s.get(`/api/session?session_id=${sid}`))
+      expect(JSON.stringify(reply)).not.toContain('I’m still comparing the schedules.')
+    } finally {
+      vi.useRealTimers()
+      controller.abort()
+      foreground.resolve()
+      background.resolve()
+      await Promise.all([foregroundID, backgroundID].filter(Boolean).map((id) => s.deps.turns.finished(id)))
+      sidecar.respond('aux.complete', originalAux)
+    }
+  })
+
   it.each(['completed', 'failed'] as const)('relays a %s Talk background task as a spoken turn after the active turn', async (outcome) => {
     const sid = await newSession(s)
     const parent = await s.deps.sessionStore.get(sid)

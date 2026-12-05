@@ -243,6 +243,7 @@ export async function handleSessionSpeech(ctx: RequestContext, sessionId: string
   const turn = (ctx.query.get('turn') ?? '').trim()
   if (turn) { try { validateId(turn, 'turn') } catch { (await ctx.json({ error: 'invalid turn' }, { status: 400 })); return } }
   const { registry, journal } = ctx.deps
+  const profile = ctx.deps.activeProfile()
   const active = registry.activeRunStreamForSession(sessionId)
   const streamId = turn || active
   if (!streamId) { (await ctx.json({ error: 'The session has no live turn', code: 'no_live_turn' }, { status: 404 })); return }
@@ -364,7 +365,9 @@ export async function handleSessionSpeech(ctx: RequestContext, sessionId: string
         res.writeHead(200, { ...ctx.securityHeaders(), 'Content-Type': 'audio/mpeg', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' })
         ctx.markFinished(200)
       } else if (part.format !== 'mp3') throw new Error(`a ${part.format} part cannot join an MP3 stream`)
-      if (res.write(part.audio) || attempt.signal.aborted) return
+      const ready = res.write(part.audio)
+      ctx.deps.talkCheckins.reset(sessionId, profile)
+      if (ready || attempt.signal.aborted) return
       await new Promise<void>((resolve) => {
         const done = (): void => { res.off('drain', done); attempt.signal.removeEventListener('abort', done); resolve() }
         res.on('drain', done)

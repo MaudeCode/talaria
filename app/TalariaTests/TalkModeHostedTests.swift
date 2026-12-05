@@ -23,8 +23,8 @@ final class TalkModeHostedTests: XCTestCase {
         talk.end()
     }
 
-    private func hostChat(voiceStart: NewChatVoiceStart? = nil, size: CGSize = HostedSize.phone) async throws -> UIWindow {
-        let fixture = try FixtureApp(for: self)
+    private func hostChat(voiceStart: NewChatVoiceStart? = nil, size: CGSize = HostedSize.phone, scenario: [String] = []) async throws -> UIWindow {
+        let fixture = try FixtureApp(scenario, for: self)
         let session = try await fixture.session()
         chat = fixture.chatViewModel(session)
         let view = fixture.chat(session, viewModel: chat, voiceStart: voiceStart)
@@ -32,7 +32,11 @@ final class TalkModeHostedTests: XCTestCase {
             .environment(\.talkModeRecognizer, capture)
             .defaultAppStorage(defaults)
         let window = try hostWindow(view, size: size)
-        _ = try await requireElement(in: window, where: FixtureApp.isLoadedTranscriptRow)
+        if scenario.contains(UITestTalkFixture.argument) {
+            _ = try await requireElement(in: window, label: try XCTUnwrap(UITestTalkFixture.earlier.last?.1))
+        } else {
+            _ = try await requireElement(in: window, where: FixtureApp.isLoadedTranscriptRow)
+        }
         return window
     }
 
@@ -53,6 +57,13 @@ final class TalkModeHostedTests: XCTestCase {
     private func tap(_ label: String, in window: UIWindow) async throws {
         let element = try await requireElement(in: window, label: label)
         XCTAssertTrue(HostedAccessibility.activate(element), label)
+    }
+
+    private func requireSettledTalkPresentation(in window: UIWindow) async throws {
+        let cover = await presentedController(in: window)
+        let presented = try XCTUnwrap(cover)
+        let shown = await awaitCondition { !presented.isBeingPresented && presented.transitionCoordinator == nil }
+        XCTAssertTrue(shown, "The full screen finished presenting before speech arrives")
     }
 
     /// The fixture server has no voice provider, so the button needs none.
@@ -134,10 +145,7 @@ final class TalkModeHostedTests: XCTestCase {
         let button = try await awaitValue { self.talkElement(in: window) }
         XCTAssertTrue(HostedAccessibility.activate(button))
         _ = try await requireTalk(in: window, showing: .listening, "Talk listens while background work runs")
-        let cover = await presentedController(in: window)
-        let presented = try XCTUnwrap(cover)
-        let shown = await awaitCondition { !presented.isBeingPresented && presented.transitionCoordinator == nil }
-        XCTAssertTrue(shown, "The full screen finished presenting before the result arrives")
+        try await requireSettledTalkPresentation(in: window)
         let subscribed = await awaitCondition { !UITestFixtureURLProtocol.nativeNoticeStreams.withLock { $0.isEmpty } }
         XCTAssertTrue(subscribed, "The viewed chat is subscribed before the wakeup is sent")
         attachHostedScreenshot(window, name: "talk-before-wakeup")
@@ -159,6 +167,39 @@ final class TalkModeHostedTests: XCTestCase {
         reply.finish()
         _ = try await requireTalk(in: window, showing: .listening, "Listening resumes after the spoken result")
         attachHostedScreenshot(window, name: "talk-after-wakeup")
+    }
+
+    func testTalkSubscribesAndSpeaksACheckinWithoutPuttingItInTheChat() async throws {
+        let clip = ScriptedReplyPlayer()
+        talk = TalkModeHostedDoubles.controller(makeDataPlayer: { _ in clip })
+        let window = try await hostChat(scenario: [UITestTalkFixture.argument])
+        let activeTalkStreams = {
+            UITestFixtureURLProtocol.nativeNoticeStreams.withLock { streams in
+                streams.values.filter { $0.request.url?.query()?.contains("talk=1") == true }.count
+            }
+        }
+        XCTAssertEqual(activeTalkStreams(), 0)
+        let button = try await awaitValue { self.talkElement(in: window) }
+        XCTAssertTrue(HostedAccessibility.activate(button))
+        let subscribed = await awaitCondition { activeTalkStreams() == 1 && self.capture.startCount > 0 }
+        XCTAssertTrue(subscribed)
+        _ = try await requireTalk(in: window, showing: .listening, "Talk is ready for a background check-in")
+        try await requireSettledTalkPresentation(in: window)
+        attachHostedScreenshot(window, name: "talk-before-check-in")
+
+        let caption = "I’m still checking the timetable."
+        UITestFixtureURLProtocol.emitSessionFixtureEvent("talk_checkin", payload: [
+            "session_id": UITestFixtureURLProtocol.sessionID, "work_id": "background-timetable", "text": caption,
+        ])
+        _ = try await requireTalk(in: window, showing: .speaking, "Talk reads the check-in aloud")
+        _ = try await requireElement(in: window, label: caption)
+        attachHostedScreenshot(window, name: "talk-speaking-check-in")
+        clip.finish()
+        _ = try await requireTalk(in: window, showing: .listening, "Talk returns to its microphone")
+        try await tap("End Talk mode", in: window)
+        let disconnected = await awaitCondition { activeTalkStreams() == 0 }
+        XCTAssertTrue(disconnected)
+        XCTAssertNil(HostedAccessibility.element(in: window, label: caption))
     }
 
     func testTheSizesSwitchWithoutInterruptingAndEndRestoresTheComposer() async throws {
