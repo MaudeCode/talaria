@@ -2140,6 +2140,83 @@
       "additionalProperties": false
     }
   },
+  "server.background_start": {
+    "params": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "caller_session_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "prompt": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "caller_session_id",
+        "prompt"
+      ]
+    },
+    "result": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean",
+          "const": true
+        },
+        "task_id": {
+          "type": "string"
+        },
+        "stream_id": {
+          "type": "string"
+        },
+        "session_id": {
+          "type": "string"
+        },
+        "launch": {
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "enum": [
+                "pending",
+                "accepted",
+                "failed",
+                "unsupported",
+                "unknown"
+              ]
+            },
+            "task_id": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "state",
+            "task_id"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "ok",
+        "task_id",
+        "stream_id",
+        "session_id"
+      ],
+      "additionalProperties": false
+    }
+  },
   "server.pending_list": {
     "params": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",

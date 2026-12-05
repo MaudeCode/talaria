@@ -155,6 +155,7 @@ export interface ActiveRun {
   admitting?: boolean
   /** TAL-460: `background` for a wakeup turn, which a user's message replaces instead of joining. */
   origin?: TurnOrigin
+  voiceTurn?: boolean
   cancelled_at?: number
   /** TAL-874: tool calls the run started, and when its latest tool call started or finished. */
   tool_count?: number

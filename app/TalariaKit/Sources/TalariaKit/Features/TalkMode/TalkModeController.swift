@@ -61,6 +61,9 @@ public final class TalkModeController {
     @ObservationIgnored private let locksBackgroundWork: @MainActor () -> Bool
     @ObservationIgnored private var work: Task<Void, Never>?
     @ObservationIgnored private var speechFeed: Task<Void, Never>?
+    @ObservationIgnored private var wakeups: [(streamID: String, turnID: String)] = []
+    @ObservationIgnored private var seenWakeups: Set<String> = []
+    @ObservationIgnored private var heardSpeech = false
     @ObservationIgnored private var activePlayer: (any ListenAudioPlaying)?
     /// From the send until the reply has played, the open microphone listens for the user talking over it (TAL-2857).
     @ObservationIgnored private var bargeInWatch: Task<Void, Never>?
@@ -152,6 +155,8 @@ public final class TalkModeController {
         recognizer = nil
         conversation = nil
         conversationID = nil
+        wakeups.removeAll()
+        seenWakeups.removeAll()
     }
 
     #if DEBUG
@@ -192,6 +197,8 @@ public final class TalkModeController {
         caption = ""
         captionIsDimmed = false
         isVoiced = false
+        heardSpeech = replaying != nil
+        if !heardSpeech, playNextWakeup(checkCapture: false) { return }
         do {
             try await recognizer.startTalkCapture(replaying: replaying)
         } catch let error as TalkCaptureError {
@@ -225,10 +232,12 @@ public final class TalkModeController {
             let voiced = recognizer.talkInputLevel >= Self.voiceThreshold
             if voiced || text != lastText {
                 heard = heard || voiced || !text.isEmpty
+                heardSpeech = heard
                 quiet = .zero
             } else {
                 quiet += Self.silenceTick
             }
+            if !heard, playNextWakeup() { return }
             lastText = text
             if isVoiced != voiced { isVoiced = voiced }
             if caption != text { caption = text }
@@ -266,6 +275,31 @@ public final class TalkModeController {
     }
 
     // MARK: - A turn
+
+    /// A chat can announce the same wakeup again when its event stream reconnects.
+    public func receiveSpokenWakeup(sessionID: String, streamID: String, turnID: String, in conversation: any TalkConversation) {
+        guard isActive, conversationID == ObjectIdentifier(conversation), conversation.talkSessionID == sessionID,
+              seenWakeups.insert(turnID).inserted else { return }
+        wakeups.append((streamID, turnID))
+        _ = playNextWakeup()
+    }
+
+    @discardableResult
+    private func playNextWakeup(checkCapture: Bool = true) -> Bool {
+        guard isActive, state == .listening, !isPausedForAttention, !heardSpeech, !wakeups.isEmpty,
+              let recognizer, let conversation, !endedByAppLock() else { return false }
+        if checkCapture && (recognizer.talkInputLevel >= Self.voiceThreshold || !recognizer.talkTranscript.isEmpty) { return false }
+        let wakeup = wakeups.removeFirst()
+        let generation = advance()
+        recognizer.cancelTalkCapture()
+        conversation.adoptSpokenWakeup(streamID: wakeup.streamID, turnID: wakeup.turnID)
+        isVoiced = false
+        state = .thinking
+        caption = ""
+        armBargeIn(generation)
+        work = Task { [weak self] in await self?.speakReply(generation) }
+        return true
+    }
 
     private func send(_ text: String, _ generation: Int) async {
         guard let conversation, !endedByAppLock() else { return }

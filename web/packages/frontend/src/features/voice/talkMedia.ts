@@ -251,14 +251,14 @@ export function createTalkMedia(options: TalkMediaOptions): TalkMedia {
   }
 
   /** Plays `src` through the one element; settles when it ends, rejects when it cannot play. */
-  const play = (src: string): Promise<void> => new Promise<void>((resolve, reject) => {
+  const play = (src: string, onPlaying?: () => void): Promise<void> => new Promise<void>((resolve, reject) => {
     if (released) { reject(new Error('Talk mode ended')); return }
     wake()
     element.onended = () => { element.onended = element.onerror = null; meter(null); resolve() }
     element.onerror = () => { element.onended = element.onerror = null; meter(null); reject(new Error('playback failed')) }
     element.src = src
     meter('reply')
-    element.play().catch((error: unknown) => { element.onended = element.onerror = null; meter(null); reject(error instanceof Error ? error : new Error(String(error))) })
+    element.play().then(onPlaying, (error: unknown) => { element.onended = element.onerror = null; meter(null); reject(error instanceof Error ? error : new Error(String(error))) })
   })
   const revoke = () => { if (objectUrl) URL.revokeObjectURL(objectUrl); objectUrl = null }
   let noticeClip: HTMLAudioElement | null = null
@@ -331,7 +331,11 @@ export function createTalkMedia(options: TalkMediaOptions): TalkMedia {
 
   return {
     listen,
-    playStream: (sessionId) => play(resolveApiUrl(`api/sessions/${encodeURIComponent(sessionId)}/speech`).href),
+    playStream: (sessionId, turnId, onPlaying) => {
+      const url = resolveApiUrl(`api/sessions/${encodeURIComponent(sessionId)}/speech`)
+      if (turnId) url.searchParams.set('turn', turnId)
+      return play(url.href, onPlaying)
+    },
     playTts: async (text) => {
       const stop = stops
       const blob = await synthesizeSpeech(await spoken(text), speechRate())

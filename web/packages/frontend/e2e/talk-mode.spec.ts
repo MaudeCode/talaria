@@ -88,10 +88,14 @@ async function talkChat(page: Page, { endOfSpeechMs = 400, hideTalk = false, spe
   let stream = ''
   let active = false
   const responses = new Set<ServerResponse>()
+  const sessionFeeds = new Set<ServerResponse>()
   const server = createServer((request, response) => {
-    responses.add(response)
-    response.on('close', () => responses.delete(response))
+    const sessionFeed = request.url?.startsWith('/events') === true
+    const peers = sessionFeed ? sessionFeeds : responses
+    peers.add(response)
+    response.on('close', () => peers.delete(response))
     response.writeHead(200, { 'Content-Type': 'text/event-stream', 'Access-Control-Allow-Origin': request.headers.origin ?? '*', 'Access-Control-Allow-Credentials': 'true' })
+    if (sessionFeed) { response.write(`event: initial\ndata: ${JSON.stringify({ session_id: SESSION })}\n\n`); return }
     response.write(`id: ${stream}:1\nevent: server_turn_started\ndata: ${JSON.stringify({ session_id: SESSION, stream_id: stream, turn_id: stream, user_message_id: messages.length - 1 })}\n\n`)
   })
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
@@ -112,6 +116,7 @@ async function talkChat(page: Page, { endOfSpeechMs = 400, hideTalk = false, spe
   await page.route('**/api/chat/stream/status?**', (route) => route.fulfill({ json: { active, stream_id: stream, replay_available: false, blocking_stream_id: null } }))
   await page.route('**/api/chat/cancel?**', (route) => { cancels.push(new URL(route.request().url()).searchParams.get('stream_id') ?? ''); active = false; return route.fulfill({ json: { ok: true } }) })
   await page.route('**/api/chat/stream?**', (route) => route.continue({ url: `http://127.0.0.1:${String(address.port)}${new URL(route.request().url()).search}` }))
+  await page.route('**/api/session/stream?**', (route) => route.continue({ url: `http://127.0.0.1:${String(address.port)}/events` }))
   await page.route('**/api/chat/start', (route) => {
     const body = route.request().postDataJSON() as Record<string, unknown>
     starts.push(body)
@@ -120,11 +125,21 @@ async function talkChat(page: Page, { endOfSpeechMs = 400, hideTalk = false, spe
     messages.push({ role: 'user', id: messages.length + 1, content: typeof body.message === 'string' ? body.message : '', _turn_id: stream })
     return route.fulfill({ json: { status: 'streaming', stream_id: stream, turn_id: stream } })
   })
-  await page.route('**/api/sessions/*/speech', (route) => { speech.push(new URL(route.request().url()).pathname); return route.fulfill({ status: 200, contentType: 'audio/wav', body: wav(speechSeconds) }) })
+  await page.route((url) => /^\/api\/sessions\/[^/]+\/speech$/.test(url.pathname), (route) => {
+    const url = new URL(route.request().url())
+    speech.push(url.pathname + url.search)
+    return route.fulfill({ status: 200, contentType: 'audio/wav', body: wav(speechSeconds) })
+  })
   return {
     starts,
     speech,
     cancels,
+    async wakeup(turnId: string) {
+      await expect.poll(() => sessionFeeds.size).toBeGreaterThan(0)
+      stream = turnId
+      active = true
+      for (const response of sessionFeeds) response.write(`event: server_turn_started\ndata: ${JSON.stringify({ session_id: SESSION, stream_id: stream, turn_id: turnId, source: 'process_wakeup', voice_turn: true })}\n\n`)
+    },
     async reply(text: string) {
       await expect.poll(() => responses.size).toBeGreaterThan(0)
       for (const response of responses) response.write(`id: ${stream}:2\nevent: token\ndata: ${JSON.stringify({ text })}\n\n`)
@@ -134,7 +149,7 @@ async function talkChat(page: Page, { endOfSpeechMs = 400, hideTalk = false, spe
       messages.push({ role: 'assistant', id: messages.length + 1, content: text, _turn_id: stream })
       for (const response of responses) response.write(`id: ${stream}:3\nevent: done\ndata: ${JSON.stringify({ session: { session_id: SESSION, title: TITLE, workspace_name: 'home', messages } })}\n\n`)
     },
-    close() { for (const response of responses) response.end(); server.closeAllConnections(); server.close() },
+    close() { for (const response of [...responses, ...sessionFeeds]) response.end(); server.closeAllConnections(); server.close() },
   }
 }
 
@@ -146,6 +161,37 @@ async function settledShot(page: Page, path: string) {
 
 const full = (page: Page) => page.locator('.talk-voice')
 const strip = (page: Page) => page.locator('.talk-strip')
+
+test.describe('spoken background results', () => {
+  test.use({ reducedMotion: 'no-preference' })
+  for (const viewport of [null, ...DUO_VIEWPORTS]) test(`plays the announced turn and listens again (${viewport?.name ?? 'default'})`, async ({ page }, info) => {
+    if (viewport) await page.setViewportSize(viewport)
+    const devices = await fakeDevices(page)
+    const chat = await talkChat(page, { speechSeconds: 4 })
+    const view = full(page)
+    try {
+      await page.goto(`/session/${SESSION}`)
+      await settle(page)
+      await page.locator('#btnTalk').click()
+      await expect(view).toHaveAttribute('data-state', 'listening')
+      await expect.poll(devices.started).toBe(1)
+      await settledShot(page, info.outputPath('before-result.png'))
+      await chat.wakeup('talk-result-1')
+      await chat.reply('The market opens at nine.')
+      await expect(view).toHaveAttribute('data-state', 'speaking')
+      await expect(view.getByText('The market opens at nine.', { exact: true })).toBeVisible()
+      await expect.poll(() => chat.speech).toEqual([`/api/sessions/${SESSION}/speech?turn=talk-result-1`])
+      await settledShot(page, info.outputPath('speaking-result.png'))
+      chat.finish('The market opens at nine.')
+      await expect(view).toHaveAttribute('data-state', 'listening')
+      await expect.poll(devices.started).toBe(2)
+      expect(chat.starts).toHaveLength(0)
+      await settledShot(page, info.outputPath('after-result.png'))
+    } finally {
+      chat.close()
+    }
+  })
+})
 
 /** One spoken turn: the words, the silence that sends them, the reply streamed and spoken, then listening again. */
 async function turn(page: Page, devices: Awaited<ReturnType<typeof fakeDevices>>, chat: Awaited<ReturnType<typeof talkChat>>, view: ReturnType<typeof full>, question: string, answer: string, shot: (name: string) => Promise<void>, whileThinking?: () => Promise<void>) {

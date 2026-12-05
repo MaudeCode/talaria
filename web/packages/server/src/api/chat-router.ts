@@ -9,6 +9,7 @@ import { randomUUID } from 'node:crypto'
 import { HttpError, type ApiContext } from './router.js'
 import { requestSessionIdGuard, resolveStreamOwner, streamRunSummary, streamVisibleToRequest } from './session-visibility.js'
 import type { AppDeps, RequestContext } from '../http/context.js'
+import { startBackgroundCommand } from '../sessions/background-tasks.js'
 import { HttpFailure } from '../sessions/service.js'
 import { SessionNotFound } from '../sessions/store.js'
 import type { Session } from '../sessions/session.js'
@@ -318,41 +319,7 @@ export const chatRouter = os.router({
     start: os.background.start.handler(({ input, context: { ctx } }) => run(async () => {
       const body = input as Record<string, unknown>
       requireField(body, 'session_id', 'prompt')
-      const prompt = str(body.prompt).trim()
-      if (!prompt) throw new HttpError(400, 'prompt is required')
-      // A subagent child's profile/workspace/context must never seed runnable side work.
-      if ((await ctx.deps.sessions.isSubagentViewOnly(str(body.session_id)))) throw new HttpError(400, 'Subagent sessions are view-only and cannot run background tasks from WebUI')
-      await visibleSession(ctx, str(body.session_id))
-      const native = await ctx.deps.sessions.owner?.launch(str(body.session_id), 'background', prompt)
-      if (native) return { ok: true as const, ...native }
-      const parent = (await getSession(ctx.deps, str(body.session_id)))
-      if ((await ctx.deps.sessions.isReadOnly(parent)) || parent.branchSourceReadonly) throw new HttpError(403, 'Read-only imported sessions cannot be continued from WebUI')
-      const [model, modelProvider] = ctx.deps.sessions.turnModel(parent, {})
-      const bg = (await ctx.deps.sessionStore.newSession({ workspace: parent.workspace, model, modelProvider, profile: parent.profile, reasoningEffort: parent.reasoning_effort, serviceTier: parent.service_tier }))
-      bg.title = `bg: ${prompt.slice(0, 60)}`
-      await ctx.deps.sessionStore.save(bg)
-      // Python: `uuid.uuid4().hex[:8]`; a failed run still completes the task so `/api/background/tasks` reports it,
-      // and the hidden bg session file is removed afterwards.
-      const taskId = randomUUID().replace(/-/g, '').slice(0, 8)
-      // TAL-372: the parent session keeps the task's record and result, so every client and a restart see it.
-      await ctx.deps.background.trackCommand(parent.session_id, taskId, prompt)
-      const cleanup = async (): Promise<void> => { try { (await ctx.deps.sessionStore.delete(bg.session_id, { tombstone: false })) } catch { /* best effort */ } }
-      const started = (await ctx.deps.turns.start(bg, {
-        msg: prompt, attachments: [], workspace: parent.workspace, model, modelProvider, activityParentSessionId: parent.session_id, source: 'webui',
-        // Python: the last non-error assistant reply with content, else "(no answer produced)".
-        onDone: async (answer) => { try { (await ctx.deps.background.settleCommand(parent.session_id, taskId, 'completed', answer || '(no answer produced)')) } finally { (await cleanup()) } },
-        onFailing: () => ctx.deps.background.settleCommand(parent.session_id, taskId, 'failed', '(background task failed)'),
-        onFailed: cleanup,
-      }))
-      if (started._status !== undefined && started._status >= 400) {
-        // Admission refused (profile deleting, session busy…): nothing runs, so the tracked task and hidden
-        // session must not linger as "running".
-        await ctx.deps.background.forgetCommand(parent.session_id, taskId)
-        await cleanup()
-        throw new HttpError(started._status, started.error ?? 'background start failed')
-      }
-      await ctx.deps.background.setCommandStream(parent.session_id, taskId, str(started.stream_id))
-      return { ok: true as const, task_id: taskId, stream_id: str(started.stream_id), session_id: bg.session_id }
+      return startBackgroundCommand(ctx.deps, await visibleSession(ctx, str(body.session_id)), str(body.prompt))
     })),
     tasks: os.background.tasks.handler(({ input, context: { ctx } }) => run(async () => {
       return sessionBackgroundTasks(ctx.deps, (await visibleSession(ctx, input.session_id)), input.kind)

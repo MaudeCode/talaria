@@ -78,7 +78,7 @@ export const TALARIA_TOOL_NAMES = [
   'approval_respond', 'project_list', 'project_create', 'project_rename', 'workspace_list', 'workspace_add', 'workspace_rename',
   'profile_list', 'goal_get', 'goal_set',
   'decision_review_put', 'decision_review_read', 'decision_review_record', 'propose', 'proposal_read', 'show', 'request_secret', 'notify',
-  'deliver', 'terminal_open', 'terminal_read', 'report_issue', 'usage_read',
+  'background_start', 'deliver', 'terminal_open', 'terminal_read', 'report_issue', 'usage_read',
 ] as const
 /**
  * TAL-2322: how the server shows each tool a supported Hermes Agent registers: its `kind` (the icon and verb clients map)

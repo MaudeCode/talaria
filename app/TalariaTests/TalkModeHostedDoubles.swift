@@ -6,12 +6,12 @@ import XCTest
 @MainActor
 enum TalkModeHostedDoubles {
     /// Its size choice lives in throwaway defaults.
-    static func controller() -> TalkModeController {
+    static func controller(makeStreamPlayer: @escaping @MainActor () -> any TalkStreamingAudioPlaying = { SilentStreamPlayer() }) -> TalkModeController {
         TalkModeController(
             audioSession: SilentAudioSession(),
             thinkingTone: SilentTone(),
             holdScreen: { _ in },
-            makeStreamPlayer: { SilentStreamPlayer() },
+            makeStreamPlayer: makeStreamPlayer,
             makeDataPlayer: { _ in SilentStreamPlayer() },
             defaults: .ephemeral("talk-mode")
         )
@@ -34,7 +34,7 @@ final class ScriptedTalkCapture: TalkRecognizing {
 
 /// A reply that plays until the test finishes it.
 @MainActor
-final class ScriptedReplyPlayer: ListenAudioPlaying {
+final class ScriptedReplyPlayer: TalkStreamingAudioPlaying {
     var onFinish: (@MainActor () -> Void)?
     var currentTime: TimeInterval = 0
     let duration: TimeInterval = 1
@@ -45,6 +45,8 @@ final class ScriptedReplyPlayer: ListenAudioPlaying {
     func play() -> Bool { true }
     func pause() {}
     func stop() { stopCount += 1 }
+    func append(_ data: Data) {}
+    func finishInput() {}
     func finish() { onFinish?() }
 }
 

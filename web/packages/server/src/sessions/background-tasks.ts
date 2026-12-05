@@ -5,7 +5,7 @@
  * `sessions/_background/<sid>.json`, so reloads, restarts and every client read the same history, and reading never
  * consumes anything. The Agent stays authoritative for its own work: a receipt only fills in what it no longer reports.
  */
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import type { BackgroundLink, BackgroundTask, BackgroundTaskResult, DelegationStatus, OwnerWork, SessionActivityPhase, SidecarResult, SideLaunch } from '@maudecode/talaria-web-contracts'
 import type { DocumentBackend } from './storage/backend.js'
 import { updateDocument } from './storage/document.js'
@@ -14,18 +14,58 @@ import { str } from '../util.js'
 import { redactString } from '../redact.js'
 import { isDict, stripToolCallXml } from './merge.js'
 import { resultProcessId, toolKind } from './tool-display.js'
-import { isSafeSessionId } from './session.js'
+import { isSafeSessionId, type Session } from './session.js'
 import { backgroundEventKind } from './background-events.js'
 import { MAX_WORK_COUNT } from './todo.js'
 import type { OwnerWorkOutcome, OwnerWorkRead, OwnerWorkRef } from './gateway-sessions.js'
+import type { AppDeps } from '../http/context.js'
+import { HttpFailure } from './service.js'
 
 type Dict = Record<string, unknown>
 type Status = BackgroundTask['status']
 type Kind = BackgroundTask['kind']
 type Agents = NonNullable<BackgroundTask['agents']>
 
+/** The route and the harness tool share the same hidden session and its parent receipt. */
+export async function startBackgroundCommand(deps: AppDeps, parent: Session, prompt: string, options: { spokenOrigin?: boolean; enabledToolsets?: string[] | null } = {}) {
+  prompt = prompt.trim()
+  if (!prompt) throw new HttpFailure(400, 'prompt is required')
+  if (await deps.sessions.isSubagentViewOnly(parent.session_id)) throw new HttpFailure(400, 'Subagent sessions are view-only and cannot run background tasks from WebUI')
+  const native = options.enabledToolsets === undefined && await deps.sessions.owner?.launch(parent.session_id, 'background', prompt)
+  if (native) return { ok: true as const, ...native }
+  if (await deps.sessions.isReadOnly(parent) || parent.branchSourceReadonly) throw new HttpFailure(403, 'Read-only imported sessions cannot be continued from WebUI')
+  const [model, modelProvider] = deps.sessions.turnModel(parent, {})
+  const bg = await deps.sessionStore.newSession({ workspace: parent.workspace, model, modelProvider, profile: parent.profile, reasoningEffort: parent.reasoning_effort, serviceTier: parent.service_tier, ...(options.enabledToolsets !== undefined ? { enabledToolsets: options.enabledToolsets } : {}) })
+  bg.title = `bg: ${prompt.slice(0, 60)}`
+  const taskId = randomUUID().replace(/-/g, '').slice(0, 8)
+  const cleanup = async (): Promise<void> => { try { await deps.sessionStore.delete(bg.session_id, { tombstone: false }) } catch { /* best effort */ } }
+  const settle = async (outcome: 'completed' | 'failed', text: string): Promise<void> => {
+    await deps.background.settleCommand(parent.session_id, taskId, outcome, text)
+    if (options.spokenOrigin) await deps.completions.enqueueSpokenCommand(parent.session_id, taskId, taskTitle(prompt), outcome, bounded(text))
+  }
+  let started
+  try {
+    await deps.sessionStore.save(bg)
+    await deps.background.trackCommand(parent.session_id, taskId, prompt, options.spokenOrigin)
+    started = await deps.turns.start(bg, {
+      msg: prompt, attachments: [], workspace: parent.workspace, model, modelProvider, activityParentSessionId: parent.session_id, source: 'webui',
+      onDone: async (answer) => { try { await settle('completed', answer || '(no answer produced)') } finally { await cleanup() } },
+      onFailing: () => settle('failed', '(background task failed)'),
+      onFailed: cleanup,
+    })
+    if (!started.stream_id) throw new HttpFailure(started._status ?? 500, started.error ?? 'background start failed')
+  } catch (error) {
+    try { await deps.background.forgetCommand(parent.session_id, taskId) } finally { await cleanup() }
+    throw error
+  }
+  await deps.background.setCommandStream(parent.session_id, taskId, started.stream_id)
+  return { ok: true as const, task_id: taskId, stream_id: started.stream_id, session_id: bg.session_id }
+}
+
 /** What the server keeps per record; `result` is the full result text when the Agent will not keep it. */
 export interface Receipt {
+  /** Finishing this command calls back into the spoken conversation. */
+  spoken_origin?: true
   launch_state?: SideLaunch['state']
   /** Native routing stays private; the public task id is profile/session scoped. */
   native?: { scope: string; kind: 'background' | 'btw'; task_id: string | null; authority_epoch: number; replay_epoch: string; sequence: number }
@@ -522,8 +562,8 @@ export class BackgroundActivity {
 
   async receipts(sid: string): Promise<Receipt[]> { return (await this.deps.store.list(sid)) }
 
-  async trackCommand(sid: string, taskId: string, prompt: string): Promise<void> {
-    await this.deps.store.update(sid, [{ task_id: taskId, kind: 'background_command', status: 'running', title: taskTitle(prompt), started_at: this.deps.now() }])
+  async trackCommand(sid: string, taskId: string, prompt: string, spokenOrigin = false): Promise<void> {
+    await this.deps.store.update(sid, [{ task_id: taskId, kind: 'background_command', status: 'running', title: taskTitle(prompt), started_at: this.deps.now(), ...(spokenOrigin ? { spoken_origin: true } : {}) }])
   }
 
   async setCommandStream(sid: string, taskId: string, streamId: string): Promise<void> { await this.deps.store.update(sid, [{ task_id: taskId, kind: 'background_command', stream_id: streamId || null }]) }

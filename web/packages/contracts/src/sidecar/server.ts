@@ -7,6 +7,7 @@ import { ProposalKindSchema, ProposalSchema, ProposalStatusSchema } from '../pro
 import { ShowBlockIdSchema, ShowKindSchema } from '../show.js'
 import { DisplayMediaSchema } from '../display-media.js'
 import { TerminalIdSchema, TerminalSliceSchema } from '../terminal.js'
+import { BackgroundCommandStartResultSchema } from '../gateway-session.js'
 
 /**
  * Sidecar-to-server requests (TAL-1164): the sidecar asks the server on the same stdio pipe, in the `server.*`
@@ -395,6 +396,7 @@ export const SIDECAR_SERVER_METHODS = {
   'server.session_compress': { params: ServerQueueListParamsSchema, result: ServerSessionCompressResultSchema },
   /** The caller's own background work, as `/api/background/tasks` answers for its session. */
   'server.background_list': { params: ServerCallerParamsSchema, result: BackgroundTasksResponseSchema },
+  'server.background_start': { params: ServerCallerParamsSchema.extend({ prompt: z.string().trim().min(1) }), result: BackgroundCommandStartResultSchema },
   'server.pending_list': { params: ServerPendingListParamsSchema, result: ServerPendingListResultSchema },
   'server.clarify_respond': { params: ServerClarifyRespondParamsSchema, result: ClarifyRespondResponseSchema },
   'server.approval_respond': { params: ServerApprovalRespondParamsSchema, result: ApprovalRespondResponseSchema },

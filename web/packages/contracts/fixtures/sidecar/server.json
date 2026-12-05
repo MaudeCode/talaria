@@ -343,6 +343,20 @@
       }
     }
   ],
+  "server.background_start": [
+    {
+      "params": {
+        "caller_session_id": "20261020_120000_caller",
+        "prompt": "Compare the two sample schedules"
+      },
+      "result": {
+        "ok": true,
+        "task_id": "2ad911fa",
+        "stream_id": "3f814743c435412d9a48e6c908308e49",
+        "session_id": "20261020_120001_bg"
+      }
+    }
+  ],
   "server.background_list": [
     {
       "params": {

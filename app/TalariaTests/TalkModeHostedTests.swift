@@ -127,6 +127,40 @@ final class TalkModeHostedTests: XCTestCase {
         XCTAssertEqual(talk.endReason, .leftChat)
     }
 
+    func testTheChatPlaysASpokenWakeupAndReturnsToListening() async throws {
+        let reply = ScriptedReplyPlayer()
+        talk = TalkModeHostedDoubles.controller(makeStreamPlayer: { reply })
+        let window = try await hostChat()
+        let button = try await awaitValue { self.talkElement(in: window) }
+        XCTAssertTrue(HostedAccessibility.activate(button))
+        _ = try await requireTalk(in: window, showing: .listening, "Talk listens while background work runs")
+        let cover = await presentedController(in: window)
+        let presented = try XCTUnwrap(cover)
+        let shown = await awaitCondition { !presented.isBeingPresented && presented.transitionCoordinator == nil }
+        XCTAssertTrue(shown, "The full screen finished presenting before the result arrives")
+        let subscribed = await awaitCondition { !UITestFixtureURLProtocol.nativeNoticeStreams.withLock { $0.isEmpty } }
+        XCTAssertTrue(subscribed, "The viewed chat is subscribed before the wakeup is sent")
+        attachHostedScreenshot(window, name: "talk-before-wakeup")
+        let sid = UITestFixtureURLProtocol.sessionID
+        let id = "fixture-spoken-wakeup"
+        let caption = "The market opens at nine."
+        let detail: [String: Any] = ["session": ["session_id": sid, "title": "UI Fixture Session", "messages": [
+            ["role": "assistant", "content": caption, "_turn_id": id, "_spoken_reply": caption],
+        ]]]
+        let data = try JSONSerialization.data(withJSONObject: detail)
+        UITestFixtureURLProtocol.sessionDetail.withLock { $0 = data }
+        UITestFixtureURLProtocol.emitSessionFixtureEvent("server_turn_started", payload: [
+            "session_id": sid, "stream_id": id, "turn_id": id, "voice_turn": true, "source": "process_wakeup",
+        ])
+
+        _ = try await requireTalk(in: window, showing: .speaking, "The announced turn plays without sending a new message")
+        _ = try await requireElement(in: window, label: caption)
+        attachHostedScreenshot(window, name: "talk-speaking-wakeup")
+        reply.finish()
+        _ = try await requireTalk(in: window, showing: .listening, "Listening resumes after the spoken result")
+        attachHostedScreenshot(window, name: "talk-after-wakeup")
+    }
+
     func testTheSizesSwitchWithoutInterruptingAndEndRestoresTheComposer() async throws {
         let window = try await hostChat()
         let button = try await awaitValue { self.talkElement(in: window) }

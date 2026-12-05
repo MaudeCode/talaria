@@ -43,7 +43,7 @@ export const RAW_ROUTES: readonly RawRoute[] = [
     responses: { 200: { description: 'Event stream; ends after `stream_end`, `cancel`, `apperror`, or `error`.', contentType: 'text/event-stream' }, 400: { description: '`tail=1` combined with `after_seq`, `after_event_id`, or `replay`.', contentType: 'application/json' }, 404: { description: 'No live stream and no journal.', contentType: 'application/json' }, 503: { description: 'Client stream limit reached (`condition: client_stream_limit`).', contentType: 'application/json' } },
   },
   {
-    method: 'GET', path: '/api/session/stream', summary: 'Persistent per-session channel (`initial`, `server_turn_started`, `session-updated`, `bg_task_complete`).', tags: ['chat'],
+    method: 'GET', path: '/api/session/stream', summary: 'Persistent per-session channel (`initial`, `server_turn_started`, `session-updated`, `bg_task_complete`). Spoken wakeups set `voice_turn: true` and include the `turn_id` to play.', tags: ['chat'],
     query: { session_id: { description: 'Session to follow.', required: true }, known_count: { description: 'Last message count the tab rendered; a higher persisted count triggers `session-updated`.' } },
     responses: { 200: { description: 'Event stream with 5 s keepalives.', contentType: 'text/event-stream' } },
   },

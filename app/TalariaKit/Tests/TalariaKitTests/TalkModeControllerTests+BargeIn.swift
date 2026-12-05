@@ -81,6 +81,23 @@ extension TalkModeControllerTests {
         XCTAssertEqual(controller.state, .listening)
     }
 
+    func testSpokenWakeupPlaybackUsesTheSameBargeIn() async throws {
+        speech.timingValue = Self.bargeIn
+        speech.useLiveStream()
+        try await startListening()
+        receiveWakeup()
+        try await waitUntil { self.streamPlayers.count == 1 }
+        recognizer.talkInputLevel = 0.1
+        try await read(300)
+        speech.yield("result")
+        try await waitUntil { self.controller.state == .speaking }
+        try await read(500)
+        try await talkOverReply()
+        XCTAssertEqual(conversation.stopCount, 1)
+        XCTAssertEqual(speech.openedTurnIDs, ["wake-1"])
+        try await waitUntil { self.speech.streamClosed }
+    }
+
     /// The open microphone obeys App Lock's background deadline like listening does: Talk mode ends, and nothing the
     /// locked phone hears stops the turn.
     func testAppLockEndsTalkModeWhileTheBargeInMicrophoneIsOpen() async throws {

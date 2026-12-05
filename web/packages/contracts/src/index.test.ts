@@ -18,6 +18,13 @@ import { CronBlueprintsSchema, CronBlueprintFillSchema, AgentHealthSchema, Syste
 const shared = (path: string): unknown => JSON.parse(readFileSync(resolve(import.meta.dirname, '../../../../contracts', path), 'utf8'))
 
 describe('contracts package', () => {
+  it('carries the exact turn and voice marker on the viewed chat feed', () => {
+    const data = shared('fixtures/spoken-server-turn.json') as Record<string, unknown>
+    const event = 'server_turn_started'
+    expect(SessionStreamEventSchema.parse({ event, data }).data).toEqual(data)
+    expect(SessionStreamEventSchema.safeParse({ event, data: { ...data, voice_turn: 'true' } }).success).toBe(false)
+  })
+
   it('accepts an optional settled spoken reply as text (TAL-2898)', () => {
     const fixture = shared('fixtures/spoken-reply.json') as { messages: Record<string, unknown>[] }
     const row = fixture.messages[2]!

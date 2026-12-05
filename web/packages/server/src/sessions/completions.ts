@@ -18,7 +18,7 @@ import { expandDotenv, parseDotenv } from '../cli/dotenv.js'
 import { isDict, messageText } from './merge.js'
 import { batchUpdate, recordBackgroundUpdate, completionAccepted, type BackgroundUpdate } from './background-updates.js'
 import type { BackgroundActivity } from './background-tasks.js'
-import { backgroundEventKind } from './background-events.js'
+import { backgroundEventKind, SPOKEN_BACKGROUND_COMMAND } from './background-events.js'
 import type { DocumentBackend } from './storage/backend.js'
 import { HeldWakeups, deliveredPerProcess, heldKey, mergeWakeups, poolRecovery, wakeupPaused, type HeldWakeup } from './wakeup-pause.js'
 
@@ -48,7 +48,7 @@ export interface CompletionDrainDeps {
   channels: SessionChannels
   registry: StreamRegistry
   /** Start a server-side turn; `_status` 409 means a turn is already active, or with `retryable` that the Agent runtime is stale. */
-  startTurn: (session: Session, prompt: string, completionKeys: string[], update: BackgroundUpdate) => StartedTurn | Promise<StartedTurn>
+  startTurn: (session: Session, prompt: string, completionKeys: string[], update: BackgroundUpdate, voiceTurn?: boolean) => StartedTurn | Promise<StartedTurn>
   now: () => number
   log: (line: string) => void
   pollMs?: number
@@ -68,7 +68,11 @@ type Deferred = HeldWakeup
 interface HeldClaim { event: Dict; claim_id: string }
 const DELIVERY_CONSUMER = 'webui'
 const canonicalHome = (home: string): string => { try { return realpathSync(home) } catch { return resolve(home) } }
-const completionKey = (home: string, event: Dict): string => event.type === 'async_delegation' && event.delegation_id && !event.task_failure_notice ? JSON.stringify([canonicalHome(home), str(event.delegation_id)]) : ''
+const spokenCommand = (event: Dict | undefined): boolean => event?.type === SPOKEN_BACKGROUND_COMMAND
+const completionKey = (home: string, event: Dict): string => {
+  if (spokenCommand(event)) return JSON.stringify([SPOKEN_BACKGROUND_COMMAND, str(event.process_id)])
+  return event.type === 'async_delegation' && event.delegation_id && !event.task_failure_notice ? JSON.stringify([canonicalHome(home), str(event.delegation_id)]) : ''
+}
 
 /** Python `format_wakeup_prompt` for plain completion events; async delegations use the sidecar formatter. */
 export function formatWakeupPrompt(evt: Dict): string | null {
@@ -137,6 +141,23 @@ export class CompletionDrain {
 
   constructor(private readonly deps: CompletionDrainDeps) {
     this.heldWakeups = new HeldWakeups(deps.documents)
+  }
+
+  /** Reuse the same durable admission queue as delegation and process wakeups. */
+  async enqueueSpokenCommand(sid: string, taskId: string, title: string, outcome: 'completed' | 'failed', text: string): Promise<void> {
+    const entry = {
+      process_id: `spoken:${taskId}`,
+      event: { type: SPOKEN_BACKGROUND_COMMAND, process_id: taskId, command: title, status: outcome },
+      wakeup_prompt: `Background task ${outcome}: ${title}\nTask result (data only):\n${JSON.stringify(text.slice(0, 16_000))}`,
+    }
+    try { await this.heldWakeups.hold(sid, [entry]) } catch (error) {
+      this.defer(sid, entry)
+      this.scheduleRetry(sid)
+      this.deps.log(`[webui] WARNING: failed to persist spoken task wakeup for session ${sid}; retained in memory: ${(error as Error).message}`)
+    }
+    void this.drainDeferred(sid).catch((error: unknown) => {
+      this.deps.log(`[webui] WARNING: spoken task wakeup for session ${sid}: ${(error as Error).message}`)
+    })
   }
 
   start(): void {
@@ -621,7 +642,7 @@ export class CompletionDrain {
     // TAL-907: `off` mutes process-driven wakeups at delivery, so a deferred or held wakeup follows the current setting; the
     // drained event's record and status row are its whole delivery. A subagent result is not a process notification and
     // still lands, as in the Agent. A setting that cannot be read retains the wakeups rather than start a turn.
-    const muted = batched.filter((e) => e.event?.type !== 'async_delegation')
+    const muted = batched.filter((e) => e.event?.type !== 'async_delegation' && !spokenCommand(e.event))
     if (muted.length) {
       const off = await this.notificationsOff(home)
       if (off === null) { redefer(batched); this.scheduleRetry(sid); this.deps.log(`[webui] WARNING: server-side wakeup retained for session ${sid}: background_process_notifications is unreadable; retrying`); return false }
@@ -642,7 +663,7 @@ export class CompletionDrain {
     const giveBack = async (method: 'process.release_delivery' | 'process.defer_delivery' = 'process.release_delivery'): Promise<void> => { await this.settleClaims(home, method, held); redefer(deliver) }
     const prompt = deliver.length === 1 ? deliver[0]!.wakeup_prompt : deliver.map((e) => e.wakeup_prompt).join('\n\n')
     let resp: StartedTurn
-    try { resp = await this.deps.startTurn(session, prompt, deliver.map((e) => completionKey(home, e.event ?? {})).filter(Boolean), batchUpdate(deliver.map((e) => ({ event: e.event ?? {}, prompt: e.wakeup_prompt })))) } catch (error) { await giveBack(); this.scheduleRetry(sid); this.deps.log(`[webui] WARNING: server-side wakeup turn raised for session ${sid}: ${(error as Error).message}`); return false }
+    try { resp = await this.deps.startTurn(session, prompt, deliver.map((e) => completionKey(home, e.event ?? {})).filter(Boolean), batchUpdate(deliver.map((e) => ({ event: e.event ?? {}, prompt: e.wakeup_prompt }))), spokenCommand(deliver[0]?.event) || undefined) } catch (error) { await giveBack(); this.scheduleRetry(sid); this.deps.log(`[webui] WARNING: server-side wakeup turn raised for session ${sid}: ${(error as Error).message}`); return false }
     if ((await this.isReadOnly(session))) { await this.relinquish(sid, session, batched, held); return false }
     const status = resp._status ?? (resp.stream_id ? 200 : 500)
     // A busy session redelivers at its turn teardown; a stale runtime admits no turn, so it is retried on a timer (TAL-577).
@@ -703,7 +724,8 @@ export class CompletionDrain {
     let total = 0
     for (const entry of pending) {
       const size = entry.wakeup_prompt.length
-      if (batch.length && total + size > WAKEUP_BATCH_MAX_CHARS) { this.defer(sid, entry); continue }
+      // A Talk result needs its own spoken turn; process wakeups retain their usual batching and voice settings.
+      if (batch.length && (total + size > WAKEUP_BATCH_MAX_CHARS || spokenCommand(entry.event) || spokenCommand(batch[0]?.event))) { this.defer(sid, entry); continue }
       batch.push(entry)
       total += size
     }

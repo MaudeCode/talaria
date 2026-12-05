@@ -662,7 +662,7 @@ export class TurnRunner {
    * Admit automatic turns through the same workspace recovery and model resolution as user turns. After the user's Stop
    * none starts (TAL-899): the answer is a `held` 409, and the caller keeps its work for the user's next turn.
    */
-  async startServerTurn(session: Session, opts: Pick<StartTurnOptions, 'msg' | 'source' | 'goalRelated' | 'completionKeys' | 'backgroundUpdate' | 'talariaActivity'>): Promise<AdmissionResult> {
+  async startServerTurn(session: Session, opts: Pick<StartTurnOptions, 'msg' | 'source' | 'goalRelated' | 'completionKeys' | 'backgroundUpdate' | 'talariaActivity' | 'voiceTurn'>): Promise<AdmissionResult> {
     if ((await this.automaticTurnsHeld(session.session_id))) return { _status: 409, error: 'automatic turns are held after Stop', held: true }
     try {
       const service = this.deps.service()
@@ -771,7 +771,7 @@ export class TurnRunner {
     const previousActivities = s.extra.talaria_activities
     if (opts.backgroundUpdate) recordBackgroundUpdate(s, streamId, opts.backgroundUpdate)
     if (opts.talariaActivity) recordTalariaActivity(s, `turn:${streamId}`, opts.talariaActivity)
-    const admission = { stream_id: streamId, session_id: s.session_id, started_at: this.deps.now(), phase: 'starting', workspace: opts.workspace, workspaceServerOwner: opts.workspaceServerOwner, model: opts.model, provider: opts.modelProvider, ephemeral: Boolean(opts.ephemeral), ...(opts.activityParentSessionId ? { activity_parent_session_id: opts.activityParentSessionId } : {}), origin: turnOrigin(source), admitting: true }
+    const admission = { stream_id: streamId, session_id: s.session_id, started_at: this.deps.now(), phase: 'starting', workspace: opts.workspace, workspaceServerOwner: opts.workspaceServerOwner, model: opts.model, provider: opts.modelProvider, ephemeral: Boolean(opts.ephemeral), ...(opts.activityParentSessionId ? { activity_parent_session_id: opts.activityParentSessionId } : {}), origin: turnOrigin(source), voiceTurn: opts.voiceTurn === true, admitting: true }
     this.registry.registerActiveRun(admission)
     // A run is visible from here, before its worker exists: `finished()` waits for its admission first (TAL-1165).
     let admitted: () => void = () => undefined
@@ -799,6 +799,9 @@ export class TurnRunner {
       this.deps.pending.clearWithdrawal(s.session_id)
       const channel = this.registry.create(streamId, s.session_id)
       admission.admitting = false
+      if (admission.voiceTurn && admission.origin === 'background') {
+        this.deps.channels.emit(s.session_id, 'server_turn_started', { session_id: s.session_id, stream_id: streamId, turn_id: streamId, pending_started_at: s.pending_started_at, source, voice_turn: true }, s.profile ?? 'default')
+      }
       if (opts.goalRelated) this.registry.goalRelated.add(streamId)
       timing.end('admission')
       // TAL-1649: the clear generation this run's skill loads count under; a clear during the run fences them out.
@@ -1122,7 +1125,7 @@ export class TurnRunner {
       const where = this.agentWorkspace(s, opts.workspace)
       const result = await sidecar.call('chat.start', {
         profile_home: deps.profileHome(s.profile), session_id: sessionId, stream_id: streamId, ...where, ...(where.workspace_local ? { terminal_cwd: savedTerminalCwd(s, opts.workspace) } : {}), model: opts.model ?? '', model_provider: opts.modelProvider,
-        user_message: userMessage, ...turnContext, conversation_history: conversationHistory, enabled_toolsets: deps.toolsetsFor(s), ...(msgText ? { persist_user_message: msgText } : {}), ...(opts.ephemeral ? { ephemeral: true } : {}),
+        user_message: userMessage, ...turnContext, conversation_history: conversationHistory, enabled_toolsets: opts.voiceTurn && turnOrigin(opts.source) === 'background' ? [] : deps.toolsetsFor(s), ...(msgText ? { persist_user_message: msgText } : {}), ...(opts.ephemeral ? { ephemeral: true } : {}),
         ...(opts.voiceTurn ? { voice_turn: true } : {}),
         ...(opts.connectCard ? { connect_card: true } : {}),
         ...(opts.skillSecret ? { skill_secret: true } : {}),
@@ -2416,11 +2419,18 @@ export class TurnRunner {
 
   /**
    * TAL-460: a user's message never joins a background turn. That turn stops quietly (`finalizeCancelled`) and its worker
-   * unwinds before the user's turn is admitted, so two Agent runs never share the session. True when one was stopped.
+   * unwinds before the user's turn is admitted, so two Agent runs never share the session. A user already speaking
+   * when a spoken result arrives hears it after their own reply, so let that result finish unless Stop interrupted it.
+   * True when the session must be reread after a background turn.
    */
-  async yieldBackgroundTurn(sessionId: string): Promise<boolean> {
+  async yieldBackgroundTurn(sessionId: string, spoken = false): Promise<boolean> {
     const streamId = this.registry.activeRunStreamForSession(sessionId)
-    if (!streamId || this.registry.activeRuns.get(streamId)?.origin !== 'background') return false
+    const active = streamId ? this.registry.activeRuns.get(streamId) : undefined
+    if (!streamId || active?.origin !== 'background') return false
+    if (spoken && active.voiceTurn) {
+      await this.finished(streamId)
+      return true
+    }
     await this.stop(streamId)
     let timer: NodeJS.Timeout | undefined
     await Promise.race([this.workers.get(streamId), new Promise((resolve) => { timer = setTimeout(resolve, BACKGROUND_UNWIND_WAIT_MS) })])

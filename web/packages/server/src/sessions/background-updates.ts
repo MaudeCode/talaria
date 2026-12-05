@@ -9,7 +9,7 @@ import { turnTerminalState } from './anchor.js'
 import type { Session } from './session.js'
 import { isDict, messageText } from './merge.js'
 import { str } from '../util.js'
-import { backgroundEventKind } from './background-events.js'
+import { backgroundEventKind, SPOKEN_BACKGROUND_COMMAND } from './background-events.js'
 import { UPDATE_CONTINUATION_SOURCE } from '../tools/update-continuation.js'
 
 type Dict = Record<string, unknown>
@@ -100,6 +100,7 @@ function label(text: unknown): string {
 
 /** The completion lines of one event: one per agent of a delegation batch, one for a command, else one notice. */
 export function eventLines(evt: Dict, prompt: string): BackgroundLine[] {
+  if (evt.type === SPOKEN_BACKGROUND_COMMAND) return [{ kind: 'command', status: evt.status === 'failed' ? 'failed' : 'completed', label: label(evt.command) }]
   const kind = backgroundEventKind(evt)
   if (kind === 'delegation') {
     const results = Array.isArray(evt.results) ? evt.results.filter(isDict) : []
@@ -119,6 +120,7 @@ export function eventLines(evt: Dict, prompt: string): BackgroundLine[] {
 
 /** Kind and attention of one completion event: failures and watch notices need attention without expanding. */
 export function eventUpdate(evt: Dict): { kind: BackgroundUpdateKind; attention: boolean } {
+  if (evt.type === SPOKEN_BACKGROUND_COMMAND) return { kind: 'other', attention: evt.status === 'failed' }
   const kind = backgroundEventKind(evt)
   if (kind === 'delegation') {
     const results = Array.isArray(evt.results) ? evt.results.filter(isDict) : []

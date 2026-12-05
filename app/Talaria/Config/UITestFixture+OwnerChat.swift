@@ -13,8 +13,13 @@ extension UITestFixtureURLProtocol {
 
     static func advanceNativeNotices() {
         nativeNoticePhase.withLock { $0 += 1 }
+        emitSessionFixtureEvent("session-updated", payload: ["session_id": sessionID])
+    }
+
+    static func emitSessionFixtureEvent(_ name: String, payload: [String: Any]) {
+        let data = String(decoding: json(payload), as: UTF8.self)
         for stream in nativeNoticeStreams.withLockUnchecked({ Array($0.values) }) {
-            stream.client?.urlProtocol(stream, didLoad: Data("event: session-updated\ndata: {\"session_id\":\"\(sessionID)\"}\n\n".utf8))
+            stream.client?.urlProtocol(stream, didLoad: Data("event: \(name)\ndata: \(data)\n\n".utf8))
         }
     }
 

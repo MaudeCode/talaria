@@ -18,7 +18,7 @@ function harness(timing: Partial<TalkTiming> = {}) {
   const listens: { onText: (text: string) => void; onEnd: (text: string, failed?: boolean) => void; heard: Heard | undefined; stop: ReturnType<typeof vi.fn>; cancel: ReturnType<typeof vi.fn> }[] = []
   /** The barge-in microphones, one per reply; the test sets what each hears and the clock. */
   const mics: { input: number | null; heard: Heard; take: ReturnType<typeof vi.fn>; close: ReturnType<typeof vi.fn> }[] = []
-  const clock = { now: 0 }
+  const clock = { now: 0, level: 0 }
   const timers: { run: () => void; ms: number; cleared: boolean }[] = []
   const sends: { text: string; reply: ReturnType<typeof held<{ streamId: string } | 'stopped'>> }[] = []
   const streams: Settle[] = []
@@ -27,7 +27,7 @@ function harness(timing: Partial<TalkTiming> = {}) {
   const deps: TalkDeps = {
     listen: (onText, onEnd, heard) => { const l = { onText, onEnd, heard, stop: vi.fn(), cancel: vi.fn() }; listens.push(l); calls.push('listen'); return l },
     send: (text) => { const reply = held<{ streamId: string } | 'stopped'>(); sends.push({ text, reply }); return reply.promise },
-    playStream: (sessionId) => { calls.push(`stream:${sessionId}`); const h = held(); streams.push(h); return h.promise },
+    playStream: (sessionId, turnId) => { calls.push(turnId ? `stream:${sessionId}:${turnId}` : `stream:${sessionId}`); const h = held(); streams.push(h); return h.promise },
     playTts: (text) => { calls.push(`tts:${text}`); const h = held(); tts.push(h); return h.promise },
     speakBrowser: (text) => { calls.push(`browser:${text}`); const h = held(); browser.push(h); return h.promise },
     notice: () => calls.push('notice'),
@@ -37,7 +37,7 @@ function harness(timing: Partial<TalkTiming> = {}) {
     warm: () => calls.push('warm'),
     release: () => calls.push('release'),
     timer: (run, ms) => { const t = { run, ms, cleared: false }; timers.push(t); return () => { t.cleared = true } },
-    level: () => 0.5,
+    level: () => clock.level,
     bargeInMic: () => {
       const heard: Heard = { stream: {} as MediaStream, capture: null, discard: vi.fn() }
       const mic = { input: null as number | null, heard, take: vi.fn(() => heard), close: vi.fn() }
@@ -130,6 +130,40 @@ describe('Talk mode loop (TAL-2855)', () => {
     await flush()
     expect(session.state).toMatchObject({ phase: 'listening', question: '' })
     expect(listens).toHaveLength(2)
+  })
+
+  it('plays a spoken server turn once and returns to listening', async () => {
+    const { session, turn, calls, listens, streams, flush } = harness()
+    const wakeup = { streamId: 'wake-1', turnId: 'wake-1', voiceTurn: true }
+    turn(wakeup)
+    turn(wakeup)
+    expect(listens[0]!.cancel).toHaveBeenCalledOnce()
+    expect(calls.filter((call) => call.startsWith('stream:'))).toEqual(['stream:s1:wake-1'])
+    streams[0]!.resolve()
+    await flush()
+    expect(session.state.phase).toBe('listening')
+    expect(listens).toHaveLength(2)
+  })
+
+  it('plays a spoken server turn after the active reply releases the audio player', async () => {
+    const { ask, turn, calls, streams, flush } = harness()
+    await ask('Hi')
+    turn({ text: 'I am on it.', done: true })
+    turn({ streamId: 'wake-1', turnId: 'wake-1', voiceTurn: true })
+    expect(calls.filter((call) => call.startsWith('stream:'))).toEqual(['stream:s1'])
+    streams[0]!.resolve()
+    await flush()
+    expect(calls.filter((call) => call.startsWith('stream:'))).toEqual(['stream:s1', 'stream:s1:wake-1'])
+  })
+
+  it('lets speech already heard by the microphone finish before a spoken server turn plays', () => {
+    const { turn, calls, listens, sends, clock } = harness()
+    clock.level = 0.5
+    turn({ streamId: 'wake-1', turnId: 'wake-1', voiceTurn: true })
+    expect(listens[0]!.cancel).not.toHaveBeenCalled()
+    expect(calls).not.toContain('stream:s1:wake-1')
+    listens[0]!.onEnd('Another question')
+    expect(sends.map(({ text }) => text)).toEqual(['Another question'])
   })
 
   it('falls back to /api/tts after the turn when the stream cannot play, then to the browser voice', async () => {

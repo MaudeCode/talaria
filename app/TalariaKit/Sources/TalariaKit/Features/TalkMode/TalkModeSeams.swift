@@ -55,6 +55,8 @@ public protocol TalkConversation: AnyObject {
     var talkSessionID: String? { get }
     /// The spoken turn's server identity, when supplied.
     var talkTurnID: String? { get }
+    /// Selects a server-started spoken reply when its playback reaches the front of the queue.
+    func adoptSpokenWakeup(streamID: String, turnID: String)
     /// Live or settled reply text for the spoken turn.
     var talkReplyText: String? { get }
     /// Whether the newest turn still runs.

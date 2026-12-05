@@ -70,6 +70,13 @@ final class ForegroundReturnDetectorTests: XCTestCase {
 }
 
 final class SessionEventFrameDecoderTests: XCTestCase {
+    func testSpokenServerTurnCarriesMoreThanAnInvalidation() throws {
+        let wakeup = SessionEventFrameDecoder.decode(
+            eventType: "server_turn_started", data: String(decoding: try sharedContractFixture("spoken-server-turn"), as: UTF8.self)
+        )
+        XCTAssertEqual(wakeup, .spokenTurnStarted(sessionID: "chat-1", streamID: "wake-1", turnID: "wake-1", source: "process_wakeup"))
+    }
+
     func testDecodesViewedSessionInvalidationsWithoutChangingGlobalInitial() {
         for event in ["session-updated", "server_turn_started", "bg_task_complete", "process_complete"] {
             XCTAssertEqual(SessionEventFrameDecoder.decode(eventType: event, data: #"{"session_id":"native-chat"}"#),

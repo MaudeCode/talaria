@@ -261,6 +261,22 @@ NOTIFY_SCHEMA = {
 }
 
 
+BACKGROUND_START_SCHEMA = {
+    "name": "background_start",
+    "description": (
+        "Start a self-contained task with this chat's model and settings in the background. It knows nothing of this "
+        "conversation, so put everything it needs in prompt. Its result comes back to this chat as a new message. "
+        "Use it in a spoken turn when the request needs more than one quick lookup; after calling it, say one short "
+        "sentence and end your turn."
+    ),
+    "parameters": {
+        "type": "object",
+        "properties": {"prompt": {"type": "string"}},
+        "required": ["prompt"],
+    },
+}
+
+
 DELIVER_SCHEMA = {
     "name": "deliver",
     "description": (
@@ -388,6 +404,7 @@ show = _tool("server.show_put", "show", ("kind",), _payload)
 
 
 notify = _tool("server.notify", "notify", ("title", "body"), _passed("level"))
+background_start = _tool("server.background_start", "background_start", ("prompt",))
 deliver = _tool("server.deliver", "deliver", ("path",), _passed("title"))
 _terminal_open = _tool("server.terminal_open", "terminal_open", (), _passed("command", "title"))
 
@@ -469,6 +486,7 @@ _TOOLS = (
     (SHOW_SCHEMA, show, "🖼️"),
     (REQUEST_SECRET_SCHEMA, request_secret, "🔑"),
     (NOTIFY_SCHEMA, notify, "🔔"),
+    (BACKGROUND_START_SCHEMA, background_start, "🎙️"),
     (DELIVER_SCHEMA, deliver, "📎"),
     (TERMINAL_OPEN_SCHEMA, terminal_open, "🖥️"),
     (TERMINAL_READ_SCHEMA, terminal_read, "📟"),

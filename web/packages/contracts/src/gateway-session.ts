@@ -127,6 +127,7 @@ export const OwnerTranscriptPageSchema = z.object({
   reset: z.boolean().describe('The cursor no longer holds (a compaction, rewind or rewrite since): this page starts again from the first row.'),
 })
 export const SideLaunchSchema = z.object({ state: SideLaunchStateSchema, task_id: z.string().min(1).nullable() })
+export const BackgroundCommandStartResultSchema = z.object({ ok: z.literal(true), task_id: z.string(), stream_id: z.string(), session_id: z.string(), launch: SideLaunchSchema.optional() })
 /** TAL-2641: why the owner did not take a handoff request or cancel. Clients word each code. */
 export const HandoffRefusalSchema = z.enum(['session_busy', 'handoff_in_flight', 'unknown_execution', 'destination_unavailable',
   'permission_denied', 'not_found', 'profile_mismatch', 'runtime_draining', 'refused'])

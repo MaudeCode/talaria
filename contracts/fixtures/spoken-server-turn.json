@@ -1,0 +1,7 @@
+{
+  "session_id": "chat-1",
+  "stream_id": "wake-1",
+  "turn_id": "wake-1",
+  "source": "process_wakeup",
+  "voice_turn": true
+}

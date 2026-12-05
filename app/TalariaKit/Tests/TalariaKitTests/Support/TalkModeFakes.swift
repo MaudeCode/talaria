@@ -26,6 +26,8 @@ final class FakeTalkConversation: TalkConversation {
 
     var talkSpeech: any TalkSpeechProviding { speech }
 
+    func adoptSpokenWakeup(streamID: String, turnID: String) { talkTurnID = turnID }
+
     func sendSpokenTurn(_ text: String) async -> TalkSendResult {
         sentTurns.append(text)
         if sendResult == .started { talkTurnIsRunning = true }
@@ -99,7 +101,8 @@ final class FakeTalkSpeech: TalkSpeechProviding {
     var serverAudio: Data?
     var deviceAudio: Data? = Data("device".utf8)
     private(set) var warmCount = 0
-    private(set) var openedStreamCount = 0
+    private(set) var openedTurnIDs: [String] = []
+    var openedStreamCount: Int { openedTurnIDs.count }
     private(set) var readAloudTexts: [String] = []
     private(set) var deviceTexts: [String] = []
     private var parts: AsyncThrowingStream<Data, Error>.Continuation?
@@ -118,7 +121,7 @@ final class FakeTalkSpeech: TalkSpeechProviding {
     func failStream() { parts?.finish(throwing: URLError(.networkConnectionLost)) }
 
     func openSpeechStream(sessionID: String, turnID: String) async throws -> TalkSpeechStream {
-        openedStreamCount += 1
+        openedTurnIDs.append(turnID)
         return stream
     }
 

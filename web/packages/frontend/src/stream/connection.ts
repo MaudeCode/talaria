@@ -384,7 +384,8 @@ export function attachToStream(sessionId: string, streamId: string, run: Pick<Se
 }
 
 /** Explicit user stop: show intent immediately, then wait for authoritative worker release. */
-export function cancelTurn(sessionId: string): Promise<boolean> {
+export function cancelTurn(sessionId: string, expectedStreamId?: string): Promise<boolean> {
+  if (expectedStreamId && getStreamState().turns[sessionId]?.streamId !== expectedStreamId) return Promise.resolve(false)
   const pending = stops.get(sessionId)
   if (pending) return pending.promise
   const turn = getStreamState().turns[sessionId]

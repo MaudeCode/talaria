@@ -782,8 +782,11 @@ final class UITestFixtureURLProtocol: URLProtocol {
             Self.targetedDirectoryReads.withLock { $0.append(sessionID) }
         }
         let avatar = url.path == "/api/profile/avatar"
+        let talkWakeupSpeech = url.path == "/api/sessions/\(Self.sessionID)/speech" && url.query == "turn=fixture-spoken-wakeup"
         let contentType = if avatar {
             "image/png"
+        } else if talkWakeupSpeech {
+            "audio/wav"
         } else if url.path == "/api/tts", UITestTalkFixture.isActive {
             "audio/wav"
         } else if url.path.hasSuffix("/stream") {
@@ -837,7 +840,9 @@ final class UITestFixtureURLProtocol: URLProtocol {
             client?.urlProtocol(self, didLoad: Data(": fixture heartbeat\n\n".utf8))
             return
         }
-        if refusesSignIn {
+        if talkWakeupSpeech, !refusesSignIn {
+            client?.urlProtocol(self, didLoad: Self.talkReplyAudio)
+        } else if refusesSignIn {
             client?.urlProtocol(self, didLoad: Self.json(["error": "Unauthorized"]))
         } else if refusesTerminal {
             client?.urlProtocol(self, didLoad: Self.json(["error": "Owner session required"]))

@@ -8,6 +8,7 @@ public enum SessionEventFrame: Equatable, Sendable {
     /// The server's keepalive comment, sent every 5 s; it proves the stream is live.
     case keepalive
     case changed(SessionsChange)
+    case spokenTurnStarted(sessionID: String, streamID: String, turnID: String, source: String?)
     /// TAL-1965: a decision review of the session changed; the chat rereads it and the session detail.
     case decisionReview(DecisionReviewEvent)
     /// TAL-1967: a proposal of the session changed; its card rereads it.
@@ -34,6 +35,11 @@ enum SessionEventFrameDecoder {
         if ["session-updated", "server_turn_started", "bg_task_complete", "process_complete"].contains(eventType) {
             guard let sessionID = payload.session_id, !sessionID.isEmpty else { return .ignored }
             let source: String? = if case .string(let hint)? = payload.source { hint } else { nil }
+            if eventType == "server_turn_started", payload.voice_turn == .bool(true),
+               case .string(let turnID)? = payload.turn_id, !turnID.isEmpty {
+                let streamID: String = if case .string(let id)? = payload.stream_id, !id.isEmpty { id } else { turnID }
+                return .spokenTurnStarted(sessionID: sessionID, streamID: streamID, turnID: turnID, source: source)
+            }
             return .changed(.changed(reason: eventType, sessionID: sessionID, source: source))
         }
         guard eventType == "sessions_changed" else { return .ignored }
@@ -44,13 +50,16 @@ enum SessionEventFrameDecoder {
         let reason: String?
         let session_id: String?
         let source: JSONValue?
+        let voice_turn: JSONValue?
+        let turn_id: JSONValue?
+        let stream_id: JSONValue?
     }
 }
 
 extension SessionEventFrame {
     var isChange: Bool {
         switch self {
-        case .changed, .decisionReview, .proposal: true
+        case .changed, .spokenTurnStarted, .decisionReview, .proposal: true
         default: false
         }
     }
@@ -163,6 +172,7 @@ public enum SessionEventsMonitor {
         url: URL,
         client: SessionEventStreaming,
         onChange: @escaping @MainActor (SessionsChange) async -> Void,
+        onSpokenTurn: @MainActor (String, String, String) -> Void = { _, _, _ in },
         onDecisionReview: @MainActor (DecisionReviewEvent) async -> Void = { _ in },
         onProposal: @MainActor (ProposalEvent) async -> Void = { _ in },
         onLiveChange: @MainActor (Bool) -> Void = { _ in },
@@ -191,6 +201,9 @@ public enum SessionEventsMonitor {
                 switch frame {
                 case .changed(let change):
                     await onChange(change)
+                case .spokenTurnStarted(let sessionID, let streamID, let turnID, let source):
+                    await onChange(.changed(reason: "server_turn_started", sessionID: sessionID, source: source))
+                    if !Task.isCancelled { onSpokenTurn(sessionID, streamID, turnID) }
                 case .decisionReview(let event):
                     await onDecisionReview(event)
                 case .proposal(let event):

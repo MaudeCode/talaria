@@ -493,7 +493,8 @@ export async function handleSessionStream(ctx: RequestContext): Promise<void> {
     if (recover) {
       let pendingStartedAt: number | null = null
       try { pendingStartedAt = (await ctx.deps.sessionStore.get(sid, { metadataOnly: true })).pending_started_at } catch { pendingStartedAt = null }
-      sse.event('server_turn_started', { session_id: sid, stream_id: recover, turn_id: recover, pending_started_at: pendingStartedAt, source: 'subscribe_recovery', recovered: true })
+      const run = ctx.deps.registry.activeRuns.get(recover)
+      sse.event('server_turn_started', { session_id: sid, stream_id: recover, turn_id: recover, pending_started_at: pendingStartedAt, source: 'subscribe_recovery', recovered: true, ...(run?.origin === 'background' && run.voiceTurn ? { voice_turn: true } : {}) })
     } else if (knownCount !== null) {
       let persisted: number | null = null
       try {
