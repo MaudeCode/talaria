@@ -1,0 +1,13 @@
+{
+  "entries": [
+    {
+      "category": "Added",
+      "summary": "Talaria appears in CarPlay: opening it starts Talk mode, so you can talk with the assistant hands-free while driving and pick up a recent chat by voice.",
+      "highlight": false,
+      "components": [
+        "app"
+      ],
+      "announce": false
+    }
+  ]
+}

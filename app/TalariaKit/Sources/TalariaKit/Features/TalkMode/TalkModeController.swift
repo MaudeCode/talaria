@@ -69,6 +69,9 @@ public final class TalkModeController {
     @ObservationIgnored private var bargeInTime = Duration.zero
     @ObservationIgnored private var mutedByInterruption = false
     @ObservationIgnored private var spokeAttentionNotice = false
+    /// What the pause for an approval or a clarification says; CarPlay's asks to finish on the iPhone (TAL-2269).
+    @ObservationIgnored private var attentionNotice = TalkModeController.chatAttentionNotice
+    static var chatAttentionNotice: String { String(localized: "Talaria needs your answer in the chat.") }
 
     public init(
         audioSession: any TalkAudioSessionControlling,
@@ -94,8 +97,10 @@ public final class TalkModeController {
     // MARK: - Entry and exit
 
     /// Starts a session in `conversation`, in the size used last. A running session elsewhere ends first.
-    public func start(in conversation: any TalkConversation, recognizer: any TalkRecognizing) {
+    /// `attentionNotice` replaces what the pause for an approval or a clarification says.
+    public func start(in conversation: any TalkConversation, recognizer: any TalkRecognizing, attentionNotice: String? = nil) {
         if isActive { end(.ended) }
+        self.attentionNotice = attentionNotice ?? Self.chatAttentionNotice
         self.conversation = conversation
         self.recognizer = recognizer
         conversationID = ObjectIdentifier(conversation)
@@ -482,9 +487,9 @@ public final class TalkModeController {
         guard !spokeAttentionNotice else { return }
         spokeAttentionNotice = true
         let generation = generation
+        let notice = attentionNotice
         guard let speech = conversation?.talkSpeech else { return }
         work = Task { [weak self] in
-            let notice = String(localized: "Talaria needs your answer in the chat.")
             guard let audio = try? await speech.renderOnDevice(notice),
                   let self, self.generation == generation, self.isPausedForAttention,
                   let player = try? self.makeDataPlayer(audio) else { return }
