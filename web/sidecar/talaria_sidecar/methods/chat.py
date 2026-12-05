@@ -55,8 +55,13 @@ _SESSION_OPEN_TIMEOUT = 5.0
 _SESSION_OPEN_SLOTS = threading.BoundedSemaphore(4)
 _TOOL_RESULT_SNIPPET_MAX = 4000
 _STREAM_BATCH_SECONDS = 0.016
-# TAL-2852: mirrors the Agent CLI's API-call-local voice instruction (hermes_cli/cli_chat_turn_mixin.py, ``turn.voice_prefix``).
-_VOICE_TURN_PREFIX = "[Voice input — respond concisely and conversationally, 2-3 sentences max. No code blocks or markdown.] "
+# Talaria's Talk mode instruction, added only to the message sent to the Agent.
+_VOICE_TURN_PREFIX = (
+    '[Voice input — you are talking out loud. Reply in 1-3 short sentences the way a person speaks: contractions, '
+    'plain words, a natural opener like "okay" or "hmm" only when it fits. No lists, headings, code, links or markdown; '
+    'say numbers and units the way you would aloud. Before any tool call, first say one short sentence about what '
+    'you are about to do. If you need something from me, ask one short question.] '
+)
 # Predecessor ``_TOOL_ARG_CONTENT_KEYS`` (#4928): card content / diff-reconstruction inputs keep the long cap.
 _TOOL_ARG_CONTENT_KEYS = frozenset({"command", "cmd", "script", "code", "patch", "diff", "old_string", "new_string", "content", "path", "file_path"})
 

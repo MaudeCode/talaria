@@ -1,0 +1,11 @@
+{
+  "entries": [
+    {
+      "category": "Changed",
+      "summary": "Talk mode asks for everyday phrasing and a quick spoken heads-up before using a tool.",
+      "highlight": false,
+      "components": ["web"],
+      "announce": false
+    }
+  ]
+}
