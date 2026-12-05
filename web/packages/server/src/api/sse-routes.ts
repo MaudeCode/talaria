@@ -61,6 +61,13 @@ export function clientStreamKey(ctx: RequestContext): string {
   return `address:${ctx.peer || 'unknown'}`
 }
 
+/** TAL-2903: a prose frame's spoken text (audio tags included) is for the server's speech stream, never a client. */
+function withoutSpeechText(data: unknown): unknown {
+  if (!data || typeof data !== 'object' || !('speech_text' in data)) return data
+  const { speech_text: _spoken, ...shown } = data as Record<string, unknown>
+  return shown
+}
+
 /**
  * Python served SSE on blocking sockets, so a slow reader stalled its own producer. Writes here are buffered by Node, and
  * every streaming loop awaits `ready()` before pulling its next frame, which restores that stall instead of disconnecting.
@@ -101,7 +108,7 @@ export class SseWriter {
   event(event: string, data: unknown, eventId?: string | null): void {
     this.refreshPolicy()
     if (event === 'reasoning' && !this.show) return
-    const body = JSON.stringify(reasoningProjection(data ?? {}, this.show))
+    const body = JSON.stringify(reasoningProjection(withoutSpeechText(data ?? {}), this.show))
     this.write(`${eventId ? `id: ${eventId}\n` : ''}event: ${event}\ndata: ${body}\n\n`)
   }
 

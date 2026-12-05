@@ -78,9 +78,11 @@ function fences(text: string): number {
 /** What one run frame contributes to the spoken reply: the transcript's reply text, a boundary, or the run's end. */
 export function speechFrame(event: string, data: unknown, segmenter: SpeechSegmenter): 'more' | 'done' | 'stop' {
   const frame = data && typeof data === 'object' ? data as Record<string, unknown> : {}
-  if (event === 'token') { if (!frame.already_streamed) segmenter.push(str(frame.text)); return 'more' }
+  // TAL-2903: the reply as written, audio tags included, which clients see without them.
+  const written = str(frame.speech_text ?? frame.text)
+  if (event === 'token') { if (!frame.already_streamed) segmenter.push(written); return 'more' }
   if (event === 'interim_assistant') {
-    const text = str(frame.text).trim()
+    const text = written.trim()
     if (text && !frame.already_streamed && !frame.reasoning_echo) { segmenter.seal(); segmenter.push(text); segmenter.seal() }
     return 'more'
   }
@@ -180,7 +182,7 @@ export async function handleSessionSpeech(ctx: RequestContext, sessionId: string
   res.on('close', onClose)
 
   const queue = new SpeechQueue(async (text) => {
-    const spoken = await spokenText(ctx, text, signal)
+    const spoken = await spokenText(ctx, text, { engine: target.engine, signal })
     signal.throwIfAborted()
     if (!spoken) return null
     const { format, audio } = await synthesizeAudio(sidecar, { profile_home: target.home, text: spoken, provider: target.engine }, signal)

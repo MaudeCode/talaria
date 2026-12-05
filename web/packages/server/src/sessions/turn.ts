@@ -42,7 +42,7 @@ import { SessionGoals } from './goals.js'
 import { turnTerminalState } from './anchor.js'
 import { persistentStateChanges, persistentStateSnapshot } from './state-saved.js'
 import { agentBuildParams, webuiEphemeralSystemPrompt, workspaceSystemMessage } from './turn-context.js'
-import { agentSteerText, asRefusedAsk, assistantReplyAddedAfterCurrentTurn, attachedFilesPrompt, buildPartialMessage, dedupeContext, checkpointTurnStart, extractToolCallsFromMessages, finalAnswerOf, hasNativeImages, isConversationalAssistant, withFinalAssistantAnswer, isDict, mergeDisplayMessagesAfterAgentResult, messageIdentity, messageText, pendingUserRow, sanitizeMessagesForApi, withDataUseRequirements, sessionLacksFinalAssistantAnswer, splitDisplayText, stateDbSeenId, joinReasoning, reasoningFieldsText, toolOutcome, withoutBinaryText, withoutMaxIterationSummaryRequest, withNativeImagesRestored, withNestedJson, withoutNativeImages, withoutToolImages, type IdentityCache } from './merge.js'
+import { agentSteerText, asRefusedAsk, assistantReplyAddedAfterCurrentTurn, attachedFilesPrompt, buildPartialMessage, dedupeContext, checkpointTurnStart, extractToolCallsFromMessages, finalAnswerOf, hasNativeImages, isConversationalAssistant, withFinalAssistantAnswer, isDict, mergeDisplayMessagesAfterAgentResult, messageIdentity, messageText, pendingUserRow, sanitizeMessagesForApi, withDataUseRequirements, sessionLacksFinalAssistantAnswer, splitDisplayText, splitInlineThinking, stateDbSeenId, joinReasoning, reasoningFieldsText, toolOutcome, withoutBinaryText, withoutMaxIterationSummaryRequest, withNativeImagesRestored, withNestedJson, withoutNativeImages, withoutToolImages, type IdentityCache } from './merge.js'
 import { isAutomaticSource, mayBecomeSilentReply, turnOrigin, recordBackgroundReview, recordBackgroundUpdate, type BackgroundUpdate } from './background-updates.js'
 import { countExchanges, fallbackTitleFromExchange, firstExchangeSnippets, isGenericFallbackTitle, latestExchangeSnippets, looksInvalidGeneratedTitle, looksLikeDefaultCliTitle, sanitizeGeneratedTitle, titleExchange, titleLanguageMismatch, titlePrompts } from './titles.js'
 import { WORKSPACE_BUSY_MESSAGE } from '../workspace/git.js'
@@ -55,6 +55,7 @@ import { skillGeneration, successfulSkillViewName } from './skill-provenance.js'
 import { recordWakeupPause } from './wakeup-pause.js'
 import { displayName } from '../providers/catalog.js'
 import { grantLiveMedia } from '../workspace/media.js'
+import { AudioTagStream } from './audio-tags.js'
 
 export const CHAT_LOCK_WAIT_SECONDS = 2
 const IMAGE_MODE_TIMEOUT_MS = 15_000
@@ -888,7 +889,12 @@ export class TurnRunner {
       if (!this.compressionSpans.has(streamId)) return
       await put('compressed', { session_id: sessionId, message: 'Compression finished' }, createdAt === undefined ? {} : { createdAt })
     }
+    // TAL-2903: streamed prose leaves without audio tags; the speech stream reads the spoken text beside it.
+    const audioTags = new AudioTagStream()
     const put = async (event: string, data: Record<string, unknown>, meta: JournalEventMeta = {}): Promise<void> => {
+      for (const [name, frame] of audioTags.frames(event, data)) await publishFrame(name, frame, meta)
+    }
+    const publishFrame = async (event: string, data: Record<string, unknown>, meta: JournalEventMeta = {}): Promise<void> => {
       if (data.talaria_activity) data = redactNestedMessageContainers(data, deps.redactEnabled()) as Record<string, unknown>
       if (this.registry.cancelled.has(streamId) && !['cancel', 'apperror', 'steer_consumed', 'steer_withdrawn', 'run_status'].includes(event)) return
       // TAL-2313: a published outcome is final. A later failure (housekeeping after `done`) is a diagnostic, never a second
@@ -1099,7 +1105,7 @@ export class TurnRunner {
       }
       const turnContext = {
         system_message: workspaceSystemMessage(str(s.created_workspace) || str(s.workspace)),
-        ephemeral_system_prompt: webuiEphemeralSystemPrompt({ config: cfg, personalityPrompt: findPersonality(personalities, personality)?.prompt ?? null, sessionId, profile: s.profile ?? null, workspace: opts.workspace, hermesHome: deps.profileHome(s.profile), homeDisplay: deps.homeDisplay?.() ?? '~/.hermes', background: turnOrigin(opts.source) === 'background' }),
+        ephemeral_system_prompt: webuiEphemeralSystemPrompt({ config: cfg, personalityPrompt: findPersonality(personalities, personality)?.prompt ?? null, sessionId, profile: s.profile ?? null, workspace: opts.workspace, hermesHome: deps.profileHome(s.profile), homeDisplay: deps.homeDisplay?.() ?? '~/.hermes', background: turnOrigin(opts.source) === 'background', voiceTurn: opts.voiceTurn === true }),
         ...agentBuildParams(cfg, opts.source ?? 'webui', opts.model ?? null, opts.modelProvider ?? s.model_provider ?? null, deps.env ?? {}, s),
       }
       // Python `_public_prefill_context_status`: the session-recall prefill hook was dropped with TAL-245, so the
@@ -1546,7 +1552,7 @@ export class TurnRunner {
         if (turnIdx < prevAssistants) continue
         // The settled row keeps its own fields: only its prose and its inline thinking (into `reasoning`) are rewritten.
         if (typeof m.content === 'string' && m.content) {
-          const [content, inline] = splitDisplayText(m.content)
+          const [content, inline] = splitInlineThinking(m.content)
           m.content = content
           const own = reasoningFieldsText({ reasoning: m.reasoning })
           const merged = inline ? joinReasoning([own, inline]) : own

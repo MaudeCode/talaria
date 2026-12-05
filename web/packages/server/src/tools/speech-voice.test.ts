@@ -11,6 +11,8 @@ const KEY = 'synthetic-eleven-key'
 /** The shared exchange the App decodes (TAL-2859): this server's view and one page of the recorded Agent search. */
 const shared = JSON.parse(readFileSync(resolve(import.meta.dirname, '../../../../../contracts/fixtures/speech-voice.json'), 'utf8')) as { voice: Json; voices: Json }
 const recordedSearch = (JSON.parse(readFileSync(resolve(import.meta.dirname, '../../../contracts/fixtures/sidecar/tts.json'), 'utf8')) as Record<string, { result: Json }[]>)['tts.voices']?.[0]?.result
+/** TAL-2903: Talk mode's pick first, both models that perform audio tags, then the Agent's default. */
+const MODELS = [{ id: 'eleven_v4_turbo', label: 'v4 Turbo', fastest: true }, { id: 'eleven_v4', label: 'v4', fastest: false }, { id: 'eleven_multilingual_v2', label: 'Multilingual v2', fastest: false }]
 const PROVIDERS = [{ id: 'edge', label: 'Edge TTS' }, { id: 'elevenlabs', label: 'ElevenLabs' }, { id: 'piper', label: 'Piper (local)' }]
 
 describe('speaking voice', () => {
@@ -49,7 +51,7 @@ describe('speaking voice', () => {
     const raw = await res.text()
     expect(raw).not.toContain(KEY)
     expect(JSON.parse(raw)).toEqual({ provider: 'elevenlabs', providers: PROVIDERS, key_supported: true, key_set: true, voice_supported: true, voice_id: 'default-voice', voice_name: null,
-      model_id: 'eleven_turbo_v2_5', model_options: [{ id: 'eleven_flash_v2_5', label: 'Flash v2.5', fastest: true }, { id: 'eleven_multilingual_v2', label: 'Multilingual v2', fastest: false }, { id: 'eleven_turbo_v2_5', label: 'eleven_turbo_v2_5', fastest: false }],
+      model_id: 'eleven_turbo_v2_5', model_options: [...MODELS, { id: 'eleven_turbo_v2_5', label: 'eleven_turbo_v2_5', fastest: false }],
       voice_search_available: true, voice_filters: shared.voice.voice_filters })
   })
 
@@ -61,10 +63,12 @@ describe('speaking voice', () => {
 
   it('writes only the chosen tts keys, keeps the picked voice name, and replaces or clears the key in .env', async () => {
     let view = (await read(await post('/api/speech/voice', { provider: 'ElevenLabs' }))).body
-    expect(view).toMatchObject({ provider: 'elevenlabs', voice_supported: true, key_set: false })
-    view = (await read(await post('/api/speech/voice', { voice_id: 'voice-b', voice_name: 'Rachel', model_id: 'eleven_flash_v2_5' }))).body
-    expect(view).toMatchObject({ voice_id: 'voice-b', voice_name: 'Rachel', model_id: 'eleven_flash_v2_5' })
-    expect(config).toEqual({ model: { default: 'keep-me' }, tts: { provider: 'elevenlabs', edge: { voice: 'en-US-AriaNeural' }, elevenlabs: { voice_id: 'voice-b', model_id: 'eleven_flash_v2_5' } } })
+    // TAL-2903: a profile switched to ElevenLabs without a model gets v4 Turbo.
+    expect(view).toMatchObject({ provider: 'elevenlabs', voice_supported: true, key_set: false, model_id: 'eleven_v4_turbo', model_options: MODELS })
+    expect(tts().elevenlabs).toEqual({ model_id: 'eleven_v4_turbo' })
+    view = (await read(await post('/api/speech/voice', { voice_id: 'voice-b', voice_name: 'Rachel', model_id: 'eleven_v4' }))).body
+    expect(view).toMatchObject({ voice_id: 'voice-b', voice_name: 'Rachel', model_id: 'eleven_v4' })
+    expect(config).toEqual({ model: { default: 'keep-me' }, tts: { provider: 'elevenlabs', edge: { voice: 'en-US-AriaNeural' }, elevenlabs: { voice_id: 'voice-b', model_id: 'eleven_v4' } } })
     // A typed ID carries no name, and the settings payload never lists the remembered names.
     expect((await read(await post('/api/speech/voice', { voice_id: 'typed-id' }))).body).toMatchObject({ voice_id: 'typed-id', voice_name: null })
     expect(await (await s.get('/api/settings')).json()).not.toHaveProperty('tts_voice_names')
@@ -72,6 +76,14 @@ describe('speaking voice', () => {
     expect(envFile()).toContain(`ELEVENLABS_API_KEY=${KEY}`)
     expect((await read(await post('/api/speech/voice/key', { api_key: null }))).body.key_set).toBe(false)
     expect(envFile()).not.toContain('ELEVENLABS_API_KEY')
+  })
+
+  it('keeps a configured model through an engine switch, listed and selected after the offered ones (TAL-2903)', async () => {
+    config = { tts: { provider: 'edge', elevenlabs: { model_id: 'eleven_flash_v2_5' } } }
+    const view = (await read(await post('/api/speech/voice', { provider: 'elevenlabs' }))).body
+    expect(view).toMatchObject({ model_id: 'eleven_flash_v2_5', model_options: [...MODELS, { id: 'eleven_flash_v2_5', label: 'eleven_flash_v2_5', fastest: false }] })
+    expect(tts().elevenlabs).toEqual({ model_id: 'eleven_flash_v2_5' })
+    expect((await read(await post('/api/speech/voice', { model_id: 'eleven_v4_turbo' }))).body).toMatchObject({ model_id: 'eleven_v4_turbo', model_options: MODELS })
   })
 
   it('refuses an engine the profile cannot use, a voice or model on another engine, an unknown model and a keyless engine', async () => {
@@ -87,7 +99,7 @@ describe('speaking voice', () => {
   it('answers the shared speech-voice fixture the App decodes (TAL-2859)', async () => {
     config = { tts: { provider: 'elevenlabs' } }
     await post('/api/speech/voice/key', { api_key: KEY })
-    expect((await read(await post('/api/speech/voice', { voice_id: 'synthetic-voice-1', voice_name: 'Rachel', model_id: 'eleven_flash_v2_5' }))).body).toEqual(shared.voice)
+    expect((await read(await post('/api/speech/voice', { voice_id: 'synthetic-voice-1', voice_name: 'Rachel', model_id: 'eleven_v4_turbo' }))).body).toEqual(shared.voice)
     expect((await read(await s.get('/api/speech/voice'))).body).toEqual(shared.voice)
     sidecar.respond('tts.voices', () => recordedSearch as never)
     expect((await read(await s.get('/api/speech/voices?source=library'))).body).toEqual(shared.voices)

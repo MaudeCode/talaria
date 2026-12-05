@@ -2700,6 +2700,22 @@ describe('TTS validation, limits, and engines', () => {
     expectSpokenCorpus(String((await json(res)).spoken_text))
   })
 
+  it.each([
+    ['keeps them for ElevenLabs v4 Turbo', { provider: 'elevenlabs', elevenlabs: { model_id: 'eleven_v4_turbo' } }, '[angry] How dare you!'],
+    ['drops them for Edge', { provider: 'edge', elevenlabs: { model_id: 'eleven_v4_turbo' } }, 'How dare you!'],
+    ['drops them for ElevenLabs Multilingual v2', { provider: 'elevenlabs', elevenlabs: { model_id: 'eleven_multilingual_v2' } }, 'How dare you!'],
+  ])('the read-aloud script %s, the audio tags only some voices perform (TAL-2903)', async (_case, tts, script) => {
+    fresh()
+    setConfig({ tts })
+    expect(await json(await post(s, '/api/speech/prepare', { text: '[angry] How dare you!' }))).toEqual({ spoken_text: script })
+    expect((await post(s, '/api/tts', { text: '[angry] How dare you!' })).status).toBe(200)
+    expect(ttsCalls()[0]?.params.text).toBe(script)
+    // A request for another engine speaks with that engine's script.
+    fresh()
+    expect((await post(s, '/api/tts', { text: '[angry] How dare you!', engine: 'edge' })).status).toBe(200)
+    expect(ttsCalls()[0]?.params.text).toBe('How dare you!')
+  })
+
   it('speech.prepare keeps prose, dates, and emails as written', async () => {
     const res = await post(s, '/api/speech/prepare', { text: PROSE })
     expect(res.status).toBe(200)
