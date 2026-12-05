@@ -885,12 +885,17 @@ final class HostedWindowFailureImageTests: XCTestCase {
     }
 }
 
-/// Runs `body` with only about `limit` bytes of this thread's stack left, as on an iPhone whose main thread has 1 MB
-/// where the simulator's has 8 MB. Lay out only the subject inside it, never pump the run loop.
-func withStack(left limit: Int, _ body: () -> Void) {
+/// `view`'s size at phone width, laid out with only an iPhone's 1 MB main-thread stack left: the simulator's 8 MB stack
+/// hides an overflow a phone crashes on. Only the subject lays out there; waiting for a scene commit could run
+/// unrelated App layouts on the reduced stack.
+@MainActor
+func layoutOnPhoneStack(_ view: some View) -> CGSize {
+    let host = UIHostingController(rootView: view)
     let thread = pthread_self()
     let bottom = Int(bitPattern: pthread_get_stackaddr_np(thread)) - pthread_get_stacksize_np(thread)
-    recurse(toStackLeft: limit, above: bottom, body)
+    var size = CGSize.zero
+    recurse(toStackLeft: 1_008 * 1024, above: bottom) { size = host.sizeThatFits(in: HostedSize.phone) }
+    return size
 }
 
 @inline(never)

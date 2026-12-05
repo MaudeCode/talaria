@@ -10,15 +10,13 @@ import XCTest
 /// The fixture chat's media, long bodies, background work and pending steers, hosted in process (TAL-856).
 @MainActor
 final class ChatHostedTests: XCTestCase {
-    /// The chat's body builds with half an iPhone's 1 MB main stack left: at launch it runs under the session list's
-    /// layout, and a body that took ~1 MB crashed the App (TAL-2909). The simulator's 8 MB stack hides the overflow,
-    /// so an overflow here crashes the test.
-    func testChatBodyBuildsOnHalfAPhoneStack() throws {
+    /// A chat lays out with only an iPhone's 1 MB main stack left: one that needed more crashed the App at launch
+    /// (TAL-2909).
+    func testChatLaysOutOnAPhoneStack() throws {
         let fixture = try FixtureApp(for: self)
-        let session = SessionSummary(sessionId: "stack-budget", title: "Stack budget")
-        let chat = ChatView(session: session, server: UITestFixtureEnvironment.serverURL, onAPIError: { _ in },
-                            loadsInitialMessages: false, viewModel: fixture.chatViewModel(session))
-        withStack(left: 512 * 1024) { _ = chat.body }
+        let chat = fixture.chat(SessionSummary(sessionId: "stack-budget", title: "Stack budget"),
+                                asNavigationDestination: false, loadsInitialMessages: false)
+        XCTAssertGreaterThan(layoutOnPhoneStack(NavigationStack { chat }).height, 0)
     }
 
     func testNormalComposerSendPresentsTheNotificationOffer() async throws {

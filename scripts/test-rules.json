@@ -297,6 +297,16 @@
       },
       "message": "test-audit ready: activate Send through activateSend(in:) or sendFromComposer, which wait until it reports enabled (docs/testing.md)"
     },
+    "heavy-offgraph-body": {
+      "paths": [
+        "app/TalariaTests/",
+        "app/TalariaKit/Tests/"
+      ],
+      "patterns": [
+        "_ = [A-Za-z_][\\w.]*\\.body\\b"
+      ],
+      "message": "test-audit heavy: lay a view out in a hosting controller, never read its body off the view graph; every State and Environment read there reports a runtime issue that costs about half a second (docs/testing.md)"
+    },
     "heavy-commit-draw": {
       "paths": [
         "app/TalariaTests/"
