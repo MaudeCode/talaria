@@ -1401,7 +1401,7 @@ struct SessionListView: View {
     }
 
     /// Talk mode's full screen takes the chat's bar for its own items (TAL-2919).
-    private var talkHoldsDetailBar: Bool { TalkModeController.shared.showsFullScreen }
+    private var talkHoldsDetailBar: Bool { TalkModeController.shared.fullScreenIsOnScreen }
 
     @ToolbarContentBuilder
     private var drawerToolbarItem: some ToolbarContent {

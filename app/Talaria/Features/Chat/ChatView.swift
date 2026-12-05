@@ -934,9 +934,6 @@ struct ChatView: View {
     private func withVisibility(_ chat: some View) -> some View {
         withLifecycle(chat)
             .onDisappear {
-                // A rebuilt navigation, as a fold swaps layouts, hands the chat on without ending a full-screen Talk;
-                // the chat itself is still released or handed over below.
-                if isTalkHere, !talkFullPresented { talk.end(.leftChat) }
                 sessionStartGeneration &+= 1
                 notificationOffer = nil
                 sessionStartTask?.cancel()
@@ -954,8 +951,14 @@ struct ChatView: View {
                 let draftKey = draftKey
                 let sessionID = session.sessionId
                 let sessionOpenTrace = sessionOpenTrace
+                let talk = talk
                 let release: @MainActor () -> Void = {
                     sessionOpenTrace?.leave(sessionID: sessionID)
+                    // Only a real leave ends Talk mode: a fold's rebuilt navigation takes the chat, Talk and all, over.
+                    if talk.isActive, talk.conversationID == ObjectIdentifier(chat) {
+                        talk.fullScreenIsOnScreen = false
+                        talk.end(.leftChat)
+                    }
                     // Only a real leave: a view the navigation rebuilt keeps the queue live (TAL-850).
                     Task {
                         await chat.moveQueuedMessagesToDraft(in: draftStore, for: draftKey)
@@ -1835,6 +1838,7 @@ struct ChatView: View {
     private var chatWithSheets: some View {
         chatWithNavigation
             .onChange(of: talkWantsFull, initial: true) { _, wantsFull in talkFullScreenChanged(wantsFull: wantsFull) }
+            .onChange(of: talkFullPresented) { _, presented in talk.fullScreenIsOnScreen = presented }
             .onChange(of: isTalkHere) { wasHere, isHere in talkActivityChanged(wasHere: wasHere, isHere: isHere) }
             .task {
                 guard voiceStart == .talkMode, !didAutoStartTalk else { return }

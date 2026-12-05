@@ -21,8 +21,11 @@ public final class TalkModeController {
     /// An approval or a clarification waits in the chat: listening pauses and the chat shows its prompt.
     public private(set) var isPausedForAttention = false
     public private(set) var size: TalkModeSize
-    /// Talk's full screen is up, holding the bar's items.
+    /// Talk's full screen is wanted.
     public var showsFullScreen: Bool { isActive && size == .full && !isPausedForAttention }
+    /// The chat showing the full screen sets this for as long as it is on screen, its fades included, so the window's
+    /// other bar items step aside exactly that long and the bar has one owner (TAL-2919).
+    public var fullScreenIsOnScreen = false
     public private(set) var endReason: TalkModeEndReason?
     /// The chat the session belongs to, so only that chat presents it.
     public private(set) var conversationID: ObjectIdentifier?
