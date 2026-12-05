@@ -104,6 +104,7 @@
       "barge_in_threshold_multiplier": 3.0,
       "thinking_sound": true
     },
+    "talk_thinking_sound": true,
     "terminal_auto_expand_on_output": false,
     "screen_reader_mode": false,
     "theme": "dark",

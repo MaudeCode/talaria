@@ -175,7 +175,7 @@ async function derivedFields(ctx: RequestContext, into: Dict): Promise<void> {
   into.provider_quota_thresholds = (await deps.settings.quotaThresholds(activeProfileName(ctx)))
   into.compression_prepare_ahead = await compressionPrepareAhead(deps.agentConfig, home(ctx))
   into.redact_phone_numbers = await phoneRedaction(deps.agentConfig, home(ctx))
-  into.talk = talkTiming(await deps.agentConfig.read(home(ctx)).catch(() => ({})))
+  into.talk = talkTiming(await deps.agentConfig.read(home(ctx)).catch(() => ({})), into.talk_thinking_sound !== false)
   // TAL-2160: title refresh rewrites only generated titles, so it runs only while the profile generates them.
   into.auto_title_refresh_available = await deps.agentConfig.read(home(ctx)).then(titleGenerationEnabled, () => false)
   // TAL-2160: the insights sync writes through the sidecar, so it does nothing without one.

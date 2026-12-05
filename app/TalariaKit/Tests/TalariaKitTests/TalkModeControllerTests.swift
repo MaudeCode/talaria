@@ -174,7 +174,8 @@ final class TalkModeControllerTests: XCTestCase {
         XCTAssertEqual(conversation.sentTurns, [])
     }
 
-    func testThinkingToneStaysOffWhenTheAgentTurnsItOff() async throws {
+    /// TAL-2915: the server ships Settings › Speech › Thinking sound as `talk.thinking_sound`.
+    func testThinkingToneStaysOffWhenTheThinkingSoundSwitchIsOff() async throws {
         speech.timingValue.thinkingSound = false
         try await startListening()
         try await say("hi")

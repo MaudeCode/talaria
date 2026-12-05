@@ -97,6 +97,8 @@ export function settingsDefaults(opts: { defaultWorkspace: string; botName: stri
     tts_rate: 1.0,
     tts_pitch: 1.0,
     raw_audio_mode: false,
+    // TAL-2915: Talk mode's thinking tone; Talaria's own, never the Agent's `voice.thinking_sound`.
+    talk_thinking_sound: true,
     theme: 'dark',
     skin: 'default',
     font_size: 'default',

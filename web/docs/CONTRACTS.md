@@ -1208,9 +1208,11 @@ native owner applies the phrases itself and answers the same way.
 Every settings read and save carries `talk`, the timing for both clients' Talk
 mode: `end_of_speech_ms`, Talaria's fixed 1200 ms whatever the Agent's
 `voice.silence_duration` says (TAL-2908), then the active profile's Agent `voice`
-timing: `barge_in`, `barge_in_grace_ms` (`voice.barge_in_grace_seconds` × 1000),
-`barge_in_threshold_multiplier` and `thinking_sound`. A missing or malformed key
-takes the Agent's `VOICE_DEFAULTS` value (true, 500, 3.0, true). The
+timing: `barge_in`, `barge_in_grace_ms` (`voice.barge_in_grace_seconds` × 1000)
+and `barge_in_threshold_multiplier`. A missing or malformed key takes the
+Agent's `VOICE_DEFAULTS` value (true, 500, 3.0). `thinking_sound` is the
+`talk_thinking_sound` setting (default true), saved like any other setting and
+never written to the Agent's `voice.thinking_sound` (TAL-2915). The
 retired `voice_mode_button`, `voice_continuous` and `voice_silence_ms` settings
 are ignored on read and dropped on the next save; `hide_composer_voice_mode`
 controls the Talk mode button.

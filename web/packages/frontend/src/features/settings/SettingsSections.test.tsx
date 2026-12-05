@@ -523,6 +523,16 @@ it('groups the Notifications and Speech rows and shows every slider value (TAL-2
   expect(device.getByRole('slider', { name: 'Pitch' }).nextElementSibling).toHaveTextContent('1.0')
 })
 
+it('turns Talk mode\'s thinking sound off from Settings › Speech (TAL-2915)', async () => {
+  vi.mocked(fetchSettings).mockResolvedValueOnce({ talk_thinking_sound: true })
+  const speech = await renderSection(<SpeechSection />)
+  const toggle = await screen.findByRole('switch', { name: 'Thinking sound' })
+  expect(toggle).toBeChecked()
+  expect(speech.container.querySelector('[data-group="talk-mode"]')).toContainElement(toggle)
+  await userEvent.click(toggle)
+  expect(saveSettings).toHaveBeenLastCalledWith({ talk_thinking_sound: false })
+})
+
 it('shows a failed connectors gate with a retry on the Connectors tab instead of loading forever (TAL-1691)', async () => {
   vi.mocked(fetchConnectorsAvailable).mockRejectedValueOnce(new Error('gate down'))
   await renderSection(<ToolsSection tab="connectors" />)

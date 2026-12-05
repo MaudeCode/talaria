@@ -51,6 +51,8 @@ public struct SettingsResponse: Decodable, Equatable, Sendable {
     public let hasMaxTokens: Bool
     /// TAL-2852: the Agent's Talk mode timing; nil from an older server, which Talk mode reads as the Agent defaults.
     public internal(set) var talk: TalkTiming?
+    /// TAL-2915: Talk mode plays its thinking tone; the server ships it as `talk.thinking_sound`. Nil from an older server.
+    public internal(set) var talkThinkingSound: Bool?
 
     private enum CodingKeys: String, CodingKey {
         case agentApprovals, compressionPrepareAhead, autoTitleRefreshEvery, autoApplyUpdates
@@ -66,7 +68,7 @@ public struct SettingsResponse: Decodable, Equatable, Sendable {
         case authEnabled
         case passwordAuthEnabled
         case providerQuotaThresholds
-        case talk
+        case talk, talkThinkingSound
     }
 
     public init(from decoder: Decoder) throws {
@@ -99,6 +101,7 @@ public struct SettingsResponse: Decodable, Equatable, Sendable {
         passwordAuthEnabled = container.decodeLossyBoolIfPresent(forKey: .passwordAuthEnabled)
         providerQuotaThresholds = try? container.decodeIfPresent(ProviderQuotaThresholds.self, forKey: .providerQuotaThresholds)
         talk = try? container.decodeIfPresent(TalkTiming.self, forKey: .talk)
+        talkThinkingSound = container.decodeLossyBoolIfPresent(forKey: .talkThinkingSound)
     }
 }
 

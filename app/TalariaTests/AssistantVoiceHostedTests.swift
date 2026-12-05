@@ -55,6 +55,28 @@ final class AssistantVoiceHostedTests: XCTestCase {
         XCTAssertFalse(shown.contains { $0.contains("synthetic-voice-key") }, "The key is never shown once saved")
     }
 
+    /// TAL-2915: the Talk mode group's Thinking sound switch writes `talk_thinking_sound` through the shared settings writer.
+    func testThinkingSoundSwitchWritesTheServerSetting() async throws {
+        let fixture = try FixtureApp(for: self)
+        let window = try await speechPage(fixture)
+        defer { window.isHidden = true; window.rootViewController = nil }
+        let row = try await element(SettingsIndex.speechTalkThinkingSound.id, in: window)
+        XCTAssertEqual(row.accessibilityLabel?.hasPrefix("Thinking sound"), true)
+        let toggle = try XCTUnwrap(window.firstView(ofType: UISwitch.self))
+        XCTAssertTrue(toggle.isOn)
+        let reads = UITestFixtureURLProtocol.answeredPaths.withLock { $0.filter { $0 == "/api/settings" }.count }
+        toggle.setOn(false, animated: false)
+        toggle.sendActions(for: .valueChanged)
+        XCTAssertFalse(toggle.isOn)
+        let saved = await awaitCondition {
+            UITestFixtureURLProtocol.answeredPaths.withLock { $0.filter { $0 == "/api/settings" }.count > reads }
+        }
+        XCTAssertTrue(saved)
+        let response = try await fixture.client.settings()
+        XCTAssertEqual(response.talkThinkingSound, false, "The Speech switch must reach the shared settings writer")
+        attachHostedScreenshot(window, name: "speech-talk-thinking-sound-off")
+    }
+
     func testPickerListsVoicesWithPreviewsAndChoosingOneReturnsIt() async throws {
         let fixture = try FixtureApp(for: self)
         let voice = try await fixture.client.speechVoice()
