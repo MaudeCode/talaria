@@ -848,7 +848,7 @@
                                   "type": "integer",
                                   "minimum": 0,
                                   "maximum": 9007199254740991,
-                                  "description": "Silence that ends a spoken turn: `voice.silence_duration` in milliseconds (default 3000)."
+                                  "description": "Silence that ends a spoken turn, in milliseconds: fixed at 1200 by Talaria, independent of the Agent `voice` block."
                                 },
                                 "barge_in": {
                                   "type": "boolean",
@@ -124252,7 +124252,7 @@
                           "type": "integer",
                           "minimum": 0,
                           "maximum": 9007199254740991,
-                          "description": "Silence that ends a spoken turn: `voice.silence_duration` in milliseconds (default 3000)."
+                          "description": "Silence that ends a spoken turn, in milliseconds: fixed at 1200 by Talaria, independent of the Agent `voice` block."
                         },
                         "barge_in": {
                           "type": "boolean",
@@ -124849,7 +124849,7 @@
                           "type": "integer",
                           "minimum": 0,
                           "maximum": 9007199254740991,
-                          "description": "Silence that ends a spoken turn: `voice.silence_duration` in milliseconds (default 3000)."
+                          "description": "Silence that ends a spoken turn, in milliseconds: fixed at 1200 by Talaria, independent of the Agent `voice` block."
                         },
                         "barge_in": {
                           "type": "boolean",

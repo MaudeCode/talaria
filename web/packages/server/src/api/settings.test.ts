@@ -3776,20 +3776,21 @@ describe('speech settings', () => {
     } finally { await other.close() }
   })
 
-  it('ships the profile\'s Talk mode timing, each missing voice key at the Agent default (TAL-2852)', async () => {
+  it('ships Talaria\'s 1.2 s end of speech and the profile\'s other Talk mode timing, each missing voice key at the Agent default (TAL-2852, TAL-2908)', async () => {
     const sidecar = new FakeSidecar()
     const other = await bootTestServer({ sidecar })
     try {
       const configs = fakeConfigStore(sidecar)
-      expect((await json(await other.get('/api/settings'))).talk).toEqual({ end_of_speech_ms: 3000, barge_in: true, barge_in_grace_ms: 500, barge_in_threshold_multiplier: 3, thinking_sound: true })
+      expect((await json(await other.get('/api/settings'))).talk).toEqual({ end_of_speech_ms: 1200, barge_in: true, barge_in_grace_ms: 500, barge_in_threshold_multiplier: 3, thinking_sound: true })
       writeFileSync(join(other.state, 'config.yaml'), '# seed\n')
-      configs.set(other.state, { voice: { silence_duration: 1.25, barge_in: false, barge_in_grace_seconds: 0.2, barge_in_threshold_multiplier: 4.5, thinking_sound: 'off' } })
+      configs.set(other.state, { voice: { silence_duration: 3.0, barge_in: false, barge_in_grace_seconds: 0.2, barge_in_threshold_multiplier: 4.5, thinking_sound: 'off' } })
       other.deps.agentConfig.invalidate()
-      expect((await json(await other.get('/api/settings'))).talk).toEqual({ end_of_speech_ms: 1250, barge_in: false, barge_in_grace_ms: 200, barge_in_threshold_multiplier: 4.5, thinking_sound: false })
-      configs.set(other.state, { voice: { silence_duration: 2 } })
+      expect((await json(await other.get('/api/settings'))).talk).toEqual({ end_of_speech_ms: 1200, barge_in: false, barge_in_grace_ms: 200, barge_in_threshold_multiplier: 4.5, thinking_sound: false })
+      configs.set(other.state, { voice: { silence_duration: 0.4 } })
       writeFileSync(join(other.state, 'config.yaml'), '# edited\n')
       other.deps.agentConfig.invalidate()
-      expect((await json(await other.get('/api/settings'))).talk).toEqual({ end_of_speech_ms: 2000, barge_in: true, barge_in_grace_ms: 500, barge_in_threshold_multiplier: 3, thinking_sound: true })
+      expect((await json(await other.get('/api/settings'))).talk).toEqual({ end_of_speech_ms: 1200, barge_in: true, barge_in_grace_ms: 500, barge_in_threshold_multiplier: 3, thinking_sound: true })
+      expect(readFileSync(join(other.state, 'config.yaml'), 'utf8')).toBe('# edited\n')
     } finally { await other.close() }
   })
 })
