@@ -1047,10 +1047,17 @@ struct ChatView: View {
             .adaptiveNavigationBarBackground()
             // Talk mode's full screen and the edge it sees feed each other on the Duo: covering the chat moves its
             // bar, and a moved bar re-laid the cover's items, round and round until the watchdog killed the App
-            // (TAL-2917). The chat stops reading the edge while covered; a new reader reads it afresh once uncovered.
+            // (TAL-2917). The chat ignores the edge while covered, except to give a full screen that opened before
+            // the bar reported its first side, once; a new reader reads it afresh once uncovered.
             .background {
                 Color.clear
-                    .onToolbarVerticalEdge { edge in if !talkFullPresented { observedVerticalToolbarEdge = edge } }
+                    .onToolbarVerticalEdge { edge in
+                        if !talkFullPresented {
+                            observedVerticalToolbarEdge = edge
+                        } else if talkBarEdge == nil, let edge {
+                            talkBarEdge = edge
+                        }
+                    }
                     .id(talkFullPresented)
             }
             .toolbarTitleMenu { if !isSplitPane { sessionMenuContent } }
@@ -1778,6 +1785,11 @@ struct ChatView: View {
         var instant = Transaction()
         instant.disablesAnimations = true
         if wantsFull {
+            if talkFullPresented {
+                // Back to full while the full screen was still fading out: it fades in again.
+                talkFullShown = true
+                return
+            }
             talkBarEdge = observedVerticalToolbarEdge
             withTransaction(instant) { talkFullPresented = true }
         } else if talkFullPresented {
