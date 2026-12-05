@@ -6,9 +6,13 @@ import { codeRanges, inCode } from './merge.js'
 
 /**
  * One tag, with the spaces around it: 2–40 lowercase letters, spaces, hyphens or apostrophes in brackets. Never a Markdown
- * link (`[text](url)`), a wiki link (`[[note]]`), an escaped bracket or a task box (`[ ]`, `[x]`).
+ * link (`[text](url)`, `[text][ref]`, `[ref]: url`), a wiki link (`[[note]]`), an escaped bracket or a task box (`[ ]`, `[x]`).
  */
-const TAG = /([ \t]*)(?<![[\\])\[(?=[a-z' -]*[a-z])[a-z' -]{2,40}\](?![(\]])([ \t]*)/g
+const TAG = /([ \t]*)(?<![[\]\\])\[(?=[a-z' -]*[a-z])([a-z' -]{2,40})\](?![([\]:])([ \t]*)/g
+/** Reference-link definitions: their labels stay where the text uses them as `[label]`. */
+const DEFINITION = /^ {0,3}\[([^\]\n]+)\]:/gm
+/** An indented code line: four spaces or a tab. */
+const INDENTED = /^(?: {4}|\t)/
 /** The end of a text that could still become a tag once more of it streams in, with the spaces before it. */
 const OPEN_TAG = /[ \t]*\[[a-z' -]{0,40}(?:\][ \t]*)?$/
 const CLOSING = /[\n.,!?;:)…]/
@@ -17,14 +21,16 @@ const CLOSING = /[\n.,!?;:)…]/
 function stripRange(text: string, from: number, to: number, code: [number, number][]): string {
   let out = ''
   let cursor = from
+  const defined = new Set([...text.matchAll(DEFINITION)].map((d) => d[1]!.toLowerCase()))
   TAG.lastIndex = from
   for (let m = TAG.exec(text); m && m.index + m[0].length <= to; m = TAG.exec(text)) {
     const lead = m[1]!
-    if (inCode(code, m.index + lead.length)) continue
+    const line = text.slice(text.lastIndexOf('\n', m.index) + 1)
+    if (inCode(code, m.index + lead.length) || defined.has(m[2]!) || INDENTED.test(line)) continue
     const before = text[m.index - 1]
     const after = text[m.index + m[0].length]
-    // Line start: the indentation stays. Before punctuation or a line end: no space. Between words: one.
-    const gap = before === undefined || before === '\n' ? lead : after === undefined || CLOSING.test(after) ? '' : lead || m[2] ? ' ' : ''
+    // Line start: the indentation stays. Before punctuation, a line end or a space a delta already released: none. Between words: one.
+    const gap = before === undefined || before === '\n' ? lead : after === undefined || CLOSING.test(after) || before === ' ' || before === '\t' ? '' : lead || m[3] ? ' ' : ''
     out += text.slice(cursor, m.index) + gap
     cursor = m.index + m[0].length
   }
@@ -41,8 +47,8 @@ export interface ProseFrame { text: string; speech_text?: string }
 
 /**
  * A run's streamed prose as clients see it. A delta's text is released without tags; an unclosed `[` (or a tag that ends
- * the text so far, which a `(` could still make a link) and trailing spaces wait for the next delta, at most 42 characters
- * of tag. Each frame's spoken text is the received text it releases, tags included.
+ * the text so far, which a `(` could still make a link) waits with the spaces before it for the next delta, at most 42
+ * characters of tag. Each frame's spoken text is the received text it releases, tags included.
  */
 export class AudioTagStream {
   /** The current prose segment as received; `shown` is how much of it frames carry. */
@@ -53,10 +59,9 @@ export class AudioTagStream {
   push(text: string): ProseFrame | null {
     this.raw += text
     const pending = this.raw.slice(this.shown)
-    const spaces = /[ \t]*$/.exec(pending)!.index
     const open = pending.includes('[') ? OPEN_TAG.exec(pending) : null
     const tagAt = open ? this.shown + open.index + open[0].indexOf('[') : -1
-    return this.release(this.shown + (open && !inCode(codeRanges(this.raw), tagAt) ? Math.min(open.index, spaces) : spaces))
+    return this.release(open && !inCode(this.code(), tagAt) ? this.shown + open.index : this.raw.length)
   }
 
   /** Everything still waiting, at the end of a prose segment (a tool call, reasoning, the run's end). */
@@ -67,10 +72,19 @@ export class AudioTagStream {
     return frame
   }
 
+  /** The segment's Markdown code, and an inline span whose closing backticks have not streamed in yet (it ends at a blank line). */
+  private code(): [number, number][] {
+    const code = codeRanges(this.raw)
+    for (const tick of this.raw.matchAll(/`+/g)) {
+      if (!inCode(code, tick.index) && !this.raw.includes('\n\n', tick.index)) return [...code, [tick.index, this.raw.length]]
+    }
+    return code
+  }
+
   private release(end: number): ProseFrame | null {
     if (end <= this.shown) return null
     const speech = this.raw.slice(this.shown, end)
-    const text = speech.includes('[') ? stripRange(this.raw, this.shown, end, codeRanges(this.raw)) : speech
+    const text = speech.includes('[') ? stripRange(this.raw, this.shown, end, this.code()) : speech
     this.shown = end
     return text === speech ? { text } : { text, speech_text: speech }
   }

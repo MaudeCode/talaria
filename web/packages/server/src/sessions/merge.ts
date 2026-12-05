@@ -1414,7 +1414,7 @@ function thinkClose(open: string): RegExp {
 export function splitDisplayText(text: string): [string, string] {
   const [prose, thinking] = splitInlineThinking(text)
   const shown = stripAudioTags(prose)
-  return [shown === prose ? prose : shown.replace(/^\s+/, '').trimEnd(), thinking]
+  return [shown === prose ? prose : shown.replace(/^\s*\n/, '').trimEnd(), thinking]
 }
 
 /**

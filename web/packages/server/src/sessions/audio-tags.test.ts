@@ -1,6 +1,7 @@
 /** TAL-2903: ElevenLabs audio tags leave every text a client shows, live and stored; Markdown that looks like one stays. */
 import { describe, expect, it } from 'vitest'
 import { AudioTagStream, stripAudioTags } from './audio-tags.js'
+import { splitDisplayText } from './merge.js'
 
 describe('display text without audio tags', () => {
   it.each([
@@ -22,8 +23,14 @@ describe('display text without audio tags', () => {
     'Footnote [1] and [Note] and [[wiki page]].',
     String.raw`An escaped \[laughs] bracket.`,
     `A [${'a'.repeat(41)}] long bracket.`,
+    'See [docs][ref], [docs][] and [ref].\n\n[ref]: https://example.com',
+    'Code:\n\n    const a = [foo]\n\tlet b = [bar]',
   ])('keeps %j as written', (text) => {
     expect(stripAudioTags(text)).toBe(text)
+  })
+
+  it('keeps the indentation of code that opens a reply when a tag elsewhere goes', () => {
+    expect(splitDisplayText('[sighs]\n\n    const a = [ok]\n\nThere.')[0]).toBe('    const a = [ok]\n\nThere.')
   })
 })
 
@@ -39,8 +46,10 @@ describe('streamed prose without audio tags', () => {
     ['Well, [la|ughs] that is| funny.'.split('|'), 'Well, that is funny.'],
     [['Read [the docs', '](https://example.com).'], 'Read [the docs](https://example.com).'],
     [['Done [sighs]'], 'Done'],
+    [['I said ', '[laughs] fine.'], 'I said fine.'],
     [['Box: [', 'x] ok'], 'Box: [x] ok'],
     [['```\n[an', 'gry]\n```'], '```\n[angry]\n```'],
+    [['Use `[la', 'ughs] here', '`.'], 'Use `[laughs] here`.'],
   ])('%j shows as %j and speaks every tag', (deltas, shown) => {
     const result = stream(deltas)
     expect(result.shown).toBe(shown)
