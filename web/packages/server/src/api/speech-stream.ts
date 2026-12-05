@@ -4,10 +4,15 @@
  * The turn's visible reply prose (its `token` and `interim_assistant` text, never reasoning or tool frames) is cut at
  * sentence ends; each segment goes through `spokenText()` and `tts.synthesize`, at most two at a time, and the parts are
  * written in text order. Only MP3 parts concatenate into one playable stream.
+ *
+ * TAL-2907: an ElevenLabs v3 or v4 voice speaks the reply over one sidecar `tts.dialogue_stream` instead (ElevenLabs'
+ * Text to Dialogue websocket): every sentence is pushed as it ends, and audio is written as ElevenLabs produces it.
  */
 import type { RequestContext } from '../http/context.js'
 import { parseRunJournalEventId, validateId, TERMINAL_SSE_EVENTS } from '../sessions/journal.js'
 import { nextItem } from '../sessions/streams.js'
+import type { SidecarLike } from '../sidecar/client.js'
+import { speechStreamsDialogue } from '../tools/speech-voice.js'
 import { str } from '../util.js'
 import { clientStreamKey } from './sse-routes.js'
 import { spokenText, synthesizeAudio, ttsEngine, ttsFailure } from './tools-raw.js'
@@ -24,23 +29,24 @@ const SENTENCE_END = /[.!?…。！？]+["'”’)\]*_]*(?=\s)|\n+/g
 
 /**
  * Cuts streamed prose into speech segments: the first at its first sentence end, later ones grouping sentences up to
- * `SPEECH_GROUP_CHARS`. `seal()` ends the current text (a tool call or the turn's end), so nothing waits past it.
+ * `groupChars` (0: every sentence alone). `seal()` ends the current text (a tool call or the turn's end), so nothing
+ * waits past it.
  */
 export class SpeechSegmenter {
   private buffer = ''
   private group = ''
   private first = true
 
-  constructor(private readonly emit: (text: string) => void) {}
+  constructor(private readonly emit: (text: string) => void, private readonly groupChars = SPEECH_GROUP_CHARS) {}
 
   push(text: string): void {
     this.buffer += text
     for (let end = this.cut(); end > 0; end = this.cut()) {
       const sentence = this.buffer.slice(0, end)
       this.buffer = this.buffer.slice(end)
-      if (this.group.trim() && (this.group + sentence).trim().length > SPEECH_GROUP_CHARS) this.flush()
+      if (this.group.trim() && (this.group + sentence).trim().length > this.groupChars) this.flush()
       this.group += sentence
-      if (this.first || this.group.trim().length >= SPEECH_GROUP_CHARS) this.flush()
+      if (this.first || this.group.trim().length >= this.groupChars) this.flush()
     }
   }
 
@@ -95,9 +101,11 @@ export function speechFrame(event: string, data: unknown, segmenter: SpeechSegme
 
 interface Part { format: string; audio: Buffer }
 type Settled = { part: Part | null } | { error: unknown }
+/** Where the segmenter's text goes: `run` speaks it and hands the audio to `write` in text order. */
+interface SpeechSink { add(text: string): void; end(): void; run(write: (part: Part) => Promise<void>): Promise<void> }
 
 /** Synthesizes queued segments `SPEECH_IN_FLIGHT` at a time and hands each part to `write` in queue order. */
-class SpeechQueue {
+class SpeechQueue implements SpeechSink {
   private readonly texts: string[] = []
   private ended = false
   private wake: (() => void) | null = null
@@ -131,6 +139,86 @@ class SpeechQueue {
       const woken = new Promise<void>((resolve) => { this.wake = resolve })
       await (head ? Promise.race([head.done, woken]) : woken)
       this.wake = null
+    }
+  }
+
+  private notify(): void {
+    const wake = this.wake
+    this.wake = null
+    wake?.()
+  }
+}
+
+/**
+ * TAL-2907: the reply over one sidecar `tts.dialogue_stream`. Each text goes through `spoken` then `tts.dialogue_push`,
+ * one at a time in text order; `end()` pushes `end` once every text is pushed. Audio chunks are written as they arrive.
+ * `run` returns once the stream finishes, or quietly when the attempt is aborted from outside; any failure aborts it.
+ */
+class DialogueSpeech implements SpeechSink {
+  private readonly texts: string[] = []
+  private ended = false
+  private wake: (() => void) | null = null
+  /** The sidecar call settled, so nothing more can be pushed. */
+  private closed = false
+  /** Whether any audio arrived: before it, a failure can still fall back to per-segment synthesis. */
+  started = false
+
+  constructor(private readonly sidecar: SidecarLike, private readonly home: string, private readonly spoken: (text: string) => Promise<string>, private readonly attempt: AbortController) {
+    attempt.signal.addEventListener('abort', () => { this.notify() }, { once: true })
+  }
+
+  add(text: string): void { this.texts.push(text); this.notify() }
+  end(): void { this.ended = true; this.notify() }
+
+  async run(write: (part: Part) => Promise<void>): Promise<void> {
+    const { signal } = this.attempt
+    let writing = Promise.resolve()
+    let opened!: (streamId: string) => void
+    let refused!: (error: unknown) => void
+    const ready = new Promise<string>((resolve, reject) => { opened = resolve; refused = reject })
+    const stream = this.sidecar.call('tts.dialogue_stream', { profile_home: this.home }, {
+      signal,
+      // The turn bounds it: its end pushes `end`, and a Stop, disconnect or replacement aborts it.
+      timeoutMs: 0,
+      onStream: (frame) => {
+        const data = frame.data as { stream_id?: unknown; audio_b64?: unknown }
+        if (frame.event === 'ready' && typeof data.stream_id === 'string') opened(data.stream_id)
+        if (frame.event !== 'audio' || typeof data.audio_b64 !== 'string') return
+        const audio = Buffer.from(data.audio_b64, 'base64')
+        if (!audio.length) return
+        this.started = true
+        writing = writing.then(() => signal.aborted ? undefined : write({ format: 'mp3', audio }))
+      },
+    })
+    // A stream that settles before `ready` was refused or failed to open; one that settles later stops the pushes.
+    void stream.then(() => { refused(new Error('the dialogue stream ended before it opened')) }, refused).finally(() => { this.closed = true; this.notify() })
+    try {
+      await Promise.all([stream, ready.then((streamId) => this.push(streamId))])
+    } catch (error) {
+      if (signal.aborted) return
+      this.attempt.abort()
+      throw error
+    } finally {
+      await writing
+    }
+  }
+
+  private async push(streamId: string): Promise<void> {
+    const { signal } = this.attempt
+    for (;;) {
+      signal.throwIfAborted()
+      if (this.closed) throw new Error('the dialogue stream ended before the reply did')
+      const text = this.texts.shift()
+      if (text !== undefined) {
+        const spoken = await this.spoken(text)
+        if (spoken) await this.sidecar.call('tts.dialogue_push', { stream_id: streamId, text: spoken }, { signal })
+      } else if (this.ended) {
+        await this.sidecar.call('tts.dialogue_push', { stream_id: streamId, end: true }, { signal })
+        return
+      } else {
+        await new Promise<void>((resolve) => { this.wake = resolve })
+        this.wake = null
+      }
     }
   }
 
@@ -181,105 +269,129 @@ export async function handleSessionSpeech(ctx: RequestContext, sessionId: string
   const onClose = (): void => { controller.abort() }
   res.on('close', onClose)
 
-  const queue = new SpeechQueue(async (text) => {
-    const spoken = await spokenText(ctx, text, { engine: target.engine, signal })
-    signal.throwIfAborted()
-    if (!spoken) return null
-    const { format, audio } = await synthesizeAudio(sidecar, { profile_home: target.home, text: spoken, provider: target.engine }, signal)
-    return { format, audio }
-  }, signal)
-  const segmenter = new SpeechSegmenter((text) => { queue.add(text) })
   let found = Boolean(channel)
-  /**
-   * Feeds one frame; true once the run has ended (its remaining text queued) or, live, stopped (everything cancelled).
-   * A finished turn's journal is its whole record, so a stopped one speaks the reply it wrote before the Stop.
-   */
-  const feed = (event: string, data: unknown): boolean => {
-    found = true
-    // A Stop marks the run cancelled before its terminal frame is published.
-    if (channel && registry.cancelled.has(streamId)) { controller.abort(); return true }
-    const outcome = speechFrame(event, data, segmenter)
-    if (outcome === 'stop' && channel) controller.abort()
-    else if (outcome !== 'more') { segmenter.seal(); queue.end() }
-    return outcome !== 'more'
-  }
-
-  const source = async (): Promise<void> => {
-    try {
-      if (!channel) {
-        for await (const entry of journal.iterRunEvents(sessionId, streamId)) {
-          if (signal.aborted || feed(entry.event, entry.payload)) return
-        }
-        segmenter.seal()
-        return
-      }
-      // The live run: what it wrote before this request, from its journal, then its frames as they are published.
-      const [sub, snapshot] = channel.subscribeWithSnapshot()
-      const wake = (): void => { sub.wake?.() }
-      signal.addEventListener('abort', wake, { once: true })
+  /** One pass over the turn into a sink, `dialogue` or per segment; resolves with how its playback settled. */
+  const play = async (dialogue: boolean): Promise<{ played: PromiseSettledResult<void>; started: boolean }> => {
+    // A failed attempt ends only itself; the request's own abort (Stop, disconnect, replacement) ends every attempt.
+    const attempt = new AbortController()
+    const endAttempt = (): void => { attempt.abort() }
+    signal.addEventListener('abort', endAttempt, { once: true })
+    const speak = (text: string): Promise<string> => spokenText(ctx, text, { engine: target.engine, signal: attempt.signal })
+    const sink: SpeechSink & { started?: boolean } = dialogue
+      ? new DialogueSpeech(sidecar, target.home, speak, attempt)
+      : new SpeechQueue(async (text) => {
+        const spoken = await speak(text)
+        attempt.signal.throwIfAborted()
+        if (!spoken) return null
+        const { format, audio } = await synthesizeAudio(sidecar, { profile_home: target.home, text: spoken, provider: target.engine }, attempt.signal)
+        return { format, audio }
+      }, attempt.signal)
+    const segmenter = new SpeechSegmenter((text) => { sink.add(text) }, dialogue ? 0 : SPEECH_GROUP_CHARS)
+    // A fallback after the run ended reads its whole reply from the journal.
+    const live = channel && registry.peek(streamId) === channel ? channel : undefined
+    /**
+     * Feeds one frame; true once the run has ended (its remaining text queued) or, live, stopped (everything cancelled).
+     * A finished turn's journal is its whole record, so a stopped one speaks the reply it wrote before the Stop.
+     */
+    const feed = (event: string, data: unknown): boolean => {
+      found = true
+      // A Stop marks the run cancelled before its terminal frame is published.
+      if (live && registry.cancelled.has(streamId)) { controller.abort(); return true }
+      const outcome = speechFrame(event, data, segmenter)
+      if (outcome === 'stop' && live) controller.abort()
+      else if (outcome !== 'more') { segmenter.seal(); sink.end() }
+      return outcome !== 'more'
+    }
+    const source = async (): Promise<void> => {
       try {
-        let lastSeq = 0
-        const seqOf = (eventId: string | null | undefined): number | null => { const [run, seq] = parseRunJournalEventId(eventId); return run === streamId ? seq : null }
-        const cutoff = seqOf(snapshot.last_event_id)
-        const backfill = async (maxSeq: number): Promise<boolean> => {
-          for await (const entry of journal.iterRunEvents(sessionId, streamId, { afterSeq: lastSeq, maxSeq })) {
-            lastSeq = entry.seq
-            if (signal.aborted || feed(entry.event, entry.payload)) return true
+        if (!live) {
+          for await (const entry of journal.iterRunEvents(sessionId, streamId)) {
+            if (attempt.signal.aborted || feed(entry.event, entry.payload)) return
           }
-          return false
+          segmenter.seal()
+          return
         }
-        if (cutoff !== null && (await backfill(cutoff))) return
-        for (;;) {
-          if (signal.aborted) return
-          if (registry.cancelled.has(streamId)) { controller.abort(); return }
-          const item = await nextItem(sub, LIVE_POLL_MS)
-          if (!item) {
-            if (!registry.peek(streamId)) { controller.abort(); return }
-            continue
+        // The live run: what it wrote before this request, from its journal, then its frames as they are published.
+        const [sub, snapshot] = live.subscribeWithSnapshot()
+        const wake = (): void => { sub.wake?.() }
+        attempt.signal.addEventListener('abort', wake, { once: true })
+        try {
+          let lastSeq = 0
+          const seqOf = (eventId: string | null | undefined): number | null => { const [run, seq] = parseRunJournalEventId(eventId); return run === streamId ? seq : null }
+          const cutoff = seqOf(snapshot.last_event_id)
+          const backfill = async (maxSeq: number): Promise<boolean> => {
+            for await (const entry of journal.iterRunEvents(sessionId, streamId, { afterSeq: lastSeq, maxSeq })) {
+              lastSeq = entry.seq
+              if (attempt.signal.aborted || feed(entry.event, entry.payload)) return true
+            }
+            return false
           }
-          const [event, data, eventId] = item
-          const seq = seqOf(eventId)
-          // The offline buffer repeats frames the journal backfill already fed.
-          if (seq !== null && seq <= lastSeq) continue
-          if (sub.gap) {
-            sub.gap = null
-            if (seq !== null && (await backfill(seq - 1))) return
+          if (cutoff !== null && (await backfill(cutoff))) return
+          for (;;) {
+            if (attempt.signal.aborted) return
+            if (registry.cancelled.has(streamId)) { controller.abort(); return }
+            const item = await nextItem(sub, LIVE_POLL_MS)
+            if (!item) {
+              if (!registry.peek(streamId)) { controller.abort(); return }
+              continue
+            }
+            const [event, data, eventId] = item
+            const seq = seqOf(eventId)
+            // The offline buffer repeats frames the journal backfill already fed.
+            if (seq !== null && seq <= lastSeq) continue
+            if (sub.gap) {
+              sub.gap = null
+              if (seq !== null && (await backfill(seq - 1))) return
+            }
+            if (seq !== null) lastSeq = seq
+            if (feed(event, data)) return
           }
-          if (seq !== null) lastSeq = seq
-          if (feed(event, data)) return
+        } finally {
+          attempt.signal.removeEventListener('abort', wake)
+          live.unsubscribe(sub)
         }
       } finally {
-        signal.removeEventListener('abort', wake)
-        channel.unsubscribe(sub)
+        sink.end()
       }
+    }
+    const write = async (part: Part): Promise<void> => {
+      if (!res.headersSent) {
+        if (part.format !== 'mp3') {
+          controller.abort()
+          await ctx.json({ error: 'This speech provider cannot stream; synthesize the finished reply instead', code: 'speech_stream_unsupported' }, { status: 409 })
+          return
+        }
+        res.writeHead(200, { ...ctx.securityHeaders(), 'Content-Type': 'audio/mpeg', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' })
+        ctx.markFinished(200)
+      } else if (part.format !== 'mp3') throw new Error(`a ${part.format} part cannot join an MP3 stream`)
+      if (res.write(part.audio) || attempt.signal.aborted) return
+      await new Promise<void>((resolve) => {
+        const done = (): void => { res.off('drain', done); attempt.signal.removeEventListener('abort', done); resolve() }
+        res.on('drain', done)
+        attempt.signal.addEventListener('abort', done, { once: true })
+      })
+    }
+
+    try {
+      // A failed synthesis ends the attempt now: the source stops following the turn and the other synthesis is cancelled.
+      const playing = sink.run(write).catch((error: unknown) => { attempt.abort(); throw error })
+      const [read, played] = await Promise.allSettled([source(), playing])
+      if (read.status === 'rejected') ctx.deps.log(`[tts] speech stream lost its turn: ${str((read.reason as Error).message)}`)
+      return { played, started: sink.started ?? true }
     } finally {
-      queue.end()
+      signal.removeEventListener('abort', endAttempt)
+      attempt.abort()
     }
   }
 
-  const write = async (part: Part): Promise<void> => {
-    if (!res.headersSent) {
-      if (part.format !== 'mp3') {
-        controller.abort()
-        await ctx.json({ error: 'This speech provider cannot stream; synthesize the finished reply instead', code: 'speech_stream_unsupported' }, { status: 409 })
-        return
-      }
-      res.writeHead(200, { ...ctx.securityHeaders(), 'Content-Type': 'audio/mpeg', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' })
-      ctx.markFinished(200)
-    } else if (part.format !== 'mp3') throw new Error(`a ${part.format} part cannot join an MP3 stream`)
-    if (res.write(part.audio) || signal.aborted) return
-    await new Promise<void>((resolve) => {
-      const done = (): void => { res.off('drain', done); signal.removeEventListener('abort', done); resolve() }
-      res.on('drain', done)
-      signal.addEventListener('abort', done, { once: true })
-    })
-  }
-
   try {
-    // A failed synthesis ends the stream now: the source stops following the turn and the other synthesis is cancelled.
-    const playing = queue.run(write).catch((error: unknown) => { controller.abort(); throw error })
-    const [read, played] = await Promise.allSettled([source(), playing])
-    if (read.status === 'rejected') ctx.deps.log(`[tts] speech stream lost its turn: ${str((read.reason as Error).message)}`)
+    const dialogue = speechStreamsDialogue(target.config, target.engine)
+    let { played, started } = await play(dialogue)
+    // A dialogue stream that failed before any audio: the same turn, per segment, from its start.
+    if (dialogue && played.status === 'rejected' && !started && !signal.aborted && !res.headersSent && !ctx.isFinished) {
+      ctx.deps.log(`[tts] dialogue stream unavailable, speaking per segment: ${str((played.reason as Error).message)}`);
+      ({ played, started } = await play(false))
+    }
     if (played.status === 'rejected') {
       if (!res.headersSent && !ctx.isFinished) { await ttsFailure(ctx, played.reason); return }
       ctx.deps.log(`[tts] speech stream ended early: ${str((played.reason as Error).message)}`)

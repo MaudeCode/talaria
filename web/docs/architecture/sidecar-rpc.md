@@ -463,14 +463,43 @@ A client
 disconnect, a Stop or the run's channel closing cancels pending normalizer and
 synthesis calls.
 
+When the profile speaks ElevenLabs with a model whose id starts `eleven_v3` or
+`eleven_v4` (TAL-2907), the reply streams over one sidecar `tts.dialogue_stream`
+instead, ElevenLabs' Text to Dialogue websocket. Every sentence goes alone, with no
+250-character grouping, through the normalizer and then `tts.dialogue_push`, one at
+a time in text order. The run's end pushes `end`. ElevenLabs' MP3 chunks are
+written to the response as they arrive, and its delivery carries across sentences.
+A failure before the first chunk (refused, unreachable, rejected key, an older
+sidecar) is logged privately, and the same turn is spoken per segment from its
+start. A failure after it ends the response like a synthesis failure. A Stop,
+disconnect or newer request cancels the dialogue call, and the cancel closes the
+socket. A request past the stream limit never opens one. `?turn=` replays use the
+same path.
+
+The sidecar opens the socket at `wss://api.elevenlabs.io/v1/text-to-dialogue/stream-input`.
+`tts.elevenlabs.wss_url` overrides the host, then `base_url` with a ws(s) scheme. It
+passes the profile's `model_id` and `output_format=mp3_44100_128`, and sends the key
+from the Agent's resolver as `xi-api-key` over the Agent's TLS context and
+`websockets` client. Node never sees the key. The first message names the profile's
+voice (`voices`, or the Agent's default voice). Each push sends `inputs` and then
+`flush`, `end` sends `close_socket`, and `audio` messages become `audio` frames until
+`is_final`. An `error` message fails the call as `tts_failed`. While no text arrives,
+as during a tool call, the sidecar sends `keep_alive` every 10 s, inside
+ElevenLabs' 20 s idle limit. After `end` it fails the call if ElevenLabs stays
+silent for 60 s before `is_final`.
+Other engines and ElevenLabs models never open a socket and refuse the call as
+`tts_dialogue_unavailable`.
+
 The sidecar loads the Agent's transcription, streaming, warmup, silence filter,
 and spoken-text helpers from `speech.*` on Agent v0.23.6 and later. It falls
 back to the retained `tools.*` paths when those modules are absent. This works
 before Agent startup installs its compatibility aliases. Provider resolution and
 synthesis still use the Agent's profile configuration and native code.
 
-Automatic Edge voice (TAL-2262) is the one approved exception to Agent-only speech
-policy: when the profile's engine is `edge`, the sidecar picks the voice from the
+Two exceptions to the Agent-only speech policy are approved. The first is the
+automatic Edge voice (TAL-2262). The second is the ElevenLabs Text to Dialogue
+socket above (TAL-2907), because the Agent has no ElevenLabs websocket. For the
+Edge voice, when the profile's engine is `edge`, the sidecar picks the voice from the
 spoken language. It runs the Agent's spoken-text cleaner, then votes English and
 Italian stopwords (word-final accents count for Italian). French, Spanish, Portuguese
 and German stopwords and letters vote too, only to veto: English or Italian needs at
@@ -482,7 +511,9 @@ the Agent default speaks. Other engines never read the Edge settings. The voice
 reaches the Agent's own `text_to_speech_tool` through a context-local wrapper around
 its `_load_tts_config`, installed once; only the requesting call sees a copied
 config with that voice, and an Agent that stops reading the config fails the request
-as `tts_failed`. Synthesis, chunking, speed, credentials and audio stay Agent-owned.
+as `tts_failed`. Apart from those two exceptions, synthesis, chunking, speed,
+credentials and audio stay Agent-owned. The dialogue socket still reads the Agent's
+config, key resolver, TLS context and `websockets` client.
 
 
 `plugins.catalog` reads the native reviewed catalog/cache without loading plugins, filters and
@@ -1134,6 +1165,13 @@ Archive callback diagnostics expose one payload-free warning instead of raw exce
 frames bumps it. The sidecar refuses to start on a mismatch. Both the fake
 sidecar and the real one are tested against the same fixtures, so a drift
 between them is a failing test, not a runtime surprise.
+
+RPC v113 adds `tts.dialogue_stream` and `tts.dialogue_push` (TAL-2907).
+`tts.dialogue_stream` opens the profile's ElevenLabs Text to Dialogue socket. It
+emits `ready` with a `stream_id`, then `audio` frames with base64 MP3, and returns
+`audio_chunks` once ElevenLabs finishes. `tts.dialogue_push` speaks one text on the
+stream, or ends it with `end`. A push to a finished or unknown stream fails as
+`tts_dialogue_closed`.
 
 RPC v112 adds `tts.voice` and `tts.voices` (TAL-2854). `tts.voice` reports the
 profile's speech engine, the engines it can use with the Agent's labels, the

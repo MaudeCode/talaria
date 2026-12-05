@@ -360,6 +360,22 @@ export const TTS_METHODS = {
     params: ProfileHomeParams.extend({ source: z.enum(['account', 'library']), query: z.string().max(200).optional(), gender: z.string().max(200).optional(), age: z.string().max(200).optional(), accent: z.string().max(200).optional(), language: z.string().max(200).optional(), page: z.string().max(200).optional() }),
     result: z.object({ voices: z.array(z.object({ voice_id: z.string(), name: z.string(), detail: z.string().nullable(), preview_url: z.string().nullable() })), next_page: z.string().nullable() }),
   },
+  /**
+   * TAL-2907: one ElevenLabs Text to Dialogue websocket for a spoken reply, refused (`tts_dialogue_unavailable`) unless the
+   * profile speaks ElevenLabs v3 or v4 with a key. Emits `ready` with the `stream_id` that `tts.dialogue_push` feeds, then
+   * each MP3 chunk as `audio` while ElevenLabs produces it, and returns once ElevenLabs finishes after `end`. The sidecar
+   * keeps the socket alive while no text arrives; cancelling the call closes it.
+   */
+  'tts.dialogue_stream': {
+    params: ProfileHomeParams,
+    result: z.object({ audio_chunks: z.number().int() }),
+    stream: z.discriminatedUnion('event', [
+      z.object({ event: z.literal('ready'), data: z.object({ stream_id: z.string() }) }),
+      z.object({ event: z.literal('audio'), data: z.object({ audio_b64: z.string() }) }),
+    ]),
+  },
+  /** TAL-2907: speak `text` now on an open `tts.dialogue_stream`, in order; `end` closes the reply. */
+  'tts.dialogue_push': { params: z.object({ stream_id: z.string().min(1), text: z.string().max(5000).optional(), end: z.boolean().optional() }), result: z.object({ ok: z.literal(true) }) },
 } as const
 
 // ── stt ────────────────────────────────────────────────────────────────

@@ -123,6 +123,13 @@
         ""
       ]
     },
+    "tests/test_tts_compatibility.py::test_dialogue_stream_speaks_over_the_agents_websockets_client_with_its_key": {
+      "layer": "compatibility",
+      "reason": "TAL-2907 opens ElevenLabs' Text to Dialogue socket with the installed Agent's websockets client, its profile key resolver and its tts.elevenlabs config. A loopback websockets server stands in for ElevenLabs; fakes cannot prove each supported release still ships that client and resolver, or that the key, model and messages reach the wire.",
+      "cases": [
+        ""
+      ]
+    },
     "tests/test_groups.py::test_native_group_round_trip": {
       "layer": "compatibility",
       "reason": "Real native room service (session_group_controls), authenticated sidecar RPC, two disposable profile authorities and loopback inference, one owner per scenario. [round-trip] proves durable create/send with attachments, attributed replies, pagination, the stale-room refusal and disband; [approval] proves a member's parked approval refuses a stale generation and a repeat, is answered through Web and its denied command never runs; [stop] proves a stopped discussion posts no member reply; [partial] proves one member's failure leaves the other's reply; [lead] proves lead routing context and the gateway's fallback assignment. Boundary fakes cannot establish native task execution and custody.",

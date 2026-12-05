@@ -27,14 +27,27 @@ const ELEVENLABS_DEFAULT_MODEL = 'eleven_v4_turbo'
 /** ElevenLabs models that perform audio tags (`[whispers]`) instead of reading them aloud. */
 const AUDIO_TAG_MODELS = new Set(['eleven_v4', 'eleven_v4_turbo', 'eleven_v3'])
 
+/** ElevenLabs models the Text to Dialogue websocket takes: ids starting `eleven_v3` or `eleven_v4`. */
+const DIALOGUE_MODEL = /^eleven_v[34](?:_|$)/
+
+/** The profile's ElevenLabs model when it speaks with ElevenLabs through `engine` (default: its `tts.provider`), else null. */
+function elevenlabsModel(config: Dict, engine?: string): string | null {
+  const tts = dict(config.tts)
+  if ((engine ?? str(tts.provider)).trim().toLowerCase() !== ELEVENLABS) return null
+  return str(dict(tts.elevenlabs).model_id).trim()
+}
+
 /**
  * TAL-2903: whether the profile's speech, with `engine` (default: its configured `tts.provider`), performs ElevenLabs
  * audio tags: ElevenLabs with a v4, v4 Turbo or v3 model.
  */
 export function speechSupportsAudioTags(config: Dict, engine?: string): boolean {
-  const tts = dict(config.tts)
-  if ((engine ?? str(tts.provider)).trim().toLowerCase() !== ELEVENLABS) return false
-  return AUDIO_TAG_MODELS.has(str(dict(tts.elevenlabs).model_id).trim())
+  return AUDIO_TAG_MODELS.has(elevenlabsModel(config, engine) ?? '')
+}
+
+/** TAL-2907: whether a spoken reply streams over ElevenLabs' Text to Dialogue websocket: ElevenLabs with a v3 or v4 model. */
+export function speechStreamsDialogue(config: Dict, engine?: string): boolean {
+  return DIALOGUE_MODEL.test(elevenlabsModel(config, engine) ?? '')
 }
 const ELEVENLABS_FILTERS: SpeechVoice['voice_filters'] = {
   gender: ['female', 'male', 'neutral'],

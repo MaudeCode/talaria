@@ -171,6 +171,13 @@ def _key_env(provider: str) -> tuple[str | None, tuple[str, ...]]:
     return (entry[1], tuple(entry[0])) if entry else (None, ())
 
 
+def elevenlabs_key(tts_tool) -> str:
+    """The profile's ElevenLabs key through the Agent's resolver, under any name its setup table accepts; '' when none."""
+    _, satisfied = _key_env('elevenlabs')
+    return next((value for name in satisfied or ('ELEVENLABS_API_KEY',)
+                 if (value := tts_tool._resolve_provider_key(name, 'elevenlabs'))), '')
+
+
 def _voices_module():
     """The Agent's ElevenLabs voice search (v0.23.4+), or ``None`` when this Agent has none."""
     try:
@@ -237,9 +244,7 @@ def voices(find: dict) -> dict:
     config = tts_tool._load_tts_config()
     if tts_tool._get_provider(config) != 'elevenlabs':
         raise RpcError('Voice search needs the ElevenLabs speech provider', condition='voice_search_unconfigured')
-    _, satisfied = _key_env('elevenlabs')
-    key = next((value for name in satisfied or ('ELEVENLABS_API_KEY',)
-                if (value := tts_tool._resolve_provider_key(name, 'elevenlabs'))), '')
+    key = elevenlabs_key(tts_tool)
     if not key:
         raise RpcError('Set the ElevenLabs API key to search voices', condition='voice_search_unconfigured')
     module = _voices_module()

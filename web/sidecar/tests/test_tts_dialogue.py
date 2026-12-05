@@ -1,0 +1,218 @@
+"""TAL-2907: ``tts.dialogue_stream`` / ``tts.dialogue_push`` over a scripted ElevenLabs Text to Dialogue socket.
+
+The Agent's config and key resolver are fake modules and the socket is in-process, so the protocol, keep-alive and
+every exit are observable without a network or an account. The installed Agent's ``websockets`` client, key resolver
+and TLS context on a real local socket are ``test_tts_compatibility``'s.
+"""
+import json
+import queue
+import sys
+import threading
+import types
+
+import pytest
+
+from talaria_sidecar.errors import Cancelled, RpcError
+from talaria_sidecar.methods import build_methods
+
+SECRET = 'synthetic-eleven-key'
+WAIT = 10
+
+
+class Clock:
+    """Monotonic time that moves only while the stream waits on its socket."""
+
+    def __init__(self):
+        self.now = 1000.0
+
+    def monotonic(self):
+        return self.now
+
+
+class FakeSocket:
+    """ElevenLabs' side: records what the sidecar sends and answers with scripted messages."""
+
+    def __init__(self, clock):
+        self.clock = clock
+        self.sent = []
+        self.inbox = queue.Queue()
+        self.closed = threading.Event()
+        self.idle = threading.Event()
+
+    def send(self, text):
+        self.sent.append(json.loads(text))
+
+    def recv(self, timeout):
+        try:
+            return self.inbox.get(timeout=0.01)
+        except queue.Empty:
+            self.clock.now += timeout
+            self.idle.set()
+            return None
+
+    def close(self):
+        self.closed.set()
+
+    def answer(self, **message):
+        self.inbox.put(json.dumps(message))
+
+
+class Ctx:
+    def __init__(self):
+        self.frames = []
+        self.ready = threading.Event()
+        self.cancel = threading.Event()
+
+    def emit(self, event, data=None):
+        self.frames.append((event, data))
+        if event == 'ready':
+            self.ready.set()
+
+    def check_cancelled(self):
+        if self.cancel.is_set():
+            raise Cancelled()
+
+
+@pytest.fixture
+def dialogue(monkeypatch, tmp_path):
+    """Fake Agent tts config and key resolver, a fake socket per connect, and a runner for the stream call."""
+    state = {'config': {'provider': 'elevenlabs', 'elevenlabs': {'voice_id': 'voice-a', 'model_id': 'eleven_v4_turbo'}},
+             'env': {'ELEVENLABS_API_KEY': SECRET}, 'connects': [], 'clock': Clock()}
+    tool = types.ModuleType('tools.tts_tool')
+    tool._load_tts_config = lambda: state['config']
+    tool._get_provider = lambda config: (config.get('provider') or 'edge').lower().strip()
+    tool._resolve_provider_key = lambda env_var, provider: state['env'].get(env_var, '')
+    setup = types.ModuleType('hermes_cli.setup_tts')
+    setup._TTS_API_KEY_PROVIDERS = {'elevenlabs': (('ELEVENLABS_API_KEY',), 'ELEVENLABS_API_KEY', '', '', '')}
+    for name, module in (('tools', types.ModuleType('tools')), ('tools.tts_tool', tool),
+                         ('hermes_cli', types.ModuleType('hermes_cli')), ('hermes_cli.setup_tts', setup)):
+        monkeypatch.setitem(sys.modules, name, module)
+    from talaria_sidecar.methods import tts_dialogue
+
+    def connect(url, key):
+        socket = FakeSocket(state['clock'])
+        state['connects'].append((url, key, socket))
+        return socket
+
+    monkeypatch.setattr(tts_dialogue, 'scoped_home', lambda home: __import__('contextlib').nullcontext(home))
+    monkeypatch.setattr(tts_dialogue, 'connect', connect)
+    monkeypatch.setattr(tts_dialogue, 'time', state['clock'])
+    methods = build_methods(types.SimpleNamespace(load=lambda: None, ensure_current=lambda: None))
+    threads = []
+
+    def start():
+        """Run ``tts.dialogue_stream`` on a thread; returns its context, socket and outcome once it is ready."""
+        ctx, outcome = Ctx(), {}
+
+        def call():
+            try:
+                outcome['result'] = methods['tts.dialogue_stream'](ctx, {'profile_home': str(tmp_path)})
+            except BaseException as error:  # noqa: BLE001 - the test asserts on it
+                outcome['error'] = error
+
+        thread = threading.Thread(target=call, daemon=True)
+        threads.append((ctx, thread))
+        thread.start()
+        assert ctx.ready.wait(WAIT), outcome
+        stream_id = ctx.frames[0][1]['stream_id']
+        push = lambda **params: methods['tts.dialogue_push'](None, {'stream_id': stream_id, **params})  # noqa: E731
+        return types.SimpleNamespace(ctx=ctx, socket=state['connects'][-1][2], outcome=outcome, thread=thread,
+                                     push=push, stream_id=stream_id)
+
+    state['start'] = start
+    state['methods'] = methods
+    yield state
+    for ctx, thread in threads:
+        ctx.cancel.set()
+        thread.join(WAIT)
+
+
+def test_a_reply_is_pushed_sentence_by_sentence_and_its_audio_relayed_in_order(dialogue):
+    stream = dialogue['start']()
+    url, key, socket = dialogue['connects'][0]
+    assert url == 'wss://api.elevenlabs.io/v1/text-to-dialogue/stream-input?model_id=eleven_v4_turbo&output_format=mp3_44100_128'
+    assert key == SECRET
+    assert socket.sent == [{'voices': ['voice-a']}]
+    stream.push(text='First sentence.')
+    socket.answer(audio='QQ==')
+    stream.push(text='Second sentence.')
+    socket.answer(audio='Qg==', alignment=None)
+    stream.push(end=True)
+    socket.answer(is_final=True)
+    stream.thread.join(WAIT)
+    assert stream.outcome == {'result': {'audio_chunks': 2}}
+    assert socket.sent == [
+        {'voices': ['voice-a']},
+        {'inputs': [{'text': 'First sentence.', 'voice_id': 'voice-a'}]}, {'flush': True},
+        {'inputs': [{'text': 'Second sentence.', 'voice_id': 'voice-a'}]}, {'flush': True},
+        {'close_socket': True},
+    ]
+    assert stream.ctx.frames[1:] == [('audio', {'audio_b64': 'QQ=='}), ('audio', {'audio_b64': 'Qg=='})]
+    assert socket.closed.is_set()
+    # The finished stream's id no longer takes text.
+    with pytest.raises(RpcError) as refused:
+        stream.push(text='Too late.')
+    assert refused.value.data['condition'] == 'tts_dialogue_closed'
+
+
+def test_an_idle_stream_keeps_the_socket_alive_before_elevenlabs_closes_it_at_20_seconds(dialogue):
+    stream = dialogue['start']()
+    opened = dialogue['clock'].now
+    while not any(message.get('keep_alive') for message in stream.socket.sent):
+        stream.socket.idle.clear()
+        assert stream.socket.idle.wait(WAIT)
+    assert dialogue['clock'].now - opened < 20
+    assert stream.socket.sent[-1] == {'keep_alive': True}
+
+
+def test_a_cancel_closes_the_socket_and_releases_the_stream(dialogue):
+    stream = dialogue['start']()
+    stream.push(text='Interrupted.')
+    stream.ctx.cancel.set()
+    stream.thread.join(WAIT)
+    assert stream.outcome['error'].data['condition'] == 'cancelled'
+    assert stream.socket.closed.is_set()
+    assert {'close_socket': True} not in stream.socket.sent
+    with pytest.raises(RpcError) as refused:
+        stream.push(text='After the cancel.')
+    assert refused.value.data['condition'] == 'tts_dialogue_closed'
+
+
+def test_an_elevenlabs_error_fails_the_stream_and_closes_the_socket(dialogue):
+    stream = dialogue['start']()
+    stream.socket.answer(message='Invalid API key', error='authentication_required', code=1008)
+    stream.thread.join(WAIT)
+    error = stream.outcome['error']
+    assert error.data['condition'] == 'tts_failed' and 'Invalid API key' in str(error)
+    assert SECRET not in str(error)
+    assert stream.socket.closed.is_set()
+
+
+@pytest.mark.parametrize('case, eleven, expected', [
+    ('wss_url', {'wss_url': 'ws://127.0.0.1:9/'}, 'ws://127.0.0.1:9/v1/text-to-dialogue/stream-input'),
+    ('base_url', {'base_url': 'https://eu.example/'}, 'wss://eu.example/v1/text-to-dialogue/stream-input'),
+    ('wss_url over base_url', {'base_url': 'https://eu.example', 'wss_url': 'wss://ws.example'}, 'wss://ws.example/v1/text-to-dialogue/stream-input'),
+])
+def test_the_socket_host_follows_the_profiles_elevenlabs_endpoint(dialogue, case, eleven, expected):
+    dialogue['config']['elevenlabs'].update(eleven)
+    dialogue['start']()
+    assert dialogue['connects'][0][0].split('?')[0] == expected
+
+
+@pytest.mark.parametrize('case', ['edge engine', 'multilingual v2', 'flash v2.5', 'no key', 'http wss_url'])
+def test_the_stream_is_refused_before_any_socket_unless_elevenlabs_speaks_v3_or_v4_with_a_key(dialogue, case):
+    config, eleven = dialogue['config'], dialogue['config']['elevenlabs']
+    if case == 'edge engine':
+        config['provider'] = 'edge'
+    elif case == 'multilingual v2':
+        eleven['model_id'] = 'eleven_multilingual_v2'
+    elif case == 'flash v2.5':
+        eleven['model_id'] = 'eleven_flash_v2_5'
+    elif case == 'no key':
+        dialogue['env'].clear()
+    else:
+        eleven['wss_url'] = 'https://not-a-socket.example'
+    with pytest.raises(RpcError) as refused:
+        dialogue['methods']['tts.dialogue_stream'](Ctx(), {'profile_home': 'unused'})
+    assert refused.value.data['condition'] == 'tts_dialogue_unavailable'
+    assert dialogue['connects'] == []
