@@ -11,7 +11,7 @@ public struct TalkModeLayout: Equatable, Sendable {
         case phone
         /// The ring's group above the words' group.
         case stacked
-        /// The ring's group beside the words' group.
+        /// The ring's group beside the words' group, leading unless `ringIsTrailing`.
         case sideBySide
     }
 
@@ -28,7 +28,7 @@ public struct TalkModeLayout: Equatable, Sendable {
     public let ringSize: CGFloat
     /// The caption's height in lines of the caption's text style.
     public let captionLines: Int
-    /// The ring's group's length along the arrangement's axis, measured from the start of the area the bar leaves.
+    /// The first group's length along the arrangement's axis, measured from the start of the area the bar leaves.
     /// Nil sizes the group to the ring.
     public let firstGroupLength: CGFloat?
     /// The hinge zone between the groups, which neither enters. Zero off the inner display.
@@ -41,6 +41,8 @@ public struct TalkModeLayout: Equatable, Sendable {
     public let wordsSidePadding: CGFloat
     /// Space under the bottom row.
     public let bottomRowBottomMargin: CGFloat
+    /// Side by side, the words come first and the ring's group, sized to the ring, sits at the top of the second.
+    public let ringIsTrailing: Bool
 
     /// The hinge zone the Duo's inner display keeps clear, and the width of its vertical bar.
     public static let hingeZone: CGFloat = 41
@@ -58,10 +60,13 @@ public struct TalkModeLayout: Equatable, Sendable {
         let leadingBar: CGFloat = barEdge == .leading ? barWidth : 0
 
         if onInnerDisplay {
-            // The hinge runs across the middle of the window; the ring's group ends where its zone begins.
+            // The hinge runs across the middle of the window; the first group ends where its zone begins.
             let toHinge = (isLandscape ? window.width / 2 - leadingBar : window.height / 2) - hingeZone / 2
+            // Landscape keeps the ring where the outer display has it, in the half past the hinge, and puts the words
+            // in the half before it, so folding moves only the words (TAL-2920).
             return isLandscape
-                ? TalkModeLayout(.sideBySide, controls, ring: 340, lines: 4, first: toHinge, gap: hingeZone, side: 24)
+                ? TalkModeLayout(.sideBySide, controls, ring: 290, lines: 5, first: toHinge, gap: hingeZone, ringTop: 84,
+                                 side: 24, ringIsTrailing: true)
                 : TalkModeLayout(.stacked, controls, ring: 320, lines: 4, first: toHinge, gap: hingeZone, wordsTop: 34, side: 28)
         }
         if barEdge != nil {
@@ -86,7 +91,8 @@ public struct TalkModeLayout: Equatable, Sendable {
 
     private init(
         _ arrangement: Arrangement, _ controls: Controls, ring: CGFloat, lines: Int, first: CGFloat? = nil,
-        gap: CGFloat = 0, ringTop: CGFloat = 0, wordsTop: CGFloat = 0, side: CGFloat, bottom: CGFloat = 62
+        gap: CGFloat = 0, ringTop: CGFloat = 0, wordsTop: CGFloat = 0, side: CGFloat, bottom: CGFloat = 62,
+        ringIsTrailing: Bool = false
     ) {
         self.arrangement = arrangement
         self.controls = controls
@@ -98,6 +104,7 @@ public struct TalkModeLayout: Equatable, Sendable {
         wordsTopPadding = wordsTop
         wordsSidePadding = side
         bottomRowBottomMargin = bottom
+        self.ringIsTrailing = ringIsTrailing
     }
 }
 
