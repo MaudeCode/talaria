@@ -884,3 +884,19 @@ final class HostedWindowFailureImageTests: XCTestCase {
         XCTAssertTrue(inspected, "The loaded Models page was inspected")
     }
 }
+
+/// Runs `body` with only about `limit` bytes of this thread's stack left, as on an iPhone whose main thread has 1 MB
+/// where the simulator's has 8 MB. Lay out only the subject inside it, never pump the run loop.
+func withStack(left limit: Int, _ body: () -> Void) {
+    let thread = pthread_self()
+    let bottom = Int(bitPattern: pthread_get_stackaddr_np(thread)) - pthread_get_stacksize_np(thread)
+    recurse(toStackLeft: limit, above: bottom, body)
+}
+
+@inline(never)
+private func recurse(toStackLeft limit: Int, above bottom: Int, _ body: () -> Void) {
+    var marker = 0
+    let sp = withUnsafeMutablePointer(to: &marker) { Int(bitPattern: $0) }
+    if sp - bottom > limit { recurse(toStackLeft: limit, above: bottom, body) } else { body() }
+    withExtendedLifetime(marker) {}
+}

@@ -1022,7 +1022,8 @@ struct ChatView: View {
         #if DEBUG
         recordBodyEvaluation?(hasVerticalToolbar ? "toolbar.vertical" : "toolbar.horizontal")
         #endif
-        return chatLayout
+        // Erased to keep the body's stack small; see `chatWithNavigation` (TAL-2909).
+        return AnyView(chatLayout
             .onChange(of: showsEmptyTranscript,
                       initial: true) { _, isEmpty in splitFilesInspector?.reportEmptyTranscript(isEmpty) }
             .onChange(of: showsFilesInspector, initial: true) { splitFilesInspector?.reportShown(showsFilesInspector) }
@@ -1060,7 +1061,7 @@ struct ChatView: View {
                 nativeChatToolbarItem(.chatMakePrimary, from: actions)
                 nativeChatToolbarItem(.chatClose, from: actions)
                 nativeChatToolbarItem(.dismissKeyboard, from: actions)
-            }
+            })
     }
 
     @ToolbarContentBuilder
@@ -1568,7 +1569,8 @@ struct ChatView: View {
     }
 
     private var chatWithFindCommands: some View {
-        chatWithSheets
+        // Erased to keep the body's stack small; see `chatWithNavigation` (TAL-2909).
+        AnyView(chatWithSheets)
             .focusedSceneValue(\.talariaFindInChat, focusedFindAction)
             .task(id: server) {
                 let supportsFind = (try? await viewModel.client.health())?.sessionFind == true
@@ -1681,8 +1683,10 @@ struct ChatView: View {
     }
 
     // The body's modifiers in three properties: one chain of them all took the type checker seconds (TAL-2470).
+    // Each modifier stack-allocates a copy of the whole view it wraps, and the chat holds copies of this 7 KB view, so
+    // the chain overflowed the iPhone's 1 MB main stack at launch; `AnyView` boxes the chat on the heap (TAL-2909).
     private var chatWithNavigation: some View {
-        withVisibility(withSidebarChatDrop(withCompanionPage(presentedChat)))
+        withVisibility(AnyView(withSidebarChatDrop(withCompanionPage(presentedChat))))
             .onChange(of: splitFilesInspector?.secondaryChat != nil) { wasOpen, isOpen in
                 if wasOpen && !isOpen { viewModel.setCompanionPageHidden(false) }
                 reportFilesInspector()

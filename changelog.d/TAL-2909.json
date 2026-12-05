@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Talaria no longer crashes at launch when it opens a chat.",
+      "highlight": false,
+      "components": [
+        "app"
+      ]
+    }
+  ]
+}
