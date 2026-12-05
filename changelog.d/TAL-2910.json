@@ -1,0 +1,10 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Terminal and clarification buttons respond on the first click when the Web composer is expanded.",
+      "highlight": false,
+      "components": ["web"]
+    }
+  ]
+}
