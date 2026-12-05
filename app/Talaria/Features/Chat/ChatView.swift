@@ -1801,7 +1801,8 @@ struct ChatView: View {
 
     /// The full screen comes in on its own fade and rise rather than the cover's slide, and fades out before it goes:
     /// the cover is presented and dismissed without animation, and its content animates in once it is on screen.
-    private func talkFullScreenChanged(wantsFull: Bool) {
+    /// A view that appears with Talk already full, as a fold rebuilds the navigation, shows it at once (TAL-2920).
+    private func talkFullScreenChanged(wantsFull: Bool, appearing: Bool) {
         var instant = Transaction()
         instant.disablesAnimations = true
         if wantsFull {
@@ -1811,6 +1812,7 @@ struct ChatView: View {
                 return
             }
             talkBarEdge = observedVerticalToolbarEdge
+            if appearing { talkFullShown = true }
             withTransaction(instant) { talkFullPresented = true }
         } else if talkFullPresented {
             talkFullShown = false
@@ -1851,7 +1853,9 @@ struct ChatView: View {
 
     private var chatWithSheets: some View {
         chatWithNavigation
-            .onChange(of: talkWantsFull, initial: true) { _, wantsFull in talkFullScreenChanged(wantsFull: wantsFull) }
+            .onChange(of: talkWantsFull, initial: true) { previous, wantsFull in
+                talkFullScreenChanged(wantsFull: wantsFull, appearing: previous == wantsFull)
+            }
             .onChange(of: talkFullPresented) { _, presented in talk.fullScreenIsOnScreen = presented }
             .onChange(of: isTalkHere) { wasHere, isHere in talkActivityChanged(wasHere: wasHere, isHere: isHere) }
             .task {
