@@ -29,6 +29,32 @@ describe('display text without audio tags', () => {
     expect(stripAudioTags(text)).toBe(text)
   })
 
+  it('stays linear on long adversarial text, which /api/speech/prepare accepts from any signed-in user', () => {
+    const fill = (seg: string, size: number): string => seg.repeat(Math.ceil(size / seg.length)).slice(0, size)
+    const ascendingTicks = (size: number): string => {
+      let text = ''
+      for (let i = 1; text.length < size; i += 1) text += `${'`'.repeat(i)}a`
+      return `${text.slice(0, size)} [aa]`
+    }
+    const inputs = (size: number): string[] => [
+      ascendingTicks(size), `${' '.repeat(size)}x[aa]`, fill('[aa] ', size), fill('`a` [aa] ', size), fill('[a', size), fill('x\t[aa]', size),
+      `${fill('`a ', size)}[aa]`, `\`\`\`\n${fill('[aa] ', size)}`, `${fill('[ref]: x\n', size / 2)}${fill('[ref] ', size / 2)}`,
+    ]
+    // This thread's CPU time in milliseconds, compared between a full and a quarter-size input: a linear scan grows about
+    // four times, a quadratic one about sixteen, whatever the host's speed (the TAL-1834 pattern in redact.test.ts).
+    const cost = (text: string): number => {
+      const started = process.threadCpuUsage()
+      stripAudioTags(text)
+      const { user, system } = process.threadCpuUsage(started)
+      return (user + system) / 1000
+    }
+    const quarters = inputs(50_000)
+    inputs(200_000).forEach((text, i) => {
+      const quarterCost = cost(quarters[i]!)
+      expect(cost(text), text.slice(0, 40)).toBeLessThan(8 * quarterCost + 100)
+    })
+  })
+
   it('keeps the indentation of code that opens a reply when a tag elsewhere goes', () => {
     expect(splitDisplayText('[sighs]\n\n    const a = [ok]\n\nThere.')[0]).toBe('    const a = [ok]\n\nThere.')
   })

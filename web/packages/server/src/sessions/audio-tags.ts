@@ -5,10 +5,11 @@
 import { codeRanges, inCode } from './merge.js'
 
 /**
- * One tag, with the spaces around it: 2–40 lowercase letters, spaces, hyphens or apostrophes in brackets. Never a Markdown
+ * One tag, with the spaces after it: 2–40 lowercase letters, spaces, hyphens or apostrophes in brackets. Never a Markdown
  * link (`[text](url)`, `[text][ref]`, `[ref]: url`), a wiki link (`[[note]]`), an escaped bracket or a task box (`[ ]`, `[x]`).
+ * Every part is bounded or anchored, so a scan stays linear in the text (`stripRange` finds the spaces before a tag).
  */
-const TAG = /([ \t]*)(?<![[\]\\])\[(?=[a-z' -]*[a-z])([a-z' -]{2,40})\](?![([\]:])([ \t]*)/g
+const TAG = /(?<![[\]\\])\[(?=[a-z' -]{0,39}[a-z])([a-z' -]{2,40})\](?![([\]:])([ \t]*)/g
 /** Reference-link definitions: their labels stay where the text uses them as `[label]`. */
 const DEFINITION = /^ {0,3}\[([^\]\n]+)\]:/gm
 /** An indented code line: four spaces or a tab. */
@@ -17,21 +18,31 @@ const INDENTED = /^(?: {4}|\t)/
 const OPEN_TAG = /[ \t]*\[[a-z' -]{0,40}(?:\][ \t]*)?$/
 const CLOSING = /[\n.,!?;:)…]/
 
-/** `text` without the audio tags that start in `[from, to)` outside Markdown code, the spaces they leave collapsed. */
+/**
+ * `text` without the audio tags that start in `[from, to)` outside Markdown code (`code`, sorted by start), the spaces they
+ * leave collapsed. One pass: tags, code ranges and line starts are all visited in order.
+ */
 function stripRange(text: string, from: number, to: number, code: [number, number][]): string {
   let out = ''
   let cursor = from
+  let range = 0
+  let scanned = from
+  let lineStart = text.lastIndexOf('\n', from - 1) + 1
   const defined = new Set([...text.matchAll(DEFINITION)].map((d) => d[1]!.toLowerCase()))
   TAG.lastIndex = from
   for (let m = TAG.exec(text); m && m.index + m[0].length <= to; m = TAG.exec(text)) {
-    const lead = m[1]!
-    const line = text.slice(text.lastIndexOf('\n', m.index) + 1)
-    if (inCode(code, m.index + lead.length) || defined.has(m[2]!) || INDENTED.test(line)) continue
-    const before = text[m.index - 1]
+    let start = m.index
+    while (start > cursor && (text[start - 1] === ' ' || text[start - 1] === '\t')) start -= 1
+    for (; scanned < start; scanned += 1) if (text[scanned] === '\n') lineStart = scanned + 1
+    while (range < code.length && code[range]![1] <= m.index) range += 1
+    const inCode = range < code.length && code[range]![0] <= m.index
+    if (inCode || defined.has(m[1]!) || INDENTED.test(text.slice(lineStart, lineStart + 4))) continue
+    const lead = text.slice(start, m.index)
+    const before = text[start - 1]
     const after = text[m.index + m[0].length]
     // Line start: the indentation stays. Before punctuation, a line end or a space a delta already released: none. Between words: one.
-    const gap = before === undefined || before === '\n' ? lead : after === undefined || CLOSING.test(after) || before === ' ' || before === '\t' ? '' : lead || m[3] ? ' ' : ''
-    out += text.slice(cursor, m.index) + gap
+    const gap = before === undefined || before === '\n' ? lead : after === undefined || CLOSING.test(after) || before === ' ' || before === '\t' ? '' : lead || m[2] ? ' ' : ''
+    out += text.slice(cursor, start) + gap
     cursor = m.index + m[0].length
   }
   return out + text.slice(cursor, to)
@@ -76,7 +87,7 @@ export class AudioTagStream {
   private code(): [number, number][] {
     const code = codeRanges(this.raw)
     for (const tick of this.raw.matchAll(/`+/g)) {
-      if (!inCode(code, tick.index) && !this.raw.includes('\n\n', tick.index)) return [...code, [tick.index, this.raw.length]]
+      if (!inCode(code, tick.index) && !this.raw.includes('\n\n', tick.index)) return [...code, [tick.index, this.raw.length] as [number, number]].sort((a, b) => a[0] - b[0])
     }
     return code
   }
