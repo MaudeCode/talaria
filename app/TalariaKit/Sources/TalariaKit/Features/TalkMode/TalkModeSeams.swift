@@ -136,9 +136,15 @@ public enum TalkSpeechStream: Sendable {
 /// A player fed audio while it plays: the speech stream's MP3 parts.
 @MainActor
 public protocol TalkStreamingAudioPlaying: ListenAudioPlaying {
+    /// Whether the reply has audio queued, including any currently playing audio.
+    var hasBufferedAudio: Bool { get }
     func append(_ data: Data)
     /// No more audio follows; `onFinish` runs once what arrived has played.
     func finishInput()
+}
+
+public extension TalkStreamingAudioPlaying {
+    var hasBufferedAudio: Bool { true }
 }
 
 /// The Talk mode audio session: `.playAndRecord` with `.voiceChat` while active, restored on exit.

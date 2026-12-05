@@ -133,6 +133,24 @@ final class TalkModeControllerTests: XCTestCase {
         XCTAssertTrue(speech.readAloudTexts.isEmpty)
     }
 
+    func testCheckinSpeaksInALiveReplyGapAndYieldsToMoreAudio() async throws {
+        speech.serverAudio = Data("check-in".utf8)
+        let reply = try await speakStreamedReply()
+        reply.hasBufferedAudio = false
+
+        controller.receiveCheckin(sessionID: "session-1", text: "I’m still checking the timetable.")
+        try await waitUntil { self.controller.caption == "I’m still checking the timetable." }
+        let checkin = try XCTUnwrap(dataPlayers.first?.player)
+        XCTAssertEqual(checkin.playCount, 1)
+        XCTAssertEqual(conversation.played.count, 1, "The live reply remains the conversation's player")
+
+        speech.yield("reply continued")
+        try await waitUntil { reply.parts.count == 2 }
+        XCTAssertEqual(checkin.stopCount, 1)
+        XCTAssertEqual(reply.stopCount, 0)
+        XCTAssertEqual(controller.caption, "Hello")
+    }
+
     func testAPauseAsLongAsTheEndOfSpeechTimeSendsTheTurnAndAShorterOneDoesNot() async throws {
         try await startListening()
         XCTAssertEqual(speech.warmCount, 1)

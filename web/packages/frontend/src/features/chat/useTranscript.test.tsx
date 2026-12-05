@@ -379,7 +379,7 @@ it('refreshes idle notice detail and retires the viewed-session feed on session 
   vi.mocked(api.fetchSession).mockImplementation((sid) => Promise.resolve({ session: sessionFixture({ session_id: sid, notices: [{ key: 'plugin', level: 'info', text: 'Plugin finished', expires_at: null }] }) }))
   const { result, rerender, unmount } = historyHook()
   const open = vi.mocked(feeds.openSessionStream)
-  expect(open).toHaveBeenCalledWith('history', expect.any(Object), 241)
+  expect(open).toHaveBeenCalledWith('history', expect.any(Object), 241, false)
   const first = open.mock.calls[0]![1]
   const closed = open.mock.results[0]!.value.close
   act(() => { first.onEvent({ event: 'session-updated', data: { session_id: 'history' } }) })

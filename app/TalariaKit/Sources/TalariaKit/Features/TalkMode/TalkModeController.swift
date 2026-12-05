@@ -30,7 +30,7 @@ public final class TalkModeController {
     public var level: Double {
         switch state {
         case .listening: min(1, max(0, recognizer?.talkInputLevel ?? 0))
-        case .speaking: Double(min(1, max(0, activePlayer?.level ?? 0)))
+        case .speaking: Double(min(1, max(0, (gapCheckinPlayer ?? activePlayer)?.level ?? 0)))
         case .thinking, .muted: 0
         }
     }
@@ -67,6 +67,8 @@ public final class TalkModeController {
     @ObservationIgnored private var checkinID: UUID?
     @ObservationIgnored private var checkinResume: TalkModeState?
     @ObservationIgnored private var checkinPreviousCaption = ""
+    @ObservationIgnored private var checkinReplyText: String?
+    @ObservationIgnored private var gapCheckinPlayer: (any ListenAudioPlaying)?
     @ObservationIgnored private var wakeups: [(streamID: String, turnID: String)] = []
     @ObservationIgnored private var seenWakeups: Set<String> = []
     @ObservationIgnored private var heardSpeech = false
@@ -346,7 +348,7 @@ public final class TalkModeController {
                 do {
                     for try await part in parts {
                         guard let self, self.generation == generation else { return }
-                        if !started { self.stopCheckin() }
+                        self.stopCheckin()
                         player.append(part)
                         if !started {
                             started = true
@@ -390,6 +392,7 @@ public final class TalkModeController {
         thinkingTone.stop()
         let started = conversation.playTalkAudio(player) { [weak self] in
             guard let self, self.generation == generation else { return }
+            self.stopCheckin()
             self.activePlayer = nil
             guard !player.didFail else { return self.end(.failed(Self.playbackFailure)) }
             Task { await self.listenAfterTurn(generation) }
@@ -514,7 +517,7 @@ public final class TalkModeController {
     private func conversationChanged() {
         guard isActive, let conversation else { return }
         followCheckins(at: conversation.talkEventsURL)
-        if state == .thinking || checkinResume == .thinking, conversation.talkReplyText?.isEmpty == false { stopCheckin() }
+        if checkinID != nil, let reply = conversation.talkReplyText, !reply.isEmpty, reply != checkinReplyText { stopCheckin() }
         if state == .speaking, checkinResume == nil, let reply = conversation.talkReplyText, reply != caption { caption = reply }
         if conversation.talkNeedsAttention != isPausedForAttention {
             conversation.talkNeedsAttention ? pauseForAttention() : resumeAfterAttention()
@@ -606,7 +609,10 @@ public final class TalkModeController {
 
     private var canPlayCheckin: Bool {
         guard isActive, !isPausedForAttention, let recognizer else { return false }
-        guard state == .thinking || state == .listening else { return false }
+        if state == .speaking {
+            guard let stream = activePlayer as? any TalkStreamingAudioPlaying,
+                  !stream.hasBufferedAudio, conversation?.talkTurnIsRunning == true else { return false }
+        } else if state == .muted { return false }
         if state == .listening, heardSpeech || !recognizer.talkTranscript.isEmpty { return false }
         if state == .thinking, conversation?.talkReplyText?.isEmpty == false { return false }
         return recognizer.talkInputLevel < Self.voiceThreshold
@@ -617,6 +623,7 @@ public final class TalkModeController {
               let conversation, conversation.talkSessionID == sessionID else { return }
         let id = UUID()
         checkinID = id
+        checkinReplyText = conversation.talkReplyText
         let speech = conversation.talkSpeech
         checkinTask = Task { [weak self] in
             guard let self else { return }
@@ -640,7 +647,13 @@ public final class TalkModeController {
             _ = bargeInDetector?.sample(at: bargeInTime, level: roomLevel)
         }
         thinkingTone.stop()
-        activePlayer = player
+        let liveReply = checkinResume == .speaking
+        if liveReply {
+            player.rate = activePlayer?.rate ?? 1
+            gapCheckinPlayer = player
+        } else {
+            activePlayer = player
+        }
         bargeInDetector?.playbackStarted(at: bargeInTime)
         state = .speaking
         caption = text
@@ -651,17 +664,30 @@ public final class TalkModeController {
             self.stopCheckin(stopAudio: false)
             if shouldListen { self.resumeListening() }
         }
-        if !conversation.playTalkAudio(player, onFinish: finish) { finish() }
+        if liveReply {
+            // Keep the conversation's streaming player and its queued reply under the existing Listen owner.
+            player.onFinish = finish
+            player.prepareToPlay()
+            if !player.play() { finish() }
+        } else if !conversation.playTalkAudio(player, onFinish: finish) { finish() }
     }
 
     private func stopCheckin(stopAudio: Bool = true) {
+        guard checkinID != nil else { return }
         checkinTask?.cancel()
         checkinTask = nil
         checkinID = nil
+        checkinReplyText = nil
         guard let resume = checkinResume else { return }
         checkinResume = nil
-        if stopAudio { conversation?.stopTalkAudio() }
-        activePlayer = nil
+        if let clip = gapCheckinPlayer {
+            gapCheckinPlayer = nil
+            clip.onFinish = nil
+            if stopAudio { clip.stop() }
+        } else {
+            if stopAudio { conversation?.stopTalkAudio() }
+            activePlayer = nil
+        }
         state = resume
         caption = checkinPreviousCaption
         captionIsDimmed = resume == .thinking
