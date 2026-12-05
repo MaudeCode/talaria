@@ -502,6 +502,7 @@
 		2711E0000000000000000002 /* EphemeralDefaults.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2711E0000000000000000001 /* EphemeralDefaults.swift */; };
 		AC7D8D40DE8FDF034F4AF1B1 /* OIDCWebAuthenticationPresenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1802698531BE592793E1EF9 /* OIDCWebAuthenticationPresenter.swift */; };
 		3D4F1093C37475450D78C02A /* AppIconChoice+Current.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4F9EB4168ADAD8328E21CCDF /* AppIconChoice+Current.swift */; };
+		E22690000000000000000101 /* CarPlayScene.swift in Sources */ = {isa = PBXBuildFile; fileRef = E22690000000000000000100 /* CarPlayScene.swift */; };
 		73701D8B13BB6F8E3CD6CF2E /* PlatformBridges.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03B991E0F7EBDCC6AF82339A /* PlatformBridges.swift */; };
 		6C03FE55FB0C79E5642739A5 /* CustomHeaderAPIClientInjectionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36CE849170EE288153088D77 /* CustomHeaderAPIClientInjectionTests.swift */; };
 /* End PBXBuildFile section */
@@ -998,6 +999,7 @@
 		2711E0000000000000000001 /* EphemeralDefaults.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = EphemeralDefaults.swift; path = "../TalariaKit/Tests/TalariaKitTests/Support/EphemeralDefaults.swift"; sourceTree = "<group>"; };
 		C1802698531BE592793E1EF9 /* OIDCWebAuthenticationPresenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OIDCWebAuthenticationPresenter.swift; sourceTree = "<group>"; };
 		4F9EB4168ADAD8328E21CCDF /* AppIconChoice+Current.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppIconChoice+Current.swift"; sourceTree = "<group>"; };
+		E22690000000000000000100 /* CarPlayScene.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CarPlayScene.swift; sourceTree = "<group>"; };
 		03B991E0F7EBDCC6AF82339A /* PlatformBridges.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlatformBridges.swift; sourceTree = "<group>"; };
 		36CE849170EE288153088D77 /* CustomHeaderAPIClientInjectionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CustomHeaderAPIClientInjectionTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -1068,6 +1070,7 @@
 				1A2B3C4D5E6F7000000000C2 /* Models */,
 				1A2B3C4D5E6F7000000000C3 /* Features */,
 				1A2B3C4D5E6F700000000033 /* Resources */,
+				E22690000000000000000100 /* CarPlayScene.swift */,
 				03B991E0F7EBDCC6AF82339A /* PlatformBridges.swift */,
 			);
 			path = Talaria;
@@ -1920,6 +1923,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				E22690000000000000000101 /* CarPlayScene.swift in Sources */,
 				73701D8B13BB6F8E3CD6CF2E /* PlatformBridges.swift in Sources */,
 				3D4F1093C37475450D78C02A /* AppIconChoice+Current.swift in Sources */,
 				AC7D8D40DE8FDF034F4AF1B1 /* OIDCWebAuthenticationPresenter.swift in Sources */,

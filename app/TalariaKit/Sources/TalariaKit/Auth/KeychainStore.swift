@@ -56,6 +56,10 @@ public struct KeychainStore: KeychainStoring {
             .accessibility(.afterFirstUnlockThisDeviceOnly)
     }
 
+    /// Every item's `kSecAttrAccessible` class. After first unlock, so CarPlay and background work read them while the
+    /// iPhone stays locked (TAL-2269); every item has used it since the first release, so none needs migrating.
+    var accessibilityClass: String { keychain.accessibility.rawValue }
+
     public func save(_ value: String, forKey key: Key) throws {
         try keychain.set(value, key: key.rawValue)
     }

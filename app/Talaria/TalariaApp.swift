@@ -424,6 +424,11 @@ struct TalariaApp: App {
             list.paintCachedStateIfEmpty(modelContext: context)
             return await refresh.reload(list, in: context)
         }
+        // CarPlay talks to the signed-in server, with or without a window (TAL-2269).
+        CarPlaySceneDelegate.signedInServer = {
+            guard authManager.pendingReauthentication == nil, case .loggedIn(let server) = authManager.state else { return nil }
+            return server
+        }
         // A fixture launch starts from synthetic state, so it never offers this device's update.
         #if DEBUG
         _whatsNew = State(initialValue: WhatsNewPresenter(pending: usesUITestFixture ? nil : WhatsNewAnnouncement.pending()))
