@@ -7,6 +7,7 @@ import { FakeSidecar } from '../sidecar/fake.js'
 import { bootTestServer, type TestServer } from '../test/harness.js'
 import type { StreamChannel } from '../sessions/streams.js'
 import { AudioTagStream } from '../sessions/audio-tags.js'
+import { SpeechSegmenter } from './speech-stream.js'
 
 type Json = Record<string, unknown>
 const fixture = JSON.parse(readFileSync(join(import.meta.dirname, '../../../../../contracts/fixtures/speech-stream.json'), 'utf8')) as Record<'speech_stream_unsupported' | 'no_live_turn' | 'speech_stream_limit', Json>
@@ -498,4 +499,19 @@ it('a request past the two-stream limit opens no dialogue stream (TAL-2907)', as
   for (const run of runs.slice(0, 2)) await run.emit('done', { session: {} })
   expect((await Promise.all(open)).map((res) => res.status)).toEqual([204, 204])
   await Promise.all(runs.map((run) => run.close()))
+})
+
+it('starts speaking at the first long enough clause, outside code, then keeps whole sentences (TAL-2921)', () => {
+  const said: string[] = []
+  const segmenter = new SpeechSegmenter((text) => said.push(text))
+  segmenter.push('Sure, ')
+  expect(said).toEqual([])
+  segmenter.push('tomorrow you have three things, standup at nine, lunch at noon. Then the dentist.')
+  segmenter.seal()
+  expect(said).toEqual(['Sure, tomorrow you have three things,', 'standup at nine, lunch at noon. Then the dentist.'])
+
+  const code: string[] = []
+  const fenced = new SpeechSegmenter((text) => code.push(text))
+  fenced.push('```\nconst values = [first, second, third, fourth] ')
+  expect(code).toEqual([])
 })

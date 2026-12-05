@@ -26,6 +26,10 @@ export const SPEECH_IN_FLIGHT = 2
 const LIVE_POLL_MS = 1000
 /** A sentence end: terminal punctuation (with closing quotes, brackets or emphasis) before whitespace, or a line break. */
 const SENTENCE_END = /[.!?…。！？]+["'”’)\]*_]*(?=\s)|\n+/g
+/** A clause end: a comma, semicolon, colon or dash before whitespace. */
+const CLAUSE_END = /[,;:—–、，；：](?=\s)/g
+/** TAL-2921: the first segment, the one the listener waits on, may end at a clause once it is this long. */
+export const FIRST_CLAUSE_MIN_CHARS = 24
 
 /**
  * Cuts streamed prose into speech segments: the first at its first sentence end, later ones grouping sentences up to
@@ -56,16 +60,26 @@ export class SpeechSegmenter {
     this.flush()
   }
 
-  /** Where the buffer's first complete sentence ends, outside a code fence; 0 when none is complete yet. */
+  /**
+   * Where the buffer's first complete sentence ends, outside a code fence; for the first segment, its first clause
+   * once that is long enough, if sooner. 0 when none is complete yet.
+   */
   private cut(): number {
-    for (const match of this.buffer.matchAll(SENTENCE_END)) {
-      const end = match.index + match[0].length
-      if (fences(this.buffer.slice(0, end)) % 2 === 0) return end
-    }
+    const ends = [this.firstEnd(SENTENCE_END, 0), this.first ? this.firstEnd(CLAUSE_END, FIRST_CLAUSE_MIN_CHARS) : 0]
+      .filter((end) => end > 0)
+    if (ends.length) return Math.min(...ends)
     const cap = fences(this.buffer) % 2 ? SPEECH_RUN_CAP * 8 : SPEECH_RUN_CAP
     if (this.buffer.length <= cap) return 0
     const space = this.buffer.lastIndexOf(' ', cap)
     return space > 0 ? space + 1 : cap
+  }
+
+  private firstEnd(pattern: RegExp, min: number): number {
+    for (const match of this.buffer.matchAll(pattern)) {
+      const end = match.index + match[0].length
+      if (end >= min && fences(this.buffer.slice(0, end)) % 2 === 0) return end
+    }
+    return 0
   }
 
   private flush(): void {
