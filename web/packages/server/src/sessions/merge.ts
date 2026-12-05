@@ -17,6 +17,7 @@ import { toolResultMedia, toolScreenshotMedia, type MediaProjection } from '../w
 import { attachmentKind } from '../workspace/upload.js'
 import { codeExcerpt, DATA_URL_RE, decidedEditDiff, decisionReviewRef, humanControlRows, outboundDraftRef, outcomeValue, pageExcerpt, proposalRef, readFileView, resultAnalysisView, resultLinksView, resultPagesView, searchFilesView, showBlockRef, terminalRef, toolArgs, toolCallOutcome, toolEditDiff, toolName, toolPresentation, toolRowsView, toolTextRows } from './tool-display.js'
 import { sourceKind } from './source-kind.js'
+import { stripAudioTags } from './audio-tags.js'
 
 const TOOL_RESULT_SNIPPET_MAX = 4000
 // Python `_TOOL_ARG_CONTENT_KEYS`: file bodies, commands, and patch text keep up to the content cap; incidental args cut at 120.
@@ -1371,12 +1372,12 @@ export function journalOutputRows(events: JournalEvent[], turnId: string): { row
 const DSML = '(?:\\s*｜\\s*DSML\\s*[｜|]\\s*)?'
 
 /** Markdown code (fenced blocks, an unclosed one running to the end, and inline spans): markup written there is literal. */
-function codeRanges(text: string): [number, number][] {
+export function codeRanges(text: string): [number, number][] {
   const code = /^ {0,3}(`{3,}|~{3,})[^\n]*(?:\n[\s\S]*?(?:\n {0,3}\1[^\n]*(?=\n|$)|(?![\s\S]))|(?![\s\S]))|(`+)(?!`)(?:[^\n]|\n(?!\n))*?(?<!`)\2(?!`)/gm
   return [...text.matchAll(code)].map((m) => [m.index, m.index + m[0].length])
 }
 
-const inCode = (code: [number, number][], at: number) => code.some(([from, to]) => at >= from && at < to)
+export const inCode = (code: [number, number][], at: number): boolean => code.some(([from, to]) => at >= from && at < to)
 
 /** `re` matches removed, except the ones that start inside Markdown code. */
 function removeOutsideCode(text: string, re: RegExp): string {
@@ -1407,11 +1408,22 @@ function thinkClose(open: string): RegExp {
 }
 
 /**
- * Split assistant text into its visible prose and its inline thinking: every `<think>`, `<thinking>`,
- * `<|channel|>thought` and `<|turn|>thinking` block anywhere in the text, an unterminated one running to the end.
- * A tag written inside Markdown code is prose. Tool-call XML leaves both halves; both come back trimmed.
+ * Split assistant text into its visible prose and its inline thinking (`splitInlineThinking`), the prose without
+ * ElevenLabs audio tags (TAL-2903): what every client shows of a reply.
  */
 export function splitDisplayText(text: string): [string, string] {
+  const [prose, thinking] = splitInlineThinking(text)
+  const shown = stripAudioTags(prose)
+  return [shown === prose ? prose : shown.replace(/^\s+/, '').trimEnd(), thinking]
+}
+
+/**
+ * Split assistant text into its prose and its inline thinking: every `<think>`, `<thinking>`,
+ * `<|channel|>thought` and `<|turn|>thinking` block anywhere in the text, an unterminated one running to the end.
+ * A tag written inside Markdown code is prose. Tool-call XML leaves both halves; both come back trimmed. The stored
+ * prose a settled turn keeps: audio tags stay for the voice.
+ */
+export function splitInlineThinking(text: string): [string, string] {
   const code = codeRanges(text)
   let content = ''
   const reasoning: string[] = []

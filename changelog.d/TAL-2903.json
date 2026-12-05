@@ -1,0 +1,14 @@
+{
+  "entries": [
+    {
+      "category": "Added",
+      "summary": "Talk mode can speak with emotion: choose ElevenLabs v4 or v4 Turbo in Settings › Speech and the assistant whispers, laughs or sounds annoyed where it fits, without the cues ever showing in the chat.",
+      "highlight": false,
+      "announce": false,
+      "components": [
+        "app",
+        "web"
+      ]
+    }
+  ]
+}

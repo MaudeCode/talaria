@@ -10,6 +10,13 @@ import type { Session } from './session.js'
 import { BACKGROUND_TURN_PROMPT } from './background-updates.js'
 import { VALID_REASONING_EFFORTS } from '../providers/tables.js'
 import { str } from '../util.js'
+import { speechSupportsAudioTags } from '../tools/speech-voice.js'
+
+/** TAL-2903: a spoken turn on a profile whose voice performs ElevenLabs audio tags may write them; clients never show them. */
+export const AUDIO_TAG_PROMPT = `Spoken reply:
+- This reply is spoken aloud by an expressive voice.
+- You may put ElevenLabs audio tags in square brackets, such as [whispers], [laughs], [sarcastic] or [angry], right before the words they colour.
+- Use them sparingly, only where they add to the delivery, and never inside code.`
 
 export const WEBUI_PROGRESS_PROMPT = `WebUI progress guidance:
 - Match the normal Hermes messaging style, but do not let long tool-running WebUI turns appear silent.
@@ -134,14 +141,15 @@ export function deliveryContextPrompt(config: Config, hermesHome: string, homeDi
   return lines.join('\n')
 }
 
-/** Python `_webui_ephemeral_system_prompt`: personality, surface context, progress guidance, delivery context. */
-export function webuiEphemeralSystemPrompt(opts: { config: Config; personalityPrompt: string | null; sessionId: string; profile: string | null; workspace: string; hermesHome: string; homeDisplay: string; background?: boolean }): string {
+/** Python `_webui_ephemeral_system_prompt`: personality, surface context, progress guidance, delivery context; TAL-2903: audio tags on a spoken turn. */
+export function webuiEphemeralSystemPrompt(opts: { config: Config; personalityPrompt: string | null; sessionId: string; profile: string | null; workspace: string; hermesHome: string; homeDisplay: string; background?: boolean; voiceTurn?: boolean }): string {
   const parts: string[] = []
   if (opts.personalityPrompt) parts.push(opts.personalityPrompt.trim())
   parts.push(surfaceContextPrompt({ source: 'webui', profile: opts.profile, workspace: opts.workspace }))
   parts.push(WEBUI_PROGRESS_PROMPT)
   parts.push(deliveryContextPrompt(opts.config, opts.hermesHome, opts.homeDisplay))
   if (opts.background) parts.push(BACKGROUND_TURN_PROMPT)
+  if (opts.voiceTurn && speechSupportsAudioTags(opts.config)) parts.push(AUDIO_TAG_PROMPT)
   // Keep per-chat identity last so opt-in users still share the preceding prompt cache prefix.
   if (['true', 'yes', 'on', '1'].includes(str(dict(opts.config.webui).pass_session_id).trim().toLowerCase())) {
     parts.push(`WebUI session:\n- Session ID: ${contextValue(opts.sessionId)}`)

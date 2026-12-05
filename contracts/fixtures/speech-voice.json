@@ -7,8 +7,8 @@
     "voice_supported": true,
     "voice_id": "synthetic-voice-1",
     "voice_name": "Rachel",
-    "model_id": "eleven_flash_v2_5",
-    "model_options": [{ "id": "eleven_flash_v2_5", "label": "Flash v2.5", "fastest": true }, { "id": "eleven_multilingual_v2", "label": "Multilingual v2", "fastest": false }],
+    "model_id": "eleven_v4_turbo",
+    "model_options": [{ "id": "eleven_v4_turbo", "label": "v4 Turbo", "fastest": true }, { "id": "eleven_v4", "label": "v4", "fastest": false }, { "id": "eleven_multilingual_v2", "label": "Multilingual v2", "fastest": false }],
     "voice_search_available": true,
     "voice_filters": {
       "gender": ["female", "male", "neutral"],

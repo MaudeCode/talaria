@@ -18,7 +18,7 @@ const ELEVEN: SpeechVoice = {
   provider: 'elevenlabs', providers: [{ id: 'edge', label: 'Edge TTS' }, { id: 'elevenlabs', label: 'ElevenLabs' }], key_supported: true, key_set: true, voice_supported: true,
   voice_id: 'voice-a', voice_name: 'Adam', model_id: 'eleven_multilingual_v2', voice_search_available: true,
   voice_filters: { gender: ['female'], age: [], language: [] },
-  model_options: [{ id: 'eleven_flash_v2_5', label: 'Flash v2.5', fastest: true }, { id: 'eleven_multilingual_v2', label: 'Multilingual v2', fastest: false }],
+  model_options: [{ id: 'eleven_v4_turbo', label: 'v4 Turbo', fastest: true }, { id: 'eleven_v4', label: 'v4', fastest: false }, { id: 'eleven_multilingual_v2', label: 'Multilingual v2', fastest: false }],
 }
 const page = (ids: string[], next: string | null): SpeechVoices => ({ voices: ids.map((id) => ({ voice_id: id, name: `Voice ${id}`, detail: `About ${id}`, preview_url: `https://cdn.example/${id}.mp3` })), next_page: next })
 
@@ -48,7 +48,7 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.mocked(showErrorToast).mo
 describe('Assistant voice (TAL-2854)', () => {
   it.each([
     ['Engine', 'Edge TTS', 'ElevenLabs', { provider: 'edge' }],
-    ['Model', 'Flash v2.5, fastest for Talk mode', 'Multilingual v2', { model_id: 'eleven_flash_v2_5' }],
+    ['Model', 'v4 Turbo, fastest for Talk mode', 'Multilingual v2', { model_id: 'eleven_v4_turbo' }],
   ])('shows the new %s at once and restores the confirmed one when the server refuses', async (name, option, confirmed, patch) => {
     const write = deferred<SpeechVoice>()
     vi.mocked(api.setSpeechVoice).mockReturnValue(write.promise)
@@ -65,18 +65,18 @@ describe('Assistant voice (TAL-2854)', () => {
     const write = deferred<SpeechVoice>()
     vi.mocked(api.setSpeechVoice).mockReturnValue(write.promise)
     renderGroup(ELEVEN)
-    await choose('Model', 'Flash v2.5, fastest for Talk mode')
+    await choose('Model', 'v4 Turbo, fastest for Talk mode')
     // The server saved the model, then its answer was lost; the read that decides is still on its way.
     const read = deferred<SpeechVoice>()
     vi.mocked(api.fetchSpeechVoice).mockReturnValue(read.promise)
     write.reject(new ApiError({ kind: 'http', status: 503, path: '/api/speech/voice', message: 'unavailable' }))
     await vi.waitFor(() => { expect(api.fetchSpeechVoice).toHaveBeenCalledTimes(2) })
     const model = screen.getByRole('combobox', { name: 'Model' })
-    expect(model).toHaveTextContent('Flash v2.5, fastest for Talk mode')
+    expect(model).toHaveTextContent('v4 Turbo, fastest for Talk mode')
     expect(showErrorToast).toHaveBeenCalledOnce()
-    read.resolve({ ...ELEVEN, model_id: 'eleven_flash_v2_5' })
+    read.resolve({ ...ELEVEN, model_id: 'eleven_v4_turbo' })
     await vi.waitFor(() => { expect(api.fetchSpeechVoice).toHaveBeenCalledTimes(2) })
-    expect(model).toHaveTextContent('Flash v2.5, fastest for Talk mode')
+    expect(model).toHaveTextContent('v4 Turbo, fastest for Talk mode')
   })
 
   it('shows an engine the profile does not name as not set, with no sample to play', async () => {
@@ -153,14 +153,14 @@ describe('Assistant voice (TAL-2854)', () => {
     const first = deferred<SpeechVoice>()
     vi.mocked(api.setSpeechVoice).mockReturnValueOnce(first.promise).mockImplementation(() => Promise.resolve(ELEVEN))
     renderGroup({ ...ELEVEN, voice_search_available: false })
-    await choose('Model', 'Flash v2.5, fastest for Talk mode')
+    await choose('Model', 'v4 Turbo, fastest for Talk mode')
     await choose('Model', 'Multilingual v2')
     const field = screen.getByRole('textbox', { name: 'Voice' })
     await userEvent.clear(field)
     await userEvent.type(field, 'typed-voice{Enter}')
-    first.resolve({ ...ELEVEN, model_id: 'eleven_flash_v2_5' })
+    first.resolve({ ...ELEVEN, model_id: 'eleven_v4_turbo' })
     await vi.waitFor(() => { expect(api.setSpeechVoice).toHaveBeenCalledTimes(3) })
-    expect(vi.mocked(api.setSpeechVoice).mock.calls.map(([patch]) => patch)).toEqual(expect.arrayContaining([{ model_id: 'eleven_flash_v2_5' }, { model_id: 'eleven_multilingual_v2' }, { voice_id: 'typed-voice' }]))
+    expect(vi.mocked(api.setSpeechVoice).mock.calls.map(([patch]) => patch)).toEqual(expect.arrayContaining([{ model_id: 'eleven_v4_turbo' }, { model_id: 'eleven_multilingual_v2' }, { voice_id: 'typed-voice' }]))
   })
 
   it('takes a typed voice ID when the Agent cannot search voices', async () => {

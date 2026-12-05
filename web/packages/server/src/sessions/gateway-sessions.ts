@@ -41,6 +41,7 @@ import { outsideWorkspace, pathCompletionItems, pathCompletionWord } from './pat
 import { deriveTodoState, normalizeTodoSnapshot, type PlanProgress } from './todo.js'
 import { catalogNames, offeredMove, ownerConnection, settledConnection, type ConnectorMove } from '../tools/connectors.js'
 import type { OwnerCompletionRun } from './notify/alerts.js'
+import { AudioTagStream } from './audio-tags.js'
 
 type Row = Record<string, unknown>
 interface Target { sid: string; profile: string; home: string; key: string }
@@ -1630,7 +1631,14 @@ export class GatewaySessions {
         return show.value
       }
       const calls = registry.liveToolCalls.get(watch.stream)!
+      // TAL-2903: streamed prose leaves without audio tags, as a direct turn's does.
+      let audioTags = new AudioTagStream()
       const put = async (event: string, data: Row): Promise<Row> => {
+        let shown = data
+        for (const [name, frame] of audioTags.frames(event, data)) shown = await publish(name, frame)
+        return shown
+      }
+      const publish = async (event: string, data: Row): Promise<Row> => {
         let safe = event === 'tool' || event === 'tool_complete' ? publicToolFrame(data, this.deps.redactEnabled()) : event === 'connect_card' ? data : redactNestedMessageContainers(data, this.deps.redactEnabled()) as Row
         if (data.session) safe = { ...safe, session: keepConnection(safe.session as Row, data.session as Row) }
         // Progress is ephemeral, just like direct turns; a reload gets the channel's latest value after journal replay.
@@ -1643,7 +1651,7 @@ export class GatewaySessions {
         for (const call of calls) if (call.progress) await put('tool_progress', { id: call.tid, progress: null })
         calls.length = 0
       }
-      const resetProjection = async () => { await clearTools(); liveRunning = false; reasoning = ''; reasoningChanged = false; usage = {}; completion = null; titles = new ReasoningTitleTracker(); groups = new LiveActivityGroups(); subagents = new Set() }
+      const resetProjection = async () => { await clearTools(); audioTags = new AudioTagStream(); liveRunning = false; reasoning = ''; reasoningChanged = false; usage = {}; completion = null; titles = new ReasoningTitleTracker(); groups = new LiveActivityGroups(); subagents = new Set() }
       const meter = async (data: Row, complete = false) => {
         usage = { ...usage, ...ownerUsage(data, complete) }
         if (['input_tokens', 'output_tokens', 'cache_read_tokens', 'cache_write_tokens'].every((key) => typeof usage[key] === 'number')) await put('metering', { session_id: target.sid, usage: { ...usage, estimated_cost: usage.estimated_cost ?? null }, tps: usage.tps ?? null, tps_available: usage.tps !== undefined, estimated: false })

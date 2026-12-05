@@ -10,7 +10,7 @@ test.use({ serviceWorkers: 'block' })
  */
 const KEY = 'sk-synthetic-e2e-key'
 const PROVIDERS = [{ id: 'edge', label: 'Edge TTS' }, { id: 'elevenlabs', label: 'ElevenLabs' }]
-const MODELS = [{ id: 'eleven_flash_v2_5', label: 'Flash v2.5', fastest: true }, { id: 'eleven_multilingual_v2', label: 'Multilingual v2', fastest: false }]
+const MODELS = [{ id: 'eleven_v4_turbo', label: 'v4 Turbo', fastest: true }, { id: 'eleven_v4', label: 'v4', fastest: false }, { id: 'eleven_multilingual_v2', label: 'Multilingual v2', fastest: false }]
 const page1 = (ids: string[], next: string | null): SpeechVoices => ({ voices: ids.map((id) => ({ voice_id: id, name: `Voice ${id}`, detail: `About ${id}`, preview_url: `https://cdn.example/${id}.mp3` })), next_page: next })
 // A one-sample WAV, enough for a Blob URL.
 const WAV = Buffer.from('UklGRiYAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQIAAAAAAA==', 'base64')
@@ -63,8 +63,8 @@ test('the assistant voice applies at once, rolls back a refusal, keeps the key h
   const release = api.holdRefusal()
   const model = group.getByRole('combobox', { name: 'Model' })
   await model.click()
-  await page.getByRole('option', { name: 'Flash v2.5, fastest for Talk mode' }).click()
-  await expect(model).toHaveText('Flash v2.5, fastest for Talk mode')
+  await page.getByRole('option', { name: 'v4 Turbo, fastest for Talk mode' }).click()
+  await expect(model).toHaveText('v4 Turbo, fastest for Talk mode')
   release()
   await expect(model).toHaveText('Multilingual v2')
   // The refusal is the point; nothing else failed.
@@ -95,7 +95,7 @@ test('the assistant voice applies at once, rolls back a refusal, keeps the key h
   await picker.getByRole('button', { name: /^Voice v3/, pressed: false }).click()
   await expect(picker).toBeHidden()
   await expect(group.getByText('Voice v3')).toBeVisible()
-  expect(api.writes).toEqual([{ model_id: 'eleven_flash_v2_5' }, { key: KEY }, { voice_id: 'v3', voice_name: 'Voice v3' }])
+  expect(api.writes).toEqual([{ model_id: 'eleven_v4_turbo' }, { key: KEY }, { voice_id: 'v3', voice_name: 'Voice v3' }])
   await expect(page.getByText(KEY)).toHaveCount(0)
 })
 

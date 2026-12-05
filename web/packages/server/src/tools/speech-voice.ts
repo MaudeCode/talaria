@@ -13,11 +13,29 @@ import { dict, type Dict } from '../config/agent-config.js'
 import { str } from '../util.js'
 
 const ELEVENLABS = 'elevenlabs'
-/** Talk mode's pick first: Flash answers fastest; Multilingual v2 is the Agent's default. */
+/**
+ * Talk mode's pick first: v4 Turbo answers fastest of the models that perform audio tags (TAL-2903); Multilingual v2 is
+ * the Agent's default. A profile set to another model (Flash v2.5) still sees it, after these.
+ */
 const ELEVENLABS_MODELS = [
-  { id: 'eleven_flash_v2_5', label: 'Flash v2.5', fastest: true },
+  { id: 'eleven_v4_turbo', label: 'v4 Turbo', fastest: true },
+  { id: 'eleven_v4', label: 'v4', fastest: false },
   { id: 'eleven_multilingual_v2', label: 'Multilingual v2', fastest: false },
 ]
+/** The ElevenLabs model a profile switched to ElevenLabs without one gets. */
+const ELEVENLABS_DEFAULT_MODEL = 'eleven_v4_turbo'
+/** ElevenLabs models that perform audio tags (`[whispers]`) instead of reading them aloud. */
+const AUDIO_TAG_MODELS = new Set(['eleven_v4', 'eleven_v4_turbo', 'eleven_v3'])
+
+/**
+ * TAL-2903: whether the profile's speech, with `engine` (default: its configured `tts.provider`), performs ElevenLabs
+ * audio tags: ElevenLabs with a v4, v4 Turbo or v3 model.
+ */
+export function speechSupportsAudioTags(config: Dict, engine?: string): boolean {
+  const tts = dict(config.tts)
+  if ((engine ?? str(tts.provider)).trim().toLowerCase() !== ELEVENLABS) return false
+  return AUDIO_TAG_MODELS.has(str(dict(tts.elevenlabs).model_id).trim())
+}
 const ELEVENLABS_FILTERS: SpeechVoice['voice_filters'] = {
   gender: ['female', 'male', 'neutral'],
   age: ['young', 'middle_aged', 'old'],
@@ -76,10 +94,13 @@ export async function setSpeechVoice(ctx: RequestContext, input: SpeechVoiceSet)
   await ctx.deps.agentConfig.update(home(ctx), (config) => {
     const tts = config.tts && typeof config.tts === 'object' && !Array.isArray(config.tts) ? config.tts as Dict : {}
     if (input.provider !== undefined) tts.provider = provider
-    if (input.voice_id !== undefined || input.model_id !== undefined) {
-      const eleven = tts.elevenlabs && typeof tts.elevenlabs === 'object' && !Array.isArray(tts.elevenlabs) ? tts.elevenlabs as Dict : {}
+    const eleven = tts.elevenlabs && typeof tts.elevenlabs === 'object' && !Array.isArray(tts.elevenlabs) ? tts.elevenlabs as Dict : {}
+    // A switch to ElevenLabs on a profile without a model takes v4 Turbo; a configured model is kept.
+    const defaultModel = input.provider !== undefined && provider === ELEVENLABS && input.model_id === undefined && !str(eleven.model_id).trim()
+    if (input.voice_id !== undefined || input.model_id !== undefined || defaultModel) {
       if (input.voice_id !== undefined) eleven.voice_id = input.voice_id
       if (input.model_id !== undefined) eleven.model_id = input.model_id
+      if (defaultModel) eleven.model_id = ELEVENLABS_DEFAULT_MODEL
       tts.elevenlabs = eleven
     }
     config.tts = tts

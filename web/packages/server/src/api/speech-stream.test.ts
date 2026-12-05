@@ -6,6 +6,7 @@ import { SidecarError } from '../sidecar/client.js'
 import { FakeSidecar } from '../sidecar/fake.js'
 import { bootTestServer, type TestServer } from '../test/harness.js'
 import type { StreamChannel } from '../sessions/streams.js'
+import { AudioTagStream } from '../sessions/audio-tags.js'
 
 type Json = Record<string, unknown>
 const fixture = JSON.parse(readFileSync(join(import.meta.dirname, '../../../../../contracts/fixtures/speech-stream.json'), 'utf8')) as Record<'speech_stream_unsupported' | 'no_live_turn' | 'speech_stream_limit', Json>
@@ -16,9 +17,9 @@ interface HeldSynthesis { text: string; signal: AbortSignal | undefined; answer:
 let server: TestServer | undefined
 afterEach(async () => { await server?.close(); server = undefined })
 
-async function boot(options: { autoAnswer?: boolean } = {}) {
+async function boot(options: { autoAnswer?: boolean; tts?: Json } = {}) {
   const sidecar = new FakeSidecar()
-  sidecar.respond('config.get', (params) => ({ path: join(params.profile_home, 'config.yaml'), exists: true, config: { tts: { provider: 'edge' } } }))
+  sidecar.respond('config.get', (params) => ({ path: join(params.profile_home, 'config.yaml'), exists: true, config: { tts: options.tts ?? { provider: 'edge' } } }))
   const held: HeldSynthesis[] = []
   let running = 0
   let maxRunning = 0
@@ -49,6 +50,12 @@ async function liveRun(s: TestServer, sid: string, streamId = 'live') {
     channel.put([event, row.payload, row.event_id])
   }
   return { channel, emit, close: () => writer.close() }
+}
+
+/** TAL-2903: a run's frames as the turn runner publishes them, display text beside the spoken text. */
+function proseRun(run: Awaited<ReturnType<typeof liveRun>>) {
+  const tags = new AudioTagStream()
+  return async (event: string, payload: Json): Promise<void> => { for (const [name, frame] of tags.frames(event, payload)) await run.emit(name, frame) }
 }
 
 /** Reads a streamed body part by part, so a test sees what arrived before the turn ends. */
@@ -101,6 +108,21 @@ it('speaks the first sentence before the turn ends, then the reply in text order
   held[2]!.answer()
   expect(await body.rest()).toBe('<Hello there.><Still writing the second sentence.><After the tool.>')
   expect(maxRunning()).toBe(2)
+  await run.close()
+})
+
+it.each([
+  ['performs the audio tags clients never see with a v4 ElevenLabs voice', { provider: 'elevenlabs', elevenlabs: { model_id: 'eleven_v4' } }, ['[laughs] Hello there.', '[whispers] Goodbye.']],
+  ['drops them for a voice that would read them aloud', { provider: 'edge' }, ['Hello there.', 'Goodbye.']],
+])('%s (TAL-2903)', async (_case, tts, expected) => {
+  const { s, sid, spoken } = await boot({ autoAnswer: true, tts })
+  const run = await liveRun(s, sid)
+  const emit = proseRun(run)
+  const response = s.get(`/api/sessions/${sid}/speech`)
+  for (const text of ['[la', 'ughs] Hello there. [whis', 'pers] Goodbye.']) await emit('token', { text })
+  await emit('done', { session: {} })
+  expect((await response).status).toBe(200)
+  await vi.waitFor(() => { expect(spoken()).toEqual(expected) })
   await run.close()
 })
 

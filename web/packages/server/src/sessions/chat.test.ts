@@ -492,6 +492,23 @@ describe('chat turns through the sidecar', () => {
     }
   })
 
+  it('streams and shows a spoken reply without its audio tags, which the stored transcript keeps (TAL-2903)', async () => {
+    const sid = await newSession(s)
+    sidecar.respond('chat.start', (params, emit) => {
+      for (const text of ['[an', 'gry] How dare', ' you! [la', 'ughs]']) emit({ event: 'token', data: { text } })
+      return completed([...params.conversation_history, { role: 'user', content: str(params.user_message) }, { role: 'assistant', content: '[angry] How dare you! [laughs]' }])
+    })
+    const start = await json(await post(s, '/api/chat/start', { session_id: sid, message: 'say it', voice_turn: true }))
+    const frames = await s.sse(`/api/chat/stream?stream_id=${String(start.stream_id)}`, (f) => f.event === 'stream_end')
+    const tokens = frames.filter((f) => f.event === 'token').map((f) => f.data as Json)
+    expect(tokens.map((t) => t.text).join('')).toBe('How dare you!')
+    expect(tokens.filter((t) => 'speech_text' in t)).toEqual([])
+    const done = ((frames.find((f) => f.event === 'done')?.data as Json).session as Json).messages as Json[]
+    const detail = ((await json(await s.get(`/api/session?session_id=${sid}`))).session as Json).messages as Json[]
+    for (const messages of [done, detail]) expect(messages.at(-1)).toMatchObject({ content: 'How dare you!', _spoken_reply: 'How dare you!' })
+    expect((await s.deps.sessionStore.get(sid)).messages.at(-1)?.content).toBe('[angry] How dare you! [laughs]')
+  })
+
   it('ends Talk mode on a spoken stop phrase without starting a turn, and admits anything else (TAL-2852)', async () => {
     const sid = await newSession(s)
     const sent: string[] = []

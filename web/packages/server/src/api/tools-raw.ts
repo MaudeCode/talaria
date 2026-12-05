@@ -9,6 +9,8 @@ import { str } from '../util.js'
 import { rateLimitClientIp } from './router.js'
 import { readUploadForm, uploadFile } from './raw-routes.js'
 import { transcriptionResult } from './transcription-result.js'
+import { speechSupportsAudioTags } from '../tools/speech-voice.js'
+import { stripAudioTags } from '../sessions/audio-tags.js'
 
 const CSP_MAX_BODY = 64 * 1024
 const TTS_TIMEOUT_MS = 30_000
@@ -62,14 +64,17 @@ function prosody(value: unknown, unit: string): string | null {
 
 /**
  * TAL-906: the Agent's read-aloud script for `text`, which every engine and client speaks; the text as written when the
- * sidecar cannot prepare it. Either way it keeps the Agent's spoken-text cap.
+ * sidecar cannot prepare it. Either way it keeps the Agent's spoken-text cap. TAL-2903: ElevenLabs audio tags stay only
+ * when the profile's speech with `engine` (default: its configured one) performs them; no other voice reads them aloud.
  */
-export async function spokenText(ctx: RequestContext, text: string, signal?: AbortSignal): Promise<string> {
+export async function spokenText(ctx: RequestContext, text: string, opts: { engine?: string; signal?: AbortSignal } = {}): Promise<string> {
+  const { signal } = opts
   const sidecar = ctx.deps.sidecar()
-  let spoken = text
+  const config = await ctx.deps.agentConfig.read(ctx.deps.profileHome(activeProfileName(ctx))).catch(() => ({}))
+  let spoken = speechSupportsAudioTags(config, opts.engine) ? text : stripAudioTags(text)
   if (sidecar) {
     try {
-      spoken = (await sidecar.call('text.spoken', { text }, { timeoutMs: SPOKEN_TEXT_TIMEOUT_MS, ...(signal ? { signal } : {}) })).spoken_text
+      spoken = (await sidecar.call('text.spoken', { text: spoken }, { timeoutMs: SPOKEN_TEXT_TIMEOUT_MS, ...(signal ? { signal } : {}) })).spoken_text
     } catch (error) {
       if (signal?.aborted) throw error
       ctx.deps.log(`[tts] spoken text unavailable: ${str((error as Error).message)}`)
@@ -120,7 +125,7 @@ export async function handleTts(ctx: RequestContext): Promise<void> {
   const target = await ttsEngine(ctx, str(body.engine))
   if (!target) return
   const { home, engine } = target
-  const text = await spokenText(ctx, raw)
+  const text = await spokenText(ctx, raw, { engine })
   if (!text) { (await ctx.json({ error: 'text has nothing to speak' }, { status: 400 })); return }
   const sidecar = ctx.deps.sidecar()
   if (!sidecar) {
