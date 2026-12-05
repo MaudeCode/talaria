@@ -1718,8 +1718,11 @@ struct ChatView: View {
     // Each modifier stack-allocates a copy of the whole view it wraps, and the chat holds copies of this 7 KB view, so
     // the chain overflowed the iPhone's 1 MB main stack at launch; `AnyView` boxes the chat on the heap (TAL-2909).
     private var chatWithNavigation: some View {
-        // Talk's full screen covers the whole arrangement, a second chat beside this one included (TAL-2919).
-        withVisibility(AnyView(withSidebarChatDrop(withCompanionPage(presentedChat).overlay { talkFullScreen })))
+        // This chat's Talk full screen covers the whole arrangement, a chat beside it included; under the other
+        // chat's, this pane goes blank and inert (TAL-2919).
+        withVisibility(AnyView(withSidebarChatDrop(withCompanionPage(
+            presentedChat.overlay { talkBesideCover }.accessibilityHidden(talkHoldsBar)
+        ).overlay { talkFullScreen })))
             .onChange(of: splitFilesInspector?.secondaryChat != nil) { wasOpen, isOpen in
                 if wasOpen && !isOpen { viewModel.setCompanionPageHidden(false) }
                 reportFilesInspector()
@@ -1822,6 +1825,14 @@ struct ChatView: View {
     private func talkActivityChanged(wasHere: Bool, isHere: Bool) {
         guard wasHere, !isHere, let message = talk.endReason?.errorMessage else { return }
         viewModel.showNotice(message, level: .error)
+    }
+
+    /// Talk's full screen in the chat beside this one: this pane is a blank, inert background under it.
+    @ViewBuilder
+    private var talkBesideCover: some View {
+        if talk.fullScreenIsOnScreen, !talkFullPresented {
+            Color(.systemBackground).ignoresSafeArea()
+        }
     }
 
     /// Drawn over the chat inside its own navigation, not presented: its items take the chat's bar, so the Duo has
