@@ -83,10 +83,19 @@ struct TalkModeFullScreen: View {
     /// The ring's group beside the words' group, the words centred on their side.
     private func sideBySide(_ layout: TalkModeLayout, area: CGSize) -> some View {
         HStack(spacing: 0) {
-            ringGroup(layout)
-                .frame(width: layout.firstGroupLength ?? area.width / 2)
-            Color.clear.frame(width: layout.hingeGap)
-            wordsGroup(layout, centersWords: true)
+            if layout.ringIsTrailing {
+                wordsGroup(layout, centersWords: true)
+                    .frame(width: layout.firstGroupLength ?? area.width / 2)
+                Color.clear.frame(width: layout.hingeGap)
+                ringGroup(layout)
+                    .frame(height: layout.ringTopPadding + layout.ringSize)
+                    .frame(maxHeight: .infinity, alignment: .top)
+            } else {
+                ringGroup(layout)
+                    .frame(width: layout.firstGroupLength ?? area.width / 2)
+                Color.clear.frame(width: layout.hingeGap)
+                wordsGroup(layout, centersWords: true)
+            }
         }
     }
 

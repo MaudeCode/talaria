@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "category": "Changed",
+      "summary": "Talk mode on an unfolded iPhone Duo in landscape keeps its ring where the outer screen has it, with the words beside it, so folding moves only the words and no longer replays the entrance.",
+      "highlight": false,
+      "components": [
+        "app"
+      ]
+    }
+  ]
+}
