@@ -563,7 +563,7 @@ jobs:
     # Uploading the same version and build number again is success, so a re-run resumes rather than uploads twice.
     - name: Upload or recover the verified TestFlight build
       id: upload
-      uses: MaudeCode/.github/actions/ios-publish@eb704dbfc3862ea1143d5c7737d9f02bf97f49fa
+      uses: MaudeCode/.github/actions/ios-publish@bfab7f3dd4a93bccd04e0f442f5de8b700eeb517
       with:
         ipa: ${{ steps.verified.outputs.ipa }}
         bundle-id: dev.kil.talaria
