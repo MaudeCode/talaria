@@ -54,3 +54,58 @@ assert page == {'voices': [{'voice_id': 'v1', 'name': 'Rachel', 'detail': 'Calm'
 assert url.endswith('/v1/shared-voices') and key == 'synthetic-eleven-key', requests
 assert (params['search'], params['gender'], params['page']) == ('calm', 'female', 1), params
 """)
+
+
+@requires_agent
+def test_dialogue_stream_speaks_over_the_agents_websockets_client_with_its_key(hermes_home):
+    """TAL-2907: the installed Agent's config, key resolver and `websockets` client reach a local Text to Dialogue socket."""
+    agent_script(hermes_home, """
+import json, os, threading
+from pathlib import Path
+from websockets.sync.server import serve
+from talaria_sidecar.methods import tts_dialogue
+
+seen = {'messages': []}
+def handler(ws):
+    seen['path'], seen['key'] = ws.request.path, ws.request.headers['xi-api-key']
+    for raw in ws:
+        message = json.loads(raw)
+        seen['messages'].append(message)
+        if message.get('flush'):
+            ws.send(json.dumps({'audio': 'SUQz', 'alignment': None}))
+        if message.get('close_socket'):
+            ws.send(json.dumps({'is_final': True}))
+            return
+
+with serve(handler, '127.0.0.1', 0) as server:
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    port = server.socket.getsockname()[1]
+    home = Path(os.environ['HERMES_HOME'])
+    (home / 'config.yaml').write_text(json.dumps({'tts': {'provider': 'elevenlabs', 'elevenlabs': {
+        'voice_id': 'voice-a', 'model_id': 'eleven_v4_turbo', 'wss_url': f'ws://127.0.0.1:{port}'}}}))
+    (home / '.env').write_text('ELEVENLABS_API_KEY=synthetic-eleven-key\\n')
+    url, voice, key = tts_dialogue.target()
+    frames, ready = [], threading.Event()
+    class Ctx:
+        def emit(self, event, data=None):
+            frames.append((event, data))
+            if event == 'ready':
+                ready.set()
+        def check_cancelled(self):
+            pass
+    outcome = {}
+    thread = threading.Thread(target=lambda: outcome.update(tts_dialogue.run(Ctx(), tts_dialogue.Dialogue(tts_dialogue.connect(url, key), voice))))
+    thread.start()
+    assert ready.wait(10)
+    stream_id = frames[0][1]['stream_id']
+    tts_dialogue.push(stream_id, 'Hello there.', False)
+    tts_dialogue.push(stream_id, '', True)
+    thread.join(10)
+    server.shutdown()
+assert outcome == {'audio_chunks': 1}, outcome
+assert frames[1:] == [('audio', {'audio_b64': 'SUQz'})], frames
+assert seen['path'] == '/v1/text-to-dialogue/stream-input?model_id=eleven_v4_turbo&output_format=mp3_44100_128', seen
+assert seen['key'] == 'synthetic-eleven-key'
+assert seen['messages'] == [{'voices': ['voice-a']}, {'inputs': [{'text': 'Hello there.', 'voice_id': 'voice-a'}]},
+                            {'flush': True}, {'close_socket': True}], seen
+""")

@@ -8297,6 +8297,35 @@
     ],
     "additionalProperties": false
   },
+  "tts.dialogue_stream": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "audio_chunks": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      }
+    },
+    "required": [
+      "audio_chunks"
+    ],
+    "additionalProperties": false
+  },
+  "tts.dialogue_push": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "ok": {
+        "type": "boolean",
+        "const": true
+      }
+    },
+    "required": [
+      "ok"
+    ],
+    "additionalProperties": false
+  },
   "cron.blueprints": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "type": "object",

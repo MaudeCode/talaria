@@ -1,0 +1,13 @@
+{
+  "entries": [
+    {
+      "category": "Changed",
+      "summary": "Talk mode with an ElevenLabs v4 voice starts speaking sooner and keeps one continuous delivery across sentences, because the reply now streams to ElevenLabs as it is written.",
+      "highlight": false,
+      "announce": false,
+      "components": [
+        "web"
+      ]
+    }
+  ]
+}

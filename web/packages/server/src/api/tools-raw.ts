@@ -87,7 +87,7 @@ export async function spokenText(ctx: RequestContext, text: string, opts: { engi
  * The profile home and Agent engine a synthesis uses: `requested`, else the profile's configured `tts.provider`. Answers
  * the refusal itself and returns null when the config is unreadable or names no engine.
  */
-export async function ttsEngine(ctx: RequestContext, requested = ''): Promise<{ home: string; engine: string } | null> {
+export async function ttsEngine(ctx: RequestContext, requested = ''): Promise<{ home: string; engine: string; config: Record<string, unknown> } | null> {
   const home = ctx.deps.profileHome(activeProfileName(ctx))
   // An unreadable config must not degrade to the public defaults: the operator's endpoint, model, and voice are unknown.
   let config: Record<string, unknown>
@@ -97,7 +97,7 @@ export async function ttsEngine(ctx: RequestContext, requested = ''): Promise<{ 
   }
   const engine = (requested.trim() || str(dict(config.tts).provider).trim()).toLowerCase()
   if (!engine) { (await ctx.json({ error: 'No text-to-speech engine is configured', code: 'tts_unconfigured' }, { status: 503 })); return null }
-  return { home, engine }
+  return { home, engine, config }
 }
 
 /** One `tts.synthesize` call's audio, refused when its format is not one clients play or its size is out of bounds. */

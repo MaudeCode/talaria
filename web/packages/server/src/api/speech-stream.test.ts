@@ -13,11 +13,17 @@ const fixture = JSON.parse(readFileSync(join(import.meta.dirname, '../../../../.
 
 /** One `tts.synthesize` call the test answers when it chooses: its text, its cancellation, and how to settle it. */
 interface HeldSynthesis { text: string; signal: AbortSignal | undefined; answer: (format?: string) => void; fail: (error: Error) => void }
+/**
+ * TAL-2907: one `tts.dialogue_stream` call, as the sidecar relays ElevenLabs: the texts pushed to it, whether `end` came,
+ * its cancellation, `audio` to emit a chunk, and `fail` to end it with an error.
+ */
+interface FakeDialogue { pushed: string[]; ended: boolean; signal: AbortSignal | undefined; audio: (text: string) => void; fail: (error: Error) => void; finish: () => void }
+const V4_TURBO = { provider: 'elevenlabs', elevenlabs: { model_id: 'eleven_v4_turbo', voice_id: 'voice-a' } }
 
 let server: TestServer | undefined
 afterEach(async () => { await server?.close(); server = undefined })
 
-async function boot(options: { autoAnswer?: boolean; tts?: Json } = {}) {
+async function boot(options: { autoAnswer?: boolean; tts?: Json; dialogue?: 'echo' | 'hold' | 'refuse' } = {}) {
   const sidecar = new FakeSidecar()
   sidecar.respond('config.get', (params) => ({ path: join(params.profile_home, 'config.yaml'), exists: true, config: { tts: options.tts ?? { provider: 'edge' } } }))
   const held: HeldSynthesis[] = []
@@ -33,11 +39,31 @@ async function boot(options: { autoAnswer?: boolean; tts?: Json } = {}) {
     held.push({ text: params.text, signal: opts.signal, answer, fail })
     if (options.autoAnswer) answer()
   }))
+  // The sidecar's dialogue stream: `echo` answers each pushed sentence with its audio at once, `hold` waits for the test.
+  const dialogues: FakeDialogue[] = []
+  sidecar.respond('tts.dialogue_stream', (_params, emit, opts) => new Promise<{ audio_chunks: number }>((resolve, reject) => {
+    if (options.dialogue === 'refuse') { reject(new SidecarError('private provider detail', { condition: 'tts_dialogue_unavailable' })); return }
+    let chunks = 0
+    const dialogue: FakeDialogue = {
+      pushed: [], ended: false, signal: opts.signal,
+      audio: (text) => { chunks += 1; emit({ event: 'audio', data: { audio_b64: Buffer.from(`{${text}}`).toString('base64') } }) },
+      fail: reject,
+      finish: () => { resolve({ audio_chunks: chunks }) },
+    }
+    opts.signal?.addEventListener('abort', () => { reject(new SidecarError('cancelled', { condition: 'cancelled' })) }, { once: true })
+    emit({ event: 'ready', data: { stream_id: String(dialogues.push(dialogue) - 1) } })
+  }))
+  sidecar.respond('tts.dialogue_push', (params) => {
+    const dialogue = dialogues[Number(params.stream_id)]!
+    if (params.text) { dialogue.pushed.push(params.text); if (options.dialogue === 'echo') dialogue.audio(params.text) }
+    if (params.end) { dialogue.ended = true; dialogue.finish() }
+    return { ok: true as const }
+  })
   const s = server = await bootTestServer({ sidecar })
   writeFileSync(join(s.state, 'config.yaml'), '# seed\n')
   const sid = (await s.deps.sessionStore.newSession()).session_id
-  const spoken = (): string[] => held.map((call) => call.text)
-  return { s, sidecar, sid, held, spoken, maxRunning: () => maxRunning }
+  const spoken = (): string[] => [...held.map((call) => call.text), ...dialogues.flatMap((dialogue) => dialogue.pushed)]
+  return { s, sidecar, sid, held, dialogues, spoken, maxRunning: () => maxRunning }
 }
 
 /** A running turn: each frame is journaled, then published on the run's channel, as the turn runner does. */
@@ -115,7 +141,7 @@ it.each([
   ['performs the audio tags clients never see with a v4 ElevenLabs voice', { provider: 'elevenlabs', elevenlabs: { model_id: 'eleven_v4' } }, ['[laughs] Hello there.', '[whispers] Goodbye.']],
   ['drops them for a voice that would read them aloud', { provider: 'edge' }, ['Hello there.', 'Goodbye.']],
 ])('%s (TAL-2903)', async (_case, tts, expected) => {
-  const { s, sid, spoken } = await boot({ autoAnswer: true, tts })
+  const { s, sid, spoken } = await boot({ autoAnswer: true, tts, dialogue: 'echo' })
   const run = await liveRun(s, sid)
   const emit = proseRun(run)
   const response = s.get(`/api/sessions/${sid}/speech`)
@@ -320,5 +346,130 @@ it('bounds each client to two speech streams across its sessions; a newer reques
   expect(sidecar.calls.filter((call) => call.method === 'tts.synthesize')).toHaveLength(1)
   await runs[1]!.emit('done', { session: {} })
   expect((await open[1]!).status).toBe(204)
+  await Promise.all(runs.map((run) => run.close()))
+})
+
+it('streams an ElevenLabs v4 Turbo reply over one dialogue stream, each sentence pushed once in text order, audio written as it arrives (TAL-2907)', async () => {
+  const { s, sid, dialogues, sidecar } = await boot({ tts: V4_TURBO, dialogue: 'hold' })
+  const run = await liveRun(s, sid)
+  const response = s.get(`/api/sessions/${sid}/speech`)
+  await subscribed(run.channel, 1)
+  await run.emit('token', { text: 'First sentence. Still writ' })
+  await vi.waitFor(() => { expect(dialogues[0]?.pushed).toEqual(['First sentence.']) })
+  dialogues[0]!.audio('First sentence.')
+  // The first audio is written before the reply's second sentence exists.
+  const body = audioReader(await response)
+  expect(await body.until('{First sentence.}')).toBe('{First sentence.}')
+  const long = 'A sentence long enough to group. '.repeat(4).trim()
+  await run.emit('token', { text: `ing the second. ${long} Before the tool` })
+  await run.emit('tool', { id: 'call-1', name: 'search' })
+  await run.emit('tool_complete', { id: 'call-1', output: 'TOOL OUTPUT.' })
+  await run.emit('token', { text: 'After the tool. ' })
+  await run.emit('done', { session: {} })
+  await vi.waitFor(() => { expect(dialogues[0]!.ended).toBe(true) })
+  // No 250-character grouping: every sentence alone, the cut before the tool call included.
+  expect(dialogues[0]!.pushed).toEqual(['First sentence.', 'Still writing the second.', ...long.split(/(?<=\.) /), 'Before the tool', 'After the tool.'])
+  expect(await body.rest()).toBe('{First sentence.}')
+  expect(dialogues).toHaveLength(1)
+  expect(sidecar.calls.filter((call) => call.method === 'tts.synthesize')).toEqual([])
+  await run.close()
+})
+
+// Edge, the default here, is every other test's path.
+it.each([
+  ['OpenAI', { provider: 'openai' }],
+  ['ElevenLabs Multilingual v2', { provider: 'elevenlabs', elevenlabs: { model_id: 'eleven_multilingual_v2' } }],
+  ['ElevenLabs Flash v2.5', { provider: 'elevenlabs', elevenlabs: { model_id: 'eleven_flash_v2_5' } }],
+])('%s speaks per segment, never over a dialogue stream (TAL-2907)', async (_engine, tts) => {
+  const { s, sid, sidecar } = await boot({ autoAnswer: true, tts, dialogue: 'echo' })
+  const run = await liveRun(s, sid)
+  await run.emit('token', { text: 'Per segment.' })
+  await run.emit('done', { session: {} })
+  expect(await audioReader(await s.get(`/api/sessions/${sid}/speech?turn=live`)).rest()).toBe('<Per segment.>')
+  expect(sidecar.calls.filter((call) => call.method === 'tts.dialogue_stream')).toEqual([])
+  await run.close()
+})
+
+it('?turn= replays a finished turn over the dialogue stream for ElevenLabs v3 (TAL-2907)', async () => {
+  const { s, sid } = await boot({ tts: { provider: 'elevenlabs', elevenlabs: { model_id: 'eleven_v3' } }, dialogue: 'echo' })
+  const writer = await s.deps.journal.writer(sid, 'past-turn')
+  for (const [event, payload] of [['token', { text: 'Looking it up. ' }], ['tool', { id: 'c1', name: 'search' }], ['token', { text: 'Found it.' }], ['done', {}]] as const) await writer.appendSseEvent(event, payload)
+  await writer.close()
+  const res = await s.get(`/api/sessions/${sid}/speech?turn=past-turn`)
+  expect(await audioReader(res).rest()).toBe('{Looking it up.}{Found it.}')
+})
+
+it.each([
+  ['refused before it opens', 'refuse'],
+  ['failing before its first audio', 'hold'],
+] as const)('a dialogue stream %s falls back to per-segment synthesis for the same turn (TAL-2907)', async (_case, dialogue) => {
+  const { s, sid, dialogues, held } = await boot({ tts: V4_TURBO, dialogue })
+  const run = await liveRun(s, sid)
+  const response = s.get(`/api/sessions/${sid}/speech`)
+  await subscribed(run.channel, 1)
+  await run.emit('token', { text: 'Said once. ' })
+  if (dialogue === 'hold') {
+    await vi.waitFor(() => { expect(dialogues[0]?.pushed).toEqual(['Said once.']) })
+    dialogues[0]!.fail(new SidecarError('private provider detail', { condition: 'tts_failed' }))
+  }
+  // The per-segment path reads the turn again from its journal.
+  await vi.waitFor(() => { expect(held.map((call) => call.text)).toEqual(['Said once.']) })
+  held[0]!.answer()
+  const body = audioReader(await response)
+  expect(await body.until('<Said once.>')).toBe('<Said once.>')
+  await run.emit('token', { text: 'Then per segment.' })
+  await run.emit('done', { session: {} })
+  await vi.waitFor(() => { expect(held).toHaveLength(2) })
+  held[1]!.answer()
+  expect(await body.rest()).toBe('<Said once.><Then per segment.>')
+  expect(s.logs.some((line) => line.includes('private provider detail'))).toBe(true)
+  await run.close()
+})
+
+it('a dialogue stream failure after audio ends the response without the provider error (TAL-2907)', async () => {
+  const { s, sid, dialogues, held } = await boot({ tts: V4_TURBO, dialogue: 'echo' })
+  const run = await liveRun(s, sid)
+  const response = s.get(`/api/sessions/${sid}/speech`)
+  await subscribed(run.channel, 1)
+  await run.emit('token', { text: 'Spoken. ' })
+  const body = audioReader(await response)
+  await body.until('{Spoken.}')
+  dialogues[0]!.fail(new SidecarError('private provider detail', { condition: 'tts_failed' }))
+  expect(await body.rest()).toBe('{Spoken.}')
+  await subscribed(run.channel, 0)
+  expect(held).toEqual([])
+  expect(s.logs.some((line) => line.includes('private provider detail'))).toBe(true)
+  await run.close()
+})
+
+it.each(['disconnect', 'stop', 'replace'])('a %s cancels the dialogue stream (TAL-2907)', async (exit) => {
+  const { s, sid, dialogues } = await boot({ tts: V4_TURBO, dialogue: 'echo' })
+  const run = await liveRun(s, sid)
+  const client = new AbortController()
+  const response = s.get(`/api/sessions/${sid}/speech`, { signal: client.signal })
+  await subscribed(run.channel, 1)
+  await run.emit('token', { text: 'Before the exit. ' })
+  const body = audioReader(await response)
+  await body.until('{Before the exit.}')
+  if (exit === 'disconnect') client.abort()
+  else if (exit === 'stop') { s.deps.registry.cancelled.add('live'); await run.emit('cancel', { type: 'cancelled', terminal_state: 'cancelled' }) }
+  else void s.get(`/api/sessions/${sid}/speech`).catch(() => null)
+  await vi.waitFor(() => { expect(dialogues[0]!.signal?.aborted).toBe(true) })
+  expect(dialogues[0]!.ended).toBe(false)
+  if (exit !== 'disconnect') expect(await body.rest()).toBe('{Before the exit.}')
+  await run.close()
+})
+
+it('a request past the two-stream limit opens no dialogue stream (TAL-2907)', async () => {
+  const { s, sidecar } = await boot({ tts: V4_TURBO, dialogue: 'hold' })
+  const sessions = await Promise.all([0, 1, 2].map(async () => (await s.deps.sessionStore.newSession()).session_id))
+  const runs = await Promise.all(sessions.map((sid, index) => liveRun(s, sid, `live-${String(index)}`)))
+  const open = sessions.slice(0, 2).map((sid) => s.get(`/api/sessions/${sid}/speech`))
+  await Promise.all(runs.slice(0, 2).map((run) => subscribed(run.channel, 1)))
+  await vi.waitFor(() => { expect(sidecar.calls.filter((call) => call.method === 'tts.dialogue_stream')).toHaveLength(2) })
+  expect((await s.get(`/api/sessions/${sessions[2]!}/speech`)).status).toBe(429)
+  expect(sidecar.calls.filter((call) => call.method === 'tts.dialogue_stream')).toHaveLength(2)
+  for (const run of runs.slice(0, 2)) await run.emit('done', { session: {} })
+  expect((await Promise.all(open)).map((res) => res.status)).toEqual([204, 204])
   await Promise.all(runs.map((run) => run.close()))
 })
