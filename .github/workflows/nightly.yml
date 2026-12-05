@@ -2,12 +2,18 @@
 # `nightly` GHCR tag moves to the newest Experimental build on its history, and an App that changed since the last
 # Nightly uploads to TestFlight as the next patch after Stable. The `nightly` git tag records the last completed
 # source; a failed run leaves it, so the next run retries. The external GitHub Scheduler service
-# (MaudeCode/github-scheduler) owns the daily trigger.
+# (MaudeCode/github-scheduler) owns the daily trigger. A manual run with `force` takes main's head before its CI passes,
+# for an urgent fix (TAL-2918); the scheduled run passes no input and waits for green CI.
 
 name: Nightly
 
 on:
   workflow_dispatch:
+    inputs:
+      force:
+        description: Take main's head without waiting for its CI.
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -43,7 +49,11 @@ jobs:
         id: select
         env:
           GH_TOKEN: ${{ github.token }}
-        run: '"$RELEASE_PYTHON" releases/nightly.py select >> "$GITHUB_OUTPUT"'
+          FORCE: ${{ inputs.force }}
+        run: |
+          args=()
+          [[ "$FORCE" != true ]] || args+=(--force)
+          "$RELEASE_PYTHON" releases/nightly.py select "${args[@]}" >> "$GITHUB_OUTPUT"
 
   web:
     name: Move Web's nightly tag
