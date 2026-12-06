@@ -8,7 +8,7 @@ from unittest.mock import patch
 sys.path.insert(0, sys.argv[1])
 from talaria_sidecar.home import scoped_home
 from talaria_sidecar.methods import commands, config
-from talaria_sidecar.runtime import agent_mcp
+from talaria_sidecar.runtime import agent_mcp, agent_mcp_state
 from tools.registry import registry
 
 discovery = agent_mcp("discovery")
@@ -47,10 +47,11 @@ def read(profile=home):
         return str(registry.dispatch("mcp__envecho__key", {}))
 
 def connection(profile=home):
-    _core = agent_mcp("common")._core
+    (servers,) = agent_mcp_state("servers")
     with scoped_home(profile):
-        key = discovery._resolve_server_key("envecho", _core._mcp_registry_scope(), current=False)
-        return _core._servers[key].session
+        scope = agent_mcp("client")._mcp_registry_scope()
+        key = agent_mcp("scope")._resolve_server_key("envecho", scope, current=False)
+        return servers[key].session
 
 try:
     # Register the same rendered portable launch config through the native API for both profiles.

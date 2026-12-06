@@ -207,13 +207,14 @@ def retire_unscoped_launch_mcp_servers() -> set[str]:
     the launch profile's own calls close them first and its scope reconnects them from the current config."""
     from agent.secret_scope import is_multiplex_active
     from hermes_constants import get_hermes_home
-    from ..runtime import agent_mcp
+    from ..runtime import agent_mcp, agent_mcp_state
 
     if not is_multiplex_active() or _is_named_profile(get_hermes_home()):
         return set()
-    client, scope = agent_mcp("client"), agent_mcp("scope")
-    with client._lock:
-        names = {scope._key_name(key) for key in client._servers if scope._key_scope(key) is None}
+    scope = agent_mcp("scope")
+    lock, servers = agent_mcp_state("lock", "servers")
+    with lock:
+        names = {scope._key_name(key) for key in servers if scope._key_scope(key) is None}
     if names:
         agent_mcp("lifecycle").shutdown_mcp_servers(scope=None, names=names)
     return names
@@ -266,12 +267,11 @@ def _reload_mcp(*, log_errors=True) -> str:
             from hermes_constants import get_hermes_home
             from tools.registry import registry
 
-            from ..runtime import agent_mcp
+            from ..runtime import agent_mcp, agent_mcp_state
             from .chat import refresh_profile_agents_mcp_tools
 
-            client = agent_mcp("client")
-            _lock, _mcp_tool_server_names, _server_visible_in_scope, _servers = (
-                client._lock, client._mcp_tool_server_names, client._server_visible_in_scope, client._servers)
+            _server_visible_in_scope = agent_mcp("client")._server_visible_in_scope
+            lock, tool_server_names, servers = agent_mcp_state("lock", "tool_server_names", "servers")
             reprobe_tool_availability = agent_mcp("tool_snapshot").reprobe_tool_availability
             shutdown_mcp_servers = agent_mcp("lifecycle").shutdown_mcp_servers
             _key_name = agent_mcp("scope")._key_name
@@ -282,8 +282,8 @@ def _reload_mcp(*, log_errors=True) -> str:
         scope = registry.current_scope_key() if is_multiplex_active() else None
 
         def server_names() -> set[str]:
-            with _lock:
-                return {_key_name(key) for key in _servers if _server_visible_in_scope(key, scope)}
+            with lock:
+                return {_key_name(key) for key in servers if _server_visible_in_scope(key, scope)}
 
         try:
             old = server_names() | retire_unscoped_launch_mcp_servers()
@@ -295,8 +295,8 @@ def _reload_mcp(*, log_errors=True) -> str:
             refresh_profile_agents_mcp_tools(get_hermes_home())
             connected = server_names()
             if scope is not None:
-                with _lock:
-                    tools = [name for name in tools if _mcp_tool_server_names.get(name) in connected]
+                with lock:
+                    tools = [name for name in tools if tool_server_names.get(name) in connected]
         except Exception as exc:  # noqa: BLE001
             if log_errors:
                 log.warning("Failed to reload MCP servers", exc_info=True)

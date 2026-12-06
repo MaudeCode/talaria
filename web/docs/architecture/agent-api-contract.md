@@ -207,8 +207,9 @@ support record.
 Code that exists only because a supported release lacks an Agent API is a
 version shim. Each one has a row in `web/sidecar/agent_shims.json` naming the
 newest supported release that still needs it (`lastRequired`), and every site
-and listed test carries an `agent-shim: <id>` comment. Every checker mode but
-`--main` validates the ledger and its markers against the support record, and
+and listed test carries an `agent-shim: <id>` comment. The newest release in
+the support record can still need a shim when its replacement is on Agent main.
+Every checker mode but `--main` validates the ledger and its markers against the support record, and
 fails once a shim's `lastRequired` release leaves the window: remove its code,
 tests, markers and row in the change that drops that release. `--identity`
 names the shims promoting the candidate would retire. Guards that keep an

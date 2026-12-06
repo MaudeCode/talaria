@@ -624,3 +624,25 @@ def test_a_moved_agent_module_falls_back_only_when_its_canonical_module_is_absen
     finally:
         for name in [name for name in sys.modules if name.startswith(package)]:
             del sys.modules[name]
+
+
+# agent-shim: pre-mcp-consolidation
+@pytest.mark.parametrize("layout, module_name", [
+    ("consolidated", "tools.mcp.runtime"),
+    ("split", "tools.mcp.lifecycle"),
+    ("legacy", "tools.mcp_tool_lifecycle"),
+])
+def test_mcp_shutdown_uses_the_installed_agent_lifecycle(monkeypatch, layout, module_name):
+    from types import SimpleNamespace
+
+    from talaria_sidecar.runtime import agent_mcp
+
+    # On consolidated Agent the legacy path has no lifecycle module. On split Agent, the generated shim must stay unused.
+    for candidate in ("tools.mcp.runtime", "tools.mcp.lifecycle", "tools.mcp_tool_lifecycle"):
+        monkeypatch.setitem(sys.modules, candidate, None)
+    shutdowns = []
+    monkeypatch.setitem(sys.modules, module_name, SimpleNamespace(shutdown_mcp_servers=shutdowns.append))
+
+    agent_mcp("lifecycle").shutdown_mcp_servers("profile")
+
+    assert shutdowns == ["profile"], layout

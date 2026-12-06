@@ -262,8 +262,10 @@ def path_suites(path):
         # Native lifecycle and recovery run on the Agent sidecar. Browser and contract jobs replay its RPC boundary.
         if local == "sidecar/talaria_sidecar/agent_services.py":
             return {"web_sidecar"}
-        # Web serves these config results, while Playwright and the App contract probe replay config fixtures.
-        if local == "sidecar/talaria_sidecar/methods/config.py":
+        # Web server and sidecar tests can load these Agent modules. Playwright and the App contract probe
+        # replay the sidecar boundary from fixtures.
+        if local in ("sidecar/talaria_sidecar/runtime.py", "sidecar/talaria_sidecar/methods/commands.py",
+                     "sidecar/talaria_sidecar/methods/config.py"):
             return {"web_server", "web_sidecar"}
         # Server unit tests stay out of the build that Playwright and the contracts probe run (tsconfig.build.json).
         if local.startswith("packages/server/src/") and local.endswith(".test.ts"):

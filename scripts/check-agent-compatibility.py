@@ -182,7 +182,7 @@ def update_from(root, versions):
 def check_shims(root, versions):
     """Validate the shim ledger against the supported Agent ``versions`` and the source markers; return its rows.
 
-    A shim lasts while a supported release needs it: its ``lastRequired`` is a supported version older than the newest.
+    A shim lasts while a supported release needs it, including the newest if only Agent main has the replacement.
     Once that release leaves the window the shim is due, and its code, tests, markers and ledger row go together.
     An update-path shim (``"path": "update"``) is what updating off an older Agent needs, so it outlives the window
     and is due only once ``updateFrom`` passes its ``lastRequired``.
@@ -216,9 +216,8 @@ def check_shims(root, versions):
         elif version_key(last) < version_key(versions[0]):
             raise ValueError(f"agent shim {shim} is due: Agent {last} left the supported window; "
                              "remove its code, tests, markers and ledger row")
-        elif last not in versions[:-1]:
-            raise ValueError(f"agent shim {shim} names lastRequired {last}, which is not a supported Agent release "
-                             "older than the newest")
+        elif last not in versions:
+            raise ValueError(f"agent shim {shim} names lastRequired {last}, which is not a supported Agent release")
         if not row["tests"]:
             raise ValueError(f"agent shim {shim} lists no tests")
         if shim not in markers:

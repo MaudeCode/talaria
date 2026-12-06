@@ -273,17 +273,21 @@ def installed_agent_version() -> str | None:
     return get_version_info().base_version
 
 
-def moved_agent_module(canonical: str, legacy: str) -> str:
-    """The import name of an Agent module that moved from ``legacy`` to ``canonical``: ``canonical`` where this Agent
-    has it, else ``legacy`` for a retained Agent from before the move. Only an absent canonical module or package falls
-    back; any other import failure raises. Stub ``sys.modules`` under the name this returns."""
-    try:
-        importlib.import_module(canonical)
-    except ModuleNotFoundError as error:
-        if not error.name or not (canonical == error.name or canonical.startswith(error.name + ".")):
-            raise
-        return legacy
-    return canonical
+def moved_agent_module(*candidates: str, requires: tuple[str, ...] = ()) -> str:
+    """Resolve moved Agent modules in preference order, leaving the last path as the legacy default.
+
+    An absent module or missing moved symbols permit fallback. An import failure inside an existing candidate raises.
+    """
+    for candidate in candidates[:-1]:
+        try:
+            module = importlib.import_module(candidate)
+        except ModuleNotFoundError as error:
+            if not error.name or not (candidate == error.name or candidate.startswith(error.name + ".")):
+                raise
+            continue
+        if all(hasattr(module, name) for name in requires):
+            return candidate
+    return candidates[-1]
 
 
 def agent_module(canonical: str, legacy: str):
@@ -294,20 +298,45 @@ def agent_module(canonical: str, legacy: str):
     return importlib.import_module(moved_agent_module(canonical, legacy))
 
 
-# Agent 0.23.6 moved each ``tools.mcp_tool_<module>`` into the ``tools.mcp`` package, ``tools.mcp_tool`` itself to
-# ``tools.mcp.client`` and ``tools.mcp_tool_agent`` to ``agent.tool_snapshot``. Its compatibility hook maps only some
-# old names, so every Talaria MCP import resolves here.
-_MCP_MOVES = {"client": ("tools.mcp.client", "tools.mcp_tool"), "tool_snapshot": ("agent.tool_snapshot", "tools.mcp_tool_agent")}
+# agent-shim: pre-mcp-consolidation
+# Agent main consolidated the split MCP package. Through 0.23.6, the middle paths or pre-package modules own these APIs.
+_MCP_MOVES = {
+    "client": ("tools.mcp.models", "tools.mcp.client", "tools.mcp_tool"),
+    "common": ("tools.mcp.models", "tools.mcp.common", "tools.mcp_tool_common"),
+    "config": ("tools.mcp.transport", "tools.mcp.config", "tools.mcp_tool_config"),
+    "costs": ("tools.mcp.policy", "tools.mcp.costs", "tools.mcp_tool_costs"),
+    "discovery": ("tools.mcp.manager", "tools.mcp.discovery", "tools.mcp_tool_discovery"),
+    "lifecycle": ("tools.mcp.runtime", "tools.mcp.lifecycle", "tools.mcp_tool_lifecycle"),
+    "loop": ("tools.mcp.runtime", "tools.mcp.loop", "tools.mcp_tool_loop"),
+    "scope": ("tools.mcp.models", "tools.mcp.scope", "tools.mcp_tool_scope"),
+    "tool_snapshot": ("agent.tool_snapshot", "tools.mcp_tool_agent"),
+}
 
 
 def agent_mcp_name(module: str) -> str:
     """The import name of the Agent's MCP ``module`` (``client``, ``discovery``, ``lifecycle``, ``tool_snapshot`` ...)."""
-    return moved_agent_module(*_MCP_MOVES.get(module, (f"tools.mcp.{module}", f"tools.mcp_tool_{module}")))
+    candidates = _MCP_MOVES.get(module, (f"tools.mcp.{module}", f"tools.mcp_tool_{module}"))
+    # The split package already has transport, but the config helpers still live in config there.
+    requires = ("_interpolate_env_vars", "_load_mcp_config") if module == "config" else ()
+    return moved_agent_module(*candidates, requires=requires)
 
 
 def agent_mcp(module: str):
     """The Agent's MCP ``module``, from its canonical home or a retained Agent's old path (see ``agent_mcp_name``)."""
     return importlib.import_module(agent_mcp_name(module))
+
+
+def agent_mcp_state(*fields: str) -> tuple:
+    """Read the Agent's live MCP state from its store or the equivalent retained client globals."""
+    client = agent_mcp("client")
+    get_store = getattr(client, "get_runtime_store", None)
+    if get_store is not None:
+        store = get_store()
+        return tuple(getattr(store, field) for field in fields)
+    # agent-shim: pre-mcp-consolidation
+    legacy = {"tool_server_names": "_mcp_tool_server_names", "cost_policies": "_server_cost_policies",
+              "trust_levels": "_server_trust_levels"}
+    return tuple(getattr(client, legacy.get(field, f"_{field}")) for field in fields)
 
 
 def _python_abi(major: int | str, minor: int | str, free_threaded: bool) -> str:
