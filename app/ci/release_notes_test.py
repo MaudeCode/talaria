@@ -432,6 +432,19 @@ class ReleaseNotesTests(unittest.TestCase):
         self.assertEqual(json.loads((self.root / "out/release-notes.json").read_text())["releases"][0]["sections"], [])
         self.assertNotIn("###", (self.root / "out/release-notes.md").read_text())
 
+    def test_dependabot_only_range_needs_no_fragment(self):
+        human = dict(self.env)
+        self.env.update(GIT_AUTHOR_NAME="dependabot[bot]",
+                        GIT_AUTHOR_EMAIL="49699333+dependabot[bot]@users.noreply.github.com")
+        self.write("web/package-lock.json", '{"ws": "8.23.1"}\n')
+        self.commit("build(deps): bump ws from 8.22.0 to 8.23.1 in /web")
+        self.cli("validate", "--base", "v1.0.0")
+        self.generate()
+        self.env = human
+        self.write("web/package-lock.json", '{"ws": "8.23.1", "repaired": true}\n')
+        self.commit("fix: repair the bot's lockfile")
+        self.cli("validate", "--base", "v1.0.0", error="missing release metadata")
+
     def test_pr_metadata_is_scoped_to_head_while_the_merge_tree_is_validated(self):
         baseline = self.git("rev-parse", "HEAD")
         self.git("switch", "-c", "pull-request")
