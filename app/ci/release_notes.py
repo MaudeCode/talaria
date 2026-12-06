@@ -163,6 +163,15 @@ def changes(base, target=None):
     return paths
 
 
+DEPENDABOT = "49699333+dependabot[bot]@users.noreply.github.com"
+
+
+def dependabot_only(base, target):
+    """Dependabot cannot name a ticket, so a range of only its commits needs no release fragment."""
+    authors = git("log", "--no-merges", "--format=%ae", f"{base}..{target or 'HEAD'}").split()
+    return bool(authors) and set(authors) == {DEPENDABOT}
+
+
 def introduced(base, target, current):
     old = snapshot_sources(base)
     if target:
@@ -384,7 +393,7 @@ def validate(base=None, target=None):
         target = commit(target) if target else None
         selected = introduced(base, target, snapshot(target) if target else current)
         changed = changes(base, target)
-        if changed and not selected:
+        if changed and not selected and not dependabot_only(base, target):
             raise ValueError(f"missing release metadata: add {DIRECTORY}/TAL-<number>.json with entries or an explicit skip reason")
         # A new highlighted, Added or Changed App or Web entry decides whether What's New shows it;
         # merged history predates the rule.
@@ -541,7 +550,7 @@ def release_range(previous, target, version, component):
     if git("merge-base", base, target) != base:
         raise ValueError("previous release must be an ancestor of target")
     selected = introduced(base, target, snapshot(target))
-    if not selected and changes(base, target):
+    if not selected and changes(base, target) and not dependabot_only(base, target):
         raise ValueError("missing release fragments in the requested range; add entries or an explicit skip")
     return previous, target, selected
 
