@@ -50,6 +50,8 @@ public enum TalkSendResult: Equatable, Sendable {
 @MainActor
 public protocol TalkConversation: AnyObject {
     /// Sends a finished spoken turn with `voice_turn`, shown at once like a typed send.
+    /// Starts a new chat's session while the user is still speaking, so the turn's send need not wait for it.
+    func prepareSpokenTurn()
     func sendSpokenTurn(_ text: String) async -> TalkSendResult
     /// The session the turn runs in, once it exists.
     var talkSessionID: String? { get }

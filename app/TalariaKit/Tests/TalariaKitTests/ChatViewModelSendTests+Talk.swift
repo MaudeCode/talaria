@@ -20,6 +20,54 @@ extension ChatViewModelSendTests {
         XCTAssertTrue(viewModel.talkTurnIsRunning)
     }
 
+    /// Words heard start a new chat's session while the user still speaks; the turn's send joins that start.
+    func testWordsHeardStartTheNewChatsSessionAndTheSendJoinsIt() async throws {
+        let viewModel = try makeViewModel(sessionSummary: SessionSummary(title: "New Chat")) { request in
+            XCTAssertEqual(request.url?.path, "/api/chat/start")
+            return apiTestJSONResponse(#"{"session_id":"created","stream_id":"stream-1"}"#, for: request)
+        }
+        var starts = 0
+        var finishStart: CheckedContinuation<Void, Never>?
+        viewModel.talkWaitForSession = {
+            starts += 1
+            await withCheckedContinuation { finishStart = $0 }
+            viewModel.adoptCreatedSession(SessionSummary(sessionId: "created", title: "Created"))
+            return true
+        }
+
+        viewModel.prepareSpokenTurn()
+        try await waitUntil { finishStart != nil }
+        let send = Task { await viewModel.sendSpokenTurn("What's next?") }
+        try await waitUntil { viewModel.messages.map(\.content) == ["What's next?"] }
+        finishStart?.resume()
+
+        let result = await send.value
+        XCTAssertEqual(result, .started)
+        XCTAssertEqual(starts, 1)
+        XCTAssertNil(viewModel.talkWaitForSession, "Later turns have no session start to wait for")
+    }
+
+    func testAFailedSessionStartIsTriedAgainByTheNextTurn() async throws {
+        let viewModel = try makeViewModel(sessionSummary: SessionSummary(title: "New Chat")) { request in
+            XCTAssertEqual(request.url?.path, "/api/chat/start")
+            return apiTestJSONResponse(#"{"session_id":"created","stream_id":"stream-1"}"#, for: request)
+        }
+        var starts = 0
+        viewModel.talkWaitForSession = {
+            starts += 1
+            guard starts > 1 else { return false }
+            viewModel.adoptCreatedSession(SessionSummary(sessionId: "created", title: "Created"))
+            return true
+        }
+
+        let failed = await viewModel.sendSpokenTurn("What's next?")
+        guard case .failed = failed else { return XCTFail("A turn whose session never started cannot send: \(failed)") }
+        let retried = await viewModel.sendSpokenTurn("What's next?")
+
+        XCTAssertEqual(retried, .started)
+        XCTAssertEqual(starts, 2)
+    }
+
     func testTalkReplyFollowsTheSpokenTurnThroughStreamingAndSettlement() async throws {
         let stream = SpySSEStreamingClient()
         let viewModel = try makeViewModel(streamClient: stream) { request in

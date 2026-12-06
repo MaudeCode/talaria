@@ -162,15 +162,18 @@ final class TalkModeControllerTests: XCTestCase {
         try await pass(100)
         XCTAssertTrue(controller.isVoiced)
         XCTAssertEqual(controller.caption, "What is the weather")
+        recognizer.talkTranscript = "What is the weather today"
+        try await pass(100)
+        XCTAssertEqual(conversation.prepareCount, 1, "The first words heard start a new chat's session, once per turn")
         recognizer.talkInputLevel = 0
         try await pass(900)
         XCTAssertEqual(conversation.sentTurns, [])
         XCTAssertEqual(controller.state, .listening)
 
         try await pass(100)
-        try await waitUntil { self.conversation.sentTurns == ["What is the weather"] }
+        try await waitUntil { self.conversation.sentTurns == ["What is the weather today"] }
         XCTAssertEqual(controller.state, .thinking)
-        XCTAssertEqual(controller.caption, "What is the weather")
+        XCTAssertEqual(controller.caption, "What is the weather today")
         XCTAssertTrue(controller.captionIsDimmed)
         XCTAssertTrue(tone.isPlaying)
     }
