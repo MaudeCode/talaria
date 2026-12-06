@@ -76,6 +76,16 @@
       ],
       "message": "test-audit fake: resolve the installed Agent's approval prompt module and patch its object (docs/testing.md)"
     },
+    "matrix-owner-native-contract": {
+      "paths": [
+        "web/sidecar/tests/fixtures/gateway_session_peer.py"
+      ],
+      "patterns": [
+        "\\b(?:reactions_supported|image_attachments)['\"]\\s*[)\\]]\\s+is\\s+True\\b",
+        "\\(agent\\s*/\\s*['\"]gateway/session_handoff\\.py['\"]\\)\\.exists\\(\\)"
+      ],
+      "message": "test-audit matrix: expect the native contract outcome for the running owner's verified revision (docs/testing.md)"
+    },
     "heavy-dashboard-admission-refusal": {
       "paths": [
         "web/sidecar/tests/probe_dashboard_plugins.py"
