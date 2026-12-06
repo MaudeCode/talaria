@@ -23,10 +23,11 @@ final class TalkModeLayoutTests: XCTestCase {
              arrangement: .sideBySide, ring: 250, lines: 5),
         Mode(name: "inner-portrait", window: CGSize(width: 669, height: 951), bar: nil, hinge: .fullyOpen,
              arrangement: .stacked, ring: 320, lines: 4),
+        // Landscape on the inner display keeps the outer display's ring past the hinge, the words before it (TAL-2920).
         Mode(name: "inner-landscape", window: CGSize(width: 951, height: 669), bar: .trailing, hinge: .fullyOpen,
-             arrangement: .sideBySide, ring: 340, lines: 4),
+             arrangement: .sideBySide, ring: 290, lines: 5),
         Mode(name: "book", window: CGSize(width: 951, height: 669), bar: .trailing, hinge: .partiallyOpen,
-             arrangement: .sideBySide, ring: 340, lines: 4),
+             arrangement: .sideBySide, ring: 290, lines: 5),
         Mode(name: "laptop", window: CGSize(width: 669, height: 951), bar: nil, hinge: .partiallyOpen,
              arrangement: .stacked, ring: 320, lines: 4),
     ]
@@ -51,6 +52,7 @@ final class TalkModeLayoutTests: XCTestCase {
             let first = try! XCTUnwrap(layout.firstGroupLength, mode.name)
             XCTAssertEqual(leadingBar + first, middle - TalkModeLayout.hingeZone / 2, mode.name)
             XCTAssertEqual(leadingBar + first + layout.hingeGap, middle + TalkModeLayout.hingeZone / 2, mode.name)
+            XCTAssertEqual(layout.ringIsTrailing, isLandscape, "\(mode.name): the ring sits past the hinge as folded")
         }
         // The mock measured 455 pt to the zone on both inner arrangements.
         XCTAssertEqual(TalkModeLayout.resolve(window: CGSize(width: 951, height: 669), barEdge: .trailing, hinge: .fullyOpen)
