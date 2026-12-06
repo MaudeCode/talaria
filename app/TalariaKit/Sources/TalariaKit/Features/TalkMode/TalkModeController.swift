@@ -234,6 +234,7 @@ public final class TalkModeController {
         var heard = heard
         var quiet = Duration.zero
         var lastText = ""
+        var prepared = false
         let endOfSpeech = Duration.milliseconds(timing.endOfSpeechMilliseconds)
         while self.generation == generation, !Task.isCancelled {
             guard (try? await clock.sleep(for: Self.silenceTick)) != nil, self.generation == generation,
@@ -243,7 +244,10 @@ public final class TalkModeController {
             if voiced || text != lastText {
                 heard = heard || voiced || !text.isEmpty
                 heardSpeech = heard
-                if !text.isEmpty { conversation?.prepareSpokenTurn() }
+                if !prepared, !text.isEmpty {
+                    prepared = true
+                    conversation?.prepareSpokenTurn()
+                }
                 quiet = .zero
             } else {
                 quiet += Self.silenceTick

@@ -44,6 +44,28 @@ extension ChatViewModelSendTests {
         let result = await send.value
         XCTAssertEqual(result, .started)
         XCTAssertEqual(starts, 1)
+        XCTAssertNil(viewModel.talkWaitForSession, "Later turns have no session start to wait for")
+    }
+
+    func testAFailedSessionStartIsTriedAgainByTheNextTurn() async throws {
+        let viewModel = try makeViewModel(sessionSummary: SessionSummary(title: "New Chat")) { request in
+            XCTAssertEqual(request.url?.path, "/api/chat/start")
+            return apiTestJSONResponse(#"{"session_id":"created","stream_id":"stream-1"}"#, for: request)
+        }
+        var starts = 0
+        viewModel.talkWaitForSession = {
+            starts += 1
+            guard starts > 1 else { return false }
+            viewModel.adoptCreatedSession(SessionSummary(sessionId: "created", title: "Created"))
+            return true
+        }
+
+        let failed = await viewModel.sendSpokenTurn("What's next?")
+        guard case .failed = failed else { return XCTFail("A turn whose session never started cannot send: \(failed)") }
+        let retried = await viewModel.sendSpokenTurn("What's next?")
+
+        XCTAssertEqual(retried, .started)
+        XCTAssertEqual(starts, 2)
     }
 
     func testTalkReplyFollowsTheSpokenTurnThroughStreamingAndSettlement() async throws {
