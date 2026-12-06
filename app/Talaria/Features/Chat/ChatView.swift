@@ -775,11 +775,11 @@ struct ChatView: View {
             .clipShape(PaneEdgeClip())
         }
         .onGeometryChange(for: CGSize.self, of: { [layoutInputs, targetChatLayoutWidth] in layoutInputs.size(in: $0, width: targetChatLayoutWidth) }) { size in
-            guard !holdsForegroundLayout, size.width > 0, size.height > 0 else { return }
+            guard !holdsLayout, size.width > 0, size.height > 0 else { return }
             lastActiveLayoutSize = size
         }
         .onGeometryChange(for: DivisionRegionLayout.ChatFrames.self, of: { [layoutInputs, targetChatLayoutWidth] in layoutInputs.frames(in: $0, width: targetChatLayoutWidth) }) { frames in
-            guard !holdsForegroundLayout, frames.composer.width > 0, frames.composer.height > 0 else { return }
+            guard !holdsLayout, frames.composer.width > 0, frames.composer.height > 0 else { return }
             composerAvailableHeight = frames.composer.height
             tabletopIsActive = frames.isTabletop
         }
@@ -798,9 +798,16 @@ struct ChatView: View {
         }
     }
 
+    /// Talk's full screen covers the chat, whose bar it moves; the chat keeps its last layout so the two cannot
+    /// resize each other every frame (TAL-2919).
+    private var holdsLayout: Bool { holdsForegroundLayout || talkFullPresented }
+
+    /// Talk's full screen, this chat's or the one beside it, owns the bar: every chat's own items step aside.
+    private var talkHoldsBar: Bool { talkFullPresented || talk.fullScreenIsOnScreen }
+
     private var layoutInputs: ChatLayoutInputs {
         ChatLayoutInputs(
-            holdsForegroundLayout: holdsForegroundLayout,
+            holdsForegroundLayout: holdsLayout,
             lastActiveLayoutSize: lastActiveLayoutSize,
             divisionGeometry: divisionGeometry,
             divisionFramesForTesting: divisionFramesForTesting,
@@ -930,12 +937,6 @@ struct ChatView: View {
     private func withVisibility(_ chat: some View) -> some View {
         withLifecycle(chat)
             .onDisappear {
-                // Talk mode's own full screen covers the chat without leaving it: its reply, stream and Listen
-                // playback carry on underneath.
-                if isTalkHere {
-                    guard !talkFullPresented else { return }
-                    talk.end(.leftChat)
-                }
                 sessionStartGeneration &+= 1
                 notificationOffer = nil
                 sessionStartTask?.cancel()
@@ -953,8 +954,14 @@ struct ChatView: View {
                 let draftKey = draftKey
                 let sessionID = session.sessionId
                 let sessionOpenTrace = sessionOpenTrace
+                let talk = talk
                 let release: @MainActor () -> Void = {
                     sessionOpenTrace?.leave(sessionID: sessionID)
+                    // Only a real leave ends Talk mode: a fold's rebuilt navigation takes the chat, Talk and all, over.
+                    if talk.isActive, talk.conversationID == ObjectIdentifier(chat) {
+                        talk.fullScreenIsOnScreen = false
+                        talk.end(.leftChat)
+                    }
                     // Only a real leave: a view the navigation rebuilt keeps the queue live (TAL-850).
                     Task {
                         await chat.moveQueuedMessagesToDraft(in: draftStore, for: draftKey)
@@ -1026,6 +1033,7 @@ struct ChatView: View {
         #endif
         // Erased to keep the body's stack small; see `chatWithNavigation` (TAL-2909).
         return AnyView(chatLayout
+            .accessibilityHidden(talkHoldsBar)
             .onChange(of: showsEmptyTranscript,
                       initial: true) { _, isEmpty in splitFilesInspector?.reportEmptyTranscript(isEmpty) }
             .onChange(of: showsFilesInspector, initial: true) { splitFilesInspector?.reportShown(showsFilesInspector) }
@@ -1042,6 +1050,7 @@ struct ChatView: View {
             }
             // Two chats show their titles inline, so neither offers the bar a title.
             .navigationTitle(isSplitPane ? "" : displayTitle)
+            .navigationBarBackButtonHidden(talkHoldsBar)
             .navigationBarTitleDisplayMode(.inline)
             // The bar never tracks the transcript's scroll view: clear over its soft edge, opaque otherwise (TAL-968, TAL-2829).
             .adaptiveNavigationBarBackground()
@@ -1060,11 +1069,18 @@ struct ChatView: View {
                     }
                     .id(talkFullPresented)
             }
-            .toolbarTitleMenu { if !isSplitPane { sessionMenuContent } }
+            .toolbarTitleMenu { if !isSplitPane, !talkHoldsBar { sessionMenuContent } }
             .toolbar {
                 // The trailing chat of two owns the system bar; the leading one draws its copy of it.
-                let actions = secondaryChatIsBeside ? [] : chatActionButtons
-                if !isSplitPane { ToolbarItem(placement: .principal) { paneTitle } }
+                // Talk mode's full screen brings its own items to this bar.
+                let actions = secondaryChatIsBeside || talkHoldsBar ? [] : chatActionButtons
+                // Under Talk the title stays, unseen, so the bar keeps its height and the chat beneath never moves.
+                if !isSplitPane {
+                    ToolbarItem(placement: .principal) {
+                        paneTitle.opacity(talkHoldsBar ? 0 : 1).allowsHitTesting(!talkHoldsBar)
+                            .accessibilityHidden(talkHoldsBar)
+                    }
+                }
                 // Native toolbar metadata stays current only when each item has a static identity.
                 nativeChatToolbarItem(.chatMore, from: actions)
                 nativeChatToolbarItem(.chatGoal, from: actions)
@@ -1504,10 +1520,10 @@ struct ChatView: View {
             .onChange(of: companionPageIsBeside, initial: true) { _, isBeside in
                 if isBeside { fadeInCompanionPage() } else { fadeOutCompanionPage() }
             }
-            .onGeometryChange(for: CGSize.self, of: { [holdsForegroundLayout, arrangementSize] in
-                holdsForegroundLayout && arrangementSize != .zero ? arrangementSize : $0.sizeIncludingSafeArea
+            .onGeometryChange(for: CGSize.self, of: { [holdsLayout, arrangementSize] in
+                holdsLayout && arrangementSize != .zero ? arrangementSize : $0.sizeIncludingSafeArea
             }) { size in
-                guard !holdsForegroundLayout, size.width > 0, size.height > 0 else { return }
+                guard !holdsLayout, size.width > 0, size.height > 0 else { return }
                 arrangementSize = size
             }
             .onGeometryChange(for: CGFloat.self, of: { $0.safeAreaInsets.trailing }) { verticalBarWidth = $0 }
@@ -1702,7 +1718,11 @@ struct ChatView: View {
     // Each modifier stack-allocates a copy of the whole view it wraps, and the chat holds copies of this 7 KB view, so
     // the chain overflowed the iPhone's 1 MB main stack at launch; `AnyView` boxes the chat on the heap (TAL-2909).
     private var chatWithNavigation: some View {
-        withVisibility(AnyView(withSidebarChatDrop(withCompanionPage(presentedChat))))
+        // This chat's Talk full screen covers the whole arrangement, a chat beside it included; under the other
+        // chat's, this pane goes blank and inert (TAL-2919).
+        withVisibility(AnyView(withSidebarChatDrop(withCompanionPage(
+            presentedChat.overlay { talkBesideCover }.accessibilityHidden(talkHoldsBar)
+        ).overlay { talkFullScreen })))
             .onChange(of: splitFilesInspector?.secondaryChat != nil) { wasOpen, isOpen in
                 if wasOpen && !isOpen { viewModel.setCompanionPageHidden(false) }
                 reportFilesInspector()
@@ -1747,7 +1767,7 @@ struct ChatView: View {
     private var talk: TalkModeController { injectedTalk ?? .shared }
     private var isTalkHere: Bool { talk.isActive && talk.conversationID == ObjectIdentifier(viewModel) }
     private var talkShowsStrip: Bool { isTalkHere && talk.size == .strip && !talk.isPausedForAttention }
-    private var talkWantsFull: Bool { isTalkHere && talk.size == .full && !talk.isPausedForAttention }
+    private var talkWantsFull: Bool { isTalkHere && talk.showsFullScreen }
 
     /// The Talk button's action; a chat showing cached data offers none.
     private var talkEntry: (() -> Void)? {
@@ -1807,22 +1827,32 @@ struct ChatView: View {
         viewModel.showNotice(message, level: .error)
     }
 
+    /// Talk's full screen in the chat beside this one: this pane is a blank, inert background under it.
+    @ViewBuilder
+    private var talkBesideCover: some View {
+        if talk.fullScreenIsOnScreen, !talkFullPresented {
+            Color(.systemBackground).ignoresSafeArea()
+        }
+    }
+
+    /// Drawn over the chat inside its own navigation, not presented: its items take the chat's bar, so the Duo has
+    /// one bar. A cover brought a second bar whose moves re-laid the chat beneath, which rebuilt the cover and moved
+    /// the bar back, every frame until the watchdog killed the App (TAL-2919).
+    @ViewBuilder
     private var talkFullScreen: some View {
-        NavigationStack {
+        if talkFullPresented {
             TalkModeFullScreen(talk: talk, title: displayTitle, subtitle: headerSubtitle, accentHex: talkAccentHex,
                                hinge: windowHingeStatus, barEdge: talkBarEdge)
+                .environment(\.talkModeIsShown, talkFullShown)
+                // ponytail: a short wait for the first layout; SwiftUI has no "laid out" hook to fade in on instead.
+                .task { try? await Task.sleep(for: .milliseconds(50)); talkFullShown = true }
         }
-        .environment(\.talkModeIsShown, talkFullShown)
-        .presentationBackground(.clear)
-        // ponytail: a short wait, not a presentation callback. Fading in while the cover lays out the Duo bar's items
-        // sends UIKit's bar layout round in a loop on iOS 27.1; SwiftUI has no "presented" hook to wait on instead.
-        .task { try? await Task.sleep(for: .milliseconds(50)); talkFullShown = true }
     }
 
     private var chatWithSheets: some View {
         chatWithNavigation
-            .fullScreenCover(isPresented: $talkFullPresented) { talkFullScreen }
             .onChange(of: talkWantsFull, initial: true) { _, wantsFull in talkFullScreenChanged(wantsFull: wantsFull) }
+            .onChange(of: talkFullPresented) { _, presented in talk.fullScreenIsOnScreen = presented }
             .onChange(of: isTalkHere) { wasHere, isHere in talkActivityChanged(wasHere: wasHere, isHere: isHere) }
             .task {
                 guard voiceStart == .talkMode, !didAutoStartTalk else { return }
