@@ -1,0 +1,10 @@
+{
+  "entries": [
+    {
+      "category": "Security",
+      "summary": "Update Web dependencies, including ws and fast-xml-parser.",
+      "highlight": false,
+      "components": ["web"]
+    }
+  ]
+}
