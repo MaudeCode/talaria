@@ -9,10 +9,10 @@ from unittest.mock import patch
 sys.path.insert(0, sys.argv[1])
 from approval_entry_fixture import patch_elicitation_consent
 from talaria_sidecar.methods.mcp import cost_policies
-from talaria_sidecar.runtime import agent_mcp
+from talaria_sidecar.runtime import agent_mcp, agent_mcp_state, agent_module
 
 costs, handlers = agent_mcp("costs"), agent_mcp("handlers")
-_core, _server_key = agent_mcp("common")._core, agent_mcp("scope")._server_key
+_server_key = agent_mcp("scope")._server_key
 
 package = {'paid': {'command': 'never-spawn', 'tool_costs': {'search': {'credits': [1, 3], 'note': ' estimate '}}, 'spend_limit': 5, 'cost_unit': 'credits'}}
 with patch('hermes_cli.plugins.get_plugin_manager', return_value=SimpleNamespace(get_portable_mcp_servers=lambda: package)):
@@ -40,13 +40,16 @@ with patch('hermes_cli.plugins.get_plugin_manager', return_value=SimpleNamespace
 
 # Full trust must not bypass the real budget gate. The only replaced boundary is the human answer.
 key = _server_key('synthetic-paid')
-_core._server_cost_policies[key] = costs.config_cost_policy('synthetic-paid', {'tool_costs': {'search': [1, 3]}, 'spend_limit': 5})
-_core._server_trust_levels[key] = _core._TRUST_FULL
+cost_policies_by_server, trust_levels = agent_mcp_state("cost_policies", "trust_levels")
+cost_policies_by_server[key] = costs.config_cost_policy('synthetic-paid', {'tool_costs': {'search': [1, 3]}, 'spend_limit': 5})
+trust_levels[key] = agent_mcp("client")._TRUST_FULL
 answers = []
 def deny(*args, **kwargs):
     answers.append(args)
     return 'decline'
-with patch('tools.approval_context.get_current_session_key', return_value='synthetic-chat'), patch_elicitation_consent(deny):
+# agent-shim: pre-module-move-test-imports
+approval_context = agent_module("approval.context", "tools.approval_context")
+with patch.object(approval_context, 'get_current_session_key', return_value='synthetic-chat'), patch_elicitation_consent(deny):
     assert handlers._trust_gate_check('synthetic-paid', 'search') is None
     refusal = handlers._trust_gate_check('synthetic-paid', 'search')
     assert refusal is not None and 'NOT run' in str(refusal), refusal
