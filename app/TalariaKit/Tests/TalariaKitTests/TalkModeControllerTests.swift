@@ -162,6 +162,7 @@ final class TalkModeControllerTests: XCTestCase {
         try await pass(100)
         XCTAssertTrue(controller.isVoiced)
         XCTAssertEqual(controller.caption, "What is the weather")
+        XCTAssertEqual(conversation.prepareCount, 1, "Words heard start a new chat's session before the pause ends")
         recognizer.talkInputLevel = 0
         try await pass(900)
         XCTAssertEqual(conversation.sentTurns, [])

@@ -28,6 +28,9 @@ final class FakeTalkConversation: TalkConversation {
 
     func adoptSpokenWakeup(streamID: String, turnID: String) { talkTurnID = turnID }
 
+    @ObservationIgnored private(set) var prepareCount = 0
+    func prepareSpokenTurn() { prepareCount += 1 }
+
     func sendSpokenTurn(_ text: String) async -> TalkSendResult {
         sentTurns.append(text)
         if sendResult == .started { talkTurnIsRunning = true }

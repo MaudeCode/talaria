@@ -243,6 +243,7 @@ public final class TalkModeController {
             if voiced || text != lastText {
                 heard = heard || voiced || !text.isEmpty
                 heardSpeech = heard
+                if !text.isEmpty { conversation?.prepareSpokenTurn() }
                 quiet = .zero
             } else {
                 quiet += Self.silenceTick

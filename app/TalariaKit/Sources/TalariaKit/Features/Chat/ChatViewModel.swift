@@ -957,6 +957,7 @@ public final class ChatViewModel {
     private var spokenRun: (streamID: String, turnID: String?, automatic: Bool)?
     /// Starts a new chat's session before Talk mode's first spoken turn, as the composer's send does.
     @ObservationIgnored public var talkWaitForSession: (@MainActor () async -> Bool)?
+    @ObservationIgnored private var talkSessionStarting: Task<Bool, Never>?
     @ObservationIgnored public var talkRunStarted: (@MainActor () -> Void)?
     public private(set) var listenPlaybackPhase: ListenPlaybackPhase = .idle
     private(set) var listenPlaybackElapsedTime: TimeInterval = 0
@@ -8190,7 +8191,7 @@ extension ChatViewModel: TalkConversation {
         let message = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !message.isEmpty, !isSubmittingMessage else { return .failed(String(localized: "Talk mode couldn't send that.")) }
         guard !isViewingCachedData else { return .failed(String(localized: "Reconnect to the server to send a message.")) }
-        let waitForSession = sessionID == nil ? talkWaitForSession : nil
+        let waitForSession = talkSessionStart()
         guard sessionID != nil || waitForSession != nil else {
             return .failed(String(localized: "The server did not provide a session ID."))
         }
@@ -8202,6 +8203,22 @@ extension ChatViewModel: TalkConversation {
         if outcome.didStart { return .started }
         if outcome.voiceStopped { return .voiceStopped }
         return .failed(sendErrorMessage ?? outcome.error?.localizedDescription ?? String(localized: "Talk mode couldn't send that."))
+    }
+
+    public func prepareSpokenTurn() { _ = talkSessionStart() }
+
+    /// One start of a new chat's session, shared by the words that began it and the turn's send. A start that failed
+    /// is tried again by the next caller; one that succeeded leaves later turns nothing to wait for.
+    private func talkSessionStart() -> (@MainActor () async -> Bool)? {
+        guard let start = talkWaitForSession else { return nil }
+        let task = talkSessionStarting ?? Task { [weak self] in
+            let started = await start()
+            self?.talkSessionStarting = nil
+            if started { self?.talkWaitForSession = nil }
+            return started
+        }
+        talkSessionStarting = task
+        return { await task.value }
     }
 
     public var talkSessionID: String? { sessionID }
