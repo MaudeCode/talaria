@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Signing out of Talaria Web behind a sign-in proxy now keeps you on the login page, or opens the proxy's sign-out page when one is configured, instead of signing you straight back in.",
+      "highlight": false,
+      "components": [
+        "web"
+      ]
+    }
+  ]
+}

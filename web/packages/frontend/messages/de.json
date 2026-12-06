@@ -730,6 +730,7 @@
 	"login_placeholder": "Passwort",
 	"login_subtitle": "Geben Sie Ihr Passwort ein, um fortzufahren",
 	"login_title": "Anmelden",
+	"login_trusted": "Mit Proxy-Anmeldung fortfahren",
 	"logs_auto_refresh": "Automatisch aktualisieren (5 s)",
 	"logs_clear_filter": "Filter entfernen: {value}",
 	"logs_copied": "Protokolle kopiert",

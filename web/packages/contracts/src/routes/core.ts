@@ -76,6 +76,11 @@ export const BootstrapSchema = z.object({
   /** The active profile's agent name, as `assistant_name` on a session. */
   assistant_name: z.string(),
   auth: AuthStatusSchema,
+  /**
+   * TAL-2930: whether the login page sends this browser into the app. False within ten minutes of its Sign Out, even
+   * while `auth.logged_in` reports a session the proxy issued since; older servers omit it.
+   */
+  login_redirect: z.boolean().optional(),
   profile: z.object({ name: z.string(), is_default: z.boolean() }).nullable(),
   onboarding: z.object({ completed: z.boolean() }).nullable(),
   features: BootstrapFeaturesSchema,
@@ -180,7 +185,11 @@ export const LoginDestinationSchema = z.object({
   mount_path: z.string().optional().describe('The page\'s mount pathname with its trailing slash; `/` at the origin root.'),
 })
 export const LoginRequestSchema = z.object({ password: z.string().optional(), ...LoginDestinationSchema.shape })
-export const LogoutResponseSchema = z.object({ ok: z.literal(true), trusted_logout_url: z.string().optional() })
+export const LogoutResponseSchema = z.object({
+  ok: z.literal(true),
+  /** The operator's HTTP(S) proxy sign-out page, for a trusted-header session; the client navigates there. */
+  trusted_logout_url: z.string().optional(),
+})
 
 export const OidcNativeStartRequestSchema = z.object({ callback_url: z.string(), state: z.string(), code_challenge: z.string(), code_challenge_method: z.string() })
 export const OidcNativeStartResponseSchema = z.object({ flow_id: z.string(), authorization_url: z.string(), server_id: z.string(), expires_in: z.number().int() })

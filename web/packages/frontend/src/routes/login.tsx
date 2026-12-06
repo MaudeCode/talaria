@@ -6,7 +6,8 @@ import { LoginPage } from '../features/auth/LoginPage'
 export const Route = createFileRoute('/login')({
   validateSearch: LoginSearchSchema,
   beforeLoad: ({ context }) => {
-    if (isAuthenticated(context.bootstrap)) throw redirect({ to: '/' })
+    // TAL-2930: the server decides; an older server without the field sends any signed-in browser into the app.
+    if (context.bootstrap.login_redirect ?? isAuthenticated(context.bootstrap)) throw redirect({ to: '/' })
   },
   component: LoginRoutePage,
 })

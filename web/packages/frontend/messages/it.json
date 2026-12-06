@@ -766,6 +766,7 @@
 	"login_placeholder": "Password",
 	"login_subtitle": "Inserisci la password per continuare",
 	"login_title": "Accedi",
+	"login_trusted": "Continua con l'accesso tramite proxy",
 	"logs_auto_refresh": "Aggiornamento automatico (5s)",
 	"logs_clear_filter": "Rimuovi filtro: {value}",
 	"logs_copied": "Log copiati",

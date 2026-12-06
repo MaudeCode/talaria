@@ -428,6 +428,14 @@ in `TALARIA_WEB_TRUSTED_PROXY_CIDRS`; loopback is not implicit
 
 - Trusted-header sign-in (`TALARIA_WEB_TRUSTED_AUTH_HEADER`) from any other
   peer drops the trusted session (`auth/gate.ts` `ensureTrustedAuthSession`).
+- Sign Out sets a signed, ten-minute marker cookie. While it is valid, the
+  public `/api/bootstrap` and `/api/auth/status` report only an existing trusted
+  session that still matches the proxy, user and profile, and never create one;
+  protected routes reconcile the header as before. The marker grants nothing,
+  and a forged or expired one counts as absent (`auth/gate.ts`
+  `hasSignedOutMarker`, `auth/store.ts` `signedOutMarkerValid`). Only an
+  `http` or `https` `TALARIA_WEB_TRUSTED_AUTH_LOGOUT_URL` is returned to the
+  browser.
 - Rate limits key on the socket peer unless `TALARIA_WEB_TRUST_FORWARDED_FOR`
   is on and the peer is a listed proxy (`http/origin.ts` `throttleClientIp`).
 

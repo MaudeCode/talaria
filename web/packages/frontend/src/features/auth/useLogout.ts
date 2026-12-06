@@ -5,10 +5,14 @@ import { resetIdentityCache } from '../../api/queryClient'
 
 export function useLogout() {
   return async () => {
-    await api.logout().finally(() => {
+    let destination = appUrl('login').href
+    try {
+      // TAL-2930: a trusted-proxy install may name its own sign-out page; the server returns only an HTTP(S) one.
+      destination = (await api.logout()).trusted_logout_url ?? destination
+    } finally {
       teardownAll()
       resetIdentityCache()
-      window.location.assign(appUrl('login').href)
-    })
+      window.location.assign(destination)
+    }
   }
 }

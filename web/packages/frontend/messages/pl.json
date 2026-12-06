@@ -782,6 +782,7 @@
 	"login_placeholder": "Hasło",
 	"login_subtitle": "Wpisz hasło, aby kontynuować",
 	"login_title": "Zaloguj się",
+	"login_trusted": "Kontynuuj z logowaniem przez proxy",
 	"logs_auto_refresh": "Automatyczne odświeżanie (5s)",
 	"logs_clear_filter": "Usuń filtr: {value}",
 	"logs_copied": "Logi skopiowane",

@@ -766,6 +766,7 @@
 	"login_placeholder": "Mot de passe",
 	"login_subtitle": "Entrez votre mot de passe pour continuer",
 	"login_title": "Connexion",
+	"login_trusted": "Continuer avec la connexion du proxy",
 	"logs_auto_refresh": "Rafraîchissement automatique (5s)",
 	"logs_clear_filter": "Retirer le filtre : {value}",
 	"logs_copied": "Journaux copiés",

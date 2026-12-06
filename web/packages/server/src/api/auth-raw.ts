@@ -6,7 +6,7 @@
 import { truthy } from '../config.js'
 import type { RequestContext } from '../http/context.js'
 import { normalizeHostPort } from '../http/origin.js'
-import { buildProfileCookie, loginRedirectPath, safeLoginRedirectPath } from '../auth/gate.js'
+import { buildProfileCookie, loginRedirectPath, queueSignInCookie, safeLoginRedirectPath } from '../auth/gate.js'
 import { hmacHex, safeEqual } from '../auth/crypto.js'
 import { OidcAuthError, OidcConfigError, PENDING_TTL_S } from '../auth/oidc.js'
 import { rateLimitClientIp } from './router.js'
@@ -143,7 +143,7 @@ export async function handleOidcCallback(ctx: RequestContext): Promise<void> {
   }
   const username = (result.email || result.subject).trim()
   const cookieVal = auth.createSession({ authType: 'oidc', username, boundProfile: result.bound_profile, oidcBinding: result.oidc_binding })
-  ctx.queueCookie(ctx.authCookieHeader(cookieVal))
+  queueSignInCookie(ctx, cookieVal)
   if (result.bound_profile) ctx.queueCookie(await buildProfileCookie(ctx, result.bound_profile, cookieVal))
   await redirectNoStore(ctx, safeLoginRedirectPath(result.next_path))
 }
