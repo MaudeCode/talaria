@@ -7,7 +7,7 @@ import { updateNotificationOwner } from '../tools/update-notifications.js'
 import { truthy } from '../config.js'
 import { formatSetCookie } from './cookies.js'
 import { COOKIE_NAME_RE } from './cookies.js'
-import { AuthStore, CSRF_HEADER_NAME, type SessionInfo } from './store.js'
+import { AuthStore, CSRF_HEADER_NAME, SIGNED_OUT_MARKER_TTL, type SessionInfo } from './store.js'
 import { PERSON_ISOLATION_VERSION, personIdentity, personIsolationEnabled } from './person.js'
 import { validProfileName, type AppDeps, type RequestContext } from '../http/context.js'
 import { checkSameOriginBrowserRequest, csrfRejectionError, isBrowserUnsafeRequest, rawPeerIsTrustedProxy, type CsrfFailure } from '../http/origin.js'
@@ -132,6 +132,29 @@ export function clearAuthCookieHeader(ctx: RequestContext): string {
   return formatSetCookie(ctx.deps.auth.cookieName(), '', { httpOnly: true, path: '/', sameSite: 'Lax', maxAge: '0' })
 }
 
+// ── sign-out marker (TAL-2930) ────────────────────────────────────────────
+
+function signedOutMarkerName(ctx: RequestContext): string {
+  return `${ctx.deps.auth.cookieName()}_signed_out`
+}
+
+/** `Set-Cookie` starting the browser's sign-out window, or with `clear` ending it. */
+export function signedOutMarkerHeader(ctx: RequestContext, clear = false): string {
+  const value = clear ? '' : ctx.deps.auth.signedOutMarker()
+  return formatSetCookie(signedOutMarkerName(ctx), value, { httpOnly: true, path: '/', sameSite: 'Lax', maxAge: clear ? '0' : String(SIGNED_OUT_MARKER_TTL), secure: ctx.isSecureContext() })
+}
+
+/** Whether this browser signed out within the window; a forged, stale or missing marker is none. */
+export function hasSignedOutMarker(ctx: RequestContext): boolean {
+  return ctx.deps.auth.signedOutMarkerValid(ctx.cookies.get(signedOutMarkerName(ctx)))
+}
+
+/** Every deliberate sign-in sets its session cookie here, which also ends a sign-out window the browser still carries. */
+export function queueSignInCookie(ctx: RequestContext, cookieValue: string): void {
+  ctx.queueCookie(ctx.authCookieHeader(cookieValue))
+  if (ctx.cookies.get(signedOutMarkerName(ctx)) !== undefined) ctx.queueCookie(signedOutMarkerHeader(ctx, true))
+}
+
 // ── profiles ──────────────────────────────────────────────────────────────
 
 export function activeProfileName(ctx: RequestContext): string {
@@ -225,14 +248,18 @@ function remember(ctx: RequestContext, info: SessionInfo | null, cookieValue?: s
   return info
 }
 
-async function applyBoundSessionProfile(ctx: RequestContext, boundProfile: string | null, cookieValue: string): Promise<void> {
+async function applyBoundSessionProfile(ctx: RequestContext, boundProfile: string | null, cookieValue: string, issue = true): Promise<void> {
   if (boundProfile === null) return
   ctx.requestProfile = boundProfile
-  if ((await getProfileCookie(ctx)) !== boundProfile) ctx.queueCookie(await buildProfileCookie(ctx, boundProfile, cookieValue))
+  if (issue && (await getProfileCookie(ctx)) !== boundProfile) ctx.queueCookie(await buildProfileCookie(ctx, boundProfile, cookieValue))
 }
 
-/** Reconcile the request's session with the trusted proxy identity (Python `ensure_trusted_auth_session`). */
-export async function ensureTrustedAuthSession(ctx: RequestContext): Promise<SessionInfo | null> {
+/**
+ * Reconcile the request's session with the trusted proxy identity (Python `ensure_trusted_auth_session`). With
+ * `mint: false` (TAL-2930) it only reports a trusted session that still matches the proxy, username and profile: it
+ * never creates, replaces, invalidates or re-signs one.
+ */
+export async function ensureTrustedAuthSession(ctx: RequestContext, { mint = true }: { mint?: boolean } = {}): Promise<SessionInfo | null> {
   if ('reconciled' in ctx.trusted) return ctx.trusted.reconciled ?? null
   const auth = ctx.deps.auth
   let cookieValue = ctx.authCookie()
@@ -247,7 +274,7 @@ export async function ensureTrustedAuthSession(ctx: RequestContext): Promise<Ses
     return remember(ctx, info)
   }
   const reject = () => {
-    if (info) {
+    if (info && mint) {
       auth.invalidateSession(cookieValue)
       ctx.trusted.rejected = true
     }
@@ -260,9 +287,10 @@ export async function ensureTrustedAuthSession(ctx: RequestContext): Promise<Ses
   if (!username) return reject()
   const boundProfile = trustedAuthBoundProfile(ctx)
   if (info?.username === username && info?.bound_profile === boundProfile) {
-    await applyBoundSessionProfile(ctx, boundProfile, cookieValue ?? '')
+    await applyBoundSessionProfile(ctx, boundProfile, cookieValue ?? '', mint)
     return remember(ctx, info, cookieValue)
   }
+  if (!mint) return remember(ctx, null)
   if (info) auth.invalidateSession(cookieValue)
   cookieValue = auth.createSession({ authType: 'trusted', username, boundProfile })
   ctx.queueCookie(ctx.authCookieHeader(cookieValue))
@@ -449,7 +477,8 @@ export async function authStatusPayload(ctx: RequestContext): Promise<AuthStatus
   let sessionInfo: SessionInfo | null = null
   let loggedIn = false
   if (authEnabled) {
-    sessionInfo = await ensureTrustedAuthSession(ctx)
+    // TAL-2930: the login page Sign Out lands on reads this; while its marker is valid the proxy identity cannot sign in again here.
+    sessionInfo = await ensureTrustedAuthSession(ctx, { mint: !hasSignedOutMarker(ctx) })
     // A binding the pinned profile refuses is no login here: the public bootstrap must not hand it the profile's payload.
     if (!trustedSessionAllowsActiveProfile(ctx, sessionInfo)) sessionInfo = null
     loggedIn = Boolean(sessionInfo)

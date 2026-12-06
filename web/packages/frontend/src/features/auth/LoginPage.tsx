@@ -72,6 +72,12 @@ export function LoginPage({ next }: { next: string | undefined }) {
               Sign in with passkey
             </button>
           )}
+          {bootstrap.auth.trusted_auth_enabled && (
+            // TAL-2930: after Sign Out the proxy identity signs in again only when the browser deliberately opens the app.
+            <a id="trusted-login" href={appUrl('').href} className="block w-full rounded-lg border border-border bg-input px-3 py-2.5 text-sm font-semibold text-text no-underline">
+              {m.login_trusted()}
+            </a>
+          )}
           {bootstrap.auth.oidc_enabled && (
             <a id="oidc-login" href={oidcHref} className="block w-full rounded-lg border border-success bg-input px-3 py-2.5 text-sm font-semibold text-success no-underline">
               Sign in with SSO

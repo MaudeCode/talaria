@@ -1364,6 +1364,7 @@
 	"login_sso_unavailable": "SSO is temporarily unavailable.",
 	"login_subtitle": "Enter your password to continue",
 	"login_title": "Sign in",
+	"login_trusted": "Continue with proxy sign-in",
 	"logs_auto_refresh": "Auto-refresh (5s)",
 	"logs_clear_filter": "Clear filter: {value}",
 	"logs_copied": "Logs copied",

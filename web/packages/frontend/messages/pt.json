@@ -701,6 +701,7 @@
 	"login_placeholder": "Senha",
 	"login_subtitle": "Digite sua senha para continuar",
 	"login_title": "Entrar",
+	"login_trusted": "Continuar com o login do proxy",
 	"logs_auto_refresh": "Atualização automática (5 s)",
 	"logs_clear_filter": "Remover filtro: {value}",
 	"logs_copied": "Logs copiados",

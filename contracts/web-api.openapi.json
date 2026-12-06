@@ -415,6 +415,9 @@
                         "instance_id"
                       ]
                     },
+                    "login_redirect": {
+                      "type": "boolean"
+                    },
                     "profile": {
                       "anyOf": [
                         {

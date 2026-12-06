@@ -752,6 +752,7 @@
 	"login_placeholder": "Contraseña",
 	"login_subtitle": "Introduce tu contraseña para continuar",
 	"login_title": "Iniciar sesión",
+	"login_trusted": "Continuar con el inicio de sesión del proxy",
 	"logs_auto_refresh": "Actualización automática (5 s)",
 	"logs_clear_filter": "Quitar filtro: {value}",
 	"logs_copied": "Registros copiados",

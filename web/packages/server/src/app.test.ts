@@ -570,12 +570,28 @@ describe('password auth', () => {
       s.deps.auth.clearLoginAttempts('127.0.0.1')
     }
   })
+
+  // TAL-2930: a deliberate sign-in ends the sign-out window, so the login page sends that browser into the app again.
+  it('signing in again ends the sign-out window', async () => {
+    const login = (cookie = '') => s.get('/api/auth/login', { method: 'POST', headers: { 'content-type': 'application/json', cookie }, body: JSON.stringify({ password: PASSWORD }) })
+    const session = cookieHeader((await login()).headers.getSetCookie(), 'hermes_session')!
+    const out = await s.get('/api/auth/logout', { method: 'POST', headers: { cookie: session } })
+    const marker = cookieHeader(out.headers.getSetCookie(), 'hermes_session_signed_out')!
+    expect(out.headers.getSetCookie().find((c) => c.startsWith('hermes_session_signed_out='))).toMatch(/; Max-Age=600; Path=\/; SameSite=Lax/)
+    expect(BootstrapSchema.parse(await json(await s.get('/api/bootstrap', { headers: { cookie: marker } })))).toMatchObject({ login_redirect: false, auth: { logged_in: false } })
+    const again = await login(marker)
+    expect(again.headers.getSetCookie().find((c) => c.startsWith('hermes_session_signed_out='))).toMatch(/^hermes_session_signed_out=""; .*Max-Age=0/)
+    const fresh = cookieHeader(again.headers.getSetCookie(), 'hermes_session')!
+    expect(BootstrapSchema.parse(await json(await s.get('/api/bootstrap', { headers: { cookie: fresh } })))).toMatchObject({ login_redirect: true, auth: { logged_in: true } })
+  })
 })
 
 describe('trusted-header auth', () => {
   let s: TestServer
+  // The server's clock, which a test moves past the sign-out window (TAL-2930).
+  let skew = 0
   beforeAll(async () => {
-    s = await bootTestServer({ env: { TALARIA_WEB_TRUSTED_AUTH_HEADER: 'X-Remote-User', TALARIA_WEB_TRUSTED_GROUPS_HEADER: 'X-Remote-Groups', TALARIA_WEB_GROUP_PROFILE_MAP: '{"ops":"work"}', TALARIA_WEB_TRUSTED_AUTH_LOGOUT_URL: 'https://sso.example/logout' } })
+    s = await bootTestServer({ now: () => Date.now() / 1000 + skew, env: { TALARIA_WEB_TRUSTED_AUTH_HEADER: 'X-Remote-User', TALARIA_WEB_TRUSTED_GROUPS_HEADER: 'X-Remote-Groups', TALARIA_WEB_GROUP_PROFILE_MAP: '{"ops":"work"}', TALARIA_WEB_TRUSTED_AUTH_LOGOUT_URL: 'https://sso.example/logout' } })
   })
   afterAll(() => s.close())
 
@@ -628,6 +644,78 @@ describe('trusted-header auth', () => {
       body: JSON.stringify({ tab_id: '0'.repeat(32), active: true, seq: 1 }),
     })
     expect(await presence.json()).toEqual({ ok: true, lease_seconds: 90 })
+  })
+
+  // TAL-2930: the login page Sign Out lands on reads bootstrap and status with the proxy identity still attached.
+  describe('sign-out window', () => {
+    const proxy = { 'X-Remote-User': 'kim', 'X-Remote-Groups': 'ops' }
+    const sessionCookies = (res: Response) => res.headers.getSetCookie().filter((c) => /^hermes_(session|profile)=/.test(c))
+    const signOut = async () => {
+      const session = cookieHeader((await s.get('/api/auth/status', { headers: proxy })).headers.getSetCookie(), 'hermes_session')!
+      const out = await s.get('/api/auth/logout', { method: 'POST', headers: { ...proxy, cookie: session } })
+      expect(out.status).toBe(200)
+      return { session, marker: cookieHeader(out.headers.getSetCookie(), 'hermes_session_signed_out') ?? '' }
+    }
+
+    it('bootstrap and status issue no session until the browser deliberately returns to the app', async () => {
+      const { session, marker } = await signOut()
+      const boot = await s.get('/api/bootstrap', { headers: { ...proxy, cookie: marker } })
+      expect(sessionCookies(boot)).toEqual([])
+      expect(BootstrapSchema.parse(await boot.json())).toMatchObject({ csrf_token: '', profile: null, login_redirect: false, auth: { logged_in: false } })
+      const status = await s.get('/api/auth/status', { headers: { ...proxy, cookie: marker } })
+      expect(sessionCookies(status)).toEqual([])
+      expect(AuthStatusSchema.parse(await status.json())).toMatchObject({ logged_in: false, trusted_auth_enabled: true })
+      // The revoked session stays revoked, and its cookie does not unlock the marker's window either.
+      const revoked = await s.get('/api/bootstrap', { headers: { ...proxy, cookie: `${marker}; ${session}` } })
+      expect(sessionCookies(revoked)).toEqual([])
+      expect(BootstrapSchema.parse(await revoked.json()).auth.logged_in).toBe(false)
+      expect((await s.get('/api/sessions', { headers: { ...proxy, cookie: marker } })).status).toBe(200)
+
+      // Opening the app through the proxy signs in again; the login page then reports that session but keeps its form.
+      const app = await s.get('/', { headers: { ...proxy, cookie: marker } })
+      const returned = cookieHeader(app.headers.getSetCookie(), 'hermes_session')!
+      expect(returned).toBeTruthy()
+      const after = await s.get('/api/bootstrap', { headers: { ...proxy, cookie: `${marker}; ${returned}` } })
+      expect(sessionCookies(after)).toEqual([])
+      const afterBody = BootstrapSchema.parse(await after.json())
+      expect(afterBody).toMatchObject({ login_redirect: false, auth: { logged_in: true, user: 'kim', bound_profile: 'work' } })
+      expect(afterBody.csrf_token).not.toBe('')
+      // That session still has to match the identity the proxy sends now; a mismatch is no login and mints nothing.
+      for (const headers of [{ 'X-Remote-User': 'lee', 'X-Remote-Groups': 'ops' }, { 'X-Remote-User': 'kim' }, {}]) {
+        const other = await s.get('/api/auth/status', { headers: { ...headers, cookie: `${marker}; ${returned}` } })
+        expect(sessionCookies(other), JSON.stringify(headers)).toEqual([])
+        expect(AuthStatusSchema.parse(await other.json()).logged_in, JSON.stringify(headers)).toBe(false)
+      }
+    })
+
+    it('an invalid or expired marker is no marker', async () => {
+      const { marker } = await signOut()
+      const [, issued] = /=(\d+)\./.exec(marker)!
+      const forged = marker.replace(/\.([0-9a-f])/, (_, c: string) => `.${c === '0' ? '1' : '0'}`)
+      for (const cookie of [forged, `hermes_session_signed_out=${String(Number(issued) + 1)}${marker.slice(marker.indexOf('.'))}`, 'hermes_session_signed_out=junk']) {
+        const boot = await s.get('/api/bootstrap', { headers: { ...proxy, cookie } })
+        expect(cookieHeader(boot.headers.getSetCookie(), 'hermes_session'), cookie).toBeTruthy()
+        expect(BootstrapSchema.parse(await boot.json()), cookie).toMatchObject({ login_redirect: true, auth: { logged_in: true } })
+      }
+      skew = 601
+      try {
+        const boot = await s.get('/api/bootstrap', { headers: { ...proxy, cookie: marker } })
+        expect(BootstrapSchema.parse(await boot.json())).toMatchObject({ login_redirect: true, auth: { logged_in: true } })
+      } finally { skew = 0 }
+    })
+
+    it('returns only an HTTP(S) proxy logout destination', async () => {
+      const env: Record<string, string | undefined> = s.deps.config.env
+      const configured = env.TALARIA_WEB_TRUSTED_AUTH_LOGOUT_URL
+      try {
+        for (const [url, expected] of [['https://sso.example/logout', 'https://sso.example/logout'], ['javascript:alert(1)', undefined], ['/relative', undefined], ['', undefined]] as const) {
+          env.TALARIA_WEB_TRUSTED_AUTH_LOGOUT_URL = url
+          const session = cookieHeader((await s.get('/api/auth/status', { headers: proxy })).headers.getSetCookie(), 'hermes_session')!
+          const out = await s.get('/api/auth/logout', { method: 'POST', headers: { ...proxy, cookie: session } })
+          expect((await out.json() as { trusted_logout_url?: string }).trusted_logout_url, url).toBe(expected)
+        }
+      } finally { env.TALARIA_WEB_TRUSTED_AUTH_LOGOUT_URL = configured }
+    })
   })
 
   // TAL-2203: loopback is not implicitly a proxy for identity; a local process or relay could name itself any user.

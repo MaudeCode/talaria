@@ -704,6 +704,7 @@
 	"login_placeholder": "密码",
 	"login_subtitle": "输入密码继续使用",
 	"login_title": "登录",
+	"login_trusted": "使用代理登录继续",
 	"logs_auto_refresh": "自动刷新（5秒）",
 	"logs_clear_filter": "清除筛选条件：{value}",
 	"logs_copied": "日志已复制",

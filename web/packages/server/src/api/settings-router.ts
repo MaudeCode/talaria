@@ -9,7 +9,7 @@ import { gatewayRecordedAt, type GatewayProcess } from '../tools/health.js'
 import { HttpError, type ApiContext } from './router.js'
 import { requestSessionIdGuard } from './session-visibility.js'
 import type { AppDeps, RequestContext } from '../http/context.js'
-import { activeProfileName, buildProfileCookie, ensureTrustedAuthSession, sessionCanManageServer } from '../auth/gate.js'
+import { activeProfileName, buildProfileCookie, ensureTrustedAuthSession, queueSignInCookie, sessionCanManageServer } from '../auth/gate.js'
 import type { Session } from '../sessions/session.js'
 import { forwardedClientIp, isLoopback, rawPeerIsTrustedProxy } from '../http/origin.js'
 import { isPrivateLan } from '../http/addresses.js'
@@ -402,7 +402,7 @@ async function saveSettings(ctx: RequestContext, input: Dict): Promise<Dict> {
   const authJustEnabled = requestedPassword && authEnabledAfter && !authEnabledBefore
   let loggedInAfter = loggedInBefore
   if (authJustEnabled && !loggedInBefore) {
-    ctx.queueCookie(ctx.authCookieHeader(auth.createSession({ authType: 'password' })))
+    queueSignInCookie(ctx, auth.createSession({ authType: 'password' }))
     loggedInAfter = true
   }
   saved.auth_enabled = authEnabledAfter

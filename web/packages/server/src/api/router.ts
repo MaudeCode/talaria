@@ -6,7 +6,7 @@
 import { implement, ORPCError } from '@orpc/server'
 import { coreContract, negotiateLocale, type AuthStatus, type Bootstrap, type Health, type PasskeysList } from '@maudecode/talaria-web-contracts'
 import type { RequestContext } from '../http/context.js'
-import { activeProfileName, authStatusPayload, bindPersonAccess, clearAuthCookieHeader, clearProfileCookieHeader, ensureTrustedAuthSession, loginRedirectPath, sessionCanManageServer } from '../auth/gate.js'
+import { activeProfileName, authStatusPayload, bindPersonAccess, clearAuthCookieHeader, clearProfileCookieHeader, ensureTrustedAuthSession, hasSignedOutMarker, loginRedirectPath, queueSignInCookie, sessionCanManageServer, signedOutMarkerHeader } from '../auth/gate.js'
 import { OidcAuthError, OidcConfigError } from '../auth/oidc.js'
 import { PasskeyError, PasskeyRateLimitError, rpContext } from '../auth/passkeys.js'
 import { requestBaseUrl } from './auth-raw.js'
@@ -105,6 +105,8 @@ export async function bootstrapPayload(ctx: RequestContext): Promise<Bootstrap> 
     bot_name: displayBotName(authenticated ? settings.bot_name : null),
     assistant_name: authenticated ? deps.assistantName(activeProfileName(ctx)) : 'Hermes',
     auth,
+    // TAL-2930: a browser that just signed out keeps its login page, even once the proxy signs it in again elsewhere.
+    login_redirect: !auth.auth_enabled || (auth.logged_in && !hasSignedOutMarker(ctx)),
     profile,
     onboarding,
     features,
@@ -218,8 +220,7 @@ export const coreRouter = os.router({
       const reservation = auth.recordLoginAttempt(clientIp)
       if (!(await auth.verifyPassword(input.password ?? ''))) throw new HttpError(401, 'Invalid password')
       auth.releaseLoginAttempt(clientIp, reservation)
-      const cookieVal = auth.createSession({ authType: 'password' })
-      ctx.queueCookie(ctx.authCookieHeader(cookieVal))
+      queueSignInCookie(ctx, auth.createSession({ authType: 'password' }))
       return { ok: true as const, redirect_path }
     }),
     logout: os.auth.logout.handler(async ({ context }) => {
@@ -232,11 +233,13 @@ export const coreRouter = os.router({
       if (cookieVal) await auth.revokeSession(cookieVal)
       const payload: { ok: true; trusted_logout_url?: string } = { ok: true }
       if (sessionInfo?.auth_type === 'trusted') {
-        const logoutUrl = (ctx.deps.config.env.TALARIA_WEB_TRUSTED_AUTH_LOGOUT_URL ?? '').trim()
-        if (logoutUrl) payload.trusted_logout_url = logoutUrl
+        const logoutUrl = URL.parse((ctx.deps.config.env.TALARIA_WEB_TRUSTED_AUTH_LOGOUT_URL ?? '').trim())
+        // The client navigates there; only a web destination may leave the app.
+        if (logoutUrl && ['http:', 'https:'].includes(logoutUrl.protocol)) payload.trusted_logout_url = logoutUrl.href
       }
       ctx.queueCookie(clearAuthCookieHeader(ctx))
       ctx.queueCookie(clearProfileCookieHeader(ctx))
+      if (await auth.isAuthEnabled()) ctx.queueCookie(signedOutMarkerHeader(ctx))
       return payload
     }),
     oidcNativeStart: os.auth.oidcNativeStart.handler(async ({ input, context }) => {
@@ -248,8 +251,7 @@ export const coreRouter = os.router({
     oidcNativeExchange: os.auth.oidcNativeExchange.handler(async ({ input, context }) => {
       const { ctx } = context
       const identity = await oidcCall(async () => ctx.deps.oidc.exchangeNative(await requestBaseUrl(ctx), input.flow_id, input.code, input.state, input.code_verifier))
-      const cookieVal = ctx.deps.auth.createSession({ authType: 'oidc', username: identity.email || identity.subject, boundProfile: identity.bound_profile, oidcBinding: identity.oidc_binding ?? null })
-      ctx.queueCookie(ctx.authCookieHeader(cookieVal))
+      queueSignInCookie(ctx, ctx.deps.auth.createSession({ authType: 'oidc', username: identity.email || identity.subject, boundProfile: identity.bound_profile, oidcBinding: identity.oidc_binding ?? null }))
       return { ok: true as const }
     }),
     oidcNativeCancel: os.auth.oidcNativeCancel.handler(({ input, context }) => ({ ok: context.ctx.deps.oidc.cancelNative(input.flow_id, input.state) })),
@@ -276,7 +278,7 @@ export const coreRouter = os.router({
         auth.recordLoginAttempt(clientIp)
         throw new HttpError(401, error.message)
       }
-      ctx.queueCookie(ctx.authCookieHeader(auth.createSession({ authType: 'passkey' })))
+      queueSignInCookie(ctx, auth.createSession({ authType: 'passkey' }))
       return { ok: true as const, redirect_path: loginRedirectPath(input.next, input.mount_path) }
     }),
     passkeyRegisterOptions: os.auth.passkeyRegisterOptions.handler(async ({ context }) => {

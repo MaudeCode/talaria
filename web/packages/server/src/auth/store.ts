@@ -14,6 +14,8 @@ import { hashPassword, hmacHex, newKey, newSessionToken, safeEqual, splitSigned 
 export const SESSION_TTL = 86400 * 30
 export const COOKIE_NAME = 'hermes_session'
 export const CSRF_HEADER_NAME = 'X-Hermes-CSRF-Token'
+/** TAL-2930: how long, in seconds, a browser's Sign Out keeps the login page from minting a trusted-proxy session. */
+export const SIGNED_OUT_MARKER_TTL = 600
 const LOGIN_MAX_ATTEMPTS = 5
 const LOGIN_WINDOW = 60
 
@@ -424,6 +426,25 @@ export class AuthStore {
 
   signToken(token: string): string {
     return hmacHex(this.signingKey(), token)
+  }
+
+  /**
+   * TAL-2930: the browser's "just signed out" marker, a signed issue time. It carries no authority: a valid one only
+   * stops the public bootstrap and status reads from minting a trusted-proxy session for `SIGNED_OUT_MARKER_TTL` seconds.
+   */
+  signedOutMarker(): string {
+    const issued = String(Math.floor(this.now()))
+    return `${issued}.${hmacHex(this.signingKey(), `signed-out:${issued}`)}`
+  }
+
+  /** A forged, malformed, future or expired value is no marker. */
+  signedOutMarkerValid(value: string | null | undefined): boolean {
+    const match = /^(\d{1,12})\.([0-9a-f]{64})$/.exec(value ?? '')
+    if (!match) return false
+    const [, issued = '', sig = ''] = match
+    if (!safeEqual(sig, hmacHex(this.signingKey(), `signed-out:${issued}`))) return false
+    const age = this.now() - Number(issued)
+    return age >= 0 && age <= SIGNED_OUT_MARKER_TTL
   }
 
   createSession(opts: { authType?: string | null; username?: string | null; boundProfile?: string | null; oidcBinding?: Record<string, unknown> | null } = {}): string {

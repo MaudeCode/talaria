@@ -186,4 +186,11 @@ In Caddy, `forward_auth ... { copy_headers Remote-User Remote-Groups }` and
 `header_up +X-Remote-User`, which appends. When you do not map groups, remove the
 groups header (`header_up -X-Remote-Groups`).
 
+Sign Out ends the Talaria session, not the proxy's. With
+`TALARIA_WEB_TRUSTED_AUTH_LOGOUT_URL` set to an `http` or `https` address, the
+browser goes there next so the proxy can end its own session. Without it, the
+browser stays on Talaria's login page for ten minutes even though the proxy
+still sends the user; **Continue with proxy sign-in**, a password, a passkey or
+SSO signs it in again.
+
 ---
