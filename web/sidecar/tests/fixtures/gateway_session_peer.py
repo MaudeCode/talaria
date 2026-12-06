@@ -20,6 +20,7 @@ import traceback
 
 STARTED = time.monotonic()
 agent = Path(os.environ["TALARIA_WEB_AGENT_DIR"])
+SIDECAR = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(agent), str(agent / "tests/gateway/fixtures"), str(Path(__file__).resolve().parents[1])]
 from peer_phases import POLL_SECONDS, Phases, report_modes
 
@@ -57,6 +58,12 @@ def unsupported(mode):
     if mode == "bridge" and not (sys.platform.startswith("linux") and hasattr(socket, "SO_PEERCRED")):
         return "the private session bridge needs Linux peer credentials"
     return None
+
+
+def owner_contract_verified(code_sha, name):
+    """Use the running owner's boot revision and the declared support record to set the probe's expectation."""
+    contracts = json.loads((SIDECAR / "agent_support.json").read_text())["nativeContracts"]
+    return code_sha in contracts.get(name, ())
 
 
 SERVE = sys.argv[1:] == ["--serve"]
@@ -222,9 +229,14 @@ async def probe_reactions(home, peer, desc):
             for text in ("REACTION_HEAD", "REACTION_MIDDLE", "REACTION_TAIL"):
                 await asyncio.to_thread(call, "submit", request_id="reaction-" + text, text=text)
                 final = await drained(call)
-            # Every supported release lists message-reactions-v1 in agent_support.json.
-            assert final["snapshot"].get("reactions_supported") is True, final
+            verified = owner_contract_verified(desc.get("code_sha"), "message-reactions-v1")
+            assert final["snapshot"]["reactions_supported"] is verified, final
             reaction_row = final["snapshot"]["messages"][-1]["row_id"]
+            if not verified:
+                refused = await asyncio.to_thread(call, "react", row_id=reaction_row, emoji="👍")
+                assert (refused["state"], refused["reason"]) == ("refused", "owner_reactions_unsupported"), refused
+                return
+
             async def react(emoji, expected):
                 value = await asyncio.to_thread(call, "react", row_id=reaction_row, emoji=emoji)
                 assert value["state"] == "attached", value
@@ -279,11 +291,15 @@ async def probe_images(home, peer, desc):
             def call(action, **params):
                 return sidecar.result("gateway.session", {"profile_home": str(home), "session_id": sid, "action": action, **params})
             before = await asyncio.to_thread(call, "snapshot")
-            # Every supported release lists image-attach-v1 in agent_support.json.
-            assert before["snapshot"]["image_attachments"] is True, before
+            verified = owner_contract_verified(desc.get("code_sha"), "image-attach-v1")
+            assert before["snapshot"]["image_attachments"] is verified, before
             submit = dict(request_id="images-input", text="IMAGE_TURN", authority_epoch=before["snapshot"]["authority_epoch"],
                           images=[{"data_base64": png, "ext": "png"}])
             first = await asyncio.to_thread(call, "submit", **submit)
+            if not verified:
+                assert (first["state"], first["reason"], first["receipt"]) == ("incompatible", "owner_images_unsupported", None), first
+                return
+
             assert first["state"] == "attached" and first["receipt"]["admission_id"], first
             retry = await asyncio.to_thread(call, "submit", **submit)
             assert retry["receipt"]["admission_id"] == first["receipt"]["admission_id"], retry
@@ -318,29 +334,33 @@ async def probe_reaction_watch(home, peer, desc):
                 return sidecar.result("gateway.session", {"profile_home": str(home), "session_id": sid, "action": action, **params})
             await asyncio.to_thread(call, "submit", request_id="reaction-watch-turn", text="REACTION_WATCH")
             final = await drained(call)
-            assert final["snapshot"].get("reactions_supported") is True, final
-            reaction_row = final["snapshot"]["messages"][-1]["row_id"]
+            verified = owner_contract_verified(desc.get("code_sha"), "message-reactions-v1")
+            assert final["snapshot"]["reactions_supported"] is verified, final
             reaction_watch = viewer.request("gateway.session", {"profile_home": str(home), "session_id": sid, "action": "watch",
                                                                 "reaction_poll_seconds": REACTION_POLL_S})
             frame = await asyncio.to_thread(viewer.next_message, 20)
             assert frame["params"]["event"] == "snapshot", frame
-            changed = await rpc(native, "message.react", session_id=sid, row_id=reaction_row, emoji="🎉", author="agent")
-            assert "result" in changed, changed
-            deadline, frames = time.monotonic() + 20, []
-            while True:
-                try:
-                    frame = await asyncio.to_thread(viewer.next_message, max(0, deadline - time.monotonic()))
-                except queue.Empty:
-                    raise AssertionError(f"no watch frame carried another viewer's reaction: {frames[-5:]}") from None
-                frames.append(frame)
-                data = frame.get("params", {}).get("data", {})
-                if frame.get("params", {}).get("event") == "snapshot" and any(r.get("reactions") == [{"author": "agent", "emoji": "🎉"}] for r in data["snapshot"]["messages"]):
-                    break
+            assert frame["params"]["data"]["snapshot"]["reactions_supported"] is verified, frame
+            if verified:
+                reaction_row = final["snapshot"]["messages"][-1]["row_id"]
+                changed = await rpc(native, "message.react", session_id=sid, row_id=reaction_row, emoji="🎉", author="agent")
+                assert "result" in changed, changed
+                deadline, frames = time.monotonic() + 20, []
+                while True:
+                    try:
+                        frame = await asyncio.to_thread(viewer.next_message, max(0, deadline - time.monotonic()))
+                    except queue.Empty:
+                        raise AssertionError(f"no watch frame carried another viewer's reaction: {frames[-5:]}") from None
+                    frames.append(frame)
+                    data = frame.get("params", {}).get("data", {})
+                    if frame.get("params", {}).get("event") == "snapshot" and any(r.get("reactions") == [{"author": "agent", "emoji": "🎉"}] for r in data["snapshot"]["messages"]):
+                        break
             viewer.request("rpc.cancel", {"id": reaction_watch})
             while (await asyncio.to_thread(viewer.next_message, 20)).get("id") != reaction_watch:
                 pass
-            restored = await asyncio.to_thread(call, "snapshot")
-            assert any(r.get("reactions") == [{"author": "agent", "emoji": "🎉"}] for r in restored["snapshot"]["messages"]), restored
+            if verified:
+                restored = await asyncio.to_thread(call, "snapshot")
+                assert any(r.get("reactions") == [{"author": "agent", "emoji": "🎉"}] for r in restored["snapshot"]["messages"]), restored
     finally:
         sidecar.close()
         viewer.close()
@@ -465,8 +485,8 @@ async def probe_commands(home, peer, desc):
 async def probe_handoff(home, peer, desc):
     """TAL-2641: Web's handoff verbs against the installed owner and its watcher, on a synthetic Telegram home channel no
     adapter serves. Durable work refuses the request and writes no row; a settled session queues it and the watcher
-    claims it, fails it (no adapter) and leaves the route; a cancel then changes nothing. An owner without the verbs
-    refuses before any owner call."""
+    claims it, fails it (no adapter) and leaves the route; a cancel then changes nothing. The sidecar refuses handoff
+    for an unverified owner revision."""
     config = home / "config.yaml"
     original = config.read_text()
     config.write_text(json.dumps({**json.loads(original), "platforms": {"telegram": {
@@ -479,9 +499,10 @@ async def probe_handoff(home, peer, desc):
             sid = created["result"]["session_id"]
             def call(action, **params):
                 return sidecar.result("gateway.session", {"profile_home": str(home), "session_id": sid, "action": action, **params})
-            if not (agent / "gateway/session_handoff.py").exists():
-                refused = await asyncio.to_thread(call, "handoff_request", platform="telegram")
-                assert (refused["state"], refused["reason"]) == ("incompatible", "owner_handoff_unsupported"), refused
+            if not owner_contract_verified(desc.get("code_sha"), "session-handoff-v1"):
+                for action, params in (("handoff_state", {}), ("handoff_request", {"platform": "telegram"}), ("handoff_fail", {})):
+                    refused = await asyncio.to_thread(call, action, **params)
+                    assert (refused["state"], refused["reason"]) == ("incompatible", "owner_handoff_unsupported"), refused
                 return
             read = await asyncio.to_thread(call, "handoff_state")
             assert read["state"] == "attached", read
@@ -515,9 +536,6 @@ async def probe_handoff(home, peer, desc):
         peer.release.set()
         config.write_text(original)
         sidecar.close()
-
-
-SIDECAR = Path(__file__).resolve().parents[2]
 
 
 def start_bridge(home, path):
@@ -1302,8 +1320,7 @@ async def probe_profiles(home, peer, desc, proc, env):
     assert discovered.state == "ready" and discovered.endpoint.profile_id == str(alpha), discovered
     url, protocols = gateway_ws_target(discovered.endpoint, _session_ticket(alpha, discovered.endpoint))
     sidecar = SidecarProcess(home)
-    verified = getattr(discovered.endpoint, "code_sha", None) in json.loads(
-        (Path(__file__).resolve().parents[2] / "agent_support.json").read_text())["nativeContracts"]["served-local-policy-v1"]
+    verified = owner_contract_verified(getattr(discovered.endpoint, "code_sha", None), "served-local-policy-v1")
 
     async def call(target, sid, action, **extra):
         return await asyncio.to_thread(sidecar.result, "gateway.session", {
