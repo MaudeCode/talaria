@@ -271,6 +271,12 @@ class CheckerTests(unittest.TestCase):
         self.main("--list")
         self.assertEqual(json.loads(self.stdout.getvalue()), [entry["releaseTag"] for entry in moved])
 
+    def test_list_accepts_a_shim_still_required_by_the_newest_release(self):
+        rows, markers = self.shim_fixture()
+        self.write_shims([rows[0], {**rows[1], "lastRequired": RELEASES[-1]["version"]}], markers)
+        self.main("--list")
+        self.assertEqual(json.loads(self.stdout.getvalue()), [entry["releaseTag"] for entry in RELEASES])
+
     def test_shim_ledger_and_markers_must_agree(self):
         rows, markers = self.shim_fixture()
         def row(**values):
@@ -285,7 +291,6 @@ class CheckerTests(unittest.TestCase):
                              "lists web/sidecar/tests/test_gone.py, which is missing or lacks its marker"),
             "no tests": (row(tests=[]), {}, "agent shim old-probe lists no tests"),
             "unknown lastRequired": (row(lastRequired="0.21.9"), {}, "names lastRequired 0.21.9, which is not a supported"),
-            "newest lastRequired": (row(lastRequired="0.21.5"), {}, "names lastRequired 0.21.5, which is not a supported"),
             "duplicate id": ([rows[0], rows[0]], {}, "agent shim old-probe is listed twice"),
             "non-kebab id": (row(id="Old_Probe"), {}, "invalid agent shim row"),
         }
