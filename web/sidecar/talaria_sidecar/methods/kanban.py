@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 from ..errors import InvalidParams, RpcError
-from ..home import profile_home_param, required_text, scoped_home
+from ..home import required_text
 from ..rpc import CallContext
 
 
@@ -1013,28 +1013,27 @@ def register(registry) -> None:
         def handler(ctx: CallContext, params: dict, _func=func, _name=name):
             # Predecessor ``handle_kanban_*`` mapping of the store's exceptions: LookupError → 404, ValueError → 400,
             # RuntimeError → 409; anything else stays an internal error (Python's opaque 500).
-            with scoped_home(profile_home_param(params)):
-                try:
-                    allowed = params.get("allowed_assignees")
-                    if allowed is not None and (not isinstance(allowed, list) or any(not isinstance(name, str) or not name for name in allowed)):
-                        raise InvalidParams("allowed_assignees must be null or an array of profile names")
-                    if allowed is not None and _name in {
-                        "kanban.dispatch", "kanban.delete_board", "kanban.switch_board",
-                        "kanban.update_board", "kanban.create_board",
-                    }:
-                        raise RpcError("Owner session required", condition="forbidden")
-                    return _func(params)
-                except RpcError:
-                    raise
-                except sqlite3.IntegrityError as exc:
-                    if str(exc) == _WRITE_SCOPE_ERROR:
-                        raise NotFound("task not found") from exc
-                    raise
-                except LookupError as exc:
-                    raise RpcError(str(exc), condition="not_found") from exc
-                except ValueError as exc:
-                    raise InvalidParams(str(exc)) from exc
-                except RuntimeError as exc:
-                    raise RpcError(str(exc), condition="refused") from exc
+            try:
+                allowed = params.get("allowed_assignees")
+                if allowed is not None and (not isinstance(allowed, list) or any(not isinstance(name, str) or not name for name in allowed)):
+                    raise InvalidParams("allowed_assignees must be null or an array of profile names")
+                if allowed is not None and _name in {
+                    "kanban.dispatch", "kanban.delete_board", "kanban.switch_board",
+                    "kanban.update_board", "kanban.create_board",
+                }:
+                    raise RpcError("Owner session required", condition="forbidden")
+                return _func(params)
+            except RpcError:
+                raise
+            except sqlite3.IntegrityError as exc:
+                if str(exc) == _WRITE_SCOPE_ERROR:
+                    raise NotFound("task not found") from exc
+                raise
+            except LookupError as exc:
+                raise RpcError(str(exc), condition="not_found") from exc
+            except ValueError as exc:
+                raise InvalidParams(str(exc)) from exc
+            except RuntimeError as exc:
+                raise RpcError(str(exc), condition="refused") from exc
 
-        registry.method(name)(handler)
+        registry.method(name, scoped=True)(handler)
