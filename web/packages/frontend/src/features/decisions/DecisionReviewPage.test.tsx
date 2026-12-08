@@ -120,6 +120,16 @@ describe('decision review: decide (TAL-1964)', () => {
     expect(api.answerDecision).toHaveBeenLastCalledWith(expect.objectContaining({ item_id: 'telemetry', value: null, notes: 'Only for nightly builds', deferred: false, custom: true }))
   })
 
+  it('moves between the Decide and Answers tabs with the arrow keys (TAL-2982)', async () => {
+    await mount(`/decisions/${ID}`)
+    const views = await screen.findByRole('tablist', { name: 'Decision review views' })
+    within(views).getByRole('tab', { name: 'Decide', selected: true }).focus()
+    await userEvent.keyboard('{ArrowRight}')
+    expect(await within(views).findByRole('tab', { name: 'Answers', selected: true })).toHaveFocus()
+    await userEvent.keyboard('{ArrowLeft}')
+    expect(await within(views).findByRole('tab', { name: 'Decide', selected: true })).toHaveFocus()
+  })
+
   it('says when the content changed since the answer', async () => {
     const review = openReview()
     review.items[0]!.answer = { value: 'on', label: 'Save drafts', effect: 'Drafts come back after a reload.', notes: '', deferred: false, custom: false, version: 1, updated_at: 1 }

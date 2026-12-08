@@ -25,7 +25,7 @@ import { EmptyState, ErrorState, LoadingState, formatDate } from '../../ui/State
 import { showToast } from '../toast/toast'
 import { showErrorToast } from '../toast/errorToast'
 import { cn } from '../../ui/cn'
-import { TAB_STRIP, tabClass } from '../../ui/TabStrip'
+import { TabStrip } from '../../ui/TabStrip'
 import { newResource, useResourceEffects, useResourceMutation, withCreated, withEffect, withEffects, type ResourceEffect } from '../sessions/useResourceMutation'
 import { getStreamContext, useStreamContext } from '../../stream/connection'
 import { isDefiniteRefusal } from '../../contracts/common'
@@ -148,6 +148,8 @@ export function KanbanPage({ openTaskId, board: requestedBoardSlug, onOpenTask }
   // Archiving the current board returns the server to its board that cannot be removed; the reread confirms which.
   const confirmedBoard = boards.data?.current && effects[boardResource(boards.data.current)]?.remove ? boardList.find((b) => !b.removable)?.slug : boards.data?.current
   const current = typeof requestedBoard?.value === 'string' ? requestedBoard.value : confirmedBoard
+  const boardName = (slug: string) => { const board = boardList.find(b => b.slug === slug); return board?.name ?? slug }
+  const pinnedTabs = pinned.filter(slug => boardList.some(b => b.slug === slug)).map(slug => ({ id: slug, label: () => <span className="truncate">{boardName(slug)}</span> }))
   const selected = selection.context === context && selection.board === current ? selection.ids : []
   const setSelected = (ids: string[]) => setSelection({ context: getStreamContext(), board: current, ids })
   const filters = { include_archived: includeArchived, assignee, tenant, only_mine: onlyMine, search }
@@ -287,31 +289,22 @@ export function KanbanPage({ openTaskId, board: requestedBoardSlug, onOpenTask }
             {boardWrites && <MenuItem disabled={readOnly} onClick={() => setCreatingBoard(true)}>{m.kanban_new_board()}</MenuItem>}
             {boardWrites && currentBoard?.removable && <><MenuSeparator /><MenuItem disabled={readOnly} className="text-error" onClick={() => setArchivingBoard(true)}>{m.kanban_archive_board_title()}</MenuItem></>}
           </Menu>}
-          {pinned.length > 0 && <div role="tablist" aria-label={m.kanban_pinned_boards()} className={TAB_STRIP}>
-            {pinned.map((slug, index) => {
-              const item = boardList.find(b => b.slug === slug)
-              if (!item) return null
-              const label = item.name ?? item.slug
-              const menuLabel = m.kanban_board_actions_named({ a0: label })
-              return <ContextMenu key={slug} label={menuLabel} trigger={<span className="inline-flex shrink-0 items-center">
-                <button type="button" role="tab" id={`${panelId}-${slug}`} aria-selected={current === slug} aria-controls={panelId} className={cn(tabClass(current === slug), 'max-w-52 truncate pointer-coarse:min-h-11')} title={label} onClick={() => selectBoard(slug)}
-                  draggable onDragStart={e => { e.dataTransfer.setData('application/x-talaria-kanban-pin', slug); e.dataTransfer.effectAllowed = 'move' }}
-                  onDragOver={e => { if (e.dataTransfer.types.includes('application/x-talaria-kanban-pin')) e.preventDefault() }}
-                  onDrop={e => { const source = e.dataTransfer.getData('application/x-talaria-kanban-pin'); if (pinned.includes(source)) { e.preventDefault(); movePin(source, index) } }}
-                  onKeyDown={e => {
-                    const direction = e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0
-                    if (e.altKey && direction) { e.preventDefault(); movePin(slug, index + direction) }
-                    else if (!e.altKey && (direction || e.key === 'Home' || e.key === 'End')) {
-                      e.preventDefault()
-                      const tabs = e.currentTarget.closest('[role="tablist"]')?.querySelectorAll<HTMLButtonElement>('[role="tab"]')
-                      const next = e.key === 'Home' ? 0 : e.key === 'End' ? pinned.length - 1 : (index + direction + pinned.length) % pinned.length
-                      tabs?.[next]?.focus()
-                    }
-                  }}><span className="truncate">{label}</span></button>
+          {pinnedTabs.length > 0 && <TabStrip label={m.kanban_pinned_boards()} tabs={pinnedTabs} value={current ?? ''} onChange={selectBoard}
+            tabProps={({ id: slug }) => ({
+              id: `${panelId}-${slug}`, 'aria-controls': panelId, title: boardName(slug), className: 'max-w-52 truncate pointer-coarse:min-h-11', draggable: true,
+              onDragStart: e => { e.dataTransfer.setData('application/x-talaria-kanban-pin', slug); e.dataTransfer.effectAllowed = 'move' },
+              onDragOver: e => { if (e.dataTransfer.types.includes('application/x-talaria-kanban-pin')) e.preventDefault() },
+              onDrop: e => { const source = e.dataTransfer.getData('application/x-talaria-kanban-pin'); if (pinned.includes(source)) { e.preventDefault(); movePin(source, pinned.indexOf(slug)) } },
+              // Alt+Left and Alt+Right move the pin; the strip owns the plain arrow keys.
+              onKeyDown: e => { const direction = e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0; if (e.altKey && direction) { e.preventDefault(); movePin(slug, pinned.indexOf(slug) + direction) } },
+            })}
+            renderTab={({ id: slug }, tab) => {
+              const menuLabel = m.kanban_board_actions_named({ a0: boardName(slug) })
+              return <ContextMenu label={menuLabel} trigger={<span className="inline-flex shrink-0 items-center">
+                {tab}
                 <Menu label={menuLabel} trigger={<IconButton label={menuLabel} className="h-8 w-8 pointer-coarse:min-h-11 pointer-coarse:min-w-11"><MoreHorizontal size={14} aria-hidden="true" /></IconButton>}>{pinItems(slug)}</Menu>
               </span>}>{pinItems(slug)}</ContextMenu>
-            })}
-          </div>}
+            }} />}
           <Select value={mode} onValueChange={(v) => { setMode(v); setOpenTaskId(null); setSelected([]) }} aria-label={m.kanban_presentation()}>
             <option value="board">{m.kanban_view_board()}</option><option value="timeline">{m.kanban_view_timeline()}</option><option value="relationships">{m.kanban_view_relationships()}</option>
           </Select>

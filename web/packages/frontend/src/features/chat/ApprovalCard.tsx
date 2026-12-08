@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useId, useRef, useState } from 'react'
-import { AlertTriangle, ChevronDown, ChevronUp, Loader2, X } from 'lucide-react'
+import { AlertTriangle, Loader2, X } from 'lucide-react'
 import { m } from '../../paraglide/messages.js'
 import type { ApprovalPending } from '../../contracts'
 import * as api from '../../api/endpoints'
@@ -7,6 +7,7 @@ import { Menu, MenuItem } from '../../ui/Menu'
 import { IconButton } from '../../ui/Button'
 import { keys } from '../../api/queryKeys'
 import { usePromptAnswer } from './usePromptAnswer'
+import { DockedCard } from './DockedCard'
 import { cn } from '../../ui/cn'
 import { isImeEnter } from '../../lib/isImeEnter'
 import { showToast } from '../toast/toast'
@@ -66,7 +67,6 @@ function ApprovalExplanation({ explanation }: { explanation: NonNullable<Approva
 export function ApprovalCard({ sessionId, pending, onResolved, onLeaving, onDismissed, transport }: { sessionId: string; pending: ApprovalPending; onResolved: () => void; onLeaving?: (leaving: boolean) => void; onDismissed?: () => void; transport?: { send: (choice: 'once' | 'session' | 'always' | 'deny') => Promise<unknown>; waiting: () => Promise<boolean> } }) {
   const headingId = useId(), descriptionId = useId()
   const locale = useLocale()
-  const [collapsed, setCollapsed] = useState(false)
   const [dismissed, setDismissed] = useState(false)
   // The server says whether this deny can carry an instruction (TAL-1912); the text stays through a refusal or Esc.
   const canTell = pending.can_deny_with_instruction === true
@@ -127,59 +127,57 @@ export function ApprovalCard({ sessionId, pending, onResolved, onLeaving, onDism
   const fields = tool?.args_fields?.length ? tool.args_fields : null
   const scope = scopeSentence(pending)
   return (
-    <div className={cn(answered ? 'leaving' : 'visible', collapsed && 'collapsed', "approval-card mx-auto mb-2 w-full max-w-[var(--msg-max)] rounded-xl border border-warning bg-surface shadow-md")} role="alertdialog" aria-labelledby={headingId} aria-describedby={descriptionId} aria-hidden={answered || undefined} inert={answered} id="approvalCard">
-      <div className="approval-inner p-3" onTransitionEnd={(e) => { if (answered && e.target === e.currentTarget && e.propertyName === 'transform') setExited(true) }}>
-        <div className="approval-header flex items-center gap-2 text-sm font-semibold text-text">
-          {tool ? <>
-            <span className="tool-card-icon shrink-0"><ToolKindIcon kind={tool.kind} logoUrl={tool.app?.logo_url} /></span>
-            <span id={headingId} className="min-w-0 truncate"><span className="sr-only">{`${pending.title ?? m.approval_heading()}:`}</span>{' '}{toolCardLabel({ ...tool, done: false, isError: false }, locale)}</span>
-          </> : <>
-            <AlertTriangle size={14} className="text-warning" aria-hidden="true" />
-            <span id={headingId}>{pending.title ?? m.approval_heading()}</span>
-          </>}
-          {pending.pending_count && pending.pending_count > 1 && <span className="approval-counter text-xs text-muted">{m.approval_pending_count({ n: pending.pending_count })}</span>}
-          {/* TAL-974: what Allow session and Always allow cover, behind help beside the heading. */}
-          {scope && <HelpTip label={m.approval_scope_help()} className="approval-scope-help -ml-1 font-normal">{scope}</HelpTip>}
-          <span className="flex-1" />
-          <IconButton label={collapsed ? m.approval_expand() : m.approval_collapse()} className="h-7 w-7" aria-expanded={!collapsed} onClick={() => setCollapsed((c) => !c)}>{collapsed ? <ChevronUp size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}</IconButton>
-          <IconButton label={m.approval_dismiss()} className="h-7 w-7" onClick={() => { setDismissed(true); onDismissed?.() }}><X size={14} aria-hidden="true" /></IconButton>
-        </div>
-        <div className={cn(collapsed && 'hidden')}>
-          {/* TAL-2333: what the approval holds scrolls in a short viewport (a folded phone's landscape), so its answers stay in view.
-            ponytail: 290px is the chat header, tab bar, card chrome and two rows of answers; measure them if the layout moves. */}
-          <div className="approval-body max-h-[max(4rem,calc(100dvh-290px))] overflow-y-auto">
-            {pending.description && <div className="approval-desc mt-1 text-[13px] text-muted" id={descriptionId}>{pending.description}</div>}
-            {fields ? <div className="approval-args mt-2 max-h-40 overflow-auto"><FieldRows fields={fields} /></div> : command && <pre className="approval-cmd mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-md bg-code-bg p-2 font-mono text-[12.5px] text-pre-text">{command}</pre>}
-            {pending.explanation && <ApprovalExplanation explanation={pending.explanation} />}
-          </div>
-          {telling ? <form className="approval-tell mt-3 flex flex-col gap-2" onSubmit={(e) => { e.preventDefault(); tell() }}>
-            <textarea
-              autoFocus rows={2} aria-label={m.approval_tell_placeholder()} placeholder={m.approval_tell_placeholder()} value={instruction}
-              onChange={(e) => { setInstruction(e.target.value) }}
-              onKeyDown={(e) => {
-                if (isImeEnter(e)) return
-                if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); tell() }
-                if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeTell() }
-              }}
-              className="w-full resize-y rounded-md border border-border bg-input p-2 text-sm text-text"
-            />
-            <div className="flex flex-wrap items-center gap-2">
-              <button type="submit" disabled={!instruction.trim()} className="approval-btn deny inline-flex items-center rounded-md border border-border bg-surface px-3 py-1.5 text-sm font-medium text-text hover:bg-hover">{m.approval_tell_send()}</button>
-              <button type="button" onClick={closeTell} className="approval-btn more inline-flex items-center gap-1.5 rounded-md border border-border bg-surface px-3 py-1.5 text-sm text-text hover:bg-hover">{m.back()} <Keys keys={['Esc']} /></button>
-            </div>
-          </form> : pending.allowed_choices.length === 0 ? <div className="approval-unavailable mt-3 text-[13px] text-muted">{m.approval_unavailable()}</div> : <div className="approval-btns mt-3 flex flex-wrap items-center gap-2">
-            {offersOnce && <button type="button" onClick={() => { respond('once') }} className="approval-btn once inline-flex items-center gap-1.5 rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-accent-fg" title={m.approval_btn_once_title()}>{m.approval_btn_once()} <Keys keys={['↵']} /></button>}
-            {offers('deny') && <button type="button" onClick={() => { respond('deny') }} className="approval-btn deny inline-flex items-center rounded-md border border-border bg-surface px-3 py-1.5 text-sm font-medium text-text hover:bg-hover">{m.approval_btn_deny()}</button>}
-            {canTell && <button type="button" ref={(el) => { if (el && refocusTell.current) { refocusTell.current = false; el.focus() } }} onClick={() => { setTellOpen(true) }} className="approval-btn tell inline-flex items-center rounded-md border border-border bg-surface px-3 py-1.5 text-sm font-medium text-text hover:bg-hover">{m.approval_tell_instead()}</button>}
-            {(pending.can_enable_yolo !== false || offers('session') || offers('always')) && <Menu label={m.approval_more()} side="top" trigger={<button type="button" className="approval-btn more inline-flex items-center rounded-md border border-border bg-surface px-3 py-1.5 text-sm text-text hover:bg-hover">{m.approval_more()}</button>}>
-              {offers('session') && <MenuItem onClick={() => { respond('session') }}>{m.approval_btn_session()}</MenuItem>}
-              {offers('always') && <MenuItem onClick={() => { respond('always') }}>{m.approval_btn_always()}</MenuItem>}
-              {pending.can_enable_yolo !== false && <MenuItem onClick={() => { respond('once', true) }}>{m.approval_skip_all()}</MenuItem>}
-            </Menu>}
-          </div>}
-        </div>
+    <DockedCard
+      name="approval" collapsible role="alertdialog" aria-labelledby={headingId} aria-describedby={descriptionId} aria-hidden={answered || undefined} inert={answered} id="approvalCard"
+      className={cn(answered ? 'leaving' : 'visible', 'mx-auto mb-2 w-full max-w-[var(--msg-max)] rounded-xl border border-warning bg-surface shadow-md')}
+      inner={{ className: 'p-3', onTransitionEnd: (e) => { if (answered && e.target === e.currentTarget && e.propertyName === 'transform') setExited(true) } }}
+      heading={<>
+        {tool ? <>
+          <span className="tool-card-icon shrink-0"><ToolKindIcon kind={tool.kind} logoUrl={tool.app?.logo_url} /></span>
+          <span id={headingId} className="min-w-0 truncate"><span className="sr-only">{`${pending.title ?? m.approval_heading()}:`}</span>{' '}{toolCardLabel({ ...tool, done: false, isError: false }, locale)}</span>
+        </> : <>
+          <AlertTriangle size={14} className="text-warning" aria-hidden="true" />
+          <span id={headingId}>{pending.title ?? m.approval_heading()}</span>
+        </>}
+        {pending.pending_count && pending.pending_count > 1 && <span className="approval-counter text-xs text-muted">{m.approval_pending_count({ n: pending.pending_count })}</span>}
+        {/* TAL-974: what Allow session and Always allow cover, behind help beside the heading. */}
+        {scope && <HelpTip label={m.approval_scope_help()} className="approval-scope-help -ml-1 font-normal">{scope}</HelpTip>}
+      </>}
+      actions={<IconButton label={m.approval_dismiss()} className="h-7 w-7" onClick={() => { setDismissed(true); onDismissed?.() }}><X size={14} aria-hidden="true" /></IconButton>}
+    >
+      {/* TAL-2333: what the approval holds scrolls in a short viewport (a folded phone's landscape), so its answers stay in view.
+        ponytail: 290px is the chat header, tab bar, card chrome and two rows of answers; measure them if the layout moves. */}
+      <div className="approval-body max-h-[max(4rem,calc(100dvh-290px))] overflow-y-auto">
+        {pending.description && <div className="approval-desc mt-1 text-[13px] text-muted" id={descriptionId}>{pending.description}</div>}
+        {fields ? <div className="approval-args mt-2 max-h-40 overflow-auto"><FieldRows fields={fields} /></div> : command && <pre className="approval-cmd mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-md bg-code-bg p-2 font-mono text-[12.5px] text-pre-text">{command}</pre>}
+        {pending.explanation && <ApprovalExplanation explanation={pending.explanation} />}
       </div>
-    </div>
+      {telling ? <form className="approval-tell mt-3 flex flex-col gap-2" onSubmit={(e) => { e.preventDefault(); tell() }}>
+        <textarea
+          autoFocus rows={2} aria-label={m.approval_tell_placeholder()} placeholder={m.approval_tell_placeholder()} value={instruction}
+          onChange={(e) => { setInstruction(e.target.value) }}
+          onKeyDown={(e) => {
+            if (isImeEnter(e)) return
+            if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); tell() }
+            if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeTell() }
+          }}
+          className="w-full resize-y rounded-md border border-border bg-input p-2 text-sm text-text"
+        />
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="submit" disabled={!instruction.trim()} className="approval-btn deny inline-flex items-center rounded-md border border-border bg-surface px-3 py-1.5 text-sm font-medium text-text hover:bg-hover">{m.approval_tell_send()}</button>
+          <button type="button" onClick={closeTell} className="approval-btn more inline-flex items-center gap-1.5 rounded-md border border-border bg-surface px-3 py-1.5 text-sm text-text hover:bg-hover">{m.back()} <Keys keys={['Esc']} /></button>
+        </div>
+      </form> : pending.allowed_choices.length === 0 ? <div className="approval-unavailable mt-3 text-[13px] text-muted">{m.approval_unavailable()}</div> : <div className="approval-btns mt-3 flex flex-wrap items-center gap-2">
+        {offersOnce && <button type="button" onClick={() => { respond('once') }} className="approval-btn once inline-flex items-center gap-1.5 rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-accent-fg" title={m.approval_btn_once_title()}>{m.approval_btn_once()} <Keys keys={['↵']} /></button>}
+        {offers('deny') && <button type="button" onClick={() => { respond('deny') }} className="approval-btn deny inline-flex items-center rounded-md border border-border bg-surface px-3 py-1.5 text-sm font-medium text-text hover:bg-hover">{m.approval_btn_deny()}</button>}
+        {canTell && <button type="button" ref={(el) => { if (el && refocusTell.current) { refocusTell.current = false; el.focus() } }} onClick={() => { setTellOpen(true) }} className="approval-btn tell inline-flex items-center rounded-md border border-border bg-surface px-3 py-1.5 text-sm font-medium text-text hover:bg-hover">{m.approval_tell_instead()}</button>}
+        {(pending.can_enable_yolo !== false || offers('session') || offers('always')) && <Menu label={m.approval_more()} side="top" trigger={<button type="button" className="approval-btn more inline-flex items-center rounded-md border border-border bg-surface px-3 py-1.5 text-sm text-text hover:bg-hover">{m.approval_more()}</button>}>
+          {offers('session') && <MenuItem onClick={() => { respond('session') }}>{m.approval_btn_session()}</MenuItem>}
+          {offers('always') && <MenuItem onClick={() => { respond('always') }}>{m.approval_btn_always()}</MenuItem>}
+          {pending.can_enable_yolo !== false && <MenuItem onClick={() => { respond('once', true) }}>{m.approval_skip_all()}</MenuItem>}
+        </Menu>}
+      </div>}
+    </DockedCard>
   )
 }
 

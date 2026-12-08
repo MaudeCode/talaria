@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "The Decide and Answers tabs of a decision review, and the pinned Kanban board tabs, now move and select with the arrow keys, Home and End in Talaria Web, like every other tab strip.",
+      "highlight": false,
+      "components": [
+        "web"
+      ]
+    }
+  ]
+}

@@ -9,6 +9,7 @@ import { Button } from '../../ui/Button'
 import { HelpTip, TextInput } from '../../ui/Field'
 import { clarifyResource, useClarifyHead } from './useClarify'
 import { usePromptAnswer } from './usePromptAnswer'
+import { DockedCard } from './DockedCard'
 
 /** TAL-887: the clarify queue head when it is one of the Agent's password-manager prompts. */
 export function useVaultPrompt(sessionId: string | null, live: LiveTurn | null): { clarifyId: string; vault: VaultPrompt } | null {
@@ -61,45 +62,44 @@ export function VaultPromptCard({ sessionId, clarifyId, vault }: { sessionId: st
   if (done) return null
   const heading = HEADING[vault.kind](vault)
   return (
-    <form onSubmit={onSubmit} className="vault-card" role="dialog" aria-labelledby="vaultHeading" id="vaultPromptCard" autoComplete="off">
-      <div className="vault-inner">
-        <div className="flex items-center gap-2 text-sm font-semibold text-text">
-          <KeyRound size={14} className="text-info" aria-hidden="true" />
-          <span id="vaultHeading">{heading}</span>
-          {vault.skill?.help && <HelpTip label={heading}>{vault.skill.help}</HelpTip>}
-          <span className="flex-1" />
-          <span className="text-xs font-normal tabular-nums text-muted">{remaining}s</span>
-        </div>
-        {vault.hint && <div className="mt-1 text-[13px] text-muted">{vault.hint}</div>}
-        {vault.secret && <div className="mt-1 text-[13px] text-muted">{vault.secret.purpose}</div>}
-        {vault.secret?.existed_before && <div className="mt-1 text-[13px] text-warning">{m.agent_secret_replaces()}</div>}
-        <div className="mt-2 flex flex-col gap-2">
-          {vault.fields.map((field, i) => (
-            <label key={field.key} className="flex flex-col gap-1 text-xs text-muted">
-              {field.key === 'secret' ? vault.skill?.env_var || vault.secret?.env_name || LABEL[field.key]() : LABEL[field.key]()}
-              <TextInput
-                type={field.secure ? 'password' : 'text'}
-                name={field.key}
-                autoComplete={AUTOCOMPLETE[field.key]}
-                data-1p-ignore=""
+    <DockedCard
+      name="vault" as="form" onSubmit={onSubmit} role="dialog" aria-labelledby="vaultHeading" id="vaultPromptCard" autoComplete="off"
+      heading={<>
+        <KeyRound size={14} className="text-info" aria-hidden="true" />
+        <span id="vaultHeading">{heading}</span>
+        {vault.skill?.help && <HelpTip label={heading}>{vault.skill.help}</HelpTip>}
+      </>}
+      actions={<span className="text-xs font-normal tabular-nums text-muted">{remaining}s</span>}
+    >
+      {vault.hint && <div className="mt-1 text-[13px] text-muted">{vault.hint}</div>}
+      {vault.secret && <div className="mt-1 text-[13px] text-muted">{vault.secret.purpose}</div>}
+      {vault.secret?.existed_before && <div className="mt-1 text-[13px] text-warning">{m.agent_secret_replaces()}</div>}
+      <div className="mt-2 flex flex-col gap-2">
+        {vault.fields.map((field, i) => (
+          <label key={field.key} className="flex flex-col gap-1 text-xs text-muted">
+            {field.key === 'secret' ? vault.skill?.env_var || vault.secret?.env_name || LABEL[field.key]() : LABEL[field.key]()}
+            <TextInput
+              type={field.secure ? 'password' : 'text'}
+              name={field.key}
+              autoComplete={AUTOCOMPLETE[field.key]}
+              data-1p-ignore=""
               data-lpignore="true"
               data-bwignore=""
-                spellCheck={false}
-                autoCapitalize="off"
-                autoFocus={i === 0}
-                value={values[field.key] ?? ''}
-                onChange={(e) => setValues((v) => ({ ...v, [field.key]: e.target.value }))}
-              />
-            </label>
-          ))}
-        </div>
-        {vault.can_answer !== false && (
-          <div className="mt-3 flex items-center gap-2">
-            <Button type="submit" variant="primary" disabled={vault.fields.some((f) => !(values[f.key] ?? '').trim())}>{SUBMIT[vault.kind]()}</Button>
-            <Button onClick={() => { respond(true) }}>{m.vault_skip()}</Button>
-          </div>
-        )}
+              spellCheck={false}
+              autoCapitalize="off"
+              autoFocus={i === 0}
+              value={values[field.key] ?? ''}
+              onChange={(e) => setValues((v) => ({ ...v, [field.key]: e.target.value }))}
+            />
+          </label>
+        ))}
       </div>
-    </form>
+      {vault.can_answer !== false && (
+        <div className="mt-3 flex items-center gap-2">
+          <Button type="submit" variant="primary" disabled={vault.fields.some((f) => !(values[f.key] ?? '').trim())}>{SUBMIT[vault.kind]()}</Button>
+          <Button onClick={() => { respond(true) }}>{m.vault_skip()}</Button>
+        </div>
+      )}
+    </DockedCard>
   )
 }
