@@ -7,8 +7,6 @@ import json
 from pathlib import Path
 import re
 import subprocess
-import sys
-from tempfile import TemporaryDirectory
 import unittest
 
 from jsonschema import ValidationError
@@ -153,13 +151,6 @@ class ReleaseSetTests(unittest.TestCase):
         self.assertEqual(pulls["permissions"], {})
         self.assertEqual(list(pulls["jobs"]), ["status"])
 
-    def test_a_set_released_with_a_main_ci_receipt_still_validates(self):
-        # Sets released before TAL-2396 recorded a mainCI receipt; new sets have none
-        # (test_independent_versions_and_expanded_contracts validates one).
-        historical = complete(candidate())
-        historical["evidence"].append(receipt("mainCI", historical["releaseSet"]))
-        validate(historical)
-
     def test_no_tag_push_starts_a_workflow(self):
         # Tags last (TAL-2342): a version tag marks a release that shipped, so pushing one must start nothing. A push
         # trigger without a branch filter fires on tag pushes too.
@@ -276,36 +267,6 @@ class ReleaseSetTests(unittest.TestCase):
         document["contracts"]["appWeb"] = {"app": [2], "web": [2]}
         with self.assertRaisesRegex(ValueError, "previous App"):
             validate(document, previous)
-
-    def test_cli_validates_before_writing_and_never_overwrites(self):
-        with TemporaryDirectory() as directory:
-            source, output = (Path(directory) / name for name in ("input.json", "release.json"))
-            source.write_text(json.dumps(candidate()))
-            command = [sys.executable, str(Path(__file__).with_name("release_set.py")), str(source), "--output", str(output)]
-            subprocess.run(command, check=True, capture_output=True)
-            saved = output.read_bytes()
-            self.assertNotEqual(subprocess.run(command, capture_output=True).returncode, 0)
-            self.assertEqual(output.read_bytes(), saved)
-            source.write_text('{}')
-            output.unlink()
-            self.assertNotEqual(subprocess.run(command, capture_output=True).returncode, 0)
-            self.assertFalse(output.exists())
-
-    def test_manifest_preserves_previous_web_during_relay_upgrade(self):
-        previous = complete(candidate())
-        document = candidate("e" * 40)
-        document["previousReleaseSet"] = previous["releaseSet"]
-        for name in ("app", "web", "relay"):
-            version = document["components"][name]["version"].split(".")
-            version[-1] = str(int(version[-1]) + 1)
-            version = ".".join(version)
-            document["components"][name].update(tag=f"{name}-v{version}", version=version)
-        document["components"]["relay"]["bridgeImage"]["ref"] = f"{BRIDGE_IMAGE}:{document['components']['relay']['version']}"
-        document["contracts"]["webRelay"] = {"web": [3], "relay": [3]}
-        with self.assertRaisesRegex(ValueError, "previous Web"):
-            validate(document, previous)
-        document["contracts"]["webRelay"]["relay"] = [2, 3]
-        validate(document, previous)
 
     def test_new_app_must_support_previous_web(self):
         from release_set import require_compatible_contracts

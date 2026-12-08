@@ -10,16 +10,10 @@ must advance beyond every published version in their namespace. Web stable and
 experimental versions advance independently; switching channels does not reset
 that channel's published version history.
 
-A new release set's evidence is its own run's build and publication receipts.
-Sets published before TAL-2828 also carry `currentContracts`,
-`previousAppContracts` and `agentCompatibility` receipts, and before TAL-2396 a
-`mainCI` one; they still validate but are no longer required. Reused components retain their authenticated release
-manifest's evidence when old Actions runs expire.
-
-`release_set.py MANIFEST --previous PREVIOUS --output DESTINATION` validates the
-schema and cross-field rules before writing a new file. Omit `--previous` only
-for the first release set. Existing output files are never overwritten. The
-previous document must come from the trusted completed-release publication.
+A release set's evidence is its own run's build and publication receipts.
+Reused components retain their authenticated release manifest's evidence when
+old Actions runs expire. The previous document must come from the trusted
+completed-release publication.
 
 A `candidate` records the intended App build number, locally built Web image
 digest and Relay deployment target. It cannot claim a new Relay deployment or

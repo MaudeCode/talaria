@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Stamp App and Relay artifacts in disposable Git checkouts; never touches this checkout."""
+"""Stamp App, Web and Relay artifacts in disposable Git checkouts; never touches this checkout."""
 
 import json
 import os
@@ -15,6 +15,7 @@ REPOSITORY = Path(__file__).resolve().parent.parent
 PLISTS = ("app/Talaria/Resources/Info.plist", "app/TalariaLiveActivityWidget/Resources/Info.plist")
 RELAY = "relay/convex/releaseInfo.json"
 GENERATOR = ("app/ci/release_notes.py", "contracts/whats-new.schema.json")
+WEB = ("web/sidecar/agent_dependency.json", "web/contract_versions.json")
 ANNOUNCED = {"entries": [{"category": "Added", "summary": "Pin chats.", "highlight": False,
                           "announcement": {"title": "Pinned chats", "description": "Keep favorites on top.", "icon": "chat"}}]}
 
@@ -24,10 +25,11 @@ class StampReleaseTests(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory(prefix="talaria-stamp-")
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
-        for name in ("scripts/stamp-release.py", "contracts/versions.json", RELAY, *PLISTS, *GENERATOR):
+        for name in ("scripts/stamp-release.py", "contracts/versions.json", RELAY, *PLISTS, *GENERATOR, *WEB):
             target = self.root / name
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(REPOSITORY / name, target)
+        (self.root / "web/.gitignore").write_text("_release.json\n_whats_new.json\n")
         self.git("init", "-b", "main")
         self.commit("synthetic previous release")
         self.git("tag", "app-v1.0.0")
@@ -56,12 +58,21 @@ class StampReleaseTests(unittest.TestCase):
                                "--source-revision", source or self.source, *options],
                               cwd=self.root, capture_output=True, text=True, check=False)
 
-    def announcement(self, version="1.2.3"):
+    def stamp_web(self, component):
+        return self.stamp("web", "--tag", component["tag"], version=component["version"], source=component["sourceRevision"])
+
+    def experimental(self):
+        """The Experimental identity after Stable web-v1.4.0, for the checkout's HEAD."""
+        source = self.git("rev-parse", "HEAD")
+        version = f"1.4.1-exp.{source[:12]}"
+        return {"version": version, "sourceRevision": source, "tag": f"web-exp-v{version}"}
+
+    def announcement(self, version="1.2.3", component="app"):
         """What the release-note generator writes for this checkout, as the stamp must package it byte for byte."""
         output = self.root.parent / f"{self.root.name}-announcement.json"
         self.addCleanup(output.unlink, missing_ok=True)
         output.unlink(missing_ok=True)
-        subprocess.run([sys.executable, "app/ci/release_notes.py", "announcement", "--component", "app", "--target", "HEAD",
+        subprocess.run([sys.executable, "app/ci/release_notes.py", "announcement", "--component", component, "--target", "HEAD",
                         "--version", version, "--output", str(output)], cwd=self.root, check=True, capture_output=True)
         return output.read_text() if output.exists() else None
 
@@ -157,6 +168,53 @@ class StampReleaseTests(unittest.TestCase):
         (self.root / "untracked.txt").unlink()
         (self.root / "contracts/versions.json").write_text("{}\n")
         self.assert_refused(self.stamp("relay", "--deployment-id", "synthetic-relay"), "clean checkout", before)
+
+    def test_web_release_json_carries_the_experimental_runtime_identity(self):
+        component = self.experimental()
+        stamped = self.stamp_web(component)
+        self.assertEqual(stamped.returncode, 0, stamped.stderr)
+        release = json.loads((self.root / "web/_release.json").read_text())
+        pin = json.loads((REPOSITORY / "web/sidecar/agent_dependency.json").read_text())
+        versions = json.loads((REPOSITORY / "web/contract_versions.json").read_text())
+        self.assertEqual(release, {
+            "version": component["version"], "tag": component["tag"],
+            "sourceRevision": component["sourceRevision"], "releaseSet": component["sourceRevision"],
+            "contracts": {"appWeb": [versions["appWeb"]["fixtureVersion"]], "webRelay": [versions["webRelay"]["protocolVersion"]]},
+            "compatibleAgent": {**pin["x-talaria"], "image": pin["services"]["hermes-agent"]["image"]},
+        })
+
+    def test_web_stable_and_experimental_stamps_package_the_generated_announcement(self):
+        self.git("tag", "web-v1.4.0")
+        self.assertEqual(self.stamp_web(self.experimental()).returncode, 0)
+        self.assertFalse((self.root / "web/_whats_new.json").exists(), "a release that announces nothing stays quiet")
+        (self.root / "web/_release.json").unlink()
+        self.write_fragment(2, {"entries": [
+            {"category": "Added", "summary": "App only", "highlight": False,
+             "announcement": {"title": "App row", "description": "Only the App shows this.", "icon": "chat"}},
+            {"category": "Added", "summary": "Search", "highlight": False, "components": ["web"],
+             "announcement": {"title": "Search everywhere", "description": "Find any message.", "icon": "search"}}]})
+        source = self.commit("TAL-2: announce a Web change")
+        for component in (self.experimental(), {"version": "1.5.0", "sourceRevision": source, "tag": "web-v1.5.0"}):
+            with self.subTest(tag=component["tag"]):
+                expected = self.announcement(component["version"], "web")
+                stamped = self.stamp_web(component)
+                self.assertEqual(stamped.returncode, 0, stamped.stderr)
+                packaged = (self.root / "web/_whats_new.json").read_text()
+                self.assertEqual(packaged, expected)
+                self.assertEqual([row["id"] for row in json.loads(packaged)["rows"]], ["TAL-2-2"])
+                self.assertEqual(json.loads(packaged)["version"], component["version"])
+                self.assertNotEqual(self.stamp_web(component).returncode, 0)
+                for name in ("_release.json", "_whats_new.json"):
+                    (self.root / "web" / name).unlink()
+
+    def test_web_rejects_an_experimental_version_for_another_source_or_channel(self):
+        other = "b" * 12 if self.source[:12] != "b" * 12 else "c" * 12
+        for version, tag in ((f"1.4.0-exp.{other}", f"web-exp-v1.4.0-exp.{other}"),
+                             (f"1.4.0-exp.{self.source[:12]}", f"web-v1.4.0-exp.{self.source[:12]}")):
+            with self.subTest(version=version, tag=tag):
+                stamped = self.stamp_web({"version": version, "sourceRevision": self.source, "tag": tag})
+                self.assertNotEqual(stamped.returncode, 0)
+                self.assertFalse((self.root / "web/_release.json").exists())
 
 
 if __name__ == "__main__":

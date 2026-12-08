@@ -3,9 +3,7 @@
 import io
 import json
 import os
-import shutil
 import subprocess
-import sys
 import tarfile
 import tempfile
 import unittest
@@ -16,7 +14,6 @@ from build import CONTRACTS, bundled_peers, experimental_component, require_bund
 from experimental import AGENT_SUPPORT, MOVING, NIGHTLY, moves_forward, newest_published, pruned, publish_base, push
 from plan import git
 
-REPOSITORY = Path(__file__).resolve().parents[1]
 
 
 class ExperimentalTests(unittest.TestCase):
@@ -25,12 +22,6 @@ class ExperimentalTests(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
         self.git("init", "-b", "main")
-        for name in ("scripts/stamp-release.py", "web/sidecar/agent_dependency.json", "web/contract_versions.json",
-                     "app/ci/release_notes.py", "contracts/whats-new.schema.json"):
-            target = self.root / name
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(REPOSITORY / name, target)
-        (self.root / "web/.gitignore").write_text("_release.json\n_whats_new.json\n")
         self.commit("synthetic Web source")
 
     def git(self, *args):
@@ -45,11 +36,6 @@ class ExperimentalTests(unittest.TestCase):
         self.git("commit", "--allow-empty", "-m", message)
         return self.git("rev-parse", "HEAD")
 
-    def stamp(self, component):
-        return subprocess.run([sys.executable, "scripts/stamp-release.py", "web", "--version", component["version"],
-                               "--source-revision", component["sourceRevision"], "--tag", component["tag"]],
-                              cwd=self.root, capture_output=True, text=True, check=False)
-
     def test_version_follows_the_next_patch_after_the_latest_stable_tag_and_the_source(self):
         with self.assertRaisesRegex(ValueError, "Stable"):
             experimental_component(self.root)
@@ -62,62 +48,6 @@ class ExperimentalTests(unittest.TestCase):
         self.assertEqual(experimental_component(self.root), {
             "version": f"1.10.1-exp.{source[:12]}", "sourceRevision": source, "tag": f"web-exp-v1.10.1-exp.{source[:12]}",
         })
-
-    def test_release_json_carries_the_experimental_runtime_identity(self):
-        self.git("tag", "web-v1.4.0")
-        component = experimental_component(self.root)
-        stamped = self.stamp(component)
-        self.assertEqual(stamped.returncode, 0, stamped.stderr)
-        release = json.loads((self.root / "web/_release.json").read_text())
-        pin = json.loads((REPOSITORY / "web/sidecar/agent_dependency.json").read_text())
-        versions = json.loads((REPOSITORY / "web/contract_versions.json").read_text())
-        self.assertEqual(release, {
-            "version": component["version"], "tag": component["tag"],
-            "sourceRevision": component["sourceRevision"], "releaseSet": component["sourceRevision"],
-            "contracts": {"appWeb": [versions["appWeb"]["fixtureVersion"]], "webRelay": [versions["webRelay"]["protocolVersion"]]},
-            "compatibleAgent": {**pin["x-talaria"], "image": pin["services"]["hermes-agent"]["image"]},
-        })
-
-    def test_stable_and_experimental_stamps_package_the_generated_web_announcement(self):
-        self.git("tag", "web-v1.4.0")
-        self.assertEqual(self.stamp(experimental_component(self.root)).returncode, 0)
-        self.assertFalse((self.root / "web/_whats_new.json").exists(), "a release that announces nothing stays quiet")
-        (self.root / "web/_release.json").unlink()
-        fragment = self.root / "changelog.d/TAL-2.json"
-        fragment.parent.mkdir()
-        fragment.write_text(json.dumps({"entries": [
-            {"category": "Added", "summary": "App only", "highlight": False,
-             "announcement": {"title": "App row", "description": "Only the App shows this.", "icon": "chat"}},
-            {"category": "Added", "summary": "Search", "highlight": False, "components": ["web"],
-             "announcement": {"title": "Search everywhere", "description": "Find any message.", "icon": "search"}}]}))
-        source = self.commit("TAL-2: announce a Web change")
-        for component in (experimental_component(self.root), {"version": "1.5.0", "sourceRevision": source, "tag": "web-v1.5.0"}):
-            with self.subTest(tag=component["tag"]):
-                output = self.root.parent / f"{self.root.name}-whats-new.json"
-                self.addCleanup(output.unlink, missing_ok=True)
-                subprocess.run([sys.executable, "app/ci/release_notes.py", "announcement", "--component", "web",
-                                "--target", "HEAD", "--version", component["version"], "--output", str(output)],
-                               cwd=self.root, check=True, capture_output=True)
-                stamped = self.stamp(component)
-                self.assertEqual(stamped.returncode, 0, stamped.stderr)
-                packaged = (self.root / "web/_whats_new.json").read_text()
-                self.assertEqual(packaged, output.read_text())
-                self.assertEqual([row["id"] for row in json.loads(packaged)["rows"]], ["TAL-2-2"])
-                self.assertEqual(json.loads(packaged)["version"], component["version"])
-                refused = self.stamp(component)
-                self.assertNotEqual(refused.returncode, 0)
-                for name in ("_release.json", "_whats_new.json"):
-                    (self.root / "web" / name).unlink()
-
-    def test_stamp_rejects_an_experimental_version_for_another_source_or_channel(self):
-        source = self.git("rev-parse", "HEAD")
-        other = "b" * 12 if source[:12] != "b" * 12 else "c" * 12
-        for version, tag in ((f"1.4.0-exp.{other}", f"web-exp-v1.4.0-exp.{other}"),
-                             (f"1.4.0-exp.{source[:12]}", f"web-v1.4.0-exp.{source[:12]}")):
-            with self.subTest(version=version, tag=tag):
-                stamped = self.stamp({"version": version, "sourceRevision": source, "tag": tag})
-                self.assertNotEqual(stamped.returncode, 0)
-                self.assertFalse((self.root / "web/_release.json").exists())
 
     def tarball(self, manifest, bundled=None):
         path = self.root / "package.tgz"

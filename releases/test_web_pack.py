@@ -49,6 +49,10 @@ class WebPackTests(unittest.TestCase):
     def test_the_server_approves_every_install_script_its_production_graph_runs(self):
         # npm 12 skips an unapproved install script, so node-pty never builds on Linux (TAL-2827).
         web = ROOT / "web"
+        server = load(web / "packages/server/package.json")
         with tempfile.NamedTemporaryFile(prefix="maudecode-talaria-web-contracts-") as contracts:
-            lock = web_shrinkwrap(load(web / "package-lock.json"), load(web / "packages/server/package.json"), Path(contracts.name))
-        self.assertTrue(lock["packages"]["node_modules/node-pty"]["hasInstallScript"])
+            lock = web_shrinkwrap(load(web / "package-lock.json"), server, Path(contracts.name))
+            self.assertTrue(lock["packages"]["node_modules/node-pty"]["hasInstallScript"])
+            server.pop("allowScripts")
+            with self.assertRaisesRegex(ValueError, "allowScripts must approve the install scripts of .*node-pty"):
+                web_shrinkwrap(load(web / "package-lock.json"), server, Path(contracts.name))
