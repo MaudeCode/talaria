@@ -121,10 +121,6 @@ enum SessionListMotion {
         reduceMotion ? nil : .smooth(duration: 0.28, extraBounce: 0)
     }
 
-    static func pressAnimation(reduceMotion: Bool) -> Animation? {
-        reduceMotion ? .easeOut(duration: 0.12) : .smooth(duration: 0.18, extraBounce: 0)
-    }
-
     static func sessionMutationAnimation(reduceMotion: Bool) -> Animation? {
         reduceMotion ? nil : .snappy(duration: 0.24, extraBounce: 0)
     }

@@ -540,44 +540,6 @@ public final class ChatStreamCoordinator {
         }
     }
 
-    public func refreshTranscriptIfCompleted(
-        streamID expectedStreamID: String,
-        modelContext: ModelContext? = nil
-    ) async {
-        guard activeStreamID == expectedStreamID, !isConnectionSuspended else { return }
-        let generation = runGeneration
-
-        do {
-            let response = try await client.chatStreamStatus(streamID: expectedStreamID)
-            guard response.active == false, activeStreamID == expectedStreamID, runGeneration == generation else { return }
-            applySessionActivityPhase(response.activityPhase)
-
-            await delegate?.streamCoordinatorLoadMessages(modelContext: modelContext)
-            // Bail if a concurrent completion/cancel/new run finalized or replaced
-            // this run during the load (see canFinalizeRunAfterLoad).
-            guard canFinalizeRunAfterLoad(streamID: expectedStreamID, capturedGeneration: generation) else { return }
-
-            guard let terminalState = delegate?.streamCoordinatorServerTerminalState(turnID: expectedStreamID) else {
-                // Foreground safety net: the live SSE is still connected and owns
-                // completion, so a status poll that briefly reports inactive must
-                // not finalize the run — keep waiting for the real `.done`. (This
-                // is why #246's finalize-on-reopen fix deliberately excludes this
-                // path; see finalizeInactiveStream.)
-                activeStreamID = expectedStreamID
-                isConnectionSuspended = false
-                return
-            }
-
-            completeResponseFromRefreshedTranscriptAndFinishStream(streamID: expectedStreamID, terminalState: terminalState)
-        } catch {
-            // This is a foreground safety net. The primary SSE path owns visible
-            // stream errors; a failed status poll should not interrupt it.
-            chatStreamCoordinatorLogger.warning(
-                "Active stream status refresh failed category=\(APIError.privacySafeLogCategory(for: error), privacy: .public)"
-            )
-        }
-    }
-
     public func recoverStaleStreamIfNeeded(
         now: Date = Date(),
         modelContext: ModelContext? = nil

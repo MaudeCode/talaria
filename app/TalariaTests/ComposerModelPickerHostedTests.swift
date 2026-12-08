@@ -94,8 +94,8 @@ final class ComposerModelPickerHostedTests: APIClientTestCase {
         let persisted = expectation(description: "Composer preference write acknowledged")
         let observer = NotificationCenter.default.addObserver(forName: SettingsModelPickerViewModel.preferencesDidChange, object: nil, queue: .main) { _ in persisted.fulfill() }
         defer { NotificationCenter.default.removeObserver(observer) }
-        let removeFavorite = try await requireElement(in: window, label: "Remove Fixture Model from favorites")
-        XCTAssertTrue(HostedAccessibility.activate(removeFavorite))
+        let unfavorite = try await requireElement(in: window, label: "Remove Fixture Model from favorites")
+        XCTAssertTrue(HostedAccessibility.activate(unfavorite))
         _ = try await requireElement(in: window, label: "Add Fixture Model to favorites")
         await fulfillment(of: [persisted], timeout: 10)
         NotificationCenter.default.removeObserver(observer)

@@ -41,7 +41,7 @@ final class TranscriptMediaPreviewViewModelTests: XCTestCase {
         XCTAssertEqual(queryItems["session_id"], sessionID)
         XCTAssertEqual(queryItems["path"], mediaPath)
 
-        let originalData = try await viewModel.originalImageData()
+        let originalData = try await viewModel.originalMediaData()
         XCTAssertEqual(originalData, imageData)
         let payload = try await viewModel.exportPayload()
         XCTAssertEqual(payload.data, imageData)

@@ -970,11 +970,7 @@ final class CacheStoreTests: XCTestCase {
             in: context,
             now: cachedAt.addingTimeInterval(60)
         ).first)
-        let rows = AssistantActivityTimeline.persisted(
-            message: restored,
-            reasoningGroups: [],
-            toolCallGroups: []
-        ).rows
+        let rows = try XCTUnwrap(AssistantActivityTimeline.authoritativeScene(message: restored)).rows
 
         XCTAssertEqual(rows.map(\.kind), ["prose", "tools", "prose", "reasoning", "prose"])
         XCTAssertEqual(rows.compactMap(\.text), [

@@ -41,9 +41,6 @@ public struct MarkdownCodeLineGroup: Equatable, Identifiable, Sendable {
     /// Each line's diff tint; empty unless the block colours diff lines.
     public let diffKinds: [MarkdownDiffLineKind]
 
-    /// The block's index of this group's first line.
-    public var firstLineIndex: Int { id * Self.size }
-
     public static func groups(in code: String, colorsDiffLines: Bool) -> [MarkdownCodeLineGroup] {
         let lines = MarkdownPlainCodeFormatter.sourceLines(in: code)
         let kinds = colorsDiffLines ? MarkdownDiffLineKind.kinds(forLines: lines.map(\.text)) : []

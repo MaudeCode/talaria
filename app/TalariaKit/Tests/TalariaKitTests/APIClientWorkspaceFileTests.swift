@@ -493,7 +493,7 @@ final class APIClientWorkspaceFileTests: APIClientTestCase {
             apiClient: client
         )
 
-        await viewModel.loadRoot()
+        await viewModel.load(path: ".")
         await viewModel.load(path: "cat")
 
         XCTAssertEqual(viewModel.currentPath, ".")
@@ -518,7 +518,7 @@ final class APIClientWorkspaceFileTests: APIClientTestCase {
             apiClient: client
         )
 
-        await viewModel.loadRoot()
+        await viewModel.load(path: ".")
 
         XCTAssertFalse(viewModel.isLoading)
         XCTAssertNil(viewModel.errorMessage)

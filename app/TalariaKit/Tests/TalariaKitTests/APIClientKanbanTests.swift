@@ -296,10 +296,9 @@ final class APIClientKanbanTests: APIClientTestCase {
     }
 
     func testEventStreamURLPinsBoardAndResumeCursor() throws {
-        let client = APIClient(baseURL: try XCTUnwrap(URL(string: "https://example.test/root")))
-        let url = client.kanbanEventsStreamURL(
+        let url = Endpoint.kanbanEventsStream(
             KanbanEventsStreamRequest(board: "release board", since: 42)
-        )
+        ).url(relativeTo: try XCTUnwrap(URL(string: "https://example.test/root")))
         let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
 
         XCTAssertEqual(components?.path, "/root/api/kanban/events/stream")

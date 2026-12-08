@@ -286,10 +286,6 @@ extension SessionListMutationTests {
         // Text typed ahead of the debounced remote search must not reuse the old excerpt.
         XCTAssertNil(viewModel.contentMatchPreview(for: withPreview, searchText: "needles"))
         XCTAssertNil(viewModel.contentMatchPreview(for: withPreview, searchText: ""))
-
-        viewModel.clearSearchResults()
-        XCTAssertTrue(viewModel.remoteContentSearchPreviews.isEmpty)
-        XCTAssertNil(viewModel.contentMatchPreview(for: withPreview, searchText: "needle"))
     }
 
     @MainActor

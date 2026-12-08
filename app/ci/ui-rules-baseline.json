@@ -15,7 +15,6 @@
       "app/Talaria/Features/Chat/EditMessageSheet.swift": 1,
       "app/Talaria/Features/Chat/GoalSubmissionSheet.swift": 1,
       "app/Talaria/Features/Kanban/KanbanCardDetailContent.swift": 1,
-      "app/Talaria/Features/Shared/AdaptiveGlassDebugFixture.swift": 1,
       "app/Talaria/Features/Workspace/GitBranchPickerSheet.swift": 1
     },
     "page-form": {

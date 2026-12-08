@@ -855,38 +855,6 @@ public enum TranscriptTurnClassifier {
         return keysByMessageID
     }
 
-    static func assistantTurnKeysByMessageID(_ messages: [ChatMessage]) -> [String: String] {
-        assistantTurnKeysByAnchorID(messages)
-    }
-
-    static func assistantAnchorID(
-        forRawIndex rawIndex: Int,
-        in messages: [ChatMessage],
-        messageOffset: Int? = nil
-    ) -> String? {
-        guard messages.indices.contains(rawIndex) else { return nil }
-
-        if messages[rawIndex].role == "assistant" {
-            return anchorID(for: messages[rawIndex], at: rawIndex, messageOffset: messageOffset)
-        }
-
-        let lowerBound = previousUserBoundaryIndex(before: rawIndex, in: messages).map { $0 + 1 } ?? messages.startIndex
-        if rawIndex > lowerBound {
-            for index in stride(from: rawIndex - 1, through: lowerBound, by: -1) where messages[index].role == "assistant" {
-                return anchorID(for: messages[index], at: index, messageOffset: messageOffset)
-            }
-        }
-
-        let upperBound = nextUserBoundaryIndex(after: rawIndex, in: messages) ?? messages.endIndex
-        if messages.index(after: rawIndex) < upperBound {
-            for index in messages.index(after: rawIndex)..<upperBound where messages[index].role == "assistant" {
-                return anchorID(for: messages[index], at: index, messageOffset: messageOffset)
-            }
-        }
-
-        return nil
-    }
-
     public static func currentTurnAssistantAnchorIDs(in messages: [ChatMessage], messageOffset: Int? = nil) -> [String] {
         let latestUserIndex = messages.lastIndex { isUserTurnBoundary($0) }
         let startIndex = latestUserIndex.map { messages.index(after: $0) } ?? messages.startIndex
@@ -896,27 +864,6 @@ public enum TranscriptTurnClassifier {
             guard message.role == "assistant" else { return nil }
             return anchorID(for: message, at: startIndex + offset, messageOffset: messageOffset)
         }
-    }
-
-    static func currentTurnAssistantMessageIDs(in messages: [ChatMessage]) -> [String] {
-        currentTurnAssistantAnchorIDs(in: messages)
-    }
-
-    private static func previousUserBoundaryIndex(before rawIndex: Int, in messages: [ChatMessage]) -> Int? {
-        guard rawIndex > messages.startIndex else { return nil }
-
-        for index in stride(from: rawIndex - 1, through: messages.startIndex, by: -1) where isUserTurnBoundary(messages[index]) {
-            return index
-        }
-
-        return nil
-    }
-
-    private static func nextUserBoundaryIndex(after rawIndex: Int, in messages: [ChatMessage]) -> Int? {
-        let nextIndex = messages.index(after: rawIndex)
-        guard nextIndex < messages.endIndex else { return nil }
-
-        return messages[nextIndex...].firstIndex { isUserTurnBoundary($0) }
     }
 
     private static func hasVisibleUserContent(_ message: ChatMessage) -> Bool {

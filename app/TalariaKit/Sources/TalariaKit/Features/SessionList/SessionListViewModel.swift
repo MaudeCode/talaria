@@ -766,14 +766,6 @@ public final class SessionListViewModel {
         }
     }
 
-    func clearSearchResults() {
-        activeRemoteSearch = nil
-        remoteSearchResults = nil
-        remoteContentSearchPreviews = [:]
-        searchErrorMessage = nil
-        isSearchingRemoteSessions = false
-    }
-
     private var loadFailureRefreshResult: ActiveSessionStateRefreshResult {
         lastError == nil ? .unchanged : .failed
     }

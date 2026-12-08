@@ -1230,6 +1230,7 @@ extension ChatViewModel {
         listenPlaybackScrubTime ?? listenPlaybackElapsedTime
     }
 
+    #if DEBUG
     nonisolated static func resetActiveStreamSnapshotsForTesting() {
         ActiveChatStreamSnapshotStore.shared.removeAll()
     }
@@ -1240,6 +1241,7 @@ extension ChatViewModel {
     func awaitPendingStreamingScrollTriggerForTesting() async {
         await pendingStreamingScrollTriggerTask?.value
     }
+    #endif
 
     private struct ActiveStreamMessageMerge {
         let messages: [ChatMessage]
@@ -2931,7 +2933,6 @@ extension ChatViewModel {
 
             var merged = loadedMessage
             merged.toolCalls = loadedMessage.toolCalls ?? cachedMessage.toolCalls
-            merged.contentParts = loadedMessage.contentParts ?? cachedMessage.contentParts
             merged.reasoning = loadedMessage.reasoning ?? cachedMessage.reasoning
             merged.reasoningTitles = loadedMessage.reasoningTitles ?? cachedMessage.reasoningTitles
             merged.activityScene = loadedMessage.activityScene ?? cachedMessage.activityScene
@@ -3276,7 +3277,6 @@ extension ChatViewModel {
             merged.toolCallId = loadedAssistant.toolCallId ?? snapshotAssistant.toolCallId
             merged.toolUseId = loadedAssistant.toolUseId ?? snapshotAssistant.toolUseId
             merged.toolCalls = loadedAssistant.toolCalls ?? snapshotAssistant.toolCalls
-            merged.contentParts = loadedAssistant.contentParts ?? snapshotAssistant.contentParts
             merged.reasoning = loadedAssistant.reasoning ?? snapshotAssistant.reasoning
             merged.reasoningTitles = loadedAssistant.reasoningTitles ?? snapshotAssistant.reasoningTitles
             merged.activityScene = loadedAssistant.activityScene ?? snapshotAssistant.activityScene
@@ -3548,23 +3548,6 @@ extension ChatViewModel {
             at: index,
             messageOffset: messageOffset
         )
-    }
-
-    nonisolated static func deduplicatedReasoningTexts(_ texts: [String]) -> [String] {
-        var seen: Set<String> = []
-
-        return texts.compactMap { text in
-            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !trimmed.isEmpty else { return nil }
-
-            let key = trimmed
-                .components(separatedBy: .whitespacesAndNewlines)
-                .filter { !$0.isEmpty }
-                .joined(separator: " ")
-
-            guard seen.insert(key).inserted else { return nil }
-            return trimmed
-        }
     }
 
     nonisolated private static func normalizedUserMessageContent(_ message: ChatMessage) -> String {
@@ -6508,16 +6491,6 @@ extension ChatViewModel {
         applyPromptCache(from: ContextWindowSnapshot(session: session))
     }
 
-    func refreshTranscriptIfActiveStreamCompleted(
-        streamID expectedStreamID: String,
-        modelContext: ModelContext? = nil
-    ) async {
-        await streamCoordinator.refreshTranscriptIfCompleted(
-            streamID: expectedStreamID,
-            modelContext: modelContext
-        )
-    }
-
     public func recoverStaleActiveStreamIfNeeded(
         now: Date = Date(),
         modelContext: ModelContext? = nil
@@ -7049,19 +7022,6 @@ extension ChatViewModel {
             ?? Self.latestAssistantAnchorID(in: messages, messageOffset: messagesOffset)
         if let anchorMessageID {
             archivedAssistantActivity[anchorMessageID] = liveActivityRows
-
-            guard let messageIndex = messages.indices.last(where: {
-                TranscriptTurnClassifier.anchorID(
-                    for: messages[$0],
-                    at: $0,
-                    messageOffset: messagesOffset
-                ) == anchorMessageID
-            }) else { return }
-            let message = messages[messageIndex]
-            guard message.activityScene == nil, message.contentParts == nil else { return }
-            var archived = message
-            archived.contentParts = liveAssistantActivity.persistedContentParts
-            messages[messageIndex] = archived
         }
     }
 

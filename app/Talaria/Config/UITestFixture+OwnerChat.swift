@@ -147,23 +147,19 @@ extension UITestFixtureURLProtocol {
         return detail
     }
 
-    /// TAL-1045: `--ui-test-execution-modes` offers both diagnostic modes for a new chat, and
-    /// `--ui-test-execution-modes-stopped` lists them unavailable while the gateway is stopped. A chat created in a
-    /// mode is an attached owner chat with that frozen `execution_mode`.
+    /// TAL-1045: `--ui-test-execution-modes` offers both diagnostic modes for a new chat. A chat created in a mode is
+    /// an attached owner chat with that frozen `execution_mode`.
     static let executionModesArgument = "--ui-test-execution-modes"
-    static let executionModesStoppedArgument = "--ui-test-execution-modes-stopped"
 
     static var servesExecutionModes: Bool {
-        let arguments = ProcessInfo.processInfo.arguments
-        return arguments.contains(executionModesArgument) || arguments.contains(executionModesStoppedArgument)
+        ProcessInfo.processInfo.arguments.contains(executionModesArgument)
     }
 
     static func executionModesResponse() -> Data {
-        let stopped = ProcessInfo.processInfo.arguments.contains(executionModesStoppedArgument)
         let diagnostic: (String) -> [String: Any] = { mode in
-            ["mode": mode, "available": !stopped, "reason": stopped ? "gateway_stopped" : NSNull(), "can_attach": false]
+            ["mode": mode, "available": true, "reason": NSNull(), "can_attach": false]
         }
-        return json(["selectable": !stopped, "modes": [["mode": "normal", "available": true, "reason": NSNull(), "can_attach": true], diagnostic("ignore_config"), diagnostic("safe")]])
+        return json(["selectable": true, "modes": [["mode": "normal", "available": true, "reason": NSNull(), "can_attach": true], diagnostic("ignore_config"), diagnostic("safe")]])
     }
 
     static func diagnosticSession(_ created: [String: Any], mode: String) -> [String: Any] {

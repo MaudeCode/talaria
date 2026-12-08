@@ -55,7 +55,6 @@ public final class ComposerVoiceNoteRecorder {
 
     public var isRecording: Bool { state == .recording }
     public var isRequestingPermission: Bool { state == .requestingPermission }
-    var hasReachedMaximumDuration: Bool { elapsed >= Self.maximumDuration }
 
     public nonisolated static var recordingSettings: [String: Any] {
         [

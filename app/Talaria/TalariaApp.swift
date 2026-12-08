@@ -384,7 +384,6 @@ struct TalariaApp: App {
         uiTestFixture = fixture
         usesUITestFixture = fixture != nil
         let indexesSpotlight = Bundle.main.bundleIdentifier?.hasSuffix(".xctest") != true
-            || (usesUITestFixture && arguments.contains("--ui-test-spotlight"))
         #else
         usesUITestFixture = false
         let indexesSpotlight = true
@@ -449,46 +448,13 @@ struct TalariaApp: App {
     var body: some Scene {
         WindowGroup {
             #if DEBUG
-            // Launch argument hook so the Streaming Lab can be opened without
-            // UI navigation (agent-driven simulator diagnosis, issue #234):
-            // `xcrun simctl launch <udid> dev.kil.talaria --streaming-lab`
-            if ProcessInfo.processInfo.arguments.contains("--streaming-lab") {
-                NavigationStack {
-                    StreamingLabView()
-                }
-            } else if ProcessInfo.processInfo.arguments.contains("--provider-quota-widget-customization") {
-                NavigationStack {
-                    ProviderQuotaWidgetAppearanceView()
-                }
-            } else if ProcessInfo.processInfo.arguments.contains("--provider-quota-widget-fixture") {
-                ProviderQuotaWidgetDebugFixtureView(writesSharedSnapshot: !usesUITestFixture)
-            } else if ProcessInfo.processInfo.arguments.contains("--provider-quotas") {
-                if let uiTestFixture {
-                    NavigationStack {
-                        InsightsView(
-                            server: UITestFixtureEnvironment.serverURL,
-                            quotaViewModel: ProvidersViewModel(
-                                server: UITestFixtureEnvironment.serverURL,
-                                client: uiTestFixture.client
-                            ),
-                            onAPIError: { _ in }
-                        )
-                    }
-                } else if let rawServer = ServerRegistry.shared.activeServer?.urlString,
-                          let server = URL(string: rawServer) {
-                    NavigationStack {
-                        InsightsView(server: server, onAPIError: { _ in })
-                    }
-                }
-            } else {
-                ContentView(
-                    authManager: authManager,
-                    draftStore: uiTestFixture?.draftStore,
-                    whatsNew: whatsNew,
-                    sharedImports: sharedImports
-                )
-                    .preferredColorScheme(AppTheme.storedValue(appThemeRawValue).colorScheme)
-            }
+            ContentView(
+                authManager: authManager,
+                draftStore: uiTestFixture?.draftStore,
+                whatsNew: whatsNew,
+                sharedImports: sharedImports
+            )
+                .preferredColorScheme(AppTheme.storedValue(appThemeRawValue).colorScheme)
             #else
             ContentView(authManager: authManager, whatsNew: whatsNew, sharedImports: sharedImports)
                 .preferredColorScheme(AppTheme.storedValue(appThemeRawValue).colorScheme)
@@ -646,65 +612,6 @@ enum ProviderQuotaBackgroundRefresh {
         }
     }
 }
-
-#if DEBUG
-private struct ProviderQuotaWidgetDebugFixtureView: View {
-    let writesSharedSnapshot: Bool
-    @State private var isReady = false
-
-    var body: some View {
-        ContentUnavailableView(
-            isReady ? "Widget fixture ready" : "Preparing widget fixture",
-            systemImage: "gauge.with.dots.needle.33percent",
-            description: Text("Add or edit the Talaria Provider quotas widget to inspect its configured states.")
-        )
-        .task {
-            guard writesSharedSnapshot else {
-                isReady = true
-                return
-            }
-            let sources = [
-                fixtureSource(id: "fixture-work", provider: "Codex", account: "Work", used: 24),
-                fixtureSource(id: "fixture-personal", provider: "Codex", account: "Personal", used: 61),
-                fixtureSource(id: "fixture-openrouter", provider: "OpenRouter", account: "Credits", used: 78),
-                fixtureSource(id: "fixture-anthropic", provider: "Anthropic", account: "Team", used: 42),
-            ]
-            isReady = ProviderQuotaWidgetSnapshotStore().save(
-                scopeID: "qscope_fixture",
-                sources: sources
-            )
-            ProviderQuotaWidgetSnapshotStore.reloadTimelines()
-        }
-    }
-
-    private func fixtureSource(
-        id: String,
-        provider: String,
-        account: String,
-        used: Double
-    ) -> ProviderQuotaWidgetSource {
-        ProviderQuotaWidgetSource(
-            sourceID: id,
-            scopeID: "qscope_fixture",
-            scopeLabel: "Fixture · default",
-            providerLabel: provider,
-            accountLabel: account,
-            isActiveProvider: id == "fixture-work",
-            status: "available",
-            plan: "Pro",
-            windows: [
-                ProviderQuotaWindow(label: "Session", usedPercent: used, remainingPercent: 100 - used),
-                ProviderQuotaWindow(label: "Weekly", usedPercent: min(used + 12, 100), remainingPercent: max(88 - used, 0)),
-            ],
-            retryAfter: nil,
-            fetchedAt: ISO8601DateFormatter().string(from: Date()),
-            paceWindowIndex: 1,
-            sessionWindowIndex: 0,
-            weeklyWindowIndex: 1
-        )
-    }
-}
-#endif
 
 extension ResponseCache {
     /// The app's response cache for `server` (TAL-437). UI-test fixture launches use a scratch

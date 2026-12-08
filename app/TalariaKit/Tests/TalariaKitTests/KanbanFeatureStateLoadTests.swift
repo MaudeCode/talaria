@@ -253,9 +253,9 @@ extension KanbanFeatureStateTests {
         let state = KanbanFeatureState(server: URL(string: "https://example.test")!, defaults: defaults, client: client)
         await state.load()
 
-        let stale = Task { await state.setTenantFilter("ops") }
+        let stale = Task { await state.applyFilters(profile: nil, tenant: "ops", includeArchived: false, onlyMine: false) }
         await client.waitForDeferredRead()
-        await state.setProfileFilter("review")
+        await state.applyFilters(profile: "review", tenant: "ops", includeArchived: false, onlyMine: false)
         XCTAssertEqual(state.allCards.first?.cardID, "NEW")
 
         await client.resumeDeferredRead()

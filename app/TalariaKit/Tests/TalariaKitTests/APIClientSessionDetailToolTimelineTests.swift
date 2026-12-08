@@ -418,13 +418,6 @@ func testOpenAIToolRowsWithNilMessageIDsUseRawIndexAnchors() {
         transcriptMessages.last?.assistantSegments.map(\.anchorID),
         ["raw:5", "raw:7", "raw:9"]
     )
-    let groupedTimeline = AssistantActivityTimeline.persisted(
-        assistantSegments: transcriptMessages.last?.assistantSegments ?? [],
-        reasoningGroups: reasoningGroups,
-        toolCallGroups: groups
-    )
-    XCTAssertEqual(groupedTimeline.toolCalls.map(\.name), ["terminal", "search_files"])
-    XCTAssertEqual(CompletedAssistantTurn(rows: groupedTimeline.rows)?.finalAnswer, finalAnswer)
     XCTAssertEqual(groups.count, 2)
     XCTAssertEqual(groups.map(\.anchorMessageID), ["raw:5", "raw:7"])
     XCTAssertEqual(groups.map { $0.toolCalls.map(\.id) }, [["functions.terminal:1"], ["functions.search_files:2"]])

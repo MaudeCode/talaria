@@ -1,0 +1,11 @@
+{
+  "entries": [
+    {
+      "category": "Changed",
+      "summary": "The App drops code that nothing used any more; what you see and do stays the same.",
+      "highlight": false,
+      "components": ["app"],
+      "announce": false
+    }
+  ]
+}
