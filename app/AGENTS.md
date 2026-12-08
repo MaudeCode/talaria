@@ -56,8 +56,9 @@ Every exception requires a non-empty reason.
 - Stored data stays readable when the newest Stable minor release or the two
   before it wrote it. Delete a migration or old-format reader once the last
   release that wrote its format is older than that. Two readers stay: one that
-  lazily reads long-lived user content (session files, journals, drafts,
-  projects), and one that guards access (auth records). A new old-format reader
+  lazily reads long-lived user content (session files, journals, chat drafts,
+  projects), and one that guards access (auth records). A share-extension
+  handoff is transient, not long-lived content. A new old-format reader
   names, in a comment beside it, the last release that wrote that format. The
   offline SwiftData cache is disposable: a schema change drops its rows and the
   next load refills them, with no migration.
