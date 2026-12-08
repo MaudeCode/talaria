@@ -79,9 +79,8 @@ export default defineSchema({
     .index("by_user_id_and_expires_at", ["userId", "expiresAt"]),
 
   publishers: defineTable({
-    version: v.optional(v.number()),
-    userId: v.optional(v.string()),
-    ownerUserId: v.optional(v.string()),
+    version: v.number(),
+    ownerUserId: v.string(),
     publisherId: v.string(),
     label: v.string(),
     enabled: v.boolean(),
@@ -89,13 +88,12 @@ export default defineSchema({
     createdAt: v.number(),
     updatedAt: v.number(),
   })
-    .index("by_version_and_owner_user_id_and_publisher_id", ["version", "ownerUserId", "publisherId"])
-    .index("by_version_and_owner_user_id_and_enabled", ["version", "ownerUserId", "enabled"]),
+    .index("by_owner_user_id_and_publisher_id", ["ownerUserId", "publisherId"])
+    .index("by_owner_user_id_and_enabled", ["ownerUserId", "enabled"]),
 
   publisherKeys: defineTable({
-    version: v.optional(v.number()),
-    userId: v.optional(v.string()),
-    ownerUserId: v.optional(v.string()),
+    version: v.number(),
+    ownerUserId: v.string(),
     publisherId: v.string(),
     keyId: v.string(),
     publicKey: v.string(),
@@ -103,11 +101,10 @@ export default defineSchema({
     revokedAt: v.optional(v.number()),
     createdAt: v.number(),
   })
-    .index("by_version_and_owner_user_id_and_publisher_id", ["version", "ownerUserId", "publisherId"])
-    .index("by_owner_origin_revocation_and_creation", ["version", "ownerUserId", "publisherId", "revokedAt", "createdAt"])
+    .index("by_owner_origin_revocation_and_creation", ["ownerUserId", "publisherId", "revokedAt", "createdAt"])
     .index("by_activated_at_and_created_at", ["activatedAt", "createdAt"])
     .index("by_revoked_at", ["revokedAt"])
-    .index("by_version_and_key_id", ["version", "keyId"]),
+    .index("by_key_id", ["keyId"]),
 
   publisherNonces: defineTable({
     version: v.number(),

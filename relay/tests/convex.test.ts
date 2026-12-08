@@ -606,34 +606,6 @@ describe("Convex relay state", () => {
     expect(counts).toEqual({ publishers: 1, keys: 1, grants: 2 });
   });
 
-  it("ignores v1 relay rows and requires a fresh v2 registration", async () => {
-    const backend = testBackend();
-    const now = 1_800_000_000_000;
-    const insert = rows(now);
-    await backend.run(async (ctx) => {
-      await insert.user(ctx);
-      await insert.publisher(ctx, { userId: "user-1", label: "Legacy", version: undefined });
-      await insert.publisherKey(ctx, {
-        userId: "user-1", keyId: "legacy-key", publicKey: "legacy-public-key", version: undefined,
-      });
-      await insert.invitation(ctx, { publisherId: "https://hermes.example", tokenHash: "fresh-invitation" });
-    });
-
-    await expect(backend.query(internal.pairing.getPublisherKey, {
-      publisherId: "https://hermes.example",
-      keyId: "legacy-key",
-    })).resolves.toBeNull();
-    await expect(backend.mutation(internal.pairing.redeemPublisherInvitation, {
-      tokenHash: "fresh-invitation",
-      publisherId: "https://hermes.example",
-      profileId: "profile-1",
-      keyId: "v2-key",
-      label: "Home",
-      publicKey: "v2-public-key",
-      now,
-    })).resolves.toMatchObject({ ok: true, keyId: "v2-key" });
-  });
-
   it("does not let another relay user reserve a Hermes origin", async () => {
     const backend = testBackend();
     const now = 1_800_000_000_000;
@@ -995,13 +967,13 @@ describe("Convex relay state", () => {
     expect(revoke.status).toBe(200);
     const revokedState = await backend.run(async (ctx) => ({
       publisher: await ctx.db.query("publishers").withIndex(
-        "by_version_and_owner_user_id_and_publisher_id",
-        (query) => query.eq("version", 2).eq("ownerUserId", "user-1")
+        "by_owner_user_id_and_publisher_id",
+        (query) => query.eq("ownerUserId", "user-1")
           .eq("publisherId", "https://hermes.example"),
       ).unique(),
       otherPublisher: await ctx.db.query("publishers").withIndex(
-        "by_version_and_owner_user_id_and_publisher_id",
-        (query) => query.eq("version", 2).eq("ownerUserId", "user-1")
+        "by_owner_user_id_and_publisher_id",
+        (query) => query.eq("ownerUserId", "user-1")
           .eq("publisherId", "https://other.example"),
       ).unique(),
       grant: await ctx.db.query("publisherGrants").withIndex(
@@ -1009,8 +981,8 @@ describe("Convex relay state", () => {
         (query) => query.eq("userId", "user-1").eq("publisherId", "https://hermes.example"),
       ).unique(),
       key: await ctx.db.query("publisherKeys").withIndex(
-        "by_version_and_key_id",
-        (query) => query.eq("version", 2).eq("keyId", "key-1"),
+        "by_key_id",
+        (query) => query.eq("keyId", "key-1"),
       ).unique(),
       state: await storedState(ctx, { userId: "user-1", publisherId: "https://hermes.example", sessionId: "session-1" }),
     }));

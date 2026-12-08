@@ -152,8 +152,8 @@ export async function authorizePublisherMutation(
   const [publisher, key, nonce] = await Promise.all([
     findPublisher(ctx, args.publisherOwnerUserId, args.publisherId),
     ctx.db.query("publisherKeys")
-      .withIndex("by_version_and_key_id", (query) =>
-        query.eq("version", 2).eq("keyId", args.keyId),
+      .withIndex("by_key_id", (query) =>
+        query.eq("keyId", args.keyId),
       ).unique(),
     ctx.db.query("publisherNonces")
       .withIndex("by_version_and_owner_user_id_and_publisher_id_and_nonce", (query) =>
@@ -174,7 +174,7 @@ export async function authorizePublisherMutation(
   if (key.activatedAt === undefined) {
     const keys = await ctx.db.query("publisherKeys")
       .withIndex("by_owner_origin_revocation_and_creation", (query) =>
-        query.eq("version", 2).eq("ownerUserId", args.publisherOwnerUserId).eq("publisherId", args.publisherId)
+        query.eq("ownerUserId", args.publisherOwnerUserId).eq("publisherId", args.publisherId)
           .eq("revokedAt", undefined).gt("createdAt", publisher.keysRevokedAt ?? -1),
       ).take(500);
     await ctx.db.patch(key._id, { activatedAt: args.receivedAt });
