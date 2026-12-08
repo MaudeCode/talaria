@@ -1,16 +1,13 @@
 /** Crons, kanban, extensions, and terminal procedures (Python `api/routes.py` cron/terminal/extension sections, `api/kanban_bridge.py`). */
 import { implement } from '@orpc/server'
 import { automationContract, type SidecarMethodName, type SidecarParams } from '@maudecode/talaria-web-contracts'
-import { HttpError, type ApiContext } from './router.js'
+import { home, HttpError, type ApiContext } from './router.js'
 import { requestSessionIdGuard } from './session-visibility.js'
 import type { RequestContext } from '../http/context.js'
 import { activeProfileName, ensureTrustedAuthSession, requestCanManageServer, sessionCanManageServer } from '../auth/gate.js'
 import { HttpFailure } from '../sessions/service.js'
-import { SessionNotFound } from '../sessions/store.js'
-import { ConfigUnavailable, type Dict } from '../config/agent-config.js'
-import { SidecarError } from '../sidecar/client.js'
+import { type Dict } from '../config/agent-config.js'
 import { dashboardScope, isAgentDashboardId } from '../tools/dashboard-plugins.js'
-import { ExtensionError } from '../tools/extensions.js'
 import { listCronScripts } from '../tools/cron-scripts.js'
 import { boardSlug, intQuery, kanbanFailure, truthyQuery, withKanbanPolicy, withStatsTotals } from '../tools/kanban.js'
 import { TerminalNotRunning } from '../tools/terminal.js'
@@ -26,27 +23,6 @@ const os = implement(automationContract).$context<ApiContext>().use(requestSessi
 const TERMINAL_GATE_DENIED = 'Embedded terminal is only available from local networks when authentication is not configured. Configure a password/passkey, or set TALARIA_WEB_ONBOARDING_OPEN=1 to allow it on a deliberately-exposed server.'
 const REMOTE_TERMINAL_ERROR = { error: 'remote_terminal_backend_unsupported', message: 'Embedded terminal is only supported for local terminal backends.' }
 
-function failure(error: unknown): never {
-  if (error instanceof HttpError) throw error
-  if (error instanceof HttpFailure) throw new HttpError(error.status, error.message, error.extra)
-  if (error instanceof ExtensionError) throw new HttpError(error.status, error.message)
-  if (error instanceof SessionNotFound) throw new HttpError(404, 'Session not found')
-  if (error instanceof ConfigUnavailable) throw new HttpError(503, error.message)
-  if (error instanceof SidecarError && error.condition === 'plugin_toggle_refused') throw new HttpError(409, error.message, { condition: error.condition })
-  if (error instanceof SidecarError) throw new HttpError(error.condition === 'sidecar_unavailable' ? 503 : 500, error.message, { condition: error.condition })
-  throw error
-}
-
-/** Handler boundary: contract outputs are pinned loose objects (index signatures), so the concrete return type is erased here like the `as never` casts elsewhere. */
-async function run<T>(fn: () => Promise<T> | T): Promise<never> {
-  try {
-    return (await fn()) as never
-  } catch (error) {
-    return failure(error)
-  }
-}
-
-const home = (ctx: RequestContext): string => ctx.deps.profileHome(activeProfileName(ctx))
 const boardOf = (v: unknown): string | null => str(v).trim() || null
 
 /** Profiles this login may run agent work as (Kanban assignees, cron execution profiles): `null` for the owner, `[bound]` for a profile-bound login, else the active profile's reach. */
@@ -97,88 +73,88 @@ export async function terminalGate(ctx: RequestContext): Promise<void> {
 
 export const automationRouter = os.router({
   promptQueues: {
-    list: os.promptQueues.list.handler(({ context: { ctx } }) => run(() => ctx.deps.promptQueues.list())),
-    create: os.promptQueues.create.handler(({ input, context: { ctx } }) => run(async () => ctx.deps.promptQueues.create(input.request_id, input.cards, await requestCanManageServer(ctx)))),
-    edit: os.promptQueues.edit.handler(({ input, context: { ctx } }) => run(() => ctx.deps.promptQueues.replace(input.id, input.revision, input.cards))),
-    action: os.promptQueues.action.handler(({ input, context: { ctx } }) => run(() => ctx.deps.promptQueues.action(input.id, input.revision, input.action))),
+    list: os.promptQueues.list.handler(({ context: { ctx } }) => ctx.deps.promptQueues.list()),
+    create: os.promptQueues.create.handler(async ({ input, context: { ctx } }) => ctx.deps.promptQueues.create(input.request_id, input.cards, await requestCanManageServer(ctx))),
+    edit: os.promptQueues.edit.handler(({ input, context: { ctx } }) => ctx.deps.promptQueues.replace(input.id, input.revision, input.cards)),
+    action: os.promptQueues.action.handler(({ input, context: { ctx } }) => ctx.deps.promptQueues.action(input.id, input.revision, input.action)),
   },
   crons: {
-    blueprints: os.crons.blueprints.handler(({ context: { ctx } }) => run(() => ctx.deps.crons.blueprints(home(ctx)))),
-    blueprintFill: os.crons.blueprintFill.handler(({ input, context: { ctx } }) => run(() => ctx.deps.crons.blueprintFill(home(ctx), input))),
-    contextSources: os.crons.contextSources.handler(({ input, context: { ctx } }) => run(async () => ctx.deps.crons.contextSources(home(ctx), input, await executionProfileScope(ctx)))),
-    list: os.crons.list.handler(({ input, context: { ctx } }) => run(async () => {
+    blueprints: os.crons.blueprints.handler(({ context: { ctx } }) => ctx.deps.crons.blueprints(home(ctx))),
+    blueprintFill: os.crons.blueprintFill.handler(({ input, context: { ctx } }) => ctx.deps.crons.blueprintFill(home(ctx), input)),
+    contextSources: os.crons.contextSources.handler(async ({ input, context: { ctx } }) => ctx.deps.crons.contextSources(home(ctx), input, await executionProfileScope(ctx))),
+    list: os.crons.list.handler(async ({ input, context: { ctx } }) => {
       const scope = await updateNotificationScope(ctx, input.tab_id)
-      return ctx.deps.crons.list(scope.profile, await requestProfileReach(ctx, input.all_profiles), scope)
-    })),
-    history: os.crons.history.handler(({ input, context: { ctx } }) => run(() => ctx.deps.crons.history(home(ctx), str(input.job_id), input.offset, input.limit, input.job_store))),
-    output: os.crons.output.handler(({ input, context: { ctx } }) => run(() => ctx.deps.crons.output(home(ctx), str(input.job_id), input.limit))),
-    run: os.crons.run.handler(({ input, context: { ctx } }) => run(() => ctx.deps.crons.runDetail(home(ctx), str(input.job_id), str(input.filename), input.job_store))),
-    status: os.crons.status.handler(({ input, context: { ctx } }) => run(() => ctx.deps.crons.status(str(input.job_id)))),
-    recent: os.crons.recent.handler(({ input, context: { ctx } }) => run(() => ctx.deps.crons.recent(home(ctx), input.since))),
-    scripts: os.crons.scripts.handler(({ context: { ctx } }) => run(() => listCronScripts(home(ctx)))),
-    deliveryOptions: os.crons.deliveryOptions.handler(({ context: { ctx } }) => run(() => ctx.deps.crons.deliveryOptions(home(ctx)))),
-    create: os.crons.create.handler(({ input, context: { ctx } }) => run(async () => ctx.deps.crons.create(home(ctx), input, await executionProfileScope(ctx)) as Promise<never>)),
-    update: os.crons.update.handler(({ input, context: { ctx } }) => run(async () => ctx.deps.crons.update(home(ctx), input, await executionProfileScope(ctx)) as Promise<never>)),
-    delete: os.crons.delete.handler(({ input, context: { ctx } }) => run(() => ctx.deps.crons.delete(home(ctx), str(input.job_id)) as Promise<never>)),
-    runNow: os.crons.runNow.handler(({ input, context: { ctx } }) => run(() => ctx.deps.crons.runNow(home(ctx), str(input.job_id)) as Promise<never>)),
-    cancel: os.crons.cancel.handler(({ input, context: { ctx } }) => run(() => ctx.deps.crons.cancel(home(ctx), str(input.job_id)) as Promise<never>)),
-    pause: os.crons.pause.handler(({ input, context: { ctx } }) => run(() => ctx.deps.crons.pause(home(ctx), str(input.job_id), input.reason ?? null, input.job_store) as Promise<never>)),
-    resume: os.crons.resume.handler(({ input, context: { ctx } }) => run(() => ctx.deps.crons.resume(home(ctx), str(input.job_id), input.job_store) as Promise<never>)),
+      return ctx.deps.crons.list(scope.profile, await requestProfileReach(ctx, input.all_profiles), scope) as never
+    }),
+    history: os.crons.history.handler(({ input, context: { ctx } }) => ctx.deps.crons.history(home(ctx), str(input.job_id), input.offset, input.limit, input.job_store) as never),
+    output: os.crons.output.handler(({ input, context: { ctx } }) => ctx.deps.crons.output(home(ctx), str(input.job_id), input.limit)),
+    run: os.crons.run.handler(({ input, context: { ctx } }) => ctx.deps.crons.runDetail(home(ctx), str(input.job_id), str(input.filename), input.job_store)),
+    status: os.crons.status.handler(({ input, context: { ctx } }) => ctx.deps.crons.status(str(input.job_id))),
+    recent: os.crons.recent.handler(({ input, context: { ctx } }) => ctx.deps.crons.recent(home(ctx), input.since)),
+    scripts: os.crons.scripts.handler(({ context: { ctx } }) => listCronScripts(home(ctx))),
+    deliveryOptions: os.crons.deliveryOptions.handler(({ context: { ctx } }) => ctx.deps.crons.deliveryOptions(home(ctx))),
+    create: os.crons.create.handler(async ({ input, context: { ctx } }) => ctx.deps.crons.create(home(ctx), input, await executionProfileScope(ctx)) as Promise<never>),
+    update: os.crons.update.handler(async ({ input, context: { ctx } }) => ctx.deps.crons.update(home(ctx), input, await executionProfileScope(ctx)) as Promise<never>),
+    delete: os.crons.delete.handler(({ input, context: { ctx } }) => ctx.deps.crons.delete(home(ctx), str(input.job_id)) as Promise<never>),
+    runNow: os.crons.runNow.handler(({ input, context: { ctx } }) => ctx.deps.crons.runNow(home(ctx), str(input.job_id)) as Promise<never>),
+    cancel: os.crons.cancel.handler(({ input, context: { ctx } }) => ctx.deps.crons.cancel(home(ctx), str(input.job_id)) as Promise<never>),
+    pause: os.crons.pause.handler(({ input, context: { ctx } }) => ctx.deps.crons.pause(home(ctx), str(input.job_id), input.reason ?? null, input.job_store) as Promise<never>),
+    resume: os.crons.resume.handler(({ input, context: { ctx } }) => ctx.deps.crons.resume(home(ctx), str(input.job_id), input.job_store) as Promise<never>),
   },
   kanban: {
-    inspection: os.kanban.inspection.handler(({ input, context: { ctx } }) => run(async () => ctx.deps.kanban.inspection(home(ctx), input, activeProfileName(ctx), await executionProfileScope(ctx)) as Promise<never>)),
-    boards: os.kanban.boards.handler(({ input, context: { ctx } }) => run(async () => ctx.deps.kanban.boards(home(ctx), activeProfileName(ctx), truthyQuery(input.include_archived), await executionProfileScope(ctx)))),
-    board: os.kanban.board.handler(({ input, context: { ctx } }) => run(async () => ctx.deps.kanban.board(home(ctx), input, activeProfileName(ctx), await executionProfileScope(ctx)) as Promise<never>)),
-    config: os.kanban.config.handler(({ input, context: { ctx } }) => run(() => kb(() => kanbanCall(ctx, 'kanban.config', { profile_home: home(ctx), board: boardOf(input.board) })))),
-    updateConfig: os.kanban.updateConfig.handler(({ input, context: { ctx } }) => run(async () => ctx.deps.kanban.updateConfig(home(ctx), input, await executionProfileScope(ctx)))),
-    stats: os.kanban.stats.handler(({ input, context: { ctx } }) => run(() => kb(() => kanbanCall(ctx, 'kanban.stats', { profile_home: home(ctx), board: boardOf(input.board) }).then(withStatsTotals)))),
-    assignees: os.kanban.assignees.handler(({ input, context: { ctx } }) => run(() => kb(() => kanbanCall(ctx, 'kanban.assignees', { profile_home: home(ctx), board: boardOf(input.board) })))),
-    events: os.kanban.events.handler(({ input, context: { ctx } }) => run(async () => ctx.deps.kanban.events(home(ctx), boardOf(input.board), input.since, input.limit, await executionProfileScope(ctx)) as Promise<never>)),
-    createBoard: os.kanban.createBoard.handler(({ input, context: { ctx } }) => run(() => kb(async () => {
+    inspection: os.kanban.inspection.handler(async ({ input, context: { ctx } }) => ctx.deps.kanban.inspection(home(ctx), input, activeProfileName(ctx), await executionProfileScope(ctx)) as Promise<never>),
+    boards: os.kanban.boards.handler(async ({ input, context: { ctx } }) => ctx.deps.kanban.boards(home(ctx), activeProfileName(ctx), truthyQuery(input.include_archived), await executionProfileScope(ctx)) as never),
+    board: os.kanban.board.handler(async ({ input, context: { ctx } }) => ctx.deps.kanban.board(home(ctx), input, activeProfileName(ctx), await executionProfileScope(ctx)) as Promise<never>),
+    config: os.kanban.config.handler(({ input, context: { ctx } }) => kb(() => kanbanCall(ctx, 'kanban.config', { profile_home: home(ctx), board: boardOf(input.board) }))),
+    updateConfig: os.kanban.updateConfig.handler(async ({ input, context: { ctx } }) => ctx.deps.kanban.updateConfig(home(ctx), input, await executionProfileScope(ctx))),
+    stats: os.kanban.stats.handler(({ input, context: { ctx } }) => kb(() => kanbanCall(ctx, 'kanban.stats', { profile_home: home(ctx), board: boardOf(input.board) }).then(withStatsTotals)) as never),
+    assignees: os.kanban.assignees.handler(({ input, context: { ctx } }) => kb(() => kanbanCall(ctx, 'kanban.assignees', { profile_home: home(ctx), board: boardOf(input.board) }))),
+    events: os.kanban.events.handler(async ({ input, context: { ctx } }) => ctx.deps.kanban.events(home(ctx), boardOf(input.board), input.since, input.limit, await executionProfileScope(ctx)) as Promise<never>),
+    createBoard: os.kanban.createBoard.handler(({ input, context: { ctx } }) => kb(async () => {
       const spec: Dict = { ...input }
       // A board named without a slug gets one from its name.
       if (!str(spec.slug).trim()) spec.slug = boardSlug(str(spec.name))
       if ('default_workdir' in spec) { const raw = str(spec.default_workdir).trim(); spec.default_workdir = raw ? (await ctx.deps.workspaces.resolveTrusted(raw, activeProfileName(ctx), await requestCanManageServer(ctx))) : '' }
       return kanbanCall(ctx, 'kanban.create_board', { profile_home: home(ctx), board_spec: spec })
-    }))),
-    switchBoard: os.kanban.switchBoard.handler(({ input, context: { ctx } }) => run(() => kb(() => kanbanCall(ctx, 'kanban.switch_board', { profile_home: home(ctx), slug: pathParam(ctx, 'slug', input.slug) })))),
-    updateBoard: os.kanban.updateBoard.handler(({ input, context: { ctx } }) => run(() => kb(async () => {
+    })),
+    switchBoard: os.kanban.switchBoard.handler(({ input, context: { ctx } }) => kb(() => kanbanCall(ctx, 'kanban.switch_board', { profile_home: home(ctx), slug: pathParam(ctx, 'slug', input.slug) }))),
+    updateBoard: os.kanban.updateBoard.handler(({ input, context: { ctx } }) => kb(async () => {
       const { slug, ...spec } = input
       if ('default_workdir' in spec) { const raw = str(spec.default_workdir).trim(); spec.default_workdir = raw ? (await ctx.deps.workspaces.resolveTrusted(raw, activeProfileName(ctx), await requestCanManageServer(ctx))) : '' }
       if (typeof spec.archived === 'string') spec.archived = truthyQuery(spec.archived)
       return kanbanCall(ctx, 'kanban.update_board', { profile_home: home(ctx), slug: pathParam(ctx, 'slug', slug), board_spec: spec })
-    }))),
-    deleteBoard: os.kanban.deleteBoard.handler(({ input, context: { ctx } }) => run(() => kb(() => kanbanCall(ctx, 'kanban.delete_board', { profile_home: home(ctx), slug: pathParam(ctx, 'slug', input.slug), delete: truthyQuery(input.delete) })))),
-    dispatch: os.kanban.dispatch.handler(({ input, context: { ctx } }) => run(() => kb(() => kanbanCall(ctx, 'kanban.dispatch', { profile_home: home(ctx), board: boardOf(input.board), dry_run: truthyQuery(input.dry_run), max: intQuery(input.max, 8, 1, 100) ?? 8 })))),
-    bulk: os.kanban.bulk.handler(({ input, context: { ctx } }) => run(() => kb(() => { const { board, ...bulk } = input; return kanbanCall(ctx, 'kanban.bulk', { profile_home: home(ctx), board: boardOf(board), bulk }) }))),
-    createTask: os.kanban.createTask.handler(({ input, context: { ctx } }) => run(() => kb(() => { const { board, ...task } = input; return kanbanCall(ctx, 'kanban.create_task', { profile_home: home(ctx), board: boardOf(board), task }) }))),
-    link: os.kanban.link.handler(({ input, context: { ctx } }) => run(() => kb(() => linkCall(ctx, input, false)))),
-    unlink: os.kanban.unlink.handler(({ input, context: { ctx } }) => run(() => kb(() => linkCall(ctx, input, true)))),
-    unlinkDelete: os.kanban.unlinkDelete.handler(({ input, context: { ctx } }) => run(() => kb(() => linkCall(ctx, input, true)))),
-    task: os.kanban.task.handler(({ input, context: { ctx } }) => run(() => kb(() => kanbanCall(ctx, 'kanban.task', { profile_home: home(ctx), board: boardOf(input.board), task_id: pathParam(ctx, 'task_id', input.task_id) })))),
-    taskLog: os.kanban.taskLog.handler(({ input, context: { ctx } }) => run(() => kb(() => kanbanCall(ctx, 'kanban.task_log', { profile_home: home(ctx), board: boardOf(input.board), task_id: pathParam(ctx, 'task_id', input.task_id), ...(intQuery(input.tail, null, 1, 2_000_000) !== null ? { tail: intQuery(input.tail, null, 1, 2_000_000) ?? 0 } : {}) })))),
-    comment: os.kanban.comment.handler(({ input, context: { ctx } }) => run(() => kb(() => {
+    })),
+    deleteBoard: os.kanban.deleteBoard.handler(({ input, context: { ctx } }) => kb(() => kanbanCall(ctx, 'kanban.delete_board', { profile_home: home(ctx), slug: pathParam(ctx, 'slug', input.slug), delete: truthyQuery(input.delete) }))),
+    dispatch: os.kanban.dispatch.handler(({ input, context: { ctx } }) => kb(() => kanbanCall(ctx, 'kanban.dispatch', { profile_home: home(ctx), board: boardOf(input.board), dry_run: truthyQuery(input.dry_run), max: intQuery(input.max, 8, 1, 100) ?? 8 }))),
+    bulk: os.kanban.bulk.handler(({ input, context: { ctx } }) => kb(() => { const { board, ...bulk } = input; return kanbanCall(ctx, 'kanban.bulk', { profile_home: home(ctx), board: boardOf(board), bulk }) })),
+    createTask: os.kanban.createTask.handler(({ input, context: { ctx } }) => kb(() => { const { board, ...task } = input; return kanbanCall(ctx, 'kanban.create_task', { profile_home: home(ctx), board: boardOf(board), task }) }) as never),
+    link: os.kanban.link.handler(({ input, context: { ctx } }) => kb(() => linkCall(ctx, input, false))),
+    unlink: os.kanban.unlink.handler(({ input, context: { ctx } }) => kb(() => linkCall(ctx, input, true))),
+    unlinkDelete: os.kanban.unlinkDelete.handler(({ input, context: { ctx } }) => kb(() => linkCall(ctx, input, true))),
+    task: os.kanban.task.handler(({ input, context: { ctx } }) => kb(() => kanbanCall(ctx, 'kanban.task', { profile_home: home(ctx), board: boardOf(input.board), task_id: pathParam(ctx, 'task_id', input.task_id) })) as never),
+    taskLog: os.kanban.taskLog.handler(({ input, context: { ctx } }) => kb(() => kanbanCall(ctx, 'kanban.task_log', { profile_home: home(ctx), board: boardOf(input.board), task_id: pathParam(ctx, 'task_id', input.task_id), ...(intQuery(input.tail, null, 1, 2_000_000) !== null ? { tail: intQuery(input.tail, null, 1, 2_000_000) ?? 0 } : {}) }))),
+    comment: os.kanban.comment.handler(({ input, context: { ctx } }) => kb(() => {
       const { board, body, author } = input
       const task_id = pathParam(ctx, 'task_id', input.task_id)
       if (!str(task_id).trim()) throw new HttpFailure(400, 'task_id is required')
       if (!str(body).trim()) throw new HttpFailure(400, 'body is required')
       return kanbanCall(ctx, 'kanban.comment', { profile_home: home(ctx), board: boardOf(board), task_id: task_id.trim(), body: str(body).trim(), ...(author ? { author: str(author) } : {}) })
-    }))),
+    })),
     // Python: `body.get("reason") or body.get("block_reason")` — an empty reason falls through to `block_reason`.
-    block: os.kanban.block.handler(({ input, context: { ctx } }) => run(() => kb(() => kanbanCall(ctx, 'kanban.task_action', { profile_home: home(ctx), board: boardOf(input.board), task_id: pathParam(ctx, 'task_id', input.task_id).trim(), action: 'block', reason: str(input.reason) || str(input.block_reason) || null, confirm_running_exit: input.confirm_running_exit === true })))),
-    unblock: os.kanban.unblock.handler(({ input, context: { ctx } }) => run(() => kb(() => kanbanCall(ctx, 'kanban.task_action', { profile_home: home(ctx), board: boardOf(input.board), task_id: pathParam(ctx, 'task_id', input.task_id).trim(), action: 'unblock' })))),
-    patch: os.kanban.patch.handler(({ input, context: { ctx } }) => run(() => kb(() => patchCall(ctx, input)))),
-    patchTask: os.kanban.patchTask.handler(({ input, context: { ctx } }) => run(() => kb(() => patchCall(ctx, input)))),
+    block: os.kanban.block.handler(({ input, context: { ctx } }) => kb(() => kanbanCall(ctx, 'kanban.task_action', { profile_home: home(ctx), board: boardOf(input.board), task_id: pathParam(ctx, 'task_id', input.task_id).trim(), action: 'block', reason: str(input.reason) || str(input.block_reason) || null, confirm_running_exit: input.confirm_running_exit === true })) as never),
+    unblock: os.kanban.unblock.handler(({ input, context: { ctx } }) => kb(() => kanbanCall(ctx, 'kanban.task_action', { profile_home: home(ctx), board: boardOf(input.board), task_id: pathParam(ctx, 'task_id', input.task_id).trim(), action: 'unblock' })) as never),
+    patch: os.kanban.patch.handler(({ input, context: { ctx } }) => kb(() => patchCall(ctx, input))),
+    patchTask: os.kanban.patchTask.handler(({ input, context: { ctx } }) => kb(() => patchCall(ctx, input))),
   },
   extensions: {
-    status: os.extensions.status.handler(({ context: { ctx } }) => run(() => ctx.deps.extensions.status() as Promise<never>)),
-    registry: os.extensions.registry.handler(({ input, context: { ctx } }) => run(() => ctx.deps.extensions.registry(input.q))),
+    status: os.extensions.status.handler(({ context: { ctx } }) => ctx.deps.extensions.status() as Promise<never>),
+    registry: os.extensions.registry.handler(({ input, context: { ctx } }) => ctx.deps.extensions.registry(input.q)),
     // TAL-2142: `q` filters the rows; `total` and `enabled_count` count every row.
-    manifests: os.extensions.manifests.handler(({ input, context: { ctx } }) => run(async () => {
+    manifests: os.extensions.manifests.handler(async ({ input, context: { ctx } }) => {
       const { protocol_version, manifests } = await manifestList(ctx)
-      return { protocol_version, total: manifests.length, enabled_count: manifests.filter((m) => m.enabled === true).length, manifests: manifests.filter((m) => containsQuery(input.q, [m.name, m.id, m.description])) }
-    })),
-    toggle: os.extensions.toggle.handler(({ input, context: { ctx } }) => run(async () => {
+      return { protocol_version, total: manifests.length, enabled_count: manifests.filter((m) => m.enabled === true).length, manifests: manifests.filter((m) => containsQuery(input.q, [m.name, m.id, m.description])) } as never
+    }),
+    toggle: os.extensions.toggle.handler(async ({ input, context: { ctx } }) => {
       // A listed plugin row persists `dashboard_plugins.<id>`; every other id is an extension override.
       const id = typeof input.id === 'string' ? input.id.trim() : ''
       if (isAgentDashboardId(id)) {
@@ -188,18 +164,18 @@ export const automationRouter = os.router({
       if (!(await manifestList(ctx)).manifests.some((m) => m.id === id && m.source === 'plugin')) return ctx.deps.extensions.setEnabled(input.id, input.enabled) as Promise<never>
       await ctx.deps.dashboardPlugins.setEnabled(id, input.enabled)
       return ctx.deps.extensions.status() as Promise<never>
-    })),
-    consent: os.extensions.consent.handler(({ input, context: { ctx } }) => run(() => ctx.deps.extensions.setConsent(input.id, input.approved) as Promise<never>)),
-    install: os.extensions.install.handler(({ input, context: { ctx } }) => run(async () => (await ctx.deps.extensions.install(input.id, input.download_url, input.sha256)))),
-    uninstall: os.extensions.uninstall.handler(({ input, context: { ctx } }) => run(async () => (await ctx.deps.extensions.uninstall(input.id)))),
+    }),
+    consent: os.extensions.consent.handler(({ input, context: { ctx } }) => ctx.deps.extensions.setConsent(input.id, input.approved) as Promise<never>),
+    install: os.extensions.install.handler(async ({ input, context: { ctx } }) => (await ctx.deps.extensions.install(input.id, input.download_url, input.sha256))),
+    uninstall: os.extensions.uninstall.handler(async ({ input, context: { ctx } }) => (await ctx.deps.extensions.uninstall(input.id))),
   },
   terminal: {
-    exec: os.terminal.exec.handler(({ input, context: { ctx } }) => run(async () => {
+    exec: os.terminal.exec.handler(async ({ input, context: { ctx } }) => {
       await terminalGate(ctx)
       if (!ctx.deps.sessions.owner) throw new HttpError(503, 'Native owner connection unavailable')
       return ctx.deps.sessions.owner.capturedCommand(input.session_id, input.target_key, input.command)
-    })),
-    start: os.terminal.start.handler(({ input, context: { ctx } }) => run(async () => {
+    }),
+    start: os.terminal.start.handler(async ({ input, context: { ctx } }) => {
       await terminalGate(ctx)
       const sid = str(input.session_id).trim()
       if (!ctx.deps.sessions.owner) throw new HttpError(503, 'Native owner connection unavailable')
@@ -221,9 +197,9 @@ export const automationRouter = os.router({
         // Python: `int()` failures and other ValueErrors → 400 with the text; unexpected errors → 500 sanitised.
         throw new HttpError(/not a directory|required|capacity|invalid literal|cannot convert/.test(message) ? 400 : 500, message.includes('not supported') ? message : sanitizeError(error))
       }
-    })),
+    }),
     // TAL-1997: a client's read-only terminal view reads the terminal a `terminal_open` card names, as `terminal_read` does.
-    read: os.terminal.read.handler(({ input, context: { ctx } }) => run(async () => {
+    read: os.terminal.read.handler(async ({ input, context: { ctx } }) => {
       await terminalGate(ctx)
       const sid = str(input.session_id).trim()
       await terminalSession(ctx, sid)
@@ -233,8 +209,8 @@ export const automationRouter = os.router({
         throw error
       }
       return terminalSlice(term, intQuery(input.after_event_id, 0, 0), intQuery(input.max_lines, null, 1), true)
-    })),
-    input: os.terminal.input.handler(({ input, context: { ctx } }) => run(async () => {
+    }),
+    input: os.terminal.input.handler(async ({ input, context: { ctx } }) => {
       await terminalGate(ctx)
       const sid = str(input.session_id).trim()
       await terminalSession(ctx, sid, 'Missing required field(s): session_id')
@@ -242,8 +218,8 @@ export const automationRouter = os.router({
       if (data.length > 8192) throw new HttpError(413, 'input too large')
       try { ctx.deps.terminals.write(sid, data) } catch (error) { if (error instanceof TerminalNotRunning) throw new HttpError(404, `'${error.message}'`); throw error }
       return { ok: true as const }
-    })),
-    resize: os.terminal.resize.handler(({ input, context: { ctx } }) => run(async () => {
+    }),
+    resize: os.terminal.resize.handler(async ({ input, context: { ctx } }) => {
       await terminalGate(ctx)
       const sid = str(input.session_id).trim()
       await terminalSession(ctx, sid, 'Missing required field(s): session_id')
@@ -254,13 +230,13 @@ export const automationRouter = os.router({
         throw error
       }
       return { ok: true as const }
-    })),
-    close: os.terminal.close.handler(({ input, context: { ctx } }) => run(async () => {
+    }),
+    close: os.terminal.close.handler(async ({ input, context: { ctx } }) => {
       await terminalGate(ctx)
       const sid = str(input.session_id).trim()
       if (!sid) throw new HttpError(400, 'Missing required field(s): session_id')
       return { ok: true as const, closed: ctx.deps.terminals.close(sid) }
-    })),
+    }),
   },
 })
 

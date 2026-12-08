@@ -33,31 +33,11 @@ import { loginHash, WebPushRequestError, type WebPushRequester } from '../sessio
 import { activitySummary } from '../sessions/notify/activity.js'
 import { requestBaseUrl } from './auth-raw.js'
 import { EscapeGrantExpired, type EscapeFence, type EscapeRequest } from '../workspace/escape.js'
-import { ProfileError } from '../profiles/profiles.js'
 import type { Settings } from '../settings.js'
-import { ConfigUnavailable } from '../config/agent-config.js'
 import { projectBindings, type Project } from '../projects.js'
 import type { ProfileReach } from '../sessions/list.js'
 
 const os = implement({ ...sessionsContract, ...workspacesContract }).$context<ApiContext>().use(requestSessionIdGuard)
-
-/** Map service failures to the Python-shaped error body. */
-export function failure(error: unknown): never {
-  if (error instanceof HttpFailure) throw new HttpError(error.status, error.message, error.extra)
-  if (error instanceof SessionNotFound) throw new HttpError(404, 'Session not found')
-  if (error instanceof ConfigUnavailable) throw new HttpError(503, error.message)
-  if (error instanceof ProfileError) throw new HttpError(error.status, error.message)
-  throw error
-}
-
-/** Handler boundary: contract outputs are pinned loose objects (index signatures), so the concrete return type is erased here like the `as never` casts elsewhere. */
-async function run<T>(fn: () => Promise<T> | T): Promise<never> {
-  try {
-    return (await fn()) as never
-  } catch (error) {
-    return failure(error)
-  }
-}
 
 function queryBool(value: string | undefined, fallback: boolean): boolean {
   if (value === undefined || value === null) return fallback
@@ -311,26 +291,26 @@ export async function workspaceRename(deps: AppDeps, input: { path: string; name
 /** TAL-2326: typed by its contract, so the declaration names it rather than inlining every procedure's output past TS7056's limit. */
 export const sessionsRouter: Router<typeof sessionsContract & typeof workspacesContract, ApiContext> = os.router({
   sessions: {
-    references: os.sessions.references.handler(({ input, context: { ctx } }) => run(async () => ctx.deps.sessions.referenceSearch(input.q ?? '', await sidebarListParams(ctx, {})))),
-    list: os.sessions.list.handler(({ input, context: { ctx } }) => run(async () => {
+    references: os.sessions.references.handler(async ({ input, context: { ctx } }) => ctx.deps.sessions.referenceSearch(input.q ?? '', await sidebarListParams(ctx, {})) as never),
+    list: os.sessions.list.handler(async ({ input, context: { ctx } }) => {
       const { body, etag } = await ctx.deps.sessions.list((await sidebarListParams(ctx, input)))
       ctx.extraResponseHeaders = { etag }
       if (ifNoneMatchMatches(ctx.header('if-none-match') ?? '', etag)) ctx.notModified = true
-      return body
-    })),
-    search: os.sessions.search.handler(({ input, context: { ctx } }) => run(async () => {
+      return body as never
+    }),
+    search: os.sessions.search.handler(async ({ input, context: { ctx } }) => {
       // Python: `int(depth)` falls back to 5 when malformed.
       const depthRaw = (input.depth ?? '5').trim()
       const depth = /^[+-]?\d+$/.test(depthRaw) ? Math.max(0, Number.parseInt(depthRaw, 10)) : 5
       const opts = { content: (input.content ?? '1') === '1', depth, allProfiles: (await requestProfileReach(ctx, input.all_profiles)) === 'all' }
       // TAL-308: any sidebar filter answers from the sidebar's own rows; without one the store-only search stays.
       if (SIDEBAR_SEARCH_KEYS.some((k) => input[k] !== undefined)) {
-        return await ctx.deps.sessions.sidebarSearch(input.q ?? '', (await sidebarListParams(ctx, input)), opts) as { sessions: Record<string, unknown>[]; all_profiles: boolean; active_profile: string; query?: string; count?: number }
+        return await ctx.deps.sessions.sidebarSearch(input.q ?? '', (await sidebarListParams(ctx, input)), opts) as never
       }
-      return await ctx.deps.sessions.search(input.q ?? '', opts) as { sessions: Record<string, unknown>[]; all_profiles: boolean; active_profile: string; query?: string; count?: number }
-    })),
-    cleanup: os.sessions.cleanup.handler(({ context: { ctx } }) => run(async () => (await ctx.deps.sessions.cleanup(false)) as { ok: true; cleaned: number })),
-    cleanupZeroMessage: os.sessions.cleanupZeroMessage.handler(({ context: { ctx } }) => run(async () => (await ctx.deps.sessions.cleanup(true)) as { ok: true; cleaned: number })),
+      return await ctx.deps.sessions.search(input.q ?? '', opts) as never
+    }),
+    cleanup: os.sessions.cleanup.handler(async ({ context: { ctx } }) => (await ctx.deps.sessions.cleanup(false)) as { ok: true; cleaned: number }),
+    cleanupZeroMessage: os.sessions.cleanupZeroMessage.handler(async ({ context: { ctx } }) => (await ctx.deps.sessions.cleanup(true)) as { ok: true; cleaned: number }),
     // TAL-627: each id runs the single-session route's own guards, lock and cleanup, one at a time; a failure becomes
     // that id's result and the rest still run.
     bulk: os.sessions.bulk.handler(async ({ input, context: { ctx } }) => {
@@ -359,58 +339,58 @@ export const sessionsRouter: Router<typeof sessionsContract & typeof workspacesC
   },
   session: {
     // No visibility guard here: `detail()` answers 409 `session_profile_mismatch` so the frontend can switch to the owning profile.
-    get: os.session.get.handler(({ input, context: { ctx } }) => run(async () => {
+    get: os.session.get.handler(async ({ input, context: { ctx } }) => {
       await ctx.deps.sessions.deps.warmModelOptions?.()
       await ctx.deps.turns.loadGoal(input.session_id.trim())
       try {
         const session = await ctx.deps.sessions.detail(input.session_id, input)
         // TAL-2676: the chat-open read names the first row since this profile last viewed it; older pages need none.
         if ((input.messages ?? '1') !== '0' && !input.msg_before) session.unread_from_message_id = await ctx.deps.sessions.unreadFromMessageId(str(session.session_id) || input.session_id, requesterProfile(ctx, await ensureTrustedAuthSession(ctx)), session)
-        return { session: session as { session_id: string; title: string } }
+        return { session: session as { session_id: string; title: string } } as never
       } catch (error) {
         // Runs left on the relay by a deletion that predates `clearRelayCompletions` clear when the id is next requested.
         const sid = input.session_id.trim()
         if (error instanceof HttpFailure && error.status === 404 && (await ctx.deps.sessionStore.wasDeleted(sid))) (await ctx.deps.notifications.clearDeleted(sid, ctx.deps.activeProfile()))
         throw error
       }
-    })),
-    status: os.session.status.handler(({ input, context: { ctx } }) => run(async () => {
+    }),
+    status: os.session.status.handler(async ({ input, context: { ctx } }) => {
       if (!input.session_id) throw new HttpError(400, 'Missing session_id')
       await guardVisibility(ctx, input.session_id)
-      return (await ctx.deps.sessions.status(input.session_id)) as { session_id: string }
-    })),
-    contextDetail: os.session.contextDetail.handler(({ input, context: { ctx } }) => run(async () => {
+      return await ctx.deps.sessions.status(input.session_id) as never
+    }),
+    contextDetail: os.session.contextDetail.handler(async ({ input, context: { ctx } }) => {
       await guardVisibility(ctx, input.session_id)
       return ctx.deps.sessions.contextDetail(input.session_id, input.context_detail_key)
-    })),
-    skills: os.session.skills.handler(({ input, context: { ctx } }) => run(async () => {
+    }),
+    skills: os.session.skills.handler(async ({ input, context: { ctx } }) => {
       if (!input.session_id) throw new HttpError(400, 'Missing session_id')
       await guardVisibility(ctx, input.session_id)
       return ctx.deps.sessions.sessionSkills(input.session_id, () => ctx.deps.skills.list(ctx.deps.profileHome(activeProfileName(ctx))))
-    })),
-    botDeliveries: os.session.botDeliveries.handler(({ input, context: { ctx } }) => run(async () => {
+    }),
+    botDeliveries: os.session.botDeliveries.handler(async ({ input, context: { ctx } }) => {
       if (!input.session_id) throw new HttpError(400, 'Missing session_id')
       await guardVisibility(ctx, input.session_id)
       // Only the requesting profile's own Bot Chat answers; the sidecar resolves it from that profile's home alone.
       return botDeliveries(ctx.deps.sidecar(), ctx.deps.profileHome(activeProfileName(ctx)), input.session_id, ctx.deps.sessions.deps.redactEnabled())
-    })),
-    outline: os.session.outline.handler(({ input, context: { ctx } }) => run(async () => {
+    }),
+    outline: os.session.outline.handler(async ({ input, context: { ctx } }) => {
       if (!input.session_id) throw new HttpError(400, 'Missing session_id')
       await guardVisibility(ctx, input.session_id)
       return ctx.deps.sessions.outline(input.session_id)
-    })),
-    find: os.session.find.handler(({ input, context: { ctx } }) => run(async () => {
+    }),
+    find: os.session.find.handler(async ({ input, context: { ctx } }) => {
       if (!input.session_id) throw new HttpError(400, 'Missing session_id')
       await guardVisibility(ctx, input.session_id)
       return ctx.deps.sessions.find(input.session_id, input.q ?? '')
-    })),
-    usage: os.session.usage.handler(({ input, context: { ctx } }) => run(async () => {
+    }),
+    usage: os.session.usage.handler(async ({ input, context: { ctx } }) => {
       if (!input.session_id) throw new HttpError(400, 'Missing session_id')
       await guardVisibility(ctx, input.session_id)
-      return (await ctx.deps.sessions.usage(input.session_id)) as { input_tokens: number; output_tokens: number; total_tokens: number; estimated_cost: unknown; model: string | null }
-    })),
-    executionModes: os.session.executionModes.handler(({ context: { ctx } }) => run(async () => ctx.deps.sessions.owner!.modes(ctx.deps.activeProfile()))),
-    new: os.session.new.handler(({ input, context: { ctx } }) => run(async () => {
+      return await ctx.deps.sessions.usage(input.session_id)
+    }),
+    executionModes: os.session.executionModes.handler(async ({ context: { ctx } }) => ctx.deps.sessions.owner!.modes(ctx.deps.activeProfile())),
+    new: os.session.new.handler(async ({ input, context: { ctx } }) => {
       if (input.source_references?.length && input.execution_mode && input.execution_mode !== 'normal') throw new HttpError(400, 'Conversation references require an ordinary chat')
       const serverOwner = await requestCanManageServer(ctx)
       if (input.execution_mode === 'ignore_config' || input.execution_mode === 'safe') {
@@ -419,7 +399,7 @@ export const sessionsRouter: Router<typeof sessionsContract & typeof workspacesC
         // TAL-1032: an owner chat is display-only in Talaria, so Web could not file it in the project or keep it there.
         if (input.project_id) throw new HttpError(400, 'A diagnostic chat cannot start in a project')
         await ctx.deps.agentConfig.read(ctx.deps.profileHome(ctx.deps.activeProfile())).catch(() => undefined)
-        return { session: (await ctx.deps.sessions.createDiagnostic(input, input.execution_mode, serverOwner)) as { session_id: string; title: string } }
+        return { session: (await ctx.deps.sessions.createDiagnostic(input, input.execution_mode, serverOwner)) as { session_id: string; title: string } } as never
       }
       // Python: an invisible prev_session_id is ignored (the service drops it), never an error (#5420).
       const profile = input.profile || null
@@ -465,71 +445,71 @@ export const sessionsRouter: Router<typeof sessionsContract & typeof workspacesC
       })
       const payload: Record<string, unknown> = { session: (await ctx.deps.sessions.publicSession(s)) }
       if (worktreeSkipped) payload.worktree_skipped = worktreeSkipped
-      return payload as { session: { session_id: string; title: string }; worktree_skipped?: string }
-    })),
-    rename: os.session.rename.handler(({ input, context: { ctx } }) => run(async () => {
+      return payload as never
+    }),
+    rename: os.session.rename.handler(async ({ input, context: { ctx } }) => {
       await guardVisibility(ctx, input.session_id)
       if (!input.title) throw new HttpError(400, 'Missing required field(s): title')
-      return (await ctx.deps.sessions.rename(input.session_id, input.title)) as { session: { session_id: string; title: string }; search_title?: string }
-    })),
-    delete: os.session.delete.handler(({ input, context: { ctx } }) => run(async () => {
+      return await ctx.deps.sessions.rename(input.session_id, input.title) as never
+    }),
+    delete: os.session.delete.handler(async ({ input, context: { ctx } }) => {
       await guardVisibility(ctx, input.session_id)
       return (await ctx.deps.sessions.delete(input.session_id)) as { ok: true; state_db_cleanup_failed: boolean }
-    })),
-    pin: os.session.pin.handler(({ input, context: { ctx } }) => run(async () => {
+    }),
+    pin: os.session.pin.handler(async ({ input, context: { ctx } }) => {
       await guardVisibility(ctx, input.session_id)
-      return ctx.deps.sessions.pin(input.session_id, input.pinned ?? true) as Promise<{ ok: true; session: { session_id: string; title: string } }>
-    })),
-    archive: os.session.archive.handler(({ input, context: { ctx } }) => run(async () => {
+      return ctx.deps.sessions.pin(input.session_id, input.pinned ?? true) as never
+    }),
+    archive: os.session.archive.handler(async ({ input, context: { ctx } }) => {
       await guardVisibility(ctx, input.session_id)
-      return (await ctx.deps.sessions.archive(input.session_id, input.archived ?? true)) as { ok: true; session: { session_id: string; title: string } }
-    })),
-    move: os.session.move.handler(({ input, context: { ctx } }) => run(async () => {
+      return await ctx.deps.sessions.archive(input.session_id, input.archived ?? true) as never
+    }),
+    move: os.session.move.handler(async ({ input, context: { ctx } }) => {
       await guardVisibility(ctx, input.session_id)
-      return (await ctx.deps.sessions.move(input.session_id, input.project_id || null)) as { ok: true; session: { session_id: string; title: string } }
-    })),
-    duplicate: os.session.duplicate.handler(({ input, context: { ctx } }) => run(async () => {
+      return await ctx.deps.sessions.move(input.session_id, input.project_id || null) as never
+    }),
+    duplicate: os.session.duplicate.handler(async ({ input, context: { ctx } }) => {
       if (!input.session_id) throw new HttpError(400, 'session_id is required')
       await guardVisibility(ctx, input.session_id)
-      return (await ctx.deps.sessions.duplicate(input.session_id)) as { session: { session_id: string; title: string } }
-    })),
-    branch: os.session.branch.handler(({ input, context: { ctx } }) => run(async () => {
+      return await ctx.deps.sessions.duplicate(input.session_id) as never
+    }),
+    branch: os.session.branch.handler(async ({ input, context: { ctx } }) => {
       await guardVisibility(ctx, input.session_id)
       return (await ctx.deps.sessions.branch(input.session_id, input)) as { session_id: string; title: string; parent_session_id: string }
-    })),
-    truncate: os.session.truncate.handler(({ input, context: { ctx } }) => run(async () => {
+    }),
+    truncate: os.session.truncate.handler(async ({ input, context: { ctx } }) => {
       await guardVisibility(ctx, input.session_id)
       // A body without `confirm_deep_truncate` is a released App's, which asked on the device before sending it.
       const hold = input.confirm_deep_truncate === undefined ? null : { confirmToken: input.confirm_deep_truncate ? input.confirm_token ?? null : null }
-      return (await ctx.deps.sessions.truncate(input.session_id, input.keep_count, hold)) as { ok: true; session: { session_id: string; title: string }; last_user_attachments?: Attachment[]; dropped_attachment_count?: number } | { ok: false; confirm_required: true; discard_user_turns: number; discard_messages: number; confirm_token: string }
-    })),
-    clear: os.session.clear.handler(({ input, context: { ctx } }) => run(async () => {
+      return await ctx.deps.sessions.truncate(input.session_id, input.keep_count, hold) as never
+    }),
+    clear: os.session.clear.handler(async ({ input, context: { ctx } }) => {
       await guardVisibility(ctx, input.session_id)
-      return (await ctx.deps.sessions.clear(input.session_id)) as { ok: true; session: { session_id: string; title: string } }
-    })),
-    retry: os.session.retry.handler(({ input, context: { ctx } }) => run(async () => {
+      return await ctx.deps.sessions.clear(input.session_id) as never
+    }),
+    retry: os.session.retry.handler(async ({ input, context: { ctx } }) => {
       await guardVisibility(ctx, input.session_id)
       return (await ctx.deps.sessions.retry(input.session_id)) as { ok: true; last_user_text: string; last_user_prompt: string; last_user_attachments: Attachment[]; removed_count: number; retry_token: string } | { error: string }
-    })),
-    undo: os.session.undo.handler(({ input, context: { ctx } }) => run(async () => {
+    }),
+    undo: os.session.undo.handler(async ({ input, context: { ctx } }) => {
       await guardVisibility(ctx, input.session_id)
       return (await ctx.deps.sessions.undo(input.session_id)) as { ok: true; removed_count: number; removed_preview: string; changed_files: string[] } | { error: string }
-    })),
-    modelCommand: os.session.modelCommand.handler(({ input, context: { ctx } }) => run(async () => {
+    }),
+    modelCommand: os.session.modelCommand.handler(async ({ input, context: { ctx } }) => {
       if (input.session_id !== undefined) await guardVisibility(ctx, input.session_id)
       return ctx.deps.sessions.modelCommand(input.session_id, input.args, input.current_model)
-    })),
-    update: os.session.update.handler(({ input, context: { ctx } }) => run(async () => {
+    }),
+    update: os.session.update.handler(async ({ input, context: { ctx } }) => {
       await guardVisibility(ctx, input.session_id)
       const newChatOnWorkspaceSwitch = input.accept_switched_to === true && input.workspace !== undefined && (await ctx.deps.settings.load()).new_chat_on_workspace_switch === true
-      return (await ctx.deps.sessions.update(input.session_id, input, { newChatOnWorkspaceSwitch, serverOwner: await requestCanManageServer(ctx) })) as { session: { session_id: string; title: string }; switched_to?: string }
-    })),
-    toolsets: os.session.toolsets.handler(({ input, context: { ctx } }) => run(async () => {
+      return await ctx.deps.sessions.update(input.session_id, input, { newChatOnWorkspaceSwitch, serverOwner: await requestCanManageServer(ctx) }) as never
+    }),
+    toolsets: os.session.toolsets.handler(async ({ input, context: { ctx } }) => {
       await guardVisibility(ctx, input.session_id)
       return (await ctx.deps.sessions.setToolsets(input.session_id, input.toolsets)) as { ok: true; enabled_toolsets: string[] | null }
-    })),
-    yoloGet: os.session.yoloGet.handler(({ input, context: { ctx } }) => run(() => ctx.deps.sessions.yolo(input.session_id) as { yolo_enabled: boolean })),
-    yoloSet: os.session.yoloSet.handler(({ input, context: { ctx } }) => run(async () => {
+    }),
+    yoloGet: os.session.yoloGet.handler(({ input, context: { ctx } }) => ctx.deps.sessions.yolo(input.session_id) as { yolo_enabled: boolean }),
+    yoloSet: os.session.yoloSet.handler(async ({ input, context: { ctx } }) => {
       const sid = input.session_id.trim()
       // Python `_enable_session_yolo_and_release_pending`: turning YOLO on releases every parked approval (`once`)
       // before the flag is committed, so a turn blocked on an approval card resumes; turning it off only flips the flag.
@@ -542,9 +522,9 @@ export const sessionsRouter: Router<typeof sessionsContract & typeof workspacesC
       const released = await ctx.deps.turns.respondApproval(sid, 'once', '', true)
       if (typeof released._status === 'number' && released._status >= 400) { const { _status, error, ...rest } = released; throw new HttpError(_status, str(error), rest) }
       return { ok: true as const, yolo_enabled: Boolean(released.yolo_enabled ?? ctx.deps.sessions.yolo(sid).yolo_enabled), ...(released.stale_cleared ? { stale_cleared: true } : {}) }
-    })),
-    import: os.session.import.handler(({ input, context: { ctx } }) => run(async () => (await ctx.deps.sessions.import(input, await requestCanManageServer(ctx))) as { ok: true; session: { session_id: string; title: string } })),
-    regenerateTitle: os.session.regenerateTitle.handler(({ input, context: { ctx } }) => run(async () => {
+    }),
+    import: os.session.import.handler(async ({ input, context: { ctx } }) => await ctx.deps.sessions.import(input, await requestCanManageServer(ctx)) as never),
+    regenerateTitle: os.session.regenerateTitle.handler(async ({ input, context: { ctx } }) => {
       const sid = input.session_id
       let session: Session
       try { session = (await ctx.deps.sessionStore.get(sid)) } catch { throw new HttpError(404, 'Session not found') }
@@ -555,91 +535,91 @@ export const sessionsRouter: Router<typeof sessionsContract & typeof workspacesC
         throw new HttpError(422, titleFailureReason(generated.status))
       }
       const current = await ctx.deps.sessions.persistGeneratedTitle(sid, generated.title, 'session_title_regenerate')
-      return { session: (await ctx.deps.sessions.wireRow(current)), title: current.title, status: generated.status, raw_preview: generated.rawPreview.slice(0, 240) }
-    })),
-    recoveryAudit: os.session.recoveryAudit.handler(({ context: { ctx } }) => run(async () => (await ctx.deps.sessions.recoveryAudit()))),
-    recoveryRepairSafe: os.session.recoveryRepairSafe.handler(({ context: { ctx } }) => run(async () => {
+      return { session: (await ctx.deps.sessions.wireRow(current)), title: current.title, status: generated.status, raw_preview: generated.rawPreview.slice(0, 240) } as never
+    }),
+    recoveryAudit: os.session.recoveryAudit.handler(async ({ context: { ctx } }) => (await ctx.deps.sessions.recoveryAudit())),
+    recoveryRepairSafe: os.session.recoveryRepairSafe.handler(async ({ context: { ctx } }) => {
       const result = await ctx.deps.sessions.recoveryRepairSafe()
       if (!result.clean) throw new RawResponse(409, result)
       return result
-    })),
-    lineageReport: os.session.lineageReport.handler(({ input, context: { ctx } }) => run(async () => {
+    }),
+    lineageReport: os.session.lineageReport.handler(async ({ input, context: { ctx } }) => {
       const sid = input.session_id ?? ''
       if (!sid) throw new HttpError(400, 'session_id required')
       const report = await ctx.deps.sessions.lineageReport(sid)
       if (!report.found) throw new HttpError(404, 'Session not found')
-      return report as { found: true }
-    })),
-    compressionRecoveryStart: os.session.compressionRecoveryStart.handler(({ input, context: { ctx } }) => run(async () => {
+      return report as never
+    }),
+    compressionRecoveryStart: os.session.compressionRecoveryStart.handler(async ({ input, context: { ctx } }) => {
       requireFields(input, 'session_id')
       const sid = str(input.session_id).trim()
       if (!sid) throw new HttpError(400, 'session_id is required')
-      return (await ctx.deps.sessions.compressionRecoveryStart(sid)) as { ok: true }
-    })),
+      return await ctx.deps.sessions.compressionRecoveryStart(sid) as never
+    }),
     // TAL-255: the iOS `/compress` route joins or starts the session's compression job and answers with its result.
-    compress: os.session.compress.handler(({ input, context: { ctx } }) => run(async () => {
+    compress: os.session.compress.handler(async ({ input, context: { ctx } }) => {
       requireFields(input, 'session_id')
       const sid = str(input.session_id).trim()
       await guardVisibility(ctx, sid)
-      return ctx.deps.sessions.compressNow(sid, input.focus_topic || input.topic)
-    })),
-    compressStart: os.session.compressStart.handler(({ input, context: { ctx } }) => run(async () => {
+      return ctx.deps.sessions.compressNow(sid, input.focus_topic || input.topic) as never
+    }),
+    compressStart: os.session.compressStart.handler(async ({ input, context: { ctx } }) => {
       requireFields(input, 'session_id')
       const sid = str(input.session_id).trim()
       await guardVisibility(ctx, sid)
       return compressionStatusPayload(await ctx.deps.sessions.startCompression(sid, input.focus_topic || input.topic)) as { status: 'running' }
-    })),
+    }),
     // TAL-258: the handoff dock. Rounds decides when to offer it; the summary is generated and appended to the transcript.
-    conversationRounds: os.session.conversationRounds.handler(({ input, context: { ctx } }) => run(async () => {
+    conversationRounds: os.session.conversationRounds.handler(async ({ input, context: { ctx } }) => {
       const { sid, since } = (await handoffInput(ctx, input))
       return (await ctx.deps.sessions.conversationRounds(sid, since))
-    })),
-    handoffSummary: os.session.handoffSummary.handler(({ input, context: { ctx } }) => run(async () => {
+    }),
+    handoffSummary: os.session.handoffSummary.handler(async ({ input, context: { ctx } }) => {
       const { sid, since } = (await handoffInput(ctx, input))
       return (await ctx.deps.sessions.handoffSummary(sid, since))
-    })),
+    }),
     // TAL-2641: the chat's native handoff, through its own owner only.
-    nativeHandoff: os.session.nativeHandoff.handler(({ input, context: { ctx } }) => run(async () => {
+    nativeHandoff: os.session.nativeHandoff.handler(async ({ input, context: { ctx } }) => {
       await guardVisibility(ctx, input.session_id)
       const owner = ctx.deps.sessions.owner
       if (!owner) throw new HttpError(503, 'Native session controls are unavailable')
       return owner.handoff(input)
-    })),
-    compressStatus: os.session.compressStatus.handler(({ input, context: { ctx } }) => run(async () => {
+    }),
+    compressStatus: os.session.compressStatus.handler(async ({ input, context: { ctx } }) => {
       const sid = input.session_id.trim()
       if (!sid) throw new HttpError(400, 'session_id is required')
       await guardVisibility(ctx, sid)
       const job = (await ctx.deps.sessions.compressionJob(sid))
       return (job ? compressionStatusPayload(job) : { ok: true, status: 'idle', session_id: sid }) as { status: 'idle' }
-    })),
-    draftGet: os.session.draftGet.handler(({ input, context: { ctx } }) => run(async () => {
+    }),
+    draftGet: os.session.draftGet.handler(async ({ input, context: { ctx } }) => {
       await guardVisibility(ctx, input.session_id)
       return (await ctx.deps.sessions.readDraft(input.session_id)) as { draft: { text: string; files: unknown[] }; draft_version: string | null }
-    })),
-    draftSave: os.session.draftSave.handler(({ input, context: { ctx } }) => run(async () => {
+    }),
+    draftSave: os.session.draftSave.handler(async ({ input, context: { ctx } }) => {
       await guardVisibility(ctx, input.session_id)
       return (await ctx.deps.sessions.writeDraft(input)) as { ok: true; draft: { text: string; files: unknown[] }; draft_version: string | null; unchanged?: boolean }
-    })),
-    anchorSceneGet: os.session.anchorSceneGet.handler(({ input, context: { ctx } }) => run(async () => {
+    }),
+    anchorSceneGet: os.session.anchorSceneGet.handler(async ({ input, context: { ctx } }) => {
       await guardVisibility(ctx, input.session_id)
-      return (await ctx.deps.sessions.readAnchorScene(input)) as { scene_ref: string; rows: unknown[]; start: number; end: number; total: number; complete: boolean }
-    })),
-    outboundDraft: os.session.outboundDraft.handler(({ input, context: { ctx } }) => run(() => ctx.deps.sessions.reviewOutboundDraft(input))),
-    outboundDraftAct: os.session.outboundDraftAct.handler(({ input, context: { ctx } }) => run(() => ctx.deps.sessions.reviewOutboundDraft(input))),
-    toolResult: os.session.toolResult.handler(({ input, context: { ctx } }) => run(async () => {
+      return await ctx.deps.sessions.readAnchorScene(input) as never
+    }),
+    outboundDraft: os.session.outboundDraft.handler(({ input, context: { ctx } }) => ctx.deps.sessions.reviewOutboundDraft(input)),
+    outboundDraftAct: os.session.outboundDraftAct.handler(({ input, context: { ctx } }) => ctx.deps.sessions.reviewOutboundDraft(input)),
+    toolResult: os.session.toolResult.handler(async ({ input, context: { ctx } }) => {
       await guardVisibility(ctx, input.session_id)
       return (await ctx.deps.sessions.readToolResult(input))
-    })),
-    anchorSceneSave: os.session.anchorSceneSave.handler(({ input, context: { ctx } }) => run(async () => {
+    }),
+    anchorSceneSave: os.session.anchorSceneSave.handler(async ({ input, context: { ctx } }) => {
       await guardVisibility(ctx, input.session_id)
       return (await ctx.deps.sessions.saveAnchorScene(input)) as { ok: true; message_index: number; message_ref: string }
-    })),
+    }),
   },
   projects: {
-    list: os.projects.list.handler(({ input, context: { ctx } }) => run(async () => projectList(ctx.deps, await requestProfileReach(ctx, input.all_profiles)))),
-    create: os.projects.create.handler(({ input, context: { ctx } }) => run(() => projectCreate(ctx.deps, input))),
-    rename: os.projects.rename.handler(({ input, context: { ctx } }) => run(() => projectRename(ctx.deps, input))),
-    setBindings: os.projects.setBindings.handler(({ input, context: { ctx } }) => run(async () => {
+    list: os.projects.list.handler(async ({ input, context: { ctx } }) => projectList(ctx.deps, await requestProfileReach(ctx, input.all_profiles))),
+    create: os.projects.create.handler(({ input, context: { ctx } }) => projectCreate(ctx.deps, input)),
+    rename: os.projects.rename.handler(({ input, context: { ctx } }) => projectRename(ctx.deps, input)),
+    setBindings: os.projects.setBindings.handler(async ({ input, context: { ctx } }) => {
       const activeProfile = ctx.deps.activeProfile()
       const visible = (p: Project | undefined): p is Project => !!p && ctx.deps.profilesMatch(p.profile ?? null, activeProfile)
       const current = (await ctx.deps.projects.load()).find((p) => p.project_id === input.project_id)
@@ -685,8 +665,8 @@ export const sessionsRouter: Router<typeof sessionsContract & typeof workspacesC
       })
       ctx.deps.events.publish('project_rename', { profile: activeProfile })
       return { ok: true as const, project: (await projectViews(ctx.deps, [project]))[0]! }
-    })),
-    delete: os.projects.delete.handler(({ input, context: { ctx } }) => run(async () => {
+    }),
+    delete: os.projects.delete.handler(async ({ input, context: { ctx } }) => {
       const activeProfile = ctx.deps.activeProfile()
       await ctx.deps.projects.mutate((projects) => {
         const position = projects.findIndex((p) => p.project_id === input.project_id)
@@ -697,10 +677,10 @@ export const sessionsRouter: Router<typeof sessionsContract & typeof workspacesC
       await ctx.deps.sessionStore.unlinkProject(input.project_id)
       ctx.deps.events.publish('project_delete', { profile: activeProfile })
       return { ok: true as const }
-    })),
+    }),
   },
   activity: {
-    summary: os.activity.summary.handler(({ input, context: { ctx } }) => run(async () => {
+    summary: os.activity.summary.handler(async ({ input, context: { ctx } }) => {
       const session = await ensureTrustedAuthSession(ctx)
       const bound = str(session?.bound_profile).trim() || null
       const active = bound ?? activeProfileName(ctx)
@@ -713,7 +693,7 @@ export const sessionsRouter: Router<typeof sessionsContract & typeof workspacesC
       let rows = await ctx.deps.activity.states(key, () => { replaced = true })
       if (replaced) rows = await ctx.deps.activity.states(key, () => undefined)
       return activitySummary(rows, (owner) => ctx.deps.sessions.personMaySee(owner), ctx.deps.sessions.deps.redactEnabled())
-    })),
+    }),
   },
   talaria: {
     pair: os.talaria.pair.handler(async ({ input, context }) => {
@@ -734,13 +714,13 @@ export const sessionsRouter: Router<typeof sessionsContract & typeof workspacesC
         return ctx.deps.relay.presence.update(input, requesterProfile(ctx, session), access)
       })
     }),
-    viewed: os.talaria.viewed.handler(({ input, context: { ctx } }) => run(async () => {
+    viewed: os.talaria.viewed.handler(async ({ input, context: { ctx } }) => {
       const sid = input.session_id.trim()
       if (personIsolationEnabled(ctx.deps.config.env)) await guardVisibility(ctx, sid)
       await ctx.deps.notifications.markViewed(sid)
       await ctx.deps.sessions.markViewed(sid, requesterProfile(ctx, await ensureTrustedAuthSession(ctx)))
       return { ok: true as const }
-    })),
+    }),
   },
   webPush: {
     status: os.webPush.status.handler(async ({ input, context: { ctx } }) => webPushCall(async () => ctx.deps.webPush.status(input.endpoint, await notificationRequester(ctx)))),
@@ -749,37 +729,37 @@ export const sessionsRouter: Router<typeof sessionsContract & typeof workspacesC
     unsubscribe: os.webPush.unsubscribe.handler(async ({ input, context: { ctx } }) => webPushCall(async () => { await ctx.deps.webPush.unsubscribe(input.endpoint, await notificationRequester(ctx)); return { ok: true as const } })),
   },
   share: {
-    create: os.share.create.handler(({ input, context: { ctx } }) => run(async () => {
+    create: os.share.create.handler(async ({ input, context: { ctx } }) => {
       const sid = input.session_id.trim()
       if (!sid) throw new HttpError(400, 'session_id is required')
-      return (await ctx.deps.sessions.createShare(sid)) as { ok: true; share: { token: string; url: string; title: string; message_count: number; created_at: number; updated_at: number }; session: { session_id: string; title: string } }
-    })),
-    revoke: os.share.revoke.handler(({ input, context: { ctx } }) => run(async () => {
+      return await ctx.deps.sessions.createShare(sid) as never
+    }),
+    revoke: os.share.revoke.handler(async ({ input, context: { ctx } }) => {
       const sid = input.session_id.trim()
       if (!sid) throw new HttpError(400, 'session_id is required')
-      return (await ctx.deps.sessions.revokeShare(sid)) as { ok: true; session: { session_id: string; title: string } }
-    })),
-    read: os.share.read.handler(({ input, context: { ctx } }) => run(async () => {
+      return await ctx.deps.sessions.revokeShare(sid) as never
+    }),
+    read: os.share.read.handler(async ({ input, context: { ctx } }) => {
       ctx.extraResponseHeaders = { 'x-robots-tag': 'noindex, nofollow' }
-      return (await ctx.deps.sessions.loadShare(input.token.trim())) as { share: { title: string; messages: Record<string, unknown>[]; message_count: number } }
-    })),
+      return await ctx.deps.sessions.loadShare(input.token.trim()) as never
+    }),
   },
   workspaces: {
-    list: os.workspaces.list.handler(({ context: { ctx } }) => run(() => workspaceList(ctx.deps))),
-    suggest: os.workspaces.suggest.handler(({ input, context: { ctx } }) => run(async () => {
+    list: os.workspaces.list.handler(({ context: { ctx } }) => workspaceList(ctx.deps)),
+    suggest: os.workspaces.suggest.handler(async ({ input, context: { ctx } }) => {
       const prefix = input.prefix ?? ''
       const suggestions = await ctx.deps.workspaces.suggest(prefix, 12, ctx.deps.activeProfile())
       return { suggestions, prefix, ...folderBrowse(prefix, suggestions, ctx.deps.workspaces.home) }
-    })),
-    add: os.workspaces.add.handler(({ input, context: { ctx } }) => run(async () => workspaceAdd(ctx.deps, input, await requestCanManageServer(ctx)))),
-    remove: os.workspaces.remove.handler(({ input, context: { ctx } }) => run(async () => {
+    }),
+    add: os.workspaces.add.handler(async ({ input, context: { ctx } }) => workspaceAdd(ctx.deps, input, await requestCanManageServer(ctx)) as never),
+    remove: os.workspaces.remove.handler(async ({ input, context: { ctx } }) => {
       const pathStr = input.path.trim()
       if (!pathStr) throw new HttpError(400, 'path is required')
       const workspaces = await ctx.deps.workspaces.edit(ctx.deps.activeProfile(), (entries) => entries.filter((w) => w.path !== pathStr))
-      return { ok: true as const, workspaces }
-    })),
-    rename: os.workspaces.rename.handler(({ input, context: { ctx } }) => run(() => workspaceRename(ctx.deps, input))),
-    reorder: os.workspaces.reorder.handler(({ input, context: { ctx } }) => run(async () => {
+      return { ok: true as const, workspaces } as never
+    }),
+    rename: os.workspaces.rename.handler(({ input, context: { ctx } }) => workspaceRename(ctx.deps, input) as never),
+    reorder: os.workspaces.reorder.handler(async ({ input, context: { ctx } }) => {
       const paths = input.paths
       if (!Array.isArray(paths) || !paths.length) throw new HttpError(400, 'paths is required and must be a list')
       const workspaces = await ctx.deps.workspaces.edit(ctx.deps.activeProfile(), (entries) => {
@@ -794,12 +774,12 @@ export const sessionsRouter: Router<typeof sessionsContract & typeof workspacesC
         for (const w of entries) if (!seen.has(w.path)) reordered.push(w)
         return reordered
       })
-      return { ok: true as const, workspaces }
-    })),
+      return { ok: true as const, workspaces } as never
+    }),
   },
   files: {
-    list: os.files.list.handler(({ input, context: { ctx } }) => run(async () => {
-      if (input.source === 'managed') { await guardVisibility(ctx, input.session_id); return managedBuffers(ctx, input, 'list') }
+    list: os.files.list.handler(async ({ input, context: { ctx } }) => {
+      if (input.source === 'managed') { await guardVisibility(ctx, input.session_id); return managedBuffers(ctx, input, 'list') as never }
       if (!input.session_id) throw new HttpError(400, 'session_id is required')
       await guardVisibility(ctx, input.session_id)
       // Python `_handle_list` resolved the workspace directly and answered 404 with the trust error; the POST file ops
@@ -813,9 +793,9 @@ export const sessionsRouter: Router<typeof sessionsContract & typeof workspacesC
       } catch (error) {
         throw fileError(error, 404)
       }
-    })),
-    read: os.files.read.handler(({ input, context: { ctx } }) => run(async () => {
-      if (input.source === 'managed') { await guardVisibility(ctx, input.session_id); return managedBuffers(ctx, input, 'read') }
+    }),
+    read: os.files.read.handler(async ({ input, context: { ctx } }) => {
+      if (input.source === 'managed') { await guardVisibility(ctx, input.session_id); return managedBuffers(ctx, input, 'read') as never }
       if (!input.session_id) throw new HttpError(400, 'session_id is required')
       await guardVisibility(ctx, input.session_id)
       const s = (await fileOpsSession(ctx, input.session_id))
@@ -823,14 +803,14 @@ export const sessionsRouter: Router<typeof sessionsContract & typeof workspacesC
       try {
         workspaceFileTarget(ctx, s.workspace, input.path)
         const file = { ...readFilePreview(s.workspace, input.path, { revision: true }), source: 'workspace' as const }
-        return file.preview === 'html' ? { ...file, preview_url: previewUrl(ctx.deps.auth.signingKey(), s.workspace, input.path) } : file
+        return (file.preview === 'html' ? { ...file, preview_url: previewUrl(ctx.deps.auth.signingKey(), s.workspace, input.path) } : file)
       } catch (error) {
         if (error instanceof FileTooLargeError) throw workspaceTextSizeError('read')
         throw fileError(error, 404)
       }
-    })),
-    save: os.files.save.handler(({ input, context: { ctx } }) => run(async () => {
-      if (input.source === 'managed') { await guardVisibility(ctx, input.session_id); return managedBuffers(ctx, input, 'save') }
+    }),
+    save: os.files.save.handler(async ({ input, context: { ctx } }) => {
+      if (input.source === 'managed') { await guardVisibility(ctx, input.session_id); return managedBuffers(ctx, input, 'save') as never }
       requireFields(input, 'session_id', 'path')
       const s = (await fileOpsSession(ctx, input.session_id))
       try {
@@ -848,13 +828,13 @@ export const sessionsRouter: Router<typeof sessionsContract & typeof workspacesC
       } catch (error) {
         throw fileError(error)
       }
-    })),
+    }),
     /**
      * TAL-262: an editable `.docx` preview's text saved back as its paragraphs. The checks run in the text save's order,
      * then the save holds the workspace against Git while it rebuilds the package, and replaces the file only once the
      * rebuilt package still previews as editable.
      */
-    officeSave: os.files.officeSave.handler(({ input, context: { ctx } }) => run(async () => {
+    officeSave: os.files.officeSave.handler(async ({ input, context: { ctx } }) => {
       requireFields(input, 'session_id', 'path')
       const s = (await fileOpsSession(ctx, input.session_id))
       try {
@@ -877,8 +857,8 @@ export const sessionsRouter: Router<typeof sessionsContract & typeof workspacesC
       } catch (error) {
         throw fileError(error)
       }
-    })),
-    create: os.files.create.handler(({ input, context: { ctx } }) => run(async () => {
+    }),
+    create: os.files.create.handler(async ({ input, context: { ctx } }) => {
       requireFields(input, 'session_id', 'path')
       const s = (await fileOpsSession(ctx, input.session_id))
       try {
@@ -894,8 +874,8 @@ export const sessionsRouter: Router<typeof sessionsContract & typeof workspacesC
         if (error instanceof FileExistsError) throw new HttpError(400, 'File already exists')
         throw fileError(error)
       }
-    })),
-    createDir: os.files.createDir.handler(({ input, context: { ctx } }) => run(async () => {
+    }),
+    createDir: os.files.createDir.handler(async ({ input, context: { ctx } }) => {
       requireFields(input, 'session_id', 'path')
       const s = (await fileOpsSession(ctx, input.session_id))
       try {
@@ -908,8 +888,8 @@ export const sessionsRouter: Router<typeof sessionsContract & typeof workspacesC
       } catch (error) {
         throw fileError(error)
       }
-    })),
-    delete: os.files.delete.handler(({ input, context: { ctx } }) => run(async () => {
+    }),
+    delete: os.files.delete.handler(async ({ input, context: { ctx } }) => {
       requireFields(input, 'session_id', 'path')
       const s = (await fileOpsSession(ctx, input.session_id))
       try {
@@ -927,8 +907,8 @@ export const sessionsRouter: Router<typeof sessionsContract & typeof workspacesC
       } catch (error) {
         throw fileError(error)
       }
-    })),
-    rename: os.files.rename.handler(({ input, context: { ctx } }) => run(async () => {
+    }),
+    rename: os.files.rename.handler(async ({ input, context: { ctx } }) => {
       requireFields(input, 'session_id', 'path', 'new_name')
       const s = (await fileOpsSession(ctx, input.session_id))
       try {
@@ -950,8 +930,8 @@ export const sessionsRouter: Router<typeof sessionsContract & typeof workspacesC
         if (error instanceof FileExistsError) throw new HttpError(400, `A file named "${input.new_name}" already exists`)
         throw fileError(error)
       }
-    })),
-    move: os.files.move.handler(({ input, context: { ctx } }) => run(async () => {
+    }),
+    move: os.files.move.handler(async ({ input, context: { ctx } }) => {
       requireFields({ ...input, dest_dir: input.dest_dir ?? input.destination }, 'session_id', 'path', 'dest_dir')
       const destDirRaw = (input.dest_dir ?? input.destination ?? '.').trim() || '.'
       const s = (await fileOpsSession(ctx, input.session_id))
@@ -977,8 +957,8 @@ export const sessionsRouter: Router<typeof sessionsContract & typeof workspacesC
         if (error instanceof FileExistsError) throw new HttpError(400, `A file named "${basename(input.path)}" already exists in that folder`)
         throw fileError(error)
       }
-    })),
-    reveal: os.files.reveal.handler(({ input, context: { ctx } }) => run(async () => {
+    }),
+    reveal: os.files.reveal.handler(async ({ input, context: { ctx } }) => {
       requireFields(input, 'session_id', 'path')
       const s = (await fileOpsSession(ctx, input.session_id))
       try {
@@ -993,8 +973,8 @@ export const sessionsRouter: Router<typeof sessionsContract & typeof workspacesC
       } catch (error) {
         throw fileError(error)
       }
-    })),
-    path: os.files.path.handler(({ input, context: { ctx } }) => run(async () => {
+    }),
+    path: os.files.path.handler(async ({ input, context: { ctx } }) => {
       requireFields(input, 'session_id', 'path')
       const s = (await fileOpsSession(ctx, input.session_id))
       try {
@@ -1002,8 +982,8 @@ export const sessionsRouter: Router<typeof sessionsContract & typeof workspacesC
       } catch (error) {
         throw fileError(error)
       }
-    })),
-    openVsCode: os.files.openVsCode.handler(({ input, context: { ctx } }) => run(async () => {
+    }),
+    openVsCode: os.files.openVsCode.handler(async ({ input, context: { ctx } }) => {
       requireFields(input, 'session_id', 'path')
       const s = (await fileOpsSession(ctx, input.session_id))
       try {
@@ -1017,8 +997,8 @@ export const sessionsRouter: Router<typeof sessionsContract & typeof workspacesC
       } catch (error) {
         throw fileError(error)
       }
-    })),
-    escapeAuthorize: os.files.escapeAuthorize.handler(({ input, context: { ctx } }) => run(async () => {
+    }),
+    escapeAuthorize: os.files.escapeAuthorize.handler(async ({ input, context: { ctx } }) => {
       // A Referer alone is not a browser fetch: Python required `Origin`, which the global CSRF check has already matched.
       if (!ctx.header('origin')) throw new HttpError(403, 'browser origin required')
       if (input.token?.trim()) throw new HttpError(400, 'token must not be provided')
@@ -1032,26 +1012,26 @@ export const sessionsRouter: Router<typeof sessionsContract & typeof workspacesC
       } catch (error) {
         throw fileError(error, 404)
       }
-    })),
-    escapeList: os.files.escapeList.handler(({ input, context: { ctx } }) => run(async () => {
+    }),
+    escapeList: os.files.escapeList.handler(async ({ input, context: { ctx } }) => {
       const req = (await escapeRequest(ctx, input.session_id, input.token, input.path ?? '.'))
       try {
         const listing = ctx.deps.escapeGrants.list(req)
-        return { ...listing, entries: serializeEntriesForBrowser(listing.entries) }
+        return { ...listing, entries: serializeEntriesForBrowser(listing.entries) } as never
       } catch (error) {
         throw fileError(error, 404)
       }
-    })),
-    escapeRead: os.files.escapeRead.handler(({ input, context: { ctx } }) => run(async () => {
+    }),
+    escapeRead: os.files.escapeRead.handler(async ({ input, context: { ctx } }) => {
       const req = (await escapeRequest(ctx, input.session_id, input.token, input.path ?? ''))
       try {
         const file = ctx.deps.escapeGrants.read(req)
         // The frame loads the bytes through the same grant; the workspace preview grant would outlive and skip its re-checks.
-        return file.preview === 'html' ? { ...file, preview_url: `api/escape/file/raw?${new URLSearchParams({ session_id: String(input.session_id), token: String(input.token), path: req.requestPath, inline: '1' }).toString()}` } : file
+        return (file.preview === 'html' ? { ...file, preview_url: `api/escape/file/raw?${new URLSearchParams({ session_id: String(input.session_id), token: String(input.token), path: req.requestPath, inline: '1' }).toString()}` } : file) as never
       } catch (error) {
         throw fileError(error, 404)
       }
-    })),
+    }),
   },
 })
 

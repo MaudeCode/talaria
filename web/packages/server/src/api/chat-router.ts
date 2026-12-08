@@ -11,7 +11,6 @@ import { requestSessionIdGuard, resolveStreamOwner, streamRunSummary, streamVisi
 import type { AppDeps, RequestContext } from '../http/context.js'
 import { startBackgroundCommand } from '../sessions/background-tasks.js'
 import { HttpFailure } from '../sessions/service.js'
-import { SessionNotFound } from '../sessions/store.js'
 import type { Session } from '../sessions/session.js'
 import { isSafeSessionId } from '../sessions/session.js'
 import { messageText } from '../sessions/merge.js'
@@ -27,17 +26,6 @@ export { normalizeChatAttachments } from '../sessions/admission.js'
 const os = implement(chatContract).$context<ApiContext>().use(requestSessionIdGuard)
 const STEER_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/
 const PROFILE_ID_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/
-
-/** Handler boundary: contract outputs are pinned loose objects (index signatures), so the concrete return type is erased here like the `as never` casts elsewhere. */
-async function run<T>(fn: () => Promise<T> | T): Promise<never> {
-  try {
-    return (await fn()) as never
-  } catch (error) {
-    if (error instanceof HttpFailure) throw new HttpError(error.status, error.message, error.extra)
-    if (error instanceof SessionNotFound) throw new HttpError(404, 'Session not found')
-    throw error
-  }
-}
 
 /** TAL-372, TAL-1166: the background work `s` owns, as `/api/background/tasks` and the `background_list` tool answer it. */
 export async function sessionBackgroundTasks(deps: AppDeps, s: Session, kind?: BackgroundTask['kind']) {
@@ -207,7 +195,7 @@ async function syncChat(ctx: RequestContext, body: Record<string, unknown>): Pro
 
 export const chatRouter = os.router({
   chat: {
-    ownerAction: os.chat.ownerAction.handler(({ input, context: { ctx } }) => run(async () => {
+    ownerAction: os.chat.ownerAction.handler(async ({ input, context: { ctx } }) => {
       if (!(await ctx.deps.sessions.sessionIdVisible(input.session_id))) throw new HttpError(404, 'Session not found')
       const owner = ctx.deps.sessions.owner
       if (!owner) throw new HttpError(503, 'Native session controls are unavailable')
@@ -218,17 +206,17 @@ export const chatRouter = os.router({
       const session = await ctx.deps.sessions.detail(input.session_id, {})
       const model_change = (session.owner_attachment as OwnerAttachment | undefined)?.model_change
       return { ok: true as const, session: session as never, ...(draft === undefined ? {} : { draft }), ...(model_change ? { model_change } : {}) }
-    })),
-    pathCompletions: os.chat.pathCompletions.handler(({ input, context: { ctx } }) => run(async () => {
+    }),
+    pathCompletions: os.chat.pathCompletions.handler(async ({ input, context: { ctx } }) => {
       if (!(await ctx.deps.sessions.sessionIdVisible(input.session_id))) throw new HttpError(404, 'Session not found')
       // The same fence as the file routes: a non-owner may list only a workspace `resolveTrusted` grants it.
       const trusted = async (cwd: string, profile: string) => { try { await ctx.deps.workspaces.resolveTrusted(cwd, profile, false); return true } catch { return false } }
       return await ctx.deps.sessions.owner?.completePath(input.session_id, input.before, await requestCanManageServer(ctx) ? undefined : trusted)
         ?? { available: false, reason: 'not_owner_chat' as const, replace_from: null, items: [] }
-    })),
-    sync: os.chat.sync.handler(({ input, context: { ctx } }) => run(async () => (await syncChat(ctx, input as Record<string, unknown>)))),
-    start: os.chat.start.handler(({ input, context: { ctx } }) => run(async () => (await startChat(ctx, input as Record<string, unknown>)))),
-    steer: os.chat.steer.handler(({ input, context: { ctx } }) => run(async () => {
+    }),
+    sync: os.chat.sync.handler(async ({ input, context: { ctx } }) => await syncChat(ctx, input as Record<string, unknown>) as never),
+    start: os.chat.start.handler(async ({ input, context: { ctx } }) => (await startChat(ctx, input as Record<string, unknown>))),
+    steer: os.chat.steer.handler(async ({ input, context: { ctx } }) => {
       const sid = str(input.session_id).trim()
       const text = str(input.text).trim()
       const display = str(input.display_text).trim()
@@ -239,24 +227,24 @@ export const chatRouter = os.router({
       if (!steerId) steerId = `steer-${randomUUID()}`
       if (!(await ctx.deps.sessions.sessionIdVisible(sid))) throw new HttpError(404, 'Session not found')
       return steerSessionChat(ctx.deps, sid, text, display, steerId, (body) => startChat(ctx, body))
-    })),
+    }),
     // TAL-424: Edit, Cancel and Send now on a pending steer; unknown or already-taken steers answer false.
-    steerWithdraw: os.chat.steerWithdraw.handler(({ input, context: { ctx } }) => run(async () => {
+    steerWithdraw: os.chat.steerWithdraw.handler(async ({ input, context: { ctx } }) => {
       if (!(await ctx.deps.sessions.sessionIdVisible(input.session_id))) throw new HttpError(404, 'Session not found')
       return (await ctx.deps.turns.withdrawSteer(input.session_id, input.steer_id, input.reason))
-    })),
-    steerSendNow: os.chat.steerSendNow.handler(({ input, context: { ctx } }) => run(async () => {
+    }),
+    steerSendNow: os.chat.steerSendNow.handler(async ({ input, context: { ctx } }) => {
       if (!(await ctx.deps.sessions.sessionIdVisible(input.session_id))) throw new HttpError(404, 'Session not found')
       return (await ctx.deps.turns.sendSteerNow(input.session_id, input.steer_id))
-    })),
-    cancel: os.chat.cancel.handler(({ input, context: { ctx } }) => run(async () => {
+    }),
+    cancel: os.chat.cancel.handler(async ({ input, context: { ctx } }) => {
       const streamId = str(input.stream_id)
       if (!streamId) throw new HttpError(400, 'stream_id required')
       const resolved = await resolveStreamOwner(ctx, streamId)
       if (!(await streamVisibleToRequest(ctx, streamId, resolved))) throw new HttpError(404, 'Session not found')
       return cancelSessionStream(ctx.deps, streamId, resolved.owner)
-    })),
-    streamStatus: os.chat.streamStatus.handler(({ input, context: { ctx } }) => run(async () => {
+    }),
+    streamStatus: os.chat.streamStatus.handler(async ({ input, context: { ctx } }) => {
       const streamId = str(input.stream_id)
       const resolved = await resolveStreamOwner(ctx, streamId)
       if (!(await streamVisibleToRequest(ctx, streamId, resolved))) throw new HttpError(404, 'Session not found')
@@ -273,12 +261,12 @@ export const chatRouter = os.router({
       if (sid) {
         try { payload.activity_phase = await ctx.deps.sessions.activityPhase(await ctx.deps.sessionStore.get(sid), active ? undefined : { excludeStreamId: streamId }) } catch { payload.activity_phase = 'stale' }
       }
-      return payload
-    })),
+      return payload as never
+    }),
   },
   approval: {
-    pending: os.approval.pending.handler(({ input, context: { ctx } }) => run(() => pendingPrompt(ctx.deps, str(input.session_id), 'approval'))),
-    respond: os.approval.respond.handler(({ input, context: { ctx } }) => run(async () => {
+    pending: os.approval.pending.handler(({ input, context: { ctx } }) => pendingPrompt(ctx.deps, str(input.session_id), 'approval') as never),
+    respond: os.approval.respond.handler(async ({ input, context: { ctx } }) => {
       const sid = str(input.session_id)
       if (!sid) throw new HttpError(400, 'session_id is required')
       const choice = str(input.choice) || 'deny'
@@ -289,11 +277,11 @@ export const chatRouter = os.router({
       const instruction = str(input.instruction).trim()
       if (input.instruction !== undefined && (!instruction || choice !== 'deny' || enableYolo || !str(input.approval_id))) throw new HttpError(400, 'An instruction needs its text, a deny and the approval it answers')
       return approvalRespond(ctx.deps, sid, choice, str(input.approval_id), { enableYolo, instruction })
-    })),
+    }),
   },
   clarify: {
-    pending: os.clarify.pending.handler(({ input, context: { ctx } }) => run(async () => pendingPrompt(ctx.deps, str(input.session_id), 'clarify', await requestCanManageServer(ctx)))),
-    respond: os.clarify.respond.handler(({ input, context: { ctx } }) => run(async () => {
+    pending: os.clarify.pending.handler(async ({ input, context: { ctx } }) => pendingPrompt(ctx.deps, str(input.session_id), 'clarify', await requestCanManageServer(ctx))),
+    respond: os.clarify.respond.handler(async ({ input, context: { ctx } }) => {
       const sid = str(input.session_id)
       if (!sid) throw new HttpError(400, 'session_id is required')
       // Both keyed answers and older clients' raw replies are shaped against the pending prompt; only a vault prompt
@@ -309,46 +297,46 @@ export const chatRouter = os.router({
         return { ok: true as const }
       }
       return clarifyRespond(ctx.deps, sid, str(input.clarify_id), reply)
-    })),
+    }),
   },
-  goal: os.goal.handler(({ input, context: { ctx } }) => run(async () => {
+  goal: os.goal.handler(async ({ input, context: { ctx } }) => {
     const serverOwner = await requestCanManageServer(ctx)
     return goalCommand(ctx.deps, input, serverOwner, serverOwner)
-  })),
+  }),
   background: {
-    start: os.background.start.handler(({ input, context: { ctx } }) => run(async () => {
+    start: os.background.start.handler(async ({ input, context: { ctx } }) => {
       const body = input as Record<string, unknown>
       requireField(body, 'session_id', 'prompt')
       return startBackgroundCommand(ctx.deps, await visibleSession(ctx, str(body.session_id)), str(body.prompt))
-    })),
-    tasks: os.background.tasks.handler(({ input, context: { ctx } }) => run(async () => {
+    }),
+    tasks: os.background.tasks.handler(async ({ input, context: { ctx } }) => {
       return sessionBackgroundTasks(ctx.deps, (await visibleSession(ctx, input.session_id)), input.kind)
-    })),
-    result: os.background.result.handler(({ input, context: { ctx } }) => run(async () => {
+    }),
+    result: os.background.result.handler(async ({ input, context: { ctx } }) => {
       const s = (await visibleSession(ctx, input.session_id))
       const result = await ctx.deps.background.result(s.session_id, s.profile, input.task_id)
       if (result === null) throw new HttpError(404, 'No result for this background task')
       return result
-    })),
-    stop: os.background.stop.handler(({ input, context: { ctx } }) => run(async () => {
+    }),
+    stop: os.background.stop.handler(async ({ input, context: { ctx } }) => {
       const s = await visibleSession(ctx, input.session_id)
       try { return await ctx.deps.background.stop(s.session_id, s.profile, input.task_id, () => ctx.deps.sessions.assertWritable(s)) } catch (error) {
         if (!(error instanceof SidecarError)) throw error
         throw new HttpError(error.condition === 'sidecar_unavailable' ? 503 : 502, error.message)
       }
-    })),
-    steer: os.background.steer.handler(({ input, context: { ctx } }) => run(async () => {
+    }),
+    steer: os.background.steer.handler(async ({ input, context: { ctx } }) => {
       // Only owner rows take a steer, and their owner authorizes it.
       const s = await visibleSession(ctx, input.session_id)
       return ctx.deps.background.steer(s.session_id, s.profile, input.task_id, input.text)
-    })),
-    dismiss: os.background.dismiss.handler(({ input, context: { ctx } }) => run(async () => {
+    }),
+    dismiss: os.background.dismiss.handler(async ({ input, context: { ctx } }) => {
       const s = (await visibleSession(ctx, input.session_id))
       const task = (await ctx.deps.background.dismiss(s.session_id, input.task_id, s.profile))
       if (!task) throw new HttpError(404, 'Background task not found')
       return { ok: true as const, task }
-    })),
-    ack: os.background.ack.handler(({ input, context: { ctx } }) => run(async () => {
+    }),
+    ack: os.background.ack.handler(async ({ input, context: { ctx } }) => {
       const body = input as Record<string, unknown>
       requireField(body, 'session_id')
       const sid = str(body.session_id).trim()
@@ -356,7 +344,7 @@ export const chatRouter = os.router({
       const pid = str(body.task_id || body.process_id).trim()
       if (str(body.process_id).trim()) ctx.extraResponseHeaders = { deprecation: 'true' }
       return { ok: true as const, session_id: s.session_id, task_id: pid, noop: true as const }
-    })),
+    }),
   },
   // TAL-2678: the same Pele options as Web's diagram plugin, so a drawing never fetches or links anywhere.
   renderDiagram: os.renderDiagram.handler(async ({ input }) => {
@@ -371,7 +359,7 @@ export const chatRouter = os.router({
       throw error
     }
   }),
-  btw: os.btw.handler(({ input, context: { ctx } }) => run(async () => {
+  btw: os.btw.handler(async ({ input, context: { ctx } }) => {
     const body = input as Record<string, unknown>
     requireField(body, 'session_id', 'question')
     const sid = str(body.session_id)
@@ -400,5 +388,5 @@ export const chatRouter = os.router({
       throw new HttpError(started._status, started.error ?? 'btw start failed')
     }
     return { stream_id: str(started.stream_id), session_id: ephemeral.session_id, parent_session_id: sid }
-  })),
+  }),
 })

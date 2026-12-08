@@ -32,7 +32,7 @@ import { activeProfileName, checkAuth, checkCsrf, clearProfileCookieHeader, csrf
 import { guardQuerySessionId } from './api/session-visibility.js'
 import { checkSameOriginBrowserRequest, unexpectedRequestHost } from './http/origin.js'
 import { STORAGE_FULL, storageFull } from './util.js'
-import { coreRouter, HttpError, errorResponseBody, errorResponseHeaders, shellLanguage, startupUnavailable, type ApiContext } from './api/router.js'
+import { coreRouter, HttpError, httpError, errorResponseBody, errorResponseHeaders, shellLanguage, startupUnavailable, type ApiContext } from './api/router.js'
 import { isSpaPath, type Asset } from './spa.js'
 import { buildCspReportOnlyPolicy, CSP_REPORT_TO } from './http/csp.js'
 import { STARTUP_IMMEDIATE_PATHS } from './startup.js'
@@ -369,7 +369,8 @@ export function createApp(deps: AppDeps, opts: CreateAppOptions = {}): App {
               },
             }),
           })
-        } catch (error) {
+        } catch (thrown) {
+          const error = httpError(thrown, options.context.ctx.path) ?? thrown
           if (error instanceof ORPCError) {
             if (options.context.ctx.path === '/api/feedback/submit' && error.status === 400) throw new HttpError(400, 'invalid')
             const extra = errorResponseHeaders(error as ORPCError<string, unknown>)

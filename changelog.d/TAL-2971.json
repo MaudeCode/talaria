@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "The Git panel in Talaria Web now shows why the server refused a request, such as a chat that no longer exists, instead of a generic server error.",
+      "highlight": false,
+      "components": [
+        "web"
+      ]
+    }
+  ]
+}

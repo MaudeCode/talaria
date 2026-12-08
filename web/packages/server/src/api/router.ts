@@ -18,6 +18,17 @@ import { throttleClientIp } from '../http/origin.js'
 import { STARTUP_RECOVERY_CONDITION } from '../startup.js'
 import { displayBotName } from '../settings.js'
 import { whatsNewState } from '../release.js'
+import { HttpFailure } from '../sessions/service.js'
+import { SessionNotFound } from '../sessions/store.js'
+import { ConfigUnavailable } from '../config/agent-config.js'
+import { ProfileError } from '../profiles/profiles.js'
+import { OnboardingError } from '../onboarding.js'
+import { ExtensionError } from '../tools/extensions.js'
+import { MeshyError } from '../tools/meshy.js'
+import { SidecarError } from '../sidecar/client.js'
+import { GitWorkspaceError } from '../workspace/git.js'
+import { sanitizeError } from '../workspace/media.js'
+import { storageFull } from '../util.js'
 
 export interface ApiContext { ctx: RequestContext }
 
@@ -32,6 +43,32 @@ export class HttpError extends ORPCError<string, Record<string, unknown>> {
     super(STATUS_CODES[status] ?? 'INTERNAL_SERVER_ERROR', { status, message, data: extra })
   }
 }
+
+/** Sidecar refusals answered with their own status; any other sidecar failure is a 500 naming its condition. */
+const SIDECAR_STATUS = new Map([['sidecar_unavailable', 503], ['plugin_toggle_refused', 409], ['config_write_refused', 409], ['config_key_managed', 409], ['config_policy_unavailable', 503]])
+
+/**
+ * TAL-2971: the one mapping from a typed failure to the HTTP error every procedure (through the oRPC handler's
+ * interceptor) and raw route answers with. `undefined` leaves the failure to the caller's generic 500 or 507.
+ */
+export function httpError(error: unknown, path = ''): HttpError | undefined {
+  if (error instanceof HttpError) return error
+  // oRPC's own refusals (input validation, `RawResponse`) already carry their answer.
+  if (error instanceof ORPCError) return undefined
+  if (error instanceof HttpFailure) return new HttpError(error.status, error.message, error.extra)
+  if (error instanceof SessionNotFound) return new HttpError(404, 'Session not found')
+  if (error instanceof ConfigUnavailable) return new HttpError(503, error.message)
+  if (error instanceof ProfileError || error instanceof OnboardingError || error instanceof ExtensionError || error instanceof MeshyError) return new HttpError(error.status, error.message)
+  if (error instanceof SidecarError) return new HttpError(SIDECAR_STATUS.get(error.condition) ?? 500, error.message, { condition: error.condition })
+  // Python `_git_bad`: a run active where the mutation would change files is the same 409 the router answers up front.
+  if (error instanceof GitWorkspaceError) return new HttpError(error.code === 'active_stream' ? 409 : 400, sanitizeError(error), { code: error.code || 'git_failed' })
+  // A Group Chat route answers any other failure but a full disk as an unavailable discussion.
+  if ((path === '/api/groups' || path.startsWith('/api/groups/')) && !storageFull(error)) return new HttpError(503, 'Discussion unavailable')
+  return undefined
+}
+
+/** The active profile's Agent home. */
+export const home = (ctx: RequestContext): string => ctx.deps.profileHome(activeProfileName(ctx))
 
 /** Python `require()`: every named field must be present and truthy (`0` counts as present); all misses are named at once. */
 export function requireFields(input: Record<string, unknown>, ...fields: string[]): void {

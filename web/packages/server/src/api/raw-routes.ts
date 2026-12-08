@@ -10,13 +10,12 @@ import { Readable } from 'node:stream'
 import { AGENT_RESTORE_UPLOAD_LIMIT, OWNER_IMAGE_LIMIT, OwnerExportFormatSchema } from '@maudecode/talaria-web-contracts'
 import { basename, join, relative } from 'node:path'
 import type { RequestContext } from '../http/context.js'
-import { HttpError } from './router.js'
+import { HttpError, httpError } from './router.js'
 import { activeProfileName, requestCanManageServer } from '../auth/gate.js'
 import { assertWorkspaceFileAllowed, escapeRequest, fileError, fileOpsSession } from './sessions-router.js'
 import { HttpFailure } from '../sessions/service.js'
 import { ownerImage } from '../sessions/owner-images.js'
 import { materializeAttachment } from '../sessions/storage/blobs.js'
-import { SessionNotFound } from '../sessions/store.js'
 import { FileExistsError, makeAnchoredDir, openAnchoredCreateFd, openAnchoredFd, safeResolve, safeResolveWs, unlinkAnchored } from '../workspace/fs.js'
 import { isWithin, resolvePathLikePython } from '../workspace/paths.js'
 import { isLoopback } from '../http/origin.js'
@@ -39,7 +38,6 @@ import { handleCspReport, handleTranscribe, handleTts } from './tools-raw.js'
 import { handleOidcCallback, handleOidcStart } from './auth-raw.js'
 import { handleTranscribeStream } from './transcribe-stream.js'
 import { FEEDBACK_UPLOAD_MAX_BYTES, stageFeedbackAttachment } from '../feedback.js'
-import { MeshyError } from '../tools/meshy.js'
 import { fetchRemoteImage, publicImageFetch, relaySlot, RemoteImageError, vouchedRemoteImage } from '../http/remote-image.js'
 import { dashboardScope } from '../tools/dashboard-plugins.js'
 import { ProfileError } from '../profiles/profiles.js'
@@ -84,25 +82,15 @@ export const RAW_POST_ROUTES: Record<string, RawHandler> = {
   '/api/process-complete-ack': handleProcessCompleteAck,
 }
 
-/** Run a raw handler, translating thrown `HttpError`s into the JSON error body. */
+/** Run a raw handler, answering a typed failure with its JSON error body. */
 export async function runRaw(ctx: RequestContext, handler: RawHandler): Promise<void> {
   try {
     await handler(ctx)
   } catch (error) {
     if (ctx.isFinished) return
-    if (error instanceof HttpError) {
-      await ctx.json({ error: error.message, ...error.data }, { status: error.status })
-      return
-    }
-    if (error instanceof HttpFailure) {
-      await ctx.json({ error: error.message, ...error.extra }, { status: error.status })
-      return
-    }
-    if (error instanceof SessionNotFound) {
-      await ctx.json({ error: 'Session not found' }, { status: 404 })
-      return
-    }
-    throw error
+    const mapped = httpError(error, ctx.path)
+    if (!mapped) throw error
+    await ctx.json({ error: mapped.message, ...mapped.data }, { status: mapped.status })
   }
 }
 
@@ -288,12 +276,7 @@ async function handleMedia(ctx: RequestContext): Promise<void> {
 async function handleMeshyAsset(ctx: RequestContext): Promise<void> {
   const grant = ctx.query.get('grant') ?? ''
   if (!grant) throw new HttpError(400, 'grant parameter required')
-  await untilClosed(ctx, async (signal) => {
-    try { await ctx.deps.meshy.serve(ctx, grant, dashboardScope(ctx), signal) } catch (error) {
-      if (error instanceof MeshyError) throw new HttpError(error.status, error.message)
-      throw error
-    }
-  })
+  await untilClosed(ctx, (signal) => ctx.deps.meshy.serve(ctx, grant, dashboardScope(ctx), signal))
 }
 
 /** TAL-2199: a media tool's remote image, relayed from the URL `vouchRemoteImage` named by this id. */

@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { bootTestServer, type TestServer } from '../test/harness.js'
 import { cleanGeneratedCommitMessage, classifyGitError, gitBadge, gitChangeKind, GitRunner, gitStatusCode } from './git.js'
+import { HttpFailure } from '../sessions/service.js'
 
 // Pass-through spies: the status pipeline must count untracked lines without a synchronous file read (TAL-1701).
 vi.mock('node:fs', async (importOriginal) => {
@@ -167,6 +168,14 @@ describe('workspace git over HTTP', () => {
     expect((await json(branches)).code).toBe('not_a_repo')
     expect((await s.get('/api/git/status?session_id=deadbeef0000')).status).toBe(404)
     expect((await s.get('/api/git/status')).status).toBe(400)
+  })
+
+  it('answers a refusal a Git route meets with its status and body, not 500 (TAL-2971)', async () => {
+    const { sid } = await repoSession(s)
+    vi.spyOn(s.deps.git, 'status').mockRejectedValueOnce(new HttpFailure(404, 'Session not found', { code: 'session_gone' }))
+    const res = await s.get(`/api/git/status?session_id=${sid}`)
+    expect(res.status).toBe(404)
+    expect(await json(res)).toEqual({ error: 'Session not found', code: 'session_gone' })
   })
 
   // An untracked file removed between status and unlink is a benign race (Python `unlink(missing_ok=True)` semantics).
