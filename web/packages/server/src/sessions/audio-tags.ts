@@ -2,7 +2,7 @@
  * TAL-2903: ElevenLabs audio tags (`[whispers]`, `[laughs]`) the assistant may write into a Talk mode reply. The voice
  * performs them; clients never show them. Stored transcripts and Agent history keep them; display text loses them here.
  */
-import { codeRanges, inCode } from './merge.js'
+import { codeRanges, inCode } from '@maudecode/talaria-web-contracts'
 
 /**
  * One tag, with the spaces after it: 2–40 lowercase letters, spaces, hyphens or apostrophes in brackets. Never a Markdown

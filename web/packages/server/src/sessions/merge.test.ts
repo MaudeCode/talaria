@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { BODY_EXCERPT_LIMIT, truncateToolArgs, assistantReplyAddedAfterCurrentTurn, extractToolCallsFromMessages, markerKind, mergeDisplayMessagesAfterAgentResult, mergeSessionMessagesAppendOnly, messageIdentity, messagesHavePrefix, normalizeAssistantDisplay, sanitizeMessagesForApi, sessionLacksFinalAssistantAnswer, splitDisplayText, stripToolCallXml, toolOutcome, withBodyExcerpts, withDisplayMedia, withMarkerKinds, withToolCallOutcomes, withFinalAssistantAnswer, withPendingUserTurn, withoutRunningTurnOutput } from './merge.js'
+import { BODY_EXCERPT_LIMIT, truncateToolArgs, assistantReplyAddedAfterCurrentTurn, extractToolCallsFromMessages, markerKind, mergeDisplayMessagesAfterAgentResult, mergeSessionMessagesAppendOnly, messageIdentity, messagesHavePrefix, normalizeAssistantDisplay, sanitizeMessagesForApi, sessionLacksFinalAssistantAnswer, splitDisplayText, toolOutcome, withBodyExcerpts, withDisplayMedia, withMarkerKinds, withToolCallOutcomes, withFinalAssistantAnswer, withPendingUserTurn, withoutRunningTurnOutput } from './merge.js'
 import cronPrompts from '../test/fixtures/cron-prompts.json' with { type: 'json' }
 import agentSupport from '../../../../sidecar/agent_support.json' with { type: 'json' }
 
@@ -459,17 +459,6 @@ describe('mergeSessionMessagesAppendOnly truncation watermark (TAL-504)', () => 
 })
 
 describe('assistant display text (TAL-302)', () => {
-  it('removes complete and cut-off tool-call XML, DSML variants included, and leaves ordinary text untouched', () => {
-    expect(stripToolCallXml('Hi <function_calls><invoke name="x"/></function_calls> there')).toBe('Hi  there')
-    expect(stripToolCallXml('Prose\n<function_calls><invoke')).toBe('Prose')
-    expect(stripToolCallXml('<tool_call>{"a":1}</tool_call>after')).toBe('after')
-    expect(stripToolCallXml('Prose <｜DSML｜function_calls><｜DSML｜invoke name="x"></｜DSML｜function_calls>')).toBe('Prose')
-    expect(stripToolCallXml('plain **md** <b>x</b>\n')).toBe('plain **md** <b>x</b>\n')
-    // Markup an answer writes as Markdown code is literal.
-    expect(stripToolCallXml('Use `<function_calls>` and `<tool_call>` tags.')).toBe('Use `<function_calls>` and `<tool_call>` tags.')
-    expect(stripToolCallXml('Example:\n```xml\n<function_calls><invoke/></function_calls>\n```\nDone <tool_call>{}</tool_call>')).toBe('Example:\n```xml\n<function_calls><invoke/></function_calls>\n```\nDone')
-  })
-
   it('splits every inline thinking form out of the text, anywhere and unterminated', () => {
     expect(splitDisplayText('<think>plan</think>Answer')).toEqual(['Answer', 'plan'])
     expect(splitDisplayText('Intro <thinking>mid</thinking>end')).toEqual(['Intro end', 'mid'])

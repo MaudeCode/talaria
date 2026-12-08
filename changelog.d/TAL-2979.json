@@ -1,0 +1,1 @@
+{"entries":[{"category":"Fixed","summary":"While a reply streams in Talaria Web, tool-call tags written inside a code sample stay visible instead of appearing only once the reply finishes.","highlight":false,"components":["web"]}]}
