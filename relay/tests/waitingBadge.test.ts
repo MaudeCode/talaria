@@ -53,13 +53,6 @@ async function latestPush(backend: Backend, withAlert: boolean) {
   return { pushType, priority, payload: JSON.parse(payloadJson) as unknown };
 }
 
-it("includes both enrolled publishers and profiles in an ordinary alert", async () => {
-  const backend = await seedTwoWaitingChats();
-  expect(await latestPush(backend, true)).toMatchObject({
-    pushType: "alert", payload: { aps: { badge: 2, "interruption-level": "time-sensitive" } },
-  });
-});
-
 it("sends a badge-only update as waiting chats resolve", async () => {
   const backend = await seedTwoWaitingChats();
   expect(await latestPush(backend, false)).toEqual({ ...clearPush, payload: { aps: { badge: 2 } } });
@@ -80,9 +73,11 @@ it("queues one badge-only job per changed count across snapshot heartbeats", asy
   expect((await pushes(backend)).filter(({ payload }) => !("alert" in payload.aps))).toEqual(beforeHeartbeat);
 });
 
-it("refreshes the badge on an alert retry after a different publisher's chat resolves", async () => {
+it("counts both enrolled publishers and profiles in an alert, and refreshes it on retry after one resolves", async () => {
   const backend = await seedTwoWaitingChats();
-  expect(await latestPush(backend, true)).toMatchObject({ payload: { aps: { badge: 2 } } });
+  expect(await latestPush(backend, true)).toMatchObject({
+    pushType: "alert", payload: { aps: { badge: 2, "interruption-level": "time-sensitive" } },
+  });
 
   await publishSnapshot(backend, workPublisher, [snapshotState("session-1", 2, "running")]);
   expect(await latestPush(backend, true)).toMatchObject({ payload: { aps: { badge: 1 } } });

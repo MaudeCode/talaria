@@ -4,7 +4,7 @@ import { internal } from "../convex/_generated/api";
 import type { Doc } from "../convex/_generated/dataModel";
 import { sha256 } from "../convex/lib/crypto";
 import { defaultNotificationPreferences, type NotificationPreferences, type SessionPhase } from "../convex/lib/model";
-import { type Backend, now, readState, publish, publisherId, runScheduledRecomputes, seed, snapshotState } from "./relayFixture";
+import { type Backend, now, readState, publish, publisherId, runScheduledRecomputes, seed, snapshotState, storedState } from "./relayFixture";
 
 const approvalBody = { "loc-key": "Approval needed on %@", "loc-args": ["Home"] };
 const inputBody = { "loc-key": "Input needed on %@", "loc-args": ["Home"] };
@@ -134,8 +134,7 @@ describe("publisher alert eligibility", () => {
   it("honors the per-session route and keeps an ineligible end silent", async () => {
     const backend = await seed({ pushToken: "push-token", activity: true });
     await backend.run(async (ctx) => {
-      const other = await ctx.db.query("sessionStates").withIndex("by_user_id_and_publisher_id_and_session_id", (q) =>
-        q.eq("userId", "user-1").eq("publisherId", publisherId).eq("sessionId", "session-2")).unique();
+      const other = await storedState(ctx, { userId: "user-1", publisherId, sessionId: "session-2" });
       await ctx.db.delete(other!._id);
     });
     await backend.mutation(internal.publishers.acceptState, {

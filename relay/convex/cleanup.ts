@@ -80,13 +80,12 @@ async function takeBatches<T extends Record<string, { take(count: number): Promi
     .map(async ([name, query]) => [name, await query.take(batchSize)] as const))) as Batches<T>;
 }
 
-/** Deletes one bounded batch per expiration category; `full` means some category may still hold eligible rows. */
+/** Deletes one bounded batch per expiration category and returns whether some category may still hold eligible rows. */
 async function prunePass(ctx: MutationCtx) {
   const now = Date.now();
   const batches = await takeBatches(pruneCategories(ctx, now));
   const full = Object.values(batches).some((rows) => rows.length === batchSize);
   const { expiredActivities, staleAttachments, userSessions, sessions, deliveredFeedback, pendingFeedback } = batches;
-  let revokedDevices = 0;
   for (const state of expiredActivities) {
     await ctx.db.patch(state._id, { activityExpiresAt: undefined,
       ...(!state.deleted && !isTerminalPhase(activityPhase(state, now)) ? { activityPhase: "stale" as const } : {}) });
@@ -106,7 +105,7 @@ async function prunePass(ctx: MutationCtx) {
     }
   }
   for (const session of userSessions) {
-    revokedDevices += await revokeDevicesForSession(ctx, session.userId, session.sessionId, now);
+    await revokeDevicesForSession(ctx, session.userId, session.sessionId, now);
   }
   // Expired activities and stale attachments are rewritten above, not deleted.
   const { expiredActivities: _patched, staleAttachments: _missing, ...deleted } = batches;
@@ -119,7 +118,7 @@ async function prunePass(ctx: MutationCtx) {
   for (const userId of affectedUsers) {
     await ctx.scheduler.runAfter(0, internal.delivery.recompute, { userId });
   }
-  return { deleted: uniqueDocuments.length, revokedDevices, full };
+  return full;
 }
 
 async function drainOwnerIsLive(ctx: MutationCtx, drain: Doc<"pruneDrains"> | null) {
@@ -130,7 +129,7 @@ async function drainOwnerIsLive(ctx: MutationCtx, drain: Doc<"pruneDrains"> | nu
 
 export const prune = internalMutation({
   args: { generation: v.optional(v.number()) },
-  returns: v.object({ deleted: v.number(), revokedDevices: v.number() }),
+  returns: v.null(),
   handler: async (ctx, args) => {
     const drain = await ctx.db.query("pruneDrains").first();
     // A continuation runs only while it holds the current lease; a cron trigger yields to a live owner
@@ -138,9 +137,8 @@ export const prune = internalMutation({
     const skip = args.generation === undefined
       ? await drainOwnerIsLive(ctx, drain)
       : drain?.generation !== args.generation;
-    if (skip) return { deleted: 0, revokedDevices: 0 };
-    const { full, ...result } = await prunePass(ctx);
-    if (full) {
+    if (skip) return null;
+    if (await prunePass(ctx)) {
       const generation = (drain?.generation ?? 0) + 1;
       const scheduledId = await ctx.scheduler.runAfter(0, internal.cleanup.prune, { generation });
       if (drain) await ctx.db.patch(drain._id, { generation, scheduledId });
@@ -148,6 +146,6 @@ export const prune = internalMutation({
     } else if (drain?.scheduledId) {
       await ctx.db.patch(drain._id, { scheduledId: undefined });
     }
-    return result;
+    return null;
   },
 });

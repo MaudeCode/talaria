@@ -49,7 +49,7 @@ it("drains every full expiration batch from one trigger while keeping fresh nonc
   const { backend, signed, remaining, pendingPrunes, drain } = await fixture();
   expect(await signed("fresh")).toEqual({ status: "accepted" });
 
-  await expect(backend.mutation(internal.cleanup.prune, {})).resolves.toEqual({ deleted: 400, revokedDevices: 0 });
+  await backend.mutation(internal.cleanup.prune, {});
   expect(await remaining()).toEqual(each(expiredPerCategory - 100));
   expect(await pendingPrunes()).toHaveLength(1);
   expect(await signed("fresh")).toEqual({ status: "replay" });
@@ -62,11 +62,11 @@ it("drains every full expiration batch from one trigger while keeping fresh nonc
 
 it("terminates empty and partially full queues without a continuation", async () => {
   const empty = await fixture(0);
-  await expect(empty.backend.mutation(internal.cleanup.prune, {})).resolves.toEqual({ deleted: 0, revokedDevices: 0 });
+  await empty.backend.mutation(internal.cleanup.prune, {});
   expect(await empty.pendingPrunes()).toEqual([]);
 
   const partial = await fixture(40);
-  await expect(partial.backend.mutation(internal.cleanup.prune, {})).resolves.toEqual({ deleted: 160, revokedDevices: 0 });
+  await partial.backend.mutation(internal.cleanup.prune, {});
   expect(await partial.remaining()).toEqual(each(0));
   expect(await partial.pendingPrunes()).toEqual([]);
 });
@@ -77,7 +77,7 @@ it("keeps one drain owner across repeated and simultaneous triggers", async () =
   expect(await remaining()).toEqual(each(expiredPerCategory - 100));
   expect(await pendingPrunes()).toHaveLength(1);
 
-  await expect(backend.mutation(internal.cleanup.prune, {})).resolves.toEqual({ deleted: 0, revokedDevices: 0 });
+  await backend.mutation(internal.cleanup.prune, {});
   expect(await pendingPrunes()).toHaveLength(1);
 
   await drain();
@@ -89,7 +89,7 @@ it("ignores superseded continuations and lets the next trigger resume an interru
   await backend.mutation(internal.cleanup.prune, {});
   const [interrupted] = await pendingPrunes();
   await backend.run((ctx) => ctx.scheduler.cancel(interrupted!._id));
-  await expect(backend.mutation(internal.cleanup.prune, { generation: 0 })).resolves.toEqual({ deleted: 0, revokedDevices: 0 });
+  await backend.mutation(internal.cleanup.prune, { generation: 0 });
   expect(await remaining()).toEqual(each(expiredPerCategory - 100));
 
   await backend.mutation(internal.cleanup.prune, {});

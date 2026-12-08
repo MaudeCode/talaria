@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { internal } from "../convex/_generated/api";
-import { sha256 } from "../convex/lib/crypto";
 import { defaultNotificationPreferences } from "../convex/lib/model";
 import { type Backend, now, publish, publisherId, runScheduledRecomputes, seed } from "./relayFixture";
 
@@ -54,8 +53,9 @@ async function pruneDeliveredAlerts(backend: Backend, jobs: Awaited<ReturnType<t
   return retryTime;
 }
 
-// Its thread is the publisher's server thread, never a chat's `["alert", publisher, session]` thread.
-it("alerts each opted-in device of the publisher's owner once, grouped apart from chat alerts", async () => {
+// The alert itself, on the publisher's server thread, is the shared relay-server-notice-push.json fixture that
+// sharedContracts.test.ts pins.
+it("alerts each opted-in device of the publisher's owner once", async () => {
   const backend = await relay();
 
   await expect(backend.mutation(internal.publishers.acceptServerNotice, notice("n1"))).resolves.toEqual({ status: "accepted" });
@@ -66,17 +66,6 @@ it("alerts each opted-in device of the publisher's owner once, grouped apart fro
 
   const jobs = await alerts(backend);
   expect(jobs.map((job) => job.deviceId).sort()).toEqual(["device-1", "device-2"]);
-  const threadId = await sha256(JSON.stringify(["server", publisherId]));
-  for (const job of jobs) {
-    expect(job.request).toMatchObject({ pushType: "alert", priority: "10" });
-    expect(JSON.parse(job.request.payloadJson)).toEqual({
-      aps: {
-        alert: { title: "Talaria Web update available", body: "Talaria Web 2.1.0 is available." },
-        sound: "default", "thread-id": threadId, "interruption-level": "active",
-      },
-      publisherId, deepLink: "/settings/system",
-    });
-  }
 
   // A newer version alerts once more.
   await backend.mutation(internal.publishers.acceptServerNotice, notice("n4", "update_available:webui:web-v2.2.0"));
