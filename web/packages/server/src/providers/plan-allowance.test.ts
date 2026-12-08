@@ -201,6 +201,16 @@ describe('native plan allowance (TAL-1508)', () => {
     } finally { await t.s.close() }
   })
 
+  it('keeps each gauge reset time on the Nous quota windows (TAL-2988)', async () => {
+    const t = await setup()
+    try {
+      const quota = await t.s.deps.catalog.quota(t.home, 'nous') as { account_limits: { windows: { label: string; reset_at: string | null }[] } }
+      const gauges = (native.plan_usage as PlanUsage).gauges
+      expect(quota.account_limits.windows.map((w) => [w.label, w.reset_at === null ? null : Date.parse(w.reset_at)])).toEqual(
+        gauges.map((g) => [g.title, g.resets_at_ms]))
+    } finally { await t.s.close() }
+  })
+
   it('marks a passed reset stale and accepts an unknown plan name without inventing credits coverage', async () => {
     const t = await setup()
     t.setSnapshot({ ...native, plan_usage: { ...(native.plan_usage as object), plan: null, credits_pay: true, gauges: [

@@ -1908,7 +1908,7 @@ export class ProviderCatalog {
       this.applyPlanAllowance(profileHome, group)
       if (group.plan_usage) {
         const windows = group.plan_usage.gauges.map((g) => ({ label: g.title || g.label, used_percent: (1 - g.left_fraction) * 100,
-          remaining_percent: g.left_fraction * 100, resets_at: g.resets_at_ms === null ? null : new Date(g.resets_at_ms).toISOString(), scope: g.scope === 'all' ? 'account' : 'model' }))
+          remaining_percent: g.left_fraction * 100, reset_at: g.resets_at_ms === null ? null : new Date(g.resets_at_ms).toISOString(), scope: g.scope === 'all' ? 'account' : 'model' }))
         const limits = { available: true, title: group.plan_usage.plan ?? 'Plan allowance', plan_usage: group.plan_usage, plan_stale: group.plan_stale,
           fetched_at: null, ...normalizeQuotaWindows(windows, at) }
         return answer(true, group.plan_stale ? 'stale' : 'available', '', { account_limits: limits })

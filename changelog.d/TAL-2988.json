@@ -1,0 +1,10 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Nous plan quotas now show when each window resets.",
+      "highlight": false,
+      "components": ["web"]
+    }
+  ]
+}
