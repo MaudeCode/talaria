@@ -147,10 +147,6 @@ struct ProviderQuotaWidgetAppearanceView: View {
     private var backgroundOpacityPercent = ProviderQuotaWidgetBackground.defaultOpacityPercent
     @AppStorage(ProviderQuotaWidgetTapAction.storageKey, store: ProviderQuotaWidgetSnapshotStore.appGroupDefaults)
     private var tapActionRawValue = ProviderQuotaWidgetTapAction.defaultValue.rawValue
-    @AppStorage(
-        ProviderQuotaPercentageMode.storageKey,
-        store: ProviderQuotaWidgetSnapshotStore.appGroupDefaults
-    ) private var percentageModeRawValue = ProviderQuotaPercentageMode.defaultValue.rawValue
 
     @Environment(\.settingsScrollAnchor) private var scrollAnchor
 

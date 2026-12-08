@@ -17,7 +17,6 @@ struct UITestFixtureEnvironment {
     /// Range-paged rich history through the real chat and view model (TAL-1062).
     nonisolated static let historyPagingArgument = "--ui-test-history-paging"
     nonisolated static let historyTurnBoundaryArgument = "--ui-test-history-turn-boundary"
-    nonisolated static let historyLatencyArgument = "--ui-test-history-latency"
     nonisolated static let holdHistoryPageArgument = "--ui-test-hold-history-page"
     nonisolated static let largeHistoryWindowArgument = "--ui-test-large-history-window"
     /// Serves a long pasted prompt the server marked `_collapsible` (TAL-452).
@@ -34,7 +33,6 @@ struct UITestFixtureEnvironment {
     /// Serves the fixture chat as a branch of "Fixture Session 01", which opens with its own transcript (TAL-454).
     nonisolated static let branchedFromArgument = "--ui-test-branched-from"
     /// Serves auth status from a server that keeps sessions per person, with a signed-in person (TAL-48).
-    nonisolated static let personIsolationArgument = "--ui-test-person-isolation"
     nonisolated static let terminalOwnerArgument = "--ui-test-terminal-owner"
     nonisolated static let terminalMemberArgument = "--ui-test-terminal-member"
     nonisolated static let terminalLegacyArgument = "--ui-test-terminal-legacy"
@@ -70,16 +68,13 @@ struct UITestFixtureEnvironment {
     /// Serves the fixture chat with a standing `/goal` parked on CI for ten minutes (TAL-833).
     nonisolated static let goalArgument = "--ui-test-goal"
     /// Serves the fixture chat's workspace as a clean git repository, so the chat shows its Git menu (TAL-1528).
-    nonisolated static let gitRepositoryArgument = "--ui-test-git-repository"
     /// Opens the Chats list with its update notifications sheet up.
     nonisolated static let updateNotificationsArgument = "--ui-test-update-notifications"
-    nonisolated static let serverUpdatesArgument = "--ui-test-server-updates"
     /// Reports the Agent's session storage as corrupt on `/api/sessions` (TAL-830).
     nonisolated static let corruptAgentStorageArgument = "--ui-test-corrupt-agent-storage"
     nonisolated static let corruptAgentStorageReason = "Agent session storage (state.db) is damaged: database disk image is malformed."
     /// Serves Tasks with an unwritable cron store, a recovered job's last failure and a job another process runs (TAL-835).
     nonisolated static let unwritableCronStoreArgument = "--ui-test-unwritable-cron-store"
-    nonisolated static let cronResponseWrappingArgument = "--ui-test-cron-response-wrapping"
     nonisolated static let cronCompletionNotificationsArgument = "--ui-test-cron-completion-notifications"
     /// Lists two running chats and one waiting on an approval ahead of the idle ones, as the server orders them (TAL-1460).
     nonisolated static let runMonitorArgument = "--ui-test-run-monitor"
@@ -87,7 +82,6 @@ struct UITestFixtureEnvironment {
     /// (TAL-1460); the list then reads no hinge API.
     nonisolated static let tentHingeArgument = "--ui-test-tent-hinge"
     /// TAL-1470: the chat stream ends its turn with a reply, so Ask Talaria run from Shortcuts has one to speak.
-    nonisolated static let askReplyArgument = "--ui-test-ask-reply"
     /// Holds `/api/chat/cancel` until the test releases it, so a test sees a stop before the server answers (TAL-1460).
     nonisolated static let holdChatCancelArgument = "--ui-test-hold-chat-cancel"
     /// Opens the fixture session through the deep-link route at launch, as `simctl openurl` would without the system's
@@ -219,7 +213,6 @@ struct UITestFixtureEnvironment {
         UserDefaults.standard.removeObject(forKey: ResponseCompletionNotifications.hasRequestedPermissionKey)
         let arguments = ProcessInfo.processInfo.arguments
         let offersNotifications = arguments.contains(notificationOfferArgument)
-            || arguments.contains(UITestFixtureLaunch.relayNotificationOfferArgument)
         UserDefaults.standard.set(!offersNotifications, forKey: NotificationOffer.hasOfferedKey)
         if offersNotifications {
             for key in [ApprovalNotifications.isEnabledKey, TalariaRelayNotifications.isEnabledKey,
@@ -537,9 +530,6 @@ final class UITestFixtureURLProtocol: URLProtocol {
     static var activeFixtureProfile: String { profileState.withLock { $0.active } }
     private static let serverSettings = OSAllocatedUnfairLock(initialState: [String: JSONValue]())
     private static let speechVoice = OSAllocatedUnfairLock(initialState: FixtureSpeechVoice())
-    private static let serverUpdate = OSAllocatedUnfairLock<FixtureServerUpdate?>(initialState: nil)
-    /// The component a finished synthetic update installed, which the update check and Settings then report current.
-    private static var installedServerUpdate: String? { serverUpdate.withLock { $0?.stage == .finished ? $0?.target : nil } }
     private static let modelPreferences = OSAllocatedUnfairLock(initialState: (favorites: ["fixture-provider": Set(["fixture-model"])], hidden: [String: Set<String>]()))
     private static let auxiliarySelections = OSAllocatedUnfairLock(initialState: [String: (model: String?, provider: String?, effort: String?, writesReasoning: Bool)]())
     private static let reasoningDefaults = OSAllocatedUnfairLock(initialState: (effort: "medium", thinking: true))
@@ -589,12 +579,10 @@ final class UITestFixtureURLProtocol: URLProtocol {
         modelPreferences.withLock { $0 = (["fixture-provider": Set(["fixture-model"])], [:]) }
         serverSettings.withLock { $0 = [:] }
         speechVoice.withLock { $0 = FixtureSpeechVoice() }
-        serverUpdate.withLock { $0 = nil }
         profileState.withLock { $0 = ([], "fixture-profile") }
         sessionListFailures.withLock { $0 = [] }
         answeredPaths.withLock { $0 = [] }
         targetedDirectoryReads.withLock { $0 = [] }
-        cronResponseWrapping.withLock { $0 = false }
         cronCompletionReads.withLock { $0.removeAll() }
         targetedQuotaReads.withLock { $0 = [] }
         transcriptReads = 0
@@ -708,8 +696,6 @@ final class UITestFixtureURLProtocol: URLProtocol {
             && ProcessInfo.processInfo.arguments.contains("--ui-test-hold-anchor-scene")
         let holdsCancel = url.path == "/api/chat/cancel"
             && ProcessInfo.processInfo.arguments.contains(UITestFixtureEnvironment.holdChatCancelArgument)
-        let holdsRelayRevocation = url.path == "/v1/publisher-keys"
-            && ProcessInfo.processInfo.arguments.contains("--ui-test-hold-relay-revocation")
         let holdsSessionRemoval = Self.sessionRemovalPaths.contains(url.path)
             && ProcessInfo.processInfo.arguments.contains(UITestFixtureEnvironment.holdSessionRemovalArgument)
         let holdsPanel = Self.isFullWidthPanelLoad(url) && Self.panelScenario == UITestFixtureEnvironment.panelLoadingArgument
@@ -728,22 +714,12 @@ final class UITestFixtureURLProtocol: URLProtocol {
         let isHistoryPage = Self.isHistoryPage(url)
         let holdsHistoryPage = isHistoryPage && ProcessInfo.processInfo.arguments.contains(UITestFixtureEnvironment.holdHistoryPageArgument)
         if Self.holdsTranscriptReload(for: url) || holdsSessionList || holdsUpload || holdsSteer || holdsStart || holdsCancel || holdsPanel || holdsSessionRemoval
-            || holdsAnchorScene || holdsDeepLinkedFork || holdsForkTranscript || holdsRelayRevocation || holdsBotChatProfileSwitch || holdsHistoryPage
+            || holdsAnchorScene || holdsDeepLinkedFork || holdsForkTranscript || holdsBotChatProfileSwitch || holdsHistoryPage
             || Self.refusesHeldOwnerReaction(url)
             || (ProcessInfo.processInfo.arguments.contains(Self.holdOwnerReasoningArgument) && Self.ownerReasoningRequest(request)) {
             UITestFixtureHold.shared.hold(request: request) { [weak self] in
                 guard let self, !self.isStopped else { return }
                 self.sendResponse(for: url)
-            }
-            return
-        }
-
-        if isHistoryPage, ProcessInfo.processInfo.arguments.contains(UITestFixtureEnvironment.historyLatencyArgument) {
-            let stub = OSAllocatedUnfairLock(uncheckedState: self)
-            DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(150)) {
-                let stub = stub.withLockUnchecked { $0 }
-                guard !stub.isStopped else { return }
-                stub.sendResponse(for: url)
             }
             return
         }
@@ -803,8 +779,6 @@ final class UITestFixtureURLProtocol: URLProtocol {
         }
         let refusesRemoval = Self.sessionRemovalPaths.contains(url.path)
             && ProcessInfo.processInfo.arguments.contains(UITestFixtureEnvironment.refuseSessionRemovalArgument)
-        let refusesWorkspace = url.path == "/api/session/update"
-            && ProcessInfo.processInfo.arguments.contains("--ui-test-refuse-workspace-update")
         let refusesLogs = url.path == "/api/logs"
             && ProcessInfo.processInfo.arguments.contains("--ui-test-refuse-first-logs")
             && Self.answeredPaths.withLock { $0.filter { $0 == "/api/logs" }.count == 1 }
@@ -820,7 +794,6 @@ final class UITestFixtureURLProtocol: URLProtocol {
         else if Self.isFullWidthPanelLoad(url), Self.panelScenario == UITestFixtureEnvironment.panelUnavailableArgument { statusCode = 503 }
         else if refusesLogs { statusCode = 403 }
         else if refusesRemoval || refusesReaction || UITestTalkFixture.refusesSpeechStream(url) { statusCode = 409 }
-        else if refusesWorkspace { statusCode = 400 }
         else if Self.refusesOwnerReasoning(request) { statusCode = 409 }
         else if url.path == "/api/toolsets/defaults" { statusCode = 404 }
         else if url.path == "/api/session/anchor-scene" { statusCode = Self.anchorScenePageStatus.withLock { $0 } }
@@ -852,8 +825,6 @@ final class UITestFixtureURLProtocol: URLProtocol {
             client?.urlProtocol(self, didLoad: Self.json(["error": "Synthetic session removal refusal"]))
         } else if refusesReaction {
             client?.urlProtocol(self, didLoad: Self.json(["error": "The owning Agent refused the action"]))
-        } else if refusesWorkspace {
-            client?.urlProtocol(self, didLoad: Self.json(["error": "Workspace does not exist."]))
         } else {
             client?.urlProtocol(self, didLoad: Self.responseData(for: request))
         }
@@ -916,18 +887,13 @@ final class UITestFixtureURLProtocol: URLProtocol {
 
     private static let compressionStartedAt = Date().timeIntervalSince1970 - 65
 
+    /// A finished or failed update record, as the update inbox lists it.
     private struct FixtureServerUpdate {
-        enum Stage { case installing, waiting, restarting, finished, failed }
-        let id = UUID().uuidString.lowercased()
-        static let revision = String(repeating: "b", count: 40)
-        static let token = String(repeating: "c", count: 32)
+        enum Stage { case finished, failed }
         let target: String
-        let tabID: String
-        var stage = Stage.installing
-        var finishAt = ContinuousClock.now.advanced(by: .seconds(5))
+        let stage: Stage
 
         var notification: [String: Any] {
-            let active = stage == .installing || stage == .restarting
             let agent = target == "agent"
             let stepID = agent ? "agent_ready" : "ready"
             let name = agent ? "Hermes Agent" : "Talaria Web"
@@ -939,94 +905,35 @@ final class UITestFixtureURLProtocol: URLProtocol {
             let phase: String
             let close: String
             let steps: [[String: String]]
-            let actions: [[String: Any]]
             switch stage {
-            case .installing:
-                (phase, close, actions) = ("applying", "none", [])
-                steps = [step("install", "Installing", "active"), step("web_restart", "Restarting Talaria Web", "pending"), ready]
-            case .waiting:
-                (phase, close) = ("waiting_for_idle", "restart_later")
-                actions = [["id": "restart_gateway_now-fixture", "label": "Restart now", "style": "destructive", "acknowledges": false]]
-                steps = [installed, step("gateway_wait", "Waiting for 2 gateway tasks", "active"),
-                         step("gateway_restart", "Restarting gateway", "pending"), ready]
-            case .restarting:
-                (phase, close, actions) = ("restarting", "none", [])
-                steps = [installed, step("gateway_restart", "Restarting gateway", "active"), ready]
             case .finished:
-                (phase, close, actions) = ("succeeded", "auto", [])
+                (phase, close) = ("succeeded", "auto")
                 steps = [installed, step(agent ? "gateway_restart" : "web_restart", agent ? "Restarting gateway" : "Restarting Talaria Web", "done"),
                          step(stepID, "\(name) 0.0.2-fixture is running", "done")]
             case .failed:
-                (phase, close, actions) = ("failed", "close", [])
+                (phase, close) = ("failed", "close")
                 steps = [step("install", "Installing", "failed"), ready]
             }
             return [
-                "id": id, "target": target, "kind": "update", "phase": phase, "severity": "info", "persistent": false,
-                "requires_acknowledgement": false, "actions": actions, "title": "\(name) update",
+                "id": UUID().uuidString.lowercased(), "target": target, "kind": "update", "phase": phase, "severity": "info",
+                "persistent": false, "requires_acknowledgement": false, "actions": [[String: Any]](), "title": "\(name) update",
                 "message": stage == .failed ? "The synthetic update could not be installed." : "\(name) update",
-                "created_at": "2026-10-18T12:00:00Z", "updated_at": "2026-10-18T12:00:00Z", "unread": false, "active": active,
-                "requires_interaction": false, "can_dismiss": false, "steps": steps, "presents_dialog": active, "dialog_close": close
+                "created_at": "2026-10-18T12:00:00Z", "updated_at": "2026-10-18T12:00:00Z", "unread": false, "active": false,
+                "requires_interaction": false, "can_dismiss": false, "steps": steps, "presents_dialog": false, "dialog_close": close
             ]
         }
     }
 
-    private static var showsServerUpdates: Bool {
-        ProcessInfo.processInfo.arguments.contains(UITestFixtureEnvironment.serverUpdatesArgument)
-    }
-
     private static let fixtureUpdateInbox: Data = {
-        var failed = FixtureServerUpdate(target: "agent", tabID: "update-inbox", stage: .failed).notification
+        var failed = FixtureServerUpdate(target: "agent", stage: .failed).notification
         failed["detail"] = "The build could not resolve a required package.\nCheck the build log before retrying the update."
-        var finished = FixtureServerUpdate(target: "webui", tabID: "update-inbox", stage: .finished).notification
+        var finished = FixtureServerUpdate(target: "webui", stage: .finished).notification
         finished["detail"] = NSNull()
         return json([
             "scope_id": "ui-fixture-scope", "notifications": [failed, finished], "unread_count": 0,
             "clearable_count": 0, "can_clear": false, "tab_update": NSNull()
         ])
     }()
-
-    private static func fixtureApplyUpdate(_ request: URLRequest) -> Data {
-        let body = requestJSON(request)
-        guard let target = body["target"] as? String, let tabID = body["tab_id"] as? String else {
-            return json(["ok": false, "message": "Missing update target or tab"])
-        }
-        if target == "agent" {
-            let confirmed = body["confirmed_agent_revision"] as? String == FixtureServerUpdate.revision
-            let refreshed = body["agent_refresh_token"] as? String == FixtureServerUpdate.token
-            if !confirmed || !refreshed {
-                var response: [String: Any] = [
-                    "ok": false, "confirmation_required": true, "candidate_revision": FixtureServerUpdate.revision,
-                    "message": confirmed ? "Active dashboard work may be interrupted by a graceful refresh." : "This revision is outside the checked support window."
-                ]
-                if confirmed { response["refresh_confirmation"] = ["token": FixtureServerUpdate.token, "services": ["synthetic.dashboard"]] }
-                return json(response)
-            }
-        }
-        let update = FixtureServerUpdate(target: target, tabID: tabID)
-        serverUpdate.withLock { $0 = update }
-        return json(["ok": true, "notification_id": update.id])
-    }
-
-    private static func fixtureUpdateNotifications(tabID: String?) -> Data {
-        serverUpdate.withLock { update in
-            if let current = update, current.finishAt <= .now {
-                switch current.stage {
-                case .installing where ProcessInfo.processInfo.arguments.contains("--ui-test-server-update-failure"): update?.stage = .failed
-                case .installing: update?.stage = current.target == "agent" ? .waiting : .finished
-                case .waiting where tabID == nil && ProcessInfo.processInfo.arguments.contains("--ui-test-server-update-deferred"):
-                    update?.stage = .restarting
-                    update?.finishAt = .now.advanced(by: .seconds(5))
-                case .restarting: update?.stage = .finished
-                case .waiting, .finished, .failed: break
-                }
-            }
-            let record = update?.notification
-            return json([
-                "scope_id": "ui-fixture-scope", "notifications": record.map { [$0] } ?? [], "unread_count": 0,
-                "clearable_count": 0, "can_clear": false, "tab_update": (tabID == update?.tabID ? record : nil) as Any? ?? NSNull()
-            ])
-        }
-    }
 
     private static func responseData(for request: URLRequest) -> Data {
         guard let url = request.url else { return json([:]) }
@@ -1037,9 +944,6 @@ final class UITestFixtureURLProtocol: URLProtocol {
         switch url.path {
         case "/v1/devices/fixture-device" where request.httpMethod == "PUT":
             return json(["ok": true])
-        case "/v1/activity-snapshot" where ProcessInfo.processInfo.arguments.contains(UITestFixtureLaunch.approvalBadgeArgument):
-            let state = chatState.snapshot()
-            return json(["aggregate": NSNull(), "waitingCount": state.started && !state.approvalAnswered ? 1 : 0])
         case "/v1/devices/fixture-device/publisher-subscriptions":
             let revoked = relayKeysRevoked.withLock { $0 }
             let publishers: [[String: Any]] = revoked ? [] : [[
@@ -1054,12 +958,6 @@ final class UITestFixtureURLProtocol: URLProtocol {
             return json(["status": "ok", "session_find": true])
         case "/health":
             return json(["status": "ok"])
-        case "/api/auth/status" where ProcessInfo.processInfo.arguments.contains(UITestFixtureEnvironment.personIsolationArgument):
-            return json([
-                "auth_enabled": true, "logged_in": true,
-                "person_isolation": ["version": 1, "enabled": true],
-                "person": ["id": "oidc:fixture-person", "display_name": "alex@example.invalid"],
-            ])
         case "/api/auth/status" where requiresSignIn:
             return json(["auth_enabled": true, "logged_in": isSignedIn.withLock { $0 }, "password_auth_enabled": true])
         case "/api/auth/status" where ProcessInfo.processInfo.arguments.contains(UITestFixtureEnvironment.terminalMemberArgument):
@@ -1443,12 +1341,6 @@ final class UITestFixtureURLProtocol: URLProtocol {
                                  }]])
         case "/api/git/diff" where UITestFixtureEnvironment.hasCompanionTurn:
             return companionDiffResponse(url)
-        case "/api/git-info" where ProcessInfo.processInfo.arguments.contains(UITestFixtureEnvironment.gitRepositoryArgument):
-            return json(["git": ["is_git": true, "branch": "main", "dirty": 0, "ahead": 0, "behind": 0]])
-        case "/api/git/status" where ProcessInfo.processInfo.arguments.contains(UITestFixtureEnvironment.gitRepositoryArgument):
-            return json(["git": ["is_git": true, "branch": "main", "ahead": 0, "behind": 0, "files": [], "truncated": false]])
-        case "/api/git/branches" where ProcessInfo.processInfo.arguments.contains(UITestFixtureEnvironment.gitRepositoryArgument):
-            return json(["branches": ["is_git": true, "current": "main", "detached": false, "local": [["name": "main"]], "remote": []]])
         case "/api/personalities":
             return json(["personalities": [], "autocomplete_names": ["none"]])
         case "/api/skills":
@@ -1519,21 +1411,6 @@ final class UITestFixtureURLProtocol: URLProtocol {
             return json(["pending_count": 0])
         case _ where url.path.hasPrefix(connectionOperationPathPrefix):
             return connectionOperationResponse(request)
-        case "/api/updates/apply" where showsServerUpdates:
-            return fixtureApplyUpdate(request)
-        case "/api/update-notifications" where showsServerUpdates:
-            let tabID = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "tab_id" }?.value
-            return fixtureUpdateNotifications(tabID: tabID)
-        case _ where showsServerUpdates && url.path.hasSuffix("/actions/restart_gateway_now-fixture"):
-            return serverUpdate.withLock { update in
-                guard let current = update, current.stage == .waiting,
-                      url.path == "/api/update-notifications/\(current.id)/actions/restart_gateway_now-fixture" else {
-                    return json(["error": "No gateway restart is waiting"])
-                }
-                update?.stage = .restarting
-                update?.finishAt = .now.advanced(by: .seconds(3))
-                return json(update?.notification ?? [:])
-            }
         case "/api/update-notifications" where ProcessInfo.processInfo.arguments.contains(UITestFixtureEnvironment.updateNotificationsArgument):
             return fixtureUpdateInbox
         case "/api/update-notifications":
@@ -1574,16 +1451,12 @@ final class UITestFixtureURLProtocol: URLProtocol {
                 "files": ["agent", "webui", "gateway", "bootstrap"].map { ["id": $0, "exists": $0 != "bootstrap"] as [String: Any] }
             ])
         case "/api/updates/check":
-            let installed = installedServerUpdate
             return json([
-                "webui": ["state": installed == "webui" ? "up_to_date" : "release_ready", "can_apply": installed != "webui", "behind": 1,
+                "webui": ["state": "release_ready", "can_apply": true, "behind": 1,
                           "current_version": "0.0.1-fixture", "target_version": "0.0.2-fixture", "summary_available": true,
                           "latest_release_tag": "web-v0.0.3-preview.4-settings-release-layout-fixture", "latest_release_tag_distinct": true],
-                "agent": showsServerUpdates && installed != "agent"
-                    ? ["state": "release_ready", "can_apply": true, "current_version": "0.0.1-fixture", "target_version": "0.0.2-fixture",
-                       "latest_release_tag": "v0.0.3-fixture", "latest_release_tag_distinct": true]
-                    : ["state": "up_to_date", "current_version": "0.0.1-fixture", "summary_available": false,
-                       "latest_release_tag": "v0.0.3-fixture", "latest_release_tag_distinct": true]
+                "agent": ["state": "up_to_date", "current_version": "0.0.1-fixture", "summary_available": false,
+                          "latest_release_tag": "v0.0.3-fixture", "latest_release_tag_distinct": true]
             ])
         case "/api/speech/voice", "/api/speech/voice/key":
             // TAL-2859: ElevenLabs with a key and voice search, so every Assistant voice row shows.
@@ -1619,9 +1492,8 @@ final class UITestFixtureURLProtocol: URLProtocol {
         case "/api/settings/overview":
             // TAL-2845: the Settings root rows' state, agreeing with the fixture's update check and provider list.
             return json(["default_model_label": "Fixture Model", "providers_configured": 1, "tools_enabled": 3,
-                         "update_pending": installedServerUpdate != "webui"])
+                         "update_pending": true])
         case "/api/settings":
-            let installed = installedServerUpdate
             return serverSettings.withLock { settings in
                 if settings.isEmpty {
                     settings = [
@@ -1642,10 +1514,6 @@ final class UITestFixtureURLProtocol: URLProtocol {
                         "agent_update_channel": .string("stable"), "ignore_agent_updates": .bool(false)
                     ]
                 }
-                if showsServerUpdates {
-                    settings["agent_version"] = .string(installed == "agent" ? "0.0.2-fixture" : "0.0.1-fixture")
-                    if installed == "webui" { settings["webui_version"] = .string("0.0.2-fixture") }
-                }
                 if request.httpMethod == "POST",
                    let patch = try? JSONDecoder().decode([String: JSONValue].self, from: json(requestJSON(request))) {
                     settings.merge(patch) { _, saved in saved }
@@ -1660,24 +1528,11 @@ final class UITestFixtureURLProtocol: URLProtocol {
                     ?? ProcessInfo.processInfo.arguments.contains(UITestFixtureEnvironment.approvalBypassArgument)
             }
             return json(["ok": true, "yolo_enabled": enabled])
-        case "/api/chat/stream" where ProcessInfo.processInfo.arguments.contains(UITestFixtureEnvironment.askReplyArgument):
-            let answer = "The fixture deploy finished at 10:42 with all checks green."
-            let done = json([
-                "terminal_state": "completed",
-                "session": ["session_id": newSessionID, "messages": [
-                    ["role": "assistant", "content": answer, "_anchor_activity_scene": [
-                        "version": "activity_scene_v1", "activity_rows": [], "final_answer": answer
-                    ]]
-                ]]
-            ])
-            return Data("event: token\ndata: {\"text\":\"The fixture deploy\"}\n\nevent: done\ndata: \(String(decoding: done, as: UTF8.self))\n\nevent: stream_end\ndata: {}\n\n".utf8)
         case "/api/chat/stream", "/api/approval/stream", "/api/clarify/stream", "/api/kanban/events/stream":
             return Data("event: stream_end\ndata: {}\n\n".utf8)
         default:
             if url.path.hasPrefix("/api/kanban/") { return kanbanResponseData(for: url) }
-            if url.path.hasPrefix("/api/cron"), UITestFixtureEnvironment.hasUnwritableCronStore
-                || ProcessInfo.processInfo.arguments.contains("--ui-test-cron-blueprints")
-                || ProcessInfo.processInfo.arguments.contains(UITestFixtureEnvironment.cronResponseWrappingArgument) {
+            if url.path.hasPrefix("/api/cron"), UITestFixtureEnvironment.hasUnwritableCronStore {
                 return cronResponseData(for: request)
             }
             return json([:])
@@ -2825,12 +2680,6 @@ final class UITestFixtureURLProtocol: URLProtocol {
                 ]),
                 ("token", ["text": " Fixture finished."])
             ])
-            if ProcessInfo.processInfo.arguments.contains(UITestFixtureLaunch.approvalBadgeArgument) {
-                Self.chatState.settle()
-                send(events: [("done", [:]), ("stream_end", [:])])
-                finish()
-                return
-            }
             send(events: [
                 ("clarify", [
                     "clarify_id": "ui-fixture-clarify",

@@ -69,17 +69,7 @@ public enum TalariaRelayConnectionState: Equatable, Sendable {
 
 public enum TalariaRelayConfigurationStore {
     #if DEBUG
-    private static let fixtureCredentials = OSAllocatedUnfairLock<TalariaRelayCredentials?>(initialState: {
-        let arguments = ProcessInfo.processInfo.arguments
-        guard arguments.contains(UITestFixtureLaunch.relayRecoveryArgument)
-                || arguments.contains(UITestFixtureLaunch.approvalBadgeArgument)
-                || arguments.contains(UITestFixtureLaunch.relayNotificationOfferArgument) else { return nil }
-        return TalariaRelayCredentials(
-            baseURL: UITestFixtureLaunch.serverURL, deviceID: "fixture-device", userID: "fixture-owner",
-            appleUserID: "fixture-apple", sessionToken: "fixture-relay-session", expiresAt: .distantFuture,
-            pairedPublisherIDs: [UITestFixtureLaunch.serverURL.absoluteString]
-        )
-    }())
+    private static let fixtureCredentials = OSAllocatedUnfairLock<TalariaRelayCredentials?>(initialState: nil)
 
     private static var usesFixture: Bool {
         ProcessInfo.processInfo.arguments.contains(UITestFixtureLaunch.launchArgument)
