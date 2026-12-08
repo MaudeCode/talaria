@@ -77,8 +77,6 @@ ordering; no tests, fixture delays, latency limits, or timeouts are reduced.
 - Redaction work budgets use Node's `diagnostics_channel` channel `talaria.redaction.assignment-scan`.
   Each scan reports only `purpose` (`mask` or `restore`) and `characters` (input length), never transcript
   text or credentials. Tests subscribe for the synchronous call and unsubscribe in `finally`.
-- `TALARIA_WEB_TEST_HOOKS=1` enables `GET /api/approval/inject_test` and `/api/clarify/inject_test` for
-  loopback clients: each queues a fake approval or clarify prompt that `respond` clears without the Agent.
 
 ## Sidecar tests
 

@@ -2,10 +2,8 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { FakeSidecar } from '../sidecar/fake.js'
 import { SidecarError } from '../sidecar/client.js'
 import { bootTestServer, type TestServer } from '../test/harness.js'
-import type { RequestContext } from '../http/context.js'
 import type { SidecarResult } from '@maudecode/talaria-web-contracts'
 import { str } from '../util.js'
-import { RAW_GET_ROUTES } from './raw-routes.js'
 
 type Json = Record<string, unknown>
 type ChatResult = SidecarResult<'chat.start'>
@@ -18,12 +16,12 @@ const completed = (messages: Json[], extra: Partial<ChatResult> = {}): ChatResul
   agent_session_id: 'x', token_sent: true, pending_steer: '', live_tool_calls: [], ...extra,
 })
 
-describe('legacy chat and test-hook endpoints', () => {
+describe('legacy chat endpoints', () => {
   let s: TestServer
   let sidecar: FakeSidecar
   beforeAll(async () => {
     sidecar = new FakeSidecar()
-    s = await bootTestServer({ sidecar, env: { TALARIA_WEB_TEST_HOOKS: '1' } })
+    s = await bootTestServer({ sidecar })
     sidecar.respond('aux.complete', () => { throw new SidecarError('no aux model', { condition: 'aux_unconfigured' }) })
   })
   afterAll(() => s.close())
@@ -177,55 +175,5 @@ describe('legacy chat and test-hook endpoints', () => {
     expect(await json(res)).toEqual({ error: 'gone: /api/process-complete-ack was replaced by /api/bg-task-complete-ack as part of the process_complete -> bg_task_complete event rename', replaced_by: '/api/bg-task-complete-ack' })
     // Every other unsafe route still enforces the same-origin check.
     expect((await post(s, '/api/bg-task-complete-ack', { session_id: 'x' }, { origin: 'https://elsewhere.example' })).status).toBe(403)
-  })
-
-  it('injects an approval that respond clears locally, without the sidecar', async () => {
-    const sid = 'inject-approval'
-    let relayed = 0
-    sidecar.respond('approval.respond', (params) => { relayed += 1; return { ok: true, resolved: 1, choice: params.choice } })
-    expect(await json(await s.get(`/api/approval/inject_test?session_id=${sid}&pattern_key=recursive+delete&command=${encodeURIComponent('rm -rf /tmp/testdir')}`))).toEqual({ ok: true, session_id: sid })
-    expect((await json(await s.get(`/api/approval/pending?session_id=${sid}`))).pending).toMatchObject({ command: 'rm -rf /tmp/testdir', pattern_key: 'recursive delete', pattern_keys: ['recursive delete'], description: 'test pattern' })
-    expect(await json(await post(s, '/api/approval/respond', { session_id: sid, choice: 'deny' }))).toEqual({ ok: true, choice: 'deny' })
-    expect((await json(await s.get(`/api/approval/pending?session_id=${sid}`))).pending).toBeNull()
-    await s.get(`/api/approval/inject_test?session_id=${sid}`)
-    expect((await json(await s.get(`/api/approval/pending?session_id=${sid}`))).pending).toMatchObject({ command: 'rm -rf /tmp/test', pattern_key: 'test_pattern' })
-    expect(await json(await post(s, '/api/approval/respond', { session_id: sid, choice: 'session' }))).toMatchObject({ ok: true, choice: 'session' })
-    expect((await json(await s.get(`/api/approval/pending?session_id=${sid}`))).pending).toBeNull()
-    expect(relayed).toBe(0)
-    const missing = await s.get('/api/approval/inject_test')
-    expect(missing.status).toBe(400)
-    expect(await json(missing)).toEqual({ error: 'session_id required' })
-  })
-
-  it('injects a clarify prompt that respond clears locally', async () => {
-    const sid = 'inject-clarify'
-    let relayed = 0
-    sidecar.respond('clarify.respond', () => { relayed += 1; return { ok: true } })
-    expect(await json(await s.get(`/api/clarify/inject_test?session_id=${sid}&question=${encodeURIComponent('Pick the better option')}&choices=A&choices=B`))).toEqual({ ok: true, session_id: sid })
-    expect((await json(await s.get(`/api/clarify/pending?session_id=${sid}`))).pending).toMatchObject({ question: 'Pick the better option', choices_offered: ['A', 'B'], kind: 'clarify' })
-    expect(await json(await post(s, '/api/clarify/respond', { session_id: sid, response: 'B' }))).toEqual({ ok: true, response: 'B' })
-    expect((await json(await s.get(`/api/clarify/pending?session_id=${sid}`))).pending).toBeNull()
-    expect(relayed).toBe(0)
-    expect((await s.get('/api/clarify/inject_test')).status).toBe(400)
-  })
-
-  it('hides the inject hooks without the flag or from a non-loopback peer', async () => {
-    const env = s.deps.config.env as Record<string, string | undefined>
-    env.TALARIA_WEB_TEST_HOOKS = ''
-    try {
-      for (const path of ['/api/approval/inject_test', '/api/clarify/inject_test']) {
-        const res = await s.get(`${path}?session_id=hidden`)
-        expect(res.status).toBe(404)
-        expect(await json(res)).toEqual({ error: 'not found' })
-      }
-    } finally { env.TALARIA_WEB_TEST_HOOKS = '1' }
-    expect(s.deps.pending.approvalPending('hidden').pending).toBeNull()
-    for (const peer of ['10.0.0.5', '192.168.1.20', '::ffff:10.0.0.5']) {
-      let answer: [unknown, number | undefined] | null = null
-      const ctx = { deps: s.deps, peer, query: new URLSearchParams('session_id=remote'), json: (body: unknown, opts?: { status?: number }) => { answer = [body, opts?.status] } } as unknown as RequestContext
-      await RAW_GET_ROUTES['/api/approval/inject_test']!(ctx)
-      expect(answer).toEqual([{ error: 'not found' }, 404])
-    }
-    expect(s.deps.pending.approvalPending('remote').pending).toBeNull()
   })
 })

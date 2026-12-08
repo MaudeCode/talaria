@@ -875,8 +875,8 @@ describe('pre-auth request hardening', () => {
       const boot = await s.get('/api/bootstrap', { headers: { cookie } })
       const { csrf_token: csrf } = await boot.json() as { csrf_token: string }
       const headers = { cookie, 'X-Hermes-CSRF-Token': csrf }
-      expect((await postBody('/api/auth/passkeys', 65 * 1024, chunked, headers)).status).toBe(200)
-      const oversized = await postBody('/api/auth/passkeys', 20 * 1024 * 1024 + 1, chunked, headers)
+      expect((await postBody('/api/session/new', 65 * 1024, chunked, headers)).status).toBe(200)
+      const oversized = await postBody('/api/session/new', 20 * 1024 * 1024 + 1, chunked, headers)
       expect(oversized.status).toBe(413)
       expect((JSON.parse(oversized.body) as { error: string }).error).toContain('max 20971520')
       const escape = await postBody('/api/escape/authorize', 4097, chunked, headers)

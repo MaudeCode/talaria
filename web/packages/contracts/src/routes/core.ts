@@ -255,8 +255,5 @@ export const coreContract = {
     passkeys: oc
       .route({ method: 'GET', path: '/api/auth/passkeys', tags: ['auth'], summary: 'Registered passkey metadata (`disabled: true` when the feature flag is off).' })
       .output(PasskeysListSchema),
-    passkeysPost: oc
-      .route({ method: 'POST', path: '/api/auth/passkeys', tags: ['auth'], summary: 'Legacy POST form of the passkey list (owner only).' })
-      .output(PasskeysListSchema),
   },
 }

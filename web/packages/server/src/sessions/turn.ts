@@ -2912,8 +2912,7 @@ export class TurnRunner {
     const profileHome = this.deps.profileHome(s?.profile ?? null)
     let resolved = false
     let withdrawn = false
-    if (entry?._injected === true) resolved = Boolean(this.deps.pending.resolveApproval(sessionId, str(entry.approval_id)).entry)
-    else if (entry) {
+    if (entry) {
       if (!sidecar) return relayFailure('not running')
       try {
         const result = await sidecar.call('approval.respond', { profile_home: profileHome, session_id: sessionId, choice: choice as 'once' | 'session' | 'always' | 'deny', request_id: entry ? str(entry.request_id) || null : null })
@@ -3029,11 +3028,6 @@ export class TurnRunner {
     if ((entry.vault as VaultPrompt | undefined)?.kind === 'agent_secret') return { ok: false, invalid: true }
     const response = vault ? vaultReply(entry, reply as ClarifyAnswers | null) : reply === null ? null : clarifyReply(entry, reply)
     if (response === null) return { ok: false, invalid: true }
-    // A test-hook prompt has no parked Agent waiter: it is answered here.
-    if (entry._injected === true) {
-      this.deps.pending.resolveClarify(sessionId, str(entry.clarify_id))
-      return vault ? { ok: true } : { ok: true, response }
-    }
     const sidecar = this.deps.sidecar()
     if (!sidecar) return { ok: false, error: 'The Agent sidecar is not running; retry in a moment.' }
     let ok = false

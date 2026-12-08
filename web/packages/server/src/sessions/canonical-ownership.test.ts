@@ -338,10 +338,10 @@ describe('canonical Agent ownership (TAL-1036)', () => {
     expect(stored()).toEqual(before)
   })
 
-  it.each([false, true])('keeps canonical approvals queued without dispatch (injected=%s)', async (injected) => {
+  it('keeps canonical approvals queued without dispatch', async () => {
     const sid = fixture.sessions.cli!
     await cache(sid)
-    const entry = s.deps.pending.submitApproval(sid, { request_id: 'owned-approval', command: 'write memory', _injected: injected })
+    const entry = s.deps.pending.submitApproval(sid, { request_id: 'owned-approval', command: 'write memory' })
     sidecar.respond('approval.respond', (params) => ({ ok: true, resolved: 1, choice: params.choice }))
     const response = await post(s, '/api/approval/respond', { session_id: sid, approval_id: entry.approval_id, choice: 'once' })
     expect(response.status).toBe(403)
@@ -349,10 +349,10 @@ describe('canonical Agent ownership (TAL-1036)', () => {
     expect(s.deps.pending.approvalPending(sid).pending_count).toBe(1)
   })
 
-  it.each([false, true])('keeps canonical clarifications queued without dispatch (injected=%s)', async (injected) => {
+  it('keeps canonical clarifications queued without dispatch', async () => {
     const sid = fixture.sessions.cli!
     await cache(sid)
-    const entry = s.deps.pending.submitClarify(sid, { clarify_id: 'owned-clarify', question: 'Continue?', _injected: injected })
+    const entry = s.deps.pending.submitClarify(sid, { clarify_id: 'owned-clarify', question: 'Continue?' })
     sidecar.respond('clarify.respond', (params) => ({ ok: true, clarify_id: params.clarify_id }))
     const response = await post(s, '/api/clarify/respond', { session_id: sid, clarify_id: entry.clarify_id, response: 'yes' })
     expect(response.status).toBe(403)
