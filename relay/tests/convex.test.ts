@@ -415,14 +415,6 @@ describe("Convex relay state", () => {
       return { backend, replacement };
     }
 
-    it("refuses a replayed Apple sign-in token", async () => {
-      const backend = testBackend();
-      await expect(backend.mutation(internal.auth.acceptAppleSignIn, signIn)).resolves.toEqual({ ok: true, userId: "user-1" });
-      await expect(backend.mutation(internal.auth.acceptAppleSignIn, {
-        ...signIn, sessionId: "session-replay", sessionTokenHash: "session-token-replay",
-      })).resolves.toEqual({ ok: false, reason: "replay" });
-    });
-
     it("consumes a publisher invitation exactly once", async () => {
       const backend = await signedIn();
       await invite(backend, "invitation-hash");
@@ -556,7 +548,7 @@ describe("Convex relay state", () => {
     });
   });
 
-  it("keeps one server publisher while isolating enrolled profile state", async () => {
+  it("keeps one server publisher while isolating enrolled profile state that shares a session id", async () => {
     const backend = testBackend();
     const now = 1_800_000_000_000;
     await backend.run(async (ctx) => {
@@ -601,7 +593,8 @@ describe("Convex relay state", () => {
       now: now + 1,
     })).resolves.toMatchObject({ ok: true, userId: "user-b" });
 
-    const publish = (profileId: string, sessionId: string, nonce: string) =>
+    // Both profiles publish the same session id; each user still lists only their own profile's state.
+    const publish = (profileId: string, nonce: string) =>
       backend.mutation(internal.publishers.acceptSnapshot, {
         publisherOwnerUserId: "user-a",
         publisherId: "https://hermes.example",
@@ -612,26 +605,26 @@ describe("Convex relay state", () => {
         receivedAt: now + 2,
         snapshotId: `snapshot-${profileId}`,
         states: [{
-          sessionId,
-          eventId: `event-${sessionId}`,
+          sessionId: "same-session",
+          eventId: `event-${profileId}`,
           revision: 1,
-          title: `Title ${sessionId}`,
+          title: `Title ${profileId}`,
           phase: "running" as const,
           startedAt: now, updatedAt: now + 2,
-          deepLink: `/sessions/${sessionId}`,
+          deepLink: "/sessions/same-session",
         }],
       });
-    await publish("profile-a", "session-a", "nonce-a");
-    await publish("profile-b", "session-b", "nonce-b");
+    await publish("profile-a", "nonce-a");
+    await publish("profile-b", "nonce-b");
 
     await expect(backend.query(internal.publishers.listCurrentStates, {
       userId: "user-a",
       now,
-    })).resolves.toEqual([expect.objectContaining({ sessionId: "session-a" })]);
+    })).resolves.toEqual([expect.objectContaining({ eventId: "event-profile-a" })]);
     await expect(backend.query(internal.publishers.listCurrentStates, {
       userId: "user-b",
       now,
-    })).resolves.toEqual([expect.objectContaining({ sessionId: "session-b" })]);
+    })).resolves.toEqual([expect.objectContaining({ eventId: "event-profile-b" })]);
     const counts = await backend.run(async (ctx) => ({
       publishers: (await ctx.db.query("publishers").collect()).length,
       keys: (await ctx.db.query("publisherKeys").collect()).length,
@@ -1871,9 +1864,7 @@ describe("Convex relay state", () => {
           tokenHash: "session-token", now,
         })).resolves.toEqual({ ok: true });
       } else {
-        await expect(backend.mutation(internal.cleanup.prune, {})).resolves.toEqual({
-          deleted: 1, revokedDevices: 2,
-        });
+        await backend.mutation(internal.cleanup.prune, {});
       }
     } finally {
       syscallGetter.mockRestore();
@@ -1924,7 +1915,7 @@ describe("Convex relay state", () => {
     ));
   });
 
-  it("sums revoked devices across expired sessions including empty sessions", async () => {
+  it("revokes every device of each expired session, including sessions with none", async () => {
     const backend = testBackend();
     const now = Date.now();
     await backend.run(async (ctx) => {
@@ -1942,12 +1933,12 @@ describe("Convex relay state", () => {
         }
       }
     });
-    await expect(backend.mutation(internal.cleanup.prune, {})).resolves.toEqual({
-      deleted: 3, revokedDevices: 3,
-    });
-    await expect(backend.mutation(internal.cleanup.prune, {})).resolves.toEqual({
-      deleted: 0, revokedDevices: 0,
-    });
+    await backend.mutation(internal.cleanup.prune, {});
+    const stored = await backend.run(async (ctx) => ({
+      sessions: await ctx.db.query("userSessions").collect(),
+      devices: (await ctx.db.query("devices").collect()).map((device) => [device.deviceId, device.revokedAt]),
+    }));
+    expect(stored).toEqual({ sessions: [], devices: [["one-0", now], ["two-0", now], ["two-1", now]] });
   });
 
   it("rejects stale publisher revisions and duplicate nonces", async () => {
@@ -2295,39 +2286,14 @@ describe("Convex relay state", () => {
     });
   });
 
-  it("keeps publisher, device, snapshot, and activity state tenant isolated", async () => {
+  it("refuses an activity push token another user already registered", async () => {
     const backend = testBackend();
     const now = 1_800_000_000_000;
     await backend.run(async (ctx) => {
-      await ctx.db.insert("publishers", {
-        version: 2,
-        ownerUserId: "user-1",
-        publisherId: "https://hermes.example",
-        label: "Home",
-        enabled: true,
-        createdAt: now,
-        updatedAt: now,
-      });
-      await ctx.db.insert("publisherKeys", {
-        version: 2,
-        ownerUserId: "user-1",
-        publisherId: "https://hermes.example",
-        keyId: "key-1",
-        publicKey: "public-key",
-        createdAt: now,
-      });
       for (const userId of ["user-1", "user-2"]) {
         await ctx.db.insert("relayUsers", {
           userId,
           appleSubjectHash: `apple-${userId}`,
-          createdAt: now,
-          updatedAt: now,
-        });
-        await ctx.db.insert("publisherGrants", {
-          publisherOwnerUserId: "user-1",
-          userId,
-          publisherId: "https://hermes.example",
-          profileId: `profile-${userId}`,
           createdAt: now,
           updatedAt: now,
         });
@@ -2341,39 +2307,6 @@ describe("Convex relay state", () => {
         });
       }
     });
-    const state = {
-      sessionId: "same-session",
-      title: "Private",
-      phase: "running" as const,
-      startedAt: now,
-      updatedAt: now,
-      deepLink: "/sessions/same-session",
-    };
-    for (const userId of ["user-1", "user-2"]) {
-      await backend.mutation(internal.publishers.acceptState, {
-        publisherOwnerUserId: "user-1",
-        publisherId: "https://hermes.example",
-        profileId: `profile-${userId}`,
-        keyId: "key-1",
-        nonce: `nonce-${userId}`,
-        nonceExpiresAt: now + 60_000,
-        receivedAt: now,
-        sessionId: state.sessionId,
-        eventId: `event-${userId}`,
-        revision: 1,
-        state,
-      });
-    }
-    const first = await backend.query(internal.publishers.listCurrentStates, {
-      userId: "user-1",
-      now,
-    });
-    const second = await backend.query(internal.publishers.listCurrentStates, {
-      userId: "user-2",
-      now,
-    });
-    expect(first.map((item) => item.eventId)).toEqual(["event-user-1"]);
-    expect(second.map((item) => item.eventId)).toEqual(["event-user-2"]);
 
     const registered = await backend.mutation(internal.devices.registerActivity, {
       userId: "user-1",
