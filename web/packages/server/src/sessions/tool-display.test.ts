@@ -5,11 +5,11 @@ import { describe, expect, it, vi } from 'vitest'
 import { decidedResultView, toolOutcome, toolResultSnippet, toolResultView, withToolCallOutcomes } from './merge.js'
 import { diffHunks } from '../text/diff.js'
 import { appTitle, decidedEditDiff, EDIT_DIFF_MAX_LINES, rememberConnectorLogos, tokenToolKind, toolArgs, toolDisplay, toolEditDiff, toolKind, toolName, toolProgress } from './tool-display.js'
-import { stubDisplaySettings } from './display-settings.js'
+import { stubDisplaySettings } from '../test/display-settings.js'
 import { fullToolResult } from './anchor.js'
 import { approvalTool, publicToolFrame } from '../redact.js'
 import { vouchedRemoteImage } from '../http/remote-image.js'
-import { LOGO_DATA_URL, logoFetch } from '../test/logo-host.js'
+import { LOGO_DATA_URL, withGlobalFetch } from '../test/logo-host.js'
 import { TALARIA_TOOL_NAMES, TOOL_PRESENTATIONS, type ToolResultView } from '@maudecode/talaria-web-contracts'
 
 // TAL-1537: a `~/` path expands against a stubbed home.
@@ -930,7 +930,7 @@ describe('MCP and connector calls (TAL-2330)', () => {
 
   it('names a connector call by its app, its action without the vendor prefix and its account alias, with the catalog logo inline', async () => {
     // TAL-2199: the logo ships as a data URL, so it loads under an `img-src` with no remote host; one the host refuses is none.
-    await rememberConnectorLogos([{ slug: 'gmail', logo_url: 'https://logos.example/gmail.svg' }, { slug: 'slack', logo_url: null }, { slug: 'notion', logo_url: 'https://elsewhere.example/n.svg' }], logoFetch)
+    await withGlobalFetch(() => rememberConnectorLogos([{ slug: 'gmail', logo_url: 'https://logos.example/gmail.svg' }, { slug: 'slack', logo_url: null }, { slug: 'notion', logo_url: 'https://elsewhere.example/n.svg' }]))
     expect(toolDisplay('connectors__gmail__GMAIL_SEND_EMAIL', { to: 'a@example.com', connector_alias: 'work' })).toEqual({ kind: 'connector', target: 'Send email (work)', focus_path: null, app: { name: 'Gmail', logo_url: LOGO_DATA_URL } })
     expect(toolDisplay('connectors__slack__SLACK_SEND_MESSAGE', {})).toMatchObject({ kind: 'connector', target: 'Send message', app: { name: 'Slack', logo_url: null } })
     expect(toolDisplay('connectors__notion__NOTION_CREATE_PAGE', {})).toMatchObject({ app: { name: 'Notion', logo_url: null } })

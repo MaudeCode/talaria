@@ -1668,19 +1668,21 @@ describe('Agent checkout updates', () => {
     expect(held).toBe(false)
   })
 
-  it('holds a test server close until the refresh check an apply owed has finished', async () => {
+  it('a server close waits for the refresh check an apply owed', async () => {
     const server = await bootTestServer()
     let open = (): void => undefined
     const gate = new Promise<Dict>((resolve) => { open = () => { resolve({}) } })
-    vi.spyOn(server.deps.updates, 'check').mockReturnValue(gate)
+    let checked = false
+    vi.spyOn(server.deps.updates, 'check').mockReturnValue(gate.then((result) => { checked = true; return result }))
     await (server.deps.updates as unknown as { invalidate: (target: 'webui', applied: Dict) => Promise<void> }).invalidate('webui', { tag: 'web-v2.0.0' })
-    let closed = false
-    const closing = server.close().then(() => { closed = true })
-    await macrotask()
-    expect(closed).toBe(false)
-    open()
-    await closing
-    expect(closed).toBe(true)
+    // The check finishes only once the close awaits what `settled()` returned; a close that never waits, or only starts
+    // the wait, ends with it still running.
+    const settled = server.deps.updates.settled.bind(server.deps.updates)
+    vi.spyOn(server.deps.updates, 'settled').mockImplementation(() => ({
+      then: (resolved: () => unknown, rejected: (error: unknown) => unknown) => { open(); return settled().then(resolved, rejected) },
+    }) as Promise<void>)
+    await server.close()
+    expect(checked).toBe(true)
   })
 
   it.each([false, true])('keeps the runtime writer lease through dependency repair and verifies resume before restart, failure=%s', async (resumeFailure) => {

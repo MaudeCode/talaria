@@ -492,7 +492,7 @@ describe('server-classified session sources (TAL-310)', () => {
     }
   })
 
-  it('flags a CLI row access provisional until its detail claims it (TAL-2508)', async () => {
+  it('flags an unclaimed CLI row access provisional in the list (TAL-2508)', async () => {
     expect((await rowsOf('/api/sessions')).find((r) => r.session_id === 'chat-cli')).toMatchObject({ source_kind: 'cli', access_provisional: true })
   })
 

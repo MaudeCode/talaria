@@ -932,7 +932,7 @@ export const toolsRouter = os.router({
       ])
       rememberCatalogNames(home(ctx), catalog.value?.connectors ?? [])
       // TAL-2199: the page waits briefly for the logos it shows inline; one still loading shows the connector icon.
-      await Promise.race([rememberConnectorLogos(catalog.value?.connectors ?? [], ctx.deps.fetch), new Promise((resolve) => setTimeout(resolve, 2000).unref())])
+      await Promise.race([rememberConnectorLogos(catalog.value?.connectors ?? []), new Promise((resolve) => setTimeout(resolve, 2000).unref())])
       const page = connectorsPage(catalog.value?.connectors ?? [], accounts.value?.accounts ?? [], policy.value, policy.error,
         catalog.signInRequired || accounts.signInRequired || policy.signInRequired)
       // Accounts has already recorded native sightings, including connections made outside Web.

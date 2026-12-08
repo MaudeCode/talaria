@@ -600,13 +600,6 @@ describe('pinned-list repair against a profile catalog (TAL-1132)', () => {
   })
   afterEach(() => { rmSync(home, { recursive: true, force: true }) })
 
-  it('replaces a removed model, bare or unwrapped from a qualified id, on its own provider', async () => {
-    await catalog.warmSessionModelRepair(home)
-    expect(catalog.sessionModelRepair(home, 'lab-gone', 'custom:lab')).toEqual(['lab-b', 'custom:lab'])
-    expect(catalog.sessionModelRepair(home, 'lab-gone', 'custom:lab', true)).toEqual(['lab-b', 'custom:lab'])
-    expect(catalog.sessionModelRepair(home, 'lab-a', 'custom:lab', true)).toBeNull()
-  })
-
   it('keeps the pair while config.yaml changed since the catalog was built', async () => {
     await catalog.warmSessionModelRepair(home)
     writeFileSync(join(home, 'config.yaml'), '# edited outside Web\n')

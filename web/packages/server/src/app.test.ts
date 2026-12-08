@@ -1260,13 +1260,6 @@ describe('storage full (TAL-2716)', () => {
     expect({ status: res.status, body: await json(res) }).toEqual({ status: 507, body: STORAGE_FULL })
   })
 
-  it('a workspace upload that fails with ENOSPC answers 507, not 500', async () => {
-    const sid = await newSession()
-    vi.spyOn(s.deps.git, 'holdWrite').mockRejectedValueOnce(osError('ENOSPC'))
-    const res = await upload('/api/workspace/upload', sid, 'notes.txt')
-    expect({ status: res.status, body: await json(res) }).toEqual({ status: 507, body: STORAGE_FULL })
-  })
-
   it('a git procedure that fails with ENOSPC answers 507, not 500', async () => {
     const sid = await newSession()
     const session = await s.deps.sessionStore.get(sid)

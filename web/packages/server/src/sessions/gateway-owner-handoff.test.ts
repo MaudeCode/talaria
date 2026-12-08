@@ -55,28 +55,22 @@ describe('native owner handoff (TAL-2641)', () => {
     expect(calls()).toHaveLength(1)
   })
 
-  it('words a durable-work refusal as the owner gave it and leaves the chat requestable once settled', async () => {
-    answer = () => ({ state: 'attached', ...bare, handoff: record({ outcome: 'refused', refusal: 'unknown_execution' }) })
-    expect(await handoff({ session_id: sid, action: 'request', platform: 'telegram' })).toEqual(views.refused)
-  })
-
   it('leaves a handoff the gateway claimed to the gateway when a cancel arrives late', async () => {
     answer = () => ({ state: 'attached', ...bare, handoff: record({ outcome: 'not_pending', state: 'running', platform: 'telegram' }) })
     expect(await handoff({ session_id: sid, action: 'cancel' })).toEqual(views.not_pending)
     expect(calls().map((p) => p.action)).toEqual(['handoff_fail'])
   })
 
-  it('shows the gateway failure and offers the request again', async () => {
-    answer = () => ({ state: 'attached', ...bare, handoff: record({ state: 'failed', platform: 'telegram', error: "platform 'telegram' is not active in this gateway" }) })
-    expect(await handoff({ session_id: sid, action: 'read' })).toEqual(views.failed)
-  })
-
+  // A durable-work refusal is worded as the owner gave it and a gateway failure offers the request again; an owner that
+  // cannot deliver a handoff offers no request.
   it.each([
-    [{ state: 'incompatible' as const, ...bare, reason: 'owner_handoff_unsupported' }, 'unsupported' as const],
-    [{ state: 'attached' as const, ...bare, handoff: record({ destinations: [] }) }, 'no_destination' as const],
-  ])('offers no request when the owner cannot deliver one (%#)', async (result, reason) => {
+    ['refused' as const, { state: 'attached' as const, ...bare, handoff: record({ outcome: 'refused', refusal: 'unknown_execution' }) }, 'request'],
+    ['failed' as const, { state: 'attached' as const, ...bare, handoff: record({ state: 'failed', platform: 'telegram', error: "platform 'telegram' is not active in this gateway" }) }, 'read'],
+    ['unsupported' as const, { state: 'incompatible' as const, ...bare, reason: 'owner_handoff_unsupported' }, 'read'],
+    ['no_destination' as const, { state: 'attached' as const, ...bare, handoff: record({ destinations: [] }) }, 'read'],
+  ])('shows %s from the owner answer', async (view, result, action) => {
     answer = () => result
-    expect(await handoff({ session_id: sid, action: 'read' })).toEqual(views[reason])
+    expect(await handoff({ session_id: sid, action, ...(action === 'request' ? { platform: 'telegram' } : {}) })).toEqual(views[view])
   })
 
   it('reaches no owner for a chat without one or a malformed request', async () => {

@@ -25,15 +25,9 @@ const defaults: Reader = (key) => DISPLAY_SETTING_DEFAULTS[key]
  * a test process boots several, and one closing hands the switches back to the server before it.
  */
 const readers = new Map<object, Reader>()
-let stub: Reader | null = null
 
 /** A server's settings store reader; a key it cannot read falls back to its default. */
 export function readDisplaySettings(owner: object, reader: Reader): void { readers.delete(owner); readers.set(owner, reader) }
 export function releaseDisplaySettings(owner: object): void { readers.delete(owner) }
 
-export const displaySetting = (key: DisplaySetting): boolean => (stub ?? [...readers.values()].at(-1) ?? defaults)(key)
-
-/** Tests without a server: the switches `overrides` names, every other at its default; `{}` restores the defaults. */
-export function stubDisplaySettings(overrides: Partial<Record<DisplaySetting, boolean>>): void {
-  stub = Object.keys(overrides).length ? (key) => overrides[key] ?? DISPLAY_SETTING_DEFAULTS[key] : null
-}
+export const displaySetting = (key: DisplaySetting): boolean => ([...readers.values()].at(-1) ?? defaults)(key)

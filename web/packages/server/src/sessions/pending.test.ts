@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { stubDisplaySettings } from './display-settings.js'
+import { stubDisplaySettings } from '../test/display-settings.js'
 import { SessionEventBus } from './events.js'
 import { PendingPrompts, type PendingSubscriber } from './pending.js'
 

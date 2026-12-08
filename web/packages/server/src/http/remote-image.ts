@@ -100,12 +100,12 @@ export const relaySlot = fetchSlots(8)
  * A catalog logo as a `data:` URL, fetched once per URL; null when it is not an allowed image within the cap. At most
  * `LOGO_FETCHES` run at once. An SVG shown through `<img>` runs no script and loads nothing else.
  */
-export function inlineRemoteImage(url: string, fetchImpl?: typeof fetch): Promise<string | null> {
+export function inlineRemoteImage(url: string): Promise<string | null> {
   let pending = inlined.get(url)
   if (!pending) {
     pending = logoSlot(async () => {
       try {
-        const image = await fetchRemoteImage(url, { types: LOGO_TYPES, maxBytes: MAX_LOGO_BYTES, signal: AbortSignal.timeout(10_000), ...(fetchImpl ? { fetch: fetchImpl } : {}) })
+        const image = await fetchRemoteImage(url, { types: LOGO_TYPES, maxBytes: MAX_LOGO_BYTES, signal: AbortSignal.timeout(10_000) })
         return `data:${image.type};base64,${image.body.toString('base64')}`
       } catch { return null }
     })

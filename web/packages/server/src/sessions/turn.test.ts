@@ -5,7 +5,7 @@ import type { SidecarParams, SidecarResultInput } from '@maudecode/talaria-web-c
 import { FakeSidecar } from '../sidecar/fake.js'
 import { bootTestServer } from '../test/harness.js'
 import { rememberConnectorLogos } from './tool-display.js'
-import { LOGO_DATA_URL, logoFetch } from '../test/logo-host.js'
+import { LOGO_DATA_URL, withGlobalFetch } from '../test/logo-host.js'
 import { walkSkillFiles } from '../tools/skills.js'
 import { classifyProviderError } from './turn.js'
 import { mergeDisplayMessagesAfterAgentResult } from './merge.js'
@@ -415,7 +415,7 @@ describe('connector call logos (TAL-2330)', () => {
         { role: 'assistant', content: 'answer' }] }
     })
     // TAL-2199: the logo host is fake; inlining caches by URL, so the turn's catalog read reuses this fetch.
-    await rememberConnectorLogos([{ slug: 'logo-seed', logo_url: 'https://logos.example/gmail.svg' }], logoFetch)
+    await withGlobalFetch(() => rememberConnectorLogos([{ slug: 'logo-seed', logo_url: 'https://logos.example/gmail.svg' }]))
     const server = await bootTestServer({ sidecar })
     try {
       const session = await server.deps.sessionStore.newSession()

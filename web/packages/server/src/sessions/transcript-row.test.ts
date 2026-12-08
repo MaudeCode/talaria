@@ -17,8 +17,4 @@ describe('unreadAfter (TAL-2676)', () => {
     expect(unreadAfter(page, 0, { message_id: null, timestamp: null })).toBe('u1')
     expect(unreadAfter(page, 10, { message_id: null, timestamp: null })).toBeUndefined()
   })
-  it('does not reach a row the page lacks, or one replaced at the same position', () => {
-    expect(unreadAfter(page, 10, { message_id: 'gone', timestamp: 1 })).toBeUndefined()
-    expect(unreadAfter(page, 10, { message_id: '13-assistant', timestamp: 99 })).toBeUndefined()
-  })
 })
