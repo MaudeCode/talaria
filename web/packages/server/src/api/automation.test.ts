@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { request } from 'node:http'
 import { deflateRawSync } from 'node:zlib'
 import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest'
+import type { SidecarResultInput } from '@maudecode/talaria-web-contracts'
 import { FakeSidecar } from '../sidecar/fake.js'
 import { SidecarError } from '../sidecar/client.js'
 import { bootTestServer, type SseFrame, type TestServer, openStateDb, freshCronListingsPerTest } from '../test/harness.js'
@@ -626,8 +627,14 @@ describe('crons, kanban, extensions, terminal', () => {
     expect(stats.column_order).toBeUndefined()
 
     // Every board says whether it can be removed; the default board and an archived one (TAL-795) cannot.
-    sidecar.respond('kanban.boards', () => ({ boards: [{ slug: 'default', name: 'Default', is_current: true, counts: {}, total: 0 }, { slug: 'ops', name: 'Ops', is_current: false, counts: {}, total: 0 }, { slug: 'old', name: 'Old', archived: true, is_current: false, counts: {}, total: 0 }], current: 'default', read_only: false }))
-    expect(((await json(await s.get('/api/kanban/boards?include_archived=1'))).boards as Json[]).map((b) => [b.slug, b.removable])).toEqual([['default', false], ['ops', true], ['old', false]])
+    // The shared fixture pins both views the App renders: its boards and a laned board (TAL-2996).
+    const views = JSON.parse(readFileSync(new URL('../../../../../contracts/fixtures/kanban-board-view.json', import.meta.url), 'utf8')) as { boards: { agent: SidecarResultInput<'kanban.boards'>; view: Json }; laned_board: { agent: SidecarResultInput<'kanban.board'>; view: Json } }
+    sidecar.respond('kanban.boards', () => views.boards.agent)
+    const boards = await json(await s.get('/api/kanban/boards?include_archived=1'))
+    expect((boards.boards as Json[]).map((b) => [b.slug, b.removable])).toEqual([['default', false], ['ops', true], ['old', false]])
+    expect(boards).toEqual(views.boards.view)
+    sidecar.respond('kanban.board', () => views.laned_board.agent)
+    expect(await json(await s.get('/api/kanban/board'))).toEqual(views.laned_board.view)
 
     // A board created with only a name gets its slug from the server.
     sidecar.respond('kanban.create_board', (params) => ({ board: { slug: String((params.board_spec as Json).slug) }, current: 'x', read_only: false }))

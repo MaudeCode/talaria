@@ -20,19 +20,6 @@ public struct KanbanStatus: Equatable, Hashable, Sendable {
     }
 }
 
-public struct KanbanCompatibilityReport: Equatable, Sendable {
-    let board: KanbanBoard
-    let warnings: [KanbanCompatibilityWarning]
-
-    public var isPartial: Bool { !warnings.isEmpty }
-}
-
-enum KanbanCompatibilityWarning: Equatable, Sendable {
-    case readOnly
-    case writeCapabilityUnavailable
-    case unsupportedStatus(String)
-}
-
 public enum KanbanContractViolation: Error, Equatable, LocalizedError, Sendable {
     case missingConfigurationColumns
     case missingCurrentBoard
@@ -55,60 +42,29 @@ public enum KanbanResponseError: Error, Equatable, LocalizedError, Sendable {
     }
 }
 
-public enum KanbanCompatibilityValidator {
-    public static func validate(
-        configuration: KanbanConfiguration,
-        boardsResponse: KanbanBoardsResponse,
-        snapshot: KanbanBoardSnapshot
-    ) throws -> KanbanCompatibilityReport {
-        let currentBoardSlug = try nonEmpty(boardsResponse.current, missing: .missingCurrentBoard)
-        return try validate(
-            configuration: configuration,
-            boardsResponse: boardsResponse,
-            boardSlug: currentBoardSlug,
-            snapshot: snapshot
-        )
-    }
-
+/// Rejects a Board response missing what the Board screen needs; anything else the server sends is shown as is.
+public enum KanbanBoardValidator {
     public static func validate(
         configuration: KanbanConfiguration,
         boardsResponse: KanbanBoardsResponse,
         boardSlug: String,
         snapshot: KanbanBoardSnapshot
-    ) throws -> KanbanCompatibilityReport {
-        let configuredStatuses = try nonEmptyValues(configuration.columns, missing: .missingConfigurationColumns)
+    ) throws {
+        _ = try nonEmptyValues(configuration.columns, missing: .missingConfigurationColumns)
         let selectedBoardSlug = try nonEmpty(boardSlug, missing: .missingBoardIdentity)
-        let boards = boardsResponse.boards ?? []
-        guard let board = boards.first(where: { normalized($0.slug) == selectedBoardSlug }) else {
+        guard (boardsResponse.boards ?? []).contains(where: { normalized($0.slug) == selectedBoardSlug }) else {
             throw KanbanContractViolation.missingBoardIdentity
         }
         guard snapshot.changed == true, let columns = snapshot.columns, !columns.isEmpty else {
             throw KanbanContractViolation.missingBoardSnapshot
         }
-
-        var warnings: [KanbanCompatibilityWarning] = []
-        if configuration.readOnly == true || boardsResponse.readOnly == true || snapshot.readOnly == true {
-            warnings.append(.readOnly)
-        }
-        if configuration.readOnly == nil || boardsResponse.readOnly == nil || snapshot.readOnly == nil {
-            warnings.append(.writeCapabilityUnavailable)
-        }
-
         for column in columns {
-            let status = try nonEmpty(column.name, missing: .missingColumnStatus)
+            _ = try nonEmpty(column.name, missing: .missingColumnStatus)
             for card in column.cards ?? [] {
                 _ = try nonEmpty(card.cardID, missing: .missingCardIdentity)
-                let cardStatus = try nonEmpty(card.status?.rawValue, missing: .missingCardStatus)
-                if !configuredStatuses.contains(cardStatus), !warnings.contains(.unsupportedStatus(cardStatus)) {
-                    warnings.append(.unsupportedStatus(cardStatus))
-                }
-            }
-            if !configuredStatuses.contains(status), !warnings.contains(.unsupportedStatus(status)) {
-                warnings.append(.unsupportedStatus(status))
+                _ = try nonEmpty(card.status?.rawValue, missing: .missingCardStatus)
             }
         }
-
-        return KanbanCompatibilityReport(board: board, warnings: warnings)
     }
 
     private static func nonEmptyValues(

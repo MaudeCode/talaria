@@ -109,53 +109,7 @@ final class KanbanCardEditorStateTests: XCTestCase {
         ))
     }
 
-    func testMissingCreateEndpointReportsOnlyCreateCapabilityUnavailable() async {
-        let client = CardEditorClient(createResults: [
-            .failure(APIError.http(
-                statusCode: 404,
-                body: #"{"error":"Unknown Kanban endpoint; refresh the client"}"#
-            ))
-        ])
-        var unavailable: [KanbanWriteCapability] = []
-        let state = KanbanCardEditorState(
-            mode: .create,
-            board: "main",
-            client: client,
-            onCapabilityUnavailable: { unavailable.append($0) }
-        )
-        state.title = "Release evidence"
 
-        await state.save(allowsMutation: true)
-
-        XCTAssertEqual(state.submission, .failed)
-        XCTAssertEqual(unavailable, [.createCard])
-    }
-
-    func testMissingEditEndpointReportsOnlyEditCapabilityUnavailable() async {
-        let client = CardEditorClient(
-            editResults: [
-                .failure(APIError.http(
-                    statusCode: 404,
-                    body: #"{"error":"Unknown Kanban endpoint; refresh the client"}"#
-                ))
-            ],
-            detailResults: [.success(.baseline)]
-        )
-        var unavailable: [KanbanWriteCapability] = []
-        let state = KanbanCardEditorState(
-            mode: .edit(cardID: "CARD-1"),
-            board: "main",
-            client: client,
-            card: .baseline,
-            onCapabilityUnavailable: { unavailable.append($0) }
-        )
-        state.title = "Release evidence"
-
-        await state.save(allowsMutation: true)
-
-        XCTAssertEqual(state.submission, .failed)
-        XCTAssertEqual(unavailable, [.editCard])
-    }
 
     func testAmbiguousCreateReconcilesPresentAbsentAndUncertainWithoutBlindRetry() async {
         let lost = APIError.network(underlying: URLError(.networkConnectionLost))

@@ -21,7 +21,7 @@ public struct KanbanFiltersDraft: Sendable {
             || tenant != model.selectedTenant
             || includesArchived != model.includeArchived
             || onlyMine != model.onlyMine
-        model.groupByProfile = groupsByProfile
+        if groupsByProfile != model.groupByProfile { await model.setGroupByProfile(groupsByProfile) }
         guard serverFiltersChanged else { return }
         await model.applyFilters(
             profile: profile,

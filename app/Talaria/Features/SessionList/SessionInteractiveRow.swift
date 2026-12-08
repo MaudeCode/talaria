@@ -54,7 +54,6 @@ struct SessionInteractiveRow: View, Equatable {
         var isViewingCachedData: Bool
         var isSelectingSessions: Bool
         var isPicked: Bool
-        var supportsBulkActions: Bool
         var isPerformingBulkAction: Bool
     }
 
@@ -75,7 +74,6 @@ struct SessionInteractiveRow: View, Equatable {
             isViewingCachedData: viewModel.isViewingCachedData,
             isSelectingSessions: viewModel.isSelectingSessions,
             isPicked: viewModel.isSelectingSessions && viewModel.isSelected(session),
-            supportsBulkActions: viewModel.supportsBulkActions,
             isPerformingBulkAction: viewModel.isPerformingBulkAction
         )
     }
@@ -140,7 +138,7 @@ struct SessionInteractiveRow: View, Equatable {
     }
 
     private var canEnterSelection: Bool {
-        rowStyle == .sidebar && state.supportsBulkActions && !state.isSelectingSessions
+        rowStyle == .sidebar && !state.isSelectingSessions
     }
 
     private var selectionIsDisabled: Bool { state.isViewingCachedData || state.isPerformingBulkAction }

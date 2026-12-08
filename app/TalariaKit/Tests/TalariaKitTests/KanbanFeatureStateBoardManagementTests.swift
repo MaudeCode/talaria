@@ -89,7 +89,7 @@ extension KanbanFeatureStateTests {
         XCTAssertTrue(state.requiresBoardSelection)
     }
 
-    func testRemovedBoardReloadPreservesPartialCompatibilityAndDisplayName() async {
+    func testRemovedBoardReloadPreservesDisplayName() async {
         let client = BoardManagementClient(boardsResponses: [
             .success(mutationDecode(
                 #"{"boards":[{"slug":"main","name":"Main"},{"slug":"release","name":"Release"}],"current":"main","read_only":false}"#
@@ -104,13 +104,12 @@ extension KanbanFeatureStateTests {
 
         await state.load()
 
-        XCTAssertEqual(state.state, .partial)
-        XCTAssertEqual(state.report?.warnings, [.unsupportedStatus("future")])
+        XCTAssertEqual(state.state, .compatible)
         XCTAssertNil(state.selectedBoardSlug)
         XCTAssertEqual(state.boardSelectionNotice?.boardName, "Release")
     }
 
-    func testPartialBoardContractDisablesBoardManagement() async {
+    func testBoardsWithoutReadOnlyDisableBoardManagement() async {
         let client = BoardManagementClient(boardsResponses: [
             .success(mutationDecode(
                 #"{"boards":[{"slug":"main","name":"Main"}],"current":"main"}"#
@@ -119,7 +118,6 @@ extension KanbanFeatureStateTests {
         let state = KanbanFeatureState(server: URL(string: "https://example.test")!, defaults: defaults, client: client)
         await state.load()
 
-        XCTAssertEqual(state.state, .partial)
         XCTAssertFalse(state.canManageBoards)
         await state.createBoard(KanbanCreateBoardRequest(
             slug: "release",
@@ -209,7 +207,7 @@ extension KanbanFeatureStateTests {
         await rebuilt.refresh()
 
         XCTAssertEqual(rebuilt.selectedBoardSlug, "release")
-        XCTAssertEqual(rebuilt.report?.board.slug, "release")
+        XCTAssertEqual(rebuilt.selectedBoard?.slug, "release")
         XCTAssertEqual(rebuilt.sharedActiveBoardSlug, "main")
         let boardRequests = await client.boardRequests().map(\.board)
         XCTAssertEqual(boardRequests, ["release", "release"])
@@ -405,13 +403,13 @@ extension KanbanFeatureStateTests {
     func testEditActivateAndArchiveReconcileTheBoardCollection() async {
         let client = BoardManagementClient(boardsResponses: [
             .success(mutationDecode(
-                #"{"boards":[{"slug":"default","name":"Default"},{"slug":"release","name":"Old"}],"current":"default","read_only":false}"#
+                #"{"boards":[{"slug":"default","name":"Default"},{"slug":"release","name":"Old","removable":true}],"current":"default","read_only":false}"#
             )),
             .success(mutationDecode(
-                ##"{"boards":[{"slug":"default","name":"Default"},{"slug":"release","name":"Release","description":"","icon":"🚀","color":"#00AAFF"}],"current":"default","read_only":false}"##
+                ##"{"boards":[{"slug":"default","name":"Default"},{"slug":"release","name":"Release","description":"","icon":"🚀","color":"#00AAFF","removable":true}],"current":"default","read_only":false}"##
             )),
             .success(mutationDecode(
-                ##"{"boards":[{"slug":"default","name":"Default"},{"slug":"release","name":"Release","description":"","icon":"🚀","color":"#00AAFF"}],"current":"release","read_only":false}"##
+                ##"{"boards":[{"slug":"default","name":"Default"},{"slug":"release","name":"Release","description":"","icon":"🚀","color":"#00AAFF","removable":true}],"current":"release","read_only":false}"##
             )),
             .success(mutationDecode(
                 #"{"boards":[{"slug":"default","name":"Default"}],"current":"default","read_only":false}"#
@@ -445,64 +443,7 @@ extension KanbanFeatureStateTests {
         XCTAssertEqual(archiveRequest?.slug, "release")
     }
 
-    func testMissingBoardManagementEndpointDisablesOnlyThatCapabilityUntilReload() async {
-        let missingEndpoint = APIError.http(
-            statusCode: 404,
-            body: #"{"error":"Unknown Kanban endpoint; refresh the client"}"#
-        )
-        let client = BoardManagementClient(
-            boardsResponses: [
-                .success(KanbanFixtures.boards),
-                .success(KanbanFixtures.boards)
-            ],
-            createResult: .failure(missingEndpoint),
-            boardSnapshot: KanbanFixtures.snapshot
-        )
-        let state = KanbanFeatureState(
-            server: URL(string: "https://capability.example.test")!,
-            defaults: defaults,
-            client: client
-        )
 
-        await state.load()
-        await state.createBoard(KanbanCreateBoardRequest(
-            slug: "release",
-            name: "Release",
-            description: "",
-            icon: "",
-            color: ""
-        ))
-
-        XCTAssertEqual(state.state, .partial)
-        XCTAssertEqual(state.unavailableWriteCapabilities, [.boardManagement])
-        XCTAssertFalse(state.canManageBoards)
-        XCTAssertTrue(state.canCreateCards)
-        XCTAssertTrue(state.canUseCardWorkflow)
-
-        await state.load()
-
-        XCTAssertEqual(state.state, .compatible)
-        XCTAssertTrue(state.unavailableWriteCapabilities.isEmpty)
-        XCTAssertTrue(state.canManageBoards)
-    }
-
-    func testCapabilityDetectionDoesNotConfuseMissingEntitiesWithMissingEndpoints() {
-        XCTAssertTrue(KanbanEndpointCompatibility.isMissingCapability(
-            APIError.http(statusCode: 405, body: nil)
-        ))
-        XCTAssertTrue(KanbanEndpointCompatibility.isMissingCapability(
-            APIError.http(
-                statusCode: 404,
-                body: #"{"error":"Unknown Kanban endpoint; refresh the client"}"#
-            )
-        ))
-        XCTAssertFalse(KanbanEndpointCompatibility.isMissingCapability(
-            APIError.http(statusCode: 404, body: #"{"error":"task not found"}"#)
-        ))
-        XCTAssertFalse(KanbanEndpointCompatibility.isMissingCapability(
-            APIError.http(statusCode: 404, body: nil)
-        ))
-    }
 
 }
 

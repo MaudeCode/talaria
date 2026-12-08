@@ -15,10 +15,6 @@ public final class WorkspaceRegistryViewModel {
     public private(set) var errorMessage: String?
     private(set) var lastError: Error?
 
-    /// Set when a management route returns 404 — a future server release may
-    /// drop these undocumented routes; the UI then explains instead of crashing.
-    public private(set) var managementUnavailable = false
-
     /// True once any mutation succeeded, so the presenting picker knows to
     /// refresh its own copy of the registry on dismiss.
     public private(set) var didMutateRegistry = false
@@ -225,8 +221,5 @@ public final class WorkspaceRegistryViewModel {
     private func record(_ error: Error) {
         lastError = error
         errorMessage = error.localizedDescription
-        if case APIError.http(let statusCode, _) = error, statusCode == 404 {
-            managementUnavailable = true
-        }
     }
 }

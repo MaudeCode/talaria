@@ -50,9 +50,6 @@ public final class SessionListViewModel {
     public private(set) var sessions: [SessionSummary] = [] {
         didSet {
             invalidateSessionPresentation()
-            // Every sidebar row reads this; writing it only when it flips keeps a list update from re-running them all.
-            let supportsBulkActions = sessions.contains { $0.canDelete != nil }
-            if supportsBulkActions != self.supportsBulkActions { self.supportsBulkActions = supportsBulkActions }
         }
     }
     /// The live streams the user stopped from a run card (TAL-1460). Their rows show the run stopped until the server's
@@ -1084,10 +1081,6 @@ public final class SessionListViewModel {
     static let bulkActionLimit = 200
 
     public var selectedSessionCount: Int { selectedSessionsByID.count }
-
-    /// ponytail: old-server fallback (TAL-627). A server that ships `can_delete` also serves
-    /// `/api/sessions/bulk`; delete this check once every supported server does.
-    public private(set) var supportsBulkActions = false
 
     public func isSelected(_ session: SessionSummary) -> Bool {
         guard let sessionId = Self.nonEmpty(session.sessionId) else { return false }

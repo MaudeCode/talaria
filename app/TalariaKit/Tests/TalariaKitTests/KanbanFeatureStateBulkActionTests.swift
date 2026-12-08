@@ -166,41 +166,6 @@ extension KanbanFeatureStateTests {
         XCTAssertEqual(Set(detailRequests), ["CARD-1", "CARD-2"])
     }
 
-    func testMissingBulkEndpointDisablesOnlyBulkActionsAfterReconciliation() async throws {
-        let client = BulkActionClient(
-            boardSnapshots: [
-                bulkSnapshot(firstStatus: "todo", secondStatus: "todo"),
-                bulkSnapshot(firstStatus: "todo", secondStatus: "todo")
-            ],
-            bulkResponses: [],
-            detailResults: [
-                "CARD-1": [
-                    .success(mutationDecode(#"{"task":{"id":"CARD-1","status":"todo"}}"#))
-                ]
-            ],
-            bulkError: APIError.http(
-                statusCode: 404,
-                body: #"{"error":"Unknown Kanban endpoint; refresh the client"}"#
-            )
-        )
-        let state = KanbanFeatureState(
-            server: URL(string: "https://bulk-capability.example.test")!,
-            defaults: defaults,
-            client: client
-        )
-        await state.load()
-        let card = try XCTUnwrap(state.allCards.first { $0.cardID == "CARD-1" })
-        state.beginSelectingCards()
-        state.toggleCardSelection(card)
-
-        await state.performBulkAction(.changeStatus("done"))
-
-        XCTAssertEqual(state.state, .partial)
-        XCTAssertEqual(state.unavailableWriteCapabilities, [.bulkActions])
-        XCTAssertFalse(state.canUseBulkActions)
-        XCTAssertTrue(state.canUseCardWorkflow)
-        XCTAssertTrue(state.canCreateCards)
-    }
 
     func testBulkReconciliationFetchesCardDetailsConcurrently() async throws {
         let client = BulkActionClient(

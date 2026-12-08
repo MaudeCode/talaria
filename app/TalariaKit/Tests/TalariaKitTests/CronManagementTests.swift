@@ -1174,7 +1174,6 @@ final class CronManagementViewModelTests: APIClientTestCase {
         XCTAssertEqual(viewModel.runs.first?.filename, "run-0.md", "History must keep the server's newest-first order.")
         XCTAssertEqual(viewModel.runsTotal, 45)
         XCTAssertTrue(viewModel.hasMoreRuns)
-        XCTAssertTrue(viewModel.isHistorySupported)
 
         await viewModel.loadRunHistory()
         XCTAssertEqual(viewModel.runs.count, 38)
@@ -1219,7 +1218,6 @@ final class CronManagementViewModelTests: APIClientTestCase {
         XCTAssertEqual(viewModel.outputs.count, 1, "Recent output must survive a history failure.")
         XCTAssertNil(viewModel.errorMessage)
         XCTAssertNotNil(viewModel.runsErrorMessage)
-        XCTAssertTrue(viewModel.isHistorySupported)
         XCTAssertTrue(viewModel.runs.isEmpty)
 
         await viewModel.loadRunHistory(reset: true)
@@ -1293,36 +1291,6 @@ final class CronManagementViewModelTests: APIClientTestCase {
         XCTAssertEqual(requestedOffsets.values, ["0", "0", "0"], "Retrying a failed refresh must request the first page again.")
     }
 
-    @MainActor
-    func testTaskDetailViewModelUnsupportedHistoryDegradesToRecentOutput() async throws {
-        let client = makeClient { request in
-            switch request.url?.path {
-            case "/api/crons/output":
-                return apiTestJSONResponse(#"{"outputs": [{"filename": "latest.md", "content": "recent"}]}"#, for: request)
-            case "/api/crons/delivery-options":
-                return apiTestJSONResponse(#"{"platforms": []}"#, for: request)
-            case "/api/crons/history":
-                return apiTestJSONResponse(#"{"error": "not found"}"#, statusCode: 404, for: request)
-            default:
-                XCTFail("Unexpected request: \(request.url?.path ?? "nil")")
-                return apiTestJSONResponse("{}", for: request)
-            }
-        }
-        let viewModel = TaskDetailViewModel(
-            job: try decodeCronJob(#"{"id": "job123", "name": "Digest"}"#),
-            runningElapsed: nil,
-            server: try XCTUnwrap(URL(string: "https://example.test")),
-            client: client
-        )
-
-        await viewModel.load()
-
-        XCTAssertEqual(viewModel.outputs.count, 1)
-        XCTAssertFalse(viewModel.isHistorySupported)
-        XCTAssertNil(viewModel.runsErrorMessage)
-        XCTAssertNil(viewModel.errorMessage)
-        XCTAssertNil(viewModel.lastError)
-    }
 
     @MainActor
     func testTaskDetailViewModelRefreshFencesStaleHistoryPageAndRunOutput() async throws {

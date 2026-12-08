@@ -280,7 +280,7 @@ extension KanbanFeatureStateTests {
         XCTAssertEqual(previewState.dispatcherAvailability, .available)
     }
 
-    func testDispatcherRefusalIncompatibilityPartialCapabilityAndOfflineStayDistinct() async {
+    func testDispatcherRefusalMissingWriteFlagAndOfflineStayDistinct() async {
         let refusalClient = DispatcherClient(
             dispatchResults: [.failure(APIError.http(statusCode: 409, body: nil))]
         )
@@ -292,30 +292,17 @@ extension KanbanFeatureStateTests {
         await refusal.load()
         await refusal.runDispatcher()
         XCTAssertEqual(refusal.dispatchState?.phase, .refused)
-        XCTAssertFalse(refusal.dispatcherCapabilityIsIncompatible)
+        XCTAssertEqual(refusal.dispatcherAvailability, .available)
 
-        let incompatibleClient = DispatcherClient(
-            dispatchResults: [.failure(APIError.http(statusCode: 404, body: nil))]
-        )
-        let incompatible = KanbanFeatureState(
-            server: URL(string: "https://old.example.test")!,
+        let statsFailureClient = DispatcherClient(statsError: KanbanResponseError.nonJSONContentType)
+        let statsFailure = KanbanFeatureState(
+            server: URL(string: "https://stats.example.test")!,
             defaults: defaults,
-            client: incompatibleClient
+            client: statsFailureClient
         )
-        await incompatible.load()
-        await incompatible.previewDispatch()
-        XCTAssertEqual(incompatible.dispatchState?.phase, .refused)
-        XCTAssertEqual(incompatible.dispatcherAvailability, .incompatible)
-
-        let partialClient = DispatcherClient(statsError: KanbanResponseError.nonJSONContentType)
-        let partial = KanbanFeatureState(
-            server: URL(string: "https://partial.example.test")!,
-            defaults: defaults,
-            client: partialClient
-        )
-        await partial.load()
-        XCTAssertEqual(partial.state, .partial)
-        XCTAssertEqual(partial.dispatcherAvailability, .available)
+        await statsFailure.load()
+        XCTAssertEqual(statsFailure.state, .compatible)
+        XCTAssertEqual(statsFailure.dispatcherAvailability, .available)
 
         let missingWriteCapability = DispatcherClient(
             configuration: mutationDecode(
@@ -328,7 +315,7 @@ extension KanbanFeatureStateTests {
             client: missingWriteCapability
         )
         await unavailable.load()
-        XCTAssertEqual(unavailable.state, .partial)
+        XCTAssertEqual(unavailable.state, .compatible)
         XCTAssertEqual(unavailable.dispatcherAvailability, .incompatible)
 
         let offlineClient = DispatcherClient(

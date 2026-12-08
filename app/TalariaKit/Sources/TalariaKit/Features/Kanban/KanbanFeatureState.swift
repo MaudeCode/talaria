@@ -13,7 +13,6 @@ public final class KanbanFeatureState {
 
     let server: URL
     public private(set) var state: KanbanCompatibilityState = .idle
-    private(set) var report: KanbanCompatibilityReport?
     public private(set) var configuration: KanbanConfiguration?
     public private(set) var boards: [KanbanBoard] = []
     public private(set) var snapshot: KanbanBoardSnapshot?
@@ -22,8 +21,6 @@ public final class KanbanFeatureState {
     private var snapshotRequest: KanbanBoardRequest?
     private(set) var stats: KanbanStats?
     private(set) var assigneeHistory: KanbanAssigneeHistory?
-    private(set) var capabilityWarnings: Set<KanbanReadCapabilityWarning> = []
-    public private(set) var unavailableWriteCapabilities: Set<KanbanWriteCapability> = []
     private(set) var isLoading = false
     public private(set) var isRefreshing = false
     public private(set) var refreshFailed = false
@@ -41,16 +38,20 @@ public final class KanbanFeatureState {
     public private(set) var boardMutationState: KanbanBoardMutationState?
     public private(set) var boardSelectionNotice: KanbanBoardSelectionNotice?
     public private(set) var dispatchState: KanbanDispatchState?
-    private(set) var dispatcherCapabilityIsIncompatible = false
 
     public private(set) var selectedBoardSlug: String?
     public var selectedStatus = "triage"
     public var searchText = ""
+    /// The search the Board was last read with; the server matches it (TAL-2996).
+    private var appliedSearch: String?
     var selectedProfile: String?
     var selectedTenant: String?
     var includeArchived = false
     var onlyMine = false
-    public var groupByProfile = false
+    /// The lane switch's choice while its write and the reread that brings the server's lanes are pending.
+    private var laneViewChoice: Bool?
+    private var laneViewWrites = 0
+    public private(set) var laneViewSaveFailed = false
 
     private var activeLoadID: UUID?
     private var activeBoardLoadID: UUID?
@@ -138,7 +139,7 @@ public final class KanbanFeatureState {
     }
 
     public var canAddComments: Bool {
-        canUseWrites && !unavailableWriteCapabilities.contains(.comments)
+        canUseWrites
     }
 
     var canMutateCards: Bool {
@@ -147,28 +148,19 @@ public final class KanbanFeatureState {
             && Set(KanbanCardEditorState.createStatuses).isSubset(of: Set(configuration?.columns ?? []))
     }
 
-    public var canCreateCards: Bool {
-        canMutateCards && !unavailableWriteCapabilities.contains(.createCard)
-    }
+    public var canCreateCards: Bool { canMutateCards }
 
-    public var canEditCards: Bool {
-        canMutateCards && !unavailableWriteCapabilities.contains(.editCard)
-    }
+    public var canEditCards: Bool { canMutateCards }
 
-    var canUseCardWorkflow: Bool {
-        canMutateCards && !unavailableWriteCapabilities.contains(.cardWorkflow)
-    }
+    var canUseCardWorkflow: Bool { canMutateCards }
 
-    public var canUseBulkActions: Bool {
-        canMutateCards && !unavailableWriteCapabilities.contains(.bulkActions)
-    }
+    public var canUseBulkActions: Bool { canMutateCards }
 
     public var canManageBoards: Bool {
         canUseWrites
             && bulkActionPhase == nil
             && activeCardMutationIDs.isEmpty
             && dispatchState?.phase.isInFlight != true
-            && !unavailableWriteCapabilities.contains(.boardManagement)
     }
 
     public var dispatcherAvailability: KanbanDispatcherAvailability {
@@ -184,8 +176,7 @@ public final class KanbanFeatureState {
         if dispatchState?.mode == .run, dispatchState?.phase == .outcomeUncertain {
             return .outcomeUncertain
         }
-        guard !dispatcherCapabilityIsIncompatible,
-              state == .compatible || state == .partial,
+        guard state == .compatible,
               snapshot != nil,
               selectedBoardSlug != nil else {
             return .incompatible
@@ -219,6 +210,10 @@ public final class KanbanFeatureState {
         selectedBoardSlug == nil && !boards.isEmpty
     }
 
+    func canArchiveBoard(_ board: KanbanBoard) -> Bool {
+        canManageBoards && board.removable
+    }
+
     public var selectedCardCount: Int { selectedCardIDs.count }
 
     public var bulkActionsAvailability: KanbanBulkActionsAvailability {
@@ -235,10 +230,9 @@ public final class KanbanFeatureState {
         }
         if isOffline { return .offline }
         if isRefreshing { return .refreshing }
-        guard state == .compatible || state == .partial,
+        guard state == .compatible,
               snapshot != nil,
-              Set(KanbanCardEditorState.createStatuses).isSubset(of: Set(configuration?.columns ?? [])),
-              !unavailableWriteCapabilities.contains(.bulkActions)
+              Set(KanbanCardEditorState.createStatuses).isSubset(of: Set(configuration?.columns ?? []))
         else { return .incompatible }
         guard configuration?.readOnly == false,
               boardsResponse?.readOnly == false,
@@ -307,25 +301,48 @@ public final class KanbanFeatureState {
     }
 
     public var visibleCards: [KanbanCard] {
-        searchMatchedCards.filter { $0.status?.rawValue == selectedStatus }
+        allCards.filter { $0.status?.rawValue == selectedStatus }
     }
 
-    public var groupedVisibleCards: [(profile: String?, cards: [KanbanCard])] {
-        let groups = Dictionary(grouping: visibleCards, by: { normalized($0.assignee) })
-        return groups
-            .map { (profile: $0.key, cards: $0.value) }
-            .sorted {
-                switch ($0.profile, $1.profile) {
-                case (nil, nil): false
-                case (nil, _): true
-                case (_, nil): false
-                case let (left?, right?): left.localizedCaseInsensitiveCompare(right) == .orderedAscending
-                }
-            }
+    /// The Board is grouped into profile lanes when the server's saved view says so (TAL-2996).
+    public var groupByProfile: Bool {
+        laneViewChoice ?? (snapshot?.laneByProfile == true)
+    }
+
+    /// The server's profile lanes holding cards in the selected status, in its order, with each lane's total.
+    public var visibleLanes: [(profile: String?, count: Int, cards: [KanbanCard])] {
+        (snapshot?.lanes ?? []).compactMap { lane in
+            let cards = lane.columns.first { normalized($0.name) == selectedStatus }?.cards ?? []
+            return cards.isEmpty ? nil : (profile: lane.assignee, count: lane.count, cards: cards)
+        }
+    }
+
+    /// Saves the Board view on the server. The switch shows the choice at once; the reread brings the server's lanes
+    /// and settles the choice, and a refused write rolls it back.
+    public func setGroupByProfile(_ enabled: Bool) async {
+        laneViewChoice = enabled
+        laneViewSaveFailed = false
+        laneViewWrites += 1
+        var failure: Error?
+        do {
+            _ = try await client.updateKanbanConfiguration(laneByProfile: enabled)
+        } catch {
+            failure = error
+        }
+        laneViewWrites -= 1
+        if let failure, !isCancellation(failure) {
+            forwardAuthentication(failure)
+            laneViewSaveFailed = true
+            if isDefinitiveWriteFailure(failure), laneViewWrites == 0 { laneViewChoice = nil }
+        }
+        let reread = await refreshBoard(usingCursor: false)
+        if failure != nil, reread, laneViewChoice == nil, snapshot?.laneByProfile == enabled {
+            laneViewSaveFailed = false
+        }
     }
 
     public func statusCount(_ status: String) -> Int {
-        searchMatchedCards.count { $0.status?.rawValue == status }
+        allCards.count { $0.status?.rawValue == status }
     }
 
     /// A card is writable only when the server sent its card policy (TAL-557).
@@ -597,8 +614,6 @@ public final class KanbanFeatureState {
         let previouslySelectedBoardName = selectedBoard?.name
         invalidateBoardMutation()
         invalidateDispatch()
-        dispatcherCapabilityIsIncompatible = false
-        unavailableWriteCapabilities = []
         archiveUndoTask?.cancel()
         archiveUndo = nil
         clearSettledMutationPresentation()
@@ -608,15 +623,14 @@ public final class KanbanFeatureState {
         activeBoardLoadID = nil
         isLoading = true
         refreshFailed = false
+        laneViewSaveFailed = false
         state = .checking
-        report = nil
         configuration = nil
         boards = []
         boardsResponse = nil
         snapshot = nil
         stats = nil
         assigneeHistory = nil
-        capabilityWarnings = []
         defer {
             if activeLoadID == loadID { isLoading = false }
         }
@@ -642,19 +656,17 @@ public final class KanbanFeatureState {
                     KanbanBoardRequest(board: currentBoard)
                 )
                 guard isCurrent(loadID) else { return }
-                let report = try KanbanCompatibilityValidator.validate(
+                try KanbanBoardValidator.validate(
                     configuration: configuration,
                     boardsResponse: boardsResponse,
                     boardSlug: currentBoard,
                     snapshot: validationSnapshot
                 )
-                guard isCurrent(loadID) else { return }
                 self.configuration = configuration
                 self.boardsResponse = boardsResponse
                 boards = availableBoards
                 handleRemovedBoard(previouslySelectedBoardName ?? previouslySelectedBoard)
-                self.report = report
-                state = report.isPartial ? .partial : .compatible
+                state = .compatible
                 isShowingCachedBoard = false
                 return
             }
@@ -667,13 +679,12 @@ public final class KanbanFeatureState {
             )
             guard isCurrent(loadID) else { return }
 
-            let report = try KanbanCompatibilityValidator.validate(
+            try KanbanBoardValidator.validate(
                 configuration: configuration,
                 boardsResponse: boardsResponse,
                 boardSlug: boardToLoad,
                 snapshot: snapshot
             )
-            guard isCurrent(loadID) else { return }
             if selectedBoardSlug != nil, selectedBoardSlug != boardToLoad {
                 resetCardSelection()
             }
@@ -683,19 +694,18 @@ public final class KanbanFeatureState {
             selectedBoardSlug = boardToLoad
             boardSelectionNotice = nil
             self.snapshot = snapshot
+            if laneViewWrites == 0 { laneViewChoice = nil }
             snapshotRequest = KanbanBoardRequest(board: boardToLoad)
             markBoardActivity()
             detailRefreshRevision &+= 1
             liveCursor = max(0, snapshot.latestEventID ?? 0)
-            self.report = report
-            state = report.isPartial ? .partial : .compatible
+            state = .compatible
             isShowingCachedBoard = false
 
             await loadSupplementaryReads(board: boardToLoad, loadID: loadID)
             startLiveUpdatesIfReady()
         } catch is CancellationError {
             guard activeLoadID == loadID, !isShowingCachedBoard else { return }
-            report = nil
             state = .idle
         } catch {
             guard isCurrent(loadID) else { return }
@@ -705,7 +715,6 @@ public final class KanbanFeatureState {
                 refreshFailed = true
                 return
             }
-            report = nil
             state = Self.classify(error)
         }
     }
@@ -723,12 +732,12 @@ public final class KanbanFeatureState {
         let availableBoards = boardsResponse.boards ?? []
         let board = previouslySelectedBoard ?? storedBoardSlug(in: availableBoards) ?? currentBoard
         guard let snapshot = responseCache.entry(ResponseCache.Kind.kanbanBoard(board)).load(KanbanBoardSnapshot.self),
-              let report = try? KanbanCompatibilityValidator.validate(
+              (try? KanbanBoardValidator.validate(
                 configuration: configuration,
                 boardsResponse: boardsResponse,
                 boardSlug: board,
                 snapshot: snapshot
-              )
+              )) != nil
         else { return false }
         self.configuration = configuration
         self.boardsResponse = boardsResponse
@@ -736,8 +745,7 @@ public final class KanbanFeatureState {
         selectedBoardSlug = board
         self.snapshot = snapshot
         snapshotRequest = nil
-        self.report = report
-        state = report.isPartial ? .partial : .compatible
+        state = .compatible
         return true
     }
 
@@ -823,8 +831,6 @@ public final class KanbanFeatureState {
         snapshot = nil
         stats = nil
         assigneeHistory = nil
-        report = nil
-        capabilityWarnings = []
         state = .compatible
         let succeeded = await refreshBoard(usingCursor: false, refreshSupplementary: true)
         if succeeded { startLiveUpdatesIfReady() }
@@ -955,9 +961,8 @@ public final class KanbanFeatureState {
 
     public func archiveBoard(slug: String) async {
         guard let slug = normalizedOptional(slug),
-              slug != "default",
-              boards.contains(where: { normalized($0.slug) == slug }),
-              canManageBoards else { return }
+              let board = boards.first(where: { normalized($0.slug) == slug }),
+              canArchiveBoard(board) else { return }
         await performBoardMutation(kind: .archive(slug: slug)) {
             try await self.client.archiveKanbanBoard(KanbanBoardMutationRequest(slug: slug))
         } intendedResult: { response in
@@ -1034,10 +1039,6 @@ public final class KanbanFeatureState {
             }
             forwardAuthentication(error)
             markOfflineIfNeeded(error)
-            if isDispatcherIncompatible(error) {
-                dispatcherCapabilityIsIncompatible = true
-                updatePartialState()
-            }
             let completedAt = now()
             if isDefinitiveWriteFailure(error) {
                 dispatchState = KanbanDispatchState(
@@ -1189,8 +1190,18 @@ public final class KanbanFeatureState {
         await refreshBoard(usingCursor: false)
     }
 
+    /// Rereads the Board with the typed search; the cards shown stay until the server answers. A read that was
+    /// cancelled or failed is retried, since the cards shown are still those of the last answered search.
+    public func applySearch() async {
+        let query = normalizedOptional(searchText)
+        guard query != appliedSearch || snapshotRequest?.search != query else { return }
+        appliedSearch = query
+        await refreshBoard(usingCursor: false)
+    }
+
     public func clearFilters() async {
         searchText = ""
+        appliedSearch = nil
         selectedProfile = nil
         selectedTenant = nil
         includeArchived = false
@@ -1255,9 +1266,6 @@ public final class KanbanFeatureState {
             onAPIError: onAPIError,
             onDetailLoaded: { [weak self] detail in
                 self?.acknowledgeLoadedCardDetail(detail)
-            },
-            onCapabilityUnavailable: { [weak self] capability in
-                self?.markCapabilityUnavailable(capability)
             }
         )
     }
@@ -1271,10 +1279,7 @@ public final class KanbanFeatureState {
             profileOptions: profileOptions,
             tenantOptions: tenantOptions,
             prerequisiteOptions: allCards.filter { $0.cardID != nil },
-            baselineCards: allCards,
-            onCapabilityUnavailable: { [weak self] capability in
-                self?.markCapabilityUnavailable(capability)
-            }
+            baselineCards: allCards
         )
     }
 
@@ -1292,10 +1297,7 @@ public final class KanbanFeatureState {
             profileOptions: profileOptions,
             tenantOptions: tenantOptions,
             prerequisiteOptions: allCards.filter { $0.cardID != nil && $0.cardID != cardID },
-            baselineCards: allCards,
-            onCapabilityUnavailable: { [weak self] capability in
-                self?.markCapabilityUnavailable(capability)
-            }
+            baselineCards: allCards
         )
     }
 
@@ -1328,7 +1330,6 @@ public final class KanbanFeatureState {
             ))
         } catch {
             forwardAuthentication(error)
-            markCapabilityUnavailableIfNeeded(.bulkActions, error: error)
         }
 
         guard selectedBoardSlug == board else {
@@ -1534,7 +1535,6 @@ public final class KanbanFeatureState {
                 return
             }
             forwardAuthentication(error)
-            markCapabilityUnavailableIfNeeded(.cardWorkflow, error: error)
             if isDefinitiveWriteFailure(error) {
                 restoreFailedOptimisticMutation(cardID: cardID, baseline: baseline, kind: kind, phase: .failed)
             } else {
@@ -1685,7 +1685,6 @@ public final class KanbanFeatureState {
         } catch {
             guard activeCardMutationIDs[cardID] == mutationID else { return }
             forwardAuthentication(error)
-            markCapabilityUnavailableIfNeeded(.cardWorkflow, error: error)
             if isDefinitiveWriteFailure(error) {
                 pendingDependencyChanges[cardID] = nil
                 finishMutation(cardID: cardID, kind: kind, phase: .failed)
@@ -1872,8 +1871,30 @@ public final class KanbanFeatureState {
             changed: snapshot.changed,
             latestEventID: snapshot.latestEventID,
             readOnly: snapshot.readOnly,
-            bulkMoveTargets: snapshot.bulkMoveTargets
+            bulkMoveTargets: snapshot.bulkMoveTargets,
+            laneByProfile: snapshot.laneByProfile,
+            lanes: snapshot.lanes.map { lanesReplacingColumns($0, columns: columns) }
         )
+    }
+
+    /// Keeps the server's lanes in step with an optimistic column change: each card stays in the lane the server put
+    /// it in, and a card the server has not placed yet joins the unassigned lane, as on Web.
+    private func lanesReplacingColumns(_ lanes: [KanbanLane], columns: [KanbanColumn]) -> [KanbanLane] {
+        guard !lanes.isEmpty else { return lanes }
+        var laneOfCard: [String: Int] = [:]
+        for (index, lane) in lanes.enumerated() {
+            for card in lane.columns.flatMap({ $0.cards ?? [] }) {
+                if let id = normalizedOptional(card.cardID) { laneOfCard[id] = index }
+            }
+        }
+        let newCardLane = lanes.firstIndex { $0.assignee == nil } ?? 0
+        return lanes.enumerated().map { index, lane in
+            KanbanLane(assignee: lane.assignee, count: lane.count, columns: columns.map { column in
+                KanbanColumn(name: column.name, cards: (column.cards ?? []).filter { card in
+                    (normalizedOptional(card.cardID).flatMap { laneOfCard[$0] } ?? newCardLane) == index
+                })
+            })
+        }
     }
 
     private func isDefinitiveWriteFailure(_ error: Error) -> Bool {
@@ -1910,7 +1931,6 @@ public final class KanbanFeatureState {
             }
             guard continueBoardMutation(mutationGeneration, kind: kind) else { return }
             forwardAuthentication(error)
-            markCapabilityUnavailableIfNeeded(.boardManagement, error: error)
             definitiveFailure = isDefinitiveWriteFailure(error)
         }
         guard continueBoardMutation(mutationGeneration, kind: kind) else {
@@ -2025,11 +2045,6 @@ public final class KanbanFeatureState {
         dispatchState = nil
     }
 
-    private func isDispatcherIncompatible(_ error: Error) -> Bool {
-        guard case let APIError.http(statusCode, _) = error else { return false }
-        return statusCode == 404 || statusCode == 405
-    }
-
     private func continueBoardMutation(
         _ generation: Int,
         kind: KanbanBoardMutationKind
@@ -2074,8 +2089,6 @@ public final class KanbanFeatureState {
         snapshot = nil
         stats = nil
         assigneeHistory = nil
-        report = nil
-        capabilityWarnings = []
         refreshFailed = false
         boardSelectionNotice = KanbanBoardSelectionNotice(boardName: boardDisplayName)
     }
@@ -2106,16 +2119,6 @@ public final class KanbanFeatureState {
         return value?.isEmpty == false ? value : nil
     }
 
-    private var searchMatchedCards: [KanbanCard] {
-        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !query.isEmpty else { return allCards }
-        return allCards.filter { card in
-            [card.cardID, card.title, card.body, card.assignee, card.tenant]
-                .compactMap { $0?.lowercased() }
-                .contains { $0.contains(query) }
-        }
-    }
-
     @discardableResult
     private func refreshBoard(
         usingCursor: Bool,
@@ -2142,13 +2145,13 @@ public final class KanbanFeatureState {
             // A cursor refresh may return the minimal unchanged envelope, which keeps the Board as it is.
             let unchanged = usingCursor && response.changed == false
             if !unchanged {
-                let report = try validateBrowsingSnapshot(response, board: board)
+                try validateBrowsingSnapshot(response, board: board)
                 snapshot = applyingPendingOptimism(to: response)
+                if laneViewWrites == 0 { laneViewChoice = nil }
                 snapshotRequest = filteredRequest
                 markBoardActivity()
                 detailRefreshRevision &+= 1
-                self.report = report
-                state = report.isPartial ? .partial : .compatible
+                state = .compatible
             }
             liveCursor = max(liveCursor, response.latestEventID ?? 0)
             isOffline = false
@@ -2180,7 +2183,8 @@ public final class KanbanFeatureState {
             tenant: selectedTenant,
             assignee: selectedProfile,
             includeArchived: includeArchived,
-            onlyMine: onlyMine
+            onlyMine: onlyMine,
+            search: appliedSearch
         )
     }
 
@@ -2415,34 +2419,21 @@ public final class KanbanFeatureState {
     }
 
     private func loadSupplementaryReads(board: String, loadID: UUID) async {
-        await loadSupplementaryReads(
-            board: board,
-            isCurrent: { self.isCurrent(loadID) && self.selectedBoardSlug == board },
-            clearsRecoveredWarnings: false
-        )
+        await loadSupplementaryReads(board: board) { self.isCurrent(loadID) && self.selectedBoardSlug == board }
     }
 
     private func loadSupplementaryReads(board: String, boardLoadID: UUID) async {
-        await loadSupplementaryReads(
-            board: board,
-            isCurrent: { self.isCurrentBoardLoad(boardLoadID, board: board) },
-            clearsRecoveredWarnings: true
-        )
+        await loadSupplementaryReads(board: board) { self.isCurrentBoardLoad(boardLoadID, board: board) }
     }
 
-    private func loadSupplementaryReads(
-        board: String,
-        isCurrent: () -> Bool,
-        clearsRecoveredWarnings: Bool
-    ) async {
+    /// Stats and assignee history only enrich the loaded Board, so a failed read leaves the Board as it is.
+    private func loadSupplementaryReads(board: String, isCurrent: () -> Bool) async {
         do {
             let stats = try await client.kanbanStats(board: board)
             guard isCurrent() else { return }
             self.stats = stats
-            if clearsRecoveredWarnings { capabilityWarnings.remove(.statsUnavailable) }
         } catch {
             guard isCurrent() else { return }
-            capabilityWarnings.insert(.statsUnavailable)
             forwardAuthentication(error)
         }
 
@@ -2450,51 +2441,22 @@ public final class KanbanFeatureState {
             let history = try await client.kanbanAssignees(board: board)
             guard isCurrent() else { return }
             assigneeHistory = history
-            if clearsRecoveredWarnings { capabilityWarnings.remove(.profileHistoryUnavailable) }
         } catch {
             guard isCurrent() else { return }
-            capabilityWarnings.insert(.profileHistoryUnavailable)
             forwardAuthentication(error)
         }
-        updatePartialState()
     }
 
-    private func validateBrowsingSnapshot(
-        _ snapshot: KanbanBoardSnapshot,
-        board: String
-    ) throws -> KanbanCompatibilityReport {
+    private func validateBrowsingSnapshot(_ snapshot: KanbanBoardSnapshot, board: String) throws {
         guard let configuration, let boardsResponse else {
             throw KanbanContractViolation.missingConfigurationColumns
         }
-        return try KanbanCompatibilityValidator.validate(
+        try KanbanBoardValidator.validate(
             configuration: configuration,
             boardsResponse: boardsResponse,
             boardSlug: board,
             snapshot: snapshot
         )
-    }
-
-    private func updatePartialState() {
-        guard snapshot != nil else { return }
-        state = report?.isPartial == true
-            || !capabilityWarnings.isEmpty
-            || !unavailableWriteCapabilities.isEmpty
-            || dispatcherCapabilityIsIncompatible
-            ? .partial
-            : .compatible
-    }
-
-    private func markCapabilityUnavailableIfNeeded(
-        _ capability: KanbanWriteCapability,
-        error: Error
-    ) {
-        guard KanbanEndpointCompatibility.isMissingCapability(error) else { return }
-        markCapabilityUnavailable(capability)
-    }
-
-    private func markCapabilityUnavailable(_ capability: KanbanWriteCapability) {
-        unavailableWriteCapabilities.insert(capability)
-        updatePartialState()
     }
 
     private func isCurrent(_ loadID: UUID) -> Bool {

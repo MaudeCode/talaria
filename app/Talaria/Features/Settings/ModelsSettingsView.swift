@@ -88,7 +88,7 @@ struct ModelsSettingsView: View {
                 SettingsErrorFootnote(SettingsErrorText(error))
             }
             if let check = model.fallbackCheck {
-                if check.available != true {
+                if !check.available {
                     SettingsInfoRow(title: String(localized: "Fallback readiness is unavailable on this server."), value: "")
                         .environment(\.settingsIndexPage, nil)
                 } else if check.entries.isEmpty {

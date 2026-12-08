@@ -27,20 +27,8 @@ final class APIClientConfigurationTests: APIClientTestCase {
         let unavailableResponse = try await client.fallbackCheck()
         XCTAssertEqual(unavailableResponse.available, false)
         XCTAssertTrue(unavailableResponse.entries.isEmpty)
-
-        wire.value = Data(#"{"entries":[]}"#.utf8)
-        let legacyResponse = try await client.fallbackCheck()
-        XCTAssertNil(legacyResponse.available)
     }
 
-    func testOlderServerWithoutTheFallbackRouteKeepsDiagnosticsUnavailable() async throws {
-        let client = makeClient { request in
-            apiTestJSONResponse(#"{"error":"not_found"}"#, statusCode: 404, for: request)
-        }
-        let response = try await client.fallbackCheck()
-        XCTAssertNil(response.available)
-        XCTAssertTrue(response.entries.isEmpty)
-    }
 
     func testReasoningDisplayNeverParsesThinkingOutOfContent() {
         // The server splits inline thinking out of every row it sends (TAL-302); the App shows content as shipped.

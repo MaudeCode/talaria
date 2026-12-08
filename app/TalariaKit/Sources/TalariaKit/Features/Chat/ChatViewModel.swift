@@ -6603,7 +6603,7 @@ extension ChatViewModel {
         await pendingActionCoordinator.disableApprovalBypassForCurrentSession()
     }
 
-    public func loadToolsetsCatalog(query: String = "") async throws -> ToolsetsCatalog? {
+    public func loadToolsetsCatalog(query: String = "") async throws -> ToolsetsCatalog {
         try await client.fetchToolsetsCatalog(sessionID: sessionID, toolsets: sessionToolsets?.names, query: query)
     }
 

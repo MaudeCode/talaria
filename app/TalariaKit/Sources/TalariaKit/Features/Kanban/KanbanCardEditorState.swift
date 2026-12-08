@@ -61,7 +61,6 @@ public final class KanbanCardEditorState: Identifiable {
     public private(set) var remoteCard: KanbanCard?
 
     private let client: any KanbanDataClient
-    private let onCapabilityUnavailable: (KanbanWriteCapability) -> Void
     private var baselineCard: KanbanCard?
     private let baselineMatchingCardIDs: Set<String>
     private var activeAttemptID: UUID?
@@ -83,8 +82,7 @@ public final class KanbanCardEditorState: Identifiable {
         tenantOptions: [String] = [],
         prerequisiteOptions: [KanbanCard] = [],
         baselineCards: [KanbanCard] = [],
-        idempotencyKey: String = UUID().uuidString,
-        onCapabilityUnavailable: @escaping (KanbanWriteCapability) -> Void = { _ in }
+        idempotencyKey: String = UUID().uuidString
     ) {
         self.mode = mode
         self.board = board
@@ -93,7 +91,6 @@ public final class KanbanCardEditorState: Identifiable {
         self.tenantOptions = tenantOptions
         self.prerequisiteOptions = prerequisiteOptions
         self.idempotencyKey = idempotencyKey
-        self.onCapabilityUnavailable = onCapabilityUnavailable
         baselineCard = card
         baselineMatchingCardIDs = Set(baselineCards.compactMap(\.cardID))
         if let card {
@@ -213,9 +210,6 @@ public final class KanbanCardEditorState: Identifiable {
             complete(with: card, attemptID: attemptID)
         } catch {
             guard isCurrent(attemptID) else { return }
-            if KanbanEndpointCompatibility.isMissingCapability(error) {
-                onCapabilityUnavailable(isEditing ? .editCard : .createCard)
-            }
             if APIError.isDefinitiveWriteFailure(error) {
                 submission = .failed
                 activeAttemptID = nil

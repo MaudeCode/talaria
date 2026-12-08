@@ -73,12 +73,8 @@ public final class AuxiliaryModelsViewModel {
                 apply(response)
                 loadedAt = Date()
             } catch {
-                guard accepts(scope), generation == loadGeneration else { return }
-                if case APIError.http(statusCode: 404, _) = error {
-                    isUnavailable = true
-                } else if !APIError.isCancellation(error) {
-                    errorMessage = error.localizedDescription
-                }
+                guard accepts(scope), generation == loadGeneration, !APIError.isCancellation(error) else { return }
+                errorMessage = error.localizedDescription
             }
         }
         loadTask = work

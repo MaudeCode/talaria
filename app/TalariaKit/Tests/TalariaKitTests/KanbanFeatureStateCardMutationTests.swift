@@ -38,30 +38,6 @@ extension KanbanFeatureStateTests {
         XCTAssertEqual(state.mutationState(for: "CARD-2")?.phase, .succeeded)
     }
 
-    func testMissingWorkflowEndpointDisablesOnlyCardWorkflow() async throws {
-        let client = ImmediateMutationClient(statusResults: [
-            .failure(APIError.http(
-                statusCode: 404,
-                body: #"{"error":"Unknown Kanban endpoint; refresh the client"}"#
-            ))
-        ])
-        let state = KanbanFeatureState(
-            server: URL(string: "https://workflow-capability.example.test")!,
-            defaults: defaults,
-            client: client
-        )
-        await state.load()
-        let card = try XCTUnwrap(state.allCards.first { $0.cardID == "CARD-1" })
-
-        await state.completeCard(card)
-
-        XCTAssertEqual(state.state, .partial)
-        XCTAssertEqual(state.unavailableWriteCapabilities, [.cardWorkflow])
-        XCTAssertFalse(state.canUseCardWorkflow)
-        XCTAssertTrue(state.canUseBulkActions)
-        XCTAssertTrue(state.canCreateCards)
-        XCTAssertTrue(state.canManageBoards)
-    }
 
     func testAmbiguousMutationRequiresReconciliationBeforeTryAgain() async throws {
         let network = APIError.network(underlying: URLError(.networkConnectionLost))

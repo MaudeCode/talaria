@@ -20,7 +20,6 @@ public final class UpdateNotificationCenterViewModel {
     public private(set) var lastError: Error?
     private(set) var performingActionIDs: Set<String> = []
     public private(set) var isClearing = false
-    public private(set) var supportsNotifications = true
     public private(set) var updating: UpdateNotificationRecord?
     public private(set) var updateTimedOut = false
     public private(set) var completedUpdateID: String?
@@ -123,7 +122,6 @@ public final class UpdateNotificationCenterViewModel {
 
     @discardableResult
     public func refresh() async -> Bool {
-        guard supportsNotifications else { expireTracking(unsupported: true); return false }
         readGeneration += 1
         let generation = readGeneration
         let profile = ActiveServerProfile.switchCount(for: client.baseURL)
@@ -139,17 +137,6 @@ public final class UpdateNotificationCenterViewModel {
             return true
         } catch {
             guard generation == readGeneration, profile == ActiveServerProfile.switchCount(for: client.baseURL) else { return true }
-            if Self.isMissingCapability(error) {
-                supportsNotifications = false
-                notifications = []
-                serverUnreadCount = 0
-                clearableCount = 0
-                canClear = false
-                errorMessage = nil
-                lastError = nil
-                expireTracking(unsupported: true)
-                return false
-            }
             guard !APIError.isCancellation(error) else { return false }
             errorMessage = error.localizedDescription
             lastError = error
@@ -361,15 +348,10 @@ public final class UpdateNotificationCenterViewModel {
         if updating != nil { updateTimedOut = false }
     }
 
-    private func expireTracking(unsupported: Bool = false) {
-        guard let trackedUpdate, trackedUpdate.requestSettled, unsupported || now() >= trackedUpdate.deadline else { return }
+    private func expireTracking() {
+        guard let trackedUpdate, trackedUpdate.requestSettled, now() >= trackedUpdate.deadline else { return }
         self.trackedUpdate = nil
         updating = nil
         updateTimedOut = true
-    }
-
-    private static func isMissingCapability(_ error: Error) -> Bool {
-        guard case let APIError.http(statusCode, _) = error else { return false }
-        return statusCode == 404 || statusCode == 405
     }
 }

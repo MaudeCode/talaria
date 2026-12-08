@@ -3,6 +3,8 @@ import Foundation
 public protocol KanbanDataClient: Sendable {
     func kanbanConfiguration() async throws -> KanbanConfiguration
     func kanbanBoards() async throws -> KanbanBoardsResponse
+    /// Saves the Board view (`lane_by_profile`) for every Board.
+    func updateKanbanConfiguration(laneByProfile: Bool) async throws -> KanbanConfiguration
     func createKanbanBoard(_ request: KanbanCreateBoardRequest) async throws -> KanbanBoardMutationEnvelope
     func editKanbanBoard(_ request: KanbanEditBoardRequest) async throws -> KanbanBoardMutationEnvelope
     func archiveKanbanBoard(_ request: KanbanBoardMutationRequest) async throws -> KanbanBoardMutationEnvelope
@@ -40,6 +42,10 @@ extension KanbanDataClient {
 
     public func kanbanBoard(_ request: KanbanBoardRequest, caching cache: ResponseCache.Entry?) async throws -> KanbanBoardSnapshot {
         try await kanbanBoard(request)
+    }
+
+    func updateKanbanConfiguration(laneByProfile: Bool) async throws -> KanbanConfiguration {
+        throw KanbanUnsupportedClientMethod.updateConfiguration
     }
 
     func createKanbanBoard(_ request: KanbanCreateBoardRequest) async throws -> KanbanBoardMutationEnvelope {
@@ -108,6 +114,7 @@ extension KanbanDataClient {
 }
 
 private enum KanbanUnsupportedClientMethod: Error {
+    case updateConfiguration
     case createBoard
     case editBoard
     case archiveBoard
@@ -145,6 +152,10 @@ extension APIClient: KanbanDataClient {
 
     public func kanbanBoard(_ request: KanbanBoardRequest, caching cache: ResponseCache.Entry?) async throws -> KanbanBoardSnapshot {
         try await kanbanJSON(endpoint: .kanbanBoard(request), method: "GET", caching: cache)
+    }
+
+    public func updateKanbanConfiguration(laneByProfile: Bool) async throws -> KanbanConfiguration {
+        try await kanbanJSON(endpoint: .kanbanConfig, method: "PATCH", body: KanbanConfigurationBody(laneByProfile: laneByProfile))
     }
 
     public func createKanbanBoard(_ request: KanbanCreateBoardRequest) async throws -> KanbanBoardMutationEnvelope {
@@ -329,6 +340,10 @@ extension APIClient: KanbanDataClient {
         }
         return try decode(Response.self, from: data)
     }
+}
+
+private struct KanbanConfigurationBody: Encodable {
+    let laneByProfile: Bool
 }
 
 private struct KanbanCreateBoardBody: Encodable {

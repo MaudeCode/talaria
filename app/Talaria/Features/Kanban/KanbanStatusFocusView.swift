@@ -36,7 +36,7 @@ struct KanbanStatusFocusView: View {
             switch model.state {
             case .idle, .checking:
                 loadingContent
-            case .compatible, .partial:
+            case .compatible:
                 boardContent
             case .authenticationRequired:
                 unavailableContent(
@@ -70,6 +70,11 @@ struct KanbanStatusFocusView: View {
         .navigationTitle(String(localized: "Kanban"))
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $model.searchText, prompt: Text("Search Cards"))
+        .task(id: model.searchText) {
+            // The server matches the search; wait for a pause in typing before rereading the Board.
+            do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
+            await model.applySearch()
+        }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { barWidth = $0 }
         .onToolbarVerticalEdgeChange { hasVerticalBar = $0 }
         .toolbar { toolbarContent }
@@ -203,9 +208,6 @@ struct KanbanStatusFocusView: View {
 
     private var boardContent: some View {
         VStack(spacing: 0) {
-            if model.state == .partial {
-                compatibilityBanner
-            }
             if model.isOffline {
                 offlineBanner
             } else if model.liveUpdatesDelayed {
@@ -213,6 +215,9 @@ struct KanbanStatusFocusView: View {
             }
             if model.refreshFailed {
                 refreshErrorBanner
+            }
+            if model.laneViewSaveFailed {
+                errorBanner("Could not save the lane view.")
             }
             if model.hasAvailableArchiveUndo, let undo = model.archiveUndo {
                 archiveUndoBanner(undo)
@@ -682,41 +687,22 @@ struct KanbanStatusFocusView: View {
             .accessibilityLabel(Text("Live updates delayed"))
     }
 
-    private var compatibilityBanner: some View {
-        Label {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Kanban is available with limited capabilities.")
-                if !model.unavailableWriteCapabilities.isEmpty {
-                    Text("Unavailable")
-                        + Text(verbatim: ": ")
-                        + Text(verbatim: unavailableWriteCapabilityNames)
-                }
-            }
-            .font(.footnote)
-        } icon: {
-            Image(systemName: "exclamationmark.triangle.fill")
-        }
-        .foregroundStyle(.orange)
-        .padding(.horizontal)
-        .padding(.vertical, 8)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.orange.opacity(0.12))
-    }
-
-    private var unavailableWriteCapabilityNames: String {
-        KanbanWriteCapability.allCases
-            .filter(model.unavailableWriteCapabilities.contains)
-            .map(\.title)
-            .joined(separator: ", ")
-    }
-
     private var refreshErrorBanner: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Label("Could not refresh this Board. Previously loaded Cards remain visible.", systemImage: "exclamationmark.triangle")
-                .font(.footnote)
-            Spacer(minLength: 4)
+        errorBanner("Could not refresh this Board. Previously loaded Cards remain visible.") {
             Button("Try Again") { Task { await model.refresh() } }
                 .font(.footnote.weight(.semibold))
+        }
+    }
+
+    private func errorBanner(
+        _ message: LocalizedStringKey,
+        @ViewBuilder action: () -> some View = { EmptyView() }
+    ) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Label(message, systemImage: "exclamationmark.triangle")
+                .font(.footnote)
+            Spacer(minLength: 4)
+            action()
         }
         .padding(.horizontal)
         .padding(.vertical, 8)
@@ -970,14 +956,19 @@ struct KanbanStatusFocusView: View {
             } else if model.visibleCards.isEmpty {
                 emptyContent
                     .listRowSeparator(.hidden)
-            } else if model.groupByProfile {
-                ForEach(Array(model.groupedVisibleCards.enumerated()), id: \.offset) { _, group in
+            } else if model.groupByProfile, !model.visibleLanes.isEmpty {
+                ForEach(Array(model.visibleLanes.enumerated()), id: \.offset) { _, lane in
                     Section {
-                        ForEach(group.cards, id: \.cardID) { card in
+                        ForEach(lane.cards, id: \.cardID) { card in
                             cardNavigationLink(card)
                         }
                     } header: {
-                        Text(group.profile ?? String(localized: "Unassigned"))
+                        HStack(spacing: 6) {
+                            Text(lane.profile ?? String(localized: "Unassigned"))
+                            Text(lane.count, format: .number)
+                                .foregroundStyle(.secondary)
+                        }
+                        .accessibilityElement(children: .combine)
                     }
                 }
             } else {

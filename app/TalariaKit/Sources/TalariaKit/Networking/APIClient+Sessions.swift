@@ -280,23 +280,12 @@ extension APIClient {
         )
     }
 
-    /// Nil means an older Web server lacks the catalog endpoint. Other failures remain errors.
-    public func fetchToolsetsCatalog(sessionID: String?, toolsets: [String]?, query: String? = nil) async throws -> ToolsetsCatalog? {
-        do {
-            let catalog: ToolsetsCatalog = try await send(endpoint: .toolsetsCatalog, method: "POST", body: SessionToolsetsRequest(sessionId: sessionID, toolsets: toolsets, q: query))
-            return catalog
-        } catch APIError.http(let statusCode, let body) where statusCode == 404 && !APIError.isVanishedSession(statusCode: statusCode, body: body) {
-            return nil
-        }
+    public func fetchToolsetsCatalog(sessionID: String?, toolsets: [String]?, query: String? = nil) async throws -> ToolsetsCatalog {
+        try await send(endpoint: .toolsetsCatalog, method: "POST", body: SessionToolsetsRequest(sessionId: sessionID, toolsets: toolsets, q: query))
     }
 
-    /// Nil means an older server lacks profile default toolsets.
-    public func toolsetDefaults() async throws -> ToolsetsCatalog? {
-        do {
-            return try await send(endpoint: .toolsetDefaults, method: "GET")
-        } catch APIError.http(404, _) {
-            return nil
-        }
+    public func toolsetDefaults() async throws -> ToolsetsCatalog {
+        try await send(endpoint: .toolsetDefaults, method: "GET")
     }
 
     public func setToolsetDefault(name: String, enabled: Bool) async throws -> ToolsetsCatalog {

@@ -563,7 +563,7 @@ final class AuxiliaryModelsTests: APIClientTestCase {
     }
 
     @MainActor
-    func testViewModelShowsUnavailableWhenTheServerLacksTheRoute() async {
+    func testViewModelShowsTheReadErrorWhenTheRouteFails() async {
         let client = makeClient { request in
             apiTestJSONResponse(#"{"error": "not found"}"#, statusCode: 404, for: request)
         }
@@ -571,8 +571,8 @@ final class AuxiliaryModelsTests: APIClientTestCase {
 
         await model.load()
 
-        XCTAssertTrue(model.isUnavailable)
-        XCTAssertNil(model.errorMessage)
+        XCTAssertFalse(model.isUnavailable)
+        XCTAssertNotNil(model.errorMessage)
         XCTAssertTrue(model.tasks.isEmpty)
     }
 }

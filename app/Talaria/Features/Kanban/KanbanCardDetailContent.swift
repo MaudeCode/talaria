@@ -214,8 +214,6 @@ struct KanbanCardDetailContent: View {
         } footer: {
             if !featureModel.canAddComments, featureModel.isOffline {
                 Text("Offline Data")
-            } else if featureModel.unavailableWriteCapabilities.contains(.comments) {
-                Text("Unavailable")
             } else if !featureModel.canAddComments {
                 Text("Read-only")
             }

@@ -2,7 +2,7 @@ import SwiftUI
 import TalariaKit
 
 struct ComposerToolsetsSheet: View {
-    let loadCatalog: (String) async throws -> ToolsetsCatalog?
+    let loadCatalog: (String) async throws -> ToolsetsCatalog
     var errorMessage: String? = nil
     let onSave: ([String]?) async -> SessionToolsets
 
@@ -14,15 +14,6 @@ struct ComposerToolsetsSheet: View {
     @State private var searchEnabled = false
     @State private var generation = 0
     @State private var loadFailed = false
-    @State private var legacyEditor = false
-    @State private var legacyInput: String
-
-    init(toolsets: SessionToolsets = SessionToolsets(names: nil), errorMessage: String? = nil, loadCatalog: @escaping (String) async throws -> ToolsetsCatalog?, onSave: @escaping ([String]?) async -> SessionToolsets) {
-        self.errorMessage = errorMessage
-        self.loadCatalog = loadCatalog
-        self.onSave = onSave
-        _legacyInput = State(initialValue: toolsets.names?.joined(separator: ", ") ?? "")
-    }
 
     var body: some View {
         NavigationStack {
@@ -37,10 +28,7 @@ struct ComposerToolsetsSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") {
-                        if legacyEditor { save(SessionToolsets.names(fromInput: legacyInput)) }
-                        dismiss()
-                    }
+                    Button("Done") { dismiss() }
                 }
             }
             .task(id: search) { await load() }
@@ -86,16 +74,6 @@ struct ComposerToolsetsSheet: View {
                         }
                     }
                 }
-            } else if legacyEditor {
-                defaultsRow(isSelected: selection?.names == nil && legacyInput.isEmpty)
-                TextField("tool1, tool2, …", text: $legacyInput)
-                    .font(.body.monospaced())
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .submitLabel(.done)
-                    .onSubmit { save(SessionToolsets.names(fromInput: legacyInput)) }
-                    .accessibilityLabel("Session toolsets")
-                    .accessibilityIdentifier("legacy-toolsets")
             } else if loadFailed {
                 Text("Could not load toolsets.")
                 Button("Retry") { Task { await load() } }
@@ -142,8 +120,7 @@ struct ComposerToolsetsSheet: View {
             guard !Task.isCancelled, query == search, revision == generation else { return }
             catalog = loaded
             isAwaitingSelectionCatalog = false
-            legacyEditor = loaded == nil
-            if query.isEmpty { searchEnabled = (loaded?.toolsets.count ?? 0) > 12 }
+            if query.isEmpty { searchEnabled = loaded.toolsets.count > 12 }
         } catch {
             if !Task.isCancelled, query == search, revision == generation { loadFailed = true }
         }
@@ -154,16 +131,11 @@ struct ComposerToolsetsSheet: View {
         let revision = generation
         selection = SessionToolsets(names: names)
         isAwaitingSelectionCatalog = true
-        if legacyEditor { legacyInput = names?.joined(separator: ", ") ?? "" }
-        let submittedInput = legacyInput
         Task {
             let confirmed = await onSave(names)
             guard revision == generation else { return }
             selection = confirmed
             isAwaitingSelectionCatalog = true
-            if legacyEditor, legacyInput == submittedInput {
-                legacyInput = confirmed.names?.joined(separator: ", ") ?? ""
-            }
             await load()
         }
     }
