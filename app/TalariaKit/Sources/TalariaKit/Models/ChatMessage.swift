@@ -872,19 +872,26 @@ public enum TranscriptTurnClassifier {
     }
 }
 
-extension KeyedDecodingContainer {
-    /// Skips elements that fail to decode instead of failing the whole array.
-    func decodeLossyArrayIfPresent<Element: Decodable>(_ type: Element.Type, forKey key: Key) -> [Element]? {
-        guard var rows = try? nestedUnkeyedContainer(forKey: key) else { return nil }
+extension UnkeyedDecodingContainer {
+    /// The elements that decode; one that fails is skipped instead of failing the whole array.
+    mutating func decodeLossyElements<Element: Decodable>(_ type: Element.Type) -> [Element] {
         var decoded: [Element] = []
-        while !rows.isAtEnd {
-            if let row = try? rows.decode(Element.self) {
+        while !isAtEnd {
+            if let row = try? decode(Element.self) {
                 decoded.append(row)
-            } else if (try? rows.decode(JSONValue.self)) == nil {
+            } else if (try? decode(JSONValue.self)) == nil {
                 break
             }
         }
         return decoded
+    }
+}
+
+extension KeyedDecodingContainer {
+    /// Skips elements that fail to decode instead of failing the whole array.
+    func decodeLossyArrayIfPresent<Element: Decodable>(_ type: Element.Type, forKey key: Key) -> [Element]? {
+        guard var rows = try? nestedUnkeyedContainer(forKey: key) else { return nil }
+        return rows.decodeLossyElements(Element.self)
     }
 
     func decodeLossyStringIfPresent(forKey key: Key) -> String? {
