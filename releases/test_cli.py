@@ -103,6 +103,21 @@ class WorkflowCommandTests(unittest.TestCase):
             with self.assertRaises(subprocess.CalledProcessError):
                 cli.require_latest_predecessor(None)
 
+    def test_latest_prints_the_newest_published_release_set(self):
+        # The production cutover releases after this set; a draft or a newer component release never counts.
+        old, current = "a" * 40, "b" * 40
+        releases = [[{"tag_name": "release-set-" + current, "draft": False, "published_at": "2026-02-01T00:00:00Z"},
+                     {"tag_name": "release-set-" + "c" * 40, "draft": True, "published_at": None},
+                     {"tag_name": "app-v9.0.0", "draft": False, "published_at": "2026-03-01T00:00:00Z"}],
+                    [{"tag_name": "release-set-" + old, "draft": False, "published_at": "2026-01-01T00:00:00Z"}]]
+        with patch.object(cli.subprocess, "check_output", return_value=json.dumps(releases)), \
+                patch("builtins.print") as printed:
+            cli.latest(SimpleNamespace())
+        printed.assert_called_once_with(current)
+        with patch.object(cli.subprocess, "check_output", return_value="[[]]"), \
+                self.assertRaisesRegex(ValueError, "no published release set"):
+            cli.latest(SimpleNamespace())
+
     def test_only_an_explicit_404_proves_release_name_unused(self):
         with patch.object(cli.subprocess, "run", return_value=SimpleNamespace(returncode=1, stdout="HTTP/2.0 404 Not Found\n")):
             cli.unused_release("web-v2.0.0")

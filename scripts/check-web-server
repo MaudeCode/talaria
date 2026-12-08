@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Talaria Web server gate: contracts + server lint, strict TypeScript, Vitest against the built frontend bundle,
-# the committed OpenAPI document and sidecar result schemas, and the sidecar pytest suite against
-# TALARIA_WEB_AGENT_DIR, else the active pinned Agent release from the shared cache (sidecar/scripts/test.sh).
+# Talaria Web server gate: contracts + server lint, strict TypeScript, Vitest against the built frontend bundle, the
+# Web image script tests, the committed OpenAPI document and sidecar result schemas, and the sidecar pytest suite
+# against TALARIA_WEB_AGENT_DIR, else the active pinned Agent release from the shared cache (sidecar/scripts/test.sh).
 set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 state=$(mktemp -d "${TMPDIR:-/tmp}/talaria-web-server.XXXXXX")
@@ -21,6 +21,8 @@ npm run typecheck -w packages/server
 # Test-owned HOME prevents Agent and credential discovery outside this run.
 node_bin=$(dirname "$(node -p process.execPath)")
 env PATH="$node_bin:$PATH" HOME="$state/home" TMPDIR="$state/tmp" npm test -w packages/contracts -- --maxWorkers=2
+# The image's entrypoint helpers (scripts/lib); CI runs them once, in the server checks job.
+python3 -m unittest discover -s scripts/lib -p 'test_*.py'
 env PATH="$node_bin:$PATH" HOME="$state/home" TMPDIR="$state/tmp" npm test -w packages/server -- --maxWorkers=2
 npm run openapi
 git diff --exit-code -- "$root/contracts/web-api.openapi.json"

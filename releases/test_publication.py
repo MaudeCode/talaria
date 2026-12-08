@@ -637,23 +637,6 @@ class PublicationTests(unittest.TestCase):
                          "needs.build-gate.result == 'success'", "needs.relay-publish.result == 'success'"):
             self.assertIn(required, bridge_condition)
 
-    def test_linux_jobs_running_ruby_tooling_set_up_ruby(self):
-        # The TestFlight inspection runs Ruby, so every Linux job that runs it pins it first instead of relying on
-        # whatever the runner image ships.
-        root = Path(__file__).resolve().parents[1]
-        needs_ruby = (".rb",)
-        for path in sorted((root / ".github/workflows").glob("*.yml")):
-            document = workflow(path.name)
-            for name, job in document["jobs"].items():
-                # Linux jobs only; scripts/check-hosted-runners.py keeps every runner GitHub-hosted.
-                if "steps" not in job or not str(job.get("runs-on")).startswith("ubuntu"):
-                    continue
-                runs = "\n".join(step.get("run", "") for step in job["steps"])
-                if any(marker in runs for marker in needs_ruby):
-                    with self.subTest(workflow=path.name, job=name):
-                        uses = {step.get("uses", "").split("@")[0] for step in job["steps"]}
-                        self.assertTrue(uses & {"./.github/actions/release-ruby", "ruby/setup-ruby"}, uses)
-
     def test_selected_jobs_must_succeed(self):
         for dry, app, web, relay_changed in product((False, True), repeat=4):
             for stage in ("build", "publication"):

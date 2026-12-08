@@ -77,15 +77,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Set up Node
-        uses: actions/setup-node@v7
+      # The checks shard also runs the Web image's script tests, which install through uv.
+      - name: Set up the Web toolchain
+        uses: ./.github/actions/web-toolchain
         with:
-          node-version-file: web/.nvmrc
-          cache: npm
-          cache-dependency-path: web/package-lock.json
-
-      - name: Clean install (workspace lockfile is authoritative)
-        run: npm ci --no-audit --no-fund
+          agent: ${{ matrix.shard == 'checks' }}
 
       - name: Build contracts
         run: npm run build -w packages/contracts
@@ -109,6 +105,11 @@ jobs:
       - name: Contracts Vitest
         if: matrix.shard == 'checks'
         run: npm test -w packages/contracts -- --maxWorkers=2
+
+      # The image's entrypoint helpers; the Docker smoke builds the image without running them per variant.
+      - name: Web image script tests
+        if: matrix.shard == 'checks'
+        run: python3 -m unittest discover -s scripts/lib -p 'test_*.py'
 
       - name: Server Vitest
         if: matrix.shard != 'checks'
@@ -188,28 +189,14 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Set up Python
-        uses: actions/setup-python@v7
+      # Node runs the server process-boundary proofs.
+      - name: Set up the Web toolchain
+        uses: ./.github/actions/web-toolchain
         with:
-          python-version: '3.13'
-          cache: pip
-          cache-dependency-path: web/sidecar/agent_support.json
-
-      - name: Set up Node for server process-boundary proofs
-        uses: actions/setup-node@v7
-        with:
-          node-version-file: web/.nvmrc
-          cache: npm
-          cache-dependency-path: web/package-lock.json
+          agent: true
 
       - name: Build the server process-boundary proof runtime
-        run: |
-          npm ci --no-audit --no-fund
-          npm run build -w packages/contracts
-          npm run build -w packages/server
-
-      - name: Install uv (the Agent's locked dependency resolver)
-        run: python3 -m pip install --disable-pip-version-check "uv==0.11.3"
+        run: npm run build -w packages/contracts && npm run build -w packages/server
 
       - name: Provision the Agent release and run the sidecar suite
         working-directory: .
@@ -274,12 +261,11 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/setup-python@v7
+      - name: Set up the Web toolchain
+        uses: ./.github/actions/web-toolchain
         with:
-          python-version: '3.13'
-
-      - name: Install uv (the Agent's locked dependency resolver)
-        run: python3 -m pip install --disable-pip-version-check "uv==0.11.3"
+          node: false
+          agent: true
 
       - name: Verify selected images and record receipts
         working-directory: .
@@ -322,16 +308,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Set up Node
-        uses: actions/setup-node@v7
-        with:
-          node-version-file: web/.nvmrc
-          cache: npm
-          cache-dependency-path: web/package-lock.json
-
-      - name: Clean install (workspace lockfile is authoritative)
-        run: npm ci --no-audit --no-fund
-        working-directory: web
+      - name: Set up the Web toolchain
+        uses: ./.github/actions/web-toolchain
 
       - name: Build contracts and server
         run: npm run build -w packages/contracts && npm run build -w packages/server

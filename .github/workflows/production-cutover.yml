@@ -64,11 +64,7 @@ jobs:
           SOURCE: ${{ steps.check.outputs.sha }}
         run: |
           set -euo pipefail
-          previous=$(gh api --paginate "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
-            --jq '.[] | select(.draft == false and .published_at != null and (.tag_name | test("^release-set-[a-f0-9]{40}$"))) | "\(.published_at) \(.tag_name)"' \
-            | sort | tail -1 | cut -d' ' -f2)
-          previous="${previous#release-set-}"
-          [[ "$previous" =~ ^[a-f0-9]{40}$ ]] || { echo "No published release set to release after." >&2; exit 1; }
+          previous=$("$RELEASE_PYTHON" releases/cli.py latest)
           "$RELEASE_PYTHON" releases/cli.py previous "$previous" --output "$RUNNER_TEMP/previous.json"
           result=$("$RELEASE_PYTHON" releases/autorelease.py --tag "$RELEASE_TAG" --sha "$SOURCE" \
             --previous "$RUNNER_TEMP/previous.json" --output "$RUNNER_TEMP/request.json")

@@ -7,8 +7,11 @@ A test over `budgetSeconds` in scripts/test-durations.json fails unless `overBud
 A listed key is `suite::test`; it matches a JUnit case whose name ends with the test's title after its describe
 blocks, and every parameter of a parametrized pytest case.
 
-Run: python3 scripts/check-test-durations.py REPORT...
+With --slowest N it prints the N slowest cases instead and judges no budget.
+
+Run: python3 scripts/check-test-durations.py [--slowest N] REPORT...
 """
+import argparse
 import json
 import re
 import sys
@@ -57,27 +60,34 @@ def listed(suite, name, over_budget):
     return False
 
 
-def main(paths):
-    budget = json.loads(BUDGET.read_text())
-    limit, over_budget = budget["budgetSeconds"], budget["overBudget"]
+def main(argv):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--slowest", type=int, metavar="N", help="print the N slowest test cases")
+    parser.add_argument("paths", nargs="*", metavar="REPORT")
+    args = parser.parse_args(argv)
+    paths = args.paths
     if not paths:
         print("check-test-durations: no test report given", file=sys.stderr)
         return 1
-    measured, failures = 0, []
-    for path in paths:
-        for suite, name, seconds in cases(path):
-            measured += 1
-            if seconds > limit and not listed(suite, name, over_budget):
-                failures.append(f"  {suite}::{name} took {seconds:.1f} s")
+    measured = [case for path in paths for case in cases(path)]
     if not measured:
         print(f"check-test-durations: no test cases in {', '.join(paths)}", file=sys.stderr)
         return 1
+    if args.slowest is not None:
+        print("Slowest test cases:")
+        for suite, name, seconds in sorted(measured, key=lambda case: case[2], reverse=True)[:args.slowest]:
+            print(f"{seconds:8.3f}s  {suite}::{name}")
+        return 0
+    budget = json.loads(BUDGET.read_text())
+    limit, over_budget = budget["budgetSeconds"], budget["overBudget"]
+    failures = [f"  {suite}::{name} took {seconds:.1f} s" for suite, name, seconds in measured
+                if seconds > limit and not listed(suite, name, over_budget)]
     if failures:
         print(f"check-test-durations: {len(failures)} test(s) over the {limit} s per-test budget. Split the test or prove"
               " it at a cheaper layer (test-audit rules heavy and oversized, docs/testing.md):", file=sys.stderr)
         print("\n".join(failures), file=sys.stderr)
         return 1
-    print(f"check-test-durations: {measured} test case(s), none over the {limit} s budget outside the listed ones")
+    print(f"check-test-durations: {len(measured)} test case(s), none over the {limit} s budget outside the listed ones")
     return 0
 
 

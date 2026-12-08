@@ -177,6 +177,8 @@ class RoutingTests(unittest.TestCase):
             # The browser plan and the Playwright job's steps change what the e2e jobs run (TAL-2391).
             (["scripts/web_browser_plan.py"], {"web_frontend", "tooling"}),
             ([".github/actions/web-browser/action.yml"], {"web_frontend", "tooling"}),
+            ([".github/actions/web-toolchain/action.yml"], {"web_server", "web_frontend", "web_sidecar", "tooling"}),
+            ([".github/actions/release-node/action.yml"], {"relay", "tooling"}),
             (["scripts/check-docker.py"], {"docker", "tooling"}),
             (["scripts/stamp-release.py", "scripts/test-stamp-release.py"], {"tooling"}),
             (["scripts/check-agent-compatibility.py"], {"web_server", "web_sidecar", "docker", "tooling", "web_agent_image"}),

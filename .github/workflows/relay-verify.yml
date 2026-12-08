@@ -16,19 +16,6 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: relay/.node-version
-      - name: Install the pinned native package manager
-        run: |
-          npm install --global --prefix "$RUNNER_TEMP/pnpm" "$(node -p 'require("./package.json").packageManager')"
-          echo "$RUNNER_TEMP/pnpm/bin" >> "$GITHUB_PATH"
-      - name: Locate the pnpm store
-        id: pnpm
-        run: echo "store=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v6
-        with:
-          path: ${{ steps.pnpm.outputs.store }}
-          key: pnpm-${{ runner.os }}-${{ hashFiles('relay/pnpm-lock.yaml') }}
+      - uses: ./.github/actions/release-node
       # Installs Relay and the bridge's own npm lockfile, runs pnpm check, then validates a local deployment.
       - run: ../scripts/check relay
