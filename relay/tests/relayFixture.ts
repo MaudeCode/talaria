@@ -2,6 +2,7 @@ import workpoolTest from "@convex-dev/workpool/test";
 import { convexTest } from "convex-test";
 
 import { internal } from "../convex/_generated/api";
+import type { QueryCtx } from "../convex/_generated/server";
 import { defaultNotificationPreferences, type SessionPhase } from "../convex/lib/model";
 import schema from "../convex/schema";
 
@@ -71,11 +72,17 @@ export function snapshotState(sessionId: string, revision: number, phase: Sessio
   return { sessionId, eventId: `${sessionId}-event-${revision}`, revision, title: sessionId, phase, startedAt: now, updatedAt: now + revision, deepLink: `/sessions/${sessionId}`, ...(alertEligible === undefined ? {} : { alertEligible }), ...(streamId === undefined ? {} : { streamId }) };
 }
 
+type SessionKey = { userId: string; publisherId: string; sessionId: string };
+
+// One publisher session's stored row, deleted or not. Relay reads states through their scope, so a test without one filters.
+export function storedState(ctx: QueryCtx, key: SessionKey) {
+  return ctx.db.query("sessionStates").filter((q) => q.and(
+    q.eq(q.field("userId"), key.userId), q.eq(q.field("publisherId"), key.publisherId), q.eq(q.field("sessionId"), key.sessionId),
+  )).unique();
+}
+
 // The session state Relay committed for one publisher session, or null once it is gone or deleted.
-export async function readState(backend: Backend, key: { userId: string; publisherId: string; sessionId: string }) {
-  const state = await backend.run((ctx) => ctx.db.query("sessionStates")
-    .withIndex("by_version_and_user_id_and_publisher_id_and_session_id", (query) =>
-      query.eq("version", 2).eq("userId", key.userId).eq("publisherId", key.publisherId).eq("sessionId", key.sessionId))
-    .unique());
-  return state && !state.deleted ? state : null;
+export async function readState(backend: Backend, key: SessionKey) {
+  const state = await backend.run((ctx) => storedState(ctx, key));
+  return state && state.version === 2 && !state.deleted ? state : null;
 }

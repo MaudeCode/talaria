@@ -9,7 +9,7 @@ import type { Id } from "../convex/_generated/dataModel";
 import { bytesToBase64Url, sha256 } from "../convex/lib/crypto";
 import { defaultNotificationPreferences } from "../convex/lib/model";
 import schema from "../convex/schema";
-import { readState } from "./relayFixture";
+import { readState, storedState } from "./relayFixture";
 
 const pairingFixture = JSON.parse(readFileSync(new URL("../../contracts/fixtures/relay-pairing.json", import.meta.url), "utf8")) as {
   createInvitation: { publisherId: string };
@@ -1241,16 +1241,10 @@ describe("Convex relay state", () => {
         (query) => query.eq("userId", "user-1").eq("publisherId", "https://hermes.example"),
       ).unique(),
       key: await ctx.db.query("publisherKeys").withIndex(
-        "by_key_id",
-        (query) => query.eq("keyId", "key-1"),
+        "by_version_and_key_id",
+        (query) => query.eq("version", 2).eq("keyId", "key-1"),
       ).unique(),
-      state: await ctx.db.query("sessionStates").withIndex(
-        "by_user_id_and_publisher_id_and_session_id",
-        (query) => query
-          .eq("userId", "user-1")
-          .eq("publisherId", "https://hermes.example")
-          .eq("sessionId", "session-1"),
-      ).unique(),
+      state: await storedState(ctx, { userId: "user-1", publisherId: "https://hermes.example", sessionId: "session-1" }),
     }));
     expect(revokedState.publisher?.enabled).toBe(true);
     expect(revokedState.otherPublisher?.enabled).toBe(true);
@@ -2486,15 +2480,7 @@ describe("Convex relay state", () => {
     }
 
     await backend.run(async (ctx) => {
-      const state = await ctx.db
-        .query("sessionStates")
-        .withIndex("by_user_id_and_publisher_id_and_session_id", (query) =>
-          query
-            .eq("userId", "user-1")
-            .eq("publisherId", "https://hermes.example")
-            .eq("sessionId", "session-1"),
-        )
-        .unique();
+      const state = await storedState(ctx, { userId: "user-1", publisherId: "https://hermes.example", sessionId: "session-1" });
       await ctx.db.patch(state!._id, { title: "routine update", revision: 2 });
     });
     await backend.mutation(internal.delivery.recompute, { userId: "user-1" });
@@ -2797,26 +2783,14 @@ describe("Convex relay state", () => {
     });
 
     await backend.run(async (ctx) => {
-      const session = await ctx.db.query("sessionStates").withIndex(
-        "by_user_id_and_publisher_id_and_session_id",
-        (query) => query
-          .eq("userId", "user-1")
-          .eq("publisherId", "https://hermes.example")
-          .eq("sessionId", "session-1"),
-      ).unique();
+      const session = await storedState(ctx, { userId: "user-1", publisherId: "https://hermes.example", sessionId: "session-1" });
       await ctx.db.patch(session!._id, {
         eventId: "event-2",
         revision: 2,
         updatedAt: now + 3,
         receivedAt: now + 3,
       });
-      const otherSession = await ctx.db.query("sessionStates").withIndex(
-        "by_user_id_and_publisher_id_and_session_id",
-        (query) => query
-          .eq("userId", "user-1")
-          .eq("publisherId", "https://hermes.example")
-          .eq("sessionId", "session-2"),
-      ).unique();
+      const otherSession = await storedState(ctx, { userId: "user-1", publisherId: "https://hermes.example", sessionId: "session-2" });
       await ctx.db.patch(otherSession!._id, {
         eventId: "event-session-2-heartbeat",
         revision: 2,
@@ -2860,13 +2834,7 @@ describe("Convex relay state", () => {
     });
 
     await backend.run(async (ctx) => {
-      const session = await ctx.db.query("sessionStates").withIndex(
-        "by_user_id_and_publisher_id_and_session_id",
-        (query) => query
-          .eq("userId", "user-1")
-          .eq("publisherId", "https://hermes.example")
-          .eq("sessionId", "session-1"),
-      ).unique();
+      const session = await storedState(ctx, { userId: "user-1", publisherId: "https://hermes.example", sessionId: "session-1" });
       await ctx.db.patch(session!._id, {
         eventId: "event-3",
         revision: 3,

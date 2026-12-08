@@ -107,8 +107,7 @@ export default defineSchema({
     .index("by_owner_origin_revocation_and_creation", ["version", "ownerUserId", "publisherId", "revokedAt", "createdAt"])
     .index("by_activated_at_and_created_at", ["activatedAt", "createdAt"])
     .index("by_revoked_at", ["revokedAt"])
-    .index("by_version_and_key_id", ["version", "keyId"])
-    .index("by_key_id", ["keyId"]),
+    .index("by_version_and_key_id", ["version", "keyId"]),
 
   publisherNonces: defineTable({
     version: v.optional(v.number()),
@@ -180,10 +179,7 @@ export default defineSchema({
     runKey: v.optional(v.string()),
     lastInputHeadId: v.optional(v.string()),
   }))
-    .index("by_user_id_and_publisher_id_and_session_id", ["userId", "publisherId", "sessionId"])
-    .index("by_version_and_user_id_and_publisher_id_and_session_id", ["version", "userId", "publisherId", "sessionId"])
     .index("by_version_user_publisher_scope_session", ["version", "userId", "publisherId", "scopeId", "sessionId"])
-    .index("by_user_id_and_expires_at", ["userId", "expiresAt"])
     .index("by_version_and_user_id_and_expires_at", ["version", "userId", "expiresAt"])
     .index("by_activity_expires_at", ["activityExpiresAt"])
     .index("by_expires_at", ["expiresAt"]),
