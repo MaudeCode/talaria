@@ -66,7 +66,8 @@ public final class ServerSettingsStore {
     public enum SpeechVoicePhase: Equatable, Sendable { case loading, loaded, unsupported, failed(String) }
 
     public var showsTools: Bool {
-        settings?.agentApprovals != nil || toolsetCatalog?.toolsets.contains {
+        guard confirmedSettings != nil || toolsetCatalog != nil else { return true }
+        return settings?.agentApprovals != nil || toolsetCatalog?.toolsets.contains {
             $0.group == "available" || $0.group == "not_available"
         } == true
     }

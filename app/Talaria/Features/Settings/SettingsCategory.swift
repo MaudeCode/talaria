@@ -14,7 +14,9 @@ struct SettingsCategoryPage<Content: View>: View {
     var body: some View {
         SettingsPage(title: category.title, indexPage: .category(category)) {
             content
-            if let error = settingsStore?.errorMessage { SettingsErrorFootnote(SettingsErrorText(error)) }
+            if category.loadsServerSettings, let error = settingsStore?.errorMessage {
+                SettingsErrorFootnote(SettingsErrorText(error))
+            }
         }
     }
 }

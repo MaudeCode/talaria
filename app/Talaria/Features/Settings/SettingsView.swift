@@ -97,7 +97,7 @@ struct SettingsView: View {
     private var search: SidebarSearchPull { navigationSearch ?? ownSearch }
 
     var body: some View {
-        ServerSettingsScope(server: server) { store in directory(store) }.id(server)
+        ServerSettingsScope(server: server, loadsOnAppear: false) { store in directory(store) }.id(server)
     }
 
     private func directory(_ settingsStore: ServerSettingsStore) -> some View {
@@ -186,7 +186,6 @@ struct SettingsView: View {
                     .accessibilityIdentifier("settings-search-\(entry.id)")
                 }
             }
-            if let error = settingsStore.errorMessage { SettingsErrorFootnote(SettingsErrorText(error)) }
         }
     }
 
@@ -251,7 +250,7 @@ struct SettingsPaneView: View {
     var onProfileChanged: () async -> Void = {}
 
     var body: some View {
-        ServerSettingsScope(server: server) { _ in page }.id(server)
+        ServerSettingsScope(server: server, loadsOnAppear: pane.loadsServerSettings) { _ in page }.id(server)
     }
 
     @ViewBuilder

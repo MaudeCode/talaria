@@ -1026,6 +1026,7 @@ final class ScreenGalleryHostedTests: XCTestCase {
         func reads(_ path: String) -> Int {
             UITestFixtureURLProtocol.answeredPaths.withLock { $0.filter { $0 == path }.count }
         }
+        var overviewReads = reads("/api/settings/overview")
         var settingsReads = reads("/api/settings")
         var updateReads = reads("/api/updates/check")
         try await renderHostedPage(name, variants: variants) {
@@ -1041,9 +1042,9 @@ final class ScreenGalleryHostedTests: XCTestCase {
             let loadedText: String?
             switch name {
             case "settings":
-                let answered = await awaitCondition { reads("/api/settings") > settingsReads }
-                XCTAssertTrue(answered, "The directory must load its server-provided categories")
-                settingsReads = reads("/api/settings")
+                let answered = await awaitCondition { reads("/api/settings/overview") > overviewReads }
+                XCTAssertTrue(answered, "The directory must load its server overview")
+                overviewReads = reads("/api/settings/overview")
                 loadedText = nil
             case "settings-logs":
                 for id in ["settings-logs-file", "settings-logs-lines", "settings-logs-text"] {

@@ -1385,12 +1385,16 @@ final class SettingsRootHostedTests: XCTestCase {
     /// The Settings root over a server that answers `/api/settings/overview` with `overview`'s current value; nil answers
     /// 404, as an older server does. `reads` counts the overview requests the root has sent.
     private func root(
-        overview: OSAllocatedUnfairLock<Data?>, reads: OSAllocatedUnfairLock<Int> = .init(initialState: 0)
+        overview: OSAllocatedUnfairLock<Data?>,
+        reads: OSAllocatedUnfairLock<Int> = .init(initialState: 0),
+        paths: OSAllocatedUnfairLock<Set<String>> = .init(initialState: [])
     ) throws -> (UIWindow, ServerSettingsStore) {
         _ = try FixtureApp(for: self)
         let host = "settings-root-\(UUID().uuidString).test"
         DeferredMockURLProtocol.setOnRequest({ request in
-            switch request.request.url?.path {
+            let path = request.request.url?.path
+            if let path { _ = paths.withLock { $0.insert(path) } }
+            switch path {
             case "/api/settings": request.complete(withJSON: #"{"agent_approvals":false}"#)
             case "/api/settings/overview":
                 reads.withLock { $0 += 1 }
@@ -1464,6 +1468,21 @@ final class SettingsRootHostedTests: XCTestCase {
         for id in ids {
             XCTAssertEqual(value(of: id, in: window), "", "\(id) shows no value on an older server")
         }
+    }
+
+    func testRootDoesNotLoadFullSettingsOrShowPageErrors() async throws {
+        let paths = OSAllocatedUnfairLock<Set<String>>(initialState: [])
+        let (window, store) = try root(overview: OSAllocatedUnfairLock(initialState: Self.overviewFixture), paths: paths)
+        try await assertRows(show: Self.overviewFixture, in: window)
+        XCTAssertEqual(paths.withLock { $0 }, ["/api/settings/overview"],
+                       "Opening the Settings root must not run a full ServerSettingsStore load")
+        await store.load()
+        let pageError = try XCTUnwrap(store.errorMessage, "A failed page load must still record store.errorMessage")
+        commitDisplay(of: window)
+        let showsPageError = HostedAccessibility.elements(in: window).contains {
+            $0.accessibilityLabel?.contains(pageError) == true
+        }
+        XCTAssertFalse(showsPageError, "A child page's ServerSettingsStore error must not show on the Settings root")
     }
 
     func testRowsRereadTheOverviewAfterAWriteFromThePageBesideThem() async throws {

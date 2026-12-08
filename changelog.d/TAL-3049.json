@@ -1,0 +1,9 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Opening Settings no longer shows a server error on the root list when a server does not support the overview or toolsets routes, and errors from individual settings pages stay on their own page.",
+      "highlight": false
+    }
+  ]
+}
