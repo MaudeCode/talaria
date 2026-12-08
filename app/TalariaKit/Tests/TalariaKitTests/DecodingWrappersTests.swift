@@ -44,8 +44,10 @@ final class DecodingWrappersTests: XCTestCase {
         XCTAssertEqual(try decode(#"{"phase":"paused"}"#).phase, .unknown)
     }
 
-    func testAWrongTypeForADefaultedFieldStillFails() {
+    func testAWrongTypeForAWrappedFieldStillFails() {
         XCTAssertThrowsError(try decode(#"{"enabled":"yes","phase":"done"}"#))
+        XCTAssertThrowsError(try decode(#"{"counts":"not an array","phase":"done"}"#))
+        XCTAssertThrowsError(try decode(#"{"counts":{"n":1},"phase":"done"}"#))
     }
 
     /// The offline cache encodes a decoded model and reads it back with a plain decoder.

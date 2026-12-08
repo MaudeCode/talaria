@@ -55,7 +55,7 @@ extension KeyedDecodingContainer {
     }
 
     public func decode<Element>(_ type: LossyArray<Element>.Type, forKey key: Key) throws -> LossyArray<Element> {
-        LossyArray(wrappedValue: decodeLossyArrayIfPresent(Element.self, forKey: key) ?? [])
+        try decodeIfPresent(LossyArray<Element>.self, forKey: key) ?? LossyArray(wrappedValue: [])
     }
 }
 
