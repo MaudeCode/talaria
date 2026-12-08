@@ -116,7 +116,16 @@ describe('save', () => {
     expect((await store().load()).virtualize_transcript).toBe(true)
     await s.save({ virtualize_transcript: false })
     expect((await store().load()).virtualize_transcript).toBe(false)
-    expect(onDisk()).not.toHaveProperty('virtualize_transcript_optin')
+  })
+
+  it('keeps writing the markers Stable 1.27 reads and never serves them (TAL-2998)', async () => {
+    const s = store()
+    await s.save({ virtualize_transcript: true, fade_text_effect: false })
+    expect(onDisk()).toMatchObject({ virtualize_transcript_optin: true, chat_switches_migrated: true, stream_fade_migrated: true })
+    const loaded = await store().load()
+    for (const key of ['virtualize_transcript_optin', 'chat_switches_migrated', 'stream_fade_migrated']) expect(loaded).not.toHaveProperty(key)
+    await s.save({ virtualize_transcript: false })
+    expect(onDisk()).toMatchObject({ virtualize_transcript_optin: false, fade_text_effect: false })
   })
   it('keeps the rail feedback button off until opted in (TAL-1588)', async () => {
     const s = store()

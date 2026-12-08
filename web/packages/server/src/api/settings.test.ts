@@ -3775,9 +3775,10 @@ describe('speech settings', () => {
   })
 
   it.each([
-    ['the retired voice mode keys (TAL-2852)', { voice_mode_button: true, voice_continuous: true, voice_silence_ms: 2400 }],
-    ['the retired opt-in and default-on markers (TAL-2998)', { virtualize_transcript_optin: true, chat_switches_migrated: true, stream_fade_migrated: true }],
-  ])('ignores %s a settings file still holds and drops them on the next save', async (_name, retired) => {
+    // The voice keys leave the file on the next save; the markers stay written for a switch back to Stable 1.27.
+    ['the retired voice mode keys (TAL-2852)', { voice_mode_button: true, voice_continuous: true, voice_silence_ms: 2400 }, false],
+    ['the opt-in and default-on markers only Stable reads (TAL-2998)', { virtualize_transcript_optin: true, chat_switches_migrated: true, stream_fade_migrated: true }, true],
+  ])('never serves %s a settings file holds', async (_name, retired, keptForStable) => {
     const other = await bootTestServer()
     try {
       writeFileSync(join(other.state, 'settings.json'), JSON.stringify({ tts_pitch: 0.5, ...retired }))
@@ -3787,7 +3788,7 @@ describe('speech settings', () => {
       expect((await post(other, '/api/settings', { show_tps: true })).status).toBe(200)
       const stored = JSON.parse(readFileSync(join(other.state, 'settings.json'), 'utf8')) as Json
       expect(stored).toMatchObject({ tts_pitch: 0.5, show_tps: true })
-      for (const key of Object.keys(retired)) expect(stored).not.toHaveProperty(key)
+      for (const key of Object.keys(retired)) expect(key in stored).toBe(keptForStable)
     } finally { await other.close() }
   })
 

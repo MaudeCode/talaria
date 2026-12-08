@@ -29,9 +29,17 @@ const CHOSEN_ONLY_KEYS = new Set([...SETTINGS_SPEECH_KEYS, 'language'])
 /**
  * Stored keys dropped on read, so the next save removes them. `default_model` is the Agent's, read live. TAL-2852: the
  * pre-rewrite voice mode keys, last written by web-v1.27.0; Talk mode reads `talk` from the Agent config and
- * `hide_composer_voice_mode`. TAL-2998: the opt-in and default-on markers, last written by web-v1.27.0.
+ * `hide_composer_voice_mode`. TAL-2998: the opt-in and default-on markers, which only `stableCompatMarkers` writes.
  */
 const LEGACY_DROP_KEYS = new Set(['default_model', 'voice_mode_button', 'voice_continuous', 'voice_silence_ms', 'virtualize_transcript_optin', 'chat_switches_migrated', 'stream_fade_migrated'])
+/**
+ * TAL-2998: Stable web-v1.27 resets `virtualize_transcript` without its opt-in marker and turns the busy hint,
+ * load-on-scroll and streamed fade on without their default-on markers, so every save keeps writing them for a switch
+ * back to Stable (TAL-343). This server never reads them; delete this once no Stable release reads them.
+ */
+function stableCompatMarkers(settings: Settings): Settings {
+  return { virtualize_transcript_optin: settings.virtualize_transcript === true, chat_switches_migrated: true, stream_fade_migrated: true }
+}
 export const SETTINGS_THEME_VALUES = new Set(['light', 'dark', 'system'])
 export const SETTINGS_SKIN_VALUES = new Set([
   'default', 'ares', 'mono', 'graphite', 'slate', 'poseidon', 'sisyphus', 'charizard', 'sienna', 'catppuccin', 'nous',
@@ -537,7 +545,7 @@ export class SettingsStore {
     const persisted: Settings = {}
     for (const [k, v] of Object.entries(settings)) if (k !== 'default_model' && k !== PERSISTED_SPEECH_KEYS_FIELD) persisted[k] = v
     for (const key of CHOSEN_ONLY_KEYS) if (!chosenKeys.has(key)) Reflect.deleteProperty(persisted, key)
-    return persisted
+    return { ...persisted, ...stableCompatMarkers(persisted) }
   }
 
   private async writeSettings(persisted: Settings, expected: string | null): Promise<void> {
