@@ -14,7 +14,7 @@ const { preloadMarkdownRenderer } = await import('./render/Markdown')
 // The client entry preloads the renderer before any history arrives; a transcript holds its rows until then (TAL-2410).
 beforeAll(() => preloadMarkdownRenderer())
 
-const toolRow = (id: string, done = true) => ({ row_id: `tool:${id}`, role: 'tool', tool: { id, name: 'read_file', kind: 'read', target: id, args: {}, done, is_error: false, result: 'body' } })
+const toolRow = (id: string, done = true) => ({ row_id: `tool:${id}`, order_index: 0, role: 'tool', tool: { id, name: 'read_file', kind: 'read', target: id, args: {}, preview: null, done, is_error: false, duration: null, cost_usd: null, result: 'body' } })
 const scene = (terminal_state: string, final_answer: string, activity_rows: unknown[], expanded_by_default = false) => ({ version: 'activity_scene_v1', terminal_state, final_answer, activity_rows, expanded_by_default })
 /** An earlier turn whose work the server opens by default, then the child's last turn. */
 const detail = (last: ReturnType<typeof scene>, refresh_after: number | null) => ({ session: sessionFixture({ session_id: 'child', read_only: true, refresh_after, messages: [
