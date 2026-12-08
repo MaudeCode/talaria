@@ -870,10 +870,22 @@ describe('settings, profiles, models, providers, reasoning, onboarding', () => {
     }
   })
 
-  it('without an Agent listing, personalities come from config.yaml and personality/set resolves the prompt onto the session', async () => {
+  it('TAL-2975: without an Agent listing, personalities refuse rather than read config.yaml', async () => {
     sidecar.respond('personalities.list', () => { throw new SidecarError('Agent unavailable', { condition: 'sidecar_unavailable' }) })
-    let res = await s.get('/api/personalities')
-    expect(await json(res)).toEqual({ personalities: [{ name: 'pirate', description: 'Talk like a pirate' }, { name: 'calm', description: 'Calm helper' }], autocomplete_names: ['none', 'pirate', 'calm'] })
+    try {
+      const res = await s.get('/api/personalities')
+      expect(res.status).toBe(503)
+      const body = JSON.stringify(await json(res))
+      expect(body).toContain('Personalities are unavailable: Agent unavailable')
+      expect(body).not.toContain('pirate')
+    } finally {
+      sidecar.respond('personalities.list', undefined)
+    }
+  })
+
+  it('personality/set resolves the Agent listing\'s prompt onto the session', async () => {
+    sidecar.respond('personalities.list', () => ({ personalities: [{ name: 'pirate', description: 'Talk like a pirate', prompt: 'Talk like a pirate' }, { name: 'calm', description: 'Calm helper', prompt: 'Be calm\nTone: gentle' }] }))
+    let res: Response
     const sid = String(((await json(await post(s, '/api/session/new', {}))).session as Json).session_id)
     res = await post(s, '/api/personality/set', { session_id: sid, name: 'calm' })
     expect(res.status).toBe(200)

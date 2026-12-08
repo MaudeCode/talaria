@@ -784,7 +784,7 @@ export const settingsRouter = os.router({
   },
   personalities: {
     list: os.personalities.list.handler(async ({ context: { ctx } }) => {
-      const rows = await ctx.deps.agentConfig.personalities(home(ctx))
+      const rows = await ctx.deps.agentConfig.agentPersonalities(home(ctx))
       return { personalities: rows.map(({ name, description }) => ({ name, description })), autocomplete_names: personalityAutocompleteNames(rows) }
     }),
     set: os.personalities.set.handler(async ({ input, context: { ctx } }) => {
@@ -795,7 +795,7 @@ export const settingsRouter = os.router({
       if (!(await ctx.deps.sessions.sessionIdVisible(sid))) throw new HttpError(404, 'Session not found')
       let prompt = ''
       if (name) {
-        const found = findPersonality(await ctx.deps.agentConfig.personalities(home(ctx)), name)
+        const found = findPersonality(await ctx.deps.agentConfig.agentPersonalities(home(ctx)), name)
         // TAL-612: `none`, `default`, and `clear` clear it unless a personality has that name.
         if (found) [name, prompt] = [found.name, found.prompt]
         else if (CLEAR_PERSONALITY.has(name.toLowerCase())) name = ''

@@ -309,15 +309,11 @@ export class AgentConfig {
   async agentPersonalities(profileHome: string): Promise<PersonalityRow[]> {
     const sidecar = this.deps.sidecar()
     if (!sidecar) throw new ConfigUnavailable('Hermes Agent sidecar is not running; personalities are unavailable')
-    return (await sidecar.call('personalities.list', { config: await this.read(profileHome) })).personalities
-  }
-
-  /** The Agent's personalities to list and select from; the config's own block only while the sidecar cannot list them. */
-  async personalities(profileHome: string): Promise<PersonalityRow[]> {
+    const config = await this.read(profileHome)
     try {
-      return await this.agentPersonalities(profileHome)
-    } catch {
-      return configPersonalities(await this.read(profileHome))
+      return (await sidecar.call('personalities.list', { config })).personalities
+    } catch (error) {
+      throw new ConfigUnavailable(`Personalities are unavailable: ${error instanceof Error ? error.message : String(error)}`)
     }
   }
 
@@ -938,22 +934,6 @@ export function validReasoningEffort(effort: string): boolean {
 // ── personalities ─────────────────────────────────────────────────────
 
 export type PersonalityRow = SidecarResult<'personalities.list'>['personalities'][number]
-
-/** The pre-TAL-901 reading of `agent.personalities` alone, kept only for when the sidecar cannot list the Agent's. */
-export function configPersonalities(config: Config): PersonalityRow[] {
-  const raw = dict(config.agent).personalities
-  if (!isDict(raw)) return []
-  return Object.entries(raw).map(([name, value]) => {
-    if (isDict(value)) {
-      const parts = [str(value.system_prompt) || str(value.prompt)]
-      if (value.tone) parts.push(`Tone: ${str(value.tone)}`)
-      if (value.style) parts.push(`Style: ${str(value.style)}`)
-      return { name, description: str(value.description), prompt: parts.filter(Boolean).join('\n') }
-    }
-    const text = str(value)
-    return { name, description: text.slice(0, 80) + (text.length > 80 ? '...' : ''), prompt: text }
-  })
-}
 
 /** The personality `name` selects, compared case-folded as the Agent does; undefined when there is none. */
 export function findPersonality(rows: PersonalityRow[], name: string): PersonalityRow | undefined {

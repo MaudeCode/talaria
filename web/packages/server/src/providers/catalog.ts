@@ -994,27 +994,34 @@ export class ProviderCatalog {
   }
 
   /**
-   * Python `_provider_has_key` minus the credential pool, which `probeKey` reads from the sidecar.
+   * TAL-2975: a provider's API key and the slot it lives in, the one walk every key lookup uses. The env var, then each
+   * alias, where the profile's `.env` entry owns the slot over the process environment (the Agent's `.env` overrides
+   * shell exports); then `model.api_key` and the `providers:` block; with `customEntries`, a custom record named for it.
    * `cleared` (TAL-641) answers for after `setProviderKey(…, null)`: that variable's `.env` entry and startup copy are gone.
    */
-  providerHasKey(pid: string, config: Config, envValues: Record<string, string>, profileHome: string, cleared?: string): boolean {
+  providerApiKey(pid: string, config: Config, envValues: Record<string, string>, profileHome: string, opts: { cleared?: string | undefined; customEntries?: boolean } = {}): { value: string; source: 'env_file' | 'env_var' | 'config_yaml' } | null {
     const envVar = providerEnvVar(pid)
-    if (envVar) {
-      if ((envVar !== cleared && valueCountsAsApiKey(pid, envValues[envVar])) || valueCountsAsApiKey(pid, this.processEnv(envVar, profileHome, cleared))) return true
-      for (const alias of PROVIDER_ENV_VAR_ALIASES[pid] ?? []) if (valueCountsAsApiKey(pid, envValues[alias]) || valueCountsAsApiKey(pid, this.processEnv(alias, profileHome))) return true
+    if (envVar) for (const name of [envVar, ...(PROVIDER_ENV_VAR_ALIASES[pid] ?? [])]) {
+      const inFile = name !== opts.cleared && Object.hasOwn(envValues, name)
+      const value = inFile ? envValues[name] : this.processEnv(name, profileHome, opts.cleared)
+      if (valueCountsAsApiKey(pid, value)) return { value: str(value).trim(), source: inFile ? 'env_file' : 'env_var' }
     }
+    const config_yaml = (value: unknown) => ({ value: str(value).trim(), source: 'config_yaml' as const })
     const model = modelSection(config)
-    if (str(model.api_key).trim() && canonicaliseProviderId(model.provider) === canonicaliseProviderId(pid) && valueCountsAsApiKey(pid, model.api_key)) return true
-    const providers = dict(config.providers)
-    for (const [key, value] of Object.entries(providers)) {
-      if (providerIdentity(key) !== providerIdentity(pid)) continue
-      if (isDict(value) && valueCountsAsApiKey(pid, value.api_key)) return true
+    if (canonicaliseProviderId(model.provider) === canonicaliseProviderId(pid) && valueCountsAsApiKey(pid, model.api_key)) return config_yaml(model.api_key)
+    for (const [key, value] of Object.entries(dict(config.providers))) {
+      if (providerIdentity(key) === providerIdentity(pid) && isDict(value) && valueCountsAsApiKey(pid, value.api_key)) return config_yaml(value.api_key)
     }
-    for (const cp of customProviderEntries(config)) {
+    if (opts.customEntries) for (const cp of customProviderEntries(config)) {
       const name = str(cp.name).trim().toLowerCase()
-      if (name && (pid === name || pid === `custom:${name}` || pid === customProviderSlug(name)) && valueCountsAsApiKey(pid, cp.api_key)) return true
+      if (name && (pid === name || pid === `custom:${name}` || pid === customProviderSlug(name)) && valueCountsAsApiKey(pid, cp.api_key)) return config_yaml(cp.api_key)
     }
-    return false
+    return null
+  }
+
+  /** Python `_provider_has_key` minus the credential pool, which `probeKey` reads from the sidecar. */
+  providerHasKey(pid: string, config: Config, envValues: Record<string, string>, profileHome: string, cleared?: string): boolean {
+    return this.providerApiKey(pid, config, envValues, profileHome, { cleared, customEntries: true }) !== null
   }
 
   /** TAL-1654: the Agent's live ids for a native custom record, probed under its mapping key; legacy entries have none. */
@@ -1070,21 +1077,9 @@ export class ProviderCatalog {
         authError = str(status.error) || null
       }
     } else if (hasKey) {
+      keySource = this.providerApiKey(pid, config, envValues, profileHome)?.source ?? 'config_yaml'
       const envVar = providerEnvVar(pid)
-      if (envVar) {
-        if (valueCountsAsApiKey(pid, envValues[envVar])) {
-          keySource = 'env_file'
-          removable = !pooled.has(pid) && !this.providerHasKey(pid, config, envValues, profileHome, envVar)
-        }
-        else if (valueCountsAsApiKey(pid, this.processEnv(envVar, profileHome))) keySource = 'env_var'
-        else {
-          keySource = 'config_yaml'
-          for (const alias of PROVIDER_ENV_VAR_ALIASES[pid] ?? []) {
-            if (valueCountsAsApiKey(pid, envValues[alias])) { keySource = 'env_file'; break }
-            if (valueCountsAsApiKey(pid, this.processEnv(alias, profileHome))) { keySource = 'env_var'; break }
-          }
-        }
-      } else keySource = 'config_yaml'
+      if (envVar && valueCountsAsApiKey(pid, envValues[envVar])) removable = !pooled.has(pid) && !this.providerHasKey(pid, config, envValues, profileHome, envVar)
     } else if (pooled.has(pid)) {
       // Python `_has_explicit_pool_credentials`: keys added with `hermes auth add` live only in the Agent's pool.
       hasKey = true
@@ -1855,21 +1850,9 @@ export class ProviderCatalog {
       const value = owner ? this.customCredential(owner, envValues, profileHome)?.value ?? null : null
       return value && !value.startsWith('op://') ? value : null
     }
-    const envVar = providerEnvVar(pid)
-    if (envVar) {
-      for (const name of [envVar, ...(PROVIDER_ENV_VAR_ALIASES[pid] ?? [])]) {
-        const v = str(envValues[name] ?? this.processEnv(name, profileHome)).trim()
-        // A reference owns this slot; only the Agent can resolve it before lower-priority keys.
-        if (v) return v.startsWith('op://') ? null : v
-      }
-    }
-    // The same config sources `providerHasKey` counts, so a provider shown as keyed resolves its key.
-    const model = modelSection(config)
-    if (canonicaliseProviderId(model.provider) === canonicaliseProviderId(pid) && valueCountsAsApiKey(pid, model.api_key)) return str(model.api_key).trim().startsWith('op://') ? null : str(model.api_key).trim()
-    for (const [key, value] of Object.entries(dict(config.providers))) {
-      if (providerIdentity(key) === providerIdentity(pid) && isDict(value) && valueCountsAsApiKey(pid, value.api_key)) return str(value.api_key).trim().startsWith('op://') ? null : str(value.api_key).trim()
-    }
-    return null
+    // A reference owns its slot; only the Agent can resolve it before lower-priority keys.
+    const key = this.providerApiKey(pid, config, envValues, profileHome)?.value ?? null
+    return key?.startsWith('op://') ? null : key
   }
 
   /** A raw key or the names the Agent resolves inside the profile's secret scope. */
