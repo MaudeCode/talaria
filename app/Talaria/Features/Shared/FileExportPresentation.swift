@@ -28,7 +28,7 @@ extension View {
     }
 
     /// An OK-only alert shown while `message` is set; OK or any other dismissal calls `dismiss`.
-    func messageAlert(_ title: LocalizedStringKey, message: String?, dismiss: @escaping () -> Void) -> some View {
+    func messageAlert(_ title: LocalizedStringKey, message: String?, dismiss: @escaping @MainActor () -> Void) -> some View {
         alert(title, isPresented: Binding(isPresent: message, dismiss: dismiss)) {
             Button("OK", action: dismiss)
         } message: {
@@ -39,11 +39,13 @@ extension View {
 
 extension Binding where Value == Bool {
     /// True while `value` is set; dismissing the presentation calls `dismiss`.
-    init<Wrapped>(isPresent value: @escaping @autoclosure () -> Wrapped?, dismiss: @escaping () -> Void) {
+    @MainActor
+    init<Wrapped>(isPresent value: @escaping @autoclosure @MainActor () -> Wrapped?, dismiss: @escaping @MainActor () -> Void) {
         self.init(get: { value() != nil }, set: { if !$0 { dismiss() } })
     }
 
     /// True while `value` is set; dismissing the presentation clears it.
+    @MainActor
     init<Wrapped>(isPresent value: Binding<Wrapped?>) {
         self.init(isPresent: value.wrappedValue, dismiss: { value.wrappedValue = nil })
     }
