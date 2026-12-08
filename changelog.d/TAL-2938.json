@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Group Chat keeps showing a Bot's earlier replies and the work it was given after the Bot is removed from the chat in another Hermes app.",
+      "highlight": false,
+      "components": [
+        "web"
+      ]
+    }
+  ]
+}

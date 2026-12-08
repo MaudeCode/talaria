@@ -30,7 +30,9 @@ export const NativeGroupStateSchema = z.object({ room: Room, driver_status: Driv
 export const NativeGroupListSchema = z.object({ rooms: z.array(Room), next_offset: z.number().int().nullable() })
 export const NativeGroupEventSchema = z.object({ room_id: Id, seq: z.number().int().positive(), event_id: Id, kind: z.string(), authority_epoch: z.number().int().nullable(), actor: z.object({ kind: z.string(), id: z.string(), profile: z.string().optional(), display_name: z.string().optional() }), payload: z.object({ text: z.string().optional(), member_id: Id.optional(), thread_id: z.string().nullish(), discussion_event_id: Id.optional(), task_id: Id.optional(), turn_id: Id.optional(), error: z.string().optional(), reason_code: z.string().optional(), status: z.string().nullish(), attachments: z.array(GroupAttachmentSchema).optional(),
   /** `room.assignment` fields. `room.context_set` shares the `lead_member_id` key with an empty value, which must never fail the log page. */
-  lead_member_id: Id.optional().catch(undefined), member_ids: z.array(Id).optional().catch(undefined), everyone: z.boolean().optional().catch(undefined), fallback: z.boolean().optional().catch(undefined) }), created_at: z.number() })
+  lead_member_id: Id.optional().catch(undefined), member_ids: z.array(Id).optional().catch(undefined), everyone: z.boolean().optional().catch(undefined), fallback: z.boolean().optional().catch(undefined),
+  /** Agent v1.0.0 `room.members_changed`: the roster this edit replaced. An unreadable roster reads as absent. */
+  previous_members: z.array(NativeMember).max(6).optional().catch(undefined) }), created_at: z.number() })
 export const NativeGroupLogSchema = z.object({ events: z.array(NativeGroupEventSchema), cursor: z.number().int().nonnegative(), latest_seq: z.number().int().nonnegative(), has_more: z.boolean(), authority: z.object({ gateway_id: z.string(), epoch: z.number().int() }) })
 export const GroupTaskFenceSchema = z.object({ member_id: Id, task_id: TaskId, execution_generation: z.number().int().positive() })
 const Task = GroupTaskFenceSchema

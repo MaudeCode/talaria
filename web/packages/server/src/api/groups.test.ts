@@ -512,6 +512,32 @@ it('provides an older-page cursor when the newest window contains only room meta
   expect(earlier.rows.map((r) => r.message.content)).toEqual(['Retained earlier reply'])
 })
 
+it('keeps replies and assignments by a member a native roster edit removed, on older pages and the stream (Agent v1.0.0)', async () => {
+  const { scope, append, assignment, gateway, roster, members } = await setup()
+  const [writer, reviewer] = members as [typeof members[number], typeof members[number]]
+  const critic = { member_id: 'three', profile: 'helper', handle: 'three', display_name: 'Critic' }, ghost = { ...critic, member_id: 'ghost', handle: 'ghost', display_name: 'Ghost' }
+  append('message.user', 'Review this')
+  assignment('one', ['two'])
+  append('message.member', 'Earlier review', reviewer)
+  // A seat no roster held, and a held seat under another profile, author nothing, even when a non-system roster event names them.
+  append('message.member', 'Ghost', ghost)
+  append('message.member', 'Mismatched', { ...reviewer, profile: 'default' })
+  for (let n = 0; n < 95; n++) append('message.user', `Later ${n}`)
+  gateway('room.members_changed', { previous_members: [...members, ghost], members, expected_revision: 1 })
+  append('message.member', 'Final review', reviewer)
+  roster([writer, critic])
+  append('message.member', 'After removal', reviewer)
+  append('message.member', 'New voice', critic)
+  const authored = (view: GroupView) => view.rows.filter((r) => r.author).map((r) => [r.author, r.message.content])
+  const latest = await read()
+  expect(latest.room?.members.map((m) => m.member_id)).toEqual(['one', 'three'])
+  expect(authored(latest)).toEqual([['Reviewer', 'Final review'], ['Critic', 'New voice']])
+  // The older page holds no roster change, so only the log's later edit says who was seated.
+  const earlier = await (await server!.get(`/api/groups/view?room_id=discussion&before_seq=${latest.next_before_seq}`)).json() as GroupView
+  expect(earlier.rows.map((r) => [r.author, r.message._lead_assignment ?? r.message.content])).toEqual([['', 'Review this'], ['', { lead: 'Writer', assignees: ['Reviewer'] }], ['Reviewer', 'Earlier review']])
+  await watching(scope, async ({ frames }) => { await vi.waitFor(() => { expect(authored(frames.at(-1)!)).toEqual(authored(latest)) }) })
+})
+
 it('checks attachment digest and room identity before authenticated byte delivery', async () => {
   await setup()
   const view = await read()

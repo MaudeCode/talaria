@@ -49,12 +49,15 @@ const PAUSE_EXCERPT_CHARS = 40
 const WATCH_CAPABILITIES_SECONDS = 30
 
 /**
- * The Agent's `paused_discussion` (`gateway/hosted_room_router.py`), folded per discussion so a whole log costs one pass.
- * A pause can outlive any display window, and each Continue spends budget wherever its event sits in the log.
+ * What a whole room log says beyond any display window, folded once: the Agent's `paused_discussion`
+ * (`gateway/hosted_room_router.py`) per discussion, where each Continue spends budget wherever its event sits, and the
+ * roster each event was written under.
  */
-class PauseLedger {
+class RoomLedger {
   cursor = 0
   private stop = 0
+  /** Each authentic `room.members_changed`, in log order, with the roster it replaced. */
+  private readonly rosters: { seq: number; members: Member[] }[] = []
   private readonly sources = new Map<string, { seq: number; excerpt: string }>()
   private readonly threads = new Map<string | null, number>()
   private readonly discussions = new Map<string, { continues: number; bounded: NativeEvent | null }>()
@@ -66,6 +69,8 @@ class PauseLedger {
       this.cursor = event.seq
       const id = event.payload.discussion_event_id
       if (event.kind === 'room.stop_requested') this.stop = event.seq
+      // Only the gateway's room control writes a roster edit (Agent v1.0.0 `replace_members`); one whose roster is unreadable authorizes no one before it.
+      if (event.kind === 'room.members_changed' && event.actor.kind === 'system' && event.actor.id === 'room-control') this.rosters.push({ seq: event.seq, members: event.payload.previous_members ?? [] })
       if (event.kind === 'message.user') {
         const text = redactString(event.payload.text ?? '')
         this.sources.set(event.event_id, { seq: event.seq, excerpt: text.length > PAUSE_EXCERPT_CHARS ? `${text.slice(0, PAUSE_EXCERPT_CHARS)}…` : text })
@@ -80,6 +85,9 @@ class PauseLedger {
   }
 
   continues(id: string) { return this.discussions.get(id)?.continues ?? 0 }
+
+  /** The roster `seq` was written under: the one the next roster edit replaced, else the current one (Agent v1.0.0 `_with_historical_rosters`). */
+  rosterAt(seq: number, current: Member[]) { return this.rosters.find((change) => change.seq > seq)?.members ?? current }
 
   /**
    * A Stop or a newer message in its thread after a discussion's own message fences it for good, even one before a cap
@@ -96,7 +104,7 @@ class PauseLedger {
 }
 
 export class Groups {
-  private readonly ledgers = new Map<string, PauseLedger>()
+  private readonly ledgers = new Map<string, RoomLedger>()
   private readonly watchers = new Map<string, { channel: StreamChannel; controller: AbortController; done: Promise<void>; sent: GroupView | null; observation: Observation }>()
   private droppedAction = false
   constructor(private readonly deps: () => AppDeps, private readonly pollMs = 1000) {}
@@ -204,9 +212,9 @@ export class Groups {
   }
 
   /** The room's ledger, caught up to `room.latest_seq`; null while a long log is still being read or a read failed. */
-  private async pauseLedger(scope: GroupScope, room: State['room'], caps: Capabilities, events: NativeEvent[] = [], signal?: AbortSignal) {
+  private async ledger(scope: GroupScope, room: State['room'], caps: Capabilities, events: NativeEvent[] = [], signal?: AbortSignal) {
     const identity = this.identity(scope, room)
-    const ledger = this.ledgers.get(identity) ?? new PauseLedger()
+    const ledger = this.ledgers.get(identity) ?? new RoomLedger()
     this.ledgers.delete(identity)
     this.ledgers.set(identity, ledger)
     if (this.ledgers.size > PAUSE_LEDGERS) this.ledgers.delete(this.ledgers.keys().next().value!)
@@ -220,7 +228,7 @@ export class Groups {
     return ledger.cursor >= latest ? ledger : null
   }
 
-  private paused(state: State, caps: Capabilities, ledger: PauseLedger | null): GroupPaused[] {
+  private paused(state: State, caps: Capabilities, ledger: RoomLedger | null): GroupPaused[] {
     const driver = state.driver_status
     const available = !state.room.disbanded_at && driver?.running === true && caps.methods.includes('groups.continue')
     const stopping = driver?.member_activity?.some((a) => a.status === 'stopping') === true
@@ -233,9 +241,11 @@ export class Groups {
     })
   }
 
-  private rows(scope: GroupScope, state: State, events: NativeEvent[], paused: GroupPaused[]): GroupView['rows'] {
+  /** Authors and assignees resolve against the roster at each event's time; a log still being read falls back to the current roster. */
+  private rows(scope: GroupScope, state: State, events: NativeEvent[], paused: GroupPaused[], ledger: RoomLedger | null): GroupView['rows'] {
     return events.flatMap((event): GroupView['rows'] => {
-      const member = state.room.members.find((m) => m.member_id === event.actor.id && m.member_id === event.payload.member_id && m.profile === event.actor.profile)
+      const roster = ledger?.rosterAt(event.seq, state.room.members) ?? state.room.members
+      const member = roster.find((m) => m.member_id === event.actor.id && m.member_id === event.payload.member_id && m.profile === event.actor.profile)
       const notice = (fields: Partial<GroupView['rows'][number]['message']>): GroupView['rows'] => {
         const assignment = fields._lead_assignment
         const kind = fields._notice_kind ?? 'group_notice'
@@ -247,13 +257,13 @@ export class Groups {
       }
       if (event.kind === 'member.unavailable' && event.actor.kind === 'gateway' && event.payload.error) return notice({ content: redactString(event.payload.error), _notice_kind: 'wake_failed' })
       if (['room.assignment', 'room.routed'].includes(event.kind) && event.actor.kind === 'gateway') {
-        const name = (id: string | undefined) => { const seat = state.room.members.find((m) => m.member_id === id); return seat && redactString(seat.display_name || seat.profile) }
+        const name = (id: string | undefined) => { const seat = roster.find((m) => m.member_id === id); return seat && redactString(seat.display_name || seat.profile) }
         const lead = name(event.payload.lead_member_id), assignees = (event.payload.member_ids ?? []).map(name)
         if (event.kind === 'room.routed') {
           if (event.payload.everyone !== false || event.payload.fallback !== false || !assignees.length || assignees.some((a) => a === undefined)) return []
           return notice({ _notice_kind: 'auto_routed', _lead_assignment: { lead: null, assignees: assignees.flatMap((a) => a ?? []) } })
         }
-        // A room's members are fixed, so a name that does not resolve is not this room's assignment.
+        // A name that did not resolve when the event was written is not this room's assignment.
         if (!lead || !assignees.length || assignees.some((a) => a === undefined)) return []
         const alone = event.payload.fallback === true || (assignees.length === 1 && event.payload.member_ids?.[0] === event.payload.lead_member_id)
         return notice({ _notice_kind: 'lead_assigned', _lead_assignment: { lead, assignees: alone ? [] : assignees.flatMap((a) => a ?? []) } })
@@ -339,8 +349,9 @@ export class Groups {
     const retained = events.slice(-100)
     if (observation) Object.assign(observation, { identity, cursor: seq, events: retained })
     const previous = (retained[0]?.seq ?? 1) > 1 ? retained[0]!.seq : null
-    const paused = this.paused(state, caps, await this.pauseLedger(scope, state.room, caps, events, signal))
-    return { available: true, reason: null, room: this.project(scope, state, caps, retained), rows: this.rows(scope, state, retained, paused), paused, cursor: seq, has_more: previous !== null, next_before_seq: previous }
+    const ledger = await this.ledger(scope, state.room, caps, events, signal)
+    const paused = this.paused(state, caps, ledger)
+    return { available: true, reason: null, room: this.project(scope, state, caps, retained), rows: this.rows(scope, state, retained, paused, ledger), paused, cursor: seq, has_more: previous !== null, next_before_seq: previous }
   }
 
   async write(scope: GroupScope, identity: string | null, operation: GroupOperation): Promise<GroupWriteResult> {
@@ -382,7 +393,7 @@ export class Groups {
         if (!permitted) throw new HttpFailure(409, 'Discussion task changed')
       }
       if (operation.action === 'continue') {
-        const ledger = await this.pauseLedger(scope, current.room, caps)
+        const ledger = await this.ledger(scope, current.room, caps)
         if (this.paused(current, caps, ledger).find((p) => p.discussion_event_id === operation.discussion_event_id)?.continue_state !== 'offered') return { ...result, reason: 'refused' }
         granted = ledger?.continues(operation.discussion_event_id) ?? 0
       }
@@ -392,7 +403,7 @@ export class Groups {
     if (response.state !== 'available') {
       // A Continue carries no client identity: its own `room.continued` in the log is the only proof it landed.
       if (response.state === 'unknown' && operation.action === 'continue') {
-        const latest = await this.state(scope, operation.room_id, caps).then((state) => this.pauseLedger(scope, state.room, caps)).catch(() => null)
+        const latest = await this.state(scope, operation.room_id, caps).then((state) => this.ledger(scope, state.room, caps)).catch(() => null)
         if (latest && latest.continues(operation.discussion_event_id) > granted) return { ...result, outcome: 'confirmed', reason: null }
       }
       // Reconcile durable send/create identities; a transport loss never triggers another write.
