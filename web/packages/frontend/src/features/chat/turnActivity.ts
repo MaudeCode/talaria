@@ -1,9 +1,9 @@
 import type { Message } from '../../contracts'
-import { TalariaActivitySchema } from '@maudecode/talaria-web-contracts'
+import { z } from 'zod'
 import type { LiveTurn, Segment } from '../../stream/reducer'
 import { isTerminal } from '../../stream/reducer'
 import type { ToolCardData } from './blocks/ToolCard'
-import { ActivityGroupSchema, TurnSummaryPartSchema, type ActivityGroup, type TurnSummaryPart, ApprovalAnsweredBySchema, BackgroundLinkSchema, DisplayMediaSchema, ToolFieldSchema, ToolKindSchema, ToolProgressSchema, ToolAppSchema, ToolResultViewSchema, ToolVerbSchema, type DisplayMedia, type ToolKind, type ToolResultView } from '@maudecode/talaria-web-contracts'
+import { ActivityGroupSchema, ActivitySceneRowSchema, ActivitySceneSchema, TurnSummaryPartSchema, type ActivityGroup, type ActivityScene, type TurnSummaryPart, DisplayMediaSchema, type DisplayMedia } from '@maudecode/talaria-web-contracts'
 import { extractInlineThinking, rowText, stripToolCallXml } from './render/text'
 import type { VisibleMessage } from './useTranscript'
 
@@ -47,27 +47,11 @@ export interface TurnActivity {
   summary?: TurnSummaryPart[]
 }
 
-const record = (v: unknown): Record<string, unknown> => v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : {}
-const text = (v: unknown): string => typeof v === 'string' ? v : ''
-/** The server's kind as sent; the contract keeps it optional, so a missing value reads as `unknown`. */
-const toolKindOf = (v: unknown): ToolKind => ToolKindSchema.safeParse(v).data ?? 'unknown'
 /** TAL-186: the server's display text and media, when it sent them. */
-function displayBody(display: unknown, media: unknown): DisplayBody {
+function displayBody(display: string | undefined, media: unknown): DisplayBody {
   const items = DisplayMediaSchema.array().safeParse(media).data
-  return { ...(typeof display === 'string' ? { display } : {}), ...(items?.length ? { media: items } : {}) }
+  return { ...(display !== undefined ? { display } : {}), ...(items?.length ? { media: items } : {}) }
 }
-/** TAL-2327: the verb a `kanban` call shows, when the server sent a valid one. */
-const verbOf = (v: unknown): Pick<ToolCardData, 'verb'> => { const verb = ToolVerbSchema.safeParse(v).data; return verb ? { verb } : {} }
-/** TAL-2330: an `mcp` or `connector` call's app, when the server sent a valid one. */
-const appOf = (v: unknown): Pick<ToolCardData, 'app'> => { const app = ToolAppSchema.safeParse(v).data; return app ? { app } : {} }
-/** TAL-315: the server's result sections, when it sent valid ones. */
-const resultViewOf = (v: unknown): ToolResultView | null => ToolResultViewSchema.safeParse(v).data ?? null
-/** TAL-2318: the server's argument rows, when it sent valid ones. */
-const argsFieldsOf = (v: unknown): Pick<ToolCardData, 'argsFields'> => { const fields = ToolFieldSchema.array().safeParse(v).data; return fields ? { argsFields: fields } : {} }
-/** TAL-372: a delegation row's link to the work it started, when the server sent a valid one. */
-const backgroundOf = (v: unknown): Pick<ToolCardData, 'background'> => { const link = BackgroundLinkSchema.safeParse(v).data; return link ? { background: link } : {} }
-/** TAL-1169: the other session whose agent answered this call's approval, when the server sent a valid one. */
-const answeredByOf = (v: unknown): Pick<ToolCardData, 'approvalAnsweredBy'> => { const by = ApprovalAnsweredBySchema.safeParse(v).data; return by ? { approvalAnsweredBy: by } : {} }
 
 /** The server stamps every row with its turn; clients group by equality and never infer turn boundaries. */
 export function turnIdOf(message: Message): string | undefined {
@@ -120,31 +104,32 @@ export function groupsById(value: unknown): Record<string, ActivityGroup> | unde
   return groups && Object.fromEntries(groups.map((group) => [group.group_id, group]))
 }
 
-/** Server-normalized scene rows map one-to-one onto activity items; the server owns order, roles, and states. */
+/** Server-normalized scene rows map one-to-one onto activity items; the server owns order, roles, and states. A row the contract rejects drops alone. */
 export function sceneItems(value: unknown): ActivityItem[] {
   if (!Array.isArray(value)) return []
   return value.flatMap((raw): ActivityItem[] => {
-    const row = record(raw)
-    const key = text(row.row_id)
-    const at = { ...(typeof row.created_at === 'number' ? { createdAt: row.created_at } : {}), ...(text(row.group_id) ? { groupId: text(row.group_id) } : {}) }
-    if (row.role === 'prose') return [{ key, kind: 'text', text: text(row.text), ...displayBody(row.display_text, row.media), ...at }]
-    if (row.role === 'reasoning') return [{ key, kind: 'reasoning', text: text(row.text), titles: Array.isArray(row.titles) ? row.titles.map(text) : [], ...(text(row.disclosure_key) ? { disclosureKey: text(row.disclosure_key) } : {}), ...at }]
-    if (row.role === 'steering') {
-      const phase = ActivityGroupSchema.safeParse(row.phase_activity).data
-      return [{ key, kind: 'steering', text: text(row.text), consumed: record(row.steering).consumed === true, activity: TalariaActivitySchema.safeParse(row.talaria_activity).data, ...(phase ? { phaseActivity: phase } : {}), ...at }]
-    }
-    const tool = record(row.tool)
+    const row = ActivitySceneRowSchema.safeParse(raw).data
+    if (!row) return []
+    const key = row.row_id
+    const at = { ...(row.created_at !== undefined ? { createdAt: row.created_at } : {}), ...(row.group_id ? { groupId: row.group_id } : {}) }
+    if (row.role === 'prose') return [{ key, kind: 'text', text: row.text ?? '', ...displayBody(row.display_text, row.media), ...at }]
+    if (row.role === 'reasoning') return [{ key, kind: 'reasoning', text: row.text ?? '', titles: row.titles ?? [], ...(row.disclosure_key ? { disclosureKey: row.disclosure_key } : {}), ...at }]
+    if (row.role === 'steering') return [{ key, kind: 'steering', text: row.text ?? '', consumed: row.steering?.consumed === true, activity: row.talaria_activity, ...(row.phase_activity ? { phaseActivity: row.phase_activity } : {}), ...at }]
+    const tool = row.tool
     // TAL-2331: a call the server hides is left out of the turn and its tool group.
-    if (row.role !== 'tool' || tool.hidden === true) return []
-    const merged = { ...(typeof row.merged_count === 'number' ? { mergedCount: row.merged_count } : {}), ...(text(row.merged_into) ? { mergedInto: text(row.merged_into) } : {}) }
+    if (!tool || tool.hidden) return []
+    const merged = { ...(row.merged_count !== undefined ? { mergedCount: row.merged_count } : {}), ...(row.merged_into ? { mergedInto: row.merged_into } : {}) }
     return [{ key, kind: 'tool', ...at, ...merged, call: {
-      progress: ToolProgressSchema.safeParse(tool.progress).data ?? null, id: text(tool.id), name: text(tool.name), kind: toolKindOf(tool.kind), ...verbOf(tool.verb), ...appOf(tool.app), target: text(tool.target), args: tool.args, ...argsFieldsOf(tool.args_fields), ...(typeof tool.raw_args === 'string' ? { rawArgs: tool.raw_args } : {}), ...(typeof tool.raw_result === 'string' ? { rawResult: tool.raw_result } : {}), preview: typeof tool.preview === 'string' ? tool.preview : null, resultView: resultViewOf(tool.result_view), ...(tool.shows_card === true ? { showsCard: true as const } : {}),
-      ...(tool.opens_raw === true ? { opensRaw: true as const } : {}), ...(tool.media_in_details === true ? { mediaInDetails: true as const } : {}),
-      done: tool.done === true, isError: tool.is_error === true, duration: typeof tool.duration === 'number' ? tool.duration : null, costUsd: typeof tool.cost_usd === 'number' ? tool.cost_usd : null,
-      ...backgroundOf(tool.background), ...answeredByOf(tool.approval_answered_by), ...(tool.result_truncated === true ? { resultTruncated: true } : {}), ...(text(tool.process_id) ? { processId: text(tool.process_id) } : {}),
+      progress: tool.progress ?? null, id: tool.id, name: tool.name, kind: tool.kind ?? 'unknown', ...(tool.verb ? { verb: tool.verb } : {}), ...(tool.app ? { app: tool.app } : {}), target: tool.target ?? '', args: tool.args, ...(tool.args_fields ? { argsFields: tool.args_fields } : {}), ...(tool.raw_args !== undefined ? { rawArgs: tool.raw_args } : {}), ...(tool.raw_result !== undefined ? { rawResult: tool.raw_result } : {}), preview: tool.preview, resultView: tool.result_view ?? null, ...(tool.shows_card ? { showsCard: true as const } : {}),
+      ...(tool.opens_raw ? { opensRaw: true as const } : {}), ...(tool.media_in_details ? { mediaInDetails: true as const } : {}),
+      done: tool.done, isError: tool.is_error, duration: tool.duration, costUsd: tool.cost_usd,
+      ...(tool.background ? { background: tool.background } : {}), ...(tool.approval_answered_by ? { approvalAnsweredBy: tool.approval_answered_by } : {}), ...(tool.result_truncated ? { resultTruncated: true } : {}), ...(tool.process_id ? { processId: tool.process_id } : {}),
     } }]
   })
 }
+
+/** A scene whose rows and summary parts parse one by one (`sceneItems`, `summaryParts`), so one bad row or a part a newer server adds drops alone. */
+const SceneSchema = ActivitySceneSchema.extend({ activity_rows: z.array(z.unknown()), turn_summary: z.array(z.unknown()).optional() })
 
 /**
  * A completed turn renders its server scene exactly: the rows under "Worked", the final answer, the outcome, and the
@@ -153,28 +138,27 @@ export function sceneItems(value: unknown): ActivityItem[] {
 export function persistedActivity(row: VisibleMessage): TurnActivity {
   const parts = row.assistantRows ?? [row]
   const last = parts.at(-1) ?? row
-  const scene = record(last.message._anchor_activity_scene)
+  const scene = SceneSchema.safeParse(last.message._anchor_activity_scene).data
   const key = row.turnKey ?? row.key
-  if (scene.version !== 'activity_scene_v1' || !Array.isArray(scene.activity_rows)) {
+  if (!scene) {
     const bodies = parts.filter((part) => rowText(part.message).trim())
     const display = bodies.some((part) => part.message._display_content !== undefined) ? bodies.map((part) => part.message._display_content ?? rowText(part.message)).join('\n\n') : undefined
     return { key, items: [], finalAnswer: bodies.map((part) => rowText(part.message)).join('\n\n'), finalAnswerDisplay: displayBody(display, bodies.flatMap((part) => part.message._media ?? [])), status: 'completed' }
   }
   return {
-    key, items: sceneItems(scene.activity_rows), ...serverGroups(scene), finalAnswer: text(scene.final_answer), finalAnswerDisplay: displayBody(scene.final_answer_display, scene.final_answer_media), ...(text(scene.final_answer_excerpt) ? { finalAnswerExcerpt: text(scene.final_answer_excerpt) } : {}), status: text(scene.terminal_state) || 'completed', expandedByDefault: scene.expanded_by_default === true,
+    key, items: sceneItems(scene.activity_rows), ...serverGroups(scene), finalAnswer: scene.final_answer ?? '', finalAnswerDisplay: displayBody(scene.final_answer_display, scene.final_answer_media), ...(scene.final_answer_excerpt ? { finalAnswerExcerpt: scene.final_answer_excerpt } : {}), status: scene.terminal_state || 'completed', expandedByDefault: scene.expanded_by_default === true,
     sceneRows: scene.activity_rows, summary: summaryParts(scene.turn_summary),
-    ...(typeof scene.activity_rows_offset === 'number' && scene.activity_rows_offset > 0 ? { history: { ref: text(scene.activity_scene_ref), index: row.index, before: scene.activity_rows_offset } } : {}),
+    ...(scene.activity_rows_offset !== undefined && scene.activity_rows_offset > 0 ? { history: { ref: scene.activity_scene_ref ?? '', index: row.index, before: scene.activity_rows_offset } } : {}),
   }
 }
 
 /** TAL-2339: the scene's summary parts; a part a newer server adds drops alone. */
-const summaryParts = (parts: unknown): TurnSummaryPart[] => (Array.isArray(parts) ? parts.flatMap((part) => TurnSummaryPartSchema.safeParse(part).data ?? []) : [])
+const summaryParts = (parts: unknown[] = []): TurnSummaryPart[] => parts.flatMap((part) => TurnSummaryPartSchema.safeParse(part).data ?? [])
 
 /** TAL-2332: a scene's activity groups and last work phase, when the server sent them. */
-function serverGroups(scene: Record<string, unknown>): Pick<TurnActivity, 'groups' | 'finalPhase'> {
+function serverGroups(scene: Pick<ActivityScene, 'activity_groups' | 'final_phase_activity'>): Pick<TurnActivity, 'groups' | 'finalPhase'> {
   const groups = groupsById(scene.activity_groups)
-  const finalPhase = ActivityGroupSchema.safeParse(scene.final_phase_activity).data
-  return { ...(groups ? { groups } : {}), ...(finalPhase ? { finalPhase } : {}) }
+  return { ...(groups ? { groups } : {}), ...(scene.final_phase_activity ? { finalPhase: scene.final_phase_activity } : {}) }
 }
 
 /** The text a turn copies and reads aloud: its final answer, or its text items when it has none. */

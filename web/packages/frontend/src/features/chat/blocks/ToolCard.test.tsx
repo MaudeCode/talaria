@@ -72,7 +72,7 @@ describe('ToolCard unlocked by an approval (TAL-1783)', () => {
 })
 
 it('names the chat whose agent answered its approval, from the settled scene row (TAL-1169)', () => {
-  const row = (approval_answered_by: unknown) => ({ row_id: 'tool:push', role: 'tool', tool: { id: 'push', name: 'terminal', kind: 'shell', target: 'git push', preview: null, done: true, is_error: false, duration: null, cost_usd: null, approval_answered_by } })
+  const row = (approval_answered_by: unknown) => ({ row_id: 'tool:push', order_index: 0, role: 'tool', tool: { id: 'push', name: 'terminal', kind: 'shell', target: 'git push', preview: null, done: true, is_error: false, duration: null, cost_usd: null, approval_answered_by } })
   const [answered, user] = sceneItems([row({ session_id: 'planner', title: 'Release planner', outcome: 'allowed' }), { ...row(undefined), row_id: 'tool:read' }])
   const view = render(<ToolCard call={(answered as { call: ToolCardData }).call} />)
   expect(screen.getByText('Approved by Release planner')).toBeInTheDocument()
@@ -107,7 +107,7 @@ it('removes a running tool\'s dot on completion (TAL-1393)', () => {
 it('shows the server argument and result rows as key/value rows, and JSON only from a server without them (TAL-2318)', async () => {
   const args = { names: ['a', 'b'], limit: 3 }
   const tool = { id: 'c2', name: 'session_list', kind: 'search', target: '', args, preview: null, done: true, is_error: false, duration: null, cost_usd: null, result_view: { text: '{\n  "total": 2\n}', fields: [{ key: 'total', value: '2', multiline: false }, { key: 'note', value: 'x\ny', multiline: true }] }, args_fields: [{ key: 'names', value: '- a\n- b', multiline: true }, { key: 'limit', value: '3', multiline: false }] }
-  const [withFields, older] = sceneItems([{ row_id: 'tool:c2', role: 'tool', tool }, { row_id: 'tool:c3', role: 'tool', tool: { ...tool, id: 'c3', args_fields: undefined, result_view: { text: tool.result_view.text } } }])
+  const [withFields, older] = sceneItems([{ row_id: 'tool:c2', order_index: 0, role: 'tool', tool }, { row_id: 'tool:c3', order_index: 1, role: 'tool', tool: { ...tool, id: 'c3', args_fields: undefined, result_view: { text: tool.result_view.text } } }])
   const view = render(<ToolCard call={(withFields as { call: ToolCardData }).call} />)
   await userEvent.click(screen.getByRole('button'))
   const detail = view.container.querySelector('.tool-card-detail')!

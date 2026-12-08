@@ -155,4 +155,17 @@ describe('canonical scene boundaries', () => {
     expect(activity.finalAnswer).toBe(final)
     if (!final) expect(activity.status).not.toBe('completed')
   })
+
+  it('drops a row it cannot read and keeps the rest of the scene', async () => {
+    const { persistedActivity } = await import('./turnActivity')
+    const activity = persistedActivity(projectMessages([{ role: 'assistant', id: 1, content: 'Done.', _anchor_activity_scene: {
+      version: 'activity_scene_v1', final_answer: 'Done.', terminal_state: 'completed', activity_rows: [
+        { row_id: 'prose', order_index: 0, role: 'prose', text: 'Looking.' },
+        'not a row',
+        { row_id: 'future', order_index: 1, role: 'widget' },
+        { row_id: 'tool:a', order_index: 2, role: 'tool', tool: { id: 'a', name: 'read_file', preview: null, done: true, is_error: false, duration: null, cost_usd: null } },
+      ] as never } }])[0]!)
+    expect(activity.items.map((item) => item.key)).toEqual(['prose', 'tool:a'])
+    expect(activity.finalAnswer).toBe('Done.')
+  })
 })
