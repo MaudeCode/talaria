@@ -690,12 +690,12 @@ describe('settings, profiles, models, providers, reasoning, onboarding', () => {
     const fresh = await bootTestServer({ sidecar: new FakeSidecar() })
     try {
       const auth = fresh.deps.auth
-      let other = auth.createSession()
+      let other = auth.createSession({ authType: 'password' })
       const first = await post(fresh, '/api/settings', { _set_password: 'correct horse battery' })
       const caller = (first.headers.get('set-cookie') ?? '').split(';')[0] ?? ''
       expect(auth.verifySession(other)).toBe(false)
       for (const change of [{ _set_password: 'new one here', _current_password: 'correct horse battery' }, { _clear_password: true, _current_password: 'new one here' }]) {
-        other = auth.createSession()
+        other = auth.createSession({ authType: 'password' })
         const res = await post(fresh, '/api/settings', change, { cookie: caller, 'x-hermes-csrf-token': await csrfFor(fresh, caller) })
         expect(res.status).toBe(200)
         expect(auth.verifySession(other)).toBe(false)
@@ -3774,10 +3774,12 @@ describe('speech settings', () => {
     } finally { await other.close() }
   })
 
-  it('ignores the retired voice mode keys a settings file still holds and drops them on the next save (TAL-2852)', async () => {
+  it.each([
+    ['the retired voice mode keys (TAL-2852)', { voice_mode_button: true, voice_continuous: true, voice_silence_ms: 2400 }],
+    ['the retired opt-in and default-on markers (TAL-2998)', { virtualize_transcript_optin: true, chat_switches_migrated: true, stream_fade_migrated: true }],
+  ])('ignores %s a settings file still holds and drops them on the next save', async (_name, retired) => {
     const other = await bootTestServer()
     try {
-      const retired = { voice_mode_button: true, voice_continuous: true, voice_silence_ms: 2400 }
       writeFileSync(join(other.state, 'settings.json'), JSON.stringify({ tts_pitch: 0.5, ...retired }))
       const body = await json(await other.get('/api/settings'))
       expect(body).toMatchObject({ tts_pitch: 0.5 })

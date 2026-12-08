@@ -74,6 +74,11 @@ Follow that checklist's safety rules:
   channels in either direction (TAL-343). Changes on `main` to `settings.json`, the
   project store, or the workspace store are additive. Rename or remove a persisted key
   or file only after a Stable release reads the new form.
+- Stored data stays readable when the newest Stable minor release or either of the two before it wrote it
+  (TAL-2998). Delete a migration or old-format reader once every release that wrote that format is older than those
+  three. Two kinds stay regardless: a reader that lazily reads long-lived user content (session files, journals,
+  drafts, projects), and a reader that guards access (auth records). A new reader names, in a comment beside it, the
+  last release that wrote the old format.
 - Do not add third-party dependencies, build tools, frameworks, or long-lived processes
   without clear justification and a rollback story.
 - Update docs when changing setup, onboarding, runtime behavior, architecture,

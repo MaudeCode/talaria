@@ -1,4 +1,4 @@
-/** `projects.json` (Python `load_projects`/`save_projects` with the one-time profile backfill). */
+/** `projects.json` (Python `load_projects`/`save_projects`). */
 import type { DocumentBackend } from './sessions/storage/backend.js'
 import { updateDocument } from './sessions/storage/document.js'
 import { randomUUID } from 'node:crypto'
@@ -28,10 +28,9 @@ export function projectBindings(p: Project): { workspaces: string[]; default_wor
 export const SYSTEM_PROJECTS: Record<'cron' | 'webhook', { name: string; color: string }> = { cron: { name: 'Cron Jobs', color: '#6366f1' }, webhook: { name: 'Webhooks', color: '#0ea5e9' } }
 
 export class ProjectStore {
-  private migrated = false
   private operations: Promise<void> = Promise.resolve()
 
-  constructor(private readonly documents: DocumentBackend, private readonly readIndexRows: () => Record<string, unknown>[] | Promise<Record<string, unknown>[]>, private readonly isRootProfile: (name: string) => boolean = (name) => name === 'default') {}
+  constructor(private readonly documents: DocumentBackend, private readonly isRootProfile: (name: string) => boolean = (name) => name === 'default') {}
 
   private sameProfile(row: string | null | undefined, active: string): boolean {
     const r = row || 'default'
@@ -51,7 +50,7 @@ export class ProjectStore {
   async ensureSystemProject(kind: keyof typeof SYSTEM_PROJECTS, profile: string, opts: { create?: boolean } = {}): Promise<string | null> {
     const spec = SYSTEM_PROJECTS[kind]
     const active = profile || 'default'
-    // Raw rows: a legacy untagged system project is back-tagged to the caller here, not by the generic backfill.
+    // A legacy untagged system project is back-tagged to the caller here.
     return this.mutate((projects) => {
       for (const p of projects) if (p.name === spec.name && this.sameProfile(p.profile, active) && (p.profile === active || this.isRootProfile(active))) return p.project_id
       for (const p of projects) if (p.name === spec.name && !p.profile) { p.profile = active; return p.project_id }
@@ -59,7 +58,7 @@ export class ProjectStore {
       const project = { project_id: randomUUID().replace(/-/g, '').slice(0, 12), name: spec.name, color: spec.color, profile: active, created_at: Date.now() / 1000 }
       projects.push(project)
       return project.project_id
-    }, { migrate: false })
+    })
   }
 
   private serialize<T>(operation: () => Promise<T>): Promise<T> {
@@ -68,53 +67,22 @@ export class ProjectStore {
     return result
   }
 
-  load(opts: { migrate?: boolean } = {}): Promise<Project[]> { return this.serialize(() => this.loadNow(opts)) }
+  load(): Promise<Project[]> { return this.serialize(() => this.loadNow()) }
 
-  /** The session-index backfill can yield; keep the whole project edit under the same lock. */
-  mutate<T>(edit: (projects: Project[]) => T, opts: { migrate?: boolean } = {}): Promise<T> {
-    return this.serialize(async () => (await updateDocument(this.documents, 'projects', 'projects', async (raw) => {
+  mutate<T>(edit: (projects: Project[]) => T): Promise<T> {
+    return this.serialize(async () => (await updateDocument(this.documents, 'projects', 'projects', (raw) => {
       const projects = Array.isArray(raw) ? raw as Project[] : []
-      if ((opts.migrate ?? true) && !this.migrated) await this.backfillProfiles(projects)
-      const result = edit(projects)
-      return { value: projects, result }
+      return { value: projects, result: edit(projects) }
     }, { replaceInvalid: true })))
   }
 
-  private async loadNow(opts: { migrate?: boolean }): Promise<Project[]> {
+  private async loadNow(): Promise<Project[]> {
     let raw: unknown
     try { raw = (await this.documents.get('projects', 'projects'))?.value } catch { return [] }
-    const projects = Array.isArray(raw) ? raw as Project[] : []
-    if ((opts.migrate ?? true) && !this.migrated && Array.isArray(raw)) {
-      const result = await updateDocument(this.documents, 'projects', 'projects', async (value) => {
-        const current = Array.isArray(value) ? value as Project[] : []
-        await this.backfillProfiles(current)
-        return { value: current, result: current }
-      }, { replaceInvalid: true })
-      this.migrated = true
-      return result
-    }
-    return projects
+    return Array.isArray(raw) ? raw as Project[] : []
   }
 
   async save(projects: Project[]): Promise<void> {
     await updateDocument(this.documents, 'projects', 'projects', () => ({ value: projects, result: undefined }), { replaceInvalid: true })
-  }
-
-  /** Tag legacy untagged projects with the profile of an assigned session, else `default`. */
-  private async backfillProfiles(projects: Project[]): Promise<boolean> {
-    const untagged = projects.filter((p) => !p.profile)
-    if (!untagged.length) return false
-    const byProject = new Map<string, string>()
-    try {
-      const ids = new Set(untagged.map((p) => p.project_id).filter(Boolean))
-      for (const row of await this.readIndexRows()) {
-        const pid = row.project_id
-        if (typeof pid === 'string' && ids.has(pid) && typeof row.profile === 'string' && row.profile && !byProject.has(pid)) byProject.set(pid, row.profile)
-      }
-    } catch {
-      /* index unreadable */
-    }
-    for (const p of untagged) p.profile = byProject.get(p.project_id) ?? 'default'
-    return true
   }
 }

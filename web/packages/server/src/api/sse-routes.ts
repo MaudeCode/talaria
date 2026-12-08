@@ -9,7 +9,7 @@ import { reasoningProjection } from '../sessions/reasoning-display.js'
  * `_handle_session_events_stream`, `_handle_session_run_journal_stream_for_session`).
  */
 import type { RequestContext } from '../http/context.js'
-import { parseRunJournalEventId, PromptReplayFilter, runRowsAfter, type JournalEvent, type RunJournal, type RunSummary } from '../sessions/journal.js'
+import { parseRunJournalEventId, PromptReplayFilter, runRowsAfter, type JournalEvent, type RunSummary } from '../sessions/journal.js'
 import type { SessionJournalReplay } from '../sessions/storage/backend.js'
 import { nextItem, type StreamSubscriber } from '../sessions/streams.js'
 import { pendingForViewer } from '../sessions/pending.js'
@@ -23,7 +23,7 @@ import { filterAsync, str } from '../util.js'
 import { outsideSourcesShown } from '../settings.js'
 import { notificationRequester } from './sessions-router.js'
 import { resolveStreamOwner, streamRunSummary, streamVisibleToRequest } from './session-visibility.js'
-import { completedToolIndex, publicToolFrame, redactedRunStatus, withDisplaySettings, withToolId } from '../redact.js'
+import { publicToolFrame, redactedRunStatus, withDisplaySettings } from '../redact.js'
 import { truthy } from '../config.js'
 
 export const SSE_HEARTBEAT_INTERVAL_MS = 5_000
@@ -239,59 +239,11 @@ function publicFramePayload(ctx: RequestContext, event: string, payload: unknown
   return event === 'tool_progress' ? frame : withDisplaySettings(frame, frame.name, frame.is_error === true)
 }
 
-/**
- * Public tool ids for journal rows written before frames carried one, paired the way the live server pairs them. Each
- * run's journal is walked alongside the replay (its rows arrive in seq order), holding only the calls still open.
- */
-class LegacyToolIds {
-  private readonly runs = new Map<string, { rows: AsyncGenerator<JournalEvent>; open: { name: unknown; tid: string; id: string }[]; seq: number; id: string | null }>()
-
-  constructor(private readonly journal: RunJournal) {}
-
-  async idFor(entry: JournalEvent): Promise<string | null> {
-    let run = this.runs.get(entry.run_id)
-    if (!run) {
-      run = { rows: this.journal.iterRunEvents(entry.session_id, entry.run_id), open: [], seq: 0, id: null }
-      this.runs.set(entry.run_id, run)
-    }
-    while (run.seq < entry.seq) {
-      const next = await run.rows.next()
-      if (next.done) return null
-      run.seq = next.value.seq
-      run.id = pairLegacyTool(run.open, next.value)
-    }
-    return run.seq === entry.seq ? run.id : null
-  }
-
-  async close(): Promise<void> { for (const run of this.runs.values()) await run.rows.return(undefined) }
-}
-
-/** One row's tool id; a `tool` opens a call, a `tool_complete` closes the call it completes (done calls never match again). */
-function pairLegacyTool(open: { name: unknown; tid: string; id: string }[], row: JournalEvent): string | null {
-  if ((row.event !== 'tool' && row.event !== 'tool_complete') || !row.payload || typeof row.payload !== 'object') return null
-  const data = row.payload as Record<string, unknown>
-  const tid = str(data.tid)
-  const own = tid || `tool-${row.event_id}`
-  if (row.event === 'tool') { open.push({ name: data.name, tid, id: own }); return own }
-  const index = completedToolIndex(open, tid, data.name)
-  return index < 0 ? own : open.splice(index, 1)[0]!.id
-}
-
-async function publicJournalPayload(ctx: RequestContext, entry: JournalEvent, legacy: LegacyToolIds): Promise<unknown> {
-  const { payload } = entry
-  if ((entry.event !== 'tool' && entry.event !== 'tool_complete') || !payload || typeof payload !== 'object' || Array.isArray(payload) || 'id' in payload) return publicFramePayload(ctx, entry.event, payload, entry.redacted)
-  // A journal written before the public `id` carries the Agent's call id as `tid`, or nothing when the Agent sent none; the id
-  // joins the frame before the redaction pass, like a live frame's.
-  const id = (await legacy.idFor(entry)) ?? `tool-${entry.event_id}`
-  return publicFramePayload(ctx, entry.event, withToolId(payload as Record<string, unknown>, id), entry.redacted)
-}
-
 /** `summary` is the run's journal summary, resolved once by the caller. */
 async function replayRunJournal(ctx: RequestContext, sse: SseWriter, streamId: string, summary: RunSummary | null, afterSeq: number | null, opts: { maxSeq?: number | null; includeStale?: boolean } = {}): Promise<{ found: boolean; terminal: boolean; lastSeq: number | null }> {
   if (!summary) return { found: false, terminal: false, lastSeq: null }
   let terminal = false
   let lastSeq: number | null = null
-  const legacy = new LegacyToolIds(ctx.deps.journal)
   const maxSeq = opts.maxSeq ?? null
   const prompts = new PromptReplayFilter((prompt) => ctx.deps.journal.iterRunEvents(summary.session_id, streamId, { afterSeq: prompt.seq, maxSeq }), summary.terminal ? null : streamId)
   try {
@@ -299,11 +251,10 @@ async function replayRunJournal(ctx: RequestContext, sse: SseWriter, streamId: s
       if (!(await sse.ready())) return { found: true, terminal, lastSeq }
       lastSeq = entry.seq
       if (!(await prompts.visible(entry))) continue
-      sse.event(entry.event || 'message', (await publicJournalPayload(ctx, entry, legacy)), entry.event_id)
+      sse.event(entry.event || 'message', publicFramePayload(ctx, entry.event, entry.payload, entry.redacted), entry.event_id)
       if (RELAY_CLOSE_EVENTS.has(entry.event)) terminal = true
     }
   } finally {
-    await legacy.close()
     await prompts.close()
   }
   if ((opts.includeStale ?? true) && !summary.terminal) {
@@ -708,7 +659,6 @@ export async function handleSessionJournalStream(ctx: RequestContext, sessionId:
   const sentOrder: string[] = []
   const note = (id: string): void => { sent.add(id); sentOrder.push(id); while (sentOrder.length > SESSION_SSE_SENT_EVENT_ID_LIMIT) sent.delete(sentOrder.shift()!) }
   const emitReplay = async (events: Iterable<JournalEvent> | AsyncIterable<JournalEvent>, streamId: string | null, cutoff: number | null, prompts: PromptReplayFilter): Promise<void> => {
-    const legacy = new LegacyToolIds(ctx.deps.journal)
     try {
       for await (const entry of events) {
         if (!(await sse.ready())) return
@@ -716,11 +666,10 @@ export async function handleSessionJournalStream(ctx: RequestContext, sessionId:
         if (cutoff !== null && seq !== null && seq > cutoff) continue
         if (entry.event_id && sent.has(entry.event_id)) continue
         if (!(await prompts.visible(entry))) continue
-        sse.event(entry.event || 'message', (await publicJournalPayload(ctx, entry, legacy)), entry.event_id)
+        sse.event(entry.event || 'message', publicFramePayload(ctx, entry.event, entry.payload, entry.redacted), entry.event_id)
         if (entry.event_id) note(entry.event_id)
       }
     } finally {
-      await legacy.close()
       await prompts.close()
     }
   }

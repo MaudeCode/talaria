@@ -70,8 +70,6 @@ export function setFontSize(size: FontSize): void {
 }
 export function setChatWidth(width: ChatWidth): void {
   writePersisted('hermes-chat-width', width)
-  // Stable still reads the legacy boolean (TAL-343); drop it once Stable reads hermes-chat-width.
-  writePersisted('hermes-full-width-chat', width === 'full' ? 'true' : 'false')
   if (width === 'comfortable') delete document.documentElement.dataset.chatWidth
   else document.documentElement.dataset.chatWidth = width
   bump()

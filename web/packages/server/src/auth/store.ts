@@ -39,12 +39,10 @@ export interface SessionInfo extends SessionRecord {
   bound_profile: string | null
 }
 
-type StoredSession = number | SessionRecord
-
 const OIDC_KEEP = new Set(['oidc_mapping_fingerprint', 'oidc_profile_identity', 'oidc_issuer', 'oidc_subject', 'oidc_owner'])
 
 export function sessionExpiry(record: unknown): number | null {
-  const raw = record && typeof record === 'object' ? ((record as SessionRecord).expiry ?? (record as Record<string, unknown>).expires_at) : record
+  const raw = record && typeof record === 'object' ? (record as SessionRecord).expiry : null
   const expiry = typeof raw === 'number' ? raw : typeof raw === 'string' ? Number(raw) : Number.NaN
   return Number.isFinite(expiry) ? expiry : null
 }
@@ -119,7 +117,7 @@ export class AuthStore {
   private readonly log: (line: string) => void
   private readonly sessionsFile = 'sessions'
   private readonly attemptsFile = 'login-attempts'
-  private sessions: Record<string, StoredSession> = {}
+  private sessions: Record<string, SessionRecord> = {}
   private attempts: Record<string, number[]> = {}
   private pbkdf2KeyCache: Buffer | null = null
   private signingKeyCache: Buffer | null = null
@@ -381,7 +379,7 @@ export class AuthStore {
 
   // ── sessions ──────────────────────────────────────────────────────────────
 
-  private async loadSessions(): Promise<Record<string, StoredSession>> {
+  private async loadSessions(): Promise<Record<string, SessionRecord>> {
     let data: unknown
     try {
       const record = await readDocument(this.documents, 'auth', this.sessionsFile, { replaceInvalid: true })
@@ -395,22 +393,18 @@ export class AuthStore {
       return {}
     }
     const now = this.now()
-    const sessions: Record<string, StoredSession> = {}
+    const sessions: Record<string, SessionRecord> = {}
     for (const [token, record] of Object.entries(data as Record<string, unknown>)) {
       if (!token) continue
       const expiry = sessionExpiry(record)
       if (expiry === null || expiry <= now) continue
-      if (record && typeof record === 'object') {
-        const normalized: SessionRecord = { expiry }
-        for (const [key, value] of Object.entries(record as Record<string, unknown>)) {
-          if (key.startsWith('oidc_') && !OIDC_KEEP.has(key)) continue
-          normalized[key] = value
-        }
-        normalized.expiry = expiry
-        sessions[token] = normalized
-      } else {
-        sessions[token] = expiry
+      const normalized: SessionRecord = { expiry }
+      for (const [key, value] of Object.entries(record as Record<string, unknown>)) {
+        if (key.startsWith('oidc_') && !OIDC_KEEP.has(key)) continue
+        normalized[key] = value
       }
+      normalized.expiry = expiry
+      sessions[token] = normalized
     }
     return sessions
   }
@@ -420,7 +414,7 @@ export class AuthStore {
   }
 
   /** Test seam: the in-memory table, keyed by raw token. */
-  get sessionTable(): Record<string, StoredSession> {
+  get sessionTable(): Record<string, SessionRecord> {
     return this.sessions
   }
 
@@ -447,20 +441,16 @@ export class AuthStore {
     return age >= 0 && age <= SIGNED_OUT_MARKER_TTL
   }
 
-  createSession(opts: { authType?: string | null; username?: string | null; boundProfile?: string | null; oidcBinding?: Record<string, unknown> | null } = {}): string {
+  createSession(opts: { authType: string; username?: string | null; boundProfile?: string | null; oidcBinding?: Record<string, unknown> | null }): string {
     const token = newSessionToken()
     const expiry = this.now() + this.resolveSessionTtl()
-    const typed = [opts.authType, opts.username, opts.boundProfile, opts.oidcBinding].some((v) => v !== null && v !== undefined)
-    let record: StoredSession = expiry
-    if (typed) {
-      record = { expiry, auth_type: opts.authType ?? null, username: opts.username ?? null, bound_profile: opts.boundProfile ?? null }
-      if (opts.oidcBinding) {
-        record.oidc_mapping_fingerprint = (opts.oidcBinding.mapping_fingerprint as string | undefined) ?? null
-        record.oidc_profile_identity = (opts.oidcBinding.profile_identity as string | undefined) ?? null
-        record.oidc_issuer = (opts.oidcBinding.issuer as string | undefined) ?? null
-        record.oidc_subject = (opts.oidcBinding.subject as string | undefined) ?? null
-        if (opts.oidcBinding.owner) record.oidc_owner = true
-      }
+    const record: SessionRecord = { expiry, auth_type: opts.authType, username: opts.username ?? null, bound_profile: opts.boundProfile ?? null }
+    if (opts.oidcBinding) {
+      record.oidc_mapping_fingerprint = (opts.oidcBinding.mapping_fingerprint as string | undefined) ?? null
+      record.oidc_profile_identity = (opts.oidcBinding.profile_identity as string | undefined) ?? null
+      record.oidc_issuer = (opts.oidcBinding.issuer as string | undefined) ?? null
+      record.oidc_subject = (opts.oidcBinding.subject as string | undefined) ?? null
+      if (opts.oidcBinding.owner) record.oidc_owner = true
     }
     this.sessions[token] = record
     this.persistSessions()
@@ -510,7 +500,7 @@ export class AuthStore {
     const known = memo?.get(cookieValue)
     if (known !== undefined) return known
     const full = this.signToken(token)
-    const valid = safeEqual(sig, full) || (sig.length === 32 && safeEqual(sig, full.slice(0, 32)))
+    const valid = safeEqual(sig, full)
     memo?.set(cookieValue, valid)
     return valid
   }
@@ -585,7 +575,7 @@ export class AuthStore {
     const token = AuthStore.tokenFromCookieValue(cookieValue)
     if (!token || !this.sessionNeedsExtension(cookieValue, ttl)) return false
     const record = this.sessions[token]
-    this.sessions[token] = { ...(typeof record === 'object' ? record : {}), expiry: this.now() + ttl }
+    this.sessions[token] = { ...record, expiry: this.now() + ttl }
     this.persistSessions()
     return true
   }

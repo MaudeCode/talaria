@@ -377,7 +377,7 @@ export class PostgresJournal implements JournalBackend {
         if (!current || this.closed || current.has(rid) || this.busy(sid, rid)) continue
         await this.flushAll()
         // The legacy fields stay as the JSON adapter writes them; `archived` carries the lookup summary.
-        const stored = JSON.stringify({ ...summary, journal_pruned: true, journal_pruned_at: now, original_size: run.bytes, original_mtime: run.written, archived })
+        const stored = JSON.stringify({ ...summary, journal_pruned: true, archived })
         const committed = await this.db.transaction(async (tx) => {
           const previous = (await tx.row<{ seq: number }>(`SELECT last_seq AS seq FROM ${this.s}journal_archives WHERE session_id = $1 AND stream_id = $2 FOR UPDATE`, sid, rid))?.seq ?? 0
           const latest = await tx.row<StatRow>(`${STAT_SQL} AND stream_id = $2 GROUP BY stream_id`, sid, rid)

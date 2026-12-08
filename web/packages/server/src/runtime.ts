@@ -326,7 +326,7 @@ export async function createDeps(opts: CreateDepsOptions): Promise<AppDeps> {
     cacheMax,
     onDeleted: async (sid) => { (await backgroundStore.delete(sid)) },
   })
-  const projects = new ProjectStore(storage.documents, async () => (await store.readIndexEntries()), isRootProfile)
+  const projects = new ProjectStore(storage.documents, isRootProfile)
   const shares = new ShareStore(storage.documents, now, store.backend)
   const yoloSessions = new Set<string>()
   const attachmentDir = (sid: string): string => join(blobs.attachmentRoot(), attachmentSessionName(sid))

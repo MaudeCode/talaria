@@ -118,7 +118,6 @@
     "update_channel": "stable",
     "update_channel_version": "v0.52.113-1475-gcb4be3f0",
     "virtualize_transcript": false,
-    "virtualize_transcript_optin": false,
     "webui_version": "0.0.0-fixture",
     "worklog_details_expanded_default": false,
     "workspace_todos_tab": false,
