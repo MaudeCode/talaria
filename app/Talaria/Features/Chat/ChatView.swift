@@ -3968,11 +3968,6 @@ struct ChatView: View {
         await handlePastedFileURLs(urls)
     }
 
-    private func isFileImporterCancellation(_ error: Error) -> Bool {
-        let nsError = error as NSError
-        return nsError.domain == NSCocoaErrorDomain
-            && nsError.code == CocoaError.Code.userCancelled.rawValue
-    }
 
     private func handlePastedFileProviders(_ providers: [NSItemProvider]) async {
         guard viewModel.pendingActionCoordinator.clarificationPrompt == nil else { return }
@@ -4019,7 +4014,7 @@ struct ChatView: View {
         }
         let contentType = provider.registeredTypeIdentifiers.first { UTType($0)?.conforms(to: .url) != true }
         let file = if let contentType {
-            try await loadFileRepresentation(from: provider, typeIdentifier: contentType)
+            try await loadProviderFile(from: provider, typeIdentifier: contentType)
         } else {
             try await loadPastedFile(from: provider)
         }
@@ -4041,50 +4036,33 @@ struct ChatView: View {
 
     private func loadPastedFile(from provider: NSItemProvider) async throws -> PastedFile {
         let suggestedName = provider.suggestedName
-
-        return try await withCheckedThrowingContinuation { continuation in
-            provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, error in
-                if let error {
-                    continuation.resume(throwing: error)
-                    return
-                }
-
-                guard let url = Self.pastedFileURL(from: item) else {
-                    continuation.resume(throwing: PastedFileError.unreadableURL)
-                    return
-                }
-
-                do {
-                    let file = try Self.loadPastedFile(from: url, suggestedName: suggestedName)
-                    continuation.resume(returning: file)
-                } catch {
-                    continuation.resume(throwing: error)
-                }
-            }
+        do {
+            let file = try await ItemProviderLoader.fileAtURL(
+                from: provider, maximumBytes: PendingAttachment.maximumUploadBytes, mode: .copied
+            )
+            return PastedFile(data: file.data, filename: file.url.lastPathComponent.isEmpty ? suggestedName ?? "pasted-file" : file.url.lastPathComponent)
+        } catch {
+            throw Self.pastedFileError(error, unreadable: .unreadableURL)
         }
     }
 
     /// A copy of the provider's file, read before the provider removes it (TAL-1461).
-    private func loadFileRepresentation(from provider: NSItemProvider, typeIdentifier: String) async throws -> PastedFile {
+    private func loadProviderFile(from provider: NSItemProvider, typeIdentifier: String) async throws -> PastedFile {
         let suggestedName = provider.suggestedName
-
-        return try await withCheckedThrowingContinuation { continuation in
-            _ = provider.loadFileRepresentation(forTypeIdentifier: typeIdentifier) { url, error in
-                guard let url else {
-                    continuation.resume(throwing: error ?? PastedFileError.unreadableURL)
-                    return
-                }
-                // The copy has a generic name; the item's own is its suggested name, which may lack the extension.
-                continuation.resume(with: Result {
-                    let file = try Self.loadPastedFile(from: url, suggestedName: nil)
-                    guard let suggestedName, !suggestedName.isEmpty else { return file }
-                    let filename = URL(fileURLWithPath: suggestedName).pathExtension.isEmpty && !url.pathExtension.isEmpty
-                        ? "\(suggestedName).\(url.pathExtension)"
-                        : suggestedName
-                    return PastedFile(data: file.data, filename: filename)
-                })
-            }
+        let file: (data: Data, url: URL)
+        do {
+            file = try await ItemProviderLoader.fileRepresentation(
+                from: provider, typeIdentifier: typeIdentifier, maximumBytes: PendingAttachment.maximumUploadBytes, mode: .copied
+            )
+        } catch {
+            throw Self.pastedFileError(error, unreadable: .unreadableURL)
         }
+        // The copy has a generic name; the item's own is its suggested name, which may lack the extension.
+        guard let suggestedName, !suggestedName.isEmpty else { return PastedFile(data: file.data, filename: file.url.lastPathComponent) }
+        let filename = URL(fileURLWithPath: suggestedName).pathExtension.isEmpty && !file.url.pathExtension.isEmpty
+            ? "\(suggestedName).\(file.url.pathExtension)"
+            : suggestedName
+        return PastedFile(data: file.data, filename: filename)
     }
 
     private func handlePastedFileURLs(_ urls: [URL]) async {
@@ -4097,39 +4075,32 @@ struct ChatView: View {
         }
 
         await stageAttachments(fileURLs) { url in
-            let file = try Self.loadPastedFile(from: url, suggestedName: nil)
+            let file = try Self.loadPastedFile(from: url)
             return (file.data, file.filename, nil)
         }
     }
 
-    /// Reads no view state, so the item provider's completion queue may call it (TAL-1682).
-    private nonisolated static func loadPastedFile(from url: URL, suggestedName: String?) throws -> PastedFile {
-        let didStartAccessing = url.startAccessingSecurityScopedResource()
-        defer {
-            if didStartAccessing {
-                url.stopAccessingSecurityScopedResource()
-            }
+    private nonisolated static func loadPastedFile(from url: URL) throws -> PastedFile {
+        do {
+            let data = try ItemProviderLoader.readFile(at: url, maximumBytes: PendingAttachment.maximumUploadBytes, mode: .copied)
+            return PastedFile(data: data, filename: url.lastPathComponent.isEmpty ? "pasted-file" : url.lastPathComponent)
+        } catch {
+            throw pastedFileError(error, unreadable: .unreadableURL)
         }
-
-        try validateAttachmentSize(for: url)
-        let data = try Data(contentsOf: url)
-        let filename = url.lastPathComponent.isEmpty
-            ? suggestedName ?? "pasted-file"
-            : url.lastPathComponent
-        return PastedFile(data: data, filename: filename)
     }
 
-    private nonisolated static func validateAttachmentSize(for url: URL) throws {
-        let values = try url.resourceValues(forKeys: [.fileSizeKey])
-        guard let size = values.fileSize,
-              size > PendingAttachment.maximumUploadBytes
-        else {
-            return
+    /// The loader's refusals in the chat's words; any other error keeps its own message.
+    private nonisolated static func pastedFileError(_ error: Error, unreadable: PastedFileError) -> Error {
+        switch error as? ItemProviderLoader.LoadError {
+        case .tooLarge(let url):
+            PastedFileError.fileTooLarge(filename: url.lastPathComponent.isEmpty ? String(localized: "Selected file") : url.lastPathComponent)
+        case .unreadable:
+            unreadable
+        case nil:
+            error
         }
-
-        let filename = url.lastPathComponent.isEmpty ? String(localized: "Selected file") : url.lastPathComponent
-        throw PastedFileError.fileTooLarge(filename: filename)
     }
+
 
     private func loadPastedImage(from provider: NSItemProvider) async throws -> PastedFile {
         let suggestedName = provider.suggestedName
@@ -4138,25 +4109,11 @@ struct ChatView: View {
             return type.conforms(to: .image)
         } ?? UTType.image.identifier
 
-        return try await withCheckedThrowingContinuation { continuation in
-            provider.loadDataRepresentation(forTypeIdentifier: typeIdentifier) { data, error in
-                if let error {
-                    continuation.resume(throwing: error)
-                    return
-                }
-
-                guard let data else {
-                    continuation.resume(throwing: PastedFileError.unreadableImage)
-                    return
-                }
-
-                continuation.resume(
-                    returning: PastedFile(
-                        data: data,
-                        filename: Self.pastedImageFilename(suggestedName: suggestedName)
-                    )
-                )
-            }
+        do {
+            let data = try await ItemProviderLoader.dataRepresentation(from: provider, typeIdentifier: typeIdentifier)
+            return PastedFile(data: data, filename: Self.pastedImageFilename(suggestedName: suggestedName))
+        } catch {
+            throw Self.pastedFileError(error, unreadable: .unreadableImage)
         }
     }
 
@@ -4170,21 +4127,6 @@ struct ChatView: View {
         return "image_\(Int(Date().timeIntervalSince1970))_\(UUID().uuidString.prefix(4)).jpg"
     }
 
-    private nonisolated static func pastedFileURL(from item: NSSecureCoding?) -> URL? {
-        if let url = item as? URL {
-            return url
-        }
-
-        if let data = item as? Data {
-            return URL(dataRepresentation: data, relativeTo: nil)
-        }
-
-        if let string = item as? String {
-            return URL(string: string) ?? URL(fileURLWithPath: string)
-        }
-
-        return nil
-    }
 
     /// The chat is on screen now: its completions through this instant count as seen.
     private func acknowledgeViewedCompletions() {
