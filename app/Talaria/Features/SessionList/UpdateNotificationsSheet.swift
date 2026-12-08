@@ -532,10 +532,8 @@ struct UpdateNotificationsSheet: View {
                     }
                     .disabled(!viewModel.canClear || viewModel.isClearing)
                 }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
-                }
             }
+            .sheetActions(confirm: "Done") { dismiss() }
         }
         .task {
             await viewModel.load()

@@ -71,10 +71,7 @@ struct KanbanCardDetailContent: View {
         }
         .alert(
             "Leave Running?",
-            isPresented: Binding(
-                get: { pendingRunningAction != nil },
-                set: { if !$0 { pendingRunningAction = nil } }
-            ),
+            isPresented: Binding(isPresent: $pendingRunningAction),
             presenting: pendingRunningAction
         ) { pending in
             Button("Cancel", role: .cancel) { pendingRunningAction = nil }

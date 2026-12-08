@@ -69,16 +69,13 @@ struct FeedbackSheet: View {
             }
             .navigationTitle(Self.title)
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { model.isPresented = false }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Send") { model.send() }
-                        .disabled(!model.canSend)
-                        .accessibilityIdentifier("feedback-send")
-                }
-            }
+            .sheetActions(
+                confirm: "Send",
+                isEnabled: model.canSend,
+                confirmIdentifier: "feedback-send",
+                onCancel: { model.isPresented = false },
+                onConfirm: { model.send() }
+            )
             .task(id: diagnosticsExpanded) {
                 if diagnosticsExpanded { await model.loadDiagnostics() }
             }

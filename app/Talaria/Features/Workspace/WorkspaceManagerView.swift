@@ -193,25 +193,11 @@ struct WorkspaceManagerView: View {
     }
 
     private var renameAlertBinding: Binding<Bool> {
-        Binding(
-            get: { renameTargetPath != nil },
-            set: { isPresented in
-                if !isPresented {
-                    renameTargetPath = nil
-                }
-            }
-        )
+        Binding(isPresent: $renameTargetPath)
     }
 
     private var removalDialogBinding: Binding<Bool> {
-        Binding(
-            get: { viewModel.pendingRemoval != nil },
-            set: { isPresented in
-                if !isPresented {
-                    viewModel.cancelPendingRemoval()
-                }
-            }
-        )
+        Binding(isPresent: viewModel.pendingRemoval) { viewModel.cancelPendingRemoval() }
     }
 }
 

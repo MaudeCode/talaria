@@ -57,29 +57,22 @@ struct MemoryEditSheet: View {
             }
             .navigationTitle("Edit \(section.title)")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") {
-                        dismiss()
+            .sheetActions(
+                isEnabled: !isSaving,
+                isCancelEnabled: !isSaving,
+                onCancel: { dismiss() },
+                onConfirm: {
+                    Task {
+                        if await onSave(content) {
+                            dismiss()
+                        }
                     }
-                    .disabled(isSaving)
                 }
-
-                ToolbarItem(placement: .confirmationAction) {
-                    Button {
-                        Task {
-                            if await onSave(content) {
-                                dismiss()
-                            }
-                        }
-                    } label: {
-                        if isSaving {
-                            ProgressView()
-                        } else {
-                            Text("Save")
-                        }
-                    }
-                    .disabled(isSaving)
+            ) {
+                if isSaving {
+                    ProgressView()
+                } else {
+                    Text("Save")
                 }
             }
         }

@@ -1702,15 +1702,8 @@ struct ChatView: View {
             } message: {
                 Text(profileSwitchWarningMessage)
             }
-            .alert(
-                "Message Action Failed",
-                isPresented: messageActionErrorIsPresented
-            ) {
-                Button("OK") {
-                    viewModel.clearMessageActionError()
-                }
-            } message: {
-                Text(viewModel.messageActionErrorMessage ?? "")
+            .messageAlert("Message Action Failed", message: viewModel.messageActionErrorMessage) {
+                viewModel.clearMessageActionError()
             }
     }
 
@@ -3727,39 +3720,21 @@ struct ChatView: View {
     // The body's presentation bindings are properties: inline in its modifier chain, each took the type checker
     // thousands of passes (TAL-2470).
     private var decisionReviewIsPresented: Binding<Bool> {
-        Binding(
-            get: { openedDecisionReviewID != nil },
-            set: { if !$0 { openedDecisionReviewID = nil } }
-        )
+        Binding(isPresent: $openedDecisionReviewID)
     }
 
     private var terminalIsPresented: Binding<Bool> {
-        Binding(
-            get: { openedTerminal != nil },
-            set: { if !$0 { openedTerminal = nil } }
-        )
+        Binding(isPresent: $openedTerminal)
     }
 
     private var deepTruncateConfirmationIsPresented: Binding<Bool> {
-        Binding(
-            get: { viewModel.deepTruncateConfirmation != nil && !isEditSheetOnScreen },
-            set: { if !$0 { viewModel.cancelDeepTruncate() } }
-        )
+        Binding(isPresent: isEditSheetOnScreen ? nil : viewModel.deepTruncateConfirmation) { viewModel.cancelDeepTruncate() }
     }
 
     private var clearConversationIsPresented: Binding<Bool> {
         Binding(
             get: { viewModel.isConfirmingClear },
             set: { if !$0 { viewModel.cancelClearConversation() } }
-        )
-    }
-
-    private var messageActionErrorIsPresented: Binding<Bool> {
-        Binding(
-            get: { viewModel.messageActionErrorMessage != nil },
-            set: { isPresented in
-                if !isPresented { viewModel.clearMessageActionError() }
-            }
         )
     }
 

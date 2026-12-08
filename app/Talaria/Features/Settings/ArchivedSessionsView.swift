@@ -43,22 +43,8 @@ struct ArchivedSessionsView: View {
                 await load()
             }
             .ownsReads(reads)
-            .alert(
-                "Action failed",
-                isPresented: Binding(
-                    get: { viewModel.actionErrorMessage != nil },
-                    set: { isPresented in
-                        if !isPresented {
-                            viewModel.clearActionError()
-                        }
-                    }
-                )
-            ) {
-                Button("OK") {
-                    viewModel.clearActionError()
-                }
-            } message: {
-                Text(viewModel.actionErrorMessage ?? "")
+            .messageAlert("Action failed", message: viewModel.actionErrorMessage) {
+                viewModel.clearActionError()
             }
     }
 

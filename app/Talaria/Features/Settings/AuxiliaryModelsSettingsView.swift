@@ -164,16 +164,13 @@ private struct AuxiliaryModelTaskEditor: View {
         }
         .navigationTitle(viewModel.task(id: taskID)?.label ?? taskID)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .cancellationAction) {
-                Button("Cancel") { viewModel.cancelEditing(); dismiss() }
-            }
-            ToolbarItem(placement: .confirmationAction) {
-                Button("Save") { Task { if await viewModel.saveDraft() { dismiss() } } }
-                    .disabled(viewModel.draft?.hasChanges != true || viewModel.savingTaskID != nil)
-                    .accessibilityIdentifier("auxiliary-edit-save")
-            }
-        }
+        .sheetActions(
+            confirm: "Save",
+            isEnabled: viewModel.draft?.hasChanges == true && viewModel.savingTaskID == nil,
+            confirmIdentifier: "auxiliary-edit-save",
+            onCancel: { viewModel.cancelEditing(); dismiss() },
+            onConfirm: { Task { if await viewModel.saveDraft() { dismiss() } } }
+        )
         .navigationDestination(isPresented: $isPickingModel) { picker }
         .onAppear {
             if !started { viewModel.beginEditing(task: taskID); started = true }

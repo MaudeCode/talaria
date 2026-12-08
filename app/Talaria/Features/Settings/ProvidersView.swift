@@ -183,10 +183,7 @@ struct ProvidersView: View {
     }
 
     private var renameAlertIsPresented: Binding<Bool> {
-        Binding(
-            get: { providerPendingRenameID != nil },
-            set: { if !$0 { providerPendingRenameID = nil } }
-        )
+        Binding(isPresent: $providerPendingRenameID)
     }
 
     private func providerDisplayName(_ provider: ProviderSummary) -> String {

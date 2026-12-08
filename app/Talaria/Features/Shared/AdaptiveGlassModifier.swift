@@ -262,6 +262,49 @@ extension View {
         presentationSizing(.form)
     }
 
+    /// A sheet's Cancel and confirm toolbar buttons; without `onCancel` it shows the confirm button alone.
+    func sheetActions(
+        confirm: LocalizedStringKey,
+        isEnabled: Bool = true,
+        isCancelEnabled: Bool = true,
+        confirmIdentifier: String? = nil,
+        onCancel: (() -> Void)? = nil,
+        onConfirm: @escaping () -> Void
+    ) -> some View {
+        sheetActions(
+            isEnabled: isEnabled,
+            isCancelEnabled: isCancelEnabled,
+            confirmIdentifier: confirmIdentifier,
+            onCancel: onCancel,
+            onConfirm: onConfirm
+        ) { Text(confirm) }
+    }
+
+    /// The same toolbar with the confirm button's own label, such as a sheet's saving spinner (TAL-1180 removes them).
+    func sheetActions<ConfirmLabel: View>(
+        isEnabled: Bool = true,
+        isCancelEnabled: Bool = true,
+        confirmIdentifier: String? = nil,
+        onCancel: (() -> Void)? = nil,
+        onConfirm: @escaping () -> Void,
+        @ViewBuilder confirmLabel: () -> ConfirmLabel
+    ) -> some View {
+        let label = confirmLabel()
+        return toolbar {
+            if let onCancel {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel", action: onCancel)
+                        .disabled(!isCancelEnabled)
+                }
+            }
+            ToolbarItem(placement: .confirmationAction) {
+                Button(action: onConfirm) { label }
+                    .disabled(!isEnabled)
+                    .accessibilityIdentifier(confirmIdentifier ?? "")
+            }
+        }
+    }
+
     func adaptivePagePresentation(width: CGFloat? = nil) -> some View {
         frame(width: width)
             .presentationSizing(.page.fitted(horizontal: width != nil, vertical: false))

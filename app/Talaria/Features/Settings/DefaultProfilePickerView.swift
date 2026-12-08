@@ -81,7 +81,7 @@ struct DefaultProfilePickerView: View {
             }
         }
         .confirmationDialog(String(localized: "Delete \(deleting?.displayName ?? "")?"),
-                            isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+                            isPresented: Binding(isPresent: $deleting),
                             titleVisibility: .visible, presenting: deleting) { profile in
             Button("Delete", role: .destructive) { model.delete(profile); deleting = nil }
         }

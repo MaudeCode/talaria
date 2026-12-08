@@ -151,10 +151,7 @@ struct KanbanStatusFocusView: View {
         }
         .alert(
             "Leave Running?",
-            isPresented: Binding(
-                get: { pendingRunningAction != nil },
-                set: { if !$0 { pendingRunningAction = nil } }
-            ),
+            isPresented: Binding(isPresent: $pendingRunningAction),
             presenting: pendingRunningAction
         ) { pending in
             Button("Cancel", role: .cancel) { pendingRunningAction = nil }
@@ -248,11 +245,7 @@ struct KanbanStatusFocusView: View {
             }
             .navigationTitle("Dispatcher")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { showsDispatcher = false }
-                }
-            }
+            .sheetActions(confirm: "Done") { showsDispatcher = false }
         }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)

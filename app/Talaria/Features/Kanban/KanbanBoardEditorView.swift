@@ -72,15 +72,7 @@ struct KanbanBoardEditorView: View {
         }
         .navigationTitle(isEditing ? "Edit" : "Create")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .cancellationAction) {
-                Button("Cancel") { dismiss() }
-            }
-            ToolbarItem(placement: .confirmationAction) {
-                Button("Save") { submit() }
-                    .disabled(!model.canManageBoards)
-            }
-        }
+        .sheetActions(confirm: "Save", isEnabled: model.canManageBoards, onCancel: { dismiss() }) { submit() }
     }
 
     private var isEditing: Bool {

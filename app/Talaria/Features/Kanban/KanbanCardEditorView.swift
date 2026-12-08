@@ -28,7 +28,18 @@ struct KanbanCardEditorView: View {
             .disabled(state.submission.isInFlight)
             .navigationTitle(state.isEditing ? String(localized: "Edit Card") : String(localized: "New Card"))
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { editorToolbar }
+            .sheetActions(
+                isEnabled: allowsMutation && state.canSubmit,
+                isCancelEnabled: !state.submission.isInFlight,
+                onCancel: { dismiss() },
+                onConfirm: beginSubmit
+            ) {
+                if state.submission.isInFlight {
+                    ProgressView().accessibilityLabel(Text("Saving"))
+                } else {
+                    Text(state.isEditing ? "Save" : "Create")
+                }
+            }
             .settingsSectionHelp($sectionHelp)
             .interactiveDismissDisabled(state.submission.isInFlight)
             .onChange(of: state.submission) { _, submission in
@@ -224,26 +235,6 @@ struct KanbanCardEditorView: View {
                     Task { await state.save(allowsMutation: allowsMutation, readyUnassignedConfirmed: true, overwriteConflict: true) }
                 }
             }
-        }
-    }
-
-    @ToolbarContentBuilder
-    private var editorToolbar: some ToolbarContent {
-        ToolbarItem(placement: .cancellationAction) {
-            Button("Cancel") { dismiss() }
-                .disabled(state.submission.isInFlight)
-        }
-        ToolbarItem(placement: .confirmationAction) {
-            Button {
-                beginSubmit()
-            } label: {
-                if state.submission.isInFlight {
-                    ProgressView().accessibilityLabel(Text("Saving"))
-                } else {
-                    Text(state.isEditing ? "Save" : "Create")
-                }
-            }
-            .disabled(!allowsMutation || !state.canSubmit)
         }
     }
 

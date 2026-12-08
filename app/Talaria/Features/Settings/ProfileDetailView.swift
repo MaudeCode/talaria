@@ -157,14 +157,9 @@ struct EditProfileSheet: View {
             }
             .onChange(of: displayName) { _, value in displayName = ProfileNameRules.boundedIdentityText(value, limit: ProfileNameRules.displayNameLimit) }
             .onChange(of: description) { _, value in description = ProfileNameRules.boundedIdentityText(value, limit: ProfileNameRules.descriptionLimit) }
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") {
-                        model.edit(profile, displayName: displayName, description: description)
-                        dismiss()
-                    }
-                }
+            .sheetActions(confirm: "Save", onCancel: { dismiss() }) {
+                model.edit(profile, displayName: displayName, description: description)
+                dismiss()
             }
         }
     }

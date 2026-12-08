@@ -186,10 +186,7 @@ struct ContentView: View {
             // the newly active server (#17).
             .id("\(server.absoluteString)#\(authManager.authenticatedIdentityRevision)")
             .disabled(authManager.pendingReauthentication != nil)
-            .sheet(isPresented: Binding(
-                get: { authManager.pendingReauthentication != nil },
-                set: { _ in }
-            )) {
+            .sheet(isPresented: Binding(isPresent: authManager.pendingReauthentication, dismiss: {})) {
                 if let server = authManager.pendingReauthentication {
                     ReauthenticationSheet(authManager: authManager, server: server)
                         .environment(\.isEnabled, true)

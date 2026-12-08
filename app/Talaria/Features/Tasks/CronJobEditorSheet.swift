@@ -215,44 +215,39 @@ struct CronJobEditorSheet: View {
                     }
                 )
             }
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") {
-                        dismiss()
-                    }
-                    .disabled(isSaving)
-                }
-
-                ToolbarItem(placement: .confirmationAction) {
-                    Button {
-                        if let wrappingOnly, let onSaveResponseWrapping {
-                            dismiss()
-                            Task { await onSaveResponseWrapping(wrappingOnly) }
-                            return
-                        }
-                        var submitted = draft
-                        if submitted.responseWrapping == initialDraft.responseWrapping {
-                            submitted.responseWrapping = nil
-                        }
-                        let dismissOnSubmit = submitted.responseWrapping != nil
-                        if dismissOnSubmit { dismiss() }
-                        Task {
-                            if await onSave(submitted), !dismissOnSubmit {
-                                dismiss()
-                            }
-                        }
-                    } label: {
-                        if isSaving {
-                            ProgressView()
-                        } else {
-                            Text(saveTitle)
-                        }
-                    }
-                    .disabled(isSaving || (wrappingOnly == nil && draft.validationMessage != nil))
+            .sheetActions(
+                isEnabled: !isSaving && (wrappingOnly != nil || draft.validationMessage == nil),
+                isCancelEnabled: !isSaving,
+                onCancel: { dismiss() },
+                onConfirm: submit
+            ) {
+                if isSaving {
+                    ProgressView()
+                } else {
+                    Text(saveTitle)
                 }
             }
         }
         .adaptiveFormPresentation()
+    }
+
+    private func submit() {
+        if let wrappingOnly, let onSaveResponseWrapping {
+            dismiss()
+            Task { await onSaveResponseWrapping(wrappingOnly) }
+            return
+        }
+        var submitted = draft
+        if submitted.responseWrapping == initialDraft.responseWrapping {
+            submitted.responseWrapping = nil
+        }
+        let dismissOnSubmit = submitted.responseWrapping != nil
+        if dismissOnSubmit { dismiss() }
+        Task {
+            if await onSave(submitted), !dismissOnSubmit {
+                dismiss()
+            }
+        }
     }
 
     private var blueprintPicker: some View {
