@@ -186,7 +186,7 @@ describe('OAuthSignIn', () => {
 
   it('asks the flow itself after a cancel with an unknown outcome, keeping it closed when it was cancelled (TAL-1383)', async () => {
     vi.mocked(api.onboardingOauthPoll).mockResolvedValue({ ok: true, status: 'pending', flow_id: 'flow-1' })
-    const { ApiError } = await import('../../contracts/common')
+    const { ApiError } = await import('../../schemas/common')
     vi.mocked(api.onboardingOauthCancel).mockRejectedValueOnce(new ApiError({ kind: 'timeout', path: '/x', message: 'timed out' }))
     render(<OAuthSignIn provider="openai-codex" label="ChatGPT" signedIn={false} onApproved={vi.fn()} />)
     await startFlow()

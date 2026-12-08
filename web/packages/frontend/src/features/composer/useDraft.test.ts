@@ -4,7 +4,7 @@ import { useState } from 'react'
 
 vi.mock(import('../../api/endpoints'), async (importOriginal) => ({ ...(await importOriginal()), saveDraft: vi.fn(), fetchDraft: vi.fn() }))
 import * as api from '../../api/endpoints'
-import { ApiError } from '../../contracts/common'
+import { ApiError } from '../../schemas/common'
 import { beginUpload, discardStagedFiles, dropStagedFiles, finishUpload, moveStagedFiles, readLocalDraft, resetStagedFiles, useDraftPersistence, useServerDraft, useStagedFiles } from './useDraft'
 import type { PendingFile } from './Attachments'
 

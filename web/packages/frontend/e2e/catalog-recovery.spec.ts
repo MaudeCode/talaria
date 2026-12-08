@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { ModelsSchema, ProviderQuotasSchema } from '../src/contracts/resources'
+import { ModelsSchema, ProviderQuotasSchema } from '@maudecode/talaria-web-contracts'
 import { expect, settle, test } from './fixtures'
 import { routeProviders } from './providers'
 

@@ -12,7 +12,7 @@ vi.mock('@tanstack/react-router', () => ({ useRouterState: ({ select }: { select
 vi.mock('../../api/endpoints', () => ({ fetchWhatsNew: vi.fn(), fetchSettings: vi.fn(() => Promise.resolve({})) }))
 import { fetchWhatsNew } from '../../api/endpoints'
 import { BootstrapContext } from '../../app/bootstrap'
-import { DEFAULT_BOOTSTRAP } from '../../contracts/adapters/memory'
+import { DEFAULT_BOOTSTRAP } from '../../schemas/adapters/memory'
 import { Dialog } from '../../ui/Dialog'
 import { AboutSection } from '../settings/AboutSection'
 import { WhatsNew } from './WhatsNew'

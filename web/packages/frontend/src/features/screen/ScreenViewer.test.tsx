@@ -2,7 +2,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, expect, it, vi } from 'vitest'
 import type { ScreenView } from '@maudecode/talaria-web-contracts'
-import { ApiError } from '../../contracts/common'
+import { ApiError } from '../../schemas/common'
 
 const { sockets, leaseScreen, fetchScreenView } = vi.hoisted(() => ({ sockets: [] as { url: string; viewOnly: boolean; disconnected: boolean; target: EventTarget }[], leaseScreen: vi.fn(), fetchScreenView: vi.fn() }))
 // noVNC's client over the server's socket: records the URL it dialed, its input gate and whether it was closed.

@@ -1,5 +1,5 @@
 import { createFileRoute, redirect } from '@tanstack/react-router'
-import { isAuthenticated } from '../contracts/bootstrap'
+import { isAuthenticated } from '@maudecode/talaria-web-contracts'
 import { OnboardingPage } from '../features/onboarding/OnboardingPage'
 
 export const Route = createFileRoute('/onboarding')({

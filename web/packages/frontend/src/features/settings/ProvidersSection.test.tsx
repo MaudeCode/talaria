@@ -5,10 +5,10 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryHistory, createRootRoute, createRoute, createRouter, Outlet, RouterProvider, useParams } from '@tanstack/react-router'
-import { ProviderQuotasSchema } from '../../contracts'
+import { ProviderQuotasSchema } from '@maudecode/talaria-web-contracts'
 
 /** The server's real `/api/provider/cost-history` response (pinned by the server test). */
-const costHistory = (JSON.parse(readFileSync(join(import.meta.dirname, '../../contracts/__fixtures__/live/provider_cost_history.json'), 'utf8')) as { body: unknown }).body
+const costHistory = (JSON.parse(readFileSync(join(import.meta.dirname, '../../schemas/__fixtures__/live/provider_cost_history.json'), 'utf8')) as { body: unknown }).body
 /** The server's real `/api/provider/quotas` response (pinned by the TAL-409 server test): Anthropic's Session, Weekly (the pace window) and Monthly windows. */
 const quotas = JSON.parse(readFileSync(join(import.meta.dirname, '../../../../../../contracts/fixtures/provider-quotas.json'), 'utf8')) as { sources: { source_id: string; windows: { pace: unknown; forecast: unknown }[] }[]; summary?: unknown; sidebar_source_ids?: string[]; sidebar_can_pin?: boolean }
 const ANTHROPIC_SOURCE = quotas.sources[0]!.source_id
@@ -40,7 +40,7 @@ vi.mock('../toast/toast', () => ({ showToast: vi.fn() }))
 import * as api from '../../api/endpoints'
 import { post } from '../../api/client'
 import { BootstrapContext } from '../../app/bootstrap'
-import { DEFAULT_BOOTSTRAP } from '../../contracts/adapters/memory'
+import { DEFAULT_BOOTSTRAP } from '../../schemas/adapters/memory'
 import { ProvidersPage, ProvidersSection } from './ProvidersSection'
 import { ProviderDetail } from './ProviderDetail'
 import { QuotaAlertsPage } from './QuotaAlerts'

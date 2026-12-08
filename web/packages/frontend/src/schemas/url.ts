@@ -1,7 +1,7 @@
 import { defaultParseSearch, defaultStringifySearch } from '@tanstack/react-router'
 import { z } from 'zod'
 import { DECISION_FILTERS, LogLevelFilterSchema, type SettingsSectionId } from '@maudecode/talaria-web-contracts'
-import { SessionIdSchema } from './session'
+import { SessionIdSchema } from '@maudecode/talaria-web-contracts'
 
 /**
  * TAL-1898: a project ID is opaque hex, and one like 9235168978e0 reads as a JSON number. The router's defaults would

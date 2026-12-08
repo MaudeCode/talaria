@@ -6,7 +6,8 @@ import { describe, expect, it } from 'vitest'
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import type { ZodType } from 'zod'
-import * as C from './index'
+import * as C from '@maudecode/talaria-web-contracts'
+import { ErrorBodySchema } from './common'
 
 const dir = join(import.meta.dirname, '__fixtures__', 'live')
 
@@ -24,7 +25,7 @@ const SCHEMAS: Record<string, ZodType> = {
   session_status: C.SessionStatusSchema,
   session_usage: C.SessionUsageSchema,
   session_delete: C.SessionDeleteResultSchema,
-  session_missing: C.ErrorBodySchema,
+  session_missing: ErrorBodySchema,
   workspaces: C.WorkspacesSchema,
   skills: C.SkillsSchema,
   skills_usage: C.SkillsUsageSchema,
@@ -44,8 +45,8 @@ const SCHEMAS: Record<string, ZodType> = {
   plugins: C.PluginsSchema,
   providers: C.ProvidersSchema,
   personalities: C.PersonalitiesSchema,
-  kanban_boards: C.KanbanBoardsSchema,
-  kanban_board: C.KanbanBoardSchema,
+  kanban_boards: C.KanbanBoardsViewSchema,
+  kanban_board: C.KanbanBoardViewSchema,
   stream_status: C.StreamStatusSchema,
   mcp_servers: C.McpServersSchema,
   notes_sources: C.NotesSourcesSchema,
@@ -56,13 +57,13 @@ const SCHEMAS: Record<string, ZodType> = {
   goal_status: C.GoalResponseSchema,
   approval_pending: C.ApprovalPendingEnvelopeSchema,
   clarify_pending: C.ClarifyPendingEnvelopeSchema,
-  api_404: C.ErrorBodySchema,
-  list_dir: C.ErrorBodySchema,
-  file: C.ErrorBodySchema,
-  git_info: C.ErrorBodySchema,
-  share_create: C.ErrorBodySchema,
-  session_toolsets_bad: C.ErrorBodySchema,
-  upload_no_file: C.ErrorBodySchema,
+  api_404: ErrorBodySchema,
+  list_dir: ErrorBodySchema,
+  file: ErrorBodySchema,
+  git_info: ErrorBodySchema,
+  share_create: ErrorBodySchema,
+  session_toolsets_bad: ErrorBodySchema,
+  upload_no_file: ErrorBodySchema,
 }
 
 describe('live fixtures parse with their contract schemas', () => {

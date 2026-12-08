@@ -1,6 +1,6 @@
 import { createFileRoute, notFound } from '@tanstack/react-router'
-import { SessionIdSchema } from '../contracts/session'
-import { SessionSearchSchema } from '../contracts/url'
+import { SessionIdSchema } from '@maudecode/talaria-web-contracts'
+import { SessionSearchSchema } from '../schemas/url'
 import { ChatPage } from '../features/chat/ChatPage'
 
 export const Route = createFileRoute('/_app/session/$sessionId')({

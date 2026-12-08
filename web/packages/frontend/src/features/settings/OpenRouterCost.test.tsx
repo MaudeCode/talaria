@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { ProviderCostHistorySchema } from '../../contracts'
+import { ProviderCostHistorySchema } from '@maudecode/talaria-web-contracts'
 
 vi.mock('../../api/endpoints', () => ({ fetchOpenRouterCostHistory: vi.fn(), saveSettings: vi.fn() }))
 vi.mock('../toast/toast', () => ({ showToast: vi.fn() }))
@@ -12,10 +12,10 @@ import * as api from '../../api/endpoints'
 import { keys } from '../../api/queryKeys'
 import { OpenRouterCost } from './OpenRouterCost'
 import { showToast } from '../toast/toast'
-import { ApiError } from '../../contracts/common'
+import { ApiError } from '../../schemas/common'
 
 /** The server's real response for six seeded days plus today, with a $42.37 budget (pinned by the server test). */
-const fixture = ProviderCostHistorySchema.parse((JSON.parse(readFileSync(join(import.meta.dirname, '../../contracts/__fixtures__/live/provider_cost_history.json'), 'utf8')) as { body: unknown }).body)
+const fixture = ProviderCostHistorySchema.parse((JSON.parse(readFileSync(join(import.meta.dirname, '../../schemas/__fixtures__/live/provider_cost_history.json'), 'utf8')) as { body: unknown }).body)
 const noBudget = { ...fixture, monthly_budget: null, budget_percent: null, budget_level: null }
 const empty = { ...noBudget, snapshots: [{ date: '2026-09-28', used: 2.52, delta: null, bar_percent: 0 }], monthly_pace: null, has_enough_data: false }
 

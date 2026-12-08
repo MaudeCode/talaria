@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useState, type ReactNode } from 'react'
 import { teardownAll } from '../../stream/connection'
-import { ApiError } from '../../contracts/common'
+import { ApiError } from '../../schemas/common'
 
 vi.mock('../../shell/AppShell', () => ({ HubPage: ({ title, actions, toolbar, children }: { title: string; actions: ReactNode; toolbar: ReactNode; children: ReactNode }) => <main><h1>{title}</h1>{actions}{toolbar}{children}</main> }))
 const toast = vi.hoisted(() => vi.fn())
@@ -15,7 +15,7 @@ import * as api from '../../api/endpoints'
 import { openKanbanEventStream } from '../../api/sse'
 import { KanbanPage, KanbanRoute } from './KanbanPage'
 import { createMemoryHistory, createRootRoute, createRoute, createRouter, Outlet, RouterProvider } from '@tanstack/react-router'
-import { KanbanSearchSchema } from '../../contracts/url'
+import { KanbanSearchSchema } from '../../schemas/url'
 import { stubAnimate } from '../../test/animate'
 
 function deferred<T>() {

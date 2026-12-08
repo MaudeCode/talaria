@@ -17,7 +17,7 @@ for the frontend half of the system; the server half is described there.
   client bundle. The frontend build stays a static artifact served by the
   TypeScript server; Start server functions and server routes are not used.
 - The client talks to the server over same-origin REST and SSE. Zod schemas
-  under `packages/frontend/src/contracts/` describe every payload it reads.
+  in `packages/contracts` describe every payload it reads.
 
 ## 2. Repository layout
 
@@ -198,10 +198,12 @@ reconciliation finishes. Failed reconciliation retains the intent and offers a r
 
 ## 6. Contracts
 
-- `packages/frontend/src/contracts/` holds browser-independent Zod 4 schemas: request
-  bodies, responses, the normalized `ApiError`, `/api/bootstrap`, SSE events (a
-  discriminated union by wire name), URL search params, persisted state, and
-  extension protocol messages. Modules import only `zod`.
+- `packages/contracts` defines every request body, response, `/api/bootstrap` and SSE
+  event (a discriminated union by wire name); the frontend imports them from
+  `@maudecode/talaria-web-contracts` directly.
+- `packages/frontend/src/schemas/` holds the frontend's own Zod 4 schemas: the
+  normalized `ApiError`, URL search params, persisted state, and extension protocol
+  messages.
 - `packages/frontend/src/api/client.ts` is the only module that calls `fetch` or
   constructs `EventSource`. It resolves same-origin URLs from `appRoot`, adds
   the CSRF header to unsafe same-origin requests (except `/api/auth/login` and
@@ -209,9 +211,9 @@ reconciliation finishes. Failed reconciliation retains the intent and offers a r
   failures, redirects once on 401, parses the response
   with the endpoint schema, and returns typed values. An Oxlint rule fails the
   build on any other `fetch`/`EventSource` use.
-- Captured live payloads under `packages/frontend/src/contracts/__fixtures__/live/`
-  must parse with the client's schemas (`contracts/fixtures.test.ts`).
-- `packages/frontend/src/contracts/adapters/memory.ts` is an in-memory contract
+- Captured live payloads under `packages/frontend/src/schemas/__fixtures__/live/`
+  must parse with the client's schemas (`schemas/fixtures.test.ts`).
+- `packages/frontend/src/schemas/adapters/memory.ts` is an in-memory contract
   server built from the schemas; component tests run the real hooks against
   it.
 

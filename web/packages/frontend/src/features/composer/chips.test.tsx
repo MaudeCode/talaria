@@ -78,7 +78,7 @@ import { ExecutionModeChip, ModelChip, QuotaChip, ReasoningChip, ToolsetsChip, W
 import { Dialog } from '../../ui/Dialog'
 import { fetchExecutionModes, fetchModels, fetchProviderQuotas, fetchSettings, fetchToolsetsCatalog, saveSettings, setModelFavorite } from '../../api/endpoints'
 import { showErrorToast } from '../toast/errorToast'
-import { ApiError } from '../../contracts/common'
+import { ApiError } from '../../schemas/common'
 
 // jsdom lays nothing out; the picker's scroller gets a height so the virtualized list renders its rows.
 const offsetHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetHeight')

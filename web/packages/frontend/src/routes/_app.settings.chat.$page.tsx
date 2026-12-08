@@ -1,5 +1,5 @@
 import { createFileRoute, notFound, useLocation } from '@tanstack/react-router'
-import { ChatPageSchema } from '../contracts/url'
+import { ChatPageSchema } from '../schemas/url'
 import { SettingsSection } from '../features/settings/SettingsSection'
 
 /** TAL-2138: a Settings › Chat sub-page, `settings/chat/workspace-panel` or `settings/chat/advanced`. */

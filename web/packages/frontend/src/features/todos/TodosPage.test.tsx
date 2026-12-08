@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { expect, it, vi } from 'vitest'
 import fixture from '../../../../../../contracts/fixtures/web-native-todos.json'
 import { ChatTaskList, TodosPage } from './TodosPage'
-import { TodoStateSchema } from '../../contracts'
+import { TodoStateSchema } from '@maudecode/talaria-web-contracts'
 import { useTranscript } from '../chat/useTranscript'
 
 vi.mock('../chat/useTranscript', () => ({ useTranscript: vi.fn() }))

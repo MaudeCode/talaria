@@ -1,11 +1,11 @@
 import { BootstrapContext } from '../../app/bootstrap'
-import { DEFAULT_BOOTSTRAP } from '../../contracts/adapters/memory'
+import { DEFAULT_BOOTSTRAP } from '../../schemas/adapters/memory'
 import { describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryHistory, createRootRoute, createRoute, createRouter, Outlet, RouterProvider, useParams, useSearch } from '@tanstack/react-router'
-import { SettingsSearchSchema } from '../../contracts/url'
+import { SettingsSearchSchema } from '../../schemas/url'
 
 vi.mock(import('../../api/endpoints'), async (importOriginal) => ({
   ...(await importOriginal()),
@@ -21,7 +21,7 @@ vi.mock(import('../../api/endpoints'), async (importOriginal) => ({
   deleteProfile: vi.fn(), createProfile: vi.fn(), updateProfile: vi.fn(),
   fetchSettings: vi.fn(() => Promise.resolve({ bot_name: 'Maude' })), saveSettings: vi.fn((patch: Record<string, unknown>) => Promise.resolve({ bot_name: 'Maude', ...patch })),
   fetchModels: vi.fn(() => Promise.resolve({ groups: [{ provider: 'OpenAI Codex', provider_id: 'openai-codex', models: [{ id: '@openai-codex:gpt-6-astra', label: 'GPT-6 Astra', provider_id: 'openai-codex' }] }] })),
-  fetchBootstrap: vi.fn(async () => (await import('../../contracts/adapters/memory')).DEFAULT_BOOTSTRAP),
+  fetchBootstrap: vi.fn(async () => (await import('../../schemas/adapters/memory')).DEFAULT_BOOTSTRAP),
   switchProfile: vi.fn(() => Promise.resolve({ profiles: [{ name: 'scout', canonical_session: { session_id: 'scout-root', tip_session_id: 'scout-live' } }], active: 'scout', is_default: false, default_model: null, default_model_provider: null, default_workspace: null })),
 }))
 vi.mock(import('../toast/errorToast'), () => ({ showErrorToast: vi.fn() }))

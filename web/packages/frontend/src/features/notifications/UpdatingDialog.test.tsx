@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, within } from '@testing-library/react'
-import type { UpdateNotification } from '../../contracts'
+import type { UpdateNotification } from '@maudecode/talaria-web-contracts'
 import { UpdatingDialog } from './UpdatingDialog'
 
 /** TAL-2841's shared records, one per update state, as the server publishes them. */

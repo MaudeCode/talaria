@@ -1,9 +1,9 @@
 import { useEffect, useRef, useSyncExternalStore, type Dispatch, type RefObject, type SetStateAction } from 'react'
 import type { PendingFile } from './Attachments'
 import * as api from '../../api/endpoints'
-import { isApiError } from '../../contracts/common'
+import { isApiError } from '../../schemas/common'
 import { readPersistedJson, writePersistedJson, removePersisted } from '../../lib/persisted'
-import { DraftRevisionSchema, LocalDraftSchema } from '../../contracts/persisted'
+import { DraftRevisionSchema, LocalDraftSchema } from '../../schemas/persisted'
 
 const key = (sid: string) => `hermes-draft:${sid}`
 

@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { createMemoryHistory, createRootRoute, createRoute, createRouter, Outlet, RouterProvider } from '@tanstack/react-router'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { SessionRow, SessionsList } from '../../contracts'
+import type { SessionRow, SessionsList } from '@maudecode/talaria-web-contracts'
 
 vi.mock('../../api/endpoints', () => ({
   fetchSettings: () => Promise.resolve({}), fetchSessions: vi.fn(), searchSessions: vi.fn(), fetchProjects: vi.fn(), archiveSession: vi.fn(), renameSession: vi.fn(), moveSession: vi.fn(),

@@ -3255,7 +3255,7 @@ describe('OpenRouter cost history accrues on quota reads and ships server-comput
     }
     // The live fixture the Web contract test parses is this exact response.
     await post(s, '/api/settings', { provider_cost_budget: 42.37 })
-    expect(await history()).toEqual((JSON.parse(readFileSync(join(import.meta.dirname, '../../../frontend/src/contracts/__fixtures__/live/provider_cost_history.json'), 'utf8')) as { body: unknown }).body)
+    expect(await history()).toEqual((JSON.parse(readFileSync(join(import.meta.dirname, '../../../frontend/src/schemas/__fixtures__/live/provider_cost_history.json'), 'utf8')) as { body: unknown }).body)
     await post(s, '/api/settings', { provider_cost_budget: null })
   })
 

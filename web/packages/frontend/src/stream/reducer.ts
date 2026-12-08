@@ -14,9 +14,9 @@
  *    transport but never cancels the backend run.
  */
 import type { AgentRuntimeMetadata } from '@maudecode/talaria-web-contracts'
-import type { ChatEvent } from '../contracts/sse'
+import type { ChatEvent } from '@maudecode/talaria-web-contracts'
 import type { PromptWithdrawal } from '@maudecode/talaria-web-contracts'
-import type { ApprovalPending, Attachment, ClarifyPending, Session } from '../contracts'
+import type { ApprovalPending, Attachment, ClarifyPending, Session } from '@maudecode/talaria-web-contracts'
 import type { ConnectorOperationView } from '@maudecode/talaria-web-contracts'
 import type { ActivityGroup, ApprovalAnsweredBy, PendingSteer, RunStatus, ToolApprovalOutcome, ToolField, ToolKind, ToolApp, ToolProgress, ToolResultView, ToolVerb } from '@maudecode/talaria-web-contracts'
 

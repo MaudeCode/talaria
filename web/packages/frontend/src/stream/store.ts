@@ -2,8 +2,8 @@
 import { useSyncExternalStore } from 'react'
 import { initialStreamState, streamReducer, type LiveTurn, type StreamAction, type StreamState } from './reducer'
 import type { StartTurnInput } from './connection'
-import type { ChatEventName } from '../contracts/sse'
-import type { Attachment } from '../contracts'
+import type { ChatEventName } from '@maudecode/talaria-web-contracts'
+import type { Attachment } from '@maudecode/talaria-web-contracts'
 import type { PendingFile } from '../features/composer/Attachments'
 
 /** Device-local intent only; admission, transcript order and worker release still come from the server. */

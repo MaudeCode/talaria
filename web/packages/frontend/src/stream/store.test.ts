@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, renderHook } from '@testing-library/react'
 import { dispatch, getStreamState, resetStreamStoreForTests, subscribe, useLiveTurn } from './store'
-import { parseChatEvent } from '../contracts/sse'
+import { parseChatEvent } from '@maudecode/talaria-web-contracts'
 
 let frames: FrameRequestCallback[] = []
 const renderFrame = () => { const run = frames; frames = []; for (const cb of run) cb(0) }

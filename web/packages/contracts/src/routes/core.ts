@@ -93,6 +93,11 @@ export const BootstrapSchema = z.object({
 })
 export type Bootstrap = z.infer<typeof BootstrapSchema>
 
+/** Whether the browser may open the app: auth is off, or this browser is signed in. */
+export function isAuthenticated(b: Bootstrap): boolean {
+  return !b.auth.auth_enabled || b.auth.logged_in
+}
+
 const Sha1 = z.string().regex(/^[a-f0-9]{40}$/)
 
 /** `<webRoot>/_release.json` as written by `scripts/stamp-release.py`; a development checkout reports nulls. */

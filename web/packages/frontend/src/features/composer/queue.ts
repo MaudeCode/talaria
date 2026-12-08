@@ -1,8 +1,8 @@
 import { useSyncExternalStore, type SetStateAction } from 'react'
 import type { z } from 'zod'
 import { readPersisted, readPersistedJson, removePersisted, writePersistedJson } from '../../lib/persisted'
-import { QueuedTurnsSchema, type QueuedTurnSchema } from '../../contracts/persisted'
-import type { Session } from '../../contracts'
+import { QueuedTurnsSchema, type QueuedTurnSchema } from '../../schemas/persisted'
+import type { Session } from '@maudecode/talaria-web-contracts'
 
 /** A message waiting for the live turn to settle. */
 export type QueuedTurn = z.infer<typeof QueuedTurnSchema>

@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } from '@tanstack/react-router'
 import type { ReactNode } from 'react'
 import { BootstrapContext, loadBootstrap } from '../../app/bootstrap'
-import { DEFAULT_BOOTSTRAP } from '../../contracts/adapters/memory'
+import { DEFAULT_BOOTSTRAP } from '../../schemas/adapters/memory'
 
 const renders = vi.hoisted(() => ({ workspace: vi.fn(), provider: vi.fn(), passkey: vi.fn(), skill: vi.fn(), server: vi.fn(), tool: vi.fn(), privacy: vi.fn(), plugin: vi.fn() }))
 // Count one existing piece of output per real row, without replacing the rows or their controls.
@@ -72,7 +72,7 @@ vi.mock('../../api/endpoints', async (original) => ({
 }))
 import * as api from '../../api/endpoints'
 import { configureClient, post, resetClientForTests, type Transport } from '../../api/client'
-import { ApiError } from '../../contracts/common'
+import { ApiError } from '../../schemas/common'
 import { WorkspacesPage } from '../workspaces/WorkspacesPage'
 import { ProvidersSection } from './ProvidersSection'
 import { AccessSection } from './AccessSection'

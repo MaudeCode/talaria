@@ -9,7 +9,7 @@ import type { ReactNode } from 'react'
 import { ExtensionRoute } from './ExtensionRoute'
 import { configureClient, resetClientForTests } from '../../api/client'
 import { keys } from '../../api/queryKeys'
-import { EXTENSION_PROTOCOL_VERSION, type ExtensionManifest } from '../../contracts/extension'
+import { EXTENSION_PROTOCOL_VERSION, type ExtensionManifest } from '../../schemas/extension'
 
 vi.mock('../../shell/AppShell', () => ({
   HubPage: ({ children }: { children: ReactNode }) => <>{children}</>,

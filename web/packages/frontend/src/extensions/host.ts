@@ -8,7 +8,7 @@ import {
   EXTENSION_PROTOCOL_VERSION, HelloMessageSchema, IframeMessageSchema, LifecycleSubscribeParams, MAX_MESSAGE_BYTES, MAX_STORAGE_KEYS, METHOD_CAPABILITY,
   NavigateSessionParams, SettingsGetParams, SettingsSetParams, SidecarFetchParams, SidecarFetchResult, StorageKeyParams, StorageSetParams, ToastParams, TtsRegisterParams,
   byteLength, type Capability, type ExtensionManifest, type LifecyclePayload, type Method,
-} from '../contracts/extension'
+} from '../schemas/extension'
 import { z } from 'zod'
 import { readPersisted, readPersistedJson, removePersisted, writePersistedJson } from '../lib/persisted'
 

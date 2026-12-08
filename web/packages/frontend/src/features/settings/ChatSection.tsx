@@ -1,6 +1,6 @@
 import { ArrowDownToLine, ArrowUpDown, ChevronsUpDown, CornerDownLeft, FileText, Hash, List, ListChecks, ListTree, Loader, PanelRight, SlidersHorizontal, Type, Wrench } from 'lucide-react'
 import { m } from '../../paraglide/messages.js'
-import type { ChatPage } from '../../contracts/url'
+import type { ChatPage } from '../../schemas/url'
 import { modifierKey } from '../../ui/Keys'
 import { useIsPhone } from '../../shell/useShellState'
 import { useSettingField } from './useSettingField'

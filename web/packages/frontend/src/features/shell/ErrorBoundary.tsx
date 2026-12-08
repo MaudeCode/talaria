@@ -1,6 +1,6 @@
 import type { ErrorComponentProps } from '@tanstack/react-router'
 import { useRouter } from '@tanstack/react-router'
-import { isApiError } from '../../contracts/common'
+import { isApiError } from '../../schemas/common'
 import { m } from '../../paraglide/messages.js'
 
 function describe(error: unknown): { title: string; detail: string; reloadOnly: boolean } {

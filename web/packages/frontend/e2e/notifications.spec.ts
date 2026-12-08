@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs'
-import type { UpdateNotification } from '../src/contracts'
+import type { UpdateNotification } from '@maudecode/talaria-web-contracts'
 import { expect, settle, test } from './fixtures'
 
 test.use({ serviceWorkers: 'block' })

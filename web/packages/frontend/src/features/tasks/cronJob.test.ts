@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { applyLocale } from '../../i18n/runtime'
-import { CronJobSchema, type CronJob } from '../../contracts'
+import { CronJobViewSchema, type CronJob } from '@maudecode/talaria-web-contracts'
 import { usageStrip } from './cronJob'
 
 // Persisted shape from cron.jobs.create_job with the WebUI projections applied.
@@ -10,9 +10,9 @@ const recurring: CronJob = {
   last_status: 'ok', last_error: null, last_delivery_error: null, deliver: 'local', timezone: null, catch_up: null, grace_minutes: null, shown_state: 'active', diagnostics: '{}', wrap_response_supported: false, wrap_response: null, can_run_now: true, run_now_refusal: null,
 }
 
-describe('CronJobSchema', () => {
+describe('CronJobViewSchema', () => {
   it('accepts run times sent as epoch numbers', () => {
-    expect(CronJobSchema.parse({ ...recurring, last_run_at: 1_789_600_000, next_run_at: 1_789_686_400 }).next_run_at).toBe(1_789_686_400)
+    expect(CronJobViewSchema.parse({ ...recurring, last_run_at: 1_789_600_000, next_run_at: 1_789_686_400 }).next_run_at).toBe(1_789_686_400)
   })
 })
 

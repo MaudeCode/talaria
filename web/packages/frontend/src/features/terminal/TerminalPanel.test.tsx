@@ -98,7 +98,7 @@ it('closes the panel at once, before the server stops the shell (TAL-1179)', asy
 })
 
 it('reopens the panel with the error when closing is refused, and asks again after an unknown outcome (TAL-1383)', async () => {
-  const { ApiError } = await import('../../contracts/common')
+  const { ApiError } = await import('../../schemas/common')
   const onClose = vi.fn(), onReopen = vi.fn()
   vi.mocked(post).mockImplementation((path: string) => path === 'api/terminal/close' ? Promise.reject(new ApiError({ kind: 'http', status: 403, path, message: 'Sign in again' })) : Promise.resolve(webStart))
   const view = render(<TerminalPanel sessionId="s1" workspace="/w" onClose={onClose} onReopen={onReopen} />)
@@ -197,7 +197,7 @@ describe('terminal input (TAL-1146)', () => {
   })
 
   it('sends an oversized paste as one request and reports its refusal', async () => {
-    const { ApiError } = await import('../../contracts/common')
+    const { ApiError } = await import('../../schemas/common')
     await open()
     const paste = 'y'.repeat(9000)
     await type('x', paste, 'z')
@@ -266,7 +266,7 @@ describe('screen-reader mode (TAL-1605)', () => {
   })
 
   it('applies a toggle at once and restores the confirmed value when the save is refused', async () => {
-    const { ApiError } = await import('../../contracts/common')
+    const { ApiError } = await import('../../schemas/common')
     let refuse!: () => void
     vi.mocked(saveSettings).mockImplementation((patch) => new Promise((_, reject) => { refuse = () => reject(new ApiError({ kind: 'http', status: 400, path: 'api/settings', message: `refused ${Object.keys(patch).join()}` })) }))
     let save!: ReturnType<typeof useSaveSettings>

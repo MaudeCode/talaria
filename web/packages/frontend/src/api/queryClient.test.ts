@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest'
 import { QueryObserver, dehydrate, type QueryClient } from '@tanstack/react-query'
 import { createQueryClient, resetIdentityCache } from './queryClient'
-import { ProjectsSchema } from '../contracts'
+import { ProjectsSchema } from '@maudecode/talaria-web-contracts'
 import { readPersisted, removePersistedByPrefix, writePersisted } from '../lib/persisted'
 
 vi.mock('@tanstack/react-query', async (importOriginal) => {

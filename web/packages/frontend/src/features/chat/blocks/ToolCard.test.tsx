@@ -15,7 +15,7 @@ import { switchProfile } from '../../../api/endpoints'
 vi.mock('../../workspace/openFileRequest', () => ({ requestOpenFile: vi.fn() }))
 vi.mock('../../background/openAgentRequest', () => ({ requestOpenAgent: vi.fn() }))
 vi.mock('../../screen/openScreenRequest', () => ({ requestOpenScreen: vi.fn() }))
-vi.mock('../../../api/endpoints', async (actual) => ({ ...(await actual<typeof import('../../../api/endpoints')>()), switchProfile: vi.fn(() => Promise.resolve({ profiles: [] })), fetchBootstrap: vi.fn(async () => (await import('../../../contracts/adapters/memory')).DEFAULT_BOOTSTRAP) }))
+vi.mock('../../../api/endpoints', async (actual) => ({ ...(await actual<typeof import('../../../api/endpoints')>()), switchProfile: vi.fn(() => Promise.resolve({ profiles: [] })), fetchBootstrap: vi.fn(async () => (await import('../../../schemas/adapters/memory')).DEFAULT_BOOTSTRAP) }))
 import { requestOpenAgent } from '../../background/openAgentRequest'
 import { requestOpenScreen } from '../../screen/openScreenRequest'
 

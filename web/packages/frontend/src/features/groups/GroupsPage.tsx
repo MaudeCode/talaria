@@ -25,7 +25,7 @@ import { ComposerNotices } from '../composer/ComposerNotices'
 import { GroupSeat, seatName } from './GroupSeat'
 import { showErrorToast } from '../toast/errorToast'
 import { useResourceEffects } from '../sessions/useResourceMutation'
-import { ApiError, isDefiniteRefusal } from '../../contracts/common'
+import { ApiError, isDefiniteRefusal } from '../../schemas/common'
 import { randomUuid } from '../../lib/randomHex'
 import { m } from '../../paraglide/messages.js'
 

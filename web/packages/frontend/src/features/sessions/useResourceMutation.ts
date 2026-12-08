@@ -2,7 +2,7 @@ import { matchQuery, useMutation, useQuery, useQueryClient, type QueryKey, type 
 import { getStreamContext, useStreamContext } from '../../stream/connection'
 import { keys } from '../../api/queryKeys'
 import * as api from '../../api/endpoints'
-import { isDefiniteRefusal } from '../../contracts/common'
+import { isDefiniteRefusal } from '../../schemas/common'
 import { m } from '../../paraglide/messages.js'
 
 /**

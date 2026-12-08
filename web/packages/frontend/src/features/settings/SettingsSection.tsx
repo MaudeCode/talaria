@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
-import type { ToolsTab, SettingsSection as Section } from '../../contracts/url'
+import type { ToolsTab, SettingsSection as Section } from '../../schemas/url'
 import { SECTION_LABEL } from './SettingsLayout'
 import { SETTINGS_INDEX, type SettingsPage } from './settingsIndex'
 import { LoadingState } from '../../ui/States'

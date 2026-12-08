@@ -8,7 +8,7 @@ import { TurnActivityView } from './TurnActivityView'
 import { WorklogDisclosureProvider } from './blocks/Worklog'
 import { groupAssistantTurns, persistedActivity } from './turnActivity'
 import { projectMessages } from './useTranscript'
-import type { Message } from '../../contracts'
+import type { Message } from '@maudecode/talaria-web-contracts'
 
 afterEach(() => { cleanup(); localStorage.clear(); vi.mocked(api.fetchToolResult).mockReset() })
 

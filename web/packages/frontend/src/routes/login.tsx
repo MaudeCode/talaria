@@ -1,5 +1,5 @@
 import { createFileRoute, redirect } from '@tanstack/react-router'
-import { LoginSearchSchema } from '../contracts/url'
+import { LoginSearchSchema } from '../schemas/url'
 import { LoginPage } from '../features/auth/LoginPage'
 
 export const Route = createFileRoute('/login')({

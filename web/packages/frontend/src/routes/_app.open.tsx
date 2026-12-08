@@ -1,6 +1,6 @@
 import { createFileRoute, redirect } from '@tanstack/react-router'
-import { isApiError } from '../contracts/common'
-import { SessionIdSchema } from '../contracts/session'
+import { isApiError } from '../schemas/common'
+import { SessionIdSchema } from '@maudecode/talaria-web-contracts'
 
 export const Route = createFileRoute('/_app/open')({
   beforeLoad: async ({ location, abortController }) => {

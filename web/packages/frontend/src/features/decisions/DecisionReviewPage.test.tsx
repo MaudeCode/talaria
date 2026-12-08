@@ -6,8 +6,8 @@ import { createMemoryHistory, createRootRoute, createRoute, createRouter, Outlet
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { DecisionReview } from '@maudecode/talaria-web-contracts'
-import { DecisionsSearchSchema } from '../../contracts/url'
-import { ApiError } from '../../contracts/common'
+import { DecisionsSearchSchema } from '../../schemas/url'
+import { ApiError } from '../../schemas/common'
 import { deferred } from '../../test/fixtures'
 
 vi.mock(import('../../api/endpoints'), async (original) => ({ ...await original(), fetchDecisionReview: vi.fn(), answerDecision: vi.fn(), submitDecisionReview: vi.fn() }))

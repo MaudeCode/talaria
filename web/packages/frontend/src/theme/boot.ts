@@ -7,7 +7,7 @@
  * and skin ahead of it; this pass validates and completes the rest.
  */
 import { readPersisted, writePersisted } from '../lib/persisted'
-import { ThemeSchema, SkinSchema, FontSizeSchema, ChatWidthSchema, type ChatWidth, type Theme, type Skin } from '../contracts/persisted'
+import { ThemeSchema, SkinSchema, FontSizeSchema, ChatWidthSchema, type ChatWidth, type Theme, type Skin } from '../schemas/persisted'
 import { SKIN_TRAITS } from 'virtual:hermes-skin-meta'
 const LEGACY_THEME_ALIASES: Record<string, [Theme, Skin]> = {
   slate: ['dark', 'slate'],

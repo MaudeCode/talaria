@@ -1,5 +1,5 @@
 /** Pure display helpers over the cron job view. The server derives each job's shown status (`shown_state`, TAL-2479), schedule text (`schedule_display` / `schedule_input`, TAL-298) and diagnostics. */
-import type { CronJob, CronRunUsageSchema, CronStatusSchema } from '../../contracts'
+import type { CronJob, CronRunUsageSchema, CronStatusSchema } from '@maudecode/talaria-web-contracts'
 import type { z } from 'zod'
 import { formatCompact } from '../../i18n/units'
 import { m } from '../../paraglide/messages.js'

@@ -24,7 +24,7 @@ vi.mock('../toast/toast', () => ({ showToast: vi.fn() }))
 import * as api from '../../api/endpoints'
 import { PluginsSection } from './PluginsSection'
 import { showToast } from '../toast/toast'
-import { ApiError } from '../../contracts/common'
+import { ApiError } from '../../schemas/common'
 
 function renderPlugins() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })

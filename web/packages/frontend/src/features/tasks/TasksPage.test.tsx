@@ -3,10 +3,10 @@ import { useState } from 'react'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import type { CronJob, CronStoreHealth } from '../../contracts'
-import { ApiError } from '../../contracts/common'
+import type { CronJob, CronStoreHealth } from '@maudecode/talaria-web-contracts'
+import { ApiError } from '../../schemas/common'
 import { BootstrapContext } from '../../app/bootstrap'
-import { DEFAULT_BOOTSTRAP } from '../../contracts/adapters/memory'
+import { DEFAULT_BOOTSTRAP } from '../../schemas/adapters/memory'
 
 vi.mock(import('../../api/endpoints'), async (importOriginal) => ({
   ...(await importOriginal()),
@@ -16,7 +16,7 @@ vi.mock(import('../../api/endpoints'), async (importOriginal) => ({
 import * as api from '../../api/endpoints'
 import { keys } from '../../api/queryKeys'
 import { useTasksWorkbench } from './TasksPage'
-import type { TasksTab } from '../../contracts/url'
+import type { TasksTab } from '../../schemas/url'
 import { teardownAll } from '../../stream/connection'
 import { showToast } from '../toast/toast'
 

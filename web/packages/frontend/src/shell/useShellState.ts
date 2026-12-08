@@ -2,7 +2,7 @@
 import { useSyncExternalStore, useEffect, useState } from 'react'
 import { useLocation } from '@tanstack/react-router'
 import { readPersisted, writePersisted, readPersistedJson } from '../lib/persisted'
-import { TabIdListSchema } from '../contracts/persisted'
+import { TabIdListSchema } from '../schemas/persisted'
 import { panelForPath } from './nav'
 import { useSetting } from '../app/settings'
 

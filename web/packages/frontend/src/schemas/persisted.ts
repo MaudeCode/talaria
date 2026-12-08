@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { SKIN_KEYS } from 'virtual:hermes-skin-meta'
-import { UploadResponseSchema } from './chat'
+import { UploadResponseSchema } from '@maudecode/talaria-web-contracts'
 
 export const ThemeSchema = z.enum(['light', 'dark', 'system'])
 export type Theme = z.infer<typeof ThemeSchema>

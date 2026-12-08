@@ -4,9 +4,9 @@ import { QueryClient, QueryObserver } from '@tanstack/react-query'
 import ownerFixture from '../../../../../contracts/fixtures/gateway-owner.json'
 import { ChatStartResponseSchema } from '@maudecode/talaria-web-contracts'
 import { keys } from '../api/queryKeys'
-import { ApiError } from '../contracts/common'
-import type { ChatEvent } from '../contracts/sse'
-import { parseChatEvent } from '../contracts/sse'
+import { ApiError } from '../schemas/common'
+import type { ChatEvent } from '@maudecode/talaria-web-contracts'
+import { parseChatEvent } from '@maudecode/talaria-web-contracts'
 
 let readyState = 1
 const opened: { streamId: string; replay: { afterSeq: number; afterEventId: string } | 'tail' | null; onEvent: (event: ChatEvent, lastEventId: string) => void; onOpen: () => void; onError: (readyState: number) => void; close: ReturnType<typeof vi.fn> }[] = []

@@ -1,7 +1,7 @@
 import { useRef, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import type { PromptQueueAction, PromptQueueCard, PromptQueueCardInput, PromptQueueRun } from '@maudecode/talaria-web-contracts'
-import { isDefiniteRefusal } from '../../contracts/common'
+import { isDefiniteRefusal } from '../../schemas/common'
 import { m } from '../../paraglide/messages.js'
 import * as api from '../../api/endpoints'
 import { keys } from '../../api/queryKeys'

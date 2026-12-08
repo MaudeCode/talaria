@@ -6,7 +6,7 @@ import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { Proposal } from '@maudecode/talaria-web-contracts'
 import { deferred } from '../../../test/fixtures'
-import { ApiError } from '../../../contracts/common'
+import { ApiError } from '../../../schemas/common'
 import { keys } from '../../../api/queryKeys'
 
 vi.mock('../../../api/endpoints', () => ({ fetchProposal: vi.fn(), approveProposal: vi.fn(), rejectProposal: vi.fn() }))

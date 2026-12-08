@@ -5,7 +5,7 @@ import * as api from '../../api/endpoints'
 import { appRoot, appUrl } from '../../lib/appRoot'
 import { resetIdentityCache } from '../../api/queryClient'
 import { decodeRequestOptions, encodeAssertion, passkeysSupported } from './passkeys'
-import { isApiError } from '../../contracts/common'
+import { isApiError } from '../../schemas/common'
 
 /** Password, passkey and OIDC sign-in; the server resolves where the browser lands. */
 export function LoginPage({ next }: { next: string | undefined }) {

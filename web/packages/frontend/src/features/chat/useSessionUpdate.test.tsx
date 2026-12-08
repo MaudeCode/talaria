@@ -5,7 +5,7 @@ vi.mock(import('../../api/endpoints'), async (original) => ({ ...(await original
 vi.mock(import('../toast/toast'), async (original) => ({ ...(await original()), showToast: vi.fn() }))
 import * as api from '../../api/endpoints'
 import { sessionFixture } from '../../test/fixtures'
-import { ApiError } from '../../contracts/common'
+import { ApiError } from '../../schemas/common'
 import { teardownAll } from '../../stream/connection'
 import type { OwnerAttachment } from '@maudecode/talaria-web-contracts'
 import { chosenFields, useSessionUpdate } from './useSessionUpdate'

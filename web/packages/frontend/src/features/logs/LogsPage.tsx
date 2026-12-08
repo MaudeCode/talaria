@@ -6,7 +6,7 @@ import { LogLevelFilterSchema, type LogEntry, type LogLevel } from '@maudecode/t
 import { m } from '../../paraglide/messages.js'
 import * as api from '../../api/endpoints'
 import { keys } from '../../api/queryKeys'
-import { LOG_TAILS, type LogsSearch } from '../../contracts/url'
+import { LOG_TAILS, type LogsSearch } from '../../schemas/url'
 import { HubPage } from '../../shell/AppShell'
 import { FilterMenu, FilterRadioItem } from '../../shell/FilterMenu'
 import { IconButton } from '../../ui/Button'

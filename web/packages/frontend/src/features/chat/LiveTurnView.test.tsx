@@ -7,12 +7,12 @@ import { LiveStatusPill, LiveTurnView } from './LiveTurnView'
 import * as activityProjection from './turnActivity'
 import { dispatch as storeDispatch, getStreamState, resetStreamStoreForTests } from '../../stream/store'
 import type { StreamAction } from '../../stream/reducer'
-import type { ChatEvent } from '../../contracts/sse'
+import type { ChatEvent } from '@maudecode/talaria-web-contracts'
 import type { ActivityMode } from './blocks/Worklog'
 import * as api from '../../api/endpoints'
 import { showToast } from '../toast/toast'
 import { onReturnToComposer } from '../composer/composerReturn'
-import { ApiError } from '../../contracts/common'
+import { ApiError } from '../../schemas/common'
 
 vi.mock(import('../../api/endpoints'), async (importOriginal) => ({ ...(await importOriginal()), withdrawSteer: vi.fn(), sendSteerNow: vi.fn(), fetchSession: vi.fn(), fetchSettings: vi.fn() }))
 vi.mock(import('../toast/toast'), async (importOriginal) => ({ ...(await importOriginal()), showToast: vi.fn() }))

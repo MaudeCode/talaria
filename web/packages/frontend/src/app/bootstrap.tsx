@@ -4,7 +4,7 @@
  */
 import { createContext, useContext } from 'react'
 import type { QueryClient } from '@tanstack/react-query'
-import type { Bootstrap } from '../contracts/bootstrap'
+import type { Bootstrap } from '@maudecode/talaria-web-contracts'
 import { configureClient } from '../api/client'
 import { fetchBootstrap } from '../api/endpoints'
 import { teardownAll } from '../stream/connection'

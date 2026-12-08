@@ -1,5 +1,5 @@
 import type { QueryKey } from '@tanstack/react-query'
-import { isApiError, isDefiniteRefusal } from '../../contracts/common'
+import { isApiError, isDefiniteRefusal } from '../../schemas/common'
 import { showErrorToast } from '../toast/errorToast'
 import { useResourceEffects, useResourceMutation } from '../sessions/useResourceMutation'
 

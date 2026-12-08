@@ -1,5 +1,5 @@
 import * as api from '../../api/endpoints'
-import type { SessionRow } from '../../contracts'
+import type { SessionRow } from '@maudecode/talaria-web-contracts'
 import { m } from '../../paraglide/messages.js'
 import { showToast } from '../toast/toast'
 import { useResourceMutation } from './useResourceMutation'

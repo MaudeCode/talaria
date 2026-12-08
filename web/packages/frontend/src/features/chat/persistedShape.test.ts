@@ -1,7 +1,7 @@
 import sceneCases from './__fixtures__/activity-scene-boundaries.json'
 import canonicalScene from './__fixtures__/activity-scene.json'
 import { describe, expect, it } from 'vitest'
-import { SessionSchema } from '../../contracts/session'
+import { SessionSchema } from '@maudecode/talaria-web-contracts'
 import { projectMessages } from './useTranscript'
 
 /** The shape the Python server persists: integer message ids, OpenAI-style tool calls, JSON tool results. */

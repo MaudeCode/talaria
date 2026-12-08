@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { cloneElement, type ReactNode } from 'react'
 import { BootstrapContext } from '../../app/bootstrap'
-import { DEFAULT_BOOTSTRAP } from '../../contracts/adapters/memory'
+import { DEFAULT_BOOTSTRAP } from '../../schemas/adapters/memory'
 import { keys } from '../../api/queryKeys'
 import * as api from '../../api/endpoints'
 import { deferred } from '../../test/fixtures'
@@ -15,7 +15,7 @@ import { ExtensionsSection } from './ExtensionsSection'
 import { ConnectorsSection } from '../connectors/ConnectorsSection'
 import { teardownAll } from '../../stream/connection'
 import { showToast } from '../toast/toast'
-import { ApiError } from '../../contracts'
+import { ApiError } from '../../schemas/common'
 
 vi.mock('../../api/endpoints', () => ({ removeConnectorAccount: vi.fn(), fetchSkillContent: vi.fn(), deleteSkill: vi.fn(), saveSkill: vi.fn(), fetchSkills: vi.fn(), fetchSkillsUsage: vi.fn(), toggleSkill: vi.fn(), fetchMcpServers: vi.fn(), fetchMcpTools: vi.fn(), toggleMcpServer: vi.fn(), fetchToolsetDefaults: vi.fn(), saveToolsetDefault: vi.fn(), fetchExtensionRegistry: vi.fn(), extensionAction: vi.fn(), fetchConnectors: vi.fn(), fetchConnectorTools: vi.fn(), setConnectorRule: vi.fn() }))
 vi.mock('../../shell/AppShell', () => ({ HubPage: ({ children, toolbar }: { children: ReactNode; toolbar?: ReactNode }) => <main>{toolbar}{children}</main> }))

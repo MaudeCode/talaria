@@ -3,7 +3,7 @@ import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { OutboundDraft } from '@maudecode/talaria-web-contracts'
 import { queryWrapper, deferred } from '../../../test/fixtures'
-import { ApiError } from '../../../contracts/common'
+import { ApiError } from '../../../schemas/common'
 
 vi.mock('../../../api/endpoints', () => ({ fetchOutboundDraft: vi.fn(), actOnOutboundDraft: vi.fn() }))
 vi.mock('../../toast/errorToast', () => ({ showErrorToast: vi.fn() }))

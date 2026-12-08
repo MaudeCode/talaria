@@ -1,7 +1,7 @@
 import { useEffect, useState, type SyntheticEvent } from 'react'
 import { KeyRound } from 'lucide-react'
 import { m } from '../../paraglide/messages.js'
-import type { VaultPrompt, VaultPromptField } from '../../contracts'
+import type { VaultPrompt, VaultPromptField } from '@maudecode/talaria-web-contracts'
 import * as api from '../../api/endpoints'
 import { keys } from '../../api/queryKeys'
 import type { LiveTurn } from '../../stream/reducer'

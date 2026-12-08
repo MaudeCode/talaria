@@ -8,8 +8,8 @@
  * TypeScript backend handler must satisfy.
  */
 import type { Transport, TransportRequest } from '../../api/client'
-import { BootstrapSchema, type Bootstrap } from '../bootstrap'
-import { SessionSchema, type Session } from '../session'
+import { BootstrapSchema, type Bootstrap } from '@maudecode/talaria-web-contracts'
+import { SessionSchema, type Session } from '@maudecode/talaria-web-contracts'
 import { z } from 'zod'
 
 export interface MemoryAdapterOptions {

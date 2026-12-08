@@ -12,7 +12,7 @@ import { Markdown } from '../chat/render/Markdown'
 import { m } from '../../paraglide/messages.js'
 import { showErrorToast } from '../toast/errorToast'
 import { RowContextMenu, type RowAction } from '../../ui/Menu'
-import { isDefiniteRefusal } from '../../contracts/common'
+import { isDefiniteRefusal } from '../../schemas/common'
 import { newResource, useResourceEffects, useResourceMutation, withCreated, withEffects } from '../sessions/useResourceMutation'
 
 /** Running work changes on the Agent's side; a quiet refresh keeps the card current between server notices. */

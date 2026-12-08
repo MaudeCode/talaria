@@ -1,5 +1,5 @@
 import { m } from '../../paraglide/messages.js'
-import type { QuotaLevel } from '../../contracts'
+import type { QuotaLevel } from '@maudecode/talaria-web-contracts'
 import { StatusDot, type DotState } from '../../ui/Badge'
 
 const LEVEL_DOT: Record<QuotaLevel, DotState> = { healthy: 'ok', warning: 'warning', critical: 'error', stale: 'warning', unavailable: 'idle' }

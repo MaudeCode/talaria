@@ -5,7 +5,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import fixture from '../../../../../../contracts/fixtures/web-native-todos.json'
 import { keys } from '../../api/queryKeys'
 
-vi.mock('../../api/endpoints', () => ({ fetchSession: vi.fn(), fetchStreamStatus: vi.fn(), switchProfile: vi.fn(() => Promise.resolve({})), fetchBootstrap: vi.fn(async () => (await import('../../contracts/adapters/memory')).DEFAULT_BOOTSTRAP) }))
+vi.mock('../../api/endpoints', () => ({ fetchSession: vi.fn(), fetchStreamStatus: vi.fn(), switchProfile: vi.fn(() => Promise.resolve({})), fetchBootstrap: vi.fn(async () => (await import('../../schemas/adapters/memory')).DEFAULT_BOOTSTRAP) }))
 vi.mock('../../api/sse', () => ({ SSE_CLOSED: 2, SSE_OPEN: 1, openSessionStream: vi.fn(() => ({ close: vi.fn(), readyState: () => 1 })), openChatStream: vi.fn() }))
 vi.mock(import('@tanstack/react-router'), async (original) => ({ ...await original(), Link: (({ children }: { children: React.ReactNode }) => <a>{children}</a>) as never }))
 vi.mock('../../shell/AppShell', () => ({ HubPage: ({ children }: { children: React.ReactNode }) => <main>{children}</main> }))

@@ -2,8 +2,8 @@ import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { BootstrapContext } from '../../app/bootstrap'
-import type { Bootstrap } from '../../contracts/bootstrap'
-import { ApiError } from '../../contracts/common'
+import type { Bootstrap } from '@maudecode/talaria-web-contracts'
+import { ApiError } from '../../schemas/common'
 import { resetAppRootForTests } from '../../lib/appRoot'
 
 vi.mock('../../api/endpoints', () => ({ login: vi.fn(), passkeyOptions: vi.fn(), passkeyLogin: vi.fn() }))

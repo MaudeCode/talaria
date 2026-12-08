@@ -1,6 +1,6 @@
 import { createElement, type ReactNode } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import type { Session } from '../contracts'
+import type { Session } from '@maudecode/talaria-web-contracts'
 
 /** A writable, synthetic server session; each test supplies its own identity and transcript. */
 export function sessionFixture(value: Partial<Session> & Pick<Session, 'session_id'>): Session {

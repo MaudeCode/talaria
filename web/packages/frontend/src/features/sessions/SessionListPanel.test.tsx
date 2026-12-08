@@ -5,8 +5,8 @@ import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@te
 import userEvent from '@testing-library/user-event'
 import { notifyManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useSyncExternalStore, type ReactNode } from 'react'
-import { SessionsListSchema, type SessionRow } from '../../contracts'
-import { ApiError } from '../../contracts/common'
+import { SessionsListSchema, type SessionRow } from '@maudecode/talaria-web-contracts'
+import { ApiError } from '../../schemas/common'
 import { applyLocale } from '../../i18n/runtime'
 
 const settings = vi.hoisted(() => ({ value: {} as Record<string, unknown> }))

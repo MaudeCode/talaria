@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 import { configureClient, get, post, request, resetClientForTests, type TransportRequest } from './client'
-import { createMemoryAdapter, makeSession } from '../contracts/adapters/memory'
+import { createMemoryAdapter, makeSession } from '../schemas/adapters/memory'
 import { checkUpdatesNow, fetchAnchorScene, fetchToolResult, fetchSessions, searchSessions, fetchSession, fetchUpdatesCheck, renameSession, setReasoningEffort, startChat, newSession, saveSettings, setAuxiliaryModel, switchKanbanBoard } from './endpoints'
-import { isApiError } from '../contracts/common'
+import { isApiError } from '../schemas/common'
 import { resetAppRootForTests } from '../lib/appRoot'
 
 function setBase(href: string) {

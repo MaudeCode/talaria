@@ -14,7 +14,7 @@ const OPTIONS = { attachments: { enabled: true, videoAllowed: true, maxCount: 5,
 type Options = typeof OPTIONS
 
 // The component's ApiError class comes from the same fresh module graph.
-let ApiError: typeof import('../../contracts/common').ApiError
+let ApiError: typeof import('../../schemas/common').ApiError
 // The draft and open state live at module scope (a send outlives the section), so each case loads fresh modules.
 async function setup(options: Options = OPTIONS) {
   const api = await import('../../api/endpoints')
@@ -27,9 +27,9 @@ async function setup(options: Options = OPTIONS) {
   const { AboutSection } = await import('./AboutSection')
   // The shell owns the single dialog mount (TAL-1588); Help only opens it.
   const { FeedbackDialog } = await import('./FeedbackDialog')
-  ;({ ApiError } = await import('../../contracts/common'))
+  ;({ ApiError } = await import('../../schemas/common'))
   const { BootstrapContext } = await import('../../app/bootstrap')
-  const { DEFAULT_BOOTSTRAP } = await import('../../contracts/adapters/memory')
+  const { DEFAULT_BOOTSTRAP } = await import('../../schemas/adapters/memory')
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const view = render(<QueryClientProvider client={qc}><BootstrapContext.Provider value={DEFAULT_BOOTSTRAP}><AboutSection /><FeedbackDialog /></BootstrapContext.Provider></QueryClientProvider>)
   return { upload: vi.mocked(api.uploadFeedbackAttachment), compressImage: vi.mocked(media.compressImage), submit: vi.mocked(api.submitFeedback), diagnostics: vi.mocked(api.fetchFeedbackDiagnostics), toast: vi.mocked(toasts.showToast), sentToast: vi.mocked(toasts.showRichToast), dismiss: vi.mocked(toasts.dismissToast), ...view }

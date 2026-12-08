@@ -5,7 +5,7 @@
  */
 import { useEffect } from 'react'
 import { queryOptions, useQuery, useQueryClient } from '@tanstack/react-query'
-import type { Command, CommandDecision } from '../../contracts'
+import type { Command, CommandDecision } from '@maudecode/talaria-web-contracts'
 import * as api from '../../api/endpoints'
 import { keys } from '../../api/queryKeys'
 
