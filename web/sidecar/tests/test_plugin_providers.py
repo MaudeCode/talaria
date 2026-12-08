@@ -458,6 +458,62 @@ def test_a_plugin_usage_hook_is_declared_and_read_only_in_its_own_profile(tmp_pa
         sidecar.close()
 
 
+AGY_PROFILE = textwrap.dedent(
+    '''
+    from datetime import datetime, timezone
+
+    from agent.account_usage import AccountUsageSnapshot, AccountUsageWindow
+    from providers import register_provider
+    from providers.base import ProviderProfile
+
+
+    class HookedProfile(ProviderProfile):
+        def fetch_account_usage(self, *, base_url=None, api_key=None):
+            return AccountUsageSnapshot(provider=self.name, source="synthetic", fetched_at=datetime(2027, 1, 15, 8, 0, tzinfo=timezone.utc),
+                                        title="Plugin hook", windows=(AccountUsageWindow(label="Hooked", used_percent=7.0),))
+
+
+    register_provider(({cls})(name="antigravity-acp", display_name="Antigravity ACP", auth_type="external_process",
+                               base_url="acp://antigravity-acp", process_command="agy-missing", aliases=("agy",)))
+    '''
+)
+
+
+@requires_agent
+@pytest.mark.parametrize("isolation", ["in_process", "host"])
+def test_the_antigravity_plugin_reads_agys_quota_until_it_ships_a_usage_hook(tmp_path: pathlib.Path, isolation: str) -> None:
+    """TAL-3047: the hook-less antigravity-acp plugin advertises account usage and answers from the sidecar's agy reader;
+    a release that adds the hook answers through it."""
+    home = tmp_path / "home" / ".hermes"
+    hooked = home / "profiles" / "hooked"
+    for profile, cls in ((home, "ProviderProfile"), (hooked, "HookedProfile")):
+        profile.mkdir(parents=True, exist_ok=True)
+        (profile / "config.yaml").write_text(f"plugins:\n  isolation: {isolation}\n")
+        root = profile / "plugins" / "antigravity-acp"
+        root.mkdir(parents=True)
+        (root / "plugin.yaml").write_text("name: antigravity-acp\nkind: model-provider\nversion: 0.8.0\n")
+        (root / "__init__.py").write_text(AGY_PROFILE.format(cls=cls))
+    # agy is signed out: no token file under a disposable GEMINI_HOME, and no keychain read.
+    sidecar = SidecarProcess(home, env={"GEMINI_HOME": str(tmp_path / "gemini"), "AGY_ACP_FORCE_FILE_STORAGE": "1"})
+    try:
+        def read(profile: pathlib.Path) -> tuple[dict, dict]:
+            listing = sidecar.result("plugins.providers", {"profile_home": str(profile)})
+            result = sidecar.result("usage.account", {"profile_home": str(profile), "provider": "antigravity-acp"})
+            assert validate(result, load_schema("usage.account")) == []
+            return {row["name"]: row for row in listing["providers"]}["antigravity-acp"], result["snapshot"]
+
+        row, snapshot = read(home)
+        assert row.get("account_usage") is True, row
+        assert {k: snapshot[k] for k in ("provider", "title", "available", "unavailable_reason", "windows")} == {
+            "provider": "antigravity-acp", "title": "Antigravity limits", "available": False,
+            "unavailable_reason": "Sign in to Antigravity on the server to see its limits.", "windows": []}, snapshot
+        row, snapshot = read(hooked)
+        assert row.get("account_usage") is True, row
+        assert (snapshot["title"], [(w["label"], w["used_percent"]) for w in snapshot["windows"]]) == ("Plugin hook", [("Hooked", 7.0)]), snapshot
+    finally:
+        sidecar.close()
+
+
 GENERATION_PROFILE = textwrap.dedent(
     """
     from providers import register_provider

@@ -18,9 +18,11 @@ import urllib.request
 from datetime import date, datetime, timezone
 from typing import Any
 
+from .. import antigravity_usage
 from ..errors import InvalidParams, RpcError
 from ..home import profile_home_param, scoped_home
 from ..rpc import CallContext
+from .providers import reads_antigravity_usage
 
 log = logging.getLogger("talaria_sidecar.usage")
 _KEY_REVISION_SALT = secrets.token_bytes(32)
@@ -386,9 +388,10 @@ def _backfill_codex_durations(windows: list[dict], raw: Any) -> None:
             window["limit_window_seconds"] = seconds
 
 
-def _own_plugin(provider: str) -> bool:
-    """Whether the Agent's ``provider`` is an enabled plugin installed in the scoped home, so a process-wide registry never
-    lends another profile's usage hook (and its sign-in) to this one. Listing first loads a plugin the launch skipped."""
+def _own_plugin(provider: str) -> Any:
+    """The Agent's ``provider`` profile when it is an enabled plugin installed in the scoped home, else None, so a
+    process-wide registry never lends another profile's usage hook (and its sign-in) to this one. Listing first loads a
+    plugin the launch skipped."""
     try:
         import providers as agent_providers
 
@@ -396,10 +399,10 @@ def _own_plugin(provider: str) -> bool:
 
         installed = [profile for _name, profile in installed_plugin_profiles() if profile is not None]
         profile = agent_providers.get_provider_profile(provider)
-        return profile is not None and any(p is profile for p in installed)
+        return profile if profile is not None and any(p is profile for p in installed) else None
     except Exception:  # noqa: BLE001 - an unverified owner cannot authorize a read
         log.debug("plugin ownership check for %r failed", provider, exc_info=True)
-        return False
+        return None
 
 
 def account(provider: str, *, base_url: str | None, api_key: str | None, credential_id: str | None = None) -> dict | None:
@@ -419,9 +422,12 @@ def account(provider: str, *, base_url: str | None, api_key: str | None, credent
     except Exception as exc:  # noqa: BLE001
         raise RpcError(f"account usage unavailable: {exc}", condition="usage_unavailable") from exc
     # The Agent's built-in fetchers skip the plugin owner check.
-    if provider not in agent_usage._USAGE_FETCHERS and not _own_plugin(provider):
+    plugin = None if provider in agent_usage._USAGE_FETCHERS else _own_plugin(provider)
+    if provider not in agent_usage._USAGE_FETCHERS and plugin is None:
         # TAL-2187: any other provider reads through its plugin's own hook, and only this profile's plugin answers.
         return {"provider": provider, "available": False, "unavailable_reason": f"{provider} is not an enabled provider plugin in this profile.", "windows": [], "details": []}
+    if plugin is not None and reads_antigravity_usage(plugin):
+        return antigravity_usage.account(open_=_open_balance)
     try:
         if entry is not None:
             # A display read never repairs the account: a rejected key reads as unavailable, never as a credential refresh.
