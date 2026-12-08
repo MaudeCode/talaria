@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "A chat you come back to after an hour or more no longer repeats an earlier exchange below the newest reply.",
+      "highlight": false,
+      "components": [
+        "web"
+      ]
+    }
+  ]
+}
