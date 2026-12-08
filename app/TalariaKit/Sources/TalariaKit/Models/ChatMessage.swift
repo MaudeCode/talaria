@@ -363,13 +363,7 @@ public struct ChatMessage: Decodable, Equatable, Identifiable, Sendable {
             return nil
         }
 
-        let itemDecoder = JSONDecoder()
-        itemDecoder.keyDecodingStrategy = .convertFromSnakeCase
-
-        return jsonValues.compactMap { value in
-            guard let data = try? JSONEncoder().encode(value) else { return nil }
-            return try? itemDecoder.decode(MessageAttachment.self, from: data)
-        }
+        return jsonValues.compactMap { $0.decoded(as: MessageAttachment.self) }
     }
 }
 
@@ -799,13 +793,8 @@ public struct AssistantActivitySceneRow: Codable, Equatable, Sendable {
 
     /// Rows decode one by one, so a malformed row never drops its neighbours.
     static func decodeLossily(_ values: [JSONValue], groups: [String: AssistantActivityGroup] = [:]) -> [AssistantActivitySceneRow] {
-        let rowDecoder = JSONDecoder()
-        rowDecoder.keyDecodingStrategy = .convertFromSnakeCase
         return values.compactMap { value in
-            guard case .object = value,
-                  let data = try? JSONEncoder().encode(value),
-                  var row = try? rowDecoder.decode(AssistantActivitySceneRow.self, from: data)
-            else { return nil }
+            guard case .object = value, var row = value.decoded(as: AssistantActivitySceneRow.self) else { return nil }
             row.group = row.groupID.flatMap { groups[$0] } ?? row.group
             return row
         }

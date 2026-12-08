@@ -16,7 +16,7 @@ final class HiddenToolLookupTests: XCTestCase {
     }
 
     private func event(_ json: String) throws -> ToolStreamEvent {
-        try JSONDecoder().decode(ToolStreamEvent.self, from: Data(json.utf8))
+        try APIClient.responseDecoder().decode(ToolStreamEvent.self, from: Data(json.utf8))
     }
 
     /// A settled turn with other calls: `SharedContractTests`, on the server's projection.

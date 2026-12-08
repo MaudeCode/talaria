@@ -37,7 +37,7 @@ final class APIClientAgentControlTests: APIClientTestCase {
     }
 
     func testApprovalPendingDecodesSingularPatternKeyWhenPatternKeysMissing() throws {
-        let response = try JSONDecoder().decode(
+        let response = try APIClient.responseDecoder().decode(
             ApprovalPendingResponse.self,
             from: Data("""
             {
@@ -58,7 +58,7 @@ final class APIClientAgentControlTests: APIClientTestCase {
     }
 
     func testPendingApprovalDecodesServerIdentifierAliases() throws {
-        let decoder = JSONDecoder()
+        let decoder = APIClient.responseDecoder()
 
         let snake = try decoder.decode(
             PendingApproval.self,
@@ -135,7 +135,7 @@ final class APIClientAgentControlTests: APIClientTestCase {
         XCTAssertEqual(response.relayed, true)
         XCTAssertNil(response.stale)
 
-        let stale = try JSONDecoder().decode(
+        let stale = try APIClient.responseDecoder().decode(
             ApprovalRespondResponse.self,
             from: Data(#"{"ok": false, "error": "Approval prompt expired.", "stale": true}"#.utf8)
         )

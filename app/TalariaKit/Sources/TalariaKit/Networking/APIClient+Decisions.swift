@@ -32,6 +32,6 @@ extension APIError {
     public var decisionStoredAnswer: DecisionStoredAnswer? {
         guard case .http(409, let body) = self, let body, ["answer_conflict", "item_changed"].contains(serverCode ?? "")
         else { return nil }
-        return try? DecisionReview.decoder.decode(DecisionStoredAnswer.self, from: Data(body.utf8))
+        return try? APIClient.responseDecoder().decode(DecisionStoredAnswer.self, from: Data(body.utf8))
     }
 }

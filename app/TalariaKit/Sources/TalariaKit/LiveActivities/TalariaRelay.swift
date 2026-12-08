@@ -255,7 +255,7 @@ public final class TalariaRelayClient: Sendable {
         /// The relay's JSON `error` code; the rest of the body is never surfaced.
         private static func errorCode(_ body: String?) -> String? {
             struct Failure: Decodable { var error: String }
-            return body.flatMap { try? JSONDecoder().decode(Failure.self, from: Data($0.utf8)).error }
+            return body.flatMap { try? APIClient.responseDecoder().decode(Failure.self, from: Data($0.utf8)).error }
         }
 
         /// Readable copy for a relay failure; never the raw response body.
@@ -339,7 +339,7 @@ public final class TalariaRelayClient: Sendable {
             if session == nil { requestSession.finishTasksAndInvalidate() }
         }
         let data = try await responseData(for: request, session: requestSession)
-        let response = try JSONDecoder().decode(AppleAuthResponse.self, from: data)
+        let response = try APIClient.responseDecoder().decode(AppleAuthResponse.self, from: data)
         return TalariaRelayCredentials(
             baseURL: baseURL,
             deviceID: deviceID ?? "dev_\(UUID().uuidString.lowercased())",
@@ -361,7 +361,7 @@ public final class TalariaRelayClient: Sendable {
         request.httpBody = try JSONEncoder().encode(["publisherId": canonicalPublisherID])
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         let data = try await Self.responseData(for: request, session: session)
-        return try JSONDecoder().decode(PublisherInvitationResponse.self, from: data).invitation
+        return try APIClient.responseDecoder().decode(PublisherInvitationResponse.self, from: data).invitation
     }
 
     public func publisherSubscriptions() async throws -> [PublisherSubscription] {
@@ -373,7 +373,7 @@ public final class TalariaRelayClient: Sendable {
             method: "GET"
         )
         let data = try await Self.responseData(for: request, session: session)
-        return try JSONDecoder().decode(PublisherSubscriptionsResponse.self, from: data).publishers
+        return try APIClient.responseDecoder().decode(PublisherSubscriptionsResponse.self, from: data).publishers
     }
 
     public func setPublisherSubscription(_ publisherID: URL, subscribed: Bool) async throws {
@@ -557,7 +557,7 @@ public final class TalariaRelayClient: Sendable {
         var request = authenticatedRequest(url: url, method: "GET")
         request.setValue(credentials.deviceID, forHTTPHeaderField: "X-Talaria-Device-Id")
         let data = try await Self.responseData(for: request, session: session)
-        return try JSONDecoder().decode(SnapshotResponse.self, from: data)
+        return try APIClient.responseDecoder().decode(SnapshotResponse.self, from: data)
     }
 
     func completions(cursor: String? = nil) async throws -> CompletionPage {
@@ -567,7 +567,7 @@ public final class TalariaRelayClient: Sendable {
         var request = authenticatedRequest(url: url, method: "GET")
         request.setValue(credentials.deviceID, forHTTPHeaderField: "X-Talaria-Device-Id")
         let data = try await Self.responseData(for: request, session: session)
-        return try JSONDecoder().decode(CompletionPage.self, from: data)
+        return try APIClient.responseDecoder().decode(CompletionPage.self, from: data)
     }
 
     func acknowledgeCompletions(ids: [String]) async throws {
@@ -577,7 +577,7 @@ public final class TalariaRelayClient: Sendable {
         request.httpBody = try JSONSerialization.data(withJSONObject: ["ids": ids])
         let data = try await Self.responseData(for: request, session: session)
         struct Response: Decodable { var ok: Bool }
-        guard try JSONDecoder().decode(Response.self, from: data).ok else { throw ClientError.invalidResponse(409, nil) }
+        guard try APIClient.responseDecoder().decode(Response.self, from: data).ok else { throw ClientError.invalidResponse(409, nil) }
     }
 
     public func register(
@@ -640,7 +640,7 @@ public final class TalariaRelayClient: Sendable {
         let url = Self.endpoint(credentials.baseURL, "v1/devices/\(credentials.deviceID)/test-notification")
         let request = authenticatedRequest(url: url, method: "POST")
         let data = try await Self.responseData(for: request, session: session)
-        guard (try? JSONDecoder().decode(Response.self, from: data))?.status == "queued" else {
+        guard (try? APIClient.responseDecoder().decode(Response.self, from: data))?.status == "queued" else {
             throw ClientError.rejected(String(localized: "Relay didn't confirm the test."))
         }
     }

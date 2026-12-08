@@ -31,7 +31,7 @@ final class TerminalHostedTests: XCTestCase {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [MockURLProtocol.self]
         let client = APIClient(baseURL: URL(string: "https://terminal.test")!, session: URLSession(configuration: configuration))
-        let reference = try DecisionReview.decoder.decode(TerminalRef.self, from: JSONSerialization.data(withJSONObject: XCTUnwrap(root["ref"])))
+        let reference = try APIClient.responseDecoder().decode(TerminalRef.self, from: JSONSerialization.data(withJSONObject: XCTUnwrap(root["ref"])))
         let call = ToolCall(id: "call-terminal", name: "terminal_open", preview: nil, args: nil, resultView: ToolResultView(terminal: reference), isCompleted: true)
         return TerminalTranscript(call: call) { TerminalFollowModel(sessionID: "synthetic-session", reference: $0, client: client, stream: stream) }
     }

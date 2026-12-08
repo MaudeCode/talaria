@@ -136,7 +136,7 @@ final class ProposalCardModelTests: XCTestCase {
 
     func testTheReferenceAndEventDecodeFromAToolResultAndTheSessionStream() throws {
         let ref = try Self.fixture("ref")
-        let event = try JSONDecoder().decode(ToolStreamEvent.self, from: Data(#"{"id":"call-propose","name":"propose","result_view":{"text":"pending","proposal":\#(ref)}}"#.utf8))
+        let event = try APIClient.responseDecoder().decode(ToolStreamEvent.self, from: Data(#"{"id":"call-propose","name":"propose","result_view":{"text":"pending","proposal":\#(ref)}}"#.utf8))
         XCTAssertEqual(event.resultView?.proposal, ProposalRef(proposalId: "pr_0a1b2c3d", kind: "mcp_server", summary: "Add MCP server notes"))
         XCTAssertEqual(
             SessionEventFrameDecoder.decode(eventType: "proposal", data: try Self.fixture("event")),

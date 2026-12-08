@@ -62,7 +62,7 @@ struct RunningReasoningScenario {
     }
 
     func liveEvent(_ json: String) throws -> ReasoningStreamEvent {
-        try JSONDecoder().decode(ReasoningStreamEvent.self, from: Data(json.utf8))
+        try APIClient.responseDecoder().decode(ReasoningStreamEvent.self, from: Data(json.utf8))
     }
 
     /// The scenario's messages as the App decodes them, with every `disclosure_key` dropped for an older server.

@@ -136,7 +136,7 @@ final class ClarificationTests: APIClientTestCase {
             _ = await model.sendMessage("Continue")
             let first = isBatch ? #"{"qid":"branch","question":"Branch?","choices":[],"multi_select":false},"# : ""
             let payload = #"{"pending":{"clarify_id":"server-steps","question":"Legacy text","choices_offered":["wrong"],"steps":["# + first + #"{"qid":"checks","question":"Checks?","choices":["unit","ui"],"multi_select":true}]}}"#
-            let update = try JSONDecoder().decode(ClarificationPendingResponse.self, from: Data(payload.utf8))
+            let update = try APIClient.responseDecoder().decode(ClarificationPendingResponse.self, from: Data(payload.utf8))
             model.pendingActionCoordinator.applyClarificationUpdate(update, sessionID: "session-abc")
             if isBatch {
                 let advanced = await model.pendingActionCoordinator.respondToClarification("main")
@@ -181,7 +181,7 @@ final class ClarificationTests: APIClientTestCase {
     }
 
     func testClarificationPendingDecodesUpstreamShapeTolerantly() throws {
-        let response = try JSONDecoder().decode(
+        let response = try APIClient.responseDecoder().decode(
             ClarificationPendingResponse.self,
             from: Data("""
             {
@@ -211,14 +211,14 @@ final class ClarificationTests: APIClientTestCase {
     }
 
     func testClarificationPendingDecodesNullAndMissingOptionals() throws {
-        let noPending = try JSONDecoder().decode(
+        let noPending = try APIClient.responseDecoder().decode(
             ClarificationPendingResponse.self,
             from: Data(#"{"pending": null}"#.utf8)
         )
         XCTAssertNil(noPending.pending)
         XCTAssertNil(noPending.pendingCount)
 
-        let minimal = try JSONDecoder().decode(
+        let minimal = try APIClient.responseDecoder().decode(
             ClarificationPendingResponse.self,
             from: Data(#"{"pending":{"steps":[{"qid":"q0","question":"Answer this.","choices":[],"multi_select":false}]}}"#.utf8)
         )
@@ -283,7 +283,7 @@ final class ClarificationTests: APIClientTestCase {
     }
 
     func testClarificationRespondResponseDecodesStaleFieldsTolerantly() throws {
-        let stale = try JSONDecoder().decode(
+        let stale = try APIClient.responseDecoder().decode(
             ClarificationRespondResponse.self,
             from: Data(#"{"ok": false, "error": "Clarification prompt expired or not found.", "stale": true}"#.utf8)
         )
@@ -292,7 +292,7 @@ final class ClarificationTests: APIClientTestCase {
         XCTAssertNil(stale.staleCleared)
         XCTAssertNil(stale.relayed)
 
-        let cleared = try JSONDecoder().decode(
+        let cleared = try APIClient.responseDecoder().decode(
             ClarificationRespondResponse.self,
             from: Data(#"{"ok": true, "response": "A", "stale_cleared": "true", "relayed": 1}"#.utf8)
         )
@@ -699,7 +699,7 @@ final class ClarificationTests: APIClientTestCase {
             }
         }
         _ = await viewModel.sendMessage("Continue")
-        let update = try JSONDecoder().decode(ClarificationPendingResponse.self, from: Data(#"{"pending":{"clarify_id":"batch","steps":[{"qid":"q0","question":"First?","choices":["A","B"],"multi_select":false},{"qid":"q1","question":"Second?","choices":["C","D"],"multi_select":true}]},"pending_count":1}"#.utf8))
+        let update = try APIClient.responseDecoder().decode(ClarificationPendingResponse.self, from: Data(#"{"pending":{"clarify_id":"batch","steps":[{"qid":"q0","question":"First?","choices":["A","B"],"multi_select":false},{"qid":"q1","question":"Second?","choices":["C","D"],"multi_select":true}]},"pending_count":1}"#.utf8))
         viewModel.pendingActionCoordinator.applyClarificationUpdate(update, sessionID: "session-abc")
         let firstID = try XCTUnwrap(viewModel.pendingActionCoordinator.clarificationPrompt?.id)
         let advanced = await viewModel.pendingActionCoordinator.respondToClarification("B")
@@ -744,7 +744,7 @@ final class ClarificationTests: APIClientTestCase {
             }
         }
         _ = await model.sendMessage("Continue")
-        let update = try JSONDecoder().decode(ClarificationPendingResponse.self, from: Data(#"{"pending":{"clarify_id":"pages","steps":[{"qid":"q0","question":"First?","choices":[],"multi_select":false},{"qid":"q1","question":"Second?","choices":["Tea"],"multi_select":true,"multi_select":false}]}}"#.utf8))
+        let update = try APIClient.responseDecoder().decode(ClarificationPendingResponse.self, from: Data(#"{"pending":{"clarify_id":"pages","steps":[{"qid":"q0","question":"First?","choices":[],"multi_select":false},{"qid":"q1","question":"Second?","choices":["Tea"],"multi_select":true,"multi_select":false}]}}"#.utf8))
         model.pendingActionCoordinator.applyClarificationUpdate(update, sessionID: "session-abc")
         let first = try XCTUnwrap(model.pendingActionCoordinator.clarificationPrompt?.id)
         model.pendingActionCoordinator.setClarificationDraftResponse("First draft", promptID: first)
@@ -990,7 +990,7 @@ final class ClarificationTests: APIClientTestCase {
         replacement["pending"] = pending
         delegate.pendingActionHasActiveStream = true
         coordinator.applyClarificationUpdate(
-            try JSONDecoder().decode(ClarificationPendingResponse.self, from: JSONSerialization.data(withJSONObject: replacement)),
+            try APIClient.responseDecoder().decode(ClarificationPendingResponse.self, from: JSONSerialization.data(withJSONObject: replacement)),
             sessionID: "session-abc"
         )
         delegate.pendingActionHasActiveStream = false
@@ -1045,7 +1045,7 @@ final class ClarificationTests: APIClientTestCase {
             vault["fields"] = [["key": key, "secure": true]]
             pending["vault"] = vault
             envelope["pending"] = pending
-            let update = try JSONDecoder().decode(ClarificationPendingResponse.self, from: JSONSerialization.data(withJSONObject: envelope))
+            let update = try APIClient.responseDecoder().decode(ClarificationPendingResponse.self, from: JSONSerialization.data(withJSONObject: envelope))
             coordinator.applyClarificationUpdate(update, sessionID: "session-abc")
             XCTAssertNil(coordinator.vaultPrompt, kind)
             XCTAssertNil(coordinator.clarificationPrompt, kind)
@@ -1073,7 +1073,7 @@ final class ClarificationTests: APIClientTestCase {
         raw["can_answer"] = false
         pending["vault"] = raw
         envelope["pending"] = pending
-        let readOnly = try XCTUnwrap(JSONDecoder().decode(ClarificationPendingResponse.self, from: JSONSerialization.data(withJSONObject: envelope)).pending?.vault)
+        let readOnly = try XCTUnwrap(APIClient.responseDecoder().decode(ClarificationPendingResponse.self, from: JSONSerialization.data(withJSONObject: envelope)).pending?.vault)
         XCTAssertFalse(readOnly.canAnswer)
         XCTAssertEqual(readOnly.fields, [])
     }
@@ -1087,7 +1087,7 @@ final class ClarificationTests: APIClientTestCase {
     }
 
     private func vaultFixture(_ name: String) throws -> ClarificationPendingResponse {
-        try JSONDecoder().decode(ClarificationPendingResponse.self, from: vaultFixtureData(name))
+        try APIClient.responseDecoder().decode(ClarificationPendingResponse.self, from: vaultFixtureData(name))
     }
 
     @MainActor
@@ -1132,7 +1132,7 @@ final class ClarificationTests: APIClientTestCase {
 private func clarifyStep(_ question: String, qid: String = "q0", choices: [String] = [], multiSelect: Bool = false) -> ClarificationStep {
     let json: [String: Any] = ["qid": qid, "question": question, "choices": choices, "multi_select": multiSelect]
     // swiftlint:disable:next force_try
-    return try! JSONDecoder().decode(ClarificationStep.self, from: JSONSerialization.data(withJSONObject: json))
+    return try! APIClient.responseDecoder().decode(ClarificationStep.self, from: JSONSerialization.data(withJSONObject: json))
 }
 
 /// Every submit carries server-keyed `answers` and never a raw `response`.

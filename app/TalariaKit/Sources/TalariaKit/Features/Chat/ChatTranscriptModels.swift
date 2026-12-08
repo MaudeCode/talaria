@@ -589,10 +589,8 @@ public struct AssistantActivityTimeline: Equatable, Sendable {
     }
 
     private static func backgroundLink(_ value: JSONValue?) -> BackgroundLink? {
-        guard let value, case .object = value, let data = try? JSONEncoder().encode(value) else { return nil }
-        let decoder = JSONDecoder()
-        decoder.keyDecodingStrategy = .convertFromSnakeCase
-        return try? decoder.decode(BackgroundLink.self, from: data)
+        guard let value, case .object = value else { return nil }
+        return value.decoded(as: BackgroundLink.self)
     }
 
     private static func string(_ value: JSONValue?) -> String? {

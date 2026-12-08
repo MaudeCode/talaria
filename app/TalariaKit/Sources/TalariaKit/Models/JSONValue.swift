@@ -46,6 +46,15 @@ public enum JSONValue: Codable, Equatable, Sendable {
     }
 }
 
+extension JSONValue {
+    /// The server model this already-decoded JSON field holds, read with `APIClient.responseDecoder()` like the response
+    /// it came in; nil when it does not decode.
+    func decoded<Model: Decodable>(as type: Model.Type) -> Model? {
+        guard let data = try? JSONEncoder().encode(self) else { return nil }
+        return try? APIClient.responseDecoder().decode(type, from: data)
+    }
+}
+
 /// Per-decoded-instance identity for malformed or older rows that omit their
 /// authoritative ID. Equality and hashing intentionally ignore the token so it
 /// does not change the model's payload-value semantics.

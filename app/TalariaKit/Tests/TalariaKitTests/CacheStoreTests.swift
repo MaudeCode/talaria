@@ -84,7 +84,7 @@ final class CacheStoreTests: XCTestCase {
         var root = URL(fileURLWithPath: #filePath)
         for _ in 0..<5 { root.deleteLastPathComponent() }
         let data = try Data(contentsOf: root.appendingPathComponent("contracts/fixtures/talaria-activities.json"))
-        let decoder = DecisionReview.decoder
+        let decoder = APIClient.responseDecoder()
         let messages = try XCTUnwrap(decoder.decode([String: [ChatMessage]].self, from: data)["messages"])
         XCTAssertEqual(messages.map { $0.talariaActivity?.origin }, ["talaria", "talaria", "peer_agent"])
         XCTAssertEqual(messages[1].talariaActivity?.kind, "future_event")

@@ -129,7 +129,7 @@ public struct ToolApp: Decodable, Equatable, Sendable {
     public let name: String
     public let logoURL: URL?
 
-    enum CodingKeys: String, CodingKey { case name, logoURL = "logo_url" }
+    enum CodingKeys: String, CodingKey { case name, logoURL = "logoUrl" }
 
     public init(name: String, logoURL: URL? = nil) {
         self.name = name
@@ -143,10 +143,7 @@ public struct ToolApp: Decodable, Equatable, Sendable {
     }
 
     init?(_ value: JSONValue?) {
-        guard case .object = value,
-              let data = try? JSONEncoder().encode(value),
-              let app = try? JSONDecoder().decode(Self.self, from: data)
-        else { return nil }
+        guard case .object = value, let app = value?.decoded(as: Self.self) else { return nil }
         self = app
     }
 }
@@ -188,7 +185,7 @@ public struct AssistantActivityGroup: Codable, Equatable, Sendable {
     public let running: Bool
 
     enum CodingKeys: String, CodingKey {
-        case groupID = "group_id"
+        case groupID = "groupId"
         case parts, failed, running
     }
 
@@ -208,10 +205,7 @@ public struct AssistantActivityGroup: Codable, Equatable, Sendable {
     }
 
     init?(_ value: JSONValue?) {
-        guard case .object = value,
-              let data = try? JSONEncoder().encode(value),
-              let group = try? JSONDecoder().decode(Self.self, from: data)
-        else { return nil }
+        guard case .object = value, let group = value?.decoded(as: Self.self) else { return nil }
         self = group
     }
 
@@ -235,10 +229,7 @@ public struct ToolProgress: Decodable, Equatable, Sendable {
     }
 
     init?(_ value: JSONValue?) {
-        guard case .object = value,
-              let data = try? JSONEncoder().encode(value),
-              let progress = try? JSONDecoder().decode(Self.self, from: data)
-        else { return nil }
+        guard case .object = value, let progress = value?.decoded(as: Self.self) else { return nil }
         self = progress
     }
 }
@@ -258,8 +249,8 @@ public struct ToolField: Decodable, Equatable, Sendable {
 
     /// The rows a decoded JSON field holds; nil when the server sent none.
     static func rows(_ value: JSONValue?) -> [ToolField]? {
-        guard case .array = value, let data = try? JSONEncoder().encode(value) else { return nil }
-        return try? JSONDecoder().decode([ToolField].self, from: data)
+        guard case .array = value else { return nil }
+        return value?.decoded(as: [ToolField].self)
     }
 }
 
@@ -499,13 +490,13 @@ public struct ToolResultView: Decodable, Equatable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case text, stdout, stderr, error
-        case exitCode = "exit_code"
-        case decisionReview = "decision_review"
+        case exitCode
+        case decisionReview
         case proposal
         case block
         case terminal
         case fields
-        case fileExcerpt = "file_excerpt"
+        case fileExcerpt
         case matches
         case links
         case pages
@@ -541,10 +532,7 @@ public struct ToolResultView: Decodable, Equatable, Sendable {
 
     /// The view a decoded JSON field holds; nil when the server sent none.
     init?(_ value: JSONValue?) {
-        guard case .object = value,
-              let data = try? JSONEncoder().encode(value),
-              let view = try? JSONDecoder().decode(ToolResultView.self, from: data)
-        else { return nil }
+        guard case .object = value, let view = value?.decoded(as: ToolResultView.self) else { return nil }
         self = view
     }
 }
@@ -586,10 +574,7 @@ public struct ToolEditDiff: Decodable, Equatable, Sendable {
 
     /// The change a decoded JSON field holds; nil when the server sent none.
     init?(_ value: JSONValue?) {
-        guard case .object = value,
-              let data = try? JSONEncoder().encode(value),
-              let edit = try? JSONDecoder().decode(ToolEditDiff.self, from: data)
-        else { return nil }
+        guard case .object = value, let edit = value?.decoded(as: ToolEditDiff.self) else { return nil }
         self = edit
     }
 }
@@ -608,7 +593,6 @@ public struct PersistedToolCall: Decodable, Equatable, Sendable {
         case snippet
         case tid
         case assistantMsgIdx
-        case assistantMsgIdxSnake = "assistant_msg_idx"
         case args
         case kind
         case target
@@ -638,7 +622,6 @@ public struct PersistedToolCall: Decodable, Equatable, Sendable {
         snippet = container.decodeLossyStringIfPresent(forKey: .snippet)
         tid = container.decodeLossyStringIfPresent(forKey: .tid)
         assistantMsgIdx = container.decodeLossyIntIfPresent(forKey: .assistantMsgIdx)
-            ?? container.decodeLossyIntIfPresent(forKey: .assistantMsgIdxSnake)
         args = try? container.decodeIfPresent([String: JSONValue].self, forKey: .args)
         kind = ToolDisplayKind(serverValue: container.decodeLossyStringIfPresent(forKey: .kind))
         target = container.decodeLossyStringIfPresent(forKey: .target)
@@ -704,7 +687,7 @@ public struct ToolCallGroup: Identifiable, Equatable, Sendable {
 
         guard case .string(let string) = value,
               let data = string.data(using: .utf8),
-              let decoded = try? JSONDecoder().decode(JSONValue.self, from: data),
+              let decoded = try? APIClient.responseDecoder().decode(JSONValue.self, from: data),
               case .object(let object) = decoded
         else {
             return nil

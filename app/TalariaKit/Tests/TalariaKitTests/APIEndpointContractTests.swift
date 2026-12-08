@@ -1427,7 +1427,7 @@ final class SharedContractTests: XCTestCase {
         failed.isError = true
         XCTAssertEqual(AssistantActivitySummary.label(for: failed), "Failed to use GitHub · Create issue")
         // Live, a tool frame carries the same app.
-        let event = try JSONDecoder().decode(ToolStreamEvent.self, from: Data(#"{"id": "g", "name": "connectors__gmail__GMAIL_SEND_EMAIL", "kind": "connector", "target": "Send email", "app": {"name": "Gmail", "logo_url": null}}"#.utf8))
+        let event = try APIClient.responseDecoder().decode(ToolStreamEvent.self, from: Data(#"{"id": "g", "name": "connectors__gmail__GMAIL_SEND_EMAIL", "kind": "connector", "target": "Send email", "app": {"name": "Gmail", "logo_url": null}}"#.utf8))
         XCTAssertEqual(event.app, ToolApp(name: "Gmail"))
         XCTAssertEqual(event.kind, .connector)
     }

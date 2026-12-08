@@ -15,7 +15,7 @@ public struct ShowBlockRef: Decodable, Equatable, Sendable {
 }
 
 /// TAL-1968: a file, table, chart or HTML page an agent showed (`ShowBlockSchema`). The server validates, caps and
-/// formats every field; the App renders them. Decodes with `DecisionReview.decoder`; a kind this App does not know
+/// formats every field; the App renders them. Decodes with `APIClient.responseDecoder()`; a kind this App does not know
 /// fails to decode, so its section shows the title alone.
 public struct ShowBlock: Decodable, Equatable, Sendable {
     public enum Kind: String, Decodable, Equatable, Sendable {

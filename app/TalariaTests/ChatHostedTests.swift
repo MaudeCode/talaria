@@ -307,7 +307,7 @@ final class ChatHostedTests: XCTestCase {
         }.modelContainer(fixture.cache))
         let started = await model.sendMessage("Check this")
         XCTAssertTrue(started)
-        stream.emit(.reasoning(try JSONDecoder().decode(ReasoningStreamEvent.self, from: Data(#"{"text":"\#(plan)","disclosure_key":"\#(key)"}"#.utf8))))
+        stream.emit(.reasoning(try APIClient.responseDecoder().decode(ReasoningStreamEvent.self, from: Data(#"{"text":"\#(plan)","disclosure_key":"\#(key)"}"#.utf8))))
         // A live row with no server title reads "Thinking"; once its turn settles it reads "Thought" (TAL-2026).
         let card = { (window: UIWindow, label: String) in HostedAccessibility.elements(in: window).first { $0.accessibilityLabel == label } }
         let showsPlan = { HostedAccessibility.labels(in: window).contains { $0.contains(plan) } }
@@ -3032,7 +3032,7 @@ final class ChatHostedTests: XCTestCase {
     func testMediaTheServerKeepsInDetailsShowsOnceTheRowOpens() async throws {
         var image = ToolCall(
             id: "image-details", name: "image_generate", preview: nil, args: nil, kind: .image, target: "",
-            resultView: try JSONDecoder().decode(ToolResultView.self, from: Data(#"{"text": "{}", "media": [{"url": "./api/media?path=%2Fsrv%2Fcat.png&session_id=s1", "name": "cat.png", "mime": "image/png", "kind": "image"}]}"#.utf8)),
+            resultView: try APIClient.responseDecoder().decode(ToolResultView.self, from: Data(#"{"text": "{}", "media": [{"url": "./api/media?path=%2Fsrv%2Fcat.png&session_id=s1", "name": "cat.png", "mime": "image/png", "kind": "image"}]}"#.utf8)),
             isCompleted: true
         )
         image.displayFlags.mediaInDetails = true
@@ -3060,7 +3060,7 @@ final class ChatHostedTests: XCTestCase {
     /// TAL-2323: an expanded read draws its path and numbered lines; a search its matches by file, each opening the file at its line.
     /// TAL-2594: an archive read that wrapped its long lines says so; an unwrapped read does not.
     func testExpandedReadAndSearchCardsDrawTheirLinesAndOpenTheFile() async throws {
-        func view(_ json: String) throws -> ToolResultView { try JSONDecoder().decode(ToolResultView.self, from: Data(json.utf8)) }
+        func view(_ json: String) throws -> ToolResultView { try APIClient.responseDecoder().decode(ToolResultView.self, from: Data(json.utf8)) }
         let read = ToolCall(
             id: "read-app", name: "read_file", preview: nil, args: nil, kind: .read, target: "src/app.ts",
             resultView: try view(#"{"text": "12|let a = 1", "file_excerpt": {"path": "src/app.ts", "focus_path": "src/app.ts", "language": "swift", "start_line": 12, "lines": [{"n": 12, "text": "let a = 1"}, {"n": 13, "text": "print(a)"}], "total_lines": 40, "truncated": true, "next_offset": 14}}"#),
@@ -3102,7 +3102,7 @@ final class ChatHostedTests: XCTestCase {
     /// TAL-2324: an expanded web search draws its links, an X search its answer above its links, and an extract each page's
     /// excerpt or error; a link opens its page where transcript links open.
     func testExpandedWebCardsDrawTheirLinksAndPagesAndOpenTheURL() async throws {
-        func view(_ json: String) throws -> ToolResultView { try JSONDecoder().decode(ToolResultView.self, from: Data(json.utf8)) }
+        func view(_ json: String) throws -> ToolResultView { try APIClient.responseDecoder().decode(ToolResultView.self, from: Data(json.utf8)) }
         let search = ToolCall(
             id: "web-search", name: "web_search", preview: nil, args: nil, kind: .web, target: "hermes",
             resultView: try view(#"{"text": "{\"web\": []}", "links": {"items": [{"title": "Hermes Agent", "url": "https://www.example.com/hermes", "domain": "example.com", "snippet": "An open agent."}, {"title": "Docs", "url": "https://docs.example.org/start", "domain": "docs.example.org"}]}}"#),
@@ -3143,7 +3143,7 @@ final class ChatHostedTests: XCTestCase {
     /// TAL-2326: an expanded memory, past-chat, job, connection or clarify call draws its rows (never its JSON) under its own
     /// icon and words, a viewed skill its formatted text, and a linked row opens that Talaria page through the app's router.
     func testExpandedRowsCardsDrawTheirRowsAndOpenTheirTalariaPage() async throws {
-        func view(_ json: String) throws -> ToolResultView { try JSONDecoder().decode(ToolResultView.self, from: Data(json.utf8)) }
+        func view(_ json: String) throws -> ToolResultView { try APIClient.responseDecoder().decode(ToolResultView.self, from: Data(json.utf8)) }
         let search = ToolCall(
             id: "rows-search", name: "session_search", preview: nil, args: nil, kind: .session, target: "deploy",
             resultView: try view(#"{"text": "{\"results\": []}", "rows": {"title": "deploy", "rows": [{"label": "Deploy fix", "detail": "November 16 · the deploy failed", "link": {"kind": "session", "id": "past-1"}}]}}"#),
@@ -3207,7 +3207,7 @@ final class ChatHostedTests: XCTestCase {
     func testAClippedAnsweredQuestionShowsItsWholeRowsInViewOnceFetched() async throws {
         func view(questions: Int) throws -> ToolResultView {
             let rows = (1...questions).map { #"{"label": "Question \#($0)?", "detail": "Answer \#($0)"}"# }.joined(separator: ", ")
-            return try JSONDecoder().decode(ToolResultView.self, from: Data(#"{"rows": {"rows": [\#(rows)]}}"#.utf8))
+            return try APIClient.responseDecoder().decode(ToolResultView.self, from: Data(#"{"rows": {"rows": [\#(rows)]}}"#.utf8))
         }
         var question = ToolCall(id: "clipped-clarify", name: "clarify", preview: nil, args: nil, kind: .question, target: "",
                                 resultView: try view(questions: 2), isCompleted: true)
@@ -3230,7 +3230,7 @@ final class ChatHostedTests: XCTestCase {
     /// TAL-2327: an expanded Kanban call reads as its verb and task under the Kanban icon, draws the tasks it touched as rows
     /// (never its JSON), and a task row opens that card on its board through the app's router.
     func testExpandedKanbanCardDrawsItsTasksAndOpensTheCard() async throws {
-        func view(_ json: String) throws -> ToolResultView { try JSONDecoder().decode(ToolResultView.self, from: Data(json.utf8)) }
+        func view(_ json: String) throws -> ToolResultView { try APIClient.responseDecoder().decode(ToolResultView.self, from: Data(json.utf8)) }
         let complete = ToolCall(
             id: "kanban-complete", name: "kanban_complete", preview: nil, args: nil, kind: .kanban, verb: .complete, target: "t_1",
             resultView: try view(#"{"text": "{\"ok\": true}", "rows": {"rows": [{"label": "Fix login", "detail": "done", "link": {"kind": "kanban_task", "id": "t_1", "board": "ops"}}]}}"#),
@@ -3322,7 +3322,7 @@ final class ChatHostedTests: XCTestCase {
     /// TAL-2328: an expanded browser-code call reads as its comment line under the browser icon and draws its code above
     /// its output; a desktop capture reads as its verb under the computer icon and draws its rows, never its JSON.
     func testExpandedBrowserAndComputerCardsDrawTheirCodeAndRows() async throws {
-        func view(_ json: String) throws -> ToolResultView { try JSONDecoder().decode(ToolResultView.self, from: Data(json.utf8)) }
+        func view(_ json: String) throws -> ToolResultView { try APIClient.responseDecoder().decode(ToolResultView.self, from: Data(json.utf8)) }
         let exec = ToolCall(
             id: "browser-exec", name: "browser_exec", preview: nil, args: nil, kind: .browser, verb: .run, target: "Open the pricing page",
             resultView: try view(##"{"file_excerpt": {"path": "", "language": "python", "start_line": 1, "lines": [{"n": 1, "text": "# Open the pricing page"}, {"n": 2, "text": "goto(\"https://example.com/pricing\")"}], "total_lines": 2, "truncated": false}, "stdout": "Pricing: $10/month"}"##),
@@ -3355,7 +3355,7 @@ final class ChatHostedTests: XCTestCase {
     /// TAL-2325: a generated image shows under its call without opening it, loads through the transcript's media loader and
     /// opens the preview; an analysis shows as formatted text once the call opens.
     func testMediaCardShowsItsImageAndAnAnalysisItsText() async throws {
-        func view(_ json: String) throws -> ToolResultView { try JSONDecoder().decode(ToolResultView.self, from: Data(json.utf8)) }
+        func view(_ json: String) throws -> ToolResultView { try APIClient.responseDecoder().decode(ToolResultView.self, from: Data(json.utf8)) }
         let image = ToolCall(
             id: "image", name: "image_generate", preview: nil, args: nil, kind: .image, target: "",
             resultView: try view(#"{"text": "{}", "media": [{"url": "./api/media?path=%2Fsrv%2Fcat.png&session_id=s1", "name": "cat.png", "mime": "image/png", "kind": "image"}]}"#),
@@ -3561,7 +3561,7 @@ final class ApprovalRequestContentTests: XCTestCase {
     func testAnApprovalSaysWhatAllowSessionAndAlwaysAllowCoverAsWebDoes() async throws {
         let root = try XCTUnwrap(JSONSerialization.jsonObject(with: sharedContractFixture("tool-approval-and-agents")) as? [String: Any])
         for entry in try XCTUnwrap(root["approval_scopes"] as? [[String: Any]]) {
-            let pending = try JSONDecoder().decode(PendingApproval.self, from: JSONSerialization.data(withJSONObject: XCTUnwrap(entry["pending"])))
+            let pending = try APIClient.responseDecoder().decode(PendingApproval.self, from: JSONSerialization.data(withJSONObject: XCTUnwrap(entry["pending"])))
             let window = try hostWindow(ApprovalRequestContent(
                 prompt: ApprovalPromptState(sessionID: "synthetic-scope-session", pending: pending, pendingCount: 1),
                 isResponding: false, errorMessage: nil, onChoice: { _ in }, onSkipAll: {}, onCollapse: {}
@@ -3603,7 +3603,7 @@ final class ApprovalRequestContentTests: XCTestCase {
         let entries = try XCTUnwrap(root["approval_explanations"] as? [[String: Any]])
         XCTAssertEqual(Set(entries.compactMap { $0["approval_id"] as? String }), Set(shown.keys))
         for entry in entries {
-            let pending = try JSONDecoder().decode(PendingApproval.self, from: JSONSerialization.data(withJSONObject: entry))
+            let pending = try APIClient.responseDecoder().decode(PendingApproval.self, from: JSONSerialization.data(withJSONObject: entry))
             let window = try hostWindow(ApprovalRequestContent(
                 prompt: ApprovalPromptState(sessionID: "synthetic-explain-session", pending: pending, pendingCount: 1),
                 isResponding: false, errorMessage: nil, onChoice: { _ in }, onSkipAll: {}, onCollapse: {}

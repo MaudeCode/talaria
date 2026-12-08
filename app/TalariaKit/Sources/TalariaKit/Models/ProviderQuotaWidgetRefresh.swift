@@ -330,9 +330,7 @@ public enum ProviderQuotaWidgetRefreshClient {
     }
 
     private static func decodeResponse(_ data: Data) -> ProviderQuotasResponse? {
-        let decoder = JSONDecoder()
-        decoder.keyDecodingStrategy = .convertFromSnakeCase
-        return try? decoder.decode(ProviderQuotasResponse.self, from: data)
+        try? APIClient.responseDecoder().decode(ProviderQuotasResponse.self, from: data)
     }
 
     private static func persistResponseCookies(

@@ -2,7 +2,7 @@ import Foundation
 
 /// TAL-1967: a change an agent asks the owner to make for it (`ProposalSchema`): a catalog plugin, an MCP server, a
 /// setting or a scheduled task. The server owns the summary, diff, field list, risk notes, actions, status and outcome;
-/// the App renders them. Proposal payloads decode with `DecisionReview.decoder`, like every agent-request model.
+/// the App renders them. Proposal payloads decode with `APIClient.responseDecoder()`, like every server model.
 public struct Proposal: Decodable, Equatable, Sendable {
     public enum Status: String, Decodable, Equatable, Sendable {
         case pending, approved, rejected, applied, failed, expired
@@ -65,11 +65,8 @@ public struct Proposal: Decodable, Equatable, Sendable {
         proposalId = try container.decode(String.self, forKey: .proposalId)
         sessionId = container.decodeLossyStringIfPresent(forKey: .sessionId) ?? ""
         summary = container.decodeLossyStringIfPresent(forKey: .summary) ?? ""
-        // `DiffLine` names its snake-case keys itself, so it decodes without the key conversion this model uses.
         let rawLines = (try? container.decodeIfPresent([JSONValue].self, forKey: .diff)) ?? nil
-        let lines = (rawLines ?? []).compactMap { raw in
-            (try? JSONEncoder().encode(raw)).flatMap { try? JSONDecoder().decode(DiffLine.self, from: $0) }
-        }
+        let lines = (rawLines ?? []).compactMap { $0.decoded(as: DiffLine.self) }
         diff = lines.enumerated().map { index, line in
             var line = line
             line.id = index

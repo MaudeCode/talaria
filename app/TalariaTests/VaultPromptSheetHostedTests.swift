@@ -129,7 +129,7 @@ final class VaultPromptSheetHostedTests: XCTestCase {
         if let canAnswer { raw["can_answer"] = canAnswer }
         pending["vault"] = raw
         entry["pending"] = pending
-        let envelope = try JSONDecoder().decode(ClarificationPendingResponse.self, from: JSONSerialization.data(withJSONObject: entry))
+        let envelope = try APIClient.responseDecoder().decode(ClarificationPendingResponse.self, from: JSONSerialization.data(withJSONObject: entry))
         return try XCTUnwrap(envelope.pending?.vault)
     }
 

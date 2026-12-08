@@ -193,10 +193,10 @@ final class ChatCompanionFocusTests: XCTestCase {
 
     private func frame(_ key: String) throws -> ToolStreamEvent {
         let event = try XCTUnwrap(fixture()[key] as? [String: Any])
-        return try JSONDecoder().decode(ToolStreamEvent.self, from: JSONSerialization.data(withJSONObject: XCTUnwrap(event["data"])))
+        return try APIClient.responseDecoder().decode(ToolStreamEvent.self, from: JSONSerialization.data(withJSONObject: XCTUnwrap(event["data"])))
     }
 
     private func toolEvent(_ json: String) throws -> ToolStreamEvent {
-        try JSONDecoder().decode(ToolStreamEvent.self, from: Data(json.utf8))
+        try APIClient.responseDecoder().decode(ToolStreamEvent.self, from: Data(json.utf8))
     }
 }
