@@ -246,7 +246,6 @@ try {
  assert.ok(phases.includes('waiting'),JSON.stringify(phases));
  assert.notEqual(client.child.pid,oldPid,'unusable old generation must refresh');
  assert.equal((await client.call('runtime.ensure_current',{})).agent_revision,a.revision);
- assert.ok((await client.call('providers.registry',{profile_home:a.home})).providers.synthetic);
  assert.deepEqual((await client.call('providers.model_ids',{provider:'synthetic',profile_home:a.home})).model_ids,['synthetic-model']);
  assert.equal((await client.call('usage.account',{provider:'synthetic',profile_home:a.home})).snapshot.windows[0].remaining,7);
  const notices=(await deps.updateNotifications.list({owner:'*',profile:'default',serverOwner:true})).notifications;

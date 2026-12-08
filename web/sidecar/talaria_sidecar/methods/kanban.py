@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 from ..errors import InvalidParams, RpcError
-from ..home import profile_home_param, scoped_home
+from ..home import required_text
 from ..rpc import CallContext
 
 
@@ -317,9 +317,7 @@ def _patch_task(conn, task_id: str, body: dict) -> None:
         raise NotFound("task not found")
     updates: dict[str, Any] = {}
     if "title" in body:
-        title = str(body.get("title") or "").strip()
-        if not title:
-            raise InvalidParams("title is required")
+        title = required_text(body, "title")
         updates["title"] = title
     if "body" in body:
         updates["body"] = body.get("body") or None
@@ -625,9 +623,7 @@ def board_payload(params: dict) -> dict:
 def create_task_payload(params: dict) -> dict:
     body = params.get("task") or {}
     _require_assignee(params, body.get("assignee"))
-    title = str(body.get("title") or "").strip()
-    if not title:
-        raise InvalidParams("title is required")
+    title = required_text(body, "title")
     try:
         priority = int(body.get("priority") or 0)
     except (TypeError, ValueError):
@@ -656,9 +652,7 @@ def create_task_payload(params: dict) -> dict:
 
 
 def patch_task_payload(params: dict) -> dict:
-    task_id = str(params.get("task_id") or "").strip()
-    if not task_id:
-        raise InvalidParams("task_id is required")
+    task_id = required_text(params, "task_id")
     with _conn(board=_board(params)) as conn:
         _guard_task_writes(conn, params, (task_id,))
         patch = params.get("patch") or {}
@@ -669,12 +663,8 @@ def patch_task_payload(params: dict) -> dict:
 
 
 def comment_payload(params: dict) -> dict:
-    task_id = str(params.get("task_id") or "").strip()
-    body = str(params.get("body") or "").strip()
-    if not task_id:
-        raise InvalidParams("task_id is required")
-    if not body:
-        raise InvalidParams("body is required")
+    task_id = required_text(params, "task_id")
+    body = required_text(params, "body")
     kb = _kb()
     with _conn(board=_board(params)) as conn:
         _guard_task_writes(conn, params, (task_id,))
@@ -684,9 +674,8 @@ def comment_payload(params: dict) -> dict:
 
 
 def link_payload(params: dict, *, unlink: bool) -> dict:
-    parent_id, child_id = str(params.get("parent_id") or "").strip(), str(params.get("child_id") or "").strip()
-    if not parent_id or not child_id:
-        raise InvalidParams("parent_id and child_id are required")
+    parent_id = required_text(params, "parent_id", "parent_id and child_id are required")
+    child_id = required_text(params, "child_id", "parent_id and child_id are required")
     kb = _kb()
     with _conn(board=_board(params)) as conn:
         _guard_task_writes(conn, params, (parent_id, child_id))
@@ -897,10 +886,8 @@ def dispatch_payload(params: dict) -> dict:
 
 def task_action_payload(params: dict) -> dict:
     kb = _kb()
-    task_id = str(params.get("task_id") or "").strip()
+    task_id = required_text(params, "task_id")
     action = str(params.get("action") or "")
-    if not task_id:
-        raise InvalidParams("task_id is required")
     with _conn(board=_board(params)) as conn:
         _guard_task_writes(conn, params, (task_id,))
         _visible_task(params, conn, task_id, write=True)
@@ -942,9 +929,7 @@ def list_boards_payload(params: dict) -> dict:
 def create_board_payload(params: dict) -> dict:
     kb = _kb()
     body = params.get("board_spec") or {}
-    slug = str(body.get("slug") or "").strip()
-    if not slug:
-        raise InvalidParams("slug is required")
+    slug = required_text(body, "slug")
     kwargs = {}
     if "default_workdir" in body:
         kwargs["default_workdir"] = str(body.get("default_workdir") or "")
@@ -991,11 +976,6 @@ def switch_board_payload(params: dict) -> dict:
     return {"current": normed, "read_only": False}
 
 
-def poll_events(params: dict) -> dict:
-    """One SSE poll pass: events after ``since`` (the server owns the loop and heartbeat)."""
-    return events_payload(params)
-
-
 def normalize_board_payload(params: dict) -> dict:
     """The slug a ``board`` query resolves to (predecessor ``_resolve_board``), for the events stream's ``hello``."""
     resolved = _board(params)
@@ -1033,28 +1013,27 @@ def register(registry) -> None:
         def handler(ctx: CallContext, params: dict, _func=func, _name=name):
             # Predecessor ``handle_kanban_*`` mapping of the store's exceptions: LookupError → 404, ValueError → 400,
             # RuntimeError → 409; anything else stays an internal error (Python's opaque 500).
-            with scoped_home(profile_home_param(params)):
-                try:
-                    allowed = params.get("allowed_assignees")
-                    if allowed is not None and (not isinstance(allowed, list) or any(not isinstance(name, str) or not name for name in allowed)):
-                        raise InvalidParams("allowed_assignees must be null or an array of profile names")
-                    if allowed is not None and _name in {
-                        "kanban.dispatch", "kanban.delete_board", "kanban.switch_board",
-                        "kanban.update_board", "kanban.create_board",
-                    }:
-                        raise RpcError("Owner session required", condition="forbidden")
-                    return _func(params)
-                except RpcError:
-                    raise
-                except sqlite3.IntegrityError as exc:
-                    if str(exc) == _WRITE_SCOPE_ERROR:
-                        raise NotFound("task not found") from exc
-                    raise
-                except LookupError as exc:
-                    raise RpcError(str(exc), condition="not_found") from exc
-                except ValueError as exc:
-                    raise InvalidParams(str(exc)) from exc
-                except RuntimeError as exc:
-                    raise RpcError(str(exc), condition="refused") from exc
+            try:
+                allowed = params.get("allowed_assignees")
+                if allowed is not None and (not isinstance(allowed, list) or any(not isinstance(name, str) or not name for name in allowed)):
+                    raise InvalidParams("allowed_assignees must be null or an array of profile names")
+                if allowed is not None and _name in {
+                    "kanban.dispatch", "kanban.delete_board", "kanban.switch_board",
+                    "kanban.update_board", "kanban.create_board",
+                }:
+                    raise RpcError("Owner session required", condition="forbidden")
+                return _func(params)
+            except RpcError:
+                raise
+            except sqlite3.IntegrityError as exc:
+                if str(exc) == _WRITE_SCOPE_ERROR:
+                    raise NotFound("task not found") from exc
+                raise
+            except LookupError as exc:
+                raise RpcError(str(exc), condition="not_found") from exc
+            except ValueError as exc:
+                raise InvalidParams(str(exc)) from exc
+            except RuntimeError as exc:
+                raise RpcError(str(exc), condition="refused") from exc
 
-        registry.method(name)(handler)
+        registry.method(name, scoped=True)(handler)

@@ -11,11 +11,10 @@ import re
 import sqlite3
 import threading
 import time
-from contextlib import closing
 from pathlib import Path
 
 from ..errors import InvalidParams, RpcError
-from ..home import _PROCESS_HOME, _is_named_profile, profile_home_param, scoped_home
+from ..home import _PROCESS_HOME, _is_named_profile, open_state_db_readonly, profile_home_param, required_text, scoped_home
 from ..rpc import CallContext
 from ..runtime import agent_module
 
@@ -197,12 +196,11 @@ def _restore_and_sweep_completions(registry) -> None:
 
 
 def _open_ledger(home: Path):
-    """A read-only connection to the profile's ``state.db``, or None when it does not exist: a read never creates it.
-    ``as_uri`` percent-encodes the path, so a ``%`` or ``#`` in a profile home cannot re-address the read."""
+    """A read-only connection to the profile's ``state.db``, or None when it does not exist."""
     db_path = home / "state.db"
     if not db_path.exists():
         return None
-    return closing(sqlite3.connect(f"{db_path.resolve().as_uri()}?mode=ro", uri=True, timeout=5))
+    return open_state_db_readonly(db_path)
 
 
 _DELIVERY_RECONCILE_INTERVAL_S = 30
@@ -417,23 +415,6 @@ def format_notification(evt: dict) -> str:
     if len(output) > 4000:
         output = output[:4000] + "\n... (truncated)"
     return f"[IMPORTANT: Background process {evt.get('session_id', '')} completed (exit code {evt.get('exit_code', '')}).\nCommand: {evt.get('command', '')}\nOutput:\n{output}]"
-
-
-def list_sessions() -> list[dict]:
-    registry = _registry()
-    if registry is None:
-        return []
-    out = []
-    try:
-        rows = registry.list_sessions()
-    except Exception:  # noqa: BLE001
-        return []
-    for row in rows or []:
-        if isinstance(row, dict):
-            out.append({str(k): v for k, v in row.items()})
-        elif hasattr(row, "__dict__"):
-            out.append({k: v for k, v in vars(row).items() if not k.startswith("_") and isinstance(v, (str, int, float, bool, type(None)))})
-    return out
 
 
 _LEDGER_COLUMNS = "delegation_id, origin_ui_session_id, state, dispatched_at, completed_at, updated_at, task_json, result_json, event_json IS NOT NULL"
@@ -796,10 +777,9 @@ def stop(home: Path, session_id: str, process_id: str) -> str:
 
 
 def register(registry_) -> None:
-    @registry_.method("process.drain")
+    @registry_.method("process.drain", scoped=True)
     def drain_(ctx: CallContext, params: dict) -> dict:
-        with scoped_home(profile_home_param(params)):
-            return {"events": drain(int(params.get("max_events") or 256))}
+        return {"events": drain(int(params.get("max_events") or 256))}
 
     @registry_.method("process.recover")
     def recover_(ctx: CallContext, params: dict) -> dict:
@@ -814,9 +794,7 @@ def register(registry_) -> None:
 
     @registry_.method("process.mark_consumed")
     def consumed(ctx: CallContext, params: dict) -> dict:
-        process_id = str(params.get("process_id") or "").strip()
-        if not process_id:
-            raise InvalidParams("process_id is required")
+        process_id = required_text(params, "process_id")
         return {"ok": mark_consumed(process_id)}
 
     @registry_.method("process.consumed")
@@ -835,9 +813,7 @@ def register(registry_) -> None:
     @registry_.method("process.claim_delivery")
     def claim_(ctx: CallContext, params: dict) -> dict:
         evt = _delivery_params(params)
-        consumer = str(params.get("consumer") or "").strip()
-        if not consumer:
-            raise InvalidParams("consumer is required")
+        consumer = required_text(params, "consumer")
         with scoped_home(profile_home_param(params)):
             claim = claim_delivery(evt, consumer)
             result = {"claim_id": claim}
@@ -908,8 +884,3 @@ def register(registry_) -> None:
             raise InvalidParams("session_id and process_id are required")
         with scoped_home(profile_home_param(params)) as home:
             return {"outcome": stop(home, sid, pid)}
-
-    @registry_.method("process.list")
-    def list_(ctx: CallContext, params: dict) -> dict:
-        with scoped_home(profile_home_param(params)):
-            return {"sessions": list_sessions()}

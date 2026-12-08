@@ -217,7 +217,6 @@ export const KANBAN_METHODS = {
 // ── state_db ───────────────────────────────────────────────────────────
 const Session = ProfileHomeParams.extend({ session_id: z.string().min(1) })
 export const STATE_DB_METHODS = {
-  'state_db.sync_start': { params: Session.extend({ model: z.string().nullable().optional() }), result: Ok },
   'state_db.sync_usage': { params: Session.extend({ input_tokens: z.number().int().optional(), output_tokens: z.number().int().optional(), estimated_cost: z.number().nullable().optional(), model: z.string().nullable().optional(), title: z.string().nullable().optional(), message_count: z.number().int().nullable().optional(), cache_read_tokens: z.number().int().optional(), cache_write_tokens: z.number().int().optional(), api_call_count: z.number().int().nullable().optional() }), result: Ok },
   /** TAL-574: `manual` writes a user-requested title (rename or regenerate) with `user` provenance; otherwise it is an `llm` auto title. TAL-2631: `replace_automatic` (an adaptive refresh) replaces an untitled, `derived` or `llm` title at `llm` provenance and never a `user` one. */
   'state_db.sync_title': { params: Session.extend({ title: z.string(), manual: z.boolean().optional(), title_source: z.enum(['derived', 'llm']).optional(), replace_automatic: z.boolean().optional() }), result: Ok },
@@ -268,7 +267,6 @@ export const PROFILES_METHODS = {
   'profiles.delete': { params: BaseHomeParams.extend({ name: z.string().min(1) }), result: z.object({ ok: z.literal(true) }) },
   /** TAL-2093: write the profile's own `display_name` (empty clears it) and `description` through the Agent's `write_profile_meta`; omitted fields stay. `name` is `default` for the root profile. */
   'profiles.set_meta': { params: BaseHomeParams.extend({ name: z.string().min(1), display_name: z.string().optional(), description: z.string().optional() }), result: z.object({ profile: ProfileRowSchema }) },
-  'profiles.runtime_env': { params: ProfileHomeParams.extend({ protected_keys: z.array(z.string()).optional() }), result: z.object({ env: z.record(z.string(), z.string()) }) },
   'profiles.skills_stats': { params: ProfileHomeParams, result: z.object({ enabled: z.number().int(), total: z.number().int() }) },
   /** TAL-1578: the server's own skill file writes end the home's cached `profiles.skills_stats` count at once. */
   'profiles.skills_stats_invalidate': { params: ProfileHomeParams, result: z.object({ ok: z.literal(true) }) },
@@ -302,7 +300,6 @@ export const MCP_METHODS = {
   'mcp.status': { params: ProfileHomeParams, result: z.object({ servers: z.array(z.object({ name: z.string() }).catchall(Json)) }) },
   'mcp.registry_tools': { params: ProfileHomeParams, result: z.object({ tools: z.array(z.object({ name: z.string(), server: z.string(), schema: Loose })) }) },
   'mcp.events': { params: ProfileHomeParams.extend({ servers: Loose }), result: McpEventsDataSchema },
-  'mcp.reload': { params: ProfileHomeParams, result: z.object({ output: z.string() }) },
 } as const
 
 // ── connectors (TAL-818) ───────────────────────────────────────────────
@@ -448,13 +445,10 @@ export const CRON_METHODS = {
  * running server's base URL (`current_endpoint`, null while it is off).
  */
 export const PROVIDERS_METHODS = {
-  'providers.registry': { params: ProfileHomeParams, result: z.object({ providers: z.record(z.string(), z.object({ id: z.string(), name: z.string(), auth_type: z.string() }).catchall(Json)) }) },
   'providers.nous_account': { params: ProfileHomeParams, result: z.object({ nous_account: NousAccountSchema.nullable() }) },
   'providers.auth_status': { params: ProfileHomeParams.extend({ provider: z.string().nullable().optional() }), result: z.object({ status: z.object({ logged_in: z.boolean() }).catchall(Json) }) },
   'providers.model_ids': { params: ProfileHomeParams.extend({ provider: z.string().min(1), force_refresh: z.boolean().optional() }), result: ModelAllowanceSnapshotSchema.extend({ provider: z.string(), model_ids: z.array(z.string()), fallback: z.boolean().default(false) }) },
   'providers.local_models': { params: ProfileHomeParams, result: z.object({ provider_id: z.string(), models: z.array(z.string()), current_endpoint: z.string().nullable() }) },
-  'providers.resolve_runtime': { params: ProfileHomeParams.extend({ requested: z.string().nullable().optional(), api_key: z.string().nullable().optional(), base_url: z.string().nullable().optional(), target_model: z.string().nullable().optional() }), result: z.object({ runtime: Loose }) },
-  'providers.credential_pool': { params: ProfileHomeParams.extend({ provider: z.string().min(1) }), result: z.object({ available: z.boolean(), strategy: z.string(), entries: z.array(Loose) }) },
   /** TAL-2655: the profile's effective fallback chain through the Agent's static `hermes fallback check`, in chain order; no session, request, pool count or plugin install. */
   'providers.fallback_check': { params: ProfileHomeParams, result: FallbackCheckSidecarSchema },
   // TAL-1814: the Agent's one `/model` parser. An Agent without it reads the whole string as a model id. `errors` are its refusals; `unsupported_flags` parsed but cannot apply to a Web chat.
@@ -463,7 +457,6 @@ export const PROVIDERS_METHODS = {
   'models.speed_tiers': { params: ProfileHomeParams.extend({ routes: z.array(z.object({ model: z.string().min(1), provider: z.string(), base_url: z.string().optional() })) }), result: z.object({ tiers: z.array(z.array(SpeedTierSchema)) }) },
   'models.context_length': { params: ProfileHomeParams.extend({ model: z.string().min(1), base_url: z.string().optional().describe('URL the context-window probe reads; it carries the Agent metadata key only for the configured main endpoint'), provider: z.string().optional(), config_context_length: z.number().int().nullable().optional() }), result: z.object({ model: z.string(), context_length: z.number().int().nullable(), context_window_source: ContextWindowSourceSchema.nullable().optional() }) },
   'models.estimate_tokens': { params: z.object({ messages: z.array(Loose) }), result: z.object({ tokens: z.number().int() }) },
-  'models.capabilities': { params: ProfileHomeParams.extend({ provider: z.string(), model: z.string() }), result: z.object({ capabilities: Loose.nullable() }) },
 } as const
 
 // ── oauth ──────────────────────────────────────────────────────────────
@@ -508,11 +501,9 @@ export const AUX_METHODS = {
    * TAL-1285: `takes_reasoning` is whether the slot's route honours a `reasoning_effort`; null when the Agent does not say.
    */
   'aux.tasks': { params: ProfileHomeParams, result: z.object({ tasks: z.array(z.object({ key: z.string().min(1), label: z.string(), description: z.string(), inherit_from: z.string().nullable(), reasoning_effort: z.string(), effective: z.object({ provider: z.string(), model: z.string(), base_url: z.string() }).nullable(), takes_reasoning: z.boolean().nullable() })), reserved: z.array(z.string()) }) },
-  'aux.resolve': { params: ProfileHomeParams.extend({ task: z.string().min(1), main_runtime: Loose.nullable().optional() }), result: z.object({ configured: z.boolean(), model: z.string().nullable(), error: z.string().optional() }) },
 } as const
 export const TEXT_METHODS = {
   'text.image_mode': { params: ProfileHomeParams.extend({ provider: z.string(), model: z.string(), cfg: Loose.nullable().optional(), requested_provider: z.string().optional() }), result: z.object({ mode: z.enum(['native', 'text']), reason: z.string(), supports_vision: z.boolean().nullable() }) },
-  'text.portal_tags': { params: ProfileHomeParams, result: z.object({ client_tag: z.string().nullable(), conversation_tag: z.string().nullable(), tags: z.union([z.array(z.string()), Loose]) }) },
   /** TAL-906: the Agent's read-aloud script (`prepare_spoken_text`); `text` as written on an Agent without it. */
   'text.spoken': { params: z.object({ text: z.string() }), result: z.object({ spoken_text: z.string() }) },
 } as const
@@ -555,7 +546,6 @@ export const PROCESS_METHODS = {
   'process.defer_delivery': { params: ProfileHomeParams.extend({ event: Loose, claim_id: z.string() }), result: Ok },
   'process.format_notification': { params: z.object({ event: Loose }), result: z.object({ text: z.string() }) },
   'process.stop': { params: ProfileHomeParams.extend({ session_id: z.string().min(1), process_id: z.string().min(1) }), result: z.object({ outcome: z.enum(['stopped', 'not_running', 'not_found']) }) },
-  'process.list': { params: ProfileHomeParams, result: z.object({ sessions: z.array(Loose) }) },
   /** TAL-372: the Agent's view of these WebUI sessions' background work: ledger delegations (with live status) and notified processes. */
   'process.background_list': {
     params: ProfileHomeParams.extend({ session_ids: z.array(z.string().min(1)) }),

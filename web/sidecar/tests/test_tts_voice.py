@@ -37,9 +37,11 @@ def agent(monkeypatch, tmp_path):
                          ('tools.tts_elevenlabs_voices', search), ('hermes_cli', types.ModuleType('hermes_cli')),
                          ('hermes_cli.setup_tts', setup)):
         monkeypatch.setitem(sys.modules, name, module)
+    from talaria_sidecar import home
     from talaria_sidecar.methods import tts
 
-    monkeypatch.setattr(tts, 'scoped_home', lambda home: contextlib.nullcontext(home))
+    for scoping in (tts, home):  # tts.voices enters its scope after checking params; the registry scopes tts.voice
+        monkeypatch.setattr(scoping, 'scoped_home', lambda home: contextlib.nullcontext(home))
     methods = build_methods(types.SimpleNamespace(load=lambda: None, ensure_current=lambda: None))
     state['call'] = lambda method, **params: methods[method](None, {'profile_home': str(tmp_path), **params})
     return state

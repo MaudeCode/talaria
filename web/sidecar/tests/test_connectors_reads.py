@@ -107,7 +107,7 @@ def page(monkeypatch, tmp_path):
         monkeypatch.setitem(sys.modules, name, module)
     monkeypatch.setattr(connectors, "scoped_home", scoped)
     methods = {}
-    def register(name):
+    def register(name, **_):
         def add(fn):
             methods[name] = fn
             return fn

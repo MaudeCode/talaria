@@ -195,28 +195,22 @@ def test_edge_voice_follows_the_spoken_language(tts_call, text, edge, voice):
     assert call.config.get('edge') == edge, 'the profile config object is never mutated'
 
 
-@pytest.mark.parametrize('text', [
-    'Ok thanks', 'The plan and il la tavola', 'Das ist ein Test der deutschen Stimme heute', 'Hello',
-    'La réponse est déjà prête pour le déploiement.', 'La aplicación funciona con una cuenta de prueba.',
-    'A aplicação funciona com uma conta de teste e não falha.',
+CONFIGURED_EDGE = {'voice': 'fr-FR-DeniseNeural', 'voices': {'en': 'en-GB-SoniaNeural', 'it': 'it-IT-DiegoNeural'}}
+
+
+@pytest.mark.parametrize('provider, text, edge', [
+    *(pytest.param('edge', text, CONFIGURED_EDGE, id=f'uncertain language keeps the configured voice: {text}') for text in (
+        'Ok thanks', 'The plan and il la tavola', 'Das ist ein Test der deutschen Stimme heute', 'Hello',
+        'La réponse est déjà prête pour le déploiement.', 'La aplicación funciona con una cuenta de prueba.',
+        'A aplicação funciona com uma conta de teste e não falha.')),
+    pytest.param('edge', 'Ok thanks', None, id='uncertain language without a configured voice keeps the agent default'),
+    pytest.param('piper', ENGLISH, {'voices': {'en': 'en-GB-SoniaNeural'}}, id='other engines never apply edge language voices'),
 ])
-def test_uncertain_language_keeps_the_configured_voice(tts_call, text):
+def test_the_voice_config_stays_untouched(tts_call, provider, text, edge):
     call, _, _ = tts_call
-    edge = {'voice': 'fr-FR-DeniseNeural', 'voices': {'en': 'en-GB-SoniaNeural', 'it': 'it-IT-DiegoNeural'}}
-    call(audio([('mp3', b'audio')]), provider='edge', text=text, edge=edge)
+    call(audio([('mp3', b'audio')]), provider=provider, text=text, edge=edge)
     assert call.synthesized == [call.config]
-
-
-def test_uncertain_language_without_a_configured_voice_keeps_the_agent_default(tts_call):
-    call, _, _ = tts_call
-    call(audio([('mp3', b'audio')]), provider='edge', text='Ok thanks')
-    assert call.synthesized == [call.config] and 'edge' not in call.synthesized[0]
-
-
-def test_other_engines_never_apply_edge_language_voices(tts_call):
-    call, _, _ = tts_call
-    call(audio([('mp3', b'audio')]), provider='piper', text=ENGLISH, edge={'voices': {'en': 'en-GB-SoniaNeural'}})
-    assert call.synthesized == [call.config]
+    assert call.config.get('edge') == edge
 
 
 def test_voice_context_ends_with_each_call_and_wraps_the_loader_once(tts_call):

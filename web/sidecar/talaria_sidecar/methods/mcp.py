@@ -14,7 +14,6 @@ import logging
 from ..home import profile_home_param, scoped_home
 from ..rpc import CallContext
 from ..runtime import agent_mcp
-from .commands import _reload_mcp
 
 log = logging.getLogger("talaria_sidecar.mcp")
 
@@ -188,16 +187,14 @@ def register(registry_) -> None:
         with scoped_home(profile_home_param(params), load_plugins=False):
             return cost_policies(params.get("servers") or {})
 
-    @registry_.method("mcp.probe_targets")
+    @registry_.method("mcp.probe_targets", scoped=True)
     def targets(ctx: CallContext, params: dict) -> dict:
         # Plugins load as for mcp.status: a named profile's plugin secret sources hydrate only then.
-        with scoped_home(profile_home_param(params)):
-            return {"targets": probe_targets(params.get("servers") or {})}
+        return {"targets": probe_targets(params.get("servers") or {})}
 
-    @registry_.method("mcp.status")
+    @registry_.method("mcp.status", scoped=True)
     def status_(ctx: CallContext, params: dict) -> dict:
-        with scoped_home(profile_home_param(params)):
-            return {"servers": status()}
+        return {"servers": status()}
 
     @registry_.method("mcp.events")
     def events_(ctx: CallContext, params: dict) -> dict:
@@ -205,12 +202,6 @@ def register(registry_) -> None:
         with scoped_home(profile_home_param(params)):
             return events(servers if isinstance(servers, dict) else {})
 
-    @registry_.method("mcp.registry_tools")
+    @registry_.method("mcp.registry_tools", scoped=True)
     def tools(ctx: CallContext, params: dict) -> dict:
-        with scoped_home(profile_home_param(params)):
-            return {"tools": registry_tools()}
-
-    @registry_.method("mcp.reload")
-    def reload(ctx: CallContext, params: dict) -> dict:
-        with scoped_home(profile_home_param(params)):
-            return {"output": _reload_mcp()}
+        return {"tools": registry_tools()}

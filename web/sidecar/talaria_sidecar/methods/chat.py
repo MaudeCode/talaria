@@ -30,7 +30,7 @@ from typing import Any, Callable
 from .. import agent_store
 from ..context_detail import prompt_cache_deadline
 from ..errors import InvalidParams, RpcError
-from ..home import _scope_stamp, profile_home_param, scoped_home, session_workspace
+from ..home import _scope_stamp, profile_home_param, required_text, scoped_home, session_workspace
 from ..rpc import CallContext, WakeEvent
 from ..runtime import agent_mcp, agent_module
 from .checkpoints import checkpoint_kwargs
@@ -1976,10 +1976,8 @@ def _rate_limit_wait(text: str) -> tuple[float, str] | None:
 
 
 def start(ctx: CallContext, params: dict) -> dict:  # noqa: PLR0915 - one turn, one function
-    session_id = str(params.get("session_id") or "").strip()
-    stream_id = str(params.get("stream_id") or "").strip()
-    if not session_id or not stream_id:
-        raise InvalidParams("session_id and stream_id are required")
+    session_id = required_text(params, "session_id", "session_id and stream_id are required")
+    stream_id = required_text(params, "stream_id", "session_id and stream_id are required")
     user_message = params.get("user_message")
     if not (isinstance(user_message, str) and user_message.strip()) and not (isinstance(user_message, list) and user_message):
         raise InvalidParams("user_message is required")
@@ -2641,9 +2639,7 @@ def compress(ctx: CallContext, params: dict) -> dict:
     store, so the Agent neither rotates nor writes state.db; its one deferred effect, the context-engine notification,
     waits for ``chat.compress_finalize`` with the returned ``commit_token`` (two-phase, like the gateway's commit)."""
     home = profile_home_param(params)
-    session_id = str(params.get("session_id") or "").strip()
-    if not session_id:
-        raise InvalidParams("session_id is required")
+    session_id = required_text(params, "session_id")
     history = params.get("conversation_history")
     if not isinstance(history, list):
         raise InvalidParams("conversation_history must be a list")
@@ -2849,9 +2845,7 @@ def register(registry) -> None:
 
     @registry.method("chat.compress_finalize", requires_agent=False)
     def compress_finalize_(ctx: CallContext, params: dict) -> dict:
-        token = str(params.get("commit_token") or "").strip()
-        if not token:
-            raise InvalidParams("commit_token is required")
+        token = required_text(params, "commit_token")
         return {"finalized": finalize_compression(token, params.get("committed") is True)}
 
     @registry.method("chat.interrupt", requires_agent=False)
@@ -2879,9 +2873,7 @@ def register(registry) -> None:
 
     @registry.method("chat.steer", requires_agent=False)
     def steer_(ctx: CallContext, params: dict) -> dict:
-        text = str(params.get("text") or "").strip()
-        if not text:
-            raise InvalidParams("text is required")
+        text = required_text(params, "text")
         run = _run_for(params)
         if run is None or run.agent is None:
             return {"accepted": False, "fallback": "not_running"}

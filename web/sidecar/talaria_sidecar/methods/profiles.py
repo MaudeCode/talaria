@@ -8,7 +8,6 @@ create/seed/delete through ``hermes_cli.profiles``, and the runtime env.
 
 from __future__ import annotations
 
-import json
 import logging
 import os
 import re
@@ -29,14 +28,6 @@ _PROFILE_ID_RE = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
 _AVATAR_EXTS = ("png", "jpg", "webp")
 # The Agent's ``INTERNAL_LISTING_SOURCES``: worker sessions are never a profile's conversation.
 _INTERNAL_SOURCES = ("kanban", "tool", "oneshot")
-_TERMINAL_ENV = {
-    "backend": "TERMINAL_ENV", "env_type": "TERMINAL_ENV", "cwd": "TERMINAL_CWD", "timeout": "TERMINAL_TIMEOUT", "lifetime_seconds": "TERMINAL_LIFETIME_SECONDS",
-    "modal_mode": "TERMINAL_MODAL_MODE", "docker_image": "TERMINAL_DOCKER_IMAGE", "docker_forward_env": "TERMINAL_DOCKER_FORWARD_ENV", "docker_env": "TERMINAL_DOCKER_ENV",
-    "docker_mount_cwd_to_workspace": "TERMINAL_DOCKER_MOUNT_CWD_TO_WORKSPACE", "singularity_image": "TERMINAL_SINGULARITY_IMAGE", "modal_image": "TERMINAL_MODAL_IMAGE",
-    "daytona_image": "TERMINAL_DAYTONA_IMAGE", "container_cpu": "TERMINAL_CONTAINER_CPU", "container_memory": "TERMINAL_CONTAINER_MEMORY", "container_disk": "TERMINAL_CONTAINER_DISK",
-    "container_persistent": "TERMINAL_CONTAINER_PERSISTENT", "docker_volumes": "TERMINAL_DOCKER_VOLUMES", "persistent_shell": "TERMINAL_PERSISTENT_SHELL", "ssh_host": "TERMINAL_SSH_HOST",
-    "ssh_user": "TERMINAL_SSH_USER", "ssh_port": "TERMINAL_SSH_PORT", "ssh_key": "TERMINAL_SSH_KEY", "ssh_persistent": "TERMINAL_SSH_PERSISTENT", "local_persistent": "TERMINAL_LOCAL_PERSISTENT",
-}
 
 
 def _yaml_load(path: Path):
@@ -392,30 +383,6 @@ def set_profile_meta(base_home: Path, name: str, *, display_name: str | None, de
     return home
 
 
-def runtime_env(home: Path, protected_keys: set[str]) -> dict[str, str]:
-    """Env vars an agent turn for this profile home needs (terminal config + .env)."""
-    env: dict[str, str] = {}
-    cfg = _yaml_load(home / "config.yaml") or {}
-    terminal = cfg.get("terminal") if isinstance(cfg.get("terminal"), dict) else {}
-    for key, env_key in _TERMINAL_ENV.items():
-        if key in terminal and terminal[key] is not None:
-            value = terminal[key]
-            env[env_key] = ("true" if value else "false") if isinstance(value, bool) else json.dumps(value) if isinstance(value, (list, dict)) else str(value)
-    env_path = home / ".env"
-    if env_path.exists():
-        try:
-            for line in env_path.read_text(encoding="utf-8").splitlines():
-                line = line.strip()
-                if line and not line.startswith("#") and "=" in line:
-                    k, v = line.split("=", 1)
-                    k, v = k.strip(), v.strip().strip('"').strip("'")
-                    if k and v and k not in protected_keys:
-                        env[k] = v
-        except Exception:  # noqa: BLE001
-            log.debug("Failed to read runtime env from %s", env_path)
-    return env
-
-
 def register(registry) -> None:
     @registry.method("profiles.list")
     def list_(ctx: CallContext, params: dict) -> dict:
@@ -454,11 +421,6 @@ def register(registry) -> None:
         finally:
             invalidate_skill_stats(home)
         return {"ok": True}
-
-    @registry.method("profiles.runtime_env")
-    def env(ctx: CallContext, params: dict) -> dict:
-        protected = {str(k) for k in (params.get("protected_keys") or [])}
-        return {"env": runtime_env(profile_home_param(params), protected)}
 
     @registry.method("profiles.skills_stats")
     def stats(ctx: CallContext, params: dict) -> dict:

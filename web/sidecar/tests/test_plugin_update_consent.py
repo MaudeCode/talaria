@@ -6,6 +6,7 @@ from types import ModuleType, SimpleNamespace
 import pytest
 
 from talaria_sidecar.errors import InvalidParams, RpcError
+from talaria_sidecar import home as home_module
 from talaria_sidecar.methods import Registry, commands
 
 
@@ -55,7 +56,7 @@ def plugin_update(monkeypatch, tmp_path):
                          _resolve_git_executable=lambda: "git", _git_head_revision=lambda *_: state["revision"])
     monkeypatch.setattr(commands, "_plugin_update_modules", lambda: (pc, SimpleNamespace(update_plugin=transaction), None))
     monkeypatch.setattr(commands, "_PLUGIN_UPDATE_CONSENTS", {})
-    monkeypatch.setattr(commands, "scoped_home", lambda *_: nullcontext())
+    monkeypatch.setattr(home_module, "scoped_home", lambda *_: nullcontext())
     monkeypatch.setattr(commands, "time", SimpleNamespace(monotonic=lambda: state["now"]))
     module("hermes_constants", get_hermes_home=lambda: state["home"])
     module("pm")

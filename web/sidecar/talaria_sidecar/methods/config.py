@@ -569,10 +569,9 @@ def register(registry) -> None:
     def env_write_(ctx: CallContext, params: dict) -> dict:
         return env_write(profile_home_param(params), params.get("updates"))
 
-    @registry.method("models.reasoning_efforts")
+    @registry.method("models.reasoning_efforts", scoped=True)
     def efforts(ctx: CallContext, params: dict) -> dict:
-        with scoped_home(profile_home_param(params)):
-            return reasoning_efforts(str(params.get("model") or ""), str(params.get("provider") or ""))
+        return reasoning_efforts(str(params.get("model") or ""), str(params.get("provider") or ""))
 
     @registry.method("personalities.list")
     def personalities_(ctx: CallContext, params: dict) -> dict:

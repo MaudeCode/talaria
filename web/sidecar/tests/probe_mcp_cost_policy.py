@@ -64,7 +64,7 @@ from hermes_cli.plugins import get_plugin_manager
 
 methods = {}
 class Registry:
-    def method(self, name):
+    def method(self, name, **_):
         def decorate(fn):
             methods[name] = fn
             return fn

@@ -254,10 +254,9 @@ _VOICE_FILTERS = ('query', 'gender', 'age', 'accent', 'language', 'page')
 
 
 def register(registry) -> None:
-    @registry.method('tts.voice')
+    @registry.method('tts.voice', scoped=True)
     def voice_(ctx: CallContext, params: dict) -> dict:
-        with scoped_home(profile_home_param(params)):
-            return voice()
+        return voice()
 
     @registry.method('tts.voices')
     def voices_(ctx: CallContext, params: dict) -> dict:

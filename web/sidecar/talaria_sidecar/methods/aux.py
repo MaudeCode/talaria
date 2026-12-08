@@ -9,7 +9,7 @@ import threading
 import uuid
 
 from ..errors import InvalidParams, RpcError
-from ..home import profile_home_param, scoped_home
+from ..home import profile_home_param, required_text
 from ..rpc import CallContext
 
 log = logging.getLogger("talaria_sidecar.aux")
@@ -343,10 +343,8 @@ def aux_tasks() -> dict:
 def register(registry) -> None:
     @registry.method("aux.complete")
     def complete_(ctx: CallContext, params: dict) -> dict:
-        task = str(params.get("task") or "").strip()
+        task = required_text(params, "task")
         messages = params.get("messages")
-        if not task:
-            raise InvalidParams("task is required")
         if not isinstance(messages, list) or not messages:
             raise InvalidParams("messages must be a non-empty list")
         main_runtime = params.get("main_runtime") if isinstance(params.get("main_runtime"), dict) else None
@@ -357,23 +355,6 @@ def register(registry) -> None:
             return complete(task, messages, main_runtime=main_runtime, max_tokens=params.get("max_tokens"), temperature=params.get("temperature"), ctx=ctx, main_fallback=bool(params.get("main_fallback")),
                             model=str(model).strip() if isinstance(model, str) else None, provider=str(params.get("provider") or "").strip() or None)
 
-    @registry.method("aux.tasks")
+    @registry.method("aux.tasks", scoped=True)
     def tasks(ctx: CallContext, params: dict) -> dict:
-        with scoped_home(profile_home_param(params)):
-            return aux_tasks()
-
-    @registry.method("aux.resolve")
-    def resolve(ctx: CallContext, params: dict) -> dict:
-        """Which model would serve ``task`` (no call made)."""
-        task = str(params.get("task") or "").strip()
-        if not task:
-            raise InvalidParams("task is required")
-        main_runtime = params.get("main_runtime") if isinstance(params.get("main_runtime"), dict) else None
-        with scoped_home(profile_home_param(params)):
-            try:
-                from agent.auxiliary_client import get_text_auxiliary_client
-
-                client, model = get_text_auxiliary_client(task, main_runtime=resolve_main_runtime(main_runtime))
-            except Exception as exc:  # noqa: BLE001
-                return {"configured": False, "model": None, "error": f"{type(exc).__name__}: {exc}"}
-        return {"configured": bool(client is not None and model), "model": str(model) if model else None}
+        return aux_tasks()

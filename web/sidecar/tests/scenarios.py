@@ -55,7 +55,6 @@ SCENARIOS: list[tuple[str, dict]] = [
     ("profiles.list", {"base_home": "{home}"}),
     ("profiles.create", {"base_home": "{home}", "name": "alpha"}),
     ("profiles.import", {"profile_home": "{profile}", "action": "discover"}),
-    ("profiles.runtime_env", {"profile_home": "{profile}", "protected_keys": []}),
     ("profiles.skills_stats", {"profile_home": "{profile}"}),
     ("profiles.skills_stats_invalidate", {"profile_home": "{profile}"}),
     ("gateway.mode", {"profile_home": "{home}", "name": "default", "is_default": True}),
@@ -101,7 +100,6 @@ SCENARIOS: list[tuple[str, dict]] = [
     ("kanban.events", {"profile_home": "{home}", "since": 0, "limit": 50}),
     ("kanban.dispatch", {"profile_home": "{home}", "dry_run": True}),
     # state_db
-    ("state_db.sync_start", {"profile_home": "{home}", "session_id": "webui-1", "model": "test-model"}),
     ("state_db.sync_usage", {"profile_home": "{home}", "session_id": "webui-1", "input_tokens": 10, "output_tokens": 5, "title": "Hello", "message_count": 2}),
     ("state_db.sync_title", {"profile_home": "{home}", "session_id": "webui-1", "title": "Hello again"}),
     ("state_db.request_prompt_refresh", {"profile_home": "{home}"}),
@@ -141,12 +139,10 @@ SCENARIOS: list[tuple[str, dict]] = [
     ("models.reasoning_efforts", {"profile_home": "{home}", "model": "claude-sonnet-4-6", "provider": "anthropic"}),
     # TAL-901: a top-level block entry, case-folded, after the Agent's built-ins.
     ("personalities.list", {"config": {"personalities": {"Reviewer": "You review code tersely."}}}),
-    ("providers.registry", {"profile_home": "{home}"}),
     ("providers.nous_account", {"profile_home": "{home}"}),
     ("providers.auth_status", {"profile_home": "{home}", "provider": "anthropic"}),
     ("providers.model_ids", {"profile_home": "{home}", "provider": "anthropic"}),
     ("providers.local_models", {"profile_home": "{home}"}),
-    ("providers.credential_pool", {"profile_home": "{home}", "provider": "anthropic"}),
     ("models.speed_tiers", {"profile_home": "{home}", "routes": [
         {"model": "gpt-6-astra", "provider": "openai-codex", "base_url": "https://chatgpt.com/backend-api/codex"},
         {"model": "gpt-6-sol", "provider": "openai-codex", "base_url": "https://chatgpt.com/backend-api/codex"},
@@ -157,10 +153,7 @@ SCENARIOS: list[tuple[str, dict]] = [
     ("models.context_length", {"profile_home": "{home}", "model": "claude-sonnet-4-5", "provider": "anthropic"}),
     ("models.parse_switch_args", {"args": "reset"}),
     ("models.estimate_tokens", {"messages": [{"role": "user", "content": "hello world"}]}),
-    ("models.capabilities", {"profile_home": "{home}", "provider": "anthropic", "model": "claude-sonnet-4-5"}),
-    ("aux.resolve", {"profile_home": "{home}", "task": "title_generation"}),
     ("aux.tasks", {"profile_home": "{home}"}),
-    ("text.portal_tags", {"profile_home": "{home}"}),
     ("text.image_mode", {"profile_home": "{home}", "provider": "anthropic", "model": "claude-sonnet-4-5"}),
     # TAL-906: identifiers go silent; prose, dates, emails, and ratios stay as written.
     ("text.spoken", {"text": "Saved peyton-sample-20260922.wav to /tmp/out/9f2c1e7a-3b4d-4c2e-8f1a-0b9e2d7c6a51.json, see https://example.com/a/b?x=1 and commit 4bf46b7c8."}),
@@ -172,7 +165,6 @@ SCENARIOS: list[tuple[str, dict]] = [
     # The same base again is stale now that USER.md exists: refused, not written.
     ("memory.write", {"profile_home": "{home}", "section": "user", "base": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", "content": "Stale save"}),
     ("process.drain", {"profile_home": "{home}"}),
-    ("process.list", {"profile_home": "{home}"}),
     ("process.stop", {"profile_home": "{home}", "session_id": "webui-fixture", "process_id": "proc_fixture_missing"}),
     ("process.format_notification", {"event": {"type": "completion", "session_id": "proc_1", "command": "ls", "exit_code": 0, "output": "ok"}}),
     ("process.format_notification", {"event": {"type": "heartbeat", "session_id": "proc_1", "command": "npm test", "seq": 1, "interval": 60, "elapsed": 61, "output": "test passed", "started_at": 10}}),
@@ -200,8 +192,8 @@ SCENARIOS: list[tuple[str, dict]] = [
 # plugins.update needs an owned Git install and newer Agent APIs; test_plugin_updates covers its registered handler and scan transaction.
 # So does plugins.update_all, with plugins.auto_update and its set; their rows and refusals depend on the installed Agent.
 # plugins.catalog/install use the pinned local Git fixture in test_plugin_catalog, including typed replies and native publication.
-UNEXERCISED = {"plugins.catalog", "plugins.install", "plugins.update", "plugins.update_all", "plugins.auto_update", "plugins.auto_update_set", "models.selection_warnings", "runtime.agent_mutation", "runtime.sync_dependencies", "runtime.handshake", "runtime.shutdown",
-               "providers.resolve_runtime", "oauth.start", "oauth.poll", "oauth.cancel", "oauth.submit_redirect", "plugins.oauth_logout", "aux.complete", "tts.synthesize", "stt.transcribe", "stt.stream", "stt.stream_audio", "display.view", "display.lease.acquire", "display.lease.release", "gateway.control", "gateway.restart", "mcp.reload", "cron.run",
+UNEXERCISED = {"plugins.catalog", "plugins.install", "plugins.update", "plugins.update_all", "plugins.auto_update", "plugins.auto_update_set", "models.selection_warnings", "runtime.agent_mutation", "runtime.sync_dependencies", "runtime.handshake",
+               "oauth.start", "oauth.poll", "oauth.cancel", "oauth.submit_redirect", "plugins.oauth_logout", "aux.complete", "tts.synthesize", "stt.transcribe", "stt.stream", "stt.stream_audio", "display.view", "display.lease.acquire", "display.lease.release", "gateway.control", "gateway.restart", "cron.run",
                "worktree.create", "worktree.retain", "chat.start", "chat.interrupt", "chat.steer", "chat.steer_withdraw", "chat.steer_now", "chat.evict_agent", "chat.commit_memory", "chat.refine", "chat.compress", "chat.compress_finalize", "approval.respond", "approval.pending", "approval.set_yolo", "clarify.respond", "config.set"}
 
 # ElevenLabs voice search needs a key and the network; test_tts_voice and the installed-Agent check cover it.

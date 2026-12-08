@@ -966,10 +966,9 @@ def save_plugin_settings(key: str, values: Any, secret_envs: Any = None) -> dict
 
 
 def register(registry) -> None:
-    @registry.method("commands.registry")
+    @registry.method("commands.registry", scoped=True)
     def registry_(ctx: CallContext, params: dict) -> dict:
-        with scoped_home(profile_home_param(params)):
-            return {"commands": list_commands()}
+        return {"commands": list_commands()}
 
     @registry.method("commands.exec")
     def exec_(ctx: CallContext, params: dict) -> dict:
@@ -991,36 +990,30 @@ def register(registry) -> None:
             raise RpcError(f"unknown command {parse_slash_command(command)[0]!r}", condition="command_not_found")
         return {"output": output, "source": source}
 
-    @registry.method("commands.expand_prompt")
+    @registry.method("commands.expand_prompt", scoped=True)
     def expand_prompt_(ctx: CallContext, params: dict) -> dict:
-        with scoped_home(profile_home_param(params)):
-            return expand_prompt(str(params.get("command") or ""), str(params.get("workspace") or ""), params.get("enabled_toolsets"),
-                                 str(params.get("session_id") or "").strip())
+        return expand_prompt(str(params.get("command") or ""), str(params.get("workspace") or ""), params.get("enabled_toolsets"),
+                             str(params.get("session_id") or "").strip())
 
-    @registry.method("commands.bundles")
+    @registry.method("commands.bundles", scoped=True)
     def bundles(ctx: CallContext, params: dict) -> dict:
-        with scoped_home(profile_home_param(params)):
-            return {"bundles": list_command_bundles()}
+        return {"bundles": list_command_bundles()}
 
-    @registry.method("commands.bundle_resolve")
+    @registry.method("commands.bundle_resolve", scoped=True)
     def bundle_resolve(ctx: CallContext, params: dict) -> dict:
-        with scoped_home(profile_home_param(params)):
-            return resolve_bundle_command(str(params.get("command") or ""))
+        return resolve_bundle_command(str(params.get("command") or ""))
 
-    @registry.method("commands.moa_preset")
+    @registry.method("commands.moa_preset", scoped=True)
     def moa(ctx: CallContext, params: dict) -> dict:
-        with scoped_home(profile_home_param(params)):
-            return {"moa": resolve_moa_config(params.get("preset"))}
+        return {"moa": resolve_moa_config(params.get("preset"))}
 
-    @registry.method("plugins.providers")
+    @registry.method("plugins.providers", scoped=True)
     def providers(ctx: CallContext, params: dict) -> dict:
-        with scoped_home(profile_home_param(params)):
-            return {"providers": plugin_providers()}
+        return {"providers": plugin_providers()}
 
-    @registry.method("plugins.list")
+    @registry.method("plugins.list", scoped=True)
     def list_(ctx: CallContext, params: dict) -> dict:
-        with scoped_home(profile_home_param(params)):
-            return plugin_visibility(params.get("selected_providers") if isinstance(params.get("selected_providers"), dict) else {})
+        return plugin_visibility(params.get("selected_providers") if isinstance(params.get("selected_providers"), dict) else {})
 
     @registry.method("plugins.catalog")
     def catalog_(ctx: CallContext, params: dict) -> dict:
@@ -1034,41 +1027,34 @@ def register(registry) -> None:
         with scoped_home(profile_home_param(params)):
             return install(params.get('name'), params.get('consent_token'))
 
-    @registry.method("plugins.update")
+    @registry.method("plugins.update", scoped=True)
     def update(ctx: CallContext, params: dict) -> dict:
-        with scoped_home(profile_home_param(params)):
-            return update_plugin(str(params.get("key") or "").strip(), params.get("accept_caution", False), params.get("consent_token"))
+        return update_plugin(str(params.get("key") or "").strip(), params.get("accept_caution", False), params.get("consent_token"))
 
-    @registry.method("plugins.update_all")
+    @registry.method("plugins.update_all", scoped=True)
     def update_all(ctx: CallContext, params: dict) -> dict:
-        with scoped_home(profile_home_param(params)):
-            return update_all_plugins()
+        return update_all_plugins()
 
-    @registry.method("plugins.auto_update")
+    @registry.method("plugins.auto_update", scoped=True)
     def auto_update(ctx: CallContext, params: dict) -> dict:
-        with scoped_home(profile_home_param(params)):
-            return plugin_auto_update_state()
+        return plugin_auto_update_state()
 
-    @registry.method("plugins.auto_update_set")
+    @registry.method("plugins.auto_update_set", scoped=True)
     def auto_update_set(ctx: CallContext, params: dict) -> dict:
-        with scoped_home(profile_home_param(params)):
-            return set_plugin_auto_update(params.get("enabled"))
+        return set_plugin_auto_update(params.get("enabled"))
 
-    @registry.method("plugins.set_enabled")
+    @registry.method("plugins.set_enabled", scoped=True)
     def set_enabled(ctx: CallContext, params: dict) -> dict:
-        with scoped_home(profile_home_param(params)):
-            return set_plugin_enabled(str(params.get("key") or "").strip(), params.get("enabled"))
+        return set_plugin_enabled(str(params.get("key") or "").strip(), params.get("enabled"))
 
     @registry.method("plugins.isolation")
     def isolation(ctx: CallContext, params: dict) -> dict:
         return {"profiles": isolation_survey(profile_home_param(params, "base_home"))}
 
-    @registry.method("plugins.settings")
+    @registry.method("plugins.settings", scoped=True)
     def settings(ctx: CallContext, params: dict) -> dict:
-        with scoped_home(profile_home_param(params)):
-            return plugin_settings()
+        return plugin_settings()
 
-    @registry.method("plugins.settings_save")
+    @registry.method("plugins.settings_save", scoped=True)
     def settings_save(ctx: CallContext, params: dict) -> dict:
-        with scoped_home(profile_home_param(params)):
-            return save_plugin_settings(str(params.get("key") or "").strip(), params.get("values"), params.get("secret_envs"))
+        return save_plugin_settings(str(params.get("key") or "").strip(), params.get("values"), params.get("secret_envs"))

@@ -14,7 +14,7 @@ def test_a_write_burst_keeps_one_idle_thread_and_releases_every_reference(monkey
     acquired, released = [], []
     monkeypatch.setattr(agent_store, "acquire", lambda home: acquired.append(types.SimpleNamespace()) or acquired[-1])
     monkeypatch.setattr(agent_store, "release", released.append)
-    monkeypatch.setattr(agent_store, "ensure_session", lambda db, session_id, **kwargs: None)
+    monkeypatch.setattr(agent_store, "set_usage", lambda db, session_id, **kwargs: None)
     monkeypatch.setattr(state_db, "_pins", {})
     monkeypatch.setattr(state_db, "_idle_threads", {}, raising=False)
     monkeypatch.setattr(state_db, "_IDLE_RELEASE_S", 0.05)
@@ -35,7 +35,7 @@ def test_a_write_burst_keeps_one_idle_thread_and_releases_every_reference(monkey
 
     monkeypatch.setattr(threading.Thread, "start", counting_start)
     for n in range(20):
-        assert state_db.sync_session_start(tmp_path, f"webui-{n}")
+        assert state_db.sync_session_usage(tmp_path, f"webui-{n}")
         assert parked.wait(5)
         live.append(sum(thread.is_alive() for thread in started))
     assert max(live) == 1

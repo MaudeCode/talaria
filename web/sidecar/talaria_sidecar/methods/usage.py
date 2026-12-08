@@ -3,7 +3,6 @@ state, and the key-based balance endpoints (TAL-548). Pool keys never leave the 
 
 from __future__ import annotations
 
-import dataclasses
 import hashlib
 import hmac
 import http.client
@@ -15,35 +14,17 @@ import sys
 import time
 import urllib.error
 import urllib.request
-from datetime import date, datetime, timezone
+from datetime import datetime, timezone
 from typing import Any
 
 from .. import antigravity_usage
 from ..errors import InvalidParams, RpcError
-from ..home import profile_home_param, scoped_home
-from ..rpc import CallContext
+from ..home import profile_home_param, required_text, scoped_home
+from ..rpc import CallContext, plain
 from .providers import reads_antigravity_usage
 
 log = logging.getLogger("talaria_sidecar.usage")
 _KEY_REVISION_SALT = secrets.token_bytes(32)
-
-
-def _plain(value: Any) -> Any:
-    if dataclasses.is_dataclass(value) and not isinstance(value, type):
-        return {k: _plain(v) for k, v in dataclasses.asdict(value).items()}
-    if isinstance(value, dict):
-        return {str(k): _plain(v) for k, v in value.items()}
-    if isinstance(value, (list, tuple, set)):
-        return [_plain(v) for v in value]
-    if isinstance(value, (str, int, float, bool)) or value is None:
-        return value
-    if isinstance(value, datetime) and value.tzinfo is not None:
-        return value.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
-    if isinstance(value, date):
-        return value.isoformat()
-    if hasattr(value, "__dict__"):
-        return {k: _plain(v) for k, v in vars(value).items() if not k.startswith("_")}
-    return str(value)
 
 
 def _iso(epoch: float | None) -> str | None:
@@ -441,7 +422,7 @@ def account(provider: str, *, base_url: str | None, api_key: str | None, credent
         return {"provider": provider, "available": False, "unavailable_reason": f"{type(exc).__name__}: {exc}", "windows": [], "details": []}
     if snapshot is None:
         return None
-    row = _plain(snapshot)
+    row = plain(snapshot)
     if not isinstance(row, dict):
         return None
     row.setdefault("provider", provider)
@@ -456,7 +437,7 @@ def account(provider: str, *, base_url: str | None, api_key: str | None, credent
     for holder, key in ((row, "fetched_at"), *((w, "reset_at") for w in row["windows"])):
         if key in holder and not isinstance(holder[key], (str, type(None))):
             holder[key] = None
-    # The Agent's `available` is a property, which `_plain` (asdict/vars) never sees; read it off the snapshot.
+    # The Agent's `available` is a property, which `plain` (asdict/vars) never sees; read it off the snapshot.
     available = getattr(snapshot, "available", None)
     row["available"] = available if isinstance(available, bool) else bool(row["windows"] or row["details"]) and not row.get("unavailable_reason")
     return row
@@ -610,18 +591,14 @@ def redeem_reset_credit(credential_id: str | None, credit_id: str, redeem_reques
 def register(registry) -> None:
     @registry.method("usage.account")
     def account_(ctx: CallContext, params: dict) -> dict:
-        provider = str(params.get("provider") or "").strip()
-        if not provider:
-            raise InvalidParams("provider is required")
+        provider = required_text(params, "provider")
         credential_id = str(params.get("credential_id") or "").strip() or None
         with scoped_home(profile_home_param(params)):
             return {"snapshot": account(provider, base_url=params.get("base_url"), api_key=params.get("api_key"), credential_id=credential_id)}
 
     @registry.method("usage.pool")
     def pool_(ctx: CallContext, params: dict) -> dict:
-        provider = str(params.get("provider") or "").strip()
-        if not provider:
-            raise InvalidParams("provider is required")
+        provider = required_text(params, "provider")
         with scoped_home(profile_home_param(params)):
             key = _configured_key(params.get("api_key"), params.get("env_vars"))
             return {"entries": pool(provider, api_key=key), "has_api_key": bool(key)}
@@ -646,10 +623,9 @@ def register(registry) -> None:
         with scoped_home(profile_home_param(params)):
             return {"limits": limits(providers)}
 
-    @registry.method("usage.reset_credits")
+    @registry.method("usage.reset_credits", scoped=True)
     def reset_credits_(ctx: CallContext, params: dict) -> dict:
-        with scoped_home(profile_home_param(params)):
-            return reset_credits(str(params.get("credential_id") or "").strip() or None)
+        return reset_credits(str(params.get("credential_id") or "").strip() or None)
 
     @registry.method("usage.redeem_reset_credit")
     def redeem_reset_credit_(ctx: CallContext, params: dict) -> dict:

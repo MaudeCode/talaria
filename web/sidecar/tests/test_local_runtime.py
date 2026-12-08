@@ -46,23 +46,21 @@ def test_staged_ggufs_are_the_local_models(sidecar: SidecarProcess, hermes_home:
 def test_a_turn_on_the_local_provider_with_its_server_off_is_local_runtime_unavailable(sidecar: SidecarProcess, hermes_home: pathlib.Path) -> None:
     _stage(hermes_home, "tiny-test-Q4_K_M.gguf")
     home = str(hermes_home)
-    message, _ = sidecar.call("providers.resolve_runtime", {"profile_home": home, "requested": "llamacpp", "target_model": "tiny-test-Q4_K_M"})
-    assert message["error"]["data"]["condition"] == "local_runtime_unavailable", message
-    assert "turned off" in message["error"]["message"]
+
+    def turn(proc: SidecarProcess, stream: str, **route) -> dict:
+        message, _ = proc.call("chat.start", {"profile_home": home, "session_id": f"sess-{stream}", "stream_id": f"st-{stream}", "user_message": "hi",
+                                              "workspace": home, "conversation_history": [], "model": "tiny-test-Q4_K_M", **route})
+        assert message["error"]["data"]["condition"] == "local_runtime_unavailable", message
+        assert "turned off" in message["error"]["message"]
+        return message
+
+    turn(sidecar, "named", model_provider="llamacpp")
     # The profile's own provider, when the turn names none.
-    message, _ = sidecar.call("providers.resolve_runtime", {"profile_home": home})
-    assert message["error"]["data"]["condition"] == "local_runtime_unavailable", message
+    turn(sidecar, "profile")
     # The inference-provider environment, when neither the turn nor the profile names one.
     (hermes_home / "config.yaml").write_text("local_runtime:\n  enabled: false\n")
     env = SidecarProcess(hermes_home, env={"HERMES_INFERENCE_PROVIDER": "llama.cpp"})
     try:
-        message, _ = env.call("providers.resolve_runtime", {"profile_home": home, "target_model": "tiny-test-Q4_K_M"})
+        turn(env, "env")
     finally:
         env.close()
-    assert message["error"]["data"]["condition"] == "local_runtime_unavailable", message
-    (hermes_home / "config.yaml").write_text(OFF)
-
-    message, _ = sidecar.call("chat.start", {"profile_home": home, "session_id": "sess-local", "stream_id": "st-local", "user_message": "hi",
-                                             "workspace": home, "conversation_history": [], "model": "tiny-test-Q4_K_M", "model_provider": "llamacpp"})
-    assert message["error"]["data"]["condition"] == "local_runtime_unavailable", message
-    assert "turned off" in message["error"]["message"]

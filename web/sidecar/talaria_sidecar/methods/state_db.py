@@ -11,16 +11,15 @@ import json
 import logging
 import os
 import re
-import sqlite3
 import threading
 import time
 import uuid
-from contextlib import closing, contextmanager
+from contextlib import contextmanager
 from pathlib import Path
 
 from .. import agent_store
 from ..errors import InvalidParams, RpcError
-from ..home import profile_home_param, scoped_home
+from ..home import open_state_db_readonly, profile_home_param, required_text, scoped_home
 from ..rpc import CallContext
 
 log = logging.getLogger("talaria_sidecar.state_db")
@@ -28,13 +27,6 @@ STATE_DB_CONNECT_TIMEOUT_S = 5.0
 _SAFE_SESSION_ID = re.compile(r"^[A-Za-z0-9_.:-]{1,128}$")
 _cleanup_locks_guard = threading.Lock()
 _cleanup_locks: dict[str, threading.Lock] = {}
-
-
-def _session_id(params: dict) -> str:
-    sid = str(params.get("session_id") or "").strip()
-    if not sid:
-        raise InvalidParams("session_id is required")
-    return sid
 
 
 # TAL-1191: write RPCs borrow the Agent's shared registry handle for the home's state.db (the one cached chat agents
@@ -136,10 +128,6 @@ def request_prompt_refresh(home: Path) -> bool:
     """Every continuing session in ``home`` rebuilds its stored system prompt once, on its next turn. False without a
     state.db."""
     return _write(home, "request a prompt refresh", agent_store.request_prompt_refresh, level=logging.WARNING)
-
-
-def sync_session_start(home: Path, session_id: str, model=None) -> bool:
-    return _write(home, "sync session start", lambda db: agent_store.ensure_session(db, session_id, source="webui", model=model))
 
 
 def sync_session_usage(home: Path, session_id: str, *, input_tokens=0, output_tokens=0, estimated_cost=None, model=None, title=None,
@@ -292,7 +280,7 @@ def _process_stale_manifests(home: Path) -> bool:
     if not db_path.exists():
         return False
     try:
-        with closing(sqlite3.connect(f"{db_path.resolve().as_uri()}?mode=ro", uri=True, timeout=STATE_DB_CONNECT_TIMEOUT_S)) as conn:
+        with open_state_db_readonly(db_path, timeout=STATE_DB_CONNECT_TIMEOUT_S) as conn:
             return _process_manifests(conn, sessions_dir, alive_query=_alive_set)
     except Exception:  # noqa: BLE001
         return False
@@ -447,21 +435,17 @@ def prune_advice(home: Path) -> dict | None:
 
 
 def register(registry) -> None:
-    @registry.method("state_db.sync_start")
-    def start(ctx: CallContext, params: dict) -> dict:
-        return {"ok": sync_session_start(profile_home_param(params), _session_id(params), params.get("model"))}
-
     @registry.method("state_db.sync_usage")
     def usage(ctx: CallContext, params: dict) -> dict:
         return {"ok": sync_session_usage(
-            profile_home_param(params), _session_id(params), input_tokens=int(params.get("input_tokens") or 0), output_tokens=int(params.get("output_tokens") or 0),
+            profile_home_param(params), required_text(params, "session_id"), input_tokens=int(params.get("input_tokens") or 0), output_tokens=int(params.get("output_tokens") or 0),
             estimated_cost=params.get("estimated_cost"), model=params.get("model"), title=params.get("title"),
             cache_read_tokens=int(params.get("cache_read_tokens") or 0), cache_write_tokens=int(params.get("cache_write_tokens") or 0), api_call_count=params.get("api_call_count"),
         )}
 
     @registry.method("state_db.sync_title")
     def title(ctx: CallContext, params: dict) -> dict:
-        return {"ok": sync_session_title(profile_home_param(params), _session_id(params), str(params.get("title") or ""), manual=params.get("manual") is True,
+        return {"ok": sync_session_title(profile_home_param(params), required_text(params, "session_id"), str(params.get("title") or ""), manual=params.get("manual") is True,
                                          derived=params.get("title_source") == "derived", replace_automatic=params.get("replace_automatic") is True)}
 
     @registry.method("state_db.request_prompt_refresh")
@@ -470,17 +454,15 @@ def register(registry) -> None:
 
     @registry.method("state_db.append_message")
     def append(ctx: CallContext, params: dict) -> dict:
-        role = str(params.get("role") or "").strip()
-        if not role:
-            raise InvalidParams("role is required")
+        role = required_text(params, "role")
         content = params.get("content")
         if not isinstance(content, str):
             raise InvalidParams("content must be a string")
-        return {"ok": append_message(profile_home_param(params), _session_id(params), role=role, content=content, tool_name=params.get("tool_name"), timestamp=params.get("timestamp"))}
+        return {"ok": append_message(profile_home_param(params), required_text(params, "session_id"), role=role, content=content, tool_name=params.get("tool_name"), timestamp=params.get("timestamp"))}
 
     @registry.method("state_db.delete_cli_session")
     def delete(ctx: CallContext, params: dict) -> dict:
-        sid = _session_id(params)
+        sid = required_text(params, "session_id")
         if not _is_safe_session_id(sid):
             raise InvalidParams("unsafe session_id")
         return delete_cli_session(profile_home_param(params).resolve(), sid)

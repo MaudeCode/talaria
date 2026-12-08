@@ -58,17 +58,6 @@
       }
     }
   ],
-  "profiles.runtime_env": [
-    {
-      "params": {
-        "profile_home": "<profile>",
-        "protected_keys": []
-      },
-      "result": {
-        "env": {}
-      }
-    }
-  ],
   "profiles.skills_stats": [
     {
       "params": {

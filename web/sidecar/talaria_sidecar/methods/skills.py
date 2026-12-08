@@ -11,7 +11,7 @@ import json
 from pathlib import Path
 
 from ..errors import InvalidParams
-from ..home import profile_home_param, scoped_home
+from ..home import profile_home_param, required_text, scoped_home
 from ..rpc import CallContext
 
 
@@ -224,9 +224,7 @@ def register(registry) -> None:
     @registry.method("skills.set_locked")
     def set_locked(ctx: CallContext, params: dict) -> dict:
         home = profile_home_param(params)
-        name = str(params.get("name") or "").strip()
-        if not name:
-            raise InvalidParams("name is required")
+        name = required_text(params, "name")
         locked = params.get("locked")
         if not isinstance(locked, bool):
             raise InvalidParams("locked must be a boolean")
@@ -236,18 +234,14 @@ def register(registry) -> None:
     @registry.method("skills.view")
     def view(ctx: CallContext, params: dict) -> dict:
         home = profile_home_param(params)
-        name = str(params.get("name") or "").strip()
-        if not name:
-            raise InvalidParams("name is required")
+        name = required_text(params, "name")
         with scoped_home(home):
             return view_skill(home, name)
 
     @registry.method("skills.find")
     def find(ctx: CallContext, params: dict) -> dict:
         home = profile_home_param(params)
-        name = str(params.get("name") or "").strip()
-        if not name:
-            raise InvalidParams("name is required")
+        name = required_text(params, "name")
         with scoped_home(home):
             skill_dir, skill_md = find_skill(name)
             identity = {}

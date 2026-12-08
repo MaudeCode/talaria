@@ -15,7 +15,7 @@ agent = Path(os.environ["TALARIA_WEB_AGENT_DIR"])
 sys.path[:0] = [str(agent), str(agent / "tests/gateway/fixtures"), str(Path(__file__).resolve().parents[1])]
 from local_recovery_probe import Model, child_env, daemon
 from authority_controls_peer import ModelPeer as ApprovalModel
-from conftest import SidecarProcess
+from conftest import SidecarProcess, answer_completion
 
 
 class RoomModel(Model):
@@ -34,20 +34,8 @@ class RoomModel(Model):
             return
         request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         self.server.requests.append(request)
-        message = {"role": "assistant", "content": "Fixture member reply"}
         # Echoing the native discussion prompt would mention every peer and invent extra rounds.
-        if request.get("stream"):
-            body = ("data: " + json.dumps({"id": "room", "choices": [{"index": 0, "delta": message, "finish_reason": "stop"}]}) + "\n\ndata: [DONE]\n\n").encode()
-        else:
-            body = json.dumps({"id": "room", "choices": [{"index": 0, "message": message, "finish_reason": "stop"}]}).encode()
-        self.send_response(200)
-        self.send_header("Content-Type", "text/event-stream" if request.get("stream") else "application/json")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        try:
-            self.wfile.write(body)
-        except (BrokenPipeError, ConnectionResetError):
-            pass
+        answer_completion(self, [{"role": "assistant", "content": "Fixture member reply"}], "stop", stream=bool(request.get("stream")), model="room")
 
 
 def probe(home, peer, scenario):

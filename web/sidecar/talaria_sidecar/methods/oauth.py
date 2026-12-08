@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from ..errors import InvalidParams, RpcError
-from ..home import profile_home_param, scoped_home
+from ..home import profile_home_param, required_text, scoped_home
 from ..rpc import CallContext
 from . import plugin_oauth, nous_account, providers as provider_methods
 
@@ -553,13 +553,6 @@ def submit_redirect(home: Path, flow_id: str, url: str) -> dict:
     return flow.view()
 
 
-def _flow_id(params: dict) -> str:
-    flow_id = str(params.get("flow_id") or "").strip()
-    if not flow_id:
-        raise InvalidParams("flow_id is required")
-    return flow_id
-
-
 def register(reg) -> None:
     @reg.method("oauth.start")
     def start_(ctx: CallContext, params: dict) -> dict:
@@ -571,7 +564,7 @@ def register(reg) -> None:
 
     @reg.method("oauth.poll", requires_agent=False)
     def poll_(ctx: CallContext, params: dict) -> dict:
-        home, flow_id = profile_home_param(params), _flow_id(params)
+        home, flow_id = profile_home_param(params), required_text(params, "flow_id")
         flow = _flow(home, flow_id)
         if flow.status == "approved" and flow.nous_account_id:
             reg.runtime.ensure_current()  # a retired worker cannot promise background progress
@@ -579,11 +572,9 @@ def register(reg) -> None:
 
     @reg.method("oauth.cancel", requires_agent=False)
     def cancel_(ctx: CallContext, params: dict) -> dict:
-        return cancel(profile_home_param(params), _flow_id(params))
+        return cancel(profile_home_param(params), required_text(params, "flow_id"))
 
     @reg.method("oauth.submit_redirect", requires_agent=False)
     def submit_(ctx: CallContext, params: dict) -> dict:
-        url = str(params.get("url") or "").strip()
-        if not url:
-            raise InvalidParams("url is required")
-        return submit_redirect(profile_home_param(params), _flow_id(params), url)
+        url = required_text(params, "url")
+        return submit_redirect(profile_home_param(params), required_text(params, "flow_id"), url)

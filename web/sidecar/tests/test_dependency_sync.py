@@ -123,7 +123,7 @@ def _clean_writers(agent):
             except ProcessLookupError: pass
 
 
-@pytest.mark.parametrize('stop', ['cancel', 'shutdown', 'eof', 'kill'])
+@pytest.mark.parametrize('stop', ['cancel', 'eof', 'kill'])
 def test_dependency_sync_writer_stops_with_its_rpc_owner(tmp_path, stop):
     agent, home = _looping_agent(tmp_path)
     proc = SidecarProcess(home, agent_dir=agent, python=sys.executable)
@@ -139,8 +139,6 @@ def test_dependency_sync_writer_stops_with_its_rpc_owner(tmp_path, stop):
         assert len(started) == 2, started
         if stop == 'cancel':
             proc.request('rpc.cancel', {'id': request})
-        elif stop == 'shutdown':
-            proc.request('runtime.shutdown', {})
         elif stop == 'eof':
             proc.proc.stdin.close()
         else:

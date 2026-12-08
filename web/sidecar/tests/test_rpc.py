@@ -165,12 +165,12 @@ def test_shutdown_wakes_an_open_input_reader_and_flushes_its_final_reply() -> No
         ctx.server.request_shutdown(exit_code=3)
         return {'ok': True}
     output = io.BytesIO()
-    server = RpcServer({'runtime.shutdown': shutdown}, stdin=Input(), stdout=output)
+    server = RpcServer({'runtime.handshake': shutdown}, stdin=Input(), stdout=output)
     result = []
     reader = threading.Thread(target=lambda: result.append(server.serve_forever()), daemon=True)
     reader.start()
     try:
-        os.write(write_fd, b'{"jsonrpc":"2.0","id":7,"method":"runtime.shutdown"}\n')
+        os.write(write_fd, b'{"jsonrpc":"2.0","id":7,"method":"runtime.handshake"}\n')
         assert waiting.wait(5), 'reader never waited for another input line'
         release.set()
         reader.join(1)

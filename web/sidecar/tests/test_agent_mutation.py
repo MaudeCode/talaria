@@ -540,7 +540,7 @@ def test_resume_after_a_source_move_runs_preloaded_modules_after_the_target_refr
         assert 'synthetic launch file failure' in finished['detail']
 
 
-@pytest.mark.parametrize('stop', ['kill', 'cancel', 'shutdown'])
+@pytest.mark.parametrize('stop', ['kill', 'cancel', 'eof'])
 def test_owner_death_stops_and_reaps_a_mutator_before_preserving_torn_tree_debt(owned, stop):
     root, home, base, target, sidecar = owned
     hook = root / 'monitor.py'
@@ -570,7 +570,7 @@ while True:
     elif stop == 'cancel':
         sidecar.request('rpc.cancel', {'id': request})
     else:
-        sidecar.request('runtime.shutdown', {})
+        sidecar.proc.stdin.close()
     wait_for(lambda: json.loads((home / 'pause-record.json').read_text()).get('owner') == 'unowned')
     wait_for(lambda: not started & running(), lambda: f'mutator {mutator} outlived its owner')
     assert json.loads((home / 'pause-record.json').read_text())['resume_needed'] is True

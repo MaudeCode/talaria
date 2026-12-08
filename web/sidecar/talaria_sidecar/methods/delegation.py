@@ -125,15 +125,13 @@ def clean_routes(backend: str, block: dict, current: dict) -> dict:
 
 
 def register(methods) -> None:
-    @methods.method("aux.delegation")
+    @methods.method("aux.delegation", scoped=True)
     def describe(ctx, params):
-        with scoped_home(profile_home_param(params)):
-            return registry(params.get("config") or {})
+        return registry(params.get("config") or {})
 
-    @methods.method("aux.delegation_routes")
+    @methods.method("aux.delegation_routes", scoped=True)
     def validate(ctx, params):
-        with scoped_home(profile_home_param(params)):
-            return {"block": clean_routes(params["backend"], params["block"], params["current"])}
+        return {"block": clean_routes(params["backend"], params["block"], params["current"])}
 
     @methods.method("aux.delegation_backend")
     def select(ctx, params):

@@ -20,7 +20,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlparse
 
 from ..errors import InvalidParams, RpcError
-from ..home import profile_home_param, scoped_home
+from ..home import scoped_home
 from ..rpc import CallContext
 
 log = logging.getLogger("talaria_sidecar.plugin_oauth")
@@ -199,12 +199,10 @@ def discard(state: dict) -> None:
 
 
 def register(reg) -> None:
-    @reg.method("plugins.oauth_status")
+    @reg.method("plugins.oauth_status", scoped=True)
     def status_(ctx: CallContext, params: dict) -> dict:
-        with scoped_home(profile_home_param(params)):
-            return oauth_status()
+        return oauth_status()
 
-    @reg.method("plugins.oauth_logout")
+    @reg.method("plugins.oauth_logout", scoped=True)
     def logout_(ctx: CallContext, params: dict) -> dict:
-        with scoped_home(profile_home_param(params)):
-            return oauth_logout(str(params.get("key") or "").strip(), str(params.get("id") or "").strip())
+        return oauth_logout(str(params.get("key") or "").strip(), str(params.get("id") or "").strip())

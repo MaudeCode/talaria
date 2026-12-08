@@ -434,10 +434,9 @@ def register(registry_) -> None:
             except Exception as exc:  # noqa: BLE001 - the Agent's gateway errors become RPC conditions
                 raise _failure(exc) from exc
 
-    @registry_.method("connectors.available")
+    @registry_.method("connectors.available", scoped=True)
     def available_(ctx: CallContext, params: dict) -> dict:
-        with scoped_home(profile_home_param(params)):
-            return {"available": available()}
+        return {"available": available()}
 
     @registry_.method("connectors.catalog")
     def catalog_(ctx: CallContext, params: dict) -> dict:

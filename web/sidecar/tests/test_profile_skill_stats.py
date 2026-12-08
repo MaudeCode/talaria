@@ -23,7 +23,7 @@ class _Registry:
     def __init__(self) -> None:
         self.methods: dict = {}
 
-    def method(self, name: str, *, requires_agent: bool = True):
+    def method(self, name: str, **_):
         def wrap(fn):
             self.methods[name] = fn
             return fn

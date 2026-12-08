@@ -176,24 +176,21 @@ def transcribe(audio_b64: str, suffix: str) -> dict:
 
 
 def register(registry) -> None:
-    @registry.method("stt.capability")
+    @registry.method("stt.capability", scoped=True)
     def capability_(ctx: CallContext, params: dict) -> dict:
-        with scoped_home(profile_home_param(params)):
-            available, provider = capability()
-            streaming = available and streaming_available()
+        available, provider = capability()
+        streaming = available and streaming_available()
         # Only the local engine has anything resident to load; the Agent's warmer no-ops every other provider.
         warm_supported = bool(available) and provider == "local"
         return {"available": bool(available), "provider": provider, "streaming": bool(streaming), "warm_supported": warm_supported}
 
-    @registry.method("stt.warm")
+    @registry.method("stt.warm", scoped=True)
     def warm_(ctx: CallContext, params: dict) -> dict:
-        with scoped_home(profile_home_param(params)):
-            return warm()
+        return warm()
 
-    @registry.method("stt.transcribe")
+    @registry.method("stt.transcribe", scoped=True)
     def transcribe_(ctx: CallContext, params: dict) -> dict:
-        with scoped_home(profile_home_param(params)):
-            return transcribe(str(params.get("audio_b64") or ""), str(params.get("suffix") or ".webm"))
+        return transcribe(str(params.get("audio_b64") or ""), str(params.get("suffix") or ".webm"))
 
     @registry.method("stt.stream")
     def stream_(ctx: CallContext, params: dict) -> dict:

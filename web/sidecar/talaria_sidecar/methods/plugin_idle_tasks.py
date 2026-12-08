@@ -12,7 +12,6 @@ from __future__ import annotations
 import math
 
 from ..errors import InvalidParams, RpcError
-from ..home import profile_home_param, scoped_home
 from ..rpc import CallContext
 
 MAX_TASKS = 200
@@ -107,12 +106,10 @@ def set_paused(key: str, task: str, paused) -> dict:
 
 
 def register(reg) -> None:
-    @reg.method("plugins.idle_tasks")
+    @reg.method("plugins.idle_tasks", scoped=True)
     def list_(ctx: CallContext, params: dict) -> dict:
-        with scoped_home(profile_home_param(params)):
-            return idle_tasks()
+        return idle_tasks()
 
-    @reg.method("plugins.idle_task_set_paused")
+    @reg.method("plugins.idle_task_set_paused", scoped=True)
     def set_paused_(ctx: CallContext, params: dict) -> dict:
-        with scoped_home(profile_home_param(params)):
-            return set_paused(str(params.get("key") or "").strip(), str(params.get("task") or "").strip(), params.get("paused"))
+        return set_paused(str(params.get("key") or "").strip(), str(params.get("task") or "").strip(), params.get("paused"))

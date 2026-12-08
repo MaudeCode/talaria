@@ -180,8 +180,9 @@ def test_every_namespace_answers_with_contract_shapes(sidecar: SidecarProcess, h
 @requires_agent
 def test_error_conditions_are_typed(handshaken: SidecarProcess, hermes_home: pathlib.Path) -> None:
     home = str(hermes_home)
-    message, _ = handshaken.call("providers.resolve_runtime", {"profile_home": home, "requested": "anthropic"})
-    assert message["error"]["data"]["condition"] == "credential_missing"
+    message, _ = handshaken.call("chat.start", {"profile_home": home, "session_id": "sess-typed", "stream_id": "st-typed", "user_message": "hi",
+                                                "workspace": home, "conversation_history": [], "model": "claude-sonnet-4-5", "model_provider": "anthropic"})
+    assert message["error"]["data"]["condition"] == "credential_missing", message
     message, _ = handshaken.call("kanban.task", {"profile_home": home, "task_id": "t_missing"})
     assert message["error"]["data"]["condition"] == "not_found"
     # Delete resolves the id through the store like the predecessor (a traversal-shaped id is simply not found);
@@ -288,9 +289,9 @@ def test_profile_reads_fail_closed_without_a_yaml_parser(tmp_path: pathlib.Path,
     monkeypatch.setitem(sys.modules, "hermes_yaml", None)
     monkeypatch.setitem(sys.modules, "yaml", None)
     assert profiles.disabled_skill_names(tmp_path) == set()  # absent files need no parser
-    (tmp_path / "config.yaml").write_text("skills:\n  disabled: [alpha]\nterminal:\n  cwd: /work\n", encoding="utf-8")
+    (tmp_path / "config.yaml").write_text("skills:\n  disabled: [alpha]\n", encoding="utf-8")
     (tmp_path / "profile.yaml").write_text("visible: false\n", encoding="utf-8")
-    for read in (profiles.disabled_skill_names, profiles._visible, lambda home: profiles.runtime_env(home, set())):
+    for read in (profiles.disabled_skill_names, profiles._visible):
         with pytest.raises(RpcError) as error:
             read(tmp_path)
         assert error.value.data["condition"] == "yaml_unavailable"

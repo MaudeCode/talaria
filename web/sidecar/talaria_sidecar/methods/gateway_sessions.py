@@ -6,7 +6,7 @@ Each call owns its connection and subscription; cancellation only detaches it.
 from __future__ import annotations
 
 import asyncio
-from contextlib import asynccontextmanager, closing, suppress
+from contextlib import asynccontextmanager, suppress
 from functools import lru_cache
 import json
 from pathlib import Path
@@ -16,7 +16,7 @@ import time
 
 from ..errors import InvalidParams
 from ..context_detail import prompt_cache_deadline
-from ..home import profile_home_param, scoped_home
+from ..home import open_state_db_readonly, profile_home_param, scoped_home
 from .commands import RELOAD_USAGE, reload_request
 from .connectors import snapshot_view
 
@@ -120,8 +120,7 @@ def _control_refusal(home: Path, sid: str) -> str | None:
     deadline = time.monotonic() + _STATE_BUSY_BUDGET
     while True:
         try:
-            with closing(sqlite3.connect((home / "state.db").as_uri() + "?mode=ro", uri=True,
-                                         timeout=min(.5, _STATE_BUSY_BUDGET))) as db:
+            with open_state_db_readonly(home / "state.db", timeout=min(.5, _STATE_BUSY_BUDGET)) as db:
                 payloads = [raw for (raw,) in db.execute("""SELECT payload_json FROM session_admissions
                     WHERE target_session_id=? AND status IN ('queued', 'started')""", (sid,))]
             break
@@ -1027,7 +1026,7 @@ async def _attached(ctx, params: dict, home: Path, discovery, *, stored: bool) -
 
 def _admission_for(home: Path, sid: str, request_id: str) -> str | None:
     """The owner's admission already holding this submission identity in its session, read-only. Raises when unreadable."""
-    with closing(sqlite3.connect((home / "state.db").as_uri() + "?mode=ro", uri=True, timeout=_STATE_BUSY_BUDGET)) as db:
+    with open_state_db_readonly(home / "state.db", timeout=_STATE_BUSY_BUDGET) as db:
         row = db.execute("SELECT admission_id FROM session_admissions WHERE target_session_id=? AND request_id=?",
                          (sid, request_id)).fetchone()
     return row[0] if row else None

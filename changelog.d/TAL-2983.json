@@ -1,0 +1,1 @@
+{"skip": "Internal sidecar cleanup: removes RPC methods the Web server never calls and folds repeated handler setup into shared helpers; nothing user-visible changes."}

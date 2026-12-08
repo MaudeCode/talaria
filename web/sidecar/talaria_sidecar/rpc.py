@@ -19,6 +19,7 @@ on stdout and waits for the server's reply on stdin. It times out, and closing t
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import logging
 import os
@@ -28,6 +29,7 @@ import time
 import sys
 import threading
 import traceback
+from datetime import date, datetime, timezone
 from typing import Any, Callable
 
 from .redaction import RedactionPolicy
@@ -47,6 +49,25 @@ from .errors import (
 log = logging.getLogger("talaria_sidecar.rpc")
 
 Handler = Callable[["CallContext", dict], Any]
+
+
+def plain(value: Any) -> Any:
+    """JSON-safe projection of Agent objects (dataclasses, namespaces, sets); aware times in UTC ``Z`` form."""
+    if dataclasses.is_dataclass(value) and not isinstance(value, type):
+        return {k: plain(v) for k, v in dataclasses.asdict(value).items()}
+    if isinstance(value, dict):
+        return {str(k): plain(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple, set, frozenset)):
+        return [plain(v) for v in value]
+    if isinstance(value, (str, int, float, bool)) or value is None:
+        return value
+    if isinstance(value, datetime) and value.tzinfo is not None:
+        return value.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+    if isinstance(value, date):
+        return value.isoformat()
+    if hasattr(value, "__dict__"):
+        return {k: plain(v) for k, v in vars(value).items() if not k.startswith("_")}
+    return str(value)
 
 DEFAULT_MAX_CALLS = 64
 SERVER_CALL_TIMEOUT = 30.0
@@ -474,7 +495,7 @@ class RpcServer:
             deadline = time.monotonic() + 5
             while time.monotonic() < deadline:
                 with self._active_lock:
-                    terminal_reply = any(ctx.method in {"runtime.shutdown", "runtime.handshake"} for ctx in self._active.values())
+                    terminal_reply = any(ctx.method == "runtime.handshake" for ctx in self._active.values())
                 if not terminal_reply:
                     break
                 threading.Event().wait(.01)

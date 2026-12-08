@@ -26,6 +26,7 @@ import importlib
 import json
 import logging
 import os
+import sqlite3
 import sys
 import threading
 from pathlib import Path
@@ -225,6 +226,20 @@ def _terminal_scope(home: Path, stamp: tuple | None = None):
         yield
     finally:
         scope.reset_terminal_scope(token)
+
+
+def required_text(params: dict, key: str, message: str | None = None) -> str:
+    """``params[key]`` as stripped text; ``message`` (default "<key> is required") when it is missing or blank."""
+    value = str(params.get(key) or "").strip()
+    if not value:
+        raise InvalidParams(message or f"{key} is required")
+    return value
+
+
+def open_state_db_readonly(path: Path, timeout: float = 5.0) -> contextlib.closing[sqlite3.Connection]:
+    """A read-only connection to ``path`` that closes on exit. Opening SessionDB would run its schema writer, and a
+    read never creates the file. ``as_uri`` percent-encodes the path, so a ``%`` or ``#`` cannot re-address it."""
+    return contextlib.closing(sqlite3.connect(f"{Path(path).resolve().as_uri()}?mode=ro", uri=True, timeout=timeout))
 
 
 def profile_home_param(params: dict, key: str = "profile_home") -> Path:

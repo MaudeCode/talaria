@@ -86,7 +86,6 @@ def test_standalone_resumes_native_guest_handoffs(tmp_path, scenario):
             assert "anon_fixture" not in json.dumps(result) and "access_token" not in json.dumps(result)
         peer.result("runtime.handshake", {"rpc_version": SIDECAR_RPC_VERSION})
         assert peer.result("probe.native_start", {"construct": scenario == "retained"})["worker_alive"]
-        peer.result("runtime.shutdown")
     finally:
         assert peer.close() == 0, peer.stderr_lines[-10:]
         if scenario == "eof_retained":
