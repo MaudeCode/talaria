@@ -49,6 +49,13 @@ describe('workspace checkpoints through the Agent (TAL-913)', () => {
     expect(sidecar.calls).toEqual([{ method: 'checkpoints.list', params: { profile_home: expect.any(String) as unknown, workspace: ws } }])
   })
 
+  it('shows each checkpoint in its own offset, a negative sub-hour one included (TAL-2974)', async () => {
+    const stamps = ['2026-10-12T09:30:15-00:30', '2026-10-12T09:30:15+00:30', '2026-10-12T09:30:15-05:00', '2026-10-12T09:30:15+05:30']
+    sidecar.respond('checkpoints.list', () => ({ checkpoints: stamps.map((timestamp) => ({ hash: HASH, short_hash: 'd7ead93', timestamp, reason: 'r', files_changed: 1, insertions: 0, deletions: 0 })), store: STORE }))
+    const { checkpoints } = await json(await s.get(`/api/rollback/list?workspace=${encodeURIComponent(ws)}`)) as { checkpoints: Json[] }
+    expect(checkpoints.map((c) => [c.date, c.date_display])).toEqual(stamps.map((stamp) => [stamp, '2026-10-12 09:30']))
+  })
+
   it('diffs a checkpoint against the workspace and names every changed file', async () => {
     const res = await s.get(`/api/rollback/diff?workspace=${encodeURIComponent(ws)}&id=${HASH}`)
     expect(res.status).toBe(200)
