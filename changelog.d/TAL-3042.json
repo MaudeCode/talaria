@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "A reply no longer turns into \"No final answer\" after the chat's context is compacted.",
+      "highlight": false,
+      "components": [
+        "web"
+      ]
+    }
+  ]
+}
