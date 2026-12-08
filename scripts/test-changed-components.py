@@ -638,6 +638,9 @@ class RealDiffTests(unittest.TestCase):
         self.assertEqual(self.classify(other, head, "--merge-base"), {"web_sidecar", "web_frontend"})
         self.assertEqual(self.classify(head, head), ALL)
         self.assertEqual(self.classify("0" * 40, head), ALL)
+        # A base the checkout lacks selects every suite, so CI's classifier checks out the full history.
+        ci = (SCRIPT.parents[1] / ".github/workflows/ci.yml").read_text()
+        self.assertRegex(routing.workflow_parts(ci)[("job", "changes")], r"\n +fetch-depth: 0\n")
         self.assertEqual(self.classify("--output=should-not-exist", head), ALL)
         self.assertFalse((self.root / "should-not-exist").exists())
         self.write("scripts/new-unknown-tool.py", "unknown shared tooling\n")

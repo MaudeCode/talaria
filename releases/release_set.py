@@ -1,25 +1,21 @@
-#!/usr/bin/env python3
 """Validate release receipts; never turn an unverified plan into a release.
 
 The trusted workflow supplies receipts after its gates pass. This module checks
 their consistency, not the authenticity of arbitrary JSON supplied by a caller.
 """
 
-import argparse
 import base64
 import hashlib
 import json
 from pathlib import Path
 
-from jsonschema import Draft202012Validator, ValidationError
+from jsonschema import Draft202012Validator
 
 
 SCHEMA = json.loads(Path(__file__).with_name("release-set.schema.json").read_text())
 Draft202012Validator.check_schema(SCHEMA)
 VALIDATOR = Draft202012Validator(SCHEMA)
 COMPONENTS = ("app", "web", "relay")
-# Sets published before TAL-2828 also carry "currentContracts", "previousAppContracts" and "agentCompatibility"
-# receipts, and before TAL-2396 a "mainCI" one; they are still valid evidence, but a release no longer runs those gates.
 PUBLISH_GATES = {"app": "uploadApp", "web": "publishWeb", "relay": "deployRelay"}
 # The Relay release also builds and publishes the feedback bridge image, tagged with Relay's plain version.
 BRIDGE_IMAGE = "ghcr.io/maudecode/talaria-feedback-bridge"
@@ -121,25 +117,3 @@ def validate(document, previous=None):
     if document["notes"]["combined"] != combined:
         raise ValueError("combined notes must contain the exact component notes")
     return changed
-
-
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("manifest", type=Path)
-    parser.add_argument("--previous", type=Path)
-    parser.add_argument("--output", type=Path, help="Write validated JSON; refuse to overwrite an existing manifest.")
-    args = parser.parse_args()
-    try:
-        document = json.loads(args.manifest.read_text())
-        previous = json.loads(args.previous.read_text()) if args.previous else None
-        changed = validate(document, previous)
-        if args.output:
-            with args.output.open("x") as stream:
-                stream.write(json.dumps(document, indent=2) + "\n")
-    except (ValueError, OSError, ValidationError) as error:
-        parser.exit(1, f"release set rejected: {error}\n")
-    print(f"Validated {document['status']} {document['releaseSet']}: {', '.join(changed)} changed")
-
-
-if __name__ == "__main__":
-    main()

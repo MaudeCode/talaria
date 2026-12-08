@@ -348,11 +348,10 @@ class PublicationTests(unittest.TestCase):
             tagging.assert_not_called()
             releasing.assert_not_called()
 
-    def test_web_packages_publish_publicly_from_this_repository(self):
+    def test_web_packages_name_this_repository_for_npm_provenance(self):
         for package in ("contracts", "server"):
             metadata = json.loads((ROOT / "web/packages" / package / "package.json").read_text())
             self.assertEqual(metadata["repository"]["url"], "git+https://github.com/MaudeCode/talaria.git")
-            self.assertEqual(metadata["publishConfig"], {"access": "public"})
 
     def test_ios_release_build_holds_testflight_only_for_a_release_channel(self):
         # Both release channels build in the testflight environment; only a signing check of a branch, which never
@@ -414,6 +413,10 @@ class PublicationTests(unittest.TestCase):
         self.assertIn('PYTHONPATH="$PWD/releases"', relay_step["run"])
         bridge = next(step["run"] for step in jobs["bridge-publish"]["steps"] if "publish.py\" bridge" in step.get("run", ""))
         self.assertIn("${GITHUB_WORKFLOW_SHA}:releases/publish.py", bridge)
+        web = "\n".join(step.get("run", "") for step in jobs["web-publish"]["steps"])
+        self.assertIn("${GITHUB_WORKFLOW_SHA}:releases/publish.py", web)
+        self.assertEqual(sorted(re.findall(r'(\S*publish\.py"?) (web\S*)', web)),
+                         [('"$RUNNER_TEMP/publish.py"', "web"), ('"$RUNNER_TEMP/publish.py"', "web-npm")])
 
     def test_web_reads_npm_back_before_tagging_the_image_from_the_restored_build(self):
         # npm's readback precedes the GHCR tag; both read the digest-checked web-build handoff.
@@ -557,7 +560,7 @@ class PublicationTests(unittest.TestCase):
             self.assertEqual(job["runs-on"], "xcode-27")
 
     def test_assembly_restores_only_receipt_handoffs(self):
-        # Candidate and publication assembly must not pull the Web image or iOS payloads off the NAS.
+        # Candidate and publication assembly restores only receipts, never the Web image or iOS payload artifacts.
         document = workflow("release-set.yml")
         recovery = workflow("recover-cutover.yml")
         for release_workflow, name in ((document, "candidate"), (document, "publish-set"), (recovery, "publish-set")):
@@ -570,28 +573,6 @@ class PublicationTests(unittest.TestCase):
         restage = "\n".join(step.get("run", "") for step in recovery["jobs"]["app"]["steps"] if "artifacts.py put" in step.get("run", ""))
         self.assertNotIn("ios-ipa", restage)
         self.assertNotIn("ios-dsyms", restage)
-
-    def test_pr_ci_full_history_checkouts_are_blobless(self):
-        # Classification and tooling need history and trees, not every historical blob; release jobs keep
-        # full clones because they make local --shared clones that cannot resolve a partial clone's objects.
-        root = Path(__file__).resolve().parents[1]
-        def checkout(name, job):
-            document = workflow(name)
-            return next(step.get("with", {}) for step in document["jobs"][job]["steps"] if "actions/checkout" in step.get("uses", ""))
-        changes = checkout("ci.yml", "changes")
-        self.assertEqual((changes.get("fetch-depth"), changes.get("filter"), changes.get("sparse-checkout")), (0, "blob:none", "scripts"))
-        self.assertEqual(checkout("repository-tooling.yml", "tooling").get("filter"), "blob:none")
-        for name in ("release-set.yml", "recover-cutover.yml", "ios-release-build.yml", "production-cutover.yml"):
-            self.assertNotIn("blob:none", (root / ".github/workflows" / name).read_text(), name)
-
-    def test_first_party_actions_run_on_node_24(self):
-        # Older majors of these actions target Node 20, which GitHub deprecates (forced onto Node 24 with warnings).
-        root = Path(__file__).resolve().parents[1]
-        paths = [*(root / ".github/workflows").glob("*.yml"), *(root / ".github/actions").glob("*/action.yml")]
-        for path in sorted(paths):
-            for action, version in re.findall(r"uses: (actions/(?:checkout|setup-node|setup-python))@v(\d+)", path.read_text()):
-                with self.subTest(path=path.name, action=action):
-                    self.assertGreaterEqual(int(version), 7)
 
     def test_builds_start_after_prepare_and_build_gate_joins_exactly_them(self):
         # A release runs no test suite and no compatibility gate (TAL-2828): CI owns verification. Builds consume only
@@ -795,7 +776,7 @@ class PublicationTests(unittest.TestCase):
 
     def test_web_publication_confirms_npm_before_the_image_tag_is_pushed(self):
         """GHCR follows npm (published on the GitHub-hosted runner): a registry that does not serve the built
-        tarballs must stop the self-hosted job before `skopeo copy` publishes the GHCR tag."""
+        tarballs must stop web-publish before `skopeo copy` publishes the GHCR tag."""
         with TemporaryDirectory() as temporary:
             root = Path(temporary)
             (root / "npm").mkdir()

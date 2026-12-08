@@ -144,20 +144,13 @@ def prepare(args):
     plan = resolve(ROOT, request, previous)
     plan["releaseTag"] = release_tag(args.release_tag, plan) if args.release_tag else None
     plan["dryRun"] = args.dry_run
-    if previous:
-        plan["previousAppSource"] = previous["components"]["app"]["sourceRevision"]
-    else:
-        plan["previousAppSource"] = subprocess.check_output([
-            "python3", str(ROOT / "app/ci/release_notes.py"), "previous-published", "--repo", REPOSITORY,
-            "--target", source, "--version", plan["components"]["app"]["version"], "--require-latest",
-        ], cwd=ROOT, text=True).strip()
-    if not re.fullmatch(r"[a-f0-9]{40}", plan["previousAppSource"]):
-        raise ValueError("previous App publication lacks immutable source provenance")
+    # require_latest_predecessor refuses an empty previous once any release set is published.
+    plan["previousAppSource"] = previous["components"]["app"]["sourceRevision"]
     for name, component in plan["components"].items():
         notes = args.output / "notes" / name
         notes.mkdir(parents=True, exist_ok=True)
         if plan["changed"][name]:
-            base = previous["components"][name]["sourceRevision"] if previous else plan["previousAppSource"]
+            base = previous["components"][name]["sourceRevision"]
             subprocess.run([
                 "python3", str(ROOT / "app/ci/release_notes.py"), "generate", "--component", name,
                 "--previous", base, "--target", component["sourceRevision"], "--version", component["version"],
