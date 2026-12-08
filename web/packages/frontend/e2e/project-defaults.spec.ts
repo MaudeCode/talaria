@@ -17,13 +17,13 @@ const serverProject = async (page: Page, id: string) => ((await (await page.requ
 async function boundProject(page: Page, testInfo: TestInfo, id: number, { saveDefaults = false } = {}) {
   const suffix = `${testInfo.project.name}-${String(id)}`
   const projectId = String(id + (testInfo.project.name === 'mobile' ? 0 : 1))
-  const projects = new ProjectStore(new JsonDocuments(openServerState()), () => [])
+  const projects = new ProjectStore(new JsonDocuments(openServerState()))
   await projects.mutate((rows) => {
     const project = { project_id: projectId, name: `Bound ${suffix}`, profile: 'default' }
     const at = rows.findIndex((row) => row.project_id === projectId)
     if (at === -1) rows.push(project)
     else rows[at] = project
-  }, { migrate: false })
+  })
   const home = ((await (await page.request.get('/api/workspaces')).json()) as { workspaces: { path: string }[] }).workspaces[0]!.path
   const add = async (name: string, path: string) => {
     const res = await page.request.post('/api/workspaces/add', { data: { path, name, create: true } })

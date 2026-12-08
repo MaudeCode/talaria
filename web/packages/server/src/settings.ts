@@ -27,24 +27,24 @@ const PERSISTED_SPEECH_KEYS_FIELD = 'persisted_speech_keys'
  */
 const CHOSEN_ONLY_KEYS = new Set([...SETTINGS_SPEECH_KEYS, 'language'])
 /**
- * TAL-2148: the busy hint and load-on-scroll were always on while their stored switches (written with every save)
- * defaulted off, so a `false` stored before they worked carries no choice. TAL-1763 also turns streamed fade on
- * once, even for documents already migrated by TAL-2148. Each marker preserves choices saved after its flip.
+ * Stored keys dropped on read, so the next save removes them. `default_model` is the Agent's, read live. TAL-2852: the
+ * pre-rewrite voice mode keys, last written by web-v1.27.0; Talk mode reads `talk` from the Agent config and
+ * `hide_composer_voice_mode`. TAL-2998: the opt-in and default-on markers, which only `stableCompatMarkers` writes.
  */
-const DEFAULT_ON_MIGRATIONS = {
-  chat_switches_migrated: ['show_busy_placeholder_hint', 'session_endless_scroll'],
-  stream_fade_migrated: ['fade_text_effect'],
-} as const
-// TAL-2852: the pre-rewrite voice mode keys; Talk mode reads `talk` from the Agent config and `hide_composer_voice_mode`.
-const LEGACY_DROP_KEYS = new Set(['assistant_language', 'bubble_layout', 'default_model', 'activity_feed_expanded_default', 'simplified_tool_calling', 'voice_mode_button', 'voice_continuous', 'voice_silence_ms'])
+const LEGACY_DROP_KEYS = new Set(['default_model', 'voice_mode_button', 'voice_continuous', 'voice_silence_ms', 'virtualize_transcript_optin', 'chat_switches_migrated', 'stream_fade_migrated'])
+/**
+ * TAL-2998: Stable web-v1.27 resets `virtualize_transcript` without its opt-in marker and turns the busy hint,
+ * load-on-scroll and streamed fade on without their default-on markers, so every save keeps writing them for a switch
+ * back to Stable (TAL-343). This server never reads them; delete this once no Stable release reads them.
+ */
+function stableCompatMarkers(settings: Settings): Settings {
+  return { virtualize_transcript_optin: settings.virtualize_transcript === true, chat_switches_migrated: true, stream_fade_migrated: true }
+}
 export const SETTINGS_THEME_VALUES = new Set(['light', 'dark', 'system'])
 export const SETTINGS_SKIN_VALUES = new Set([
   'default', 'ares', 'mono', 'graphite', 'slate', 'poseidon', 'sisyphus', 'charizard', 'sienna', 'catppuccin', 'nous',
   'geist-contrast', 'zeus', 'verdigris', 'neon-soft', 'neon-paint',
 ])
-const LEGACY_THEME_MAP: Record<string, [string, string]> = {
-  slate: ['dark', 'slate'], solarized: ['dark', 'poseidon'], monokai: ['dark', 'sisyphus'], nord: ['dark', 'slate'], oled: ['dark', 'default'],
-}
 
 /** TAL-2159: whether any outside source is listed; the gateway live stream runs only then. */
 export function outsideSourcesShown(settings: Settings): boolean {
@@ -70,7 +70,6 @@ export function settingsDefaults(opts: { defaultWorkspace: string; botName: stri
     show_busy_placeholder_hint: true,
     new_chat_on_workspace_switch: false,
     virtualize_transcript: false,
-    virtualize_transcript_optin: false,
     show_tps: false,
     fade_text_effect: true,
     // TAL-2331, TAL-2341: the Settings › Chat › Tool calls switches and the Live Activity's.
@@ -166,7 +165,7 @@ export function settingsDefaults(opts: { defaultWorkspace: string; botName: stri
 }
 
 const ENUM_VALUES: Record<string, Set<string>> = {
-  // TAL-2160: `shift+enter` sent like `enter`; a stored one reads as `enter` and new writes of it are refused.
+  // TAL-2160: `shift+enter` sent like `enter`, so new writes of it are refused.
   send_key: new Set(['enter', 'ctrl+enter']),
   sidebar_density: new Set(['compact', 'detailed']),
   quota_chip_window: new Set(QuotaChipWindowSchema.options),
@@ -270,13 +269,7 @@ export function pyBool(v: unknown): boolean {
 function normalizeAppearance(theme: unknown, skin: unknown): [string, string] {
   const rawTheme = typeof theme === 'string' ? theme.trim().toLowerCase() : ''
   const rawSkin = typeof skin === 'string' ? skin.trim().toLowerCase() : ''
-  let nextTheme: string
-  let legacySkin: string
-  const legacy = LEGACY_THEME_MAP[rawTheme]
-  if (legacy) [nextTheme, legacySkin] = legacy
-  else if (SETTINGS_THEME_VALUES.has(rawTheme)) [nextTheme, legacySkin] = [rawTheme, 'default']
-  else [nextTheme, legacySkin] = ['dark', 'default']
-  return [nextTheme, SETTINGS_SKIN_VALUES.has(rawSkin) ? rawSkin : legacySkin]
+  return [SETTINGS_THEME_VALUES.has(rawTheme) ? rawTheme : 'dark', SETTINGS_SKIN_VALUES.has(rawSkin) ? rawSkin : 'default']
 }
 
 export function coerceProviderCostBudget(value: unknown): number | null {
@@ -519,25 +512,9 @@ export class SettingsStore {
 
   private fromRaw(stored: Settings, modelDefaults = true): Settings {
     const settings = this.defaults()
-    if (!('worklog_details_expanded_default' in stored) && 'activity_feed_expanded_default' in stored) {
-      settings.worklog_details_expanded_default = pyBool(stored.activity_feed_expanded_default)
-    }
     for (const [k, v] of Object.entries(stored)) {
       if (LEGACY_DROP_KEYS.has(k) || k === PERSISTED_SPEECH_KEYS_FIELD) continue
       settings[k] = v
-    }
-    if (!('default_message_mode' in stored) && 'busy_input_mode' in stored) settings.default_message_mode = stored.busy_input_mode
-    delete settings.busy_input_mode
-    if (settings.send_key === 'shift+enter') settings.send_key = 'enter'
-    // TAL-2159: `show_cli_sessions` once also listed messaging and Claude Code chats. A store saved before
-    // `show_messaging_sessions` existed with it off keeps both hidden; the next save stores the split.
-    if ('show_cli_sessions' in stored && !pyBool(stored.show_cli_sessions) && !('show_messaging_sessions' in stored)) {
-      settings.show_messaging_sessions = false
-      settings.show_claude_code_sessions = false
-    }
-    if (!pyBool(stored.virtualize_transcript_optin)) settings.virtualize_transcript = false
-    for (const [marker, keys] of Object.entries(DEFAULT_ON_MIGRATIONS)) {
-      if (stored[marker] !== true) for (const key of keys) settings[key] = true
     }
     settings.trusted_link_hosts = normalizeTrustedLinkHosts(settings.trusted_link_hosts)
     settings.sidebar_quota_sources = normalizeSidebarQuotaSources(settings.sidebar_quota_sources)
@@ -568,7 +545,7 @@ export class SettingsStore {
     const persisted: Settings = {}
     for (const [k, v] of Object.entries(settings)) if (k !== 'default_model' && k !== PERSISTED_SPEECH_KEYS_FIELD) persisted[k] = v
     for (const key of CHOSEN_ONLY_KEYS) if (!chosenKeys.has(key)) Reflect.deleteProperty(persisted, key)
-    return persisted
+    return { ...persisted, ...stableCompatMarkers(persisted) }
   }
 
   private async writeSettings(persisted: Settings, expected: string | null): Promise<void> {
@@ -618,8 +595,6 @@ export class SettingsStore {
 
       let pendingTheme = current.theme
       let pendingSkin = current.skin
-      let themeExplicit = false
-      let skinExplicit = false
       let passwordChanged = false
       if (newPasswordHash !== null) {
         current.password_hash = newPasswordHash
@@ -655,11 +630,11 @@ export class SettingsStore {
         if (k === 'group_discussion_restart_baseline') { current[k] = v; continue }
         if (k === 'dashboard_plugins' || !allowed.has(k)) continue
         if (k === 'theme') {
-          if (typeof v === 'string' && v.trim()) { pendingTheme = v; themeExplicit = true }
+          if (typeof v === 'string' && v.trim()) pendingTheme = v
           continue
         }
         if (k === 'skin') {
-          if (typeof v === 'string' && v.trim()) { pendingSkin = v; skinExplicit = true }
+          if (typeof v === 'string' && v.trim()) pendingSkin = v
           continue
         }
         const enumValues = ENUM_VALUES[k]
@@ -717,15 +692,7 @@ export class SettingsStore {
         current[k] = v
         if (CHOSEN_ONLY_KEYS.has(k)) appliedChosenKeys.add(k)
       }
-      // An explicit toggle records the opt-in marker so `fromRaw` keeps it on after a reload.
-      if ('virtualize_transcript' in settings) current.virtualize_transcript_optin = current.virtualize_transcript
-      for (const marker of Object.keys(DEFAULT_ON_MIGRATIONS)) current[marker] = true
-      let skinValue = pendingSkin
-      if (themeExplicit && !skinExplicit) {
-        const rawTheme = typeof pendingTheme === 'string' ? pendingTheme.trim().toLowerCase() : ''
-        if (!SETTINGS_THEME_VALUES.has(rawTheme)) skinValue = null
-      }
-      ;[current.theme, current.skin] = normalizeAppearance(pendingTheme, skinValue)
+      ;[current.theme, current.skin] = normalizeAppearance(pendingTheme, pendingSkin)
       current.default_workspace = resolveDefaultWorkspace(typeof current.default_workspace === 'string' ? current.default_workspace : null, { env: this.env, stateDir: this.stateDir })
       const chosenKeys = new Set([...storedChosenKeys, ...appliedChosenKeys])
       try { await this.writeSettings(this.payloadForWrite(current, chosenKeys), record?.revision ?? null) }

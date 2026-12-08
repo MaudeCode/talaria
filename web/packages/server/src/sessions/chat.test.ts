@@ -1358,7 +1358,7 @@ describe('chat turns through the sidecar', () => {
     }
   })
 
-  it('ships one canonical tool-call id on live, replayed and pre-change journal tool frames', async () => {
+  it('ships one canonical tool-call id on live and replayed tool frames', async () => {
     const sid = await newSession(s)
     sidecar.respond('chat.start', (params, emit) => {
       // Two same-name calls that finish in reverse order.
@@ -1399,25 +1399,6 @@ describe('chat turns through the sidecar', () => {
     expect(readFileSync(journalPath, 'utf8')).not.toContain('"tid"')
     const replayed = tools(await s.sse(`/api/chat/stream?stream_id=${streamId}&after_seq=0`, (f) => f.event === 'stream_end'))
     expect(pairs(replayed)).toEqual(expected)
-
-    // A journal written before the public id carries the Agent's call id as `tid`.
-    const legacy = readFileSync(journalPath, 'utf8').trim().split('\n').map((l) => JSON.parse(l) as Json).map((row) => {
-      if (row.event !== 'tool' && row.event !== 'tool_complete') return row
-      const { id, ...payload } = row.payload as Json
-      return { ...row, payload: { ...payload, tid: str(id).startsWith('call_') ? id : '' } }
-    })
-    writeFileSync(journalPath, `${legacy.map((row) => JSON.stringify(row)).join('\n')}\n`)
-    const fromLegacy = tools(await s.sse(`/api/chat/stream?stream_id=${streamId}&after_seq=0`, (f) => f.event === 'stream_end'))
-    expect(pairs(fromLegacy).slice(0, 4)).toEqual(expected.slice(0, 4))
-    expect(fromLegacy.every((frame) => typeof frame.id === 'string' && frame.id !== '' && !('tid' in frame))).toBe(true)
-    // Its id-less rows pair across the run the way the live server pairs them, even when the cursor is past the start.
-    const [lc, ld] = [fromLegacy[4]?.id, fromLegacy[5]?.id]
-    expect(lc).not.toBe(ld)
-    const lf = fromLegacy[9]?.id
-    expect(pairs(fromLegacy).slice(4)).toEqual([[lc, null], [ld, null], [ld, 'D'], [lc, 'C'], ['call_e', null], [lf, null], ['call_e', 'E'], [lf, 'F']])
-    const startSeq = legacy.findIndex((row) => row.event === 'tool' && (row.payload as Json).tid === '' && ((row.payload as Json).args as Json).path === 'c') + 1
-    const tail = tools(await s.sse(`/api/chat/stream?stream_id=${streamId}&after_seq=${String(startSeq)}`, (f) => f.event === 'stream_end'))
-    expect(pairs(tail).slice(0, 3)).toEqual([[ld, null], [ld, 'D'], [lc, 'C']])
   })
 
   it('names a tool\'s minted id as the causal place of a steer the Agent took after it', async () => {

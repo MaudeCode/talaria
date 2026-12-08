@@ -69,8 +69,6 @@ it('bounds config reads across busy subscribers and refreshes reasoning on the h
 })
 
 const FRAME_TEXT = 'x'.repeat(2000)
-/** Tool output as a shell prints it: redaction scans one long identifier run (FRAME_TEXT) several times slower. */
-const TOOL_TEXT = 'tool output line '.repeat(118)
 const frameBytes = (i: number): number => Buffer.byteLength(`id: run:${String(i)}\nevent: token\ndata: ${JSON.stringify({ text: FRAME_TEXT })}\n\n`)
 
 /**
@@ -225,26 +223,11 @@ describe('event streams deliver past the old 4 MiB cut-off', () => {
     }
   })
 
-  /** A journal from before tool frames carried a public `id`: `pairs` tool calls, odd ones with the Agent's `tid`, even ones without. */
-  const legacyRun = async (runId: string, pairs: number): Promise<void> => {
-    const w = (await s.deps.journal.writer(sid, runId))
-    for (let k = 1; k <= pairs; k += 1) {
-      const tid = k % 2 ? `call-${String(k)}` : ''
-      await w.appendSseEvent('tool', { tid, name: `tool-${String(k % 5)}`, preview: TOOL_TEXT })
-      await w.appendSseEvent('tool_complete', { tid, name: `tool-${String(k % 5)}`, result: TOOL_TEXT })
-    }
-    await w.appendSseEvent('stream_end', {})
-    await w.close()
-  }
-
   // Rows parsed beyond what the replay has sent: the run-summary lookups' bounded tails (512 rows each) plus a 64 KiB page
-  // per reader. A legacy replay walks the journal twice (rows and tool pairing), so its sent rows count twice. How many rows
-  // reach the socket before the stall depends on the OS socket buffers, so they are subtracted out.
-  it.each([
-    { kind: 'token', runId: 'run-paged', write: async () => { (await run('run-paged', 6000)) }, readsPerRow: 1 },
-    { kind: 'pre-id tool', runId: 'run-legacy', write: async () => { (await legacyRun('run-legacy', 3000)) }, readsPerRow: 2 },
-  ])('a $kind replay to a paused reader parses the journal a page at a time rather than whole', async ({ runId, write, readsPerRow }) => {
-    await write()
+  // per reader. How many rows reach the socket before the stall depends on the OS socket buffers, so they are subtracted out.
+  it('a token replay to a paused reader parses the journal a page at a time rather than whole', async () => {
+    const runId = 'run-paged'
+    await run(runId, 6000)
     const parse = vi.spyOn(JSON, 'parse')
     const event = vi.spyOn(SseWriter.prototype, 'event')
     const stall = onStall()
@@ -252,25 +235,13 @@ describe('event streams deliver past the old 4 MiB cut-off', () => {
       const client = read(`${s.base}/api/chat/stream?stream_id=${runId}&replay=1`, true)
       await stall.writer()
       const parsedRows = parse.mock.calls.filter(([text]) => typeof text === 'string' && text.includes(`"run_id":"${runId}"`)).length
-      expect(parsedRows - readsPerRow * event.mock.calls.length).toBeLessThan(2500)
+      expect(parsedRows - event.mock.calls.length).toBeLessThan(2500)
       client.resume()
       expect(ids(await frames(client))).toEqual(expectedIds(runId, 6001))
     } finally {
       parse.mockRestore()
       event.mockRestore()
       stall.restore()
-    }
-  })
-
-  it('a pre-id tool journal replays each completion with its call\'s id', async () => {
-    await legacyRun('run-legacy-ids', 40)
-    const got = (await frames(read(`${s.base}/api/chat/stream?stream_id=run-legacy-ids&replay=1`))).filter((f) => f.event !== 'stream_end')
-    const toolIds = got.map((f) => (f.data as { id?: string }).id)
-    for (let k = 1; k <= 40; k += 1) {
-      const [call, done] = [got[2 * k - 2]!, got[2 * k - 1]!]
-      expect([call.event, done.event]).toEqual(['tool', 'tool_complete'])
-      expect(toolIds[2 * k - 1]).toBe(toolIds[2 * k - 2])
-      expect(toolIds[2 * k - 2]).toBe(k % 2 ? `call-${String(k)}` : `tool-${call.id ?? ''}`)
     }
   })
 

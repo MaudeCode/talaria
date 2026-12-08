@@ -317,13 +317,10 @@ describe('run-journal archival', () => {
   it('leaves the previous Stable a summary of every archived run', async () => {
     const journal = fixture()
     await writeRun(journal, 'session', 'run')
-    const size = fs.statSync(journal.pathFor('session', 'run')).size
-    const now = Date.now() / 1000
-    await sweep(journal, { now })
+    await sweep(journal)
     const legacy = JSON.parse(fs.readFileSync(join(journal.root(), 'session', 'run.summary.json'), 'utf8')) as Record<string, unknown>
-    expect(Object.keys(legacy)).toEqual(['session_id', 'run_id', 'stream_id', 'event_count', 'last_seq', 'last_event_id', 'terminal', 'terminal_state', 'last_event', 'journal_pruned', 'journal_pruned_at', 'original_size', 'original_mtime', 'archived'])
-    expect(legacy).toMatchObject({ session_id: 'session', run_id: 'run', last_seq: 3, terminal: true, journal_pruned: true, journal_pruned_at: now, original_size: size })
-    expect(legacy.original_mtime).toBeCloseTo(old, 3)
+    expect(Object.keys(legacy)).toEqual(['session_id', 'run_id', 'stream_id', 'event_count', 'last_seq', 'last_event_id', 'terminal', 'terminal_state', 'last_event', 'journal_pruned', 'archived'])
+    expect(legacy).toMatchObject({ session_id: 'session', run_id: 'run', last_seq: 3, terminal: true, journal_pruned: true })
     // This release reads the archive, not the summary.
     expect((await journal.findRunSummary('run'))?.journal_pruned).toBeUndefined()
   })

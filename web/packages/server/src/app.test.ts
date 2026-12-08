@@ -1151,7 +1151,7 @@ describe('orderly shutdown lands write-behind auth state', () => {
     s.deps.auth.persistWrite = async (file, text) => { await gate; await land(file, text) }
     const flushing = vi.spyOn(s.deps.auth, 'flushPersistence')
     try {
-      token = AuthStore.tokenFromCookieValue(s.deps.auth.createSession()) ?? ''
+      token = AuthStore.tokenFromCookieValue(s.deps.auth.createSession({ authType: 'password' })) ?? ''
       process.emit(signal, signal)
       // The shutdown has reached the auth step while the session write is held.
       await vi.waitFor(() => { expect(flushing).toHaveBeenCalled() })
@@ -1174,7 +1174,7 @@ describe('orderly shutdown lands write-behind auth state', () => {
     const s = await bootTestServer({ env: { TALARIA_WEB_PASSWORD: 'correct horse battery' }, signals: true })
     vi.spyOn(s.deps.hygiene, 'stop').mockRejectedValue(new Error('synthetic sweep failure'))
     try {
-      const token = AuthStore.tokenFromCookieValue(s.deps.auth.createSession()) ?? ''
+      const token = AuthStore.tokenFromCookieValue(s.deps.auth.createSession({ authType: 'password' })) ?? ''
       process.emit('SIGTERM', 'SIGTERM')
       process.emit('SIGTERM', 'SIGTERM')
       await vi.waitFor(() => { expect(exit).toHaveBeenCalledWith(1) })

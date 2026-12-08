@@ -61,7 +61,7 @@ it('reads a named profile, except another one from a login bound to its own', as
   const server = await boot(ROWS)
   expect((await server.get('/api/activity/summary?profile=work')).status).toBe(200)
   expect(states?.mock.lastCall?.[0]).toBe('work')
-  const bound = { cookie: `${server.deps.auth.cookieName()}=${server.deps.auth.createSession({ boundProfile: 'work' })}` }
+  const bound = { cookie: `${server.deps.auth.cookieName()}=${server.deps.auth.createSession({ authType: 'oidc', boundProfile: 'work' })}` }
   expect((await server.get('/api/activity/summary?profile=default', { headers: bound })).status).toBe(403)
   expect((await server.get('/api/activity/summary', { headers: bound })).status).toBe(200)
   expect(states?.mock.lastCall?.[0]).toBe('work')

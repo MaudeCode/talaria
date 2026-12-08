@@ -47,12 +47,6 @@ describe('load', () => {
     [{ theme: 'light', skin: 'mono' }, ['light', 'mono']],
     [{ theme: ' Light ', skin: 'MONO' }, ['light', 'mono']],
     [{ skin: 'mono' }, ['dark', 'mono']],
-    [{ theme: 'slate' }, ['dark', 'slate']],
-    [{ theme: 'slate', skin: 'nope' }, ['dark', 'slate']],
-    [{ theme: 'solarized' }, ['dark', 'poseidon']],
-    [{ theme: 'monokai' }, ['dark', 'sisyphus']],
-    [{ theme: 'nord' }, ['dark', 'slate']],
-    [{ theme: 'oled' }, ['dark', 'default']],
     [{ theme: 'weird', skin: 'nope' }, ['dark', 'default']],
   ])('stored appearance %j resolves to %j', async (stored, expected) => {
     write(stored)
@@ -68,26 +62,11 @@ describe('load', () => {
     expect(s.defaults()).not.toHaveProperty('hide_composer_quota_chip')
   })
 
-  it('reads a stored shift+enter send key as Enter and refuses new writes of it (TAL-2160)', async () => {
-    write({ send_key: 'shift+enter', onboarding_completed: true })
+  it('refuses new writes of a shift+enter send key (TAL-2160)', async () => {
     const s = store()
-    expect((await s.load()).send_key).toBe('enter')
     await s.save({ send_key: 'ctrl+enter' })
     expect((await s.save({ send_key: 'shift+enter' })).send_key).toBe('ctrl+enter')
     expect(onDisk().send_key).toBe('ctrl+enter')
-  })
-
-  it('applies the legacy-key migrations', async () => {
-    write({ activity_feed_expanded_default: 1, busy_input_mode: 'queue', simplified_tool_calling: false, assistant_language: 'fr', virtualize_transcript: true, onboarding_completed: true })
-    const s = (await store().load())
-    expect(s.worklog_details_expanded_default).toBe(true)
-    expect(s.default_message_mode).toBe('queue')
-    expect(s).not.toHaveProperty('busy_input_mode')
-    expect(s).not.toHaveProperty('assistant_language')
-    expect(s.simplified_tool_calling).toBe(true)
-    expect(s.virtualize_transcript).toBe(false)
-    write({ virtualize_transcript: true, virtualize_transcript_optin: true })
-    expect((await store().load()).virtualize_transcript).toBe(true)
   })
 
   it('shows terminal, desktop, messaging and Claude Code chats by default, and a stored value wins (TAL-2159)', async () => {
@@ -99,50 +78,9 @@ describe('load', () => {
     expect(shown(await store().load())).toEqual([true, false, false])
   })
 
-  it('keeps messaging and Claude Code chats hidden for a store saved with show_cli_sessions off before the split (TAL-2159)', async () => {
-    write({ show_cli_sessions: false, show_claude_code_sessions: true, onboarding_completed: true })
-    const s = store()
-    expect([(await s.load()).show_messaging_sessions, (await s.load()).show_claude_code_sessions]).toEqual([false, false])
-    // The next save stores the split, so turning one of them on afterwards sticks.
-    await s.save({ send_key: 'ctrl+enter' })
-    expect(onDisk()).toMatchObject({ show_cli_sessions: false, show_messaging_sessions: false, show_claude_code_sessions: false })
-    await s.save({ show_messaging_sessions: true })
-    expect((await s.load()).show_messaging_sessions).toBe(true)
-    // A store saved after the split keeps its own choice.
-    write({ show_cli_sessions: false, show_messaging_sessions: true, show_claude_code_sessions: true })
-    expect([(await store().load()).show_messaging_sessions, (await store().load()).show_claude_code_sessions]).toEqual([true, true])
-  })
-
   it('shows the busy hint, loads older messages and fades streamed text by default', async () => {
     const s = await store().load()
     expect([s.show_busy_placeholder_hint, s.session_endless_scroll, s.fade_text_effect]).toEqual([true, true, true])
-  })
-
-  it('reads a false stored before the busy hint and load-on-scroll worked as on, and keeps one saved after (TAL-2148)', async () => {
-    // Saves persisted every default, so an old document holds `false` for both switches without anyone choosing it.
-    write({ show_busy_placeholder_hint: false, session_endless_scroll: false, fade_text_effect: false, theme: 'light' })
-    const s = store()
-    const old = await s.load()
-    expect([old.show_busy_placeholder_hint, old.session_endless_scroll, old.fade_text_effect]).toEqual([true, true, true])
-    await s.save({ theme: 'dark' })
-    expect(onDisk()).toMatchObject({ show_busy_placeholder_hint: true, session_endless_scroll: true })
-    await s.save({ show_busy_placeholder_hint: false, session_endless_scroll: false })
-    const restarted = await store().load()
-    expect([restarted.show_busy_placeholder_hint, restarted.session_endless_scroll]).toEqual([false, false])
-    // A document written after the migration ran keeps its choice across restarts.
-    write(onDisk())
-    expect((await store().load()).session_endless_scroll).toBe(false)
-  })
-
-  it.each([{}, { chat_switches_migrated: true }])('flips stored fade once independently of earlier chat migrations: %j', async (markers) => {
-    write({ ...markers, fade_text_effect: false, show_busy_placeholder_hint: false, session_endless_scroll: false })
-    const s = store()
-    expect((await s.load()).fade_text_effect).toBe(true)
-    await s.save({ theme: 'light' })
-    expect(onDisk()).toMatchObject({ fade_text_effect: true, chat_switches_migrated: true, stream_fade_migrated: true })
-    await s.save({ fade_text_effect: false })
-    expect((await store().load()).fade_text_effect).toBe(false)
-    expect((await store().load()).show_busy_placeholder_hint).toBe(!markers.chat_switches_migrated)
   })
 
   it('treats a malformed file as empty unless strict', async () => {
@@ -169,18 +107,25 @@ describe('save', () => {
     expect((await s.save({ [key]: true }))[key]).toBe(true)
     expect((await store().load())[key]).toBe(true)
   })
-  it('keeps virtualize_transcript on after a reload by writing its opt-in marker (TAL-1178)', async () => {
+  it('keeps virtualize_transcript as saved across reloads and other saves (TAL-1178)', async () => {
     const s = store()
+    expect((await s.load()).virtualize_transcript).toBe(false)
     await s.save({ virtualize_transcript: true })
-    expect(onDisk().virtualize_transcript_optin).toBe(true)
+    expect((await store().load()).virtualize_transcript).toBe(true)
+    await s.save({ theme: 'light' })
     expect((await store().load()).virtualize_transcript).toBe(true)
     await s.save({ virtualize_transcript: false })
-    expect(onDisk().virtualize_transcript_optin).toBe(false)
     expect((await store().load()).virtualize_transcript).toBe(false)
-    await s.save({ virtualize_transcript: true })
-    await s.save({ theme: 'light' })
-    expect(onDisk().virtualize_transcript_optin).toBe(true)
-    expect((await store().load()).virtualize_transcript).toBe(true)
+  })
+
+  it('keeps writing the markers Stable 1.27 reads and never serves them (TAL-2998)', async () => {
+    const s = store()
+    await s.save({ virtualize_transcript: true, fade_text_effect: false })
+    expect(onDisk()).toMatchObject({ virtualize_transcript_optin: true, chat_switches_migrated: true, stream_fade_migrated: true })
+    const loaded = await store().load()
+    for (const key of ['virtualize_transcript_optin', 'chat_switches_migrated', 'stream_fade_migrated']) expect(loaded).not.toHaveProperty(key)
+    await s.save({ virtualize_transcript: false })
+    expect(onDisk()).toMatchObject({ virtualize_transcript_optin: false, fade_text_effect: false })
   })
   it('keeps the rail feedback button off until opted in (TAL-1588)', async () => {
     const s = store()
@@ -289,13 +234,11 @@ describe('save', () => {
     expect((await store().load()).trusted_link_hosts).toEqual(['hand.edited.example'])
   })
 
-  it('normalises theme and skin on save, dropping the skin when a legacy theme is set alone', async () => {
+  it('normalises theme and skin on save, keeping the skin when the theme is set alone', async () => {
     const s = store()
-    expect((await s.save({ theme: 'light', skin: 'mono' })).skin).toBe('mono')
-    const saved = await s.save({ theme: 'solarized' })
-    expect([saved.theme, saved.skin]).toEqual(['dark', 'poseidon'])
-    const kept = await s.save({ theme: 'light' })
-    expect([kept.theme, kept.skin]).toEqual(['light', 'poseidon'])
+    expect((await s.save({ theme: ' Light ', skin: 'MONO' })).skin).toBe('mono')
+    const kept = await s.save({ theme: 'system' })
+    expect([kept.theme, kept.skin]).toEqual(['system', 'mono'])
   })
 
   it('hashes _set_password, clears with _clear_password, and notifies', async () => {

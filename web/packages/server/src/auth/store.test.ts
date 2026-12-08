@@ -77,7 +77,7 @@ describe('Python byte compatibility', () => {
 
   it('signs session tokens, CSRF tokens, and profile cookies with the Python HMAC layout', async () => {
     const store = (await makeStore())
-    store.sessionTable[PY.token] = now + 60
+    store.sessionTable[PY.token] = { expiry: now + 60 }
     expect(store.signToken(PY.token)).toBe(PY.sig)
     const cookie = `${PY.token}.${PY.sig}`
     expect(store.verifySession(cookie)).toBe(true)
@@ -87,14 +87,6 @@ describe('Python byte compatibility', () => {
     expect(store.signProfileCookieValue('work', cookie)).toBe(`work.${PY.profileSig}`)
     expect(store.verifyProfileCookieValue(`work.${PY.profileSig}`, cookie, () => true)).toBe('work')
     expect(store.verifyProfileCookieValue(`other.${PY.profileSig}`, cookie, () => true)).toBeNull()
-  })
-
-  it('accepts the legacy 32-char truncated signature but not a forged prefix', async () => {
-    const store = (await makeStore())
-    store.sessionTable[PY.token] = now + 60
-    expect(store.verifySession(`${PY.token}.${PY.sig.slice(0, 32)}`)).toBe(true)
-    expect(store.verifySession(`${PY.token}.${'a'.repeat(32)}`)).toBe(false)
-    expect(store.verifySession(`${PY.token}.${PY.sig.slice(0, 40)}`)).toBe(false)
   })
 
   it('formats Set-Cookie like http.cookies.SimpleCookie', () => {
@@ -108,14 +100,13 @@ describe('Python byte compatibility', () => {
 
   it('reads the Python-written .sessions.json and .login_attempts.json and keeps them 0600', async () => {
     writeFileSync(join(dir, '.sessions.json'), JSON.stringify({
-      live: now + 100,
+      live: { expiry: now + 100 },
       typed: { expiry: now + 100, auth_type: 'trusted', username: 'kim', bound_profile: 'work', oidc_owner: true, oidc_stale_evidence: 'x' },
-      expired: now - 1,
-      legacy: { expires_at: now + 50 },
+      expired: { expiry: now - 1 },
     }))
     writeFileSync(join(dir, '.login_attempts.json'), JSON.stringify({ '10.0.0.1': [now - 10, now - 120], '10.0.0.2': [now - 400] }))
     const store = (await makeStore())
-    expect(Object.keys(store.sessionTable).sort()).toEqual(['legacy', 'live', 'typed'])
+    expect(Object.keys(store.sessionTable).sort()).toEqual(['live', 'typed'])
     expect(store.sessionTable.typed).toEqual({ expiry: now + 100, auth_type: 'trusted', username: 'kim', bound_profile: 'work', oidc_owner: true })
     expect(store.getSessionInfo(`typed.${store.signToken('typed')}`)).toMatchObject({ token: 'typed', auth_type: 'trusted', username: 'kim', bound_profile: 'work' })
     expect(store.getSessionInfo(`live.${store.signToken('live')}`)).toEqual({ token: 'live', expiry: now + 100, auth_type: null, username: null, bound_profile: null })
@@ -144,7 +135,7 @@ describe('sessions', () => {
 
   it('creates, verifies, persists, and prunes sessions', async () => {
     const store = (await makeStore())
-    const cookie = store.createSession()
+    const cookie = store.createSession({ authType: 'password' })
     expect(cookie).toMatch(/^[0-9a-f]{64}\.[0-9a-f]{64}$/)
     expect(store.verifySession(cookie)).toBe(true)
     await store.flushPersistence()
@@ -196,7 +187,7 @@ describe('TAL-2209: sign-in changes never leave the server more open', () => {
     expect([restarted.verifySession(caller), restarted.verifySession(other)]).toEqual([true, false])
     await store.revokeSessionsExcept(`${AuthStore.tokenFromCookieValue(caller)}.${'0'.repeat(64)}`)
     expect(store.verifySession(caller)).toBe(false)
-    const anonymous = store.createSession()
+    const anonymous = store.createSession({ authType: 'password' })
     await store.revokeSessionsExcept(null)
     expect(store.verifySession(anonymous)).toBe(false)
   })
@@ -204,7 +195,7 @@ describe('TAL-2209: sign-in changes never leave the server more open', () => {
   it('a revocation the disk refused rejects instead of reporting the sessions signed out', async () => {
     let fail = true
     const store = await makeStore({}, { persistWrite: (file, text) => { if (fail) return Promise.reject(new Error('disk gone')); writeFileSync(file, text); return Promise.resolve() } })
-    store.createSession()
+    store.createSession({ authType: 'password' })
     await expect(store.revokeSessionsExcept(null)).rejects.toThrow('could not be signed out')
     fail = false
     await store.revokeSessionsExcept(null)
@@ -234,8 +225,8 @@ describe('TTL, cookie name, and sliding policy', () => {
     expect((await makeStore()).resolveSessionTtl()).toBe(7200)
     expect((await makeStore({ TALARIA_WEB_SESSION_TTL: '600' })).resolveSessionTtl()).toBe(600)
     const store = (await makeStore())
-    const token = AuthStore.tokenFromCookieValue(store.createSession())!
-    expect(store.sessionTable[token]).toBe(now + 7200)
+    const token = AuthStore.tokenFromCookieValue(store.createSession({ authType: 'password' }))!
+    expect(store.sessionTable[token]?.expiry).toBe(now + 7200)
   })
 
   it('honours a valid TALARIA_WEB_COOKIE_NAME and falls back on invalid tokens', async () => {
@@ -257,10 +248,10 @@ describe('TTL, cookie name, and sliding policy', () => {
 
   it('rejects an expired session and lists only live sessions between table prunes', async () => {
     const store = (await makeStore())
-    const [live, expiring, listed] = [store.createSession(), store.createSession(), store.createSession()]
+    const [live, expiring, listed] = [store.createSession({ authType: 'password' }), store.createSession({ authType: 'password' }), store.createSession({ authType: 'password' })]
     now += 1
     expect(store.verifySession(live)).toBe(true)
-    for (const cookie of [expiring, listed]) store.sessionTable[AuthStore.tokenFromCookieValue(cookie)!] = now + 0.25
+    for (const cookie of [expiring, listed]) store.sessionTable[AuthStore.tokenFromCookieValue(cookie)!] = { expiry: now + 0.25 }
     now += 0.5
     expect(store.verifySession(expiring)).toBe(false)
     expect(store.liveSessions().map((info) => info.token)).toEqual([AuthStore.tokenFromCookieValue(live)])
@@ -334,7 +325,7 @@ describe('password hash and login rate', () => {
     chmodSync(dir, 0o500)
     try {
       const store = (await makeStore({}, { keys: false }))
-      const cookie = store.createSession()
+      const cookie = store.createSession({ authType: 'password' })
       await store.flushPersistence()
       expect(store.verifySession(cookie)).toBe(true)
     } finally {
@@ -350,7 +341,7 @@ describe('write-behind persistence', () => {
   it('coalesces rapid session writes into at most two and lands the newest table', async () => {
     const writer = gatedWriter()
     const store = (await makeStore({}, { persistWrite: writer.write }))
-    const cookies = Array.from({ length: 10 }, () => store.createSession())
+    const cookies = Array.from({ length: 10 }, () => store.createSession({ authType: 'password' }))
     expect(writer.writes).toHaveLength(1)
     writer.open()
     await store.flushPersistence()
@@ -383,7 +374,7 @@ describe('write-behind persistence', () => {
   it('logs a failed sessions write and keeps the in-memory session verifying', async () => {
     const lines: string[] = []
     const store = (await makeStore({}, { persistWrite: () => Promise.reject(new Error('disk gone')), log: (line) => lines.push(line) }))
-    const cookie = store.createSession()
+    const cookie = store.createSession({ authType: 'password' })
     await store.flushPersistence()
     expect(store.verifySession(cookie)).toBe(true)
     expect(lines).toHaveLength(1)
@@ -393,7 +384,7 @@ describe('write-behind persistence', () => {
 
   it('revokeSession resolves only after the revocation lands, and a concurrent revoke joins it', async () => {
     const store = (await makeStore())
-    const cookie = store.createSession()
+    const cookie = store.createSession({ authType: 'password' })
     const token = AuthStore.tokenFromCookieValue(cookie) ?? ''
     await store.flushPersistence()
     const writer = gatedWriter()
@@ -418,7 +409,7 @@ describe('write-behind persistence', () => {
     let flushed = false
     const flushing = store.flushPersistence().then(() => { flushed = true })
     // A request still being served (a restart keeps the listener open) starts a sessions write after the flush began.
-    const cookie = store.createSession()
+    const cookie = store.createSession({ authType: 'password' })
     attempts.open()
     await settle()
     expect(JSON.parse(readFileSync(attemptsFile(), 'utf8'))).toHaveProperty('1.2.3.4')
@@ -431,8 +422,8 @@ describe('write-behind persistence', () => {
   it('flushPersistence resolves only after pending writes land, matching the in-memory tables', async () => {
     const writer = gatedWriter()
     const store = (await makeStore({}, { persistWrite: writer.write }))
-    const dropped = store.createSession()
-    const kept = store.createSession()
+    const dropped = store.createSession({ authType: 'password' })
+    const kept = store.createSession({ authType: 'password' })
     store.invalidateSession(dropped)
     store.recordLoginAttempt('1.2.3.4')
     let flushed = false

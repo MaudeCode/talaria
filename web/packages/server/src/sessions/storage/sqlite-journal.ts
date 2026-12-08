@@ -357,7 +357,7 @@ export class SqliteJournal implements JournalBackend {
         const stat = this.db.get<Stat>(`${STAT_SQL} AND stream_id = ? GROUP BY stream_id`, sid, rid)
         if (current.has(rid) || this.busy(sid, rid) || stat?.rows !== run.rows || stat.written !== run.written || stat.bytes !== run.bytes || (this.archivedSeq(sid, rid) ?? 0) !== archive.previousSeq) continue
         // The legacy fields stay as the JSON adapter writes them; `archived` carries the lookup summary.
-        const stored = JSON.stringify({ ...summary, journal_pruned: true, journal_pruned_at: now, original_size: run.bytes, original_mtime: run.written, archived })
+        const stored = JSON.stringify({ ...summary, journal_pruned: true, archived })
         this.db.transaction(() => {
           this.db.run('INSERT INTO journal_archives (session_id, stream_id, rows, bytes, last_seq, archived_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (session_id, stream_id) DO UPDATE SET rows = excluded.rows, bytes = excluded.bytes, last_seq = excluded.last_seq, archived_at = excluded.archived_at', sid, rid, archive.blob, archive.bytes, archive.lastSeq, now)
           this.db.run('INSERT INTO journal_summaries (session_id, stream_id, summary) VALUES (?, ?, ?) ON CONFLICT (session_id, stream_id) DO UPDATE SET summary = excluded.summary', sid, rid, stored)

@@ -484,7 +484,7 @@ export class JsonJournal implements JournalBackend {
         if (!archivable()) continue
         const size = Number(st.size)
         // The legacy fields stay as the previous Stable reads them; `archived` carries this release's lookup summary.
-        const legacy = JSON.stringify({ ...summary, journal_pruned: true, journal_pruned_at: now, original_size: size, original_mtime: mtime, archived })
+        const legacy = JSON.stringify({ ...summary, journal_pruned: true, archived })
         if (!(await this.publishRun(sid, rid, st, legacy, archivable, opts.signal))) continue
         published.push({ rid, size, archivable })
         liveRuns -= 1
