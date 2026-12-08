@@ -423,8 +423,26 @@ finally:
     assert result.returncode == 0, result.stderr[-5000:]
 
 
-def test_native_launch_file_attestation_names_each_profiles_own_definition(tmp_path):
+# The Agent's launch-file paths follow the account home pwd reports, not HOME (TAL-2937): every process of a launch-file
+# proof, the attestation's own child included, loads this as sitecustomize so pwd reports the disposable HOME instead.
+ACCOUNT_HOME = '''import os, pwd
+_getpwuid = pwd.getpwuid
+def getpwuid(uid):
+    entry = _getpwuid(uid)
+    return pwd.struct_passwd((*entry[:5], os.environ['HOME'], *entry[6:])) if uid == os.getuid() else entry
+pwd.getpwuid = getpwuid
+'''
+
+
+def launch_file_env(tmp_path, hermes_home):
     from conftest import isolated_env, SIDECAR_ROOT
+    patch = tmp_path / 'account-home'
+    patch.mkdir()
+    (patch / 'sitecustomize.py').write_text(ACCOUNT_HOME)
+    return isolated_env(hermes_home, PYTHONPATH=os.pathsep.join([str(patch), str(SIDECAR_ROOT), str(AGENT_DIR)]))
+
+
+def test_native_launch_file_attestation_names_each_profiles_own_definition(tmp_path):
     home = tmp_path / 'home'
     named = home / 'profiles' / 'named'
     named.mkdir(parents=True)
@@ -434,13 +452,12 @@ from talaria_sidecar.agent_services import _generated_launch_files
 kind = 'launchd' if sys.platform == 'darwin' else 'systemd'
 print(json.dumps(_generated_launch_files(Path(sys.argv[1]), [{'home': home, 'kind': kind, 'scope': 'user'} for home in sys.argv[2:]])))
 '''
-    env = isolated_env(home, PYTHONPATH=str(SIDECAR_ROOT) + os.pathsep + str(AGENT_DIR))
-    result = subprocess.run([AGENT_PYTHON, '-c', script, str(AGENT_DIR), str(home), str(named)], cwd=AGENT_DIR, env=env,
+    result = subprocess.run([AGENT_PYTHON, '-c', script, str(AGENT_DIR), str(home), str(named)], cwd=AGENT_DIR, env=launch_file_env(tmp_path, home),
                             capture_output=True, text=True, timeout=60)
     assert result.returncode == 0, result.stderr[-5000:]
     root, profile = json.loads(result.stdout.splitlines()[-1])
     assert root is not None and profile is not None, result.stdout
-    assert root['path'] != profile['path']
+    assert root['path'] != profile['path'] and all(Path(item['path']).resolve().is_relative_to(tmp_path.resolve()) for item in (root, profile))
     assert all(re.fullmatch(r'[0-9a-f]{64}', item['sha256']) for item in (root, profile))
 
 
@@ -448,7 +465,6 @@ def test_native_launch_file_attestation_matches_the_refresh_through_a_symlinked_
     """TAL-2839: the ledger records resolved homes, while the Agent's refresh writes through its own home paths (a
     symlinked ~/.hermes), and those paths reach the definition's log paths. TAL-2849: a plist also records the refresh
     process's shell PATH, which the later attestation's environment does not share."""
-    from conftest import isolated_env, SIDECAR_ROOT
     home = tmp_path / 'volume' / 'home'
     (home / 'profiles' / 'named').mkdir(parents=True)
     alias = tmp_path / 'dot-hermes'
@@ -461,13 +477,15 @@ from hermes_cli import gateway, update_fleet_scope, update_launch_files
 from hermes_cli.update_receipt import _profile_homes
 from talaria_sidecar.agent_services import _generated_launch_files
 kind = 'launchd' if sys.platform == 'darwin' else 'systemd'
-written = []
+written, escaped = [], []
 def record():
     path = gateway.get_launchd_plist_path() if kind == 'launchd' else gateway.get_systemd_unit_path(system=False)
     text = gateway.generate_launchd_plist() if kind == 'launchd' else gateway.generate_systemd_unit(system=False)
+    if not path.resolve().is_relative_to(Path(os.environ['HOME']).resolve()):
+        return escaped.append(str(path))  # Never written: the disposable account home is the only place this proof writes.
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text)
-    written.append((str(path), hashlib.sha256(text.encode()).hexdigest()))
+    written.append([str(path), hashlib.sha256(text.encode()).hexdigest()])
 update_launch_files._refreshers = lambda: [('launchd plist' if kind == 'launchd' else 'systemd user unit', record)]
 update_fleet_scope.update_scope_homes = lambda: {h.resolve() for _, h in _profile_homes()}
 shell = os.environ['PATH']
@@ -475,14 +493,14 @@ os.environ['PATH'] = os.pathsep.join([sys.argv[2], shell])
 update_launch_files.refresh_launch_files()
 os.environ['PATH'] = shell
 entries = [{'home': str(h.resolve()), 'kind': kind, 'scope': 'user'} for _, h in _profile_homes()]
-attested = [item and item['sha256'] for item in _generated_launch_files(Path(sys.argv[1]), entries)]
-print(json.dumps([[digest for _, digest in written], attested]))
+attested = [item and [item['path'], item['sha256']] for item in _generated_launch_files(Path(sys.argv[1]), entries)]
+print(json.dumps([escaped, written, attested]))
 '''
-    env = isolated_env(alias, PYTHONPATH=str(SIDECAR_ROOT) + os.pathsep + str(AGENT_DIR))
-    result = subprocess.run([AGENT_PYTHON, '-c', script, str(AGENT_DIR), str(tmp_path / 'refresh-only-bin')], cwd=AGENT_DIR, env=env,
+    result = subprocess.run([AGENT_PYTHON, '-c', script, str(AGENT_DIR), str(tmp_path / 'refresh-only-bin')], cwd=AGENT_DIR, env=launch_file_env(tmp_path, alias),
                             capture_output=True, text=True, timeout=60)
     assert result.returncode == 0, result.stderr[-5000:]
-    written, attested = json.loads(result.stdout.splitlines()[-1])
+    escaped, written, attested = json.loads(result.stdout.splitlines()[-1])
+    assert escaped == []
     assert len(written) == 2 and attested == written
 
 
