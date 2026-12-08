@@ -29,9 +29,12 @@ export type ToolCall = Record<string, unknown>
  * TAL-709: rows an earlier release appended from the Agent's in-place compaction copies. A row read from state.db that is
  * no turn's own repeats an earlier row's role, timestamp, and tool call: the same message, with pruned or tagged content.
  * TAL-2619: the copy of a prompt with attachments carries the Agent's own timestamp and the server's attached-files line,
- * and the copy of a consumed steer is empty, so neither pairs by timestamp.
+* and the copy of a consumed steer is empty, so neither pairs by timestamp.
+ * TAL-2990: the Agent's own write of a turn's prompt carries its own timestamp too, so it pairs with the nearest prompt before
+ * or after it by text. It was appended after rows newer than itself; another surface's later message with the same text is
+ * stamped after the row it follows and stays. Only the display transcript drops it: the model context keeps its bytes.
  */
-function withoutCompactionCopies(messages: Message[]): Message[] {
+function withoutCompactionCopies(messages: Message[], { display = false } = {}): Message[] {
   const seen = new Map<string, string>()
   // A user row that showed attachments, by its typed text: the attached-files lists the prompt builder wrote for it.
   const attached = new Map<string, Set<string>>()
@@ -44,12 +47,33 @@ function withoutCompactionCopies(messages: Message[]): Message[] {
     const named = attachedFilesNamed(text)
     return named !== null && (attached.get(userPromptText(text))?.has(named) ?? false)
   }
-  return messages.filter((m) => {
-    if (!m || typeof m !== 'object') return true
+  // Each turn's prompt (its first user row) by index, the nearest one before and after the row being read, and the timestamp
+  // of the last row kept: comparing with a kept row, not a dropped one, makes a second load drop nothing more.
+  const prompts = new Map<number, string>()
+  const promptedTurns = new Set<unknown>()
+  if (display) {
+    messages.forEach((m, i) => {
+      if (isDict(m) && m.role === 'user' && m._turn_id !== undefined && !promptedTurns.has(m._turn_id)) {
+        promptedTurns.add(m._turn_id)
+        prompts.set(i, sameAs(m))
+      }
+    })
+  }
+  const nextPrompt: (string | undefined)[] = []
+  for (let i = messages.length - 1, next: string | undefined; i >= 0; i--) {
+    nextPrompt[i] = next
+    next = prompts.get(i) ?? next
+  }
+  let previousPrompt: string | undefined
+  let keptStamp: unknown
+  const keeps = (m: Message, i: number): boolean => {
+    if (!isDict(m)) return true
     const agentCopy = m._state_db_row_id !== undefined && m._turn_id === undefined
     if (agentCopy && m.role === 'user' && !attachmentPaths(m).length) {
       // An empty user row is never authored text; an attached-files line is written only by the Web's own prompt builder.
       if ((typeof m.content === 'string' ? m.content.trim() : m.content ?? '') === '' || isAttachedCopy(m)) return false
+      const neighbourPrompt = sameAs(m) === previousPrompt || sameAs(m) === nextPrompt[i]
+      if (neighbourPrompt && typeof m.timestamp === 'number' && typeof keptStamp === 'number' && m.timestamp < keptStamp) return false
     }
     if (m.role === 'user' && attachmentPaths(m).length) {
       const typed = userPromptText(typeof m.content === 'string' ? m.content : '')
@@ -63,6 +87,12 @@ function withoutCompactionCopies(messages: Message[]): Message[] {
       return true
     }
     return !agentCopy || first !== sameAs(m)
+  }
+  return messages.filter((m, i) => {
+    previousPrompt = prompts.get(i) ?? previousPrompt
+    const kept = keeps(m, i)
+    if (kept && isDict(m)) keptStamp = m.timestamp
+    return kept
   })
 }
 
@@ -424,7 +454,7 @@ export class Session {
     const servedProvider = take('served_model_provider', null)
     this.served_model_provider = this.served_model && servedProvider ? str(servedProvider) : null
     const messages = take('messages', null)
-    this.messages = isList(messages) ? withoutCompactionCopies(messages as Message[]) : []
+    this.messages = isList(messages) ? withoutCompactionCopies(messages as Message[], { display: true }) : []
     const toolCalls = take('tool_calls', null)
     this.tool_calls = isList(toolCalls) ? (toolCalls as ToolCall[]) : []
     const createdAt = take('created_at', null)

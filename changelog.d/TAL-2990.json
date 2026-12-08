@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Older chats no longer show some of your messages twice.",
+      "highlight": false,
+      "components": [
+        "web"
+      ]
+    }
+  ]
+}

@@ -1971,6 +1971,38 @@ describe('state.db rows past the last read merge by row id (TAL-493)', () => {
     expect(await served(sid)).toEqual(expected)
   })
 
+  it("drops the Agent's copies of a neighbouring turn's prompt stamped before the row they follow from a saved transcript, keeping the model context (TAL-2990)", async () => {
+    const sid = String((await newSession(s)).session_id)
+    const rows: Json[] = [
+      { role: 'user', content: 'u1', timestamp: 100, _turn_id: 't1' },
+      { role: 'assistant', content: 'a1', timestamp: 102, _turn_id: 't1' },
+      // The Agent's copies were appended after rows newer than themselves.
+      { role: 'user', content: 'u1', timestamp: 101.5, _state_db_row_id: 10 },
+      { role: 'user', content: 'from CLI', timestamp: 103, _state_db_row_id: 4 },
+      { role: 'user', content: 'u2', timestamp: 202.5, _turn_id: 't2' },
+      { role: 'assistant', content: 'a2', timestamp: 204, _turn_id: 't2' },
+      { role: 'user', content: 'u2', timestamp: 201, _state_db_row_id: 12 },
+      // A second copy follows the first: it is compared with the answer the first copy followed, so one load drops both.
+      { role: 'user', content: 'u2', timestamp: 201.5, _state_db_row_id: 14 },
+      { role: 'assistant', content: 'a3', timestamp: 300, _turn_id: 't3' },
+      { role: 'user', content: '[Workspace::v1: /w]\nu4', timestamp: 250, _state_db_row_id: 11 },
+      { role: 'user', content: 'u4', timestamp: 400, _turn_id: 't4' },
+      // Another surface's later message with the same text as the turn before it is its own message.
+      { role: 'user', content: 'u4', timestamp: 401, _state_db_row_id: 13 },
+    ]
+    const session = await s.deps.sessionStore.get(sid)
+    session.messages = rows
+    session.context_messages = rows
+    await s.deps.sessionStore.save(session)
+    const expected = ['u1', 'a1', 'from CLI', 'u2', 'a2', 'a3', 'u4', 'u4']
+    s.deps.sessionStore.sessions.delete(sid)
+    expect(await served(sid)).toEqual(expected)
+    expect((await s.deps.sessionStore.get(sid)).context_messages.map((m) => m.content)).toEqual(rows.map((m) => m.content))
+    await s.deps.sessionStore.save((await s.deps.sessionStore.get(sid)))
+    s.deps.sessionStore.sessions.delete(sid)
+    expect(await served(sid)).toEqual(expected)
+  })
+
   it('a settlement whose state.db read fails keeps the marker', async () => {
     const sid = await seeded(FOUR)
     expect((await post(s, '/api/session/truncate', { session_id: sid, keep_count: 2 })).status).toBe(200)
