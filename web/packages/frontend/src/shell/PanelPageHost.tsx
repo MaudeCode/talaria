@@ -1,14 +1,13 @@
 /**
- * TAL-373: one right panel, many pages. The host owns the tabs (selection, keyboard, focus, accessible state) and the
+ * TAL-373: one right panel, many pages. The host owns the tabs (selection and accessible state through `TabStrip`) and the
  * shared panel (edge toggle, resize, close, mobile drawer); each page owns its data, actions and navigation. A new page
  * is a component plus an entry in the caller's `pages` list. Every page stays mounted while the panel is, hidden when
  * inactive, so its state (a folder, a preview, an unsaved draft) survives tab switches; pages use `active` to stop work.
  * An inactive page sits in a hidden `Activity`, so its effects pause and its renders wait for idle time (TAL-1388).
  */
-import { Activity, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { Activity, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { RightPanel } from './RightPanel'
-import { cn } from '../ui/cn'
-import { TAB_STRIP, tabClass } from '../ui/TabStrip'
+import { TabStrip } from '../ui/TabStrip'
 
 export interface PanelPage {
   /** Stable id: persisted as the user's choice and used in element ids. */
@@ -36,7 +35,6 @@ function resolvePage(pages: PanelPage[], requested: string | null | undefined): 
 
 export function PanelPageHost({ open, onToggle, onClose, label, pages, activeId, onSelect }: PanelPageHostProps) {
   const base = useId()
-  const tabs = useRef<(HTMLButtonElement | null)[]>([])
   const active = resolvePage(pages, activeId)
   const tabId = (id: string) => `${base}-tab-${id}`
   const panelId = (id: string) => `${base}-page-${id}`
@@ -49,8 +47,9 @@ export function PanelPageHost({ open, onToggle, onClose, label, pages, activeId,
   useLayoutEffect(() => {
     const list = strip.current
     if (!open || !list) return
+    const tabs = list.querySelectorAll<HTMLElement>('[role="tab"]')
     const reveal = () => {
-      const tab = tabs.current[activeIndex]
+      const tab = tabs[activeIndex]
       if (!tab) return
       const bounds = list.getBoundingClientRect()
       const rect = tab.getBoundingClientRect()
@@ -62,45 +61,12 @@ export function PanelPageHost({ open, onToggle, onClose, label, pages, activeId,
     // The strip and its tabs: a late web font widens the labels without resizing the strip.
     const observer = new ResizeObserver(reveal)
     observer.observe(list)
-    for (const tab of tabs.current) if (tab) observer.observe(tab)
+    for (const tab of tabs) observer.observe(tab)
     return () => { observer.disconnect() }
   }, [open, activeIndex, stripAttached])
-  // Arrow keys move between tabs and select them (automatic activation); Home/End jump to the ends.
-  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    const index = pages.findIndex((p) => p.id === active?.id)
-    const next = e.key === 'ArrowRight' ? index + 1 : e.key === 'ArrowLeft' ? index - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? pages.length - 1 : null
-    if (next === null || !pages.length) return
-    e.preventDefault()
-    const target = (next + pages.length) % pages.length
-    const page = pages[target]
-    if (!page) return
-    onSelect(page.id)
-    tabs.current[target]?.focus()
-  }
   const tablist = (
-    <div ref={attachStrip} role="tablist" aria-label={label} className={cn('panel-tabs', TAB_STRIP)} onKeyDown={onKeyDown}>
-      {pages.map((p, i) => {
-        const selected = p.id === active?.id
-        return (
-          <button
-            key={p.id}
-            ref={(el) => { tabs.current[i] = el }}
-            type="button"
-            role="tab"
-            id={tabId(p.id)}
-            aria-selected={selected}
-            aria-controls={panelId(p.id)}
-            tabIndex={selected ? 0 : -1}
-            data-page={p.id}
-            // Labels stay whole; the tab strip scrolls, so the focus ring is drawn inside the tab, never clipped by it.
-            className={cn('panel-tab focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent', tabClass(selected))}
-            onClick={() => onSelect(p.id)}
-          >
-            {p.label}
-          </button>
-        )
-      })}
-    </div>
+    <TabStrip ref={attachStrip} label={label} tabs={pages.map((p) => ({ id: p.id, label: () => p.label }))} value={active?.id ?? ''} onChange={onSelect}
+      panelPrefix={`${base}-page`} tabProps={(tab) => ({ id: tabId(tab.id) })} />
   )
   return (
     <RightPanel open={open} onToggle={onToggle} onClose={onClose} label={label} panelId="pages" title={tablist}>

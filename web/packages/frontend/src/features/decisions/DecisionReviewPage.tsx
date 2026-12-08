@@ -12,7 +12,7 @@ import { useLocale } from '../../i18n/useLocale'
 import { m } from '../../paraglide/messages.js'
 import { HubPage } from '../../shell/AppShell'
 import { Badge, Mark } from '../../ui/Badge'
-import { TAB_STRIP, tabClass } from '../../ui/TabStrip'
+import { TabStrip } from '../../ui/TabStrip'
 import { BackButton, Button } from '../../ui/Button'
 import { cn } from '../../ui/cn'
 import { Row, RowList, SectionHeader } from '../../ui/List'
@@ -25,6 +25,7 @@ import { reviewStatusLabel } from './reviewStatus'
 
 const outcomeLabel = (state: NonNullable<DecisionItem['outcome']>['state']) => ({ applied: m.decision_outcome_applied, kept: m.decision_outcome_kept, blocked: m.decision_outcome_blocked, reviewed: m.decision_outcome_reviewed, planned: m.decision_outcome_planned })[state]()
 const filterLabel = (filter: DecisionFilter) => ({ all: m.decision_filter_all, new: m.decision_filter_new, pending: m.decision_filter_pending })[filter]()
+const VIEWS = [{ id: 'decide', label: m.decision_view_decide }, { id: 'answers', label: m.decision_view_answers }] as const
 const submitReason = (reason: DecisionReview['submit']['reason']) => reason === 'nothing_answered' ? m.decision_submit_nothing_answered() : reason === 'not_open' ? m.decision_submit_not_open() : null
 
 /** The `data-answer` state of an item: the server's answer as one word. */
@@ -122,13 +123,7 @@ export function DecisionReviewPage({ reviewId, search }: { reviewId: string; sea
       actions={sessionId ? <BackButton label={m.decision_review_back()} onClick={() => { void navigate({ to: '/session/$sessionId', params: { sessionId } }) }} /> : undefined}
       toolbar={review && (
         <>
-          <div role="tablist" aria-label={m.decision_review_views()} className={TAB_STRIP}>
-            {(['decide', 'answers'] as const).map((id) => (
-              <button key={id} type="button" role="tab" aria-selected={view === id} aria-controls={`decisions-${id}`} onClick={() => go(id === 'answers' ? { view: 'answers', filter: search.filter } : { item: search.item })} className={tabClass(view === id)}>
-                {id === 'answers' ? m.decision_view_answers() : m.decision_view_decide()}
-              </button>
-            ))}
-          </div>
+          <TabStrip label={m.decision_review_views()} tabs={VIEWS} value={view} panelPrefix="decisions" onChange={(id) => go(id === 'answers' ? { view: 'answers', filter: search.filter } : { item: search.item })} />
           <span className="ml-auto text-xs text-muted tabular-nums" role="status" data-review-status={review.status}>{reviewStatusLabel(review.status)} · {m.decision_review_progress({ answered: review.progress.answered, total: review.progress.total })}</span>
         </>
       )}

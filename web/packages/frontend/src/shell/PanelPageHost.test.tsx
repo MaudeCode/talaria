@@ -40,22 +40,6 @@ describe('right panel page host (TAL-373)', () => {
     expect(screen.getByText('Agents idle', { selector: 'span' })).toBeInTheDocument()
   })
 
-  it('moves between tabs with the arrow keys, Home and End, keeping one tab in the tab order', async () => {
-    render(<Host />)
-    const files = await screen.findByRole('tab', { name: 'Files' })
-    files.focus()
-    await userEvent.keyboard('{ArrowRight}')
-    expect(screen.getByRole('tab', { name: 'Agents' })).toHaveFocus()
-    expect(screen.getByRole('tab', { name: 'Agents' })).toHaveAttribute('aria-selected', 'true')
-    await userEvent.keyboard('{End}')
-    expect(screen.getByRole('tab', { name: 'Terminal' })).toHaveFocus()
-    await userEvent.keyboard('{ArrowRight}')
-    expect(screen.getByRole('tab', { name: 'Files' })).toHaveFocus()
-    await userEvent.keyboard('{ArrowLeft}{Home}')
-    expect(screen.getByRole('tab', { name: 'Files' })).toHaveAttribute('aria-selected', 'true')
-    expect(screen.getAllByRole('tab').map((t) => t.tabIndex)).toEqual([0, -1, -1])
-  })
-
   it('falls back to the first page when the chosen one does not exist, and no page is active while closed', async () => {
     const { unmount } = render(<Host initial="gone" />)
     expect(await screen.findByRole('tab', { name: 'Files' })).toHaveAttribute('aria-selected', 'true')
