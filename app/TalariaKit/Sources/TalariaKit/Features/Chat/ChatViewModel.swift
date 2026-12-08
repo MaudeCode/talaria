@@ -945,6 +945,7 @@ public final class ChatViewModel {
     private var isRefreshingCompletedResponseTitle = false
     private var latestServerLoadHadAssistantResponseAfterLatestUser = false
     private var needsComposerConfigurationReload = false
+    @ObservationIgnored private var composerConfigurationReloadTask: Task<Void, Never>?
     private var pendingExplicitModelPick = false
     public private(set) var composerConfigurationInteractionGeneration = 0
     /// Last composer catalogs per server, so a chat's choices show before they load (TAL-437).
@@ -1100,6 +1101,7 @@ public final class ChatViewModel {
     deinit {
         for command in serverCommands.values { command.cancel() }
         backgroundPollTask?.cancel()
+        composerConfigurationReloadTask?.cancel()
         pendingStreamingScrollTriggerTask?.cancel()
         pendingStreamingContentFlushTask?.cancel()
         listenPreparationTask?.cancel()
@@ -1366,6 +1368,10 @@ extension ChatViewModel {
     }
 
     public func loadComposerConfiguration() async {
+        await loadComposerConfiguration(preservesExistingErrors: false)
+    }
+
+    private func loadComposerConfiguration(preservesExistingErrors: Bool) async {
         guard !isUpdatingComposerConfiguration else { return }
         if isLoadingComposerConfiguration {
             needsComposerConfigurationReload = true
@@ -1373,8 +1379,10 @@ extension ChatViewModel {
         }
 
         isLoadingComposerConfiguration = true
-        composerConfigurationErrorMessage = nil
-        lastError = nil
+        if !preservesExistingErrors {
+            composerConfigurationErrorMessage = nil
+            lastError = nil
+        }
         defer { isLoadingComposerConfiguration = false }
 
         repeat {
@@ -1388,8 +1396,12 @@ extension ChatViewModel {
                                                         loadsReasoning: ownerAttachment == nil)
                 .loadConfiguration(from: initialState)
 
-            guard !isUpdatingComposerConfiguration, !Task.isCancelled,
+            guard !Task.isCancelled,
                   ownership == sendOwnershipGeneration, targetSessionID == sessionID else { return }
+            if isUpdatingComposerConfiguration {
+                needsComposerConfigurationReload = true
+                return
+            }
             guard composerConfigurationState == initialState, reasoningReadFloor == reasoningGatingFetchToken else {
                 needsComposerConfigurationReload = true
                 continue
@@ -1404,9 +1416,22 @@ extension ChatViewModel {
 
             guard let error = result.configurationError, !APIError.isCancellation(error) else { continue }
             if case APIError.network = error { continue }
-            lastError = error
-            composerConfigurationErrorMessage = error.localizedDescription
+            if !preservesExistingErrors || (lastError == nil && composerConfigurationErrorMessage == nil) {
+                lastError = error
+                composerConfigurationErrorMessage = error.localizedDescription
+            }
         } while needsComposerConfigurationReload
+    }
+
+    private func finishComposerConfigurationUpdate() {
+        isUpdatingComposerConfiguration = false
+        guard needsComposerConfigurationReload, !isLoadingComposerConfiguration else { return }
+        composerConfigurationReloadTask?.cancel()
+        composerConfigurationReloadTask = Task { @MainActor [weak self] in
+            guard let self, !Task.isCancelled, self.needsComposerConfigurationReload,
+                  !self.isUpdatingComposerConfiguration, !self.isLoadingComposerConfiguration else { return }
+            await self.loadComposerConfiguration(preservesExistingErrors: true)
+        }
     }
 
     /// Refreshes the model catalog when a picker opens: refetch `/api/models`
@@ -1564,7 +1589,7 @@ extension ChatViewModel {
         composerConfigurationErrorMessage = nil
         sendErrorMessage = nil
         lastError = nil
-        defer { isUpdatingComposerConfiguration = false }
+        defer { finishComposerConfigurationUpdate() }
 
         do {
             let response = try await client.updateSession(id: id, workspace: workspace, model: model, modelProvider: provider, confirmToken: confirmToken)
@@ -1773,7 +1798,7 @@ extension ChatViewModel {
         isUpdatingComposerConfiguration = true
         composerConfigurationErrorMessage = nil
         lastError = nil
-        defer { isUpdatingComposerConfiguration = false }
+        defer { finishComposerConfigurationUpdate() }
 
         do {
             let response = try await client.updateSession(
@@ -1817,7 +1842,7 @@ extension ChatViewModel {
             if pendingOwnerReasoningSelection?.ownership == ownership,
                pendingOwnerReasoningSelection?.sessionID == id,
                pendingOwnerReasoningSelection?.readFloor == nil { pendingOwnerReasoningSelection = nil }
-            isUpdatingComposerConfiguration = false
+            finishComposerConfigurationUpdate()
         }
         do {
             let response = try await client.ownerAction(sessionID: id, operation: operation, payload: payload,
@@ -1917,7 +1942,7 @@ extension ChatViewModel {
         isUpdatingComposerConfiguration = true
         composerConfigurationErrorMessage = nil
         lastError = nil
-        defer { isUpdatingComposerConfiguration = false }
+        defer { finishComposerConfigurationUpdate() }
 
         do {
             let response = try await client.switchProfile(name: profileName)
@@ -2021,11 +2046,11 @@ extension ChatViewModel {
         composerConfigurationErrorMessage = nil
         lastError = nil
         defer {
-            isUpdatingComposerConfiguration = false
             if pendingReasoningSelection?.ownership == ownership, pendingReasoningSelection?.sessionID == targetSessionID,
                pendingReasoningSelection?.needsReadback == false {
                 pendingReasoningSelection?.needsReadback = true
             }
+            finishComposerConfigurationUpdate()
         }
 
         do {
@@ -4654,7 +4679,7 @@ extension ChatViewModel {
         composerConfigurationErrorMessage = nil
         sendErrorMessage = nil
         lastError = nil
-        defer { isUpdatingComposerConfiguration = false }
+        defer { finishComposerConfigurationUpdate() }
 
         do {
             let response = try await client.updateSession(
@@ -4703,7 +4728,7 @@ extension ChatViewModel {
         composerConfigurationErrorMessage = nil
         sendErrorMessage = nil
         lastError = nil
-        defer { isUpdatingComposerConfiguration = false }
+        defer { finishComposerConfigurationUpdate() }
 
         do {
             if Self.reasoningEffortArgs.contains(reasoning) {
@@ -5014,7 +5039,7 @@ extension ChatViewModel {
         lastError = nil
         sendErrorMessage = nil
         composerConfigurationErrorMessage = nil
-        defer { isUpdatingComposerConfiguration = false }
+        defer { finishComposerConfigurationUpdate() }
 
         do {
             let response = try await client.createSession(
@@ -6093,6 +6118,9 @@ extension ChatViewModel {
     public func suspendStreamForNavigation() {
         _ = takeInitialTranscriptPrefetch(adopting: false)
         sendOwnershipGeneration &+= 1
+        needsComposerConfigurationReload = false
+        composerConfigurationReloadTask?.cancel()
+        composerConfigurationReloadTask = nil
         pendingReactions.removeAll()
         cancelModelSwitch()
         suspendMediaPreparation()
@@ -6102,6 +6130,9 @@ extension ChatViewModel {
     public func cleanupPollingTasks() {
         for command in serverCommands.values { command.cancel() }
         serverCommands.removeAll()
+        needsComposerConfigurationReload = false
+        composerConfigurationReloadTask?.cancel()
+        composerConfigurationReloadTask = nil
         stopBackgroundPolling(clearTrackedPrompts: true)
         pendingActionCoordinator.stopMonitoring(clearPrompt: true)
         pendingActionCoordinator.resetConnectionOperation()

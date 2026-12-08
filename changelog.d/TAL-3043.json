@@ -1,0 +1,10 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Composer profiles, models, reasoning, and commands reload after picking a workspace while initial chat settings are still loading.",
+      "highlight": false,
+      "components": ["app"]
+    }
+  ]
+}
