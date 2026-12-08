@@ -834,63 +834,39 @@ final class APIClientKanbanTests: APIClientTestCase {
         XCTAssertNil(older.byAssignee)
     }
 
-    func testSemanticValidationRejectsMissingSafetyCriticalDataAndMarksUnknownStatusPartial() throws {
+    func testBoardValidationRejectsMissingSafetyCriticalDataAndAcceptsUnknownStatuses() throws {
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
         let configuration = try decoder.decode(KanbanConfiguration.self, from: Data(Self.configurationJSON.utf8))
         let boards = try decoder.decode(KanbanBoardsResponse.self, from: Data(Self.boardsJSON.utf8))
+        let board = try XCTUnwrap(boards.current)
         let snapshot = try decoder.decode(KanbanBoardSnapshot.self, from: Data(Self.boardJSON.utf8))
 
-        let report = try KanbanCompatibilityValidator.validate(
-            configuration: configuration,
-            boardsResponse: boards,
-            snapshot: snapshot
-        )
-        XCTAssertFalse(report.isPartial)
-
-        let missingCurrent = try decoder.decode(KanbanBoardsResponse.self, from: Data(#"{"boards": []}"#.utf8))
-        XCTAssertThrowsError(
-            try KanbanCompatibilityValidator.validate(
-                configuration: configuration,
-                boardsResponse: missingCurrent,
-                snapshot: snapshot
-            )
-        ) { error in
-            XCTAssertEqual(error as? KanbanContractViolation, .missingCurrentBoard)
-        }
+        XCTAssertNoThrow(try KanbanBoardValidator.validate(
+            configuration: configuration, boardsResponse: boards, boardSlug: board, snapshot: snapshot
+        ))
 
         let futureSnapshot = try decoder.decode(KanbanBoardSnapshot.self, from: Data("""
         {"changed":true,"read_only":false,"columns":[{"name":"future","tasks":[{"id":"card-1","status":"future"}]}]}
         """.utf8))
-        let partialReport = try KanbanCompatibilityValidator.validate(
-            configuration: configuration,
-            boardsResponse: boards,
-            snapshot: futureSnapshot
-        )
-        XCTAssertEqual(partialReport.warnings, [.unsupportedStatus("future")])
+        XCTAssertNoThrow(try KanbanBoardValidator.validate(
+            configuration: configuration, boardsResponse: boards, boardSlug: board, snapshot: futureSnapshot
+        ))
 
         let incompleteSnapshot = try decoder.decode(KanbanBoardSnapshot.self, from: Data("""
         {"read_only":false,"columns":[{"name":"triage","tasks":[]}]}
         """.utf8))
-        XCTAssertThrowsError(
-            try KanbanCompatibilityValidator.validate(
-                configuration: configuration,
-                boardsResponse: boards,
-                snapshot: incompleteSnapshot
-            )
-        ) { error in
+        XCTAssertThrowsError(try KanbanBoardValidator.validate(
+            configuration: configuration, boardsResponse: boards, boardSlug: board, snapshot: incompleteSnapshot
+        )) { error in
             XCTAssertEqual(error as? KanbanContractViolation, .missingBoardSnapshot)
         }
 
-        let caseMismatchedSnapshot = try decoder.decode(KanbanBoardSnapshot.self, from: Data("""
-        {"changed":true,"read_only":false,"columns":[{"name":"TRIAGE","tasks":[{"id":"card-1","status":"TRIAGE"}]}]}
-        """.utf8))
-        let exactStatusReport = try KanbanCompatibilityValidator.validate(
-            configuration: configuration,
-            boardsResponse: boards,
-            snapshot: caseMismatchedSnapshot
-        )
-        XCTAssertEqual(exactStatusReport.warnings, [.unsupportedStatus("TRIAGE")])
+        XCTAssertThrowsError(try KanbanBoardValidator.validate(
+            configuration: configuration, boardsResponse: boards, boardSlug: "missing", snapshot: snapshot
+        )) { error in
+            XCTAssertEqual(error as? KanbanContractViolation, .missingBoardIdentity)
+        }
     }
 
     func testKanbanDetailEventDecodesTheRunID() throws {

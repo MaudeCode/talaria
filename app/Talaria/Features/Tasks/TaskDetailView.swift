@@ -65,9 +65,7 @@ struct TaskDetailView: View {
                     metadataSection
                     recentOutput
                 }
-                if viewModel.isHistorySupported || viewModel.job.completionNotifications?.isEmpty == false {
-                    historySection.padding(.top, 8)
-                }
+                historySection.padding(.top, 8)
             }
             .padding()
         }

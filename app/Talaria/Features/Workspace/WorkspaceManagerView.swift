@@ -49,14 +49,6 @@ struct WorkspaceManagerView: View {
                 }
             }
 
-            if viewModel.managementUnavailable {
-                Section {
-                    Text("Workspace management isn't available on this server.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-            }
-
             if !viewModel.rows.isEmpty {
                 Section {
                     ForEach(viewModel.rows, id: \.path) { workspace in

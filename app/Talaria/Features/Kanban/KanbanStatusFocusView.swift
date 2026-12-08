@@ -36,7 +36,7 @@ struct KanbanStatusFocusView: View {
             switch model.state {
             case .idle, .checking:
                 loadingContent
-            case .compatible, .partial:
+            case .compatible:
                 boardContent
             case .authenticationRequired:
                 unavailableContent(
@@ -203,9 +203,6 @@ struct KanbanStatusFocusView: View {
 
     private var boardContent: some View {
         VStack(spacing: 0) {
-            if model.state == .partial {
-                compatibilityBanner
-            }
             if model.isOffline {
                 offlineBanner
             } else if model.liveUpdatesDelayed {
@@ -680,34 +677,6 @@ struct KanbanStatusFocusView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(.secondary.opacity(0.08))
             .accessibilityLabel(Text("Live updates delayed"))
-    }
-
-    private var compatibilityBanner: some View {
-        Label {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Kanban is available with limited capabilities.")
-                if !model.unavailableWriteCapabilities.isEmpty {
-                    Text("Unavailable")
-                        + Text(verbatim: ": ")
-                        + Text(verbatim: unavailableWriteCapabilityNames)
-                }
-            }
-            .font(.footnote)
-        } icon: {
-            Image(systemName: "exclamationmark.triangle.fill")
-        }
-        .foregroundStyle(.orange)
-        .padding(.horizontal)
-        .padding(.vertical, 8)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.orange.opacity(0.12))
-    }
-
-    private var unavailableWriteCapabilityNames: String {
-        KanbanWriteCapability.allCases
-            .filter(model.unavailableWriteCapabilities.contains)
-            .map(\.title)
-            .joined(separator: ", ")
     }
 
     private var refreshErrorBanner: some View {

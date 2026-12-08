@@ -983,7 +983,7 @@ struct SessionListView: View {
 
     @ToolbarContentBuilder
     private var updateNotificationsToolbar: some ToolbarContent {
-        if updateNotificationViewModel.supportsNotifications, !talkHoldsDetailBar {
+        if !talkHoldsDetailBar {
             if #available(iOS 27.1, *) {
                 ToolbarItem(placement: detailHasVerticalBar ? .bottomBar : .topBarTrailing) {
                     updateNotificationsButton
@@ -1967,7 +1967,6 @@ struct SessionListView: View {
 
     private func updateNotificationsRefreshed() {
         handleUpdateNotificationError()
-        if !updateNotificationViewModel.supportsNotifications { isPresentingUpdateNotifications = false }
     }
 
     private func sidebarButton(isPresented: Bool = false) -> some View {

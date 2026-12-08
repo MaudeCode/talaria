@@ -41,7 +41,6 @@ final class WorkspaceRegistryViewModelTests: APIClientTestCase {
 
         XCTAssertNotNil(model.errorMessage)
         XCTAssertTrue(model.rows.isEmpty)
-        XCTAssertFalse(model.managementUnavailable)
     }
 
     @MainActor
@@ -496,7 +495,7 @@ final class WorkspaceRegistryViewModelTests: APIClientTestCase {
     }
 
     @MainActor
-    func testMutation404MarksManagementUnavailable() async throws {
+    func testMutationFailureShowsTheErrorAndKeepsTheList() async throws {
         let client = makeClient { request in
             switch request.url?.path {
             case "/api/workspaces":
@@ -517,7 +516,6 @@ final class WorkspaceRegistryViewModelTests: APIClientTestCase {
         let succeeded = await model.addWorkspace(path: "/Users/test/gamma", name: nil, create: false)
 
         XCTAssertFalse(succeeded)
-        XCTAssertTrue(model.managementUnavailable)
         XCTAssertNotNil(model.errorMessage)
         // The registry list itself must keep working.
         XCTAssertEqual(model.rows.count, 2)

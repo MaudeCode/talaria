@@ -100,7 +100,6 @@ extension KanbanFeatureStateTests {
 
         XCTAssertEqual(state.state, .idle)
         XCTAssertFalse(state.isLoading)
-        XCTAssertNil(state.report)
     }
 
     func testStaleHandshakeCompletionCannotReplaceNewerResult() async {
@@ -196,7 +195,7 @@ extension KanbanFeatureStateTests {
         XCTAssertEqual(requestsAfterDraftChange, requestsBeforeToggle)
     }
 
-    func testBoardSwitchClearsBoardScopedDataAndRevalidatesCompatibility() async {
+    func testBoardSwitchClearsBoardScopedDataAndShowsUnknownStatuses() async {
         let client = DeferredBoardSwitchClient()
         let state = KanbanFeatureState(server: URL(string: "https://example.test")!, defaults: defaults, client: client)
         await state.load()
@@ -216,9 +215,7 @@ extension KanbanFeatureStateTests {
         await client.resumeReleaseRead()
         await switchBoard.value
 
-        XCTAssertEqual(state.report?.board.slug, "release")
-        XCTAssertEqual(state.report?.warnings, [.unsupportedStatus("future")])
-        XCTAssertEqual(state.state, .partial)
+        XCTAssertEqual(state.state, .compatible)
         XCTAssertEqual(state.allCards.map(\.cardID), ["FUTURE-1"])
     }
 

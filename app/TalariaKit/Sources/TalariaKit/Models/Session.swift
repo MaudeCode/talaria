@@ -941,12 +941,6 @@ public struct SessionToolsets: Equatable, Sendable {
         guard let names, !names.isEmpty else { return String(localized: "Profile defaults") }
         return names.joined(separator: ", ")
     }
-
-    /// The sheet's comma-separated input, split as typed; the server trims the names, drops blanks
-    /// and treats an empty list as the profile's defaults.
-    public static func names(fromInput input: String) -> [String] {
-        input.split(separator: ",", omittingEmptySubsequences: false).map(String.init)
-    }
 }
 
 public struct SessionDetail: Decodable, Equatable, Identifiable, Sendable {

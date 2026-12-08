@@ -46,7 +46,7 @@ struct TaskRunHistorySection: View {
             if viewModel.isLoadingRuns && viewModel.runs.isEmpty {
                 ProgressView("Loading history...")
                     .frame(maxWidth: .infinity, alignment: .center)
-            } else if viewModel.runs.isEmpty, viewModel.runsErrorMessage == nil, viewModel.isHistorySupported {
+            } else if viewModel.runs.isEmpty, viewModel.runsErrorMessage == nil {
                 Text(viewModel.job.completionNotifications?.isEmpty == false ? "No saved output." : "No runs recorded yet.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)

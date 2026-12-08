@@ -50,8 +50,6 @@ public final class TaskDetailViewModel {
     public private(set) var hasMoreRuns = false
     public private(set) var isLoadingRuns = false
     public private(set) var runsErrorMessage: String?
-    /// False once the server answers 404: older servers keep recent output only.
-    public private(set) var isHistorySupported = true
     public private(set) var selectedRun: CronRunSummary?
     public private(set) var selectedRunDetail: CronRunDetailResponse?
     public private(set) var isLoadingRunDetail = false
@@ -144,7 +142,7 @@ public final class TaskDetailViewModel {
     /// Loads the first page (`reset`) or appends the next one. A reset fences
     /// every in-flight page so a refresh never interleaves stale rows.
     public func loadRunHistory(reset: Bool = false) async {
-        guard isHistorySupported, let jobID = job.jobId else { return }
+        guard let jobID = job.jobId else { return }
         if reset {
             historyGeneration += 1
             runsOffset = 0
@@ -169,9 +167,6 @@ public final class TaskDetailViewModel {
             runsOffset = offset + Self.historyPageSize
             runsTotal = response.total
             hasMoreRuns = response.total.map { runsOffset < $0 } ?? !page.isEmpty
-        } catch APIError.http(let statusCode, _) where statusCode == 404 {
-            guard generation == historyGeneration else { return }
-            isHistorySupported = false
         } catch {
             guard generation == historyGeneration, !APIError.isCancellation(error) else { return }
             runsErrorMessage = error.localizedDescription

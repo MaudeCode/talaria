@@ -118,17 +118,6 @@ final class SessionListBulkActionTests: XCTestCase {
         XCTAssertNil(viewModel.actionErrorMessage)
     }
 
-    func testSelectChatsIsOfferedOnlyByAServerThatShipsTheDeleteGate() async throws {
-        var listJSON = #"{"sessions": [{"session_id": "old", "title": "Old server"}]}"#
-        let viewModel = try makeViewModel { request in apiTestJSONResponse(listJSON, for: request) }
-
-        _ = await viewModel.load()
-        XCTAssertFalse(viewModel.supportsBulkActions)
-
-        listJSON = #"{"sessions": [{"session_id": "new", "title": "New server", "can_delete": true}]}"#
-        _ = await viewModel.load()
-        XCTAssertTrue(viewModel.supportsBulkActions)
-    }
 
     func testSelectionsOverTheRouteLimitGoOutInChunksTheServerAccepts() async throws {
         var chunkSizes: [Int] = []

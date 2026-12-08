@@ -4,49 +4,10 @@ public enum KanbanCompatibilityState: Equatable, Sendable {
     case idle
     case checking
     case compatible
-    case partial
     case authenticationRequired
     case networkUnavailable
     case serverUnavailable
     case incompatibleContract
-}
-
-public enum KanbanReadCapabilityWarning: Hashable, Sendable {
-    case statsUnavailable
-    case profileHistoryUnavailable
-}
-
-public enum KanbanWriteCapability: String, CaseIterable, Hashable, Sendable {
-    case createCard
-    case editCard
-    case comments
-    case cardWorkflow
-    case bulkActions
-    case boardManagement
-
-    public var title: String {
-        switch self {
-        case .createCard: String(localized: "New Card")
-        case .editCard: String(localized: "Edit Card")
-        case .comments: String(localized: "Comment")
-        case .cardWorkflow: String(localized: "Card Actions")
-        case .bulkActions: String(localized: "Bulk Actions")
-        case .boardManagement: String(localized: "Board")
-        }
-    }
-}
-
-public enum KanbanEndpointCompatibility: Sendable {
-    static func isMissingCapability(_ error: Error) -> Bool {
-        guard let apiError = error as? APIError,
-              case let .http(statusCode, _) = apiError else { return false }
-        if statusCode == 405 { return true }
-        guard statusCode == 404,
-              let message = apiError.serverMessage?.lowercased() else { return false }
-        return message.contains("unknown kanban endpoint")
-            || message.contains("kanban endpoint not found")
-            || message.contains("unsupported kanban endpoint")
-    }
 }
 
 public enum KanbanDispatchMode: Equatable, Sendable {

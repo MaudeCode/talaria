@@ -3,19 +3,8 @@ import XCTest
 
 /// The strip's toolsets control shows and sets the session's server-side toolset override (TAL-631).
 final class ChatViewModelSessionToolsetsTests: APIClientTestCase {
-    func testCatalog404PreservesLegacyEditing() async throws {
-        let client = makeClient { request in
-            apiTestJSONResponse(#"{"error":"not found"}"#, statusCode: 404, for: request)
-        }
-        do {
-            let catalog = try await client.fetchToolsetsCatalog(sessionID: "session-abc", toolsets: ["file"])
-            XCTAssertNil(catalog, "An unsupported catalog must select the legacy editor")
-        } catch {
-            XCTFail("An unsupported catalog must select the legacy editor, not fail: \(error)")
-        }
-    }
 
-    func testCatalogAuthServerAndSessionFailuresNeverSelectLegacyEditing() async throws {
+    func testCatalogFailuresStayErrors() async throws {
         for status in [401, 403, 404, 500, 503] {
             let client = makeClient { request in
                 apiTestJSONResponse(#"{"error":"Session not found"}"#, statusCode: status, for: request)
@@ -23,16 +12,16 @@ final class ChatViewModelSessionToolsetsTests: APIClientTestCase {
             do {
                 _ = try await client.fetchToolsetsCatalog(sessionID: "session-abc", toolsets: nil)
                 XCTFail("HTTP \(status) must stay an error")
-            } catch { /* Expected: only a missing endpoint permits compatibility editing. */ }
+            } catch { /* Expected: every failure reaches the sheet's error state. */ }
         }
     }
 
-    func testMalformedCatalogNeverSelectsLegacyEditing() async throws {
+    func testMalformedCatalogStaysAnError() async throws {
         let client = makeClient { request in apiTestJSONResponse("null", for: request) }
         do {
             _ = try await client.fetchToolsetsCatalog(sessionID: "session-abc", toolsets: nil)
             XCTFail("Malformed success responses must stay an error")
-        } catch { /* Expected decoding failure, not unsupported endpoint. */ }
+        } catch { /* Expected decoding failure. */ }
     }
 
     func testCatalogRequestPreservesProfileDefaults() async throws {
@@ -81,10 +70,10 @@ final class ChatViewModelSessionToolsetsTests: APIClientTestCase {
         await viewModel.loadMessages()
         XCTAssertEqual(viewModel.sessionToolsets, SessionToolsets(names: ["web"]))
 
-        let savedList = await viewModel.saveSessionToolsets(SessionToolsets.names(fromInput: " web, terminal ,, "))
+        let savedList = await viewModel.saveSessionToolsets([" web", " terminal "])
         XCTAssertTrue(savedList)
         XCTAssertEqual(savedBodies.last?["session_id"] as? String, "session-abc")
-        XCTAssertEqual(savedBodies.last?["toolsets"] as? [String], [" web", " terminal ", "", " "], "The input goes as typed")
+        XCTAssertEqual(savedBodies.last?["toolsets"] as? [String], [" web", " terminal "], "The names go as chosen")
         XCTAssertEqual(viewModel.sessionToolsets, SessionToolsets(names: ["web", "terminal"]), "The control shows what the server saved")
 
         let savedDefaults = await viewModel.saveSessionToolsets(nil)

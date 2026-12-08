@@ -540,7 +540,6 @@ struct UpdateNotificationsSheet: View {
         .task {
             await viewModel.load()
             handleError()
-            guard viewModel.supportsNotifications else { dismiss(); return }
             await viewModel.markAllRead()
             handleError()
         }

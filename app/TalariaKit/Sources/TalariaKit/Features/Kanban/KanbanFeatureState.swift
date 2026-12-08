@@ -13,7 +13,6 @@ public final class KanbanFeatureState {
 
     let server: URL
     public private(set) var state: KanbanCompatibilityState = .idle
-    private(set) var report: KanbanCompatibilityReport?
     public private(set) var configuration: KanbanConfiguration?
     public private(set) var boards: [KanbanBoard] = []
     public private(set) var snapshot: KanbanBoardSnapshot?
@@ -22,8 +21,6 @@ public final class KanbanFeatureState {
     private var snapshotRequest: KanbanBoardRequest?
     private(set) var stats: KanbanStats?
     private(set) var assigneeHistory: KanbanAssigneeHistory?
-    private(set) var capabilityWarnings: Set<KanbanReadCapabilityWarning> = []
-    public private(set) var unavailableWriteCapabilities: Set<KanbanWriteCapability> = []
     private(set) var isLoading = false
     public private(set) var isRefreshing = false
     public private(set) var refreshFailed = false
@@ -41,7 +38,6 @@ public final class KanbanFeatureState {
     public private(set) var boardMutationState: KanbanBoardMutationState?
     public private(set) var boardSelectionNotice: KanbanBoardSelectionNotice?
     public private(set) var dispatchState: KanbanDispatchState?
-    private(set) var dispatcherCapabilityIsIncompatible = false
 
     public private(set) var selectedBoardSlug: String?
     public var selectedStatus = "triage"
@@ -138,7 +134,7 @@ public final class KanbanFeatureState {
     }
 
     public var canAddComments: Bool {
-        canUseWrites && !unavailableWriteCapabilities.contains(.comments)
+        canUseWrites
     }
 
     var canMutateCards: Bool {
@@ -147,28 +143,19 @@ public final class KanbanFeatureState {
             && Set(KanbanCardEditorState.createStatuses).isSubset(of: Set(configuration?.columns ?? []))
     }
 
-    public var canCreateCards: Bool {
-        canMutateCards && !unavailableWriteCapabilities.contains(.createCard)
-    }
+    public var canCreateCards: Bool { canMutateCards }
 
-    public var canEditCards: Bool {
-        canMutateCards && !unavailableWriteCapabilities.contains(.editCard)
-    }
+    public var canEditCards: Bool { canMutateCards }
 
-    var canUseCardWorkflow: Bool {
-        canMutateCards && !unavailableWriteCapabilities.contains(.cardWorkflow)
-    }
+    var canUseCardWorkflow: Bool { canMutateCards }
 
-    public var canUseBulkActions: Bool {
-        canMutateCards && !unavailableWriteCapabilities.contains(.bulkActions)
-    }
+    public var canUseBulkActions: Bool { canMutateCards }
 
     public var canManageBoards: Bool {
         canUseWrites
             && bulkActionPhase == nil
             && activeCardMutationIDs.isEmpty
             && dispatchState?.phase.isInFlight != true
-            && !unavailableWriteCapabilities.contains(.boardManagement)
     }
 
     public var dispatcherAvailability: KanbanDispatcherAvailability {
@@ -184,8 +171,7 @@ public final class KanbanFeatureState {
         if dispatchState?.mode == .run, dispatchState?.phase == .outcomeUncertain {
             return .outcomeUncertain
         }
-        guard !dispatcherCapabilityIsIncompatible,
-              state == .compatible || state == .partial,
+        guard state == .compatible,
               snapshot != nil,
               selectedBoardSlug != nil else {
             return .incompatible
@@ -235,10 +221,9 @@ public final class KanbanFeatureState {
         }
         if isOffline { return .offline }
         if isRefreshing { return .refreshing }
-        guard state == .compatible || state == .partial,
+        guard state == .compatible,
               snapshot != nil,
-              Set(KanbanCardEditorState.createStatuses).isSubset(of: Set(configuration?.columns ?? [])),
-              !unavailableWriteCapabilities.contains(.bulkActions)
+              Set(KanbanCardEditorState.createStatuses).isSubset(of: Set(configuration?.columns ?? []))
         else { return .incompatible }
         guard configuration?.readOnly == false,
               boardsResponse?.readOnly == false,
@@ -597,8 +582,6 @@ public final class KanbanFeatureState {
         let previouslySelectedBoardName = selectedBoard?.name
         invalidateBoardMutation()
         invalidateDispatch()
-        dispatcherCapabilityIsIncompatible = false
-        unavailableWriteCapabilities = []
         archiveUndoTask?.cancel()
         archiveUndo = nil
         clearSettledMutationPresentation()
@@ -609,14 +592,12 @@ public final class KanbanFeatureState {
         isLoading = true
         refreshFailed = false
         state = .checking
-        report = nil
         configuration = nil
         boards = []
         boardsResponse = nil
         snapshot = nil
         stats = nil
         assigneeHistory = nil
-        capabilityWarnings = []
         defer {
             if activeLoadID == loadID { isLoading = false }
         }
@@ -642,19 +623,17 @@ public final class KanbanFeatureState {
                     KanbanBoardRequest(board: currentBoard)
                 )
                 guard isCurrent(loadID) else { return }
-                let report = try KanbanCompatibilityValidator.validate(
+                try KanbanBoardValidator.validate(
                     configuration: configuration,
                     boardsResponse: boardsResponse,
                     boardSlug: currentBoard,
                     snapshot: validationSnapshot
                 )
-                guard isCurrent(loadID) else { return }
                 self.configuration = configuration
                 self.boardsResponse = boardsResponse
                 boards = availableBoards
                 handleRemovedBoard(previouslySelectedBoardName ?? previouslySelectedBoard)
-                self.report = report
-                state = report.isPartial ? .partial : .compatible
+                state = .compatible
                 isShowingCachedBoard = false
                 return
             }
@@ -667,13 +646,12 @@ public final class KanbanFeatureState {
             )
             guard isCurrent(loadID) else { return }
 
-            let report = try KanbanCompatibilityValidator.validate(
+            try KanbanBoardValidator.validate(
                 configuration: configuration,
                 boardsResponse: boardsResponse,
                 boardSlug: boardToLoad,
                 snapshot: snapshot
             )
-            guard isCurrent(loadID) else { return }
             if selectedBoardSlug != nil, selectedBoardSlug != boardToLoad {
                 resetCardSelection()
             }
@@ -687,15 +665,13 @@ public final class KanbanFeatureState {
             markBoardActivity()
             detailRefreshRevision &+= 1
             liveCursor = max(0, snapshot.latestEventID ?? 0)
-            self.report = report
-            state = report.isPartial ? .partial : .compatible
+            state = .compatible
             isShowingCachedBoard = false
 
             await loadSupplementaryReads(board: boardToLoad, loadID: loadID)
             startLiveUpdatesIfReady()
         } catch is CancellationError {
             guard activeLoadID == loadID, !isShowingCachedBoard else { return }
-            report = nil
             state = .idle
         } catch {
             guard isCurrent(loadID) else { return }
@@ -705,7 +681,6 @@ public final class KanbanFeatureState {
                 refreshFailed = true
                 return
             }
-            report = nil
             state = Self.classify(error)
         }
     }
@@ -723,12 +698,12 @@ public final class KanbanFeatureState {
         let availableBoards = boardsResponse.boards ?? []
         let board = previouslySelectedBoard ?? storedBoardSlug(in: availableBoards) ?? currentBoard
         guard let snapshot = responseCache.entry(ResponseCache.Kind.kanbanBoard(board)).load(KanbanBoardSnapshot.self),
-              let report = try? KanbanCompatibilityValidator.validate(
+              (try? KanbanBoardValidator.validate(
                 configuration: configuration,
                 boardsResponse: boardsResponse,
                 boardSlug: board,
                 snapshot: snapshot
-              )
+              )) != nil
         else { return false }
         self.configuration = configuration
         self.boardsResponse = boardsResponse
@@ -736,8 +711,7 @@ public final class KanbanFeatureState {
         selectedBoardSlug = board
         self.snapshot = snapshot
         snapshotRequest = nil
-        self.report = report
-        state = report.isPartial ? .partial : .compatible
+        state = .compatible
         return true
     }
 
@@ -823,8 +797,6 @@ public final class KanbanFeatureState {
         snapshot = nil
         stats = nil
         assigneeHistory = nil
-        report = nil
-        capabilityWarnings = []
         state = .compatible
         let succeeded = await refreshBoard(usingCursor: false, refreshSupplementary: true)
         if succeeded { startLiveUpdatesIfReady() }
@@ -1034,10 +1006,6 @@ public final class KanbanFeatureState {
             }
             forwardAuthentication(error)
             markOfflineIfNeeded(error)
-            if isDispatcherIncompatible(error) {
-                dispatcherCapabilityIsIncompatible = true
-                updatePartialState()
-            }
             let completedAt = now()
             if isDefinitiveWriteFailure(error) {
                 dispatchState = KanbanDispatchState(
@@ -1255,9 +1223,6 @@ public final class KanbanFeatureState {
             onAPIError: onAPIError,
             onDetailLoaded: { [weak self] detail in
                 self?.acknowledgeLoadedCardDetail(detail)
-            },
-            onCapabilityUnavailable: { [weak self] capability in
-                self?.markCapabilityUnavailable(capability)
             }
         )
     }
@@ -1271,10 +1236,7 @@ public final class KanbanFeatureState {
             profileOptions: profileOptions,
             tenantOptions: tenantOptions,
             prerequisiteOptions: allCards.filter { $0.cardID != nil },
-            baselineCards: allCards,
-            onCapabilityUnavailable: { [weak self] capability in
-                self?.markCapabilityUnavailable(capability)
-            }
+            baselineCards: allCards
         )
     }
 
@@ -1292,10 +1254,7 @@ public final class KanbanFeatureState {
             profileOptions: profileOptions,
             tenantOptions: tenantOptions,
             prerequisiteOptions: allCards.filter { $0.cardID != nil && $0.cardID != cardID },
-            baselineCards: allCards,
-            onCapabilityUnavailable: { [weak self] capability in
-                self?.markCapabilityUnavailable(capability)
-            }
+            baselineCards: allCards
         )
     }
 
@@ -1328,7 +1287,6 @@ public final class KanbanFeatureState {
             ))
         } catch {
             forwardAuthentication(error)
-            markCapabilityUnavailableIfNeeded(.bulkActions, error: error)
         }
 
         guard selectedBoardSlug == board else {
@@ -1534,7 +1492,6 @@ public final class KanbanFeatureState {
                 return
             }
             forwardAuthentication(error)
-            markCapabilityUnavailableIfNeeded(.cardWorkflow, error: error)
             if isDefinitiveWriteFailure(error) {
                 restoreFailedOptimisticMutation(cardID: cardID, baseline: baseline, kind: kind, phase: .failed)
             } else {
@@ -1685,7 +1642,6 @@ public final class KanbanFeatureState {
         } catch {
             guard activeCardMutationIDs[cardID] == mutationID else { return }
             forwardAuthentication(error)
-            markCapabilityUnavailableIfNeeded(.cardWorkflow, error: error)
             if isDefinitiveWriteFailure(error) {
                 pendingDependencyChanges[cardID] = nil
                 finishMutation(cardID: cardID, kind: kind, phase: .failed)
@@ -1910,7 +1866,6 @@ public final class KanbanFeatureState {
             }
             guard continueBoardMutation(mutationGeneration, kind: kind) else { return }
             forwardAuthentication(error)
-            markCapabilityUnavailableIfNeeded(.boardManagement, error: error)
             definitiveFailure = isDefinitiveWriteFailure(error)
         }
         guard continueBoardMutation(mutationGeneration, kind: kind) else {
@@ -2025,11 +1980,6 @@ public final class KanbanFeatureState {
         dispatchState = nil
     }
 
-    private func isDispatcherIncompatible(_ error: Error) -> Bool {
-        guard case let APIError.http(statusCode, _) = error else { return false }
-        return statusCode == 404 || statusCode == 405
-    }
-
     private func continueBoardMutation(
         _ generation: Int,
         kind: KanbanBoardMutationKind
@@ -2074,8 +2024,6 @@ public final class KanbanFeatureState {
         snapshot = nil
         stats = nil
         assigneeHistory = nil
-        report = nil
-        capabilityWarnings = []
         refreshFailed = false
         boardSelectionNotice = KanbanBoardSelectionNotice(boardName: boardDisplayName)
     }
@@ -2142,13 +2090,12 @@ public final class KanbanFeatureState {
             // A cursor refresh may return the minimal unchanged envelope, which keeps the Board as it is.
             let unchanged = usingCursor && response.changed == false
             if !unchanged {
-                let report = try validateBrowsingSnapshot(response, board: board)
+                try validateBrowsingSnapshot(response, board: board)
                 snapshot = applyingPendingOptimism(to: response)
                 snapshotRequest = filteredRequest
                 markBoardActivity()
                 detailRefreshRevision &+= 1
-                self.report = report
-                state = report.isPartial ? .partial : .compatible
+                state = .compatible
             }
             liveCursor = max(liveCursor, response.latestEventID ?? 0)
             isOffline = false
@@ -2415,34 +2362,21 @@ public final class KanbanFeatureState {
     }
 
     private func loadSupplementaryReads(board: String, loadID: UUID) async {
-        await loadSupplementaryReads(
-            board: board,
-            isCurrent: { self.isCurrent(loadID) && self.selectedBoardSlug == board },
-            clearsRecoveredWarnings: false
-        )
+        await loadSupplementaryReads(board: board) { self.isCurrent(loadID) && self.selectedBoardSlug == board }
     }
 
     private func loadSupplementaryReads(board: String, boardLoadID: UUID) async {
-        await loadSupplementaryReads(
-            board: board,
-            isCurrent: { self.isCurrentBoardLoad(boardLoadID, board: board) },
-            clearsRecoveredWarnings: true
-        )
+        await loadSupplementaryReads(board: board) { self.isCurrentBoardLoad(boardLoadID, board: board) }
     }
 
-    private func loadSupplementaryReads(
-        board: String,
-        isCurrent: () -> Bool,
-        clearsRecoveredWarnings: Bool
-    ) async {
+    /// Stats and assignee history only enrich the loaded Board, so a failed read leaves the Board as it is.
+    private func loadSupplementaryReads(board: String, isCurrent: () -> Bool) async {
         do {
             let stats = try await client.kanbanStats(board: board)
             guard isCurrent() else { return }
             self.stats = stats
-            if clearsRecoveredWarnings { capabilityWarnings.remove(.statsUnavailable) }
         } catch {
             guard isCurrent() else { return }
-            capabilityWarnings.insert(.statsUnavailable)
             forwardAuthentication(error)
         }
 
@@ -2450,51 +2384,22 @@ public final class KanbanFeatureState {
             let history = try await client.kanbanAssignees(board: board)
             guard isCurrent() else { return }
             assigneeHistory = history
-            if clearsRecoveredWarnings { capabilityWarnings.remove(.profileHistoryUnavailable) }
         } catch {
             guard isCurrent() else { return }
-            capabilityWarnings.insert(.profileHistoryUnavailable)
             forwardAuthentication(error)
         }
-        updatePartialState()
     }
 
-    private func validateBrowsingSnapshot(
-        _ snapshot: KanbanBoardSnapshot,
-        board: String
-    ) throws -> KanbanCompatibilityReport {
+    private func validateBrowsingSnapshot(_ snapshot: KanbanBoardSnapshot, board: String) throws {
         guard let configuration, let boardsResponse else {
             throw KanbanContractViolation.missingConfigurationColumns
         }
-        return try KanbanCompatibilityValidator.validate(
+        try KanbanBoardValidator.validate(
             configuration: configuration,
             boardsResponse: boardsResponse,
             boardSlug: board,
             snapshot: snapshot
         )
-    }
-
-    private func updatePartialState() {
-        guard snapshot != nil else { return }
-        state = report?.isPartial == true
-            || !capabilityWarnings.isEmpty
-            || !unavailableWriteCapabilities.isEmpty
-            || dispatcherCapabilityIsIncompatible
-            ? .partial
-            : .compatible
-    }
-
-    private func markCapabilityUnavailableIfNeeded(
-        _ capability: KanbanWriteCapability,
-        error: Error
-    ) {
-        guard KanbanEndpointCompatibility.isMissingCapability(error) else { return }
-        markCapabilityUnavailable(capability)
-    }
-
-    private func markCapabilityUnavailable(_ capability: KanbanWriteCapability) {
-        unavailableWriteCapabilities.insert(capability)
-        updatePartialState()
     }
 
     private func isCurrent(_ loadID: UUID) -> Bool {

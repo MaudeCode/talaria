@@ -415,35 +415,20 @@ final class APIClientUpdatesApplyTests: APIClientTestCase {
     }
 
     @MainActor
-    func testMissingUpdateNotificationCapabilityStopsPollingUntilViewModelReplacement() async throws {
-        for statusCode in [404, 405] {
-            var requestCount = 0
-            let client = makeClient { request in
-                requestCount += 1
-                return (
-                    try XCTUnwrap(HTTPURLResponse(url: try XCTUnwrap(request.url), statusCode: statusCode, httpVersion: nil, headerFields: nil)),
-                    Data()
-                )
-            }
-            let viewModel = UpdateNotificationCenterViewModel(server: try XCTUnwrap(URL(string: "https://example.test")), client: client)
-
-            await viewModel.refresh()
-            await viewModel.refresh()
-
-            XCTAssertEqual(requestCount, 1)
-            XCTAssertNil(viewModel.lastError)
-            XCTAssertFalse(viewModel.supportsNotifications)
+    func testUpdateNotificationReadFailureIsAnOrdinaryErrorAndPollingContinues() async throws {
+        var requestCount = 0
+        let client = makeClient { request in
+            requestCount += 1
+            return apiTestJSONResponse(#"{"error":"not found"}"#, statusCode: 404, for: request)
         }
+        let viewModel = UpdateNotificationCenterViewModel(server: try XCTUnwrap(URL(string: "https://example.test")), client: client)
 
-        var replacementRequests = 0
-        let replacement = UpdateNotificationCenterViewModel(server: try XCTUnwrap(URL(string: "https://new.example.test")), client: makeClient { request in
-            replacementRequests += 1
-            return apiTestJSONResponse(#"{"scope_id":"replacement","notifications":[],"unread_count":0,"clearable_count":0,"can_clear":false}"#, for: request)
-        })
-        await replacement.refresh()
-        XCTAssertEqual(replacementRequests, 1)
-        XCTAssertNil(replacement.lastError)
-        XCTAssertTrue(replacement.supportsNotifications)
+        await viewModel.refresh()
+        await viewModel.refresh()
+
+        XCTAssertEqual(requestCount, 2)
+        XCTAssertNotNil(viewModel.lastError)
+        XCTAssertNotNil(viewModel.errorMessage)
     }
 
     /// TAL-1239: events and foregrounding carry fresh notices, so an idle active app asks at most once a minute.

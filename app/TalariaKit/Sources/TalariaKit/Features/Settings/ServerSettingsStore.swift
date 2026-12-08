@@ -141,7 +141,7 @@ public final class ServerSettingsStore {
             guard toolsetGeneration == current else { return }
             toolsetCatalog = catalog
             // An overview read before the catalog arrived counted the toolsets this catalog shows on.
-            if confirmedOverview != nil, overviewCountedToolsets == nil, let catalog { overviewCountedToolsets = Self.toolsetsOn(catalog) }
+            if confirmedOverview != nil, overviewCountedToolsets == nil { overviewCountedToolsets = Self.toolsetsOn(catalog) }
             clearResolvedOverrides(for: \.toolsetCatalog)
         } catch {
             guard toolsetGeneration == current, !APIError.isCancellation(error) else { return }
