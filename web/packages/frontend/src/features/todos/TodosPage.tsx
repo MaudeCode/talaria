@@ -7,9 +7,9 @@ import { EmptyState, ErrorState, LoadingState } from '../../ui/States'
 import { Row, RowList, SectionHeader } from '../../ui/List'
 import { useTranscript } from '../chat/useTranscript'
 import { readPersisted } from '../../lib/persisted'
-import { SessionIdSchema } from '../../contracts/session'
+import { SessionIdSchema } from '@maudecode/talaria-web-contracts'
 import { cn } from '../../ui/cn'
-import type { Session } from '../../contracts'
+import type { Session } from '@maudecode/talaria-web-contracts'
 
 export function TodosPage({ sessionId }: { sessionId?: string | null }) {
   const restored = SessionIdSchema.safeParse(readPersisted('hermes-webui-session'))

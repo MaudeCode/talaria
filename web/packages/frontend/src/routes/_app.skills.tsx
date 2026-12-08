@@ -1,6 +1,6 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { HubRoute } from '../features/hub/HubRoute'
-import { SkillsSearchSchema } from '../contracts/url'
+import { SkillsSearchSchema } from '../schemas/url'
 
 export const Route = createFileRoute('/_app/skills')({
   validateSearch: SkillsSearchSchema,

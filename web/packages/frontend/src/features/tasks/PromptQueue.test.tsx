@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { PromptQueueRunSchema } from '@maudecode/talaria-web-contracts'
 import fixtures from '../../../../../../contracts/fixtures/prompt-queues.json'
-import { ApiError } from '../../contracts/common'
+import { ApiError } from '../../schemas/common'
 import { teardownAll } from '../../stream/connection'
 import { useTasksWorkbench } from './TasksPage'
 

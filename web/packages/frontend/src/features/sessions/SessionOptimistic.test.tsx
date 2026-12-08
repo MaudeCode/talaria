@@ -3,8 +3,8 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { ComponentProps, ReactNode } from 'react'
-import type { SessionRow } from '../../contracts'
-import { ApiError } from '../../contracts/common'
+import type { SessionRow } from '@maudecode/talaria-web-contracts'
+import { ApiError } from '../../schemas/common'
 
 vi.mock('../../api/endpoints', () => ({
   fetchSessions: vi.fn(), searchSessions: vi.fn(), fetchProjects: vi.fn(), archiveSession: vi.fn(), createProject: vi.fn(), importSession: vi.fn(),

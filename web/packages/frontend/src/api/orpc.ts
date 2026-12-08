@@ -37,12 +37,8 @@ function createClient(): ContractClient {
 
 let client: ContractClient | null = null
 
-/** Lazily built so tests can reset the app root and transport between cases. */
+/** Lazily built on first use, after the app root is known. */
 export function orpc(): ContractClient {
   client ??= createClient()
   return client
-}
-
-export function resetOrpcForTests(): void {
-  client = null
 }

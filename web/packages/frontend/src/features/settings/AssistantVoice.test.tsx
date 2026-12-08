@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SpeechVoice, SpeechVoices } from '@maudecode/talaria-web-contracts'
 import { deferred } from '../../test/fixtures'
-import { ApiError } from '../../contracts/common'
+import { ApiError } from '../../schemas/common'
 
 vi.mock(import('../../api/endpoints'), async (importOriginal) => ({ ...(await importOriginal()), fetchSpeechVoice: vi.fn(), setSpeechVoice: vi.fn(), setSpeechKey: vi.fn(), searchSpeechVoices: vi.fn() }))
 const auth = vi.hoisted(() => ({ can_manage_server: true }))

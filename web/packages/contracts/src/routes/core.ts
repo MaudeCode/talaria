@@ -78,9 +78,9 @@ export const BootstrapSchema = z.object({
   auth: AuthStatusSchema,
   /**
    * TAL-2930: whether the login page sends this browser into the app. False within ten minutes of its Sign Out, even
-   * while `auth.logged_in` reports a session the proxy issued since; older servers omit it.
+   * while `auth.logged_in` reports a session the proxy issued since.
    */
-  login_redirect: z.boolean().optional(),
+  login_redirect: z.boolean(),
   profile: z.object({ name: z.string(), is_default: z.boolean() }).nullable(),
   onboarding: z.object({ completed: z.boolean() }).nullable(),
   features: BootstrapFeaturesSchema,
@@ -92,6 +92,11 @@ export const BootstrapSchema = z.object({
   shell: z.object({ settings: SettingsSchema, profiles: ProfilesSchema, workspaces: WorkspacesSchema, projects: ProjectsSchema }).optional(),
 })
 export type Bootstrap = z.infer<typeof BootstrapSchema>
+
+/** Whether the browser may open the app: auth is off, or this browser is signed in. */
+export function isAuthenticated(b: Bootstrap): boolean {
+  return !b.auth.auth_enabled || b.auth.logged_in
+}
 
 const Sha1 = z.string().regex(/^[a-f0-9]{40}$/)
 
@@ -254,9 +259,6 @@ export const coreContract = {
       .input(PasskeyDeleteRequestSchema).output(PasskeyDeleteResponseSchema),
     passkeys: oc
       .route({ method: 'GET', path: '/api/auth/passkeys', tags: ['auth'], summary: 'Registered passkey metadata (`disabled: true` when the feature flag is off).' })
-      .output(PasskeysListSchema),
-    passkeysPost: oc
-      .route({ method: 'POST', path: '/api/auth/passkeys', tags: ['auth'], summary: 'Legacy POST form of the passkey list (owner only).' })
       .output(PasskeysListSchema),
   },
 }

@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent, useId, useRef, useState } from 'react'
 import { AlertTriangle, Loader2, X } from 'lucide-react'
 import { m } from '../../paraglide/messages.js'
-import type { ApprovalPending } from '../../contracts'
+import type { ApprovalPending } from '@maudecode/talaria-web-contracts'
 import * as api from '../../api/endpoints'
 import { Menu, MenuItem } from '../../ui/Menu'
 import { IconButton } from '../../ui/Button'

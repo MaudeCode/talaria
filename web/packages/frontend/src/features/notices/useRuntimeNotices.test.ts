@@ -10,7 +10,7 @@ import { keys } from '../../api/queryKeys'
 import { m } from '../../paraglide/messages.js'
 import { markServerStopped, retryDelay, STOPPED_AFTER, useRuntimeNotices, useServerProbe } from './useRuntimeNotices'
 import { initialStreamState, streamReducer, type LiveTurn } from '../../stream/reducer'
-import { parseChatEvent } from '../../contracts/sse'
+import { parseChatEvent } from '@maudecode/talaria-web-contracts'
 
 describe('retryDelay', () => {
   it('waits 1 s after the first failure and doubles to a 30 s cap', () => {

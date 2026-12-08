@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, expect, it } from 'vitest'
 import { configureClient, resetClientForTests } from '../../api/client'
-import { createMemoryAdapter } from '../../contracts/adapters/memory'
+import { createMemoryAdapter } from '../../schemas/adapters/memory'
 import { m } from '../../paraglide/messages.js'
 import { SharePage } from './SharePage'
 

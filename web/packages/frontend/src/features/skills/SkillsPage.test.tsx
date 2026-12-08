@@ -11,7 +11,7 @@ vi.mock('../../api/endpoints', () => ({ fetchSkills: vi.fn(), fetchSkillsUsage: 
 vi.mock('../../shell/AppShell', () => ({ HubPage: ({ actions, toolbar, children }: { actions: React.ReactNode; toolbar: React.ReactNode; children: React.ReactNode }) => <div>{actions}{toolbar}{children}</div> }))
 import * as api from '../../api/endpoints'
 import { keys } from '../../api/queryKeys'
-import { ApiError } from '../../contracts/common'
+import { ApiError } from '../../schemas/common'
 import { teardownAll } from '../../stream/connection'
 import { SkillsPage } from './SkillsPage'
 import { showToast } from '../toast/toast'

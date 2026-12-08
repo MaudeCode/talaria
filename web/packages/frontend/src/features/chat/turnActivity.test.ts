@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { initialStreamState, streamReducer } from '../../stream/reducer'
-import type { ChatEvent } from '../../contracts/sse'
+import type { ChatEvent } from '@maudecode/talaria-web-contracts'
 import { liveActivity } from './turnActivity'
 import * as text from './render/text'
 

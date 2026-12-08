@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
-import type { ToolsTab, SettingsSection as Section } from '../../contracts/url'
+import type { ToolsTab, SettingsSection as Section } from '../../schemas/url'
 import { SECTION_LABEL } from './SettingsLayout'
 import { SETTINGS_INDEX, type SettingsPage } from './settingsIndex'
 import { LoadingState } from '../../ui/States'
@@ -51,10 +51,6 @@ const SECTIONS: Partial<Record<Section, (props: SectionProps) => ReactNode>> = {
   system: () => <SystemSection />,
   logs: () => <div data-section="logs"><LogsPage /></div>,
   about: () => <AboutSection />,
-}
-
-export function registerSettingsSection(section: Section, render: (props: SectionProps) => ReactNode): void {
-  SECTIONS[section] = render
 }
 
 /** A picker grid or segmented control focuses its chosen option; a Switch's id is on its hidden input, so the switch beside it takes focus. */

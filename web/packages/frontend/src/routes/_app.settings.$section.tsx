@@ -1,5 +1,5 @@
 import { createFileRoute, notFound, redirect, useLocation } from '@tanstack/react-router'
-import { LEGACY_SETTINGS_SECTIONS, SettingsSearchSchema, SettingsSectionSchema, type ToolsTab } from '../contracts/url'
+import { LEGACY_SETTINGS_SECTIONS, SettingsSearchSchema, SettingsSectionSchema, type ToolsTab } from '../schemas/url'
 import { SettingsSection } from '../features/settings/SettingsSection'
 
 export const Route = createFileRoute('/_app/settings/$section')({

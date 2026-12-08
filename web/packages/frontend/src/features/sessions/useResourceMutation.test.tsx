@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { teardownAll } from '../../stream/connection'
 import { keys } from '../../api/queryKeys'
 import { useResourceEffects, useResourceMutation, withEffects } from './useResourceMutation'
-import { ApiError } from '../../contracts/common'
+import { ApiError } from '../../schemas/common'
 
 function deferred<T>() {
   let resolve!: (value: T) => void

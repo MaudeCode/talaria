@@ -13,7 +13,7 @@ vi.mock('../../api/endpoints', () => ({
 }))
 import * as api from '../../api/endpoints'
 import { BackgroundWorkCard, useBackgroundTasks } from './BackgroundWork'
-import { ApiError } from '../../contracts/common'
+import { ApiError } from '../../schemas/common'
 import { ToolCard, type ToolCardData } from '../chat/blocks/ToolCard'
 
 const task = (overrides: Partial<BackgroundTask>): BackgroundTask => ({

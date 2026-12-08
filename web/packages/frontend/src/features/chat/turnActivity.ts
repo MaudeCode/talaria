@@ -1,4 +1,4 @@
-import type { Message } from '../../contracts'
+import type { Message } from '@maudecode/talaria-web-contracts'
 import { z } from 'zod'
 import type { LiveTurn, Segment } from '../../stream/reducer'
 import { isTerminal } from '../../stream/reducer'

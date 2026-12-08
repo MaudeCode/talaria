@@ -1,5 +1,5 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { DecisionsSearchSchema } from '../contracts/url'
+import { DecisionsSearchSchema } from '../schemas/url'
 import { DecisionReviewPage } from '../features/decisions/DecisionReviewPage'
 
 export const Route = createFileRoute('/_app/decisions/$reviewId')({

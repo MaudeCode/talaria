@@ -1,9 +1,9 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { MessageSchema, SessionSchema } from './session'
-import { ChatEventSchema } from './sse'
-import { ProviderQuotasSchema } from './resources'
+import { MessageSchema, SessionSchema } from '@maudecode/talaria-web-contracts'
+import { ChatEventSchema } from '@maudecode/talaria-web-contracts'
+import { ProviderQuotasSchema } from '@maudecode/talaria-web-contracts'
 import { groupAssistantTurns, persistedActivity } from '../features/chat/turnActivity'
 import { projectMessages } from '../features/chat/useTranscript'
 

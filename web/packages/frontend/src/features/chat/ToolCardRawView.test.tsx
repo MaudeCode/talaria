@@ -11,7 +11,7 @@ import { WorklogDisclosureProvider } from './blocks/Worklog'
 import { ToolCard, type ToolCardData } from './blocks/ToolCard'
 import { groupAssistantTurns, persistedActivity } from './turnActivity'
 import { projectMessages } from './useTranscript'
-import type { Message } from '../../contracts'
+import type { Message } from '@maudecode/talaria-web-contracts'
 
 afterEach(() => { cleanup(); localStorage.clear(); vi.mocked(api.fetchToolResult).mockReset(); vi.mocked(copyWithToast).mockReset() })
 

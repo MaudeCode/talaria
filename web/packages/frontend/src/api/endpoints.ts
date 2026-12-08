@@ -13,8 +13,8 @@ import type { ConnectorOperationView, OwnerActionRequest, AgentImportSource, Ses
 import type { DecisionAnswerInput, OutboundDraftAction, OutboundDraftRef, SpeechVoiceSet, SpeechVoicesQuery, WebPushPreferences } from '@maudecode/talaria-web-contracts'
 import { contractFetch, postForm, request, resolveApiUrl } from './client'
 import { loadedBuild, tabId } from '../app/tabBuild'
-import { UploadResponseSchema, type ChatStartRequest, type SessionId, type SessionNewRequestSchema, type SteerRequestSchema, type ApprovalRespondRequestSchema, type ClarifyRespondRequestSchema, type DraftRequestSchema } from '../contracts'
-import type { z } from 'zod'
+import { UploadResponseSchema, SessionIdSchema, type ChatStartRequest, type SessionId, type SessionNewRequestSchema, type SteerRequestSchema, type ApprovalRespondRequestSchema, type ClarifyRespondRequestSchema } from '@maudecode/talaria-web-contracts'
+import { z } from 'zod'
 import { AgentRestoreStatusSchema, FeedbackAttachmentStagedSchema, TranscribeResponseSchema, type FeedbackAttachmentType, type SteerSendNowRequestSchema, type SteerWithdrawRequest } from '@maudecode/talaria-web-contracts'
 
 export const fetchGroups = (offset = 0) => orpc().groups.list({ offset })
@@ -179,6 +179,8 @@ export const setSessionToolsets = (session_id: SessionId, toolsets: string[] | n
 export const compressSession = (session_id: SessionId) => orpc().session.compressStart({ session_id })
 export const compressStatus = (session_id: SessionId) => orpc().session.compressStatus({ session_id })
 export const fetchDraft = (session_id: SessionId) => orpc().session.draftGet({ session_id })
+/** Composer draft save body (the route takes the flattened fields). */
+const DraftRequestSchema = z.object({ session_id: SessionIdSchema, draft: z.object({ text: z.string(), files: z.array(z.unknown()).optional() }), draft_version: z.string().nullable().optional() })
 export const saveDraft = (body: z.infer<typeof DraftRequestSchema>) => orpc().session.draftSave({ session_id: body.session_id, text: body.draft.text, files: body.draft.files ?? [], draft_version: body.draft_version ?? null })
 
 export const fetchProjects = () => orpc().projects.list({})

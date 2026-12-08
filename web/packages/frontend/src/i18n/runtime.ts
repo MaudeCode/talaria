@@ -7,7 +7,7 @@
  * module owns persistence and the <html lang>/dir attributes.
  */
 import { getLocale as paraglideGetLocale, setLocale as paraglideSetLocale, isLocale, baseLocale } from '../paraglide/runtime.js'
-import { LOCALE_CODES, localeInfo, resolveLocale } from '@maudecode/talaria-web-contracts'
+import { localeInfo, resolveLocale } from '@maudecode/talaria-web-contracts'
 import { readPersisted, writePersisted } from '../lib/persisted'
 import { loadLocaleMessages } from 'virtual:talaria-locales'
 import { cacheLocaleChunk } from '../app/pwa'
@@ -60,5 +60,3 @@ export function subscribeLocale(listener: () => void): () => void {
   listeners.add(listener)
   return () => listeners.delete(listener)
 }
-
-export const SUPPORTED_LOCALES = LOCALE_CODES

@@ -1,5 +1,5 @@
 import type { z } from 'zod'
-import type { ShareMessageSchema } from '../../contracts/chat'
+import type { ShareMessageSchema } from '@maudecode/talaria-web-contracts'
 import { m } from '../../paraglide/messages.js'
 import { Markdown } from '../chat/render/Markdown'
 

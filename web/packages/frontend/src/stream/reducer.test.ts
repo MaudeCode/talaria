@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { initialStreamState, isTerminal, liveText, streamReducer, type StreamState } from './reducer'
-import { parseChatEvent } from '../contracts/sse'
+import { parseChatEvent } from '@maudecode/talaria-web-contracts'
 import { sessionFixture } from '../test/fixtures'
 
 const SID = 'sess-1'

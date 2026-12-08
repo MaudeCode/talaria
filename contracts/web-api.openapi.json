@@ -1424,6 +1424,7 @@
                     "bot_name",
                     "assistant_name",
                     "auth",
+                    "login_redirect",
                     "profile",
                     "onboarding",
                     "features"
@@ -2489,72 +2490,6 @@
       "get": {
         "operationId": "auth.passkeys",
         "summary": "Registered passkey metadata (`disabled: true` when the feature flag is off).",
-        "tags": [
-          "auth"
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "credentials": {
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "properties": {
-                          "id": {
-                            "type": "string"
-                          },
-                          "label": {
-                            "type": "string"
-                          },
-                          "created_at": {
-                            "type": "number"
-                          },
-                          "last_used_at": {
-                            "anyOf": [
-                              {
-                                "type": "number"
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ]
-                          },
-                          "sign_count": {
-                            "type": "integer",
-                            "minimum": -9007199254740991,
-                            "maximum": 9007199254740991
-                          }
-                        },
-                        "required": [
-                          "id",
-                          "label",
-                          "created_at",
-                          "last_used_at",
-                          "sign_count"
-                        ]
-                      }
-                    },
-                    "disabled": {
-                      "type": "boolean"
-                    }
-                  },
-                  "required": [
-                    "credentials"
-                  ]
-                }
-              }
-            }
-          }
-        }
-      },
-      "post": {
-        "operationId": "auth.passkeysPost",
-        "summary": "Legacy POST form of the passkey list (owner only).",
         "tags": [
           "auth"
         ],

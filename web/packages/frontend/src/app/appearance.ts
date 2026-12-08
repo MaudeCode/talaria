@@ -4,7 +4,7 @@
  * the legacy app did) mirrors to server settings through the caller.
  */
 import { readPersisted, writePersisted } from '../lib/persisted'
-import { FontSizeSchema, type ChatWidth, type FontSize, type Skin, type Theme } from '../contracts/persisted'
+import { FontSizeSchema, type ChatWidth, type FontSize, type Skin, type Theme } from '../schemas/persisted'
 import { applyAppearance, readChatWidth, resolveAppearance } from '../theme/boot'
 import { applyLocale } from '../i18n/runtime'
 import { useSyncExternalStore } from 'react'

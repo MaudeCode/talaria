@@ -12,8 +12,8 @@ import * as api from '../../api/endpoints'
 import { ApprovalCard, ApprovalCards } from './ApprovalCard'
 import { Menu, MenuItem } from '../../ui/Menu'
 import { showToast } from '../toast/toast'
-import { ApiError } from '../../contracts/common'
-import type { ApprovalPending } from '../../contracts'
+import { ApiError } from '../../schemas/common'
+import type { ApprovalPending } from '@maudecode/talaria-web-contracts'
 
 /** Every choice, as the server writes them for an approval that names none (TAL-2481). */
 const ALL: ApprovalPending['allowed_choices'] = ['once', 'session', 'always', 'deny']

@@ -2,7 +2,7 @@
  * The only module that constructs `EventSource`. Frames are parsed and
  * validated with the chat SSE union before anything else sees them.
  */
-import { parseChatEvent, type ChatEvent, SessionListEventSchema, type SessionListEvent, CHAT_EVENT_NAMES, SESSION_STREAM_EVENT_NAMES, SessionStreamEventSchema, type SessionStreamEvent } from '../contracts/sse'
+import { parseChatEvent, type ChatEvent, SessionListEventSchema, type SessionListEvent, CHAT_EVENT_NAMES, SESSION_STREAM_EVENT_NAMES, SessionStreamEventSchema, type SessionStreamEvent } from '@maudecode/talaria-web-contracts'
 import { resolveApiUrl } from './client'
 import { GroupStreamEventSchema, type GroupView } from '@maudecode/talaria-web-contracts'
 

@@ -3,10 +3,10 @@ import type { z } from 'zod'
 import { m } from '../../paraglide/messages.js'
 import { useLocale } from '../../i18n/useLocale'
 import { resetTime } from '../../i18n/units'
-import type { ProviderQuotaSourceSchema } from '../../contracts'
+import type { QuotaSourceSchema } from '@maudecode/talaria-web-contracts'
 import { QuotaUrgency } from './QuotaThresholds'
 
-type QuotaSource = z.infer<typeof ProviderQuotaSourceSchema>
+type QuotaSource = z.infer<typeof QuotaSourceSchema>
 
 /** A plan gauge, a plan allowance, else a windowless quota source's urgency (TAL-411); every value is a contract field. */
 export function ProviderQuotaPace({ source, showAccount = false, plan, planStale = false, gauge, compact = false, gauges = true }: { source?: QuotaSource; showAccount?: boolean; plan?: PlanUsage | null | undefined; planStale?: boolean | undefined; gauge?: PlanGauge | null | undefined; compact?: boolean; /** TAL-2135: false leaves out the gauges a page already shows as quota windows. */ gauges?: boolean }) {

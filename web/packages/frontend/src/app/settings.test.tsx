@@ -7,7 +7,7 @@ import { keys } from '../api/queryKeys'
 import { teardownAll } from '../stream/connection'
 import { useSaveSettings, useSettingsQuery } from './queries'
 import * as api from '../api/endpoints'
-import { ApiError } from '../contracts/common'
+import { ApiError } from '../schemas/common'
 import { useSettingField } from '../features/settings/useSettingField'
 
 vi.mock('../api/endpoints', () => ({ fetchSettings: vi.fn(), saveSettings: vi.fn() }))

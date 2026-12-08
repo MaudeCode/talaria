@@ -348,11 +348,10 @@ export const coreRouter = os.router({
       }
     }),
     passkeys: os.auth.passkeys.handler(async ({ context }) => (await passkeyList(context.ctx))),
-    passkeysPost: os.auth.passkeysPost.handler(async ({ context }) => (await passkeyList(context.ctx))),
   },
 })
 
-/** The passkey list; owner-only for both methods through `OPERATOR_ONLY_PATHS`. */
+/** The passkey list; owner-only through `OPERATOR_ONLY_PATHS`. */
 async function passkeyList(ctx: RequestContext): Promise<PasskeysList> {
   if (!ctx.deps.auth.passkeyFeatureFlagEnabled()) return { credentials: [], disabled: true }
   return { credentials: (await ctx.deps.passkeys.registered()) as PasskeysList['credentials'] }

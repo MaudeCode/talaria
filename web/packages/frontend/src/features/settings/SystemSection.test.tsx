@@ -6,8 +6,8 @@ import { act, cleanup, render, screen, waitFor, within } from '@testing-library/
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { BootstrapContext } from '../../app/bootstrap'
-import { DEFAULT_BOOTSTRAP } from '../../contracts/adapters/memory'
-import { ApiError } from '../../contracts/common'
+import { DEFAULT_BOOTSTRAP } from '../../schemas/adapters/memory'
+import { ApiError } from '../../schemas/common'
 import { keys } from '../../api/queryKeys'
 
 let settingsState: Record<string, unknown> = {}
@@ -42,7 +42,7 @@ import * as api from '../../api/endpoints'
 import { showToast } from '../toast/toast'
 import { SystemSection } from './SystemSection'
 import { AccessSection } from './AccessSection'
-import { UpdatesCheckSchema, type UpdateTargetSchema } from '../../contracts'
+import { UpdatesCheckSchema, type UpdateTargetSchema } from '@maudecode/talaria-web-contracts'
 import type { z } from 'zod'
 
 /** A server-decided update target (TAL-559): the raw check fields plus the server's state and apply availability. */

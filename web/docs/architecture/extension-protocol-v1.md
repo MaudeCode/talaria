@@ -26,7 +26,7 @@ document that speaks this protocol or it is listed as needing migration.
 
 `GET /api/extensions/manifests` returns `{ protocol_version: 1, manifests: [...] }`
 where each entry is the sanitized projection the client validates with
-`ExtensionManifestSchema` (`frontend/src/contracts/extension.ts`):
+`ExtensionManifestSchema` (`frontend/src/schemas/extension.ts`):
 
 | Field | Meaning |
 |---|---|

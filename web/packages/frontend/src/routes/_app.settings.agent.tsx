@@ -1,6 +1,6 @@
 import { createFileRoute, redirect } from '@tanstack/react-router'
 import { z } from 'zod'
-import { ToolsTabSchema } from '../contracts/url'
+import { ToolsTabSchema } from '../schemas/url'
 
 /** TAL-2100: the retired Agent section. Its tabs live on Tools, except Extensions, now a section of its own. */
 export const Route = createFileRoute('/_app/settings/agent')({

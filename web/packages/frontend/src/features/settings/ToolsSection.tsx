@@ -1,6 +1,6 @@
 import { ShieldCheck } from 'lucide-react'
 import { m } from '../../paraglide/messages.js'
-import type { ToolsTab } from '../../contracts/url'
+import type { ToolsTab } from '../../schemas/url'
 import { useConnectorsAvailable } from '../../app/queries'
 import { TabStrip } from '../../ui/TabStrip'
 import { ErrorState, LoadingState } from '../../ui/States'

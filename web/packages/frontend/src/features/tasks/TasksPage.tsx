@@ -11,7 +11,7 @@ import { copyWithToast } from '../../lib/clipboard'
 import { m } from '../../paraglide/messages.js'
 import * as api from '../../api/endpoints'
 import { keys } from '../../api/queryKeys'
-import type { CronJob, CronStoreHealth } from '../../contracts'
+import type { CronJob, CronStoreHealth } from '@maudecode/talaria-web-contracts'
 import { HubPage } from '../../shell/AppShell'
 import { PanelHeadButton } from '../../shell/PanelHead'
 import { useMediaQuery } from '../../shell/useShellState'
@@ -23,14 +23,14 @@ import { RightPanel } from '../../shell/RightPanel'
 import { ConfirmDialog } from '../../ui/Dialog'
 import { Row as ListRow, RowList } from '../../ui/List'
 import { TabStrip } from '../../ui/TabStrip'
-import type { TasksTab } from '../../contracts/url'
+import type { TasksTab } from '../../schemas/url'
 import { ContextMenu, MenuItem, RowContextMenu } from '../../ui/Menu'
 import { EmptyState, ErrorState, LoadingState, epochMs, formatBytes, formatDate } from '../../ui/States'
 import { resetTime } from '../../i18n/units'
 import { showToast } from '../toast/toast'
 import { showErrorToast } from '../toast/errorToast'
 import { cn } from '../../ui/cn'
-import { contextFromList, cronResource, jobId, lastRunAt, nextRunAt, runningIds, usageStrip } from './cronJob'
+import { contextFromList, cronResource, jobId, runningIds, usageStrip } from './cronJob'
 import { Markdown } from '../chat/render/Markdown'
 import { runNowRefusal, statusLabel } from './automationStatus'
 import { usePromptQueues, queueSelection } from './PromptQueue'
@@ -133,7 +133,7 @@ export function useTasksWorkbench(selectedId: string | null, onSelect: (id: stri
   }, [running, qc])
   const selected = selectedId ? jobs.find((j) => jobId(j) === selectedId && (!jobStore || j.owner_profile === jobStore)) ?? null : null
   // A new last_run_at on the selected job means a run wrote its output: refetch that job's history.
-  const lastRun = selected ? lastRunAt(selected) : null
+  const lastRun = selected?.last_run_at ?? null
   const latestExecution = selected?.latest_completion?.execution_id
   const seenRun = useRef({ id: selectedId, lastRun, latestExecution })
   useEffect(() => {
@@ -252,7 +252,7 @@ function TaskList({ tab, onTab, scripts, queues, onNewQueue, jobs, pending, erro
   // Paused jobs are folded away so they do not drown the live ones (legacy #4026).
   const live = rows.filter((r) => r.state !== 'paused' && r.state !== 'off')
   const parked = rows.filter((r) => r.state === 'paused' || r.state === 'off')
-  const item = ({ job, id, state }: typeof rows[number]) => <AutomationListItem key={cronResource(job)} id={id} title={job.name || m.untitled()} state={state} status={statusLabel(state)} onSelect={onSelect} disabled={id.includes(':new:')} readOnly={job.read_only} unread={job.has_unread_completion ?? false} schedule={job.schedule_display} next={nextRunAt(job)} last={lastRunAt(job)} actions={jobActions(job)} />
+  const item = ({ job, id, state }: typeof rows[number]) => <AutomationListItem key={cronResource(job)} id={id} title={job.name || m.untitled()} state={state} status={statusLabel(state)} onSelect={onSelect} disabled={id.includes(':new:')} readOnly={job.read_only} unread={job.has_unread_completion ?? false} schedule={job.schedule_display} next={job.next_run_at ?? null} last={job.last_run_at ?? null} actions={jobActions(job)} />
   return (
     <HubPage title={m.tab_tasks()} actions={
       <>
@@ -388,8 +388,8 @@ function TaskDetail({ job, jobs, starting, unwritable, back, jobActions, onActio
   const readOnly = !!job.read_only
   const attention = job.needs_attention === true
   const isScript = !!job.no_agent
-  const nextRun = nextRunAt(job)
-  const lastRun = lastRunAt(job)
+  const nextRun = job.next_run_at ?? null
+  const lastRun = job.last_run_at ?? null
   const st = statusLabel(state)
   const ownerProfile = (job.owner_profile ?? job.profile ?? '').trim()
   const profileLabel = (job.profile ?? '').trim() || m.cron_profile_server_default()

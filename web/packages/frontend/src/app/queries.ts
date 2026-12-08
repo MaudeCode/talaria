@@ -11,7 +11,7 @@ import { useResourceEffects, useResourceMutation } from '../features/sessions/us
 import { showErrorToast } from '../features/toast/errorToast'
 import { showToast } from '../features/toast/toast'
 import { m } from '../paraglide/messages.js'
-import { isApiError } from '../contracts/common'
+import { isApiError } from '../schemas/common'
 
 export { useSettingsQuery, useSetting, useSaveSettings, partialSetting } from './settings'
 

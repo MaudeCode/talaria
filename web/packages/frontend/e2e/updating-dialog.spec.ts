@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import type { Page } from '@playwright/test'
-import type { UpdateNotification } from '../src/contracts'
+import type { UpdateNotification } from '@maudecode/talaria-web-contracts'
 import { expect, settle, test } from './fixtures'
 import { updatesCheckView } from '../../server/dist/tools/updates.js'
 

@@ -42,7 +42,7 @@ vi.mock(import('../../app/queries'), async (original) => {
 })
 import * as api from '../../api/endpoints'
 import { AuxiliaryModelsSection } from './AuxiliaryModels'
-import { ApiError } from '../../contracts/common'
+import { ApiError } from '../../schemas/common'
 
 function renderSetting() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })

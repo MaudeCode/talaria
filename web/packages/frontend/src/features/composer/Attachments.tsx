@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactElement } from 'react'
 import { X, FileText, LoaderCircle, Pencil, RotateCw, type LucideIcon } from 'lucide-react'
 import { m } from '../../paraglide/messages.js'
-import type { UploadResponse } from '../../contracts'
+import type { UploadResponse } from '@maudecode/talaria-web-contracts'
 import type { FeedbackAttachmentStagedSchema, GroupAttachmentSchema } from '@maudecode/talaria-web-contracts'
 import type { z } from 'zod'
 import { IconButton } from '../../ui/Button'

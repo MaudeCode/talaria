@@ -14,7 +14,7 @@
  */
 import { chatConditionText } from '../features/notices/chatCondition'
 import type { ZodType } from 'zod'
-import { ApiError, ErrorBodySchema, parseOrThrow } from '../contracts/common'
+import { ApiError, ErrorBodySchema, parseOrThrow } from '../schemas/common'
 import { appRoot, appUrl } from '../lib/appRoot'
 
 export interface TransportRequest {

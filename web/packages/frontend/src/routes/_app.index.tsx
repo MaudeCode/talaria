@@ -1,8 +1,8 @@
 import { useEffect } from 'react'
 import { createFileRoute, redirect } from '@tanstack/react-router'
-import { IndexSearchSchema } from '../contracts/url'
+import { IndexSearchSchema } from '../schemas/url'
 import { readPersisted } from '../lib/persisted'
-import { SessionIdSchema } from '../contracts/session'
+import { SessionIdSchema } from '@maudecode/talaria-web-contracts'
 import { ChatPage } from '../features/chat/ChatPage'
 import { openMobileSidebar, TILED, toggleSidebarCollapsed } from '../shell/useShellState'
 

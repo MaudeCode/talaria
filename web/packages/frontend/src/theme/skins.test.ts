@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { SKIN_KEYS, SKIN_TRAITS as TRAITS_BY_KEY } from 'virtual:hermes-skin-meta'
-import { SkinSchema } from '../contracts/persisted'
+import { SkinSchema } from '../schemas/persisted'
 import { BASE, SKINS, SKIN_TRAITS, TOKEN_NAMES, renderThemeCss, type SkinSpec } from './skins'
 
 const skins: readonly SkinSpec[] = SKINS

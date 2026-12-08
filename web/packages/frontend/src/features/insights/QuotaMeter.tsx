@@ -1,10 +1,10 @@
 import type { z } from 'zod'
 import { m } from '../../paraglide/messages.js'
-import type { ProviderQuotaSourceSchema, QuotaLevel } from '../../contracts'
+import type { QuotaSourceSchema, QuotaLevel } from '@maudecode/talaria-web-contracts'
 import { cn } from '../../ui/cn'
 import { METER_RAIL, METER_RAIL_THIN, type FigureTone } from '../../ui/List'
 
-export type QuotaSource = z.infer<typeof ProviderQuotaSourceSchema>
+export type QuotaSource = z.infer<typeof QuotaSourceSchema>
 export type QuotaWindow = NonNullable<QuotaSource['windows']>[number]
 
 /** Which server percent the headline, meter and marker show; the App's `ProviderQuotaPercentageMode`, `used` by default on both. */

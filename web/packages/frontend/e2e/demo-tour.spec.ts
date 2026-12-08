@@ -1,6 +1,6 @@
 import { mkdirSync } from 'node:fs'
 import { SettingsSectionSchema } from '@maudecode/talaria-web-contracts'
-import { ChatPageSchema, ToolsTabSchema } from '../src/contracts/url'
+import { ChatPageSchema, ToolsTabSchema } from '../src/schemas/url'
 import type { Locator, Page, TestInfo } from '@playwright/test'
 import { DUO_VIEWPORTS, expect, expectNoOverflow, longPress, settle, test } from './fixtures'
 import { bootDemoServer, DEMO_CRON_COMPLETIONS, DEMO_SESSION_ID } from './demo-server'

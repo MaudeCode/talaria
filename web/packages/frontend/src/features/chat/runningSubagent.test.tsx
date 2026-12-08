@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
-import type { Message } from '../../contracts'
+import type { Message } from '@maudecode/talaria-web-contracts'
 import { sessionFixture } from '../../test/fixtures'
 import { stubAnimate } from '../../test/animate'
 

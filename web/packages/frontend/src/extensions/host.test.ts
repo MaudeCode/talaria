@@ -4,7 +4,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ExtensionHost, type HostServices } from './host'
-import { EXTENSION_PROTOCOL_VERSION, type ExtensionManifest, MAX_MESSAGE_BYTES } from '../contracts/extension'
+import { EXTENSION_PROTOCOL_VERSION, type ExtensionManifest, MAX_MESSAGE_BYTES } from '../schemas/extension'
 
 function manifest(over: Partial<ExtensionManifest> = {}): ExtensionManifest {
   return {

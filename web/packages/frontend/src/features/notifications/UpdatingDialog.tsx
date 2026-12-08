@@ -1,5 +1,5 @@
 import { ArrowRight, Check, CheckCircle2, Circle, CircleAlert, Clock3, LoaderCircle, Minimize2, RefreshCw, RotateCw, X } from 'lucide-react'
-import type { UpdateNotification } from '../../contracts'
+import type { UpdateNotification } from '@maudecode/talaria-web-contracts'
 import { formatElapsed, formatPercent } from '../../i18n/units'
 import { useLocale } from '../../i18n/useLocale'
 import { m } from '../../paraglide/messages.js'

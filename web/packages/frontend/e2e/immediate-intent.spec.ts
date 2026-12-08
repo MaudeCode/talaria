@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { mkdir } from 'node:fs/promises'
 import { expect, test } from './fixtures'
 import { deferred, sessionFixture } from '../src/test/fixtures'
-import type { Attachment, Message } from '../src/contracts'
+import type { Attachment, Message } from '@maudecode/talaria-web-contracts'
 
 test.use({ serviceWorkers: 'block' })
 const sid = 'immediate-intent'

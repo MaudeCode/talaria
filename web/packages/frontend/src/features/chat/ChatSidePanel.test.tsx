@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import type { BackgroundTask } from '@maudecode/talaria-web-contracts'
-import type { Session } from '../../contracts'
+import type { Session } from '@maudecode/talaria-web-contracts'
 
 vi.mock('../../api/endpoints', () => ({
   fetchBackgroundTasks: vi.fn(),

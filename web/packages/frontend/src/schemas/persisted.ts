@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { SKIN_KEYS } from 'virtual:hermes-skin-meta'
-import { UploadResponseSchema } from './chat'
+import { UploadResponseSchema } from '@maudecode/talaria-web-contracts'
 
 export const ThemeSchema = z.enum(['light', 'dark', 'system'])
 export type Theme = z.infer<typeof ThemeSchema>
@@ -31,13 +31,6 @@ export const FEEDBACK_DRAFT_KEY = 'hermes-feedback-draft'
 export const FeedbackDraftSchema = z.object({ requestId: z.uuid(), kind: z.enum(['bug', 'feature', 'other']), title: z.string().max(120), body: z.string().max(8000), includeDiagnostics: z.boolean(), attachmentIds: z.array(z.uuid()).max(5).optional() })
 /** The form's draft plus the reports the server has not accepted yet (in flight, or set aside by a rollback). */
 export const FeedbackDraftsSchema = z.object({ draft: FeedbackDraftSchema, held: z.array(FeedbackDraftSchema) })
-
-/** Sidebar collapsed groups (`hermes-webui-collapsed-groups`). */
-export const CollapsedGroupsSchema = z.array(z.string().max(128)).max(200)
-
-
-export const NumberPrefSchema = z.number()
-export const BoolPrefSchema = z.boolean()
 
 /** A message queued behind the running turn (`hermes-queue:<sid>`, TAL-562): its text, upload receipts and the request it was composed against. */
 export const QueuedTurnSchema = z.object({

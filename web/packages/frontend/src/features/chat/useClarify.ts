@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useIsMutating, useQuery, useQueryClient } from '@tanstack/react-query'
-import type { ClarifyPending, ClarifyStep } from '../../contracts'
+import type { ClarifyPending, ClarifyStep } from '@maudecode/talaria-web-contracts'
 import * as api from '../../api/endpoints'
 import { keys } from '../../api/queryKeys'
 import { isTerminal, type LiveTurn } from '../../stream/reducer'

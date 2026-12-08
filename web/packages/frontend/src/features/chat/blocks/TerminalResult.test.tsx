@@ -5,7 +5,7 @@ import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { onOpenTerminalRequest, takeOpenTerminalRequest } from '../../terminal/openTerminalRequest'
 import { BootstrapContext } from '../../../app/bootstrap'
-import { DEFAULT_BOOTSTRAP } from '../../../contracts/adapters/memory'
+import { DEFAULT_BOOTSTRAP } from '../../../schemas/adapters/memory'
 import { TerminalResult } from './OutboundDraftResult'
 
 /** The recorded `terminal_open` result (TAL-1974), as the server links it on the call (`result_view.terminal`). */

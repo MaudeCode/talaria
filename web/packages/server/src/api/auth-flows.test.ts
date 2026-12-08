@@ -598,9 +598,6 @@ describe('passkeys', () => {
     const deleted = await json(await post(s, '/api/auth/passkey/delete', { id }, headers))
     expect((deleted.credentials as Json[]).map((c) => c.id)).toEqual([b64u(second.credentialId)])
     expect((await json(await s.get('/api/auth/passkeys', { headers }))).credentials).toHaveLength(1)
-    // The legacy POST form answers the same list, behind the same owner gate.
-    expect((await json(await post(s, '/api/auth/passkeys', {}, headers))).credentials).toHaveLength(1)
-    expect((await post(s, '/api/auth/passkeys', {})).status).toBe(401)
   })
 
   it('clearing passwords through settings also clears passkeys', async () => {
@@ -652,7 +649,6 @@ describe('passkey flag off', () => {
   afterAll(() => s.close())
   it('hides the surface', async () => {
     expect(await json(await s.get('/api/auth/passkeys'))).toEqual({ credentials: [], disabled: true })
-    expect(await json(await post(s, '/api/auth/passkeys', {}))).toEqual({ credentials: [], disabled: true })
     expect((await post(s, '/api/auth/passkey/options', {})).status).toBe(404)
     expect((await post(s, '/api/auth/passkey/register/options', {})).status).toBe(404)
   })
@@ -937,9 +933,9 @@ describe('auth gate per-request cost', () => {
       const profile = s.deps.auth.signProfileCookieValue('default', cookie)
       const csrf = s.deps.auth.csrfTokenForSession(cookie) ?? ''
       const sign = vi.spyOn(s.deps.auth, 'signToken')
-      const res = await s.get('/api/auth/passkeys', {
+      const res = await s.get('/api/settings/link-check', {
         method: 'POST',
-        body: '{}',
+        body: JSON.stringify({ url: 'https://example.com/' }),
         headers: { 'content-type': 'application/json', origin: s.base, cookie: `hermes_session=${cookie}; hermes_profile=${profile}`, [CSRF_HEADER_NAME]: csrf },
       })
       expect(res.status).toBe(200)

@@ -19,7 +19,7 @@ vi.mock('../../api/endpoints', async (importOriginal) => {
 import { SETTINGS_SECTION_GROUPS, SettingsSectionSchema } from '@maudecode/talaria-web-contracts'
 import { keys } from '../../api/queryKeys'
 import { BootstrapContext } from '../../app/bootstrap'
-import { DEFAULT_BOOTSTRAP } from '../../contracts/adapters/memory'
+import { DEFAULT_BOOTSTRAP } from '../../schemas/adapters/memory'
 import { AUDIO_KEY, DEFAULT_AUDIO } from '../voice/completionAudio'
 import { SettingsSection } from './SettingsSection'
 import { SETTINGS_INDEX, searchSettings, type SettingScope } from './settingsIndex'

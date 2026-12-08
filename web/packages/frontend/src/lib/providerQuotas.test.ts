@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { ProviderQuotasSchema } from '../contracts'
+import { ProviderQuotasSchema } from '@maudecode/talaria-web-contracts'
 import { reconcileProviderQuotas } from './providerQuotas'
 
 const fixture = JSON.parse(readFileSync(resolve(import.meta.dirname, '../../../../../contracts/fixtures/catalog-recovery.json'), 'utf8')) as { quotas: unknown }

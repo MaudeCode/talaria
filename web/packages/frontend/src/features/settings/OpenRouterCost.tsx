@@ -10,7 +10,7 @@ import { StatusDot, type DotState } from '../../ui/Badge'
 import { TextInput } from '../../ui/Field'
 import { SettingRow } from './SettingsGroup'
 import { showToast } from '../toast/toast'
-import { isDefiniteRefusal } from '../../contracts/common'
+import { isDefiniteRefusal } from '../../schemas/common'
 import { cn } from '../../ui/cn'
 
 const LEVEL_FILL = { ok: 'bg-accent', warn: 'bg-warning', over: 'bg-error' } as const

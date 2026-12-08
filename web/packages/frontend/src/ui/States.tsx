@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { m } from '../paraglide/messages.js'
-import { isApiError } from '../contracts/common'
+import { isApiError } from '../schemas/common'
 import { Button } from './Button'
 import { cn } from './cn'
 import { currentLocale } from '../i18n/runtime'

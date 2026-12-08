@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { useState } from 'react'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { QueuedTurnsSchema } from '../../contracts/persisted'
+import { QueuedTurnsSchema } from '../../schemas/persisted'
 
 vi.mock('../../api/endpoints', () => ({ rollbackUpload: vi.fn(() => Promise.resolve({})) }))
 import * as api from '../../api/endpoints'

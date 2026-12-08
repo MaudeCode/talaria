@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react'
 import { m } from '../../paraglide/messages.js'
 import * as api from '../../api/endpoints'
-import { isDefiniteRefusal } from '../../contracts/common'
+import { isDefiniteRefusal } from '../../schemas/common'
 import { Button } from '../../ui/Button'
 import { ContextMenu, MenuItem } from '../../ui/Menu'
 import type { NousAccount, ConnectorOperationView } from '@maudecode/talaria-web-contracts'

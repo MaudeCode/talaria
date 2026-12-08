@@ -1,5 +1,5 @@
 /** Live-stream text normalisation: tool-call XML removal and inline thinking split. */
-import type { Message } from '../../../contracts'
+import type { Message } from '@maudecode/talaria-web-contracts'
 
 /** Live-streamed text runs the server's stripper (TAL-2979), so it reads the same once the turn settles. */
 export { stripToolCallXml } from '@maudecode/talaria-web-contracts'

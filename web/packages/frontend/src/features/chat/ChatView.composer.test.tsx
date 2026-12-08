@@ -3,11 +3,11 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { configureClient, resetClientForTests } from '../../api/client'
-import { createMemoryAdapter } from '../../contracts/adapters/memory'
+import { createMemoryAdapter } from '../../schemas/adapters/memory'
 import * as toast from '../toast/toast'
 import { keys } from '../../api/queryKeys'
 import { sessionFixture } from '../../test/fixtures'
-import type { ChatEvent } from '../../contracts/sse'
+import type { ChatEvent } from '@maudecode/talaria-web-contracts'
 import { dispatch, resetStreamStoreForTests } from '../../stream/store'
 import { resetConnectionsForTests } from '../../stream/connection'
 
@@ -15,7 +15,7 @@ const { composerRenders, statusRenders, navigate } = vi.hoisted(() => ({ compose
 vi.mock('@tanstack/react-router', async (original) => ({ ...await original<object>(), useNavigate: () => navigate, useSearch: () => ({}) }))
 vi.mock('../../shell/AppShell', () => ({ MAIN_VIEW: '' }))
 vi.mock('../../app/bootstrap', async (original) => {
-  const { DEFAULT_BOOTSTRAP } = await import('../../contracts/adapters/memory')
+  const { DEFAULT_BOOTSTRAP } = await import('../../schemas/adapters/memory')
   return { ...await original<object>(), useBootstrap: () => DEFAULT_BOOTSTRAP }
 })
 vi.mock('../../app/queries', async (original) => {

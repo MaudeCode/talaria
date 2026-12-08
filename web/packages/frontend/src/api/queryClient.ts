@@ -1,8 +1,8 @@
 import { QueryClient, dehydrate, hydrate, type DehydratedState, type Query } from '@tanstack/react-query'
 import { z, type ZodType } from 'zod'
-import { isApiError } from '../contracts/common'
-import { ProfilesSchema, ProjectsSchema, ReasoningStatusSchema, SessionEnvelopeSchema, SessionsListSchema, SettingsSchema, WorkspacesSchema } from '../contracts'
-import { FEEDBACK_DRAFT_KEY } from '../contracts/persisted'
+import { isApiError } from '../schemas/common'
+import { ProfilesSchema, ProjectsSchema, ReasoningStatusSchema, SessionEnvelopeSchema, SessionsListSchema, SettingsSchema, WorkspacesSchema } from '@maudecode/talaria-web-contracts'
+import { FEEDBACK_DRAFT_KEY } from '../schemas/persisted'
 import { readPersisted, readPersistedJson, removePersisted, removePersistedByPrefix, writePersisted } from '../lib/persisted'
 import { randomHex } from '../lib/randomHex'
 

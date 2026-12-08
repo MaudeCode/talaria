@@ -3,10 +3,10 @@ import { keys } from '../api/queryKeys'
 import { invalidateSessionQueries } from '../api/sessionQueries'
 import * as api from '../api/endpoints'
 import { getStreamContext, useStreamContext } from '../stream/connection'
-import { isDefiniteRefusal } from '../contracts/common'
+import { isDefiniteRefusal } from '../schemas/common'
 import { settleOnNextRead } from '../features/sessions/useResourceMutation'
 import { m } from '../paraglide/messages.js'
-import type { Settings } from '../contracts'
+import type { Settings } from '@maudecode/talaria-web-contracts'
 import { OUTSIDE_SOURCE_SETTING_KEYS } from '@maudecode/talaria-web-contracts'
 
 // Every setting shows the user's value at once; `_`-prefixed credential commands (passwords) are write-only.

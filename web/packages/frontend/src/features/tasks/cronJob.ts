@@ -1,5 +1,5 @@
 /** Pure display helpers over the cron job view. The server derives each job's shown status (`shown_state`, TAL-2479), schedule text (`schedule_display` / `schedule_input`, TAL-298) and diagnostics. */
-import type { CronJob, CronRunUsageSchema, CronStatusSchema } from '../../contracts'
+import type { CronJob, CronRunUsageSchema, CronStatusSchema } from '@maudecode/talaria-web-contracts'
 import type { z } from 'zod'
 import { formatCompact } from '../../i18n/units'
 import { m } from '../../paraglide/messages.js'
@@ -11,14 +11,6 @@ export function jobId(job: CronJob): string {
 
 /** One write owner per job; server/profile replacement is fenced by the shared connection context. */
 export const cronResource = (job: CronJob) => JSON.stringify(['cron', job.owner_profile ?? job.profile ?? '', jobId(job)])
-
-/** Legacy `next_run` / `last_run` (epoch or ISO) fall back for the `*_at` timestamps of newer agents. */
-export function nextRunAt(job: CronJob): string | number | null {
-  return job.next_run_at ?? (typeof job.next_run === 'number' || typeof job.next_run === 'string' ? job.next_run : null)
-}
-export function lastRunAt(job: CronJob): string | number | null {
-  return job.last_run_at ?? (typeof job.last_run === 'number' || typeof job.last_run === 'string' ? job.last_run : null)
-}
 
 export function contextFromList(job: CronJob): string[] {
   const raw = job.context_from

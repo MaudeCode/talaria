@@ -8,7 +8,7 @@ import type { LogEntry, Logs } from '@maudecode/talaria-web-contracts'
 vi.mock('../../api/endpoints', async (importOriginal) => ({ ...await importOriginal<Record<string, unknown>>(), fetchLogs: vi.fn() }))
 vi.mock('../toast/toast', () => ({ showToast: vi.fn() }))
 import * as api from '../../api/endpoints'
-import { parseAppSearch, SettingsSearchSchema, stringifyAppSearch } from '../../contracts/url'
+import { parseAppSearch, SettingsSearchSchema, stringifyAppSearch } from '../../schemas/url'
 import { showToast } from '../toast/toast'
 import { m } from '../../paraglide/messages.js'
 import { LogsPage } from './LogsPage'

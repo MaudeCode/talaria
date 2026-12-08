@@ -90,6 +90,8 @@ describe('cron derived state (TAL-296)', () => {
     expect(state({ ...legacy, status: 'error' })).toBe('error')
     expect(state({ ...legacy, status: 'error', next_run_at: null })).toBe('schedule_error')
     expect(state({ ...legacy, status: 'error', next_run_at: null, next_run: 1_789_600_000 })).toBe('error')
+    // TAL-2981: clients render `next_run_at` / `last_run_at`; an older agent's `next_run` / `last_run` fills them here.
+    expect(jobForApi({ ...legacy, next_run_at: undefined, next_run: 1_789_600_000, last_run_at: undefined, last_run: '2026-09-18T08:00:00Z' })).toMatchObject({ next_run_at: 1_789_600_000, last_run_at: '2026-09-18T08:00:00Z' })
     expect(state({ ...recurring, schedule: '0 9 * * *', enabled: false, state: 'completed', next_run_at: null })).toBe('needs_attention')
     expect(state({ ...recurring, schedule: '2026-12-24T09:00:00', repeat: { times: 1, completed: 1 }, enabled: false, state: 'completed', next_run_at: null })).toBe('off')
   })

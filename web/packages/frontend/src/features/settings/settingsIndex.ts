@@ -1,5 +1,5 @@
 import { m } from '../../paraglide/messages.js'
-import type { ChatPage, SettingsSection, ToolsTab } from '../../contracts/url'
+import type { ChatPage, SettingsSection, ToolsTab } from '../../schemas/url'
 import { SIDEBAR_DESTINATIONS } from '../../shell/nav'
 import { COMPOSER_CONTROLS, composerControlId } from './composerControls'
 

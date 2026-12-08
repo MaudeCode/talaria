@@ -18,8 +18,6 @@ import { ownerImage } from '../sessions/owner-images.js'
 import { materializeAttachment } from '../sessions/storage/blobs.js'
 import { FileExistsError, makeAnchoredDir, openAnchoredCreateFd, openAnchoredFd, safeResolve, safeResolveWs, unlinkAnchored } from '../workspace/fs.js'
 import { isWithin, resolvePathLikePython } from '../workspace/paths.js'
-import { isLoopback } from '../http/origin.js'
-import { truthy } from '../config.js'
 import { AUDIO_VIDEO_PDF_TYPES, contentDispositionValue, INLINE_IMAGE_TYPES, mediaAccessFor, mediaAnchorRoot, mediaTarget, mimeFor, previewHeaders, serveFileBytes, serveInlineHtmlPreview } from '../workspace/media.js'
 import { PREVIEW_CSP, PREVIEW_PREFIX, previewGrantRoot, previewTarget, reportThemeTag, REPORT_LINK_BRIDGE } from '../workspace/preview.js'
 import { SHOW_FRAME_CSP, SHOW_FRAME_PREFIX } from '../sessions/show.js'
@@ -66,8 +64,6 @@ export const RAW_GET_ROUTES: Record<string, RawHandler> = {
   '/api/session/export': handleSessionExport,
   '/api/transcribe/stream': handleTranscribeStream,
   '/api/screen/ws': async (ctx) => { await ctx.deps.screens.handle(ctx) },
-  '/api/approval/inject_test': testHook(handleApprovalInject),
-  '/api/clarify/inject_test': testHook(handleClarifyInject),
 }
 
 export const RAW_POST_ROUTES: Record<string, RawHandler> = {
@@ -97,37 +93,6 @@ export async function runRaw(ctx: RequestContext, handler: RawHandler): Promise<
 /** Retired by the `process_complete` -> `bg_task_complete` rename: always 410, naming the replacement. */
 async function handleProcessCompleteAck(ctx: RequestContext): Promise<void> {
   await ctx.json({ error: 'gone: /api/process-complete-ack was replaced by /api/bg-task-complete-ack as part of the process_complete -> bg_task_complete event rename', replaced_by: '/api/bg-task-complete-ack' }, { status: 410, headers: { 'X-Replaced-By': '/api/bg-task-complete-ack' } })
-}
-
-/**
- * Automated-test hooks: served only to a loopback peer while `TALARIA_WEB_TEST_HOOKS=1` is set (loopback alone means
- * nothing behind a same-host reverse proxy); anything else gets the plain 404.
- */
-function testHook(handler: RawHandler): RawHandler {
-  return async (ctx) => {
-    if (!truthy(ctx.deps.config.env.TALARIA_WEB_TEST_HOOKS) || !isLoopback(ctx.peer)) {
-      await ctx.json({ error: 'not found' }, { status: 404 })
-      return
-    }
-    return handler(ctx)
-  }
-}
-
-/** Queue a fake approval; `_injected` entries are answered locally, since no Agent is parked on them. */
-async function handleApprovalInject(ctx: RequestContext): Promise<void> {
-  const sid = ctx.query.get('session_id') ?? ''
-  if (!sid) throw new HttpError(400, 'session_id required')
-  const key = ctx.query.get('pattern_key') || 'test_pattern'
-  ctx.deps.pending.submitApproval(sid, { command: ctx.query.get('command') || 'rm -rf /tmp/test', pattern_key: key, pattern_keys: [key], description: 'test pattern', session_id: sid, _injected: true })
-  await ctx.json({ ok: true, session_id: sid })
-}
-
-/** Queue a fake clarify prompt (repeated `choices`); answered locally like an injected approval. */
-async function handleClarifyInject(ctx: RequestContext): Promise<void> {
-  const sid = ctx.query.get('session_id') ?? ''
-  if (!sid) throw new HttpError(400, 'session_id required')
-  ctx.deps.pending.submitClarify(sid, { question: ctx.query.get('question') || 'Which option?', choices_offered: ctx.query.getAll('choices').filter(Boolean), session_id: sid, kind: 'clarify', _injected: true })
-  await ctx.json({ ok: true, session_id: sid })
 }
 
 async function fileRawTarget(ctx: RequestContext, workspace: string, sid: string, rel: string): Promise<[string, string] | null> {

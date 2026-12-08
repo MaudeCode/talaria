@@ -3,7 +3,7 @@ import { useEffect } from 'react'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { focusManager, notifyManager, onlineManager, QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
-import type { UpdateNotification, UpdateNotifications } from '../../contracts'
+import type { UpdateNotification, UpdateNotifications } from '@maudecode/talaria-web-contracts'
 
 vi.mock('../../api/endpoints', () => ({
   fetchUpdateNotifications: vi.fn(),
@@ -19,7 +19,7 @@ vi.mock('../notices/ServerStoppedOverlay', () => ({ ServerStoppedOverlay: () => 
 import * as api from '../../api/endpoints'
 import { showRichToast } from '../toast/toast'
 import { UpdateNotificationCenterButton, UpdateNotificationProvider, useUpdateProgress, type UpdateProgress } from './UpdateNotificationCenter'
-import { ApiError } from '../../contracts/common'
+import { ApiError } from '../../schemas/common'
 import { keys } from '../../api/queryKeys'
 
 type Step = UpdateNotification['steps'][number]

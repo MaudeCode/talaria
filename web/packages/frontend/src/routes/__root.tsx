@@ -1,7 +1,7 @@
 import { HeadContent, Outlet, Scripts, createRootRouteWithContext } from '@tanstack/react-router'
 import type { QueryClient } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
-import type { Bootstrap } from '../contracts/bootstrap'
+import type { Bootstrap } from '@maudecode/talaria-web-contracts'
 import { NotFound, PendingView, RouteError } from '../features/shell/ErrorBoundary'
 import { LocaleBoundary } from '../i18n/LocaleBoundary'
 import interLatinWoff2 from '../theme/fonts/generated/InterVariable-latin.woff2?url'

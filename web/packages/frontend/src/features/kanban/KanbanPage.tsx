@@ -8,7 +8,7 @@ import * as api from '../../api/endpoints'
 import { keys } from '../../api/queryKeys'
 import { openKanbanEventStream, SSE_CLOSED } from '../../api/sse'
 import type { z } from 'zod'
-import type { KanbanTaskSchema } from '../../contracts'
+import type { KanbanTaskViewSchema } from '@maudecode/talaria-web-contracts'
 import { HubPage } from '../../shell/AppShell'
 import { FilterCheckboxItem, FilterMenu, FilterRadioItem } from '../../shell/FilterMenu'
 import { PanelHeadButton } from '../../shell/PanelHead'
@@ -28,7 +28,7 @@ import { cn } from '../../ui/cn'
 import { TabStrip } from '../../ui/TabStrip'
 import { newResource, useResourceEffects, useResourceMutation, withCreated, withEffect, withEffects, type ResourceEffect } from '../sessions/useResourceMutation'
 import { getStreamContext, useStreamContext } from '../../stream/connection'
-import { isDefiniteRefusal } from '../../contracts/common'
+import { isDefiniteRefusal } from '../../schemas/common'
 import { useLocale } from '../../i18n/useLocale'
 import { currentLocale } from '../../i18n/runtime'
 
@@ -64,7 +64,7 @@ function withLinkEffects(ids: string[], board: string | undefined, taskId: strin
 // Pending creates per board, as `newResource` ids; their cards are shown but cannot be opened until the server names them.
 const createKind = (board: string | undefined) => `kanban-task-${board ?? ''}`
 
-type KanbanTask = z.infer<typeof KanbanTaskSchema>
+type KanbanTask = z.infer<typeof KanbanTaskViewSchema>
 interface KanbanColumn { name: string; label: string; tasks: KanbanTask[] }
 // Layout placement extends the task, retaining its last column while an archive folds away.
 type PlacedTask = KanbanTask & { motionLane: number; motionColumn: string }

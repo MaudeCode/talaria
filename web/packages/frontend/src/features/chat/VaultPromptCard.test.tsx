@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import type { ClarifyPending } from '../../contracts'
+import type { ClarifyPending } from '@maudecode/talaria-web-contracts'
 import type { LiveTurn } from '../../stream/reducer'
 
 // The shared contract examples every client renders (TAL-887).
@@ -14,7 +14,7 @@ vi.mock(import('../../api/endpoints'), async (importOriginal) => ({
   ...(await importOriginal()), fetchClarifyPending: vi.fn(() => Promise.resolve({ pending: head, pending_count: head ? 1 : 0 })), respondClarify: vi.fn(() => Promise.resolve({ ok: true })),
 }))
 import * as api from '../../api/endpoints'
-import { ApiError } from '../../contracts/common'
+import { ApiError } from '../../schemas/common'
 import { useClarify } from './useClarify'
 import { VaultPromptCard, useVaultPrompt } from './VaultPromptCard'
 

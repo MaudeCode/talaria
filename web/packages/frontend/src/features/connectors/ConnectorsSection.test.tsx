@@ -50,7 +50,7 @@ describe('ConnectorsSection (TAL-818)', () => {
       await userEvent.click(await screen.findByRole('button', { name: 'Not now' }))
       expect(screen.queryByRole('button', { name: 'Not now' })).toBeNull()
       expect(api.dismissConnectorOffer).toHaveBeenCalledWith('offer-1')
-      const { ApiError } = await import('../../contracts')
+      const { ApiError } = await import('../../schemas/common')
       act(() => { reject(new ApiError({ kind: 'http', status: 409, message: 'Offer changed', path: '/api/connectors/sign-in-offer/dismiss', retryable: false })) })
       expect(await screen.findByRole('button', { name: 'Not now' })).toBeEnabled()
       // The server accepted the second click, but the response was lost. Its page read decides the display.
@@ -81,7 +81,7 @@ describe('ConnectorsSection (TAL-818)', () => {
 
 describe('ConnectCard (TAL-818)', () => {
   it('keeps the card and polls on after a failed read; only a gone operation drops it', async () => {
-    const { ApiError } = await import('../../contracts')
+    const { ApiError } = await import('../../schemas/common')
     const read = vi.mocked(api.fetchConnectorOperation)
     read.mockClear()
     read.mockRejectedValueOnce(new ApiError({ kind: 'http', status: 502, path: '/api/connectors/operations/op-chat', message: 'Bad gateway', retryable: true }))
@@ -169,7 +169,7 @@ describe('ConnectCard (TAL-818)', () => {
   })
 
   it('shows Skip and Continue at once, rolls a refusal back and lets a read decide a lost answer (TAL-1317)', async () => {
-    const { ApiError } = await import('../../contracts')
+    const { ApiError } = await import('../../schemas/common')
     const native = shared.native_connection.view
     operation = native
     const answer = vi.mocked(api.respondConnectorOperation)

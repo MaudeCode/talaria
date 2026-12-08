@@ -23,7 +23,7 @@ import { useLocale } from '../../i18n/useLocale'
 import { formatDurationUnits, formatElapsed, formatMinutes, formatPercent, resetTime } from '../../i18n/units'
 import type { ContextWindowSource, ExecutionMode, ExecutionModes, PromptCacheStatus as CacheStatus, PromptCacheWindow, ReasoningStatus } from '@maudecode/talaria-web-contracts'
 import type { z } from 'zod'
-import type { ProviderQuotasSchema } from '../../contracts'
+import type { ProviderQuotasSchema } from '@maudecode/talaria-web-contracts'
 import { currentLocale } from '../../i18n/runtime'
 
 /**
