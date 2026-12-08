@@ -1147,8 +1147,7 @@ export class GitRunner {
   }
 
   async branches(workspace: string): Promise<GitBranches> {
-    const ctx = await this.resolveContext(workspace)
-    if (!ctx) throw new GitWorkspaceError('Workspace is not a Git repository', 'not_a_repo')
+    const ctx = await this.requireContext(workspace)
     const [headName, headSha, local, remote] = await Promise.all([
       this.run(ctx, ['branch', '--show-current'], { check: true }).then((r) => r.stdout.trim()),
       this.run(ctx, ['rev-parse', '--short', 'HEAD'], { check: true }).then((r) => r.stdout.trim()),
@@ -1238,56 +1237,40 @@ export class GitRunner {
     return {}
   }
 
-  private async validateCheckoutRequestLocked(ctx: GitContext, ref: string, mode: string, newBranch: string | null): Promise<void> {
-    if (mode === 'local') {
-      await this.validateLocalBranch(ctx, ref)
-      return
-    }
+  /** The one validation of a checkout target: every Git process that later switches to it takes these values. */
+  private async validateCheckoutRequestLocked(ctx: GitContext, ref: string, mode: string, newBranch: string | null): Promise<CheckoutPlan> {
+    if (mode === 'local') return { mode: 'local', branch: await this.validateLocalBranch(ctx, ref) }
     if (mode === 'new' || mode === 'create') {
-      await this.validateNewBranchName(ctx, newBranch || ref)
-      await this.validateCheckoutStart(ctx, newBranch && ref && ref !== newBranch ? ref : 'HEAD')
-      return
+      const branch = await this.validateNewBranchName(ctx, newBranch || ref)
+      return { mode: 'new', branch, startRef: await this.validateCheckoutStart(ctx, newBranch && ref && ref !== newBranch ? ref : 'HEAD') }
     }
     if (mode === 'remote') {
       const remoteRef = await this.validateRemoteBranch(ctx, ref)
       const branchName = (newBranch || remoteRef.split('/').slice(1).join('/')).trim()
-      if ((await this.run(ctx, ['show-ref', '--verify', `refs/heads/${branchName}`])).status !== 0) await this.validateNewBranchName(ctx, branchName)
-      return
+      if ((await this.run(ctx, ['show-ref', '--verify', `refs/heads/${branchName}`])).status === 0) return { mode: 'remote', remoteRef, branch: branchName, exists: true }
+      return { mode: 'remote', remoteRef, branch: await this.validateNewBranchName(ctx, branchName), exists: false }
     }
-    if (mode === 'detached' || mode === 'detach') {
-      await this.validateCheckoutStart(ctx, ref)
-      return
-    }
+    if (mode === 'detached' || mode === 'detach') return { mode: 'detached', startRef: await this.validateCheckoutStart(ctx, ref) }
     throw new GitWorkspaceError('Unsupported checkout mode', 'invalid_ref')
   }
 
-  private async performCheckoutLocked(ctx: GitContext, ref: string, mode: string, newBranch: string | null, track: boolean): Promise<GitResult> {
-    if (this.destructiveEnabled() && await this.hasRepoLocalFilters(ctx.repoRoot)) {
-      throw new GitWorkspaceError('Cannot checkout: repository defines local filter programs that would alter file content', 'filtered_path')
-    }
+  private async performCheckoutLocked(ctx: GitContext, plan: CheckoutPlan, track: boolean): Promise<GitResult> {
+    await this.blockFilteredDestructiveWrite(ctx, 'Cannot checkout: repository defines local filter programs that would alter file content')
     const destructive = { check: true, destructive: true, disableFilterAttributes: true } as const
-    if (mode === 'local') return await this.run(ctx, ['switch', '--recurse-submodules=no', await this.validateLocalBranch(ctx, ref)], destructive)
-    if (mode === 'new' || mode === 'create') {
-      const branch = await this.validateNewBranchName(ctx, newBranch || ref)
-      const startRef = await this.validateCheckoutStart(ctx, newBranch && ref && ref !== newBranch ? ref : 'HEAD')
-      return await this.run(ctx, ['switch', '--recurse-submodules=no', '-c', branch, startRef], destructive)
-    }
-    if (mode === 'remote') {
-      const remoteRef = await this.validateRemoteBranch(ctx, ref)
-      const branchName = (newBranch || remoteRef.split('/').slice(1).join('/')).trim()
-      if ((await this.run(ctx, ['show-ref', '--verify', `refs/heads/${branchName}`])).status === 0) {
-        const result = await this.run(ctx, ['switch', '--recurse-submodules=no', branchName], destructive)
-        if (track) await this.run(ctx, ['branch', '--set-upstream-to', remoteRef, branchName])
-        return result
+    const switchArgs = ['switch', '--recurse-submodules=no']
+    switch (plan.mode) {
+      case 'local': return await this.run(ctx, [...switchArgs, plan.branch], destructive)
+      case 'new': return await this.run(ctx, [...switchArgs, '-c', plan.branch, plan.startRef], destructive)
+      case 'detached': return await this.run(ctx, [...switchArgs, '--detach', plan.startRef], destructive)
+      case 'remote': {
+        if (plan.exists) {
+          const result = await this.run(ctx, [...switchArgs, plan.branch], destructive)
+          if (track) await this.run(ctx, ['branch', '--set-upstream-to', plan.remoteRef, plan.branch])
+          return result
+        }
+        return await this.run(ctx, [...switchArgs, '-c', plan.branch, ...(track ? ['--track'] : []), plan.remoteRef], destructive)
       }
-      const branch = await this.validateNewBranchName(ctx, branchName)
-      const args = ['switch', '--recurse-submodules=no', '-c', branch]
-      if (track) args.push('--track')
-      args.push(remoteRef)
-      return await this.run(ctx, args, destructive)
     }
-    if (mode === 'detached' || mode === 'detach') return await this.run(ctx, ['switch', '--recurse-submodules=no', '--detach', await this.validateCheckoutStart(ctx, ref)], destructive)
-    throw new GitWorkspaceError('Unsupported checkout mode', 'invalid_ref')
   }
 
   private static remoteMessage(result: GitResult): string {
@@ -1295,15 +1278,14 @@ export class GitRunner {
   }
 
   async checkout(workspace: string, ref: string, mode: string, opts: { newBranch?: string | null; track?: boolean; dirtyMode?: string } = {}): Promise<Record<string, unknown>> {
-    const ctx = await this.resolveContext(workspace)
-    if (!ctx) throw new GitWorkspaceError('Workspace is not a Git repository', 'not_a_repo')
+    const ctx = await this.requireContext(workspace)
     const m = (mode || 'local').trim().toLowerCase()
     const dirtyMode = (opts.dirtyMode || 'block').trim().toLowerCase()
     if (dirtyMode !== 'block') throw new GitWorkspaceError('Only dirty_mode=block is supported for branch checkout', 'dirty_worktree')
     const result = await this.withMutationLock(ctx, async () => {
-      await this.validateCheckoutRequestLocked(ctx, ref, m, opts.newBranch ?? null)
+      const plan = await this.validateCheckoutRequestLocked(ctx, ref, m, opts.newBranch ?? null)
       if (await this.dirtyWorktree(ctx)) throw new GitWorkspaceError('Checkout blocked because the Git worktree has uncommitted changes', 'dirty_worktree')
-      const checkedOut = await this.performCheckoutLocked(ctx, ref, m, opts.newBranch ?? null, Boolean(opts.track))
+      const checkedOut = await this.performCheckoutLocked(ctx, plan, Boolean(opts.track))
       const [status, branches] = await Promise.all([this.status(workspace), this.branches(workspace)])
       return { checkedOut, status, branches }
     })
@@ -1312,16 +1294,13 @@ export class GitRunner {
   }
 
   async stashAndCheckout(workspace: string, ref: string, mode: string, opts: { newBranch?: string | null; track?: boolean } = {}): Promise<Record<string, unknown>> {
-    const ctx = await this.resolveContext(workspace)
-    if (!ctx) throw new GitWorkspaceError('Workspace is not a Git repository', 'not_a_repo')
+    const ctx = await this.requireContext(workspace)
     const m = (mode || 'local').trim().toLowerCase()
     const targetLabel = (opts.newBranch || ref || 'HEAD').trim() || 'HEAD'
     const stashName = `${BRANCH_SWITCH_STASH_PREFIX} to ${targetLabel}`.trim()
     const outcome = await this.withMutationLock(ctx, async () => {
-      await this.validateCheckoutRequestLocked(ctx, ref, m, opts.newBranch ?? null)
-      if (this.destructiveEnabled() && await this.hasRepoLocalFilters(ctx.repoRoot)) {
-        throw new GitWorkspaceError('Cannot stash: repository defines local filter programs that would alter file content', 'filtered_path')
-      }
+      const plan = await this.validateCheckoutRequestLocked(ctx, ref, m, opts.newBranch ?? null)
+      await this.blockFilteredDestructiveWrite(ctx, 'Cannot stash: repository defines local filter programs that would alter file content')
       let stashed = false
       if (await this.dirtyWorktree(ctx)) {
         const stashResult = await this.run(ctx, ['stash', 'push', '-u', '-m', stashName], { check: true, destructive: true, disableFilterAttributes: true })
@@ -1329,7 +1308,7 @@ export class GitRunner {
       }
       let result: GitResult
       try {
-        result = await this.performCheckoutLocked(ctx, ref, m, opts.newBranch ?? null, Boolean(opts.track))
+        result = await this.performCheckoutLocked(ctx, plan, Boolean(opts.track))
       } catch (error) {
         if (stashed) await this.run(ctx, ['stash', 'pop', '--index', 'stash@{0}'], { destructive: true, disableFilterAttributes: true })
         throw error
@@ -1535,14 +1514,19 @@ export class GitRunner {
     return lines
   }
 
+  private static commitMessagePrompt(kind: 'selected' | 'staged', status: GitStatus, files: GitFile[], diff: string, truncated: boolean): CommitMessagePrompt {
+    const title = kind === 'selected' ? 'Selected' : 'Staged'
+    const userPrompt = `Write a commit message for the ${kind} Git diff below.\n\nBranch: ${status.branch || 'HEAD'}\n${title} files (${files.length}):\n${GitRunner.fileLines(files, kind).join('\n')}${truncated ? '\n\nDiff was truncated for size; summarize only what is visible.\n' : '\n'}\n${title} diff:\n\`\`\`diff\n${diff}\n\`\`\``
+    return { system_prompt: COMMIT_MESSAGE_SYSTEM_PROMPT, user_prompt: userPrompt, truncated, status }
+  }
+
   async selectedCommitMessagePrompt(workspace: string, paths: Iterable<unknown>): Promise<CommitMessagePrompt> {
     const ctx = await this.requireContext(workspace)
     const [specs, , selected] = await this.selectedFiles(ctx, paths)
     const [diff, truncated] = await this.selectedDiffText(ctx, specs)
     if (!diff.trim()) throw new GitWorkspaceError('No selected diff is available')
     const status = await this.status(workspace)
-    const userPrompt = `Write a commit message for the selected Git diff below.\n\nBranch: ${status.branch || 'HEAD'}\nSelected files (${selected.length}):\n${GitRunner.fileLines(selected, 'selected').join('\n')}${truncated ? '\n\nDiff was truncated for size; summarize only what is visible.\n' : '\n'}\nSelected diff:\n\`\`\`diff\n${diff}\n\`\`\``
-    return { system_prompt: COMMIT_MESSAGE_SYSTEM_PROMPT, user_prompt: userPrompt, truncated, status }
+    return GitRunner.commitMessagePrompt('selected', status, selected, diff, truncated)
   }
 
   async stagedCommitMessagePrompt(workspace: string): Promise<CommitMessagePrompt> {
@@ -1553,8 +1537,7 @@ export class GitRunner {
     const [diff, truncated] = await this.stagedDiffText(ctx)
     if (!diff.trim()) throw new GitWorkspaceError('No staged diff is available')
     const stagedFiles = (status.files ?? []).filter((f) => f.staged)
-    const userPrompt = `Write a commit message for the staged Git diff below.\n\nBranch: ${status.branch || 'HEAD'}\nStaged files (${stagedFiles.length}):\n${GitRunner.fileLines(stagedFiles, 'staged').join('\n')}${truncated ? '\n\nDiff was truncated for size; summarize only what is visible.\n' : '\n'}\nStaged diff:\n\`\`\`diff\n${diff}\n\`\`\``
-    return { system_prompt: COMMIT_MESSAGE_SYSTEM_PROMPT, user_prompt: userPrompt, truncated, status }
+    return GitRunner.commitMessagePrompt('staged', status, stagedFiles, diff, truncated)
   }
 
   // ── commit / remote ──────────────────────────────────────────────────────
@@ -1632,6 +1615,13 @@ export class GitRunner {
     }, { holdRepo: false })
   }
 }
+
+/** A validated checkout target; only `validateCheckoutRequestLocked` builds one. */
+type CheckoutPlan =
+  | { mode: 'local'; branch: string }
+  | { mode: 'new'; branch: string; startRef: string }
+  | { mode: 'remote'; remoteRef: string; branch: string; exists: boolean }
+  | { mode: 'detached'; startRef: string }
 
 export interface CommitMessagePrompt { system_prompt: string; user_prompt: string; truncated: boolean; status: GitStatus }
 

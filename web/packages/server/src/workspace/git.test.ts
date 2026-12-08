@@ -166,6 +166,9 @@ describe('workspace git over HTTP', () => {
     const branches = await s.get(`/api/git/branches?session_id=${sid}`)
     expect(branches.status).toBe(400)
     expect((await json(branches)).code).toBe('not_a_repo')
+    for (const route of ['/api/git/checkout', '/api/git/stash-checkout']) {
+      expect(await json(await post(s, route, { session_id: sid, ref: 'main', mode: 'local' }))).toEqual({ error: 'Workspace is not a Git repository', code: 'not_a_repo' })
+    }
     expect((await s.get('/api/git/status?session_id=deadbeef0000')).status).toBe(404)
     expect((await s.get('/api/git/status')).status).toBe(400)
   })
@@ -228,6 +231,85 @@ describe('workspace git over HTTP', () => {
     expect((await json(res)).error).toBe('Missing required field(s): mode')
     res = await post(s, '/api/git/checkout', { session_id: sid, ref: 'main', mode: 'local', dirty_mode: '  ' })
     expect((await json(res)).code).toBe('dirty_worktree')
+  })
+
+  // Every target refusal runs before the switch, so both routes answer each one alike and leave the branch on main (TAL-2976).
+  it.each(['/api/git/checkout', '/api/git/stash-checkout'])('%s refuses each invalid target with its code and message', async (route) => {
+    const { sid, ws } = await repoSession(s)
+    git(ws, 'update-ref', 'refs/remotes/origin/main', 'HEAD')
+    const invalid = 'Invalid checkout reference'
+    const rows: [Json, string][] = [
+      [{ ref: '  ', mode: 'local' }, 'Branch name is required'],
+      [{ ref: '  ', mode: 'remote' }, 'Remote branch name is required'],
+      [{ ref: 'origin/nope', mode: 'remote' }, "fatal: 'refs<path>' - not a valid ref"],
+      [{ ref: '  ', mode: 'new' }, 'New branch name is required'],
+      [{ ref: 'bad..name', mode: 'new' }, 'Invalid branch name'],
+      [{ ref: 'main', mode: 'create' }, 'A local branch with that name already exists'],
+      [{ ref: 'nope', mode: 'new', new_branch: 'fresh' }, invalid],
+      [{ ref: 'origin/main', mode: 'remote', new_branch: 'bad..name' }, 'Invalid branch name'],
+      [{ ref: 'nope', mode: 'detached' }, invalid],
+      [{ ref: 'nope', mode: 'detach' }, invalid],
+      [{ ref: 'main', mode: 'sideways' }, 'Unsupported checkout mode'],
+    ]
+    try {
+      for (const [body, error] of rows) {
+        const res = await post(s, route, { session_id: sid, ...body })
+        expect([body, res.status, await json(res)]).toEqual([body, 400, { error, code: 'invalid_ref' }])
+      }
+      expect(git(ws, 'branch', '--show-current').trim()).toBe('main')
+      expect(git(ws, 'branch', '--list', 'fresh')).toBe('')
+    } finally {
+      git(ws, 'update-ref', '-d', 'refs/remotes/origin/main')
+    }
+  })
+
+  it('checkout switches to a detached commit, a new tracking branch and an existing branch from a remote ref (TAL-2976)', async () => {
+    const { sid, ws } = await repoSession(s)
+    const head = git(ws, 'rev-parse', 'HEAD').trim()
+    git(ws, 'remote', 'add', 'origin', join(ws, '..', 'no-origin.git'))
+    // Git would set the upstream itself; only the `track` request may set it here.
+    git(ws, 'config', 'branch.autoSetupMerge', 'false')
+    git(ws, 'update-ref', 'refs/remotes/origin/topic', 'HEAD')
+    const checkout = async (target: Json): Promise<Json> => {
+      const res = await post(s, '/api/git/checkout', { session_id: sid, ...target })
+      const body = await json(res)
+      expect([res.status, body.error]).toEqual([200, undefined])
+      return body
+    }
+    try {
+      await checkout({ ref: 'main', mode: 'detached' })
+      expect(git(ws, 'rev-parse', 'HEAD').trim()).toBe(head)
+      expect(git(ws, 'branch', '--show-current').trim()).toBe('')
+      expect((await checkout({ ref: 'origin/topic', mode: 'remote', track: true })).current_branch).toBe('topic')
+      expect(git(ws, 'rev-parse', '--abbrev-ref', 'topic@{upstream}').trim()).toBe('origin/topic')
+      await checkout({ ref: 'main', mode: 'local' })
+      git(ws, 'branch', '--unset-upstream', 'topic')
+      expect((await checkout({ ref: 'origin/topic', mode: 'remote', track: true })).current_branch).toBe('topic')
+      expect(git(ws, 'rev-parse', '--abbrev-ref', 'topic@{upstream}').trim()).toBe('origin/topic')
+    } finally {
+      git(ws, 'switch', '-q', 'main')
+      spawnSync('git', ['branch', '-D', 'topic'], { cwd: ws })
+      git(ws, 'remote', 'remove', 'origin')
+      git(ws, 'config', '--unset', 'branch.autoSetupMerge')
+    }
+  })
+
+  it('checkout refuses a dirty tree, and both routes refuse a repository with local filter programs', async () => {
+    const { sid, ws } = await repoSession(s)
+    git(ws, 'branch', 'side')
+    try {
+      writeFileSync(join(ws, 'README.md'), 'dirty\n')
+      expect(await json(await post(s, '/api/git/checkout', { session_id: sid, ref: 'side', mode: 'local' }))).toEqual({ error: 'Checkout blocked because the Git worktree has uncommitted changes', code: 'dirty_worktree' })
+      git(ws, 'checkout', '--', 'README.md')
+      git(ws, 'config', 'filter.evil.clean', 'cat')
+      expect(await json(await post(s, '/api/git/checkout', { session_id: sid, ref: 'side', mode: 'local' }))).toEqual({ error: 'Cannot checkout: repository defines local filter programs that would alter file content', code: 'filtered_path' })
+      expect(await json(await post(s, '/api/git/stash-checkout', { session_id: sid, ref: 'side', mode: 'local' }))).toEqual({ error: 'Cannot stash: repository defines local filter programs that would alter file content', code: 'filtered_path' })
+      expect(git(ws, 'branch', '--show-current').trim()).toBe('main')
+    } finally {
+      git(ws, 'checkout', '--', 'README.md')
+      git(ws, 'config', '--unset', 'filter.evil.clean')
+      git(ws, 'branch', '-D', 'side')
+    }
   })
 
   it('parity: a workspace directory that no longer exists is missing_git on every route, as Python\'s `cwd=` failure was', async () => {
@@ -897,5 +979,26 @@ describe.skipIf(process.platform === 'win32')('status, branches and diff spawn b
     expect(diff).toMatchObject({ path: 'new.txt', kind: 'unstaged', binary: false, too_large: false, additions: 2, deletions: 0 })
     expect(diff.diff).toBe('--- /dev/null\n+++ b/new.txt\n@@ -0,0 +1,2 @@\n+fresh\n+lines\n')
     expect(spawned()).not.toContain('status')
+  })
+})
+
+describe('commit message prompts', () => {
+  // The staged and selected prompts share one template; pin each variant's text byte for byte (TAL-2976).
+  it.each(['staged', 'selected'] as const)('the %s prompt names its branch, files and diff', async (kind) => {
+    const repo = realpathSync(mkdtempSync(join(tmpdir(), 'tal-2976-')))
+    try {
+      git(repo, 'init', '-q', '-b', 'main')
+      writeFileSync(join(repo, 'a.txt'), 'a\n')
+      git(repo, 'add', '.')
+      git(repo, 'commit', '-q', '-m', 'init')
+      writeFileSync(join(repo, 'a.txt'), 'a\nb\n')
+      if (kind === 'staged') git(repo, 'add', 'a.txt')
+      const diff = git(repo, 'diff', ...(kind === 'staged' ? ['--cached'] : []), '--no-ext-diff', '--no-textconv', '--unified=3', '--', 'a.txt')
+      const runner = new GitRunner({ env: { PATH: process.env.PATH ?? '', HOME: repo, XDG_CONFIG_HOME: repo, GIT_CONFIG_NOSYSTEM: '1' } })
+      const prompt = kind === 'staged' ? await runner.stagedCommitMessagePrompt(repo) : await runner.selectedCommitMessagePrompt(repo, ['a.txt'])
+      const title = kind === 'staged' ? 'Staged' : 'Selected'
+      expect(prompt.truncated).toBe(false)
+      expect(prompt.user_prompt).toBe(`Write a commit message for the ${kind} Git diff below.\n\nBranch: main\n${title} files (1):\n- M a.txt (+1 -0)\n\n${title} diff:\n\`\`\`diff\n${diff}\n\`\`\``)
+    } finally { rmSync(repo, { recursive: true, force: true }) }
   })
 })
