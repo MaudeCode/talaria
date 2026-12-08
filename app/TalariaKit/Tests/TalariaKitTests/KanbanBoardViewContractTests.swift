@@ -85,6 +85,19 @@ extension KanbanFeatureStateTests {
         await search.value
         XCTAssertEqual(state.visibleCards.map(\.cardID), ["t_1"])
         XCTAssertEqual(state.statusCount("ready"), 0, "Counts follow the server's matches")
+
+        // Typing cancels the read in flight; the next pause rereads even when the query normalizes to the same text.
+        state.searchText = "t_2"
+        await client.holdNextWrite()
+        let cancelled = Task { await state.applySearch() }
+        await client.waitForHeldWrite()
+        cancelled.cancel()
+        await client.releaseHeldWrite()
+        await cancelled.value
+        XCTAssertFalse(state.refreshFailed, "A cancelled read is not a failed refresh")
+        state.searchText = "t_2 "
+        await state.applySearch()
+        XCTAssertEqual(state.visibleCards.map(\.cardID), ["t_2"])
     }
 
     private func loadedBoardViewState() async throws -> (KanbanFeatureState, BoardViewClient) {
@@ -124,6 +137,8 @@ private actor BoardViewClient: KanbanDataClient {
     func kanbanBoard(_ request: KanbanBoardRequest) async throws -> KanbanBoardSnapshot {
         boardRequests.append(request)
         await holdIfAsked()
+        // URLSession reports a cancelled request as a cancelled URL error.
+        if Task.isCancelled { throw URLError(.cancelled) }
         var view = try XCTUnwrap(JSONSerialization.jsonObject(with: board) as? [String: Any])
         view["lane_by_profile"] = laneByProfile
         if !laneByProfile { view["lanes"] = nil }

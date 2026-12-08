@@ -1190,10 +1190,11 @@ public final class KanbanFeatureState {
         await refreshBoard(usingCursor: false)
     }
 
-    /// Rereads the Board with the typed search; the cards shown stay until the server answers.
+    /// Rereads the Board with the typed search; the cards shown stay until the server answers. A read that was
+    /// cancelled or failed is retried, since the cards shown are still those of the last answered search.
     public func applySearch() async {
         let query = normalizedOptional(searchText)
-        guard query != appliedSearch else { return }
+        guard query != appliedSearch || snapshotRequest?.search != query else { return }
         appliedSearch = query
         await refreshBoard(usingCursor: false)
     }
