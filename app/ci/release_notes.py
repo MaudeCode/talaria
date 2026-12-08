@@ -6,13 +6,11 @@ import difflib
 from datetime import datetime, timezone
 import functools
 import html
-import io
 import json
 import os
 from pathlib import Path
 import re
 import subprocess
-import zipfile
 
 
 DIRECTORY = "changelog.d"
@@ -440,98 +438,6 @@ def previous_tag(target, version, component="app"):
     return max(candidates)[1]
 
 
-def github_api(path, paginate=True):
-    options = ["--paginate", "--slurp"] if paginate else []
-    result = subprocess.run(["gh", "api", path, *options], capture_output=True)
-    if result.returncode:
-        raise ValueError(f"GitHub release history: {result.stderr.decode('utf-8').strip()}")
-    return json.loads(result.stdout) if paginate else result.stdout
-
-
-def previous_published(target, version, repository, require_latest=False):
-    """Use successful uploads, never the mere existence of a semantic tag."""
-    if not re.fullmatch(VERSION, version):
-        raise ValueError("version must use X.Y.Z numeric semantic versioning")
-    target = commit(target)
-    target_version = tuple(map(int, version.split(".")))
-    root = f"repos/{repository}/actions"
-    published = []
-    pages = github_api(f"{root}/workflows/release.yml/runs?status=success&per_page=100")
-    for run in (run for page in pages for run in page["workflow_runs"]):
-        if run["conclusion"] != "success" or run["event"] not in {"push", "workflow_dispatch"}:
-            continue
-        jobs = github_api(f"{root}/runs/{run['id']}/jobs?per_page=100")
-        for page in jobs:
-            for job in page["jobs"]:
-                if job["name"] == "Publish iOS app" and job["conclusion"] == "success":
-                    published.append((job["completed_at"], run))
-    artifact_cache = {}
-
-    def publication_artifact(run):
-        if run["id"] not in artifact_cache:
-            pages = github_api(f"{root}/runs/{run['id']}/artifacts?per_page=100")
-            artifacts = [artifact for page in pages for artifact in page["artifacts"]
-                         if artifact["name"].startswith("release-notes-")]
-            if len(artifacts) != 1:
-                raise ValueError(f"published manual run {run['id']} lacks retained release-note provenance")
-            artifact_cache[run["id"]] = artifacts[0]
-        return artifact_cache[run["id"]]
-
-    if require_latest:
-        latest = None
-        for date, run in published:
-            released = (version_from_tag(run["head_branch"] or "") if run["event"] == "push"
-                        else publication_artifact(run)["name"].removeprefix("release-notes-"))
-            if released is None:
-                continue
-            if not re.fullmatch(VERSION, released):
-                raise ValueError(f"invalid published version in run {run['id']}")
-            parts = tuple(map(int, released.split(".")))
-            if parts >= target_version:
-                raise ValueError(f"bootstrap App version {version} must advance published TestFlight version {released}")
-            if latest is None or (parts, date) > latest[:2]:
-                latest = (parts, date, run)
-        published = [(latest[1], latest[2])] if latest else []
-
-    for _, run in sorted(published, key=lambda item: item[0], reverse=True):
-        if run["event"] == "push":
-            tag = run["head_branch"] or ""
-            released_version = version_from_tag(tag)
-            if not released_version:
-                continue
-            sha = run["head_sha"]
-            if tuple(map(int, released_version.split("."))) >= target_version:
-                continue
-            if commit(f"refs/tags/{tag}") != sha:
-                raise ValueError(f"published tag {tag} no longer matches run {run['id']}; refusing an ambiguous baseline")
-        else:
-            # Dispatch run.head_sha is the workflow ref, not the checked-out tag.
-            artifacts = [publication_artifact(run)]
-            artifact_version = artifacts[0]["name"].removeprefix("release-notes-")
-            if not re.fullmatch(VERSION, artifact_version):
-                raise ValueError(f"invalid release artifact name in run {run['id']}")
-            if tuple(map(int, artifact_version.split("."))) >= target_version:
-                continue
-            if artifacts[0]["expired"]:
-                raise ValueError(f"published manual run {run['id']} lacks retained release-note provenance")
-            archive = github_api(f"{root}/artifacts/{artifacts[0]['id']}/zip", paginate=False)
-            with zipfile.ZipFile(io.BytesIO(archive)) as bundle:
-                catalog = json.loads(bundle.read("release-notes.json"))
-            if catalog["schemaVersion"] != 1 or len(catalog["releases"]) != 1:
-                raise ValueError(f"invalid release catalog in run {run['id']}")
-            released_version = catalog["releases"][0]["version"]
-            sha = catalog["sourceCommit"]
-            if artifacts[0]["name"] != f"release-notes-{released_version}":
-                raise ValueError(f"release artifact version mismatch in run {run['id']}")
-        if (not isinstance(released_version, str) or not re.fullmatch(VERSION, released_version)
-                or not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{40}", sha)):
-            raise ValueError(f"invalid release provenance in run {run['id']}")
-        parts = tuple(map(int, released_version.split(".")))
-        if parts < target_version and git("merge-base", sha, target) == sha:
-            return sha
-    raise ValueError("no successful published release baseline found in retained GitHub Actions history")
-
-
 def markdown_text(value):
     value = html.escape(value, quote=False)
     return re.sub(r"([\\`*_{}\[\]()#+.!|>~-])", r"\\\1", value)
@@ -682,11 +588,6 @@ def main():
     notes.add_argument("--target", required=True)
     notes.add_argument("--version", required=True)
     notes.add_argument("--output", type=Path, required=True)
-    published = commands.add_parser("previous-published", help="resolve the last successful upload using GitHub Actions history")
-    published.add_argument("--target", required=True)
-    published.add_argument("--version", required=True)
-    published.add_argument("--repo", required=True)
-    published.add_argument("--require-latest", action="store_true", help="bootstrap must advance the latest successful TestFlight publication")
     args = parser.parse_args()
     if args.command in ("generate", "announcement", "testflight"):
         args.output = args.output.resolve()
@@ -694,8 +595,6 @@ def main():
         os.chdir(git("rev-parse", "--show-toplevel"))
         if args.command == "validate":
             validate(args.base, args.target)
-        elif args.command == "previous-published":
-            print(previous_published(args.target, args.version, args.repo, args.require_latest))
         elif args.command == "testflight":
             args.output.parent.mkdir(parents=True, exist_ok=True)
             args.output.write_text(testflight(args.previous, args.target, args.version), encoding="utf-8")
@@ -710,7 +609,7 @@ def main():
                 print(f"Wrote the {args.component} {args.version} announcement to {args.output}.")
         else:
             generate(args.previous, args.target, args.version, args.output, args.component)
-    except (ValueError, OSError, KeyError, IndexError, TypeError, zipfile.BadZipFile) as error:
+    except (ValueError, OSError, KeyError, IndexError, TypeError) as error:
         parser.exit(1, f"release notes: {error}\n")
 
 

@@ -183,22 +183,8 @@ an earlier release succeeded. Non-semantic tags and tags on unmerged branches ar
 ignored. An explicit baseline must be an ancestor or the target itself; a repository with no prior release
 tag requires `--previous <baseline-ref>`.
 
-For established release sets, production uses each component source from the
-previous completed manifest as the `generate --previous` baseline. Bootstrap
-uses `previous-published` to recover the preceding successful legacy App
-publication. The following rules describe that legacy resolver. The resolver pages through the Release
-workflow's successful runs and verifies that **Publish iOS app** succeeded.
-It selects the most recent publication with a lower marketing version whose
-source commit is an ancestor of the target. Failed tag validations, failed
-uploads, and successful dry builds with a skipped publish job cannot consume
-release notes. This uses the existing workflow token's `actions: read` access.
-
-For tag pushes, the run's tag and SHA identify the published source, and the tag
-must still match that SHA. For manual dispatches, the workflow ref can differ
-from the built tag, so the resolver reads the release artifact's `sourceCommit`
-and version. It stops with an error if the required publication history or manual
-artifact has been deleted or expired; it never guesses from a failed tag. Older
-manual artifacts are not needed once a newer eligible publication is found.
+Production uses each component source from the previous completed release-set
+manifest as the `generate --previous` baseline.
 
 The generator reads committed blobs from the target SHA, never the working tree.
 It includes only newly introduced fragments after the baseline and rejects edits,
