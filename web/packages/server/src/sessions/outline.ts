@@ -1,7 +1,7 @@
 /** TAL-2152: the conversation outline, built from a chat's public (projected, redacted) messages. */
 import type { SessionOutline, SessionOutlineEntry } from '@maudecode/talaria-web-contracts'
 import { markdownPlainText } from '../text/markdown.js'
-import { str } from '../util.js'
+import { isDict, str } from '../util.js'
 import { messageText } from './merge.js'
 import { transcriptRowKey } from './transcript-row.js'
 
@@ -9,7 +9,6 @@ export const OUTLINE_EXCERPT_MAX = 120
 /** A chat shows its outline from this many questions; a shorter one is read whole at a glance. */
 export const OUTLINE_MIN_ENTRIES = 4
 
-const isDict = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === 'object' && !Array.isArray(v)
 const FENCE = /^\s*(?:```|~~~)/
 
 const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' })

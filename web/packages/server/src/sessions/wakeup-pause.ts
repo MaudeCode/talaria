@@ -8,8 +8,7 @@ import { join } from 'node:path'
 import type { DocumentBackend } from './storage/backend.js'
 import { updateDocument } from './storage/document.js'
 import type { Session } from './session.js'
-import { isDict } from './merge.js'
-import { str } from '../util.js'
+import { isDict, str } from '../util.js'
 
 /** Fields the Agent rewrites on token refresh or per-request telemetry; they never mean a credential was added. */
 const ROTATION_KEYS = new Set(['expires_at', 'expires_at_ms', 'expires_in', 'last_status', 'last_status_at', 'last_error_code', 'last_error_reason', 'last_error_message', 'last_error_reset_at', 'request_count', 'updated_at'])

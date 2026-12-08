@@ -7,9 +7,9 @@ import { gfmTable } from 'micromark-extension-gfm-table'
 import { createHash } from 'node:crypto'
 import { messageText } from './merge.js'
 import { transcriptRowKey } from './transcript-row.js'
+import { isDict } from '../util.js'
 
 type Row = Record<string, unknown>
-const isDict = (v: unknown): v is Row => Boolean(v) && typeof v === 'object' && !Array.isArray(v)
 const transcriptMarkdown = { extensions: [gfmTable()], mdastExtensions: [gfmTableFromMarkdown()] }
 
 /**

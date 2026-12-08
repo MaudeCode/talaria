@@ -1,8 +1,8 @@
 /** The Joplin Web Clipper adapter (Python `_joplin_*`). */
-import { dict, isDict, type Config, type Dict } from '../../config/agent-config.js'
+import { dict, type Config, type Dict } from '../../config/agent-config.js'
 import { readCapped } from '../../http/capped.js'
 import { redactString } from '../../redact.js'
-import { str } from '../../util.js'
+import { isDict, str } from '../../util.js'
 import { safeText } from '../mcp.js'
 import { noteSnippet, NotesSourceError, previewBody, searchLimit, type NotesSource } from './source.js'
 

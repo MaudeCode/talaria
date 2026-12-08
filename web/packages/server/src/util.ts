@@ -35,6 +35,19 @@ export function str(v: unknown): string {
   }
 }
 
+/** A plain object (not null, not an array). */
+export const isDict = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
+
+/** `value` with every object's keys sorted, recursively, so `JSON.stringify` of equal values matches. */
+export function sortKeys(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(sortKeys)
+  if (isDict(value)) return Object.fromEntries(Object.keys(value).sort().map((k) => [k, sortKeys(value[k])]))
+  return value
+}
+
+/** `text` with every whitespace run collapsed to one space and the ends trimmed. */
+export const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim()
+
 /** Python `repr()` of a plain string: single quotes unless the text contains one and no double quote. */
 export function pyRepr(text: string): string {
   return text.includes("'") && !text.includes('"') ? `"${text}"` : `'${text.replaceAll('\\', '\\\\').replaceAll("'", "\\'")}'`

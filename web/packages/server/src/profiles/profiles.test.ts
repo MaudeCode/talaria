@@ -693,7 +693,7 @@ describe('profiles, crons, workspaces, skills, and sessions across profiles', ()
   })
 
   it('New Chat refuses a profile outside the profile grammar before allocating a session or worktree (TAL-2257)', async () => {
-    const sessions = async (): Promise<string[]> => [...new Set([...s.deps.sessionStore.sessions.keys(), ...(await s.deps.sessionStore.persistedIds())])].sort()
+    const sessions = async (): Promise<string[]> => [...new Set([...s.deps.sessionStore.sessions.keys(), ...(await s.deps.sessionStore.backend.ids())])].sort()
     const before = await sessions()
     const reference = { session_id: 'tal2257src', tip_session_id: 'tal2257src', profile: 'default' }
     for (const profile of ['../evil', ' ', 'a/b', '..', 'Work', ' work', 'work\n', 'x'.repeat(65)]) {

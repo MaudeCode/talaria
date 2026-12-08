@@ -5,11 +5,11 @@
  */
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { chatServiceTier, coerceReasoningEffort, dict, effectiveReasoningEffort, isDict, type Config, type ServiceTier } from '../config/agent-config.js'
+import { chatServiceTier, coerceReasoningEffort, dict, effectiveReasoningEffort, type Config, type ServiceTier } from '../config/agent-config.js'
 import type { Session } from './session.js'
 import { BACKGROUND_TURN_PROMPT } from './background-updates.js'
 import { VALID_REASONING_EFFORTS } from '../providers/tables.js'
-import { str } from '../util.js'
+import { isDict, str } from '../util.js'
 import { speechSupportsAudioTags } from '../tools/speech-voice.js'
 
 /** TAL-2903: a spoken turn on a profile whose voice performs ElevenLabs audio tags may write them; clients never show them. */

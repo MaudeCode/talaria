@@ -271,12 +271,12 @@ describe('person isolation on', () => {
     session.messages.push(partial, { ...partial })
     await store.save(session)
     store.sessions.delete(sid)
-    const revision = await store.revision(sid)
+    const revision = await store.backend.revision(sid)
     for (const path of [`/api/session?session_id=${sid}`, `/api/session?session_id=${sid}&messages=0`, `/api/session/draft?session_id=${sid}`]) {
       expect((await server.get(path, { headers: bob.headers })).status, path).toBe(404)
     }
     expect((await post(server, bob, '/api/chat/start', { session_id: sid, message: 'hi' })).status).toBe(404)
-    expect(await store.revision(sid)).toBe(revision)
+    expect(await store.backend.revision(sid)).toBe(revision)
     expect(store.sessions.has(sid)).toBe(false)
   })
 

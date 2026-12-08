@@ -1,13 +1,13 @@
 import { createHash } from 'node:crypto'
 import { ACTIVITY_TOOL_MAX, type ActivityTool, type ApprovalTool, FileExcerptLineSchema, type RedactionPolicy, SearchMatchSchema, TurnUsageSchema } from '@maudecode/talaria-web-contracts'
 import { channel } from 'node:diagnostics_channel'
-import { str } from './util.js'
+import { isDict, oneLine, str } from './util.js'
 import { diffHunks } from './text/diff.js'
 import { isRasterDataUri } from './raster-image.js'
 import { displaySetting } from './sessions/display-settings.js'
 import { codeExcerpt, gutterLines, gutterText, hiddenLookup, rawToolName, snapshotArgs, startedProcessId, toolArgs, toolDisplay, toolName, withResultFocusPaths } from './sessions/tool-display.js'
 import { maskTypedBrowserText, typesIntoPage } from './redact-browser-input.js'
-import { cappedFields, codexCommentary, hasNativeImages, isDict, messageText, normalizeAssistantDisplay, normalizeUserDisplay, toolFields, TOOL_ARG_CONTENT_CAP, withoutImageData, withoutReasoningParts } from './sessions/merge.js'
+import { cappedFields, codexCommentary, hasNativeImages, messageText, normalizeAssistantDisplay, normalizeUserDisplay, toolFields, TOOL_ARG_CONTENT_CAP, withoutImageData, withoutReasoningParts } from './sessions/merge.js'
 import { REASONING_FIELDS } from './sessions/reasoning-display.js'
 import { stripAttachedFilesMarker } from './sessions/session.js'
 import { kindDisplay } from './sessions/transcript-row.js'
@@ -2842,7 +2842,7 @@ export function approvalTool(call: Record<string, unknown>, enabled: boolean, wo
  * as the contract's `max` and Relay's validator do, and a cut never splits a character.
  */
 export const activityText = (text: string): string => {
-  const line = text.replace(/\s+/g, ' ').trim()
+  const line = oneLine(text)
   if (line.length <= ACTIVITY_TOOL_MAX) return line
   let cut = ''
   for (const char of line) {

@@ -12,7 +12,7 @@
 import type { RecoveryAudit, RecoveryAuditItem, RecoveryRepair } from '@maudecode/talaria-web-contracts'
 import type { DocumentBackend } from './storage/backend.js'
 import { updateDocument } from './storage/document.js'
-import { str } from '../util.js'
+import { isDict, str } from '../util.js'
 import type { StorageIssue } from './storage/backend.js'
 import { isSafeSessionId, Session, type Message } from './session.js'
 import { normalizeAgentSessionSource, RECOVERY_WORKTREE_FIELDS, stateDbSessionReadAsync, type StateDbRecoveryRow, type StateDbRecoveryScan } from './state-db.js'
@@ -35,7 +35,6 @@ export interface RecoveryDeps {
 const TERMINAL_TURN_EVENTS = new Set(['completed', 'interrupted'])
 const createdAt = (event: Dict): number => { const value = Number(event.created_at ?? 0); return Number.isFinite(value) ? value : 0 }
 
-const isDict = (v: unknown): v is Dict => Boolean(v) && typeof v === 'object' && !Array.isArray(v)
 
 /**
  * Epoch seconds since which this server stamps every deliberate shrink, recorded in the state directory on first start.
@@ -147,10 +146,10 @@ function item(session_id: string, kind: RecoveryItem['kind'], category: Recovery
 interface Scan { liveIds: string[]; issues: StorageIssue[]; stateDb: StateDbRecoveryScan; db: StateDbView; tombstoned: Set<string> }
 
 async function scan(deps: RecoveryDeps, stateDb?: StateDbRecoveryScan): Promise<Scan> {
-  const persisted = await deps.store.persistedIds()
+  const persisted = await deps.store.backend.ids()
   const issues = await deps.store.diagnose()
   stateDb ??= await readStateDb(deps.stateDbPath)
-  return { liveIds: [...persisted].sort(), issues, stateDb, db: stateDbView(stateDb, persisted), tombstoned: await deps.store.loadDeletedTombstone() }
+  return { liveIds: [...persisted].sort(), issues, stateDb, db: stateDbView(stateDb, persisted), tombstoned: await deps.store.backend.tombstones.all() }
 }
 
 async function readOnlyRecovery(deps: RecoveryDeps, sid: string, profile?: string): Promise<boolean> {
@@ -194,7 +193,7 @@ async function auditScan(deps: RecoveryDeps, s: Scan): Promise<RecoveryAudit> {
   if (s.db.unreadable) items.push(item('', 'state_db_unreadable', 'unsafe_to_repair', 'manual_review'))
   for (const [sid, events] of await deps.store.deps.storage.journals.recoveryEvents()) {
     let doc: Dict | null = null
-    try { if (await deps.store.exists(sid)) doc = { messages: await deps.store.readMessages(sid, { start: 0, end: Infinity }) } } catch { /* corrupt */ }
+    try { if (await deps.store.backend.exists(sid)) doc = { messages: await deps.store.backend.readMessages(sid, { start: 0, end: Infinity }) } } catch { /* corrupt */ }
     items.push(...pendingJournalTurns(doc, sid, events))
   }
   for (const finding of items) if (finding.recommendation === 'materialize_from_state_db' && await readOnlyRecovery(deps, finding.session_id)) { finding.category = 'unsafe_to_repair'; finding.recommendation = 'manual_review' }
@@ -215,7 +214,7 @@ async function restoreBackups(deps: RecoveryDeps, s: Scan): Promise<RecoveryRepa
   for (const issue of [...s.issues.filter((i) => i.kind === 'shrunken_live'), ...orphans]) {
     const sid = issue.session_id
     await store.withLock(sid, async () => {
-      if (!await store.exists(sid) && await store.wasDeleted(sid)) return
+      if (!await store.backend.exists(sid) && await store.backend.tombstones.has(sid)) return
       const counts = { live_messages: issue.live_messages, bak_messages: issue.bak_messages }
       if (await readOnlyRecovery(deps, sid, issue.profile)) { result.details.push({ session_id: sid, restored: false, ...counts, skipped: 'read_only' }); return }
       if (busy(store, sid)) { result.details.push({ session_id: sid, restored: false, ...counts, skipped: 'session_active' }); return }
@@ -237,11 +236,11 @@ async function materializeSidecars(deps: RecoveryDeps, s: Scan): Promise<Recover
   for (const row of rows) {
     await store.withLock(row.id, async () => {
       let messages: Message[] = []
-      if (await store.wasDeleted(row.id)) return
+      if (await store.backend.tombstones.has(row.id)) return
       if (await readOnlyRecovery(deps, row.id)) { result.details.push({ session_id: row.id, materialized: false, skipped: 'read_only' }); return }
       if (busy(store, row.id)) { result.details.push({ session_id: row.id, materialized: false, skipped: 'session_active' }); return }
       try {
-        if (await store.exists(row.id)) { result.details.push({ session_id: row.id, materialized: false, skipped: 'sidecar_appeared_during_reconcile' }); return }
+        if (await store.backend.exists(row.id)) { result.details.push({ session_id: row.id, materialized: false, skipped: 'sidecar_appeared_during_reconcile' }); return }
         messages = await stateDbSessionReadAsync(null, 'stateDbRecoveryTranscript', deps.stateDbPath, row.id) ?? []
         if (!messages.length) throw new Error('state.db transcript is empty or unreadable')
         await store.save(new Session((await sidecarFromStateDbRow(row, messages, store, deps.profile)), (await store.deps.defaults(deps.profile))), { touchUpdatedAt: false, skipIndex: true })
@@ -261,7 +260,7 @@ export async function repairSafeSessionRecovery(deps: RecoveryDeps): Promise<Rec
   let searchRepairs = 0
   for (const issue of s.issues) if (issue.recommendation === 'rebuild_search_index' && await deps.store.repair(issue)) searchRepairs += 1
   const sidecarRepair = await materializeSidecars(deps, s)
-  const reindex = backupRepair.restored || sidecarRepair.materialized || !await deps.store.hasIndex() || before.items.some((i) => i.recommendation === 'rebuild_index')
+  const reindex = backupRepair.restored || sidecarRepair.materialized || !await deps.store.backend.hasIndex() || before.items.some((i) => i.recommendation === 'rebuild_index')
   if (reindex) {
     try { await deps.store.rebuildIndex({ diskOnly: true }) } catch (error) { deps.log(`[webui] WARNING: session recovery index rebuild failed: ${(error as Error).message}`) }
   }

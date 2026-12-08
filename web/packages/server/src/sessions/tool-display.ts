@@ -6,10 +6,10 @@
 import type { FileExcerpt, FileExcerptLine, ResultLink, ResultLinks, ResultPage, SearchMatches, SearchMatchFile, ToolApp, ToolEditDiff, ToolKind, ToolOutcome, ToolPresentation, ToolPresentationEntry, ToolProgress, ToolResultView, ToolRow, ToolRows, ToolVerb } from '@maudecode/talaria-web-contracts'
 import { DecisionReviewRefSchema, DisplayMediaSchema, FileExcerptSchema, OutboundDraftRefSchema, SearchMatchesSchema, ProposalRefSchema, ShowBlockRefSchema, TALARIA_TOOL_NAMES, TerminalRefSchema, TOOL_PRESENTATIONS, type DecisionReviewRef, type DisplayMedia, type OutboundDraftRef, type ProposalRef, type ShowBlockRef, type TerminalRef } from '@maudecode/talaria-web-contracts'
 import { posix } from 'node:path'
-import { str } from '../util.js'
+import { isDict, oneLine, str } from '../util.js'
 import { expandHome } from '../workspace/paths.js'
 import { diffHunks, hunkTotals } from '../text/diff.js'
-import { isDict, messageText, TOOL_ARG_CONTENT_CAP, TOOL_ARG_CONTENT_KEYS } from './merge.js'
+import { messageText, TOOL_ARG_CONTENT_CAP, TOOL_ARG_CONTENT_KEYS } from './merge.js'
 import { displaySetting } from './display-settings.js'
 import { inlineRemoteImage, vouchRemoteImage } from '../http/remote-image.js'
 import { isRemoteImageSource } from '../workspace/media-refs.js'
@@ -182,7 +182,7 @@ const TALARIA_TARGET_KEYS: Record<string, string[]> = { deliver: ['path'], termi
 const FALLBACK_KEYS = ['cmd', 'command', 'path', 'file_path', 'file', 'uri', 'url', 'query', 'pattern', 'dir', 'task', 'name']
 const TOOL_TARGET_MAX = 200
 /** A target whitespace-collapsed and capped by code point, so the cap never splits a surrogate pair into invalid JSON. */
-const capped = (text: string): string => Array.from(text.replace(/\s+/g, ' ').trim()).slice(0, TOOL_TARGET_MAX).join('')
+const capped = (text: string): string => Array.from(oneLine(text)).slice(0, TOOL_TARGET_MAX).join('')
 
 /** Python's `repr` of a JSON value (what `str()` shows for items inside a list or dict). */
 function pythonRepr(value: unknown): string {

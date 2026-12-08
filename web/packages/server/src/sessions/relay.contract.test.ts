@@ -33,7 +33,7 @@ it('publishes exactly the shared publisher-snapshot fixture', async () => {
     const deps = {
       documents: new JsonDocuments(home, () => home), registry, presence, now: () => now, log: vi.fn(),
       pending: { approvalPending: () => ({ pending: null, pending_count: 0 }), clarifyPending: () => ({ pending: null, pending_count: 0 }) },
-      store: { sessions: new Map(), exists: () => Promise.resolve(true), get: () => ({ title: 'Contract fixture', profile: 'default' }) },
+      store: { sessions: new Map(), backend: { exists: () => Promise.resolve(true) }, get: () => ({ title: 'Contract fixture', profile: 'default' }) },
       background: { sessionIds: () => Promise.resolve([]), snapshot: () => Promise.resolve({ activity_phase: 'running', worker_count: 3 }) },
       profileHome: () => home,
       profilesMatch: (row: string | null | undefined, active: string | null | undefined) => row === active,
@@ -63,7 +63,7 @@ it('publishes the shared approval queue head fixture for a pending approval', as
     const deps = {
       documents: new JsonDocuments(home, () => home), registry, presence: new PresenceLeases(() => now), now: () => now, log: vi.fn(),
       pending: { approvalPending: () => ({ pending: { approval_id: 'contract-approval', command: 'private command', tool: { name: 'terminal', kind: 'shell', target: 'npm publish' } }, pending_count: 1 }), clarifyPending: () => ({ pending: null, pending_count: 0 }) },
-      store: { sessions: new Map(), exists: () => Promise.resolve(true), get: () => ({ title: 'Contract fixture', profile: 'default' }) },
+      store: { sessions: new Map(), backend: { exists: () => Promise.resolve(true) }, get: () => ({ title: 'Contract fixture', profile: 'default' }) },
       background: { sessionIds: () => Promise.resolve([]), snapshot: () => Promise.resolve({ activity_phase: 'waiting_for_approval', worker_count: 0 }) },
       profileHome: () => home,
       profilesMatch: (row: string | null | undefined, active: string | null | undefined) => row === active,

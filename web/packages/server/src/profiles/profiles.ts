@@ -15,7 +15,7 @@ import type { AgentConfig, Dict } from '../config/agent-config.js'
 import { dict, modelSection, parseProviderQualifiedModel, providerIdentity } from '../config/agent-config.js'
 import { writeProfileEnv } from '../providers/env-file.js'
 import { providerEnvVar, type ModelsCatalog } from '../providers/catalog.js'
-import { str } from '../util.js'
+import { oneLine, str } from '../util.js'
 import { isWithin, resolvePathLikePython } from '../workspace/paths.js'
 import { openAnchoredFd } from '../workspace/fs.js'
 
@@ -50,7 +50,7 @@ function withAvatarUrl(row: Dict): Dict {
 
 /** TAL-2656: a create's warnings as the client shows them: redacted, one line each, at most the contract's count and length. */
 function boundedWarnings(warnings: string[]): string[] {
-  return warnings.map((w) => redactSensitive(w).replace(/\s+/g, ' ').trim()).filter(Boolean).slice(0, PROFILE_CREATE_WARNINGS_MAX)
+  return warnings.map((w) => oneLine(redactSensitive(w))).filter(Boolean).slice(0, PROFILE_CREATE_WARNINGS_MAX)
     .map((w) => w.length > PROFILE_CREATE_WARNING_CHARS ? `${w.slice(0, PROFILE_CREATE_WARNING_CHARS - 1)}…` : w)
 }
 

@@ -350,7 +350,7 @@ export const sessionsRouter: Router<typeof sessionsContract & typeof workspacesC
       } catch (error) {
         // Runs left on the relay by a deletion that predates `clearRelayCompletions` clear when the id is next requested.
         const sid = input.session_id.trim()
-        if (error instanceof HttpFailure && error.status === 404 && (await ctx.deps.sessionStore.wasDeleted(sid))) (await ctx.deps.notifications.clearDeleted(sid, ctx.deps.activeProfile()))
+        if (error instanceof HttpFailure && error.status === 404 && (await ctx.deps.sessionStore.backend.tombstones.has(sid))) (await ctx.deps.notifications.clearDeleted(sid, ctx.deps.activeProfile()))
         throw error
       }
     }),

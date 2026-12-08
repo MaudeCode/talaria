@@ -25,7 +25,7 @@ import { delimiter, dirname, isAbsolute, join, resolve } from 'node:path'
 import type { Dict } from '../config/agent-config.js'
 import { dict } from '../config/agent-config.js'
 import { agentWindow, compareVersions, installedAgentSupport, SUPPORT_LABELS, supportedAgents, validateReleaseInfo, type AgentSupport, type SupportedAgent } from '../release.js'
-import { str } from '../util.js'
+import { sortKeys, str } from '../util.js'
 import { pyBool } from '../settings.js'
 import { atomicWriteText } from '../fs/atomic.js'
 import { readUpdateRollback, rollbackPaths } from './update-rollback.js'
@@ -274,11 +274,6 @@ function compareUrl(repoUrl: string, current: string | null, latest: string | nu
 }
 
 const canon = (value: unknown): string => JSON.stringify(sortKeys(value))
-function sortKeys(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(sortKeys)
-  if (value && typeof value === 'object') return Object.fromEntries(Object.keys(value as Dict).sort().map((k) => [k, sortKeys((value as Dict)[k])]))
-  return value
-}
 const same = (a: unknown, b: unknown): boolean => canon(a) === canon(b)
 
 // ── published release sets ───────────────────────────────────────────────────

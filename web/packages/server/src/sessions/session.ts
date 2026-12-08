@@ -6,7 +6,7 @@ import type { SessionPrefixIndex } from './prefix-index.js'
  * message count and scene index, then the transcript arrays, then any extra
  * keys the file carried.
  */
-import { str } from '../util.js'
+import { isDict, sortKeys, str } from '../util.js'
 import { validServiceTier, type ServiceTier } from '../config/agent-config.js'
 import { randomUUID } from 'node:crypto'
 import { resolvePathLikePython } from '../workspace/paths.js'
@@ -155,7 +155,6 @@ export function nowSeconds(): number {
   return Date.now() / 1000
 }
 
-const isDict = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === 'object' && !Array.isArray(v)
 const isList = (v: unknown): v is unknown[] => Array.isArray(v)
 function parseNonNegativeInt(v: unknown): number | null {
   if (typeof v === 'boolean') return null
@@ -736,11 +735,6 @@ export function collapseAdjacentDuplicatePartials(messages: unknown): [unknown, 
   return [collapsed, changed]
 }
 
-export function sortKeys(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(sortKeys)
-  if (isDict(value)) return Object.fromEntries(Object.keys(value).sort().map((k) => [k, sortKeys(value[k])]))
-  return value
-}
 
 /** Complete snapshots clear omitted gauges; partial ticks keep the last confirmed value. */
 export function applyPlanGauge(target: { plan_gauge?: PlanGauge | null }, data: Record<string, unknown>, complete: boolean): void {

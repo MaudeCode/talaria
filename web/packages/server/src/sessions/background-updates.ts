@@ -7,8 +7,8 @@
 import type { BackgroundReviewState, BackgroundLine } from '@maudecode/talaria-web-contracts'
 import { turnTerminalState } from './anchor.js'
 import type { Session } from './session.js'
-import { isDict, messageText } from './merge.js'
-import { str } from '../util.js'
+import { messageText } from './merge.js'
+import { isDict, str } from '../util.js'
 import { backgroundEventKind, SPOKEN_BACKGROUND_COMMAND } from './background-events.js'
 import { UPDATE_CONTINUATION_SOURCE } from '../tools/update-continuation.js'
 

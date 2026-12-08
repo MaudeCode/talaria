@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto'
 import { InvalidDocument, RevisionConflict, type DocumentBackend, type StoredDocument } from './backend.js'
 
 const documentOperations = new WeakMap<object, Map<string, Promise<void>>>()
@@ -34,5 +35,54 @@ export async function readDocument(backend: DocumentBackend, namespace: string, 
   try { return await (opts.maxBytes === undefined ? backend.get(namespace, key) : backend.get(namespace, key, { maxBytes: opts.maxBytes })) } catch (error) {
     if (opts.replaceInvalid && error instanceof InvalidDocument && error.reason === 'invalid') return { value: null, revision: error.revision }
     throw error
+  }
+}
+
+/** The per-session documents of one namespace (decision reviews, proposals, show blocks). */
+export interface SessionDocumentStore<T extends { session_id: string }> {
+  /** Every stored key, valid or not. */
+  keys(): Promise<string[]>
+  /** The document, or null when `id` is malformed, missing or unreadable. */
+  load(id: string): Promise<T | null>
+  /** Stores the document `make` builds under a fresh, unused id. */
+  create(make: (id: string) => T): Promise<T>
+  /** `edit` changes a copy of the document under its queue and throws to write nothing; `missing` is thrown when it is gone. */
+  update<R>(id: string, edit: (doc: T) => R, missing: () => Error): Promise<{ doc: T; result: R }>
+  /** Deletes every document of session `sid`; answers their ids. */
+  deleteForSession(sid: string): Promise<string[]>
+}
+
+/** `namespace` in `backend`, with ids of `prefix` and `bytes` random bytes in hex that `validId` accepts. */
+export function sessionDocumentStore<T extends { session_id: string }>(backend: DocumentBackend, { namespace, prefix, bytes, validId }: { namespace: string; prefix: string; bytes: number; validId: (id: string) => boolean }): SessionDocumentStore<T> {
+  const load = async (id: string): Promise<T | null> => {
+    if (!validId(id)) return null
+    try { return ((await backend.get(namespace, id))?.value as T | undefined) ?? null } catch { return null }
+  }
+  return {
+    keys: async () => (await backend.list(namespace)).map(({ key }) => key),
+    load,
+    async create(make) {
+      const newId = (): string => `${prefix}${randomBytes(bytes).toString('hex')}`
+      let id = newId()
+      while (await backend.get(namespace, id)) id = newId()
+      const doc = make(id)
+      await backend.put(namespace, id, doc, null)
+      return doc
+    },
+    update: (id, edit, missing) => updateDocument(backend, namespace, id, (raw) => {
+      const doc = structuredClone(raw) as T | null
+      if (!doc) throw missing()
+      const result = edit(doc)
+      return { value: doc, result: { doc, result } }
+    }),
+    async deleteForSession(sid) {
+      const deleted: string[] = []
+      for (const { key } of await backend.list(namespace)) {
+        if ((await load(key))?.session_id !== sid) continue
+        await backend.delete(namespace, key)
+        deleted.push(key)
+      }
+      return deleted
+    },
   }
 }

@@ -3,7 +3,7 @@
  * agent's order, each answer with the choice text as the user saw it, and the history of every answer and removed item.
  * The server decides display order, freshness, `needs_review`, progress, `submit` and outcomes; clients render them.
  */
-import { createHash, randomBytes } from 'node:crypto'
+import { createHash } from 'node:crypto'
 import {
   DECISION_LIMITS, DecisionReviewIdSchema,
   type DecisionAnswer, type DecisionAnswerInput, type DecisionItem, type DecisionReviewList, type DecisionReviewRef, type DecisionItemInput, type DecisionProgress, type DecisionReview,
@@ -11,9 +11,10 @@ import {
 } from '@maudecode/talaria-web-contracts'
 import type { AppDeps } from '../http/context.js'
 import type { DocumentBackend } from './storage/backend.js'
-import { updateDocument } from './storage/document.js'
+import { sessionDocumentStore, type SessionDocumentStore } from './storage/document.js'
 import { HttpFailure } from './service.js'
 import { sendTalariaMessage } from './admission.js'
+import { oneLine } from '../util.js'
 
 const NAMESPACE = 'decision-reviews'
 
@@ -115,7 +116,7 @@ export function reviewView(review: StoredReview): DecisionReview {
 
 /** The one-line message a submit sends the owning session; the answers stay in the review. */
 export function submitMessage(review: Pick<StoredReview, 'review_id' | 'title'>): string {
-  const title = review.title.replace(/\s+/g, ' ').trim()
+  const title = oneLine(review.title)
   return `The decision review "${title}" (${review.review_id}) was submitted. Call decision_review_read with review_id ${review.review_id} for the answers.`
 }
 
@@ -127,10 +128,13 @@ export class DecisionReviews {
    * a newer review never re-announces an older one that is still open.
    */
   private readonly latest = new Map<string, Pick<StoredReview, 'review_id' | 'title' | 'created_at'>>()
-  constructor(private readonly documents: DocumentBackend, private readonly deps: () => AppDeps, private readonly now: () => number) {}
+  private readonly docs: SessionDocumentStore<StoredReview>
+  constructor(private readonly documents: DocumentBackend, private readonly deps: () => AppDeps, private readonly now: () => number) {
+    this.docs = sessionDocumentStore<StoredReview>(documents, { namespace: NAMESPACE, prefix: 'dr_', bytes: 4, validId: (id) => DecisionReviewIdSchema.safeParse(id).success })
+  }
 
   async initialize(): Promise<void> {
-    for (const { key } of await this.documents.list(NAMESPACE)) {
+    for (const key of await this.docs.keys()) {
       try {
         const review = (await this.documents.get(NAMESPACE, key))?.value as StoredReview | undefined
         if (review?.status === 'open') this.open.set(review.review_id, review.session_id)
@@ -164,7 +168,7 @@ export class DecisionReviews {
     let newest: StoredReview | null = null
     for (const [id, owner] of this.open) {
       if (owner !== sid) continue
-      const review = await this.load(id)
+      const review = await this.docs.load(id)
       if (review?.status === 'open' && (!newest || review.created_at > newest.created_at)) newest = review
     }
     return newest && { review_id: newest.review_id, title: newest.title, progress: progressOf(newest) }
@@ -175,11 +179,6 @@ export class DecisionReviews {
     return this.deps().isRootProfile(name) ? 'default' : name
   }
 
-  private async load(id: string): Promise<StoredReview | null> {
-    if (!DecisionReviewIdSchema.safeParse(id).success) return null
-    try { return ((await this.documents.get(NAMESPACE, id))?.value as StoredReview | undefined) ?? null } catch { return null }
-  }
-
   /** A review the current request may see: the request's profile, and a session its person may see. */
   private async visible(review: StoredReview | null): Promise<boolean> {
     const deps = this.deps()
@@ -188,19 +187,17 @@ export class DecisionReviews {
 
   /** Change one review under its document lock; `edit` throws to refuse and write nothing. */
   private async edit<T>(id: string, edit: (review: StoredReview) => T, check?: (review: StoredReview) => Promise<void>): Promise<{ review: StoredReview; result: T }> {
-    const before = await this.load(id)
+    const before = await this.docs.load(id)
     if (!before) throw notFound(id)
     await check?.(before)
-    const done = await updateDocument(this.documents, NAMESPACE, id, (raw) => {
-      const review = structuredClone(raw) as StoredReview | null
-      if (!review) throw notFound(id)
+    const { doc: review, result: done } = await this.docs.update(id, (review) => {
       const wasOpen = review.status === 'open'
       const result = edit(review)
       review.updated_at = this.now()
-      return { value: review, result: { review, result, wasOpen } }
-    })
-    this.changed(done.review, done.wasOpen)
-    return done
+      return { result, wasOpen }
+    }, () => notFound(id))
+    this.changed(review, done.wasOpen)
+    return { review, result: done.result }
   }
 
   /** Every change: the open index, the session's `decision_review` event and, when attention moved, `sessions_changed`. */
@@ -214,19 +211,14 @@ export class DecisionReviews {
   }
 
   private async own(caller: DecisionCaller, id: string): Promise<StoredReview> {
-    const review = await this.load(id)
+    const review = await this.docs.load(id)
     if (!review || review.session_id !== caller.session_id || review.profile !== this.profileName(caller.profile)) throw notFound(id)
     return review
   }
 
   /** A deleted session takes its reviews and their answers with it. */
   async deleteForSession(sid: string): Promise<void> {
-    for (const { key } of await this.documents.list(NAMESPACE)) {
-      const review = await this.load(key)
-      if (review?.session_id !== sid) continue
-      await this.documents.delete(NAMESPACE, key)
-      this.open.delete(key)
-    }
+    for (const key of await this.docs.deleteForSession(sid)) this.open.delete(key)
     this.latest.delete(sid)
   }
 
@@ -260,15 +252,11 @@ export class DecisionReviews {
         if (revised && stored.status !== 'open') { stored.status = 'open'; stored.submitted_at = null }
       }))
     } else {
-      const newId = (): string => `dr_${randomBytes(4).toString('hex')}`
-      let id = newId()
-      while (await this.documents.get(NAMESPACE, id)) id = newId()
       const at = this.now()
-      review = {
+      review = await this.docs.create((id) => ({
         review_id: id, session_id: caller.session_id, profile: this.profileName(caller.profile), title, intro, status: 'open',
         created_at: at, updated_at: at, submitted_at: null, items: hashed.map((item) => ({ ...item, fresh: 'new', answer: null, answer_version: 0, outcome: null })), history: [],
-      }
-      await this.documents.put(NAMESPACE, id, review, null)
+      }))
       this.changed(review, false)
     }
     return { review_id: review.review_id, url: `/decisions/${review.review_id}`, title: review.title, status: review.status, progress: progressOf(review) }
@@ -301,8 +289,8 @@ export class DecisionReviews {
   async list(): Promise<DecisionReviewList> {
     const reviews: StoredReview[] = []
     let closed = false
-    for (const { key } of await this.documents.list(NAMESPACE)) {
-      const review = await this.load(key)
+    for (const key of await this.docs.keys()) {
+      const review = await this.docs.load(key)
       if (!review || !(await this.visible(review))) continue
       if (review.status === 'open' || review.status === 'submitted') reviews.push(review)
       else closed = true
@@ -320,7 +308,7 @@ export class DecisionReviews {
   }
 
   async get(id: string): Promise<DecisionReview> {
-    const review = await this.load(id)
+    const review = await this.docs.load(id)
     if (!(await this.visible(review))) throw notFound(id)
     return reviewView(review!)
   }

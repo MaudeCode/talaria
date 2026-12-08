@@ -3,6 +3,7 @@
  * and calls `search` / `item`; a provider failure throws `NotesSourceError`, whose fixed text the route returns (502).
  */
 import type { Dict } from '../../config/agent-config.js'
+import { oneLine } from '../../util.js'
 
 export interface NotesSource {
   /** `joplin` or `folder:<name>`. */
@@ -22,7 +23,7 @@ export const searchLimit = (limit: number): number => Math.max(1, Math.min(limit
 
 /** Python `_note_snippet`: whitespace collapsed, started near the first match, cut at `limit`. */
 export function noteSnippet(body: string, query: string, limit = 220): string {
-  let text = body.replace(/\s+/g, ' ').trim()
+  let text = oneLine(body)
   if (!text) return ''
   const q = query.trim().toLowerCase()
   if (q) {

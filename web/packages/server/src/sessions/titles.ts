@@ -1,10 +1,10 @@
 /** Session title generation after the first exchange (Python `api/streaming.py` title helpers). */
-import { isDict, messageText, stripWorkspacePrefix, withheldPromptText } from './merge.js'
+import { messageText, stripWorkspacePrefix, withheldPromptText } from './merge.js'
 import { attachedFilesNamed, userPromptText } from './prompt-text.js'
 import { attachmentPrefix, blobKeyForPath, type BlobStore } from './storage/blobs.js'
 import { guessMime } from '../workspace/upload.js'
 import { resolvePathLikePython } from '../workspace/paths.js'
-import { str } from '../util.js'
+import { isDict, oneLine, str } from '../util.js'
 
 export const GENERATED_TITLE_MAX_CHARS = 50
 const TITLE_CONTEXT_CHARS = 2000
@@ -277,7 +277,7 @@ const GERMAN_MARKERS = new Set(['warum', 'werden', 'wird', 'wurde', 'hier', 'nic
 const ENGLISH_MARKERS = new Set(['old', 'image', 'display', 'issue', 'problem', 'discussion', 'conversation', 'session', 'title', 'fix', 'bug', 'attachment', 'attachments', 'context'])
 
 function detectTitleLanguage(text: string): string {
-  const s = text.replace(/\s+/g, ' ').trim().toLowerCase()
+  const s = oneLine(text).toLowerCase()
   if (!s) return ''
   const hits = (s.match(/[A-Za-zÀ-ÖØ-öø-ÿ]+/g) ?? []).filter((tok) => GERMAN_MARKERS.has(tok)).length
   return /[äöüß]/.test(s) || hits >= 3 ? 'de' : ''

@@ -5,7 +5,7 @@
  * state.db are not merged yet (P7 pending); the shape and every filter that
  * does not depend on them are kept so that layer slots in unchanged.
  */
-import { str } from '../util.js'
+import { oneLine, str } from '../util.js'
 import { createHash } from 'node:crypto'
 import { redactText } from '../redact.js'
 import { CONTEXT_USAGE_FIELDS, Session, contextUsage, sharePath, stripSidebarHeavyMetadata } from './session.js'
@@ -189,7 +189,7 @@ export async function allSessions(store: SessionStore, opts: AllSessionsOptions 
       return clean ? [clean] : []
     })
     const inMemory = new Set(store.sessions.keys())
-    const persisted = (await store.persistedIds())
+    const persisted = (await store.backend.ids())
     if (!index.length && (await store.hasPersistedSessionFiles())) throw new Error('empty session index while session files exist')
     index = index.filter((r) => inMemory.has(str(r.session_id)) || persisted.has(str(r.session_id)))
     if (!index.length && (await store.hasPersistedSessionFiles())) throw new Error('session index has no live rows while session files exist')
@@ -234,7 +234,7 @@ async function sidecarMtimeAfterIndexTimestamp(store: SessionStore, row: Row): P
   const sid = str(row.session_id)
   if (!sid) return false
   // A backend revision is opaque; refresh legacy rows whenever persisted data exists.
-  return await store.revision(sid) !== null
+  return await store.backend.revision(sid) !== null
 }
 
 async function rowMayNeedSidecarRefresh(store: SessionStore, row: Row, staleSnapshotIds: Set<string>): Promise<boolean> {
@@ -1109,7 +1109,7 @@ export { sessionSearchMessageText, sessionSearchTerms, sessionSearchMatches } fr
 
 /** An excerpt of `text` centred on the earliest occurrence of any of `terms`. */
 export function sessionSearchPreview(text: string, terms: readonly string[], maxLen = 124): string {
-  const normalized = text.replace(/\s+/g, ' ').trim()
+  const normalized = oneLine(text)
   if (!normalized) return ''
   const lower = normalized.toLowerCase()
   let idx = -1

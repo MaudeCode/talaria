@@ -7,9 +7,9 @@ import { join, relative, resolve, sep } from 'node:path'
 import type { SidecarLike } from '../sidecar/client.js'
 import { SidecarError } from '../sidecar/client.js'
 import type { SidecarResult } from '@maudecode/talaria-web-contracts'
-import { dict, isDict, type AgentConfig, type Dict } from '../config/agent-config.js'
+import { dict, type AgentConfig, type Dict } from '../config/agent-config.js'
 import { HttpFailure } from '../sessions/service.js'
-import { str } from '../util.js'
+import { isDict, str } from '../util.js'
 import { requestPromptRefresh } from './memory.js'
 
 const EXCLUDED_DIRS = new Set(['node_modules', '.git', '__pycache__', '.venv', 'venv', '.hg', '.svn', 'dist', 'build'])

@@ -1,4 +1,4 @@
-import { str } from '../util.js'
+import { isDict, str } from '../util.js'
 /**
  * Public share snapshots (Python `api/shares.py`): sanitized read-only copies
  * of a conversation under `shares/<token>.json`. Only user/assistant prose is
@@ -19,7 +19,6 @@ import { attachmentSessionName } from './storage/blobs.js'
 import { normalizeAssistantDisplay } from './merge.js'
 import { linkRemoteImages } from '../workspace/media-refs.js'
 
-const isDict = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === 'object' && !Array.isArray(v)
 const SHARE_TOKEN_RE = /^[A-Za-z0-9_-]{8,64}$/
 const SHARE_MEDIA_RE = /MEDIA:(?!https?:\/\/)([^\s)\]>]+)/g
 const SHARE_EMBED_MAX_BYTES = 512 * 1024

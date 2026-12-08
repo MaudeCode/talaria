@@ -1,7 +1,7 @@
 import { reasoningProjection } from './reasoning-display.js'
 import { validReasoningEffort, validServiceTier } from '../config/agent-config.js'
 import { AGENT_SESSION_LIST_LIMIT, SESSION_WAIT_MESSAGE_LIMIT, MAX_SOURCE_REFERENCES, SourceReferenceSchema, type SourceReference, type AcceptedSourceReference, unavailableContextDetail, type SessionActivityPhase, type ContextDetail } from '@maudecode/talaria-web-contracts'
-import { filterAsync, singleFlightRead, type SingleFlightEntry } from '../util.js'
+import { filterAsync, isDict, singleFlightRead, type SingleFlightEntry } from '../util.js'
 import { statSignature } from '../fs/stat.js'
 import { SessionPrefixIndex } from './prefix-index.js'
 /**
@@ -36,7 +36,7 @@ import { sessionFindMatches } from './find.js'
 import { unreadAfter, viewedRow, type ViewedRow } from './transcript-row.js'
 import { anchorMessageKey, anchorSummary, CompressionJobs, insertCompactionRow, visibleMessagesForAnchor, type CompressionJob } from './compress.js'
 import { chatReadiness, runtimeFailureDetails, SidecarError, type SidecarLike } from '../sidecar/client.js'
-import { agentSteerText, withDisplayText, ApiMessageSummary, isConversationalAssistant, messageText, splitDisplayText, appendStateDbIdentityRows, attachedFilesPrompt, attachmentViews, checkpointTurnStart, dedupeContext, isCompactionRow, isContextCompressionMarker, journalOutputRows, looksLikeCurrentUserTurn, stoppedTurnContext, mergeSessionMessagesAppendOnly, messageIdentity, normalizeUserDisplay, pendingUserRow, reasoningFieldsText, sanitizeMessagesForApi, withDataUseRequirements, stateDbSeenId, stripWorkspacePrefix, withAttachmentObjects, withheldPromptText, withheldRowForModel, newestSettledReply, refusedNotice, withBodyExcerpts, withDisplayMedia, withMarkerKinds, withMirrorSources, withSceneRowMedia, withPendingUserTurn, withToolCallOutcomes, withoutRunningTurnOutput, isDict as isMessageDict, type ToolResultView } from './merge.js'
+import { agentSteerText, withDisplayText, ApiMessageSummary, isConversationalAssistant, messageText, splitDisplayText, appendStateDbIdentityRows, attachedFilesPrompt, attachmentViews, checkpointTurnStart, dedupeContext, isCompactionRow, isContextCompressionMarker, journalOutputRows, looksLikeCurrentUserTurn, stoppedTurnContext, mergeSessionMessagesAppendOnly, messageIdentity, normalizeUserDisplay, pendingUserRow, reasoningFieldsText, sanitizeMessagesForApi, withDataUseRequirements, stateDbSeenId, stripWorkspacePrefix, withAttachmentObjects, withheldPromptText, withheldRowForModel, newestSettledReply, refusedNotice, withBodyExcerpts, withDisplayMedia, withMarkerKinds, withMirrorSources, withSceneRowMedia, withPendingUserTurn, withToolCallOutcomes, withoutRunningTurnOutput, type ToolResultView } from './merge.js'
 import { withBackgroundUpdates } from './background-updates.js'
 import { withResultFocusPaths } from './tool-display.js'
 import { inheritedTalariaActivities, pruneTalariaActivities, recordTalariaActivity, talariaActivity, withTalariaActivities } from './talaria-activities.js'
@@ -299,7 +299,6 @@ const MODEL_RESET_TOKEN = 'reset'
 const isModelReset = (model: unknown): boolean => typeof model === 'string' && model.trim().toLowerCase() === MODEL_RESET_TOKEN
 const RECOVERY_JOURNAL_MAX_BYTES = 8 * 1024 * 1024
 const RECOVERY_JOURNAL_MAX_ROWS = 65536
-const isDict = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === 'object' && !Array.isArray(v)
 
 /** TAL-1284: an idle session compacts ahead of its next turn from this share (percent) of that turn's threshold. */
 export const IDLE_COMPACTION_PERCENT = 95
@@ -994,7 +993,7 @@ export class SessionService {
     const stateDbSource = str(row?.source).trim().toLowerCase()
     const subagentChild = stateDbSource === 'subagent'
     const canonical = typeof owners?.get(sid) === 'object'
-    if (((await this.indexMarksWasWebui(sid)) || ((await this.store.wasDeleted(sid)) && ['', 'webui', 'fork'].includes(stateDbSource))) && !subagentChild && !canonical) return { session: null, reason: 'was_webui' }
+    if (((await this.indexMarksWasWebui(sid)) || ((await this.store.backend.tombstones.has(sid)) && ['', 'webui', 'fork'].includes(stateDbSource))) && !subagentChild && !canonical) return { session: null, reason: 'was_webui' }
     // TAL-1249: `transcript: false` decides from the transcript's size alone (a display read builds no transcript). A
     // failed read is unknown, never an empty session.
     const summary = opts.transcript === false ? await reads.summary() : undefined
@@ -1163,7 +1162,7 @@ export class SessionService {
   // ── detail ──────────────────────────────────────────────────────────────
 
   private async loadRevision(s: Session): Promise<string | null> {
-    return (await this.store.revision(s.session_id))
+    return (await this.store.backend.revision(s.session_id))
   }
 
   private readonly pageTails = new WeakMap<SessionPrefixIndex, { key: string; tail: Message[]; index: SessionPrefixIndex; newestReply?: number | null; enoughContext: boolean; sources: SessionService['stateDbSources']; contextRows: Message[]; contextLength: number; summary: { total: number; last: number; todo: Record<string, unknown> | null } }>()
@@ -1493,7 +1492,7 @@ export class SessionService {
       // has transcript rows and is not a deleted chat (`claimOrSynthesizeCliSession`'s `was_webui` and `no_foreign_state`).
       const dbPath = this.stateDbPath(null)
       const row = await stateDbSessionReadAsync(null, 'stateDbSessionRow', dbPath, parentId)
-      if (!row || (await this.store.wasDeleted(parentId)) || (await this.indexMarksWasWebui(parentId))) return null
+      if (!row || (await this.store.backend.tombstones.has(parentId)) || (await this.indexMarksWasWebui(parentId))) return null
       if (!(await stateDbSessionReadAsync(false, 'stateDbSessionHasMessages', dbPath, parentId))) return null
       title = row.title
     }
@@ -2003,7 +2002,7 @@ export class SessionService {
     let rows = pending ? withPendingUserTurn(transcript, pending) : transcript
     if (journaled) rows = withoutRunningTurnOutput(rows, { ...journaled, localCount: s.messages.length })
     const marked = await this.backgroundUpdates(s, withMarkerKinds(withTurnIds(withAttachmentObjects(rows)), s))
-    const users = marked.flatMap((message, index) => (isMessageDict(message) && message.role === 'user' ? [{ message, index }] : []))
+    const users = marked.flatMap((message, index) => (isDict(message) && message.role === 'user' ? [{ message, index }] : []))
     const projected = redactSessionData({ messages: users.map(({ message }) => message) }, this.deps.redactEnabled()).messages as unknown[]
     return sessionOutline(s.session_id, users.map(({ index }, k) => ({ message: projected[k], index })))
   }
@@ -2034,7 +2033,7 @@ export class SessionService {
       const current = await this.store.ensureFull(sid, await this.store.get(sid))
       const own = viewedPosition(current, profile)
       if (own?.message_id === viewed.message_id && own.timestamp === viewed.timestamp) return
-      current.extra[VIEWED_POSITIONS_KEY] = { ...(isMessageDict(current.extra[VIEWED_POSITIONS_KEY]) ? current.extra[VIEWED_POSITIONS_KEY] : {}), [profile]: { viewed_at: this.deps.now(), ...viewed } }
+      current.extra[VIEWED_POSITIONS_KEY] = { ...(isDict(current.extra[VIEWED_POSITIONS_KEY]) ? current.extra[VIEWED_POSITIONS_KEY] : {}), [profile]: { viewed_at: this.deps.now(), ...viewed } }
       await this.store.save(current, { touchUpdatedAt: false })
     }, { allowReadOnly: true })
   }
@@ -2106,7 +2105,7 @@ export class SessionService {
     const unavailable = () => new HttpFailure(409, 'A selected conversation is unavailable or changed. Select it again.', { code: 'source_reference_unavailable' })
     if (ref.profile !== profile) throw unavailable()
     const path = this.stateDbPath(profile)
-    if (await this.store.wasDeleted(ref.session_id) || await this.store.wasDeleted(ref.tip_session_id)) throw unavailable()
+    if (await this.store.backend.tombstones.has(ref.session_id) || await this.store.backend.tombstones.has(ref.tip_session_id)) throw unavailable()
     if (await this.refusedBeforeLoad(ref.tip_session_id, { metadataOnly: !history })) throw unavailable()
     let local: Session | null = null
     try { local = await this.store.get(ref.tip_session_id, { metadataOnly: !history }) } catch (error) { if (!(error instanceof SessionNotFound)) throw error }
@@ -2163,7 +2162,7 @@ export class SessionService {
     const sid = createHash('sha256').update(JSON.stringify(person ? ['source-reference', profile, person, body.request_id] : ['source-reference', profile, body.request_id])).digest('hex').slice(0, 32)
     const signature = JSON.stringify([profile, body.workspace ?? null, body.model ?? null, body.model_provider ?? null, body.enabled_toolsets ?? null, body.worktree ?? null, body.project_id ?? null, refs])
     return this.store.withLock(sid, async () => {
-      if (await this.store.wasDeleted(sid)) throw new HttpFailure(409, 'This creation was deleted; start a new chat')
+      if (await this.store.backend.tombstones.has(sid)) throw new HttpFailure(409, 'This creation was deleted; start a new chat')
       let existing: Session | null = null
       try { existing = await this.store.get(sid) } catch (error) { if (!(error instanceof SessionNotFound)) throw error }
       if (existing) {
@@ -2434,7 +2433,7 @@ export class SessionService {
     let indexed: Map<string, Record<string, unknown>>
     try { indexed = new Map((await this.store.readIndexEntries()).map((row) => [str(row.session_id), row])) } catch { indexed = new Map() }
     let persisted: Set<string>
-    try { persisted = await this.store.persistedIds({ strict: true }) } catch {
+    try { persisted = await this.store.backend.ids({ strict: true }) } catch {
       // The session directory cannot be listed now: retain what the index names and retry until it can.
       const rows = [...indexed.values()].filter((row) => row.worktree_path).map((row) => ({ ...row, archived: false, _unread: true }))
       return { rows, unread: Math.max(1, rows.length) }
@@ -3129,7 +3128,7 @@ export class SessionService {
         // An automatic job is maintenance, not activity: it leaves the session's place in the list alone.
         await this.store.save(live, { touchUpdatedAt: !job.automatic })
         // A backup from before the compression would restore the uncompressed context.
-        try { await this.store.shrinkBackup.discard(sid) } catch { /* ignore */ }
+        try { await this.store.backend.shrinkBackup.discard(sid) } catch { /* ignore */ }
         return live
       })
       committed = true
@@ -3244,7 +3243,7 @@ export class SessionService {
       applySessionTitleRename(s, 'Untitled')
       this.markStateDbSeen(s, read, { boundary: true })
       await this.store.save(s)
-      if (hadMessages) { try { await this.store.shrinkBackup.discard(sid) } catch { /* ignore */ } }
+      if (hadMessages) { try { await this.store.backend.shrinkBackup.discard(sid) } catch { /* ignore */ } }
     })
     await this.deps.runtime.evictAgent(sid, true)
     return { ok: true, session: (await this.wireRow(s)) }
@@ -3508,7 +3507,7 @@ export class SessionService {
     const matches = (s: Session): boolean => s.compression_recovery_source_session_id === sid && s.compression_recovery_action === action && this.deps.profilesMatch(s.profile, profile)
     const found = new Map<string, Session>()
     for (const s of this.store.sessions.values()) if (matches(s)) found.set(s.session_id, s)
-    for (const id of (await this.store.persistedIds())) {
+    for (const id of (await this.store.backend.ids())) {
       if (found.has(id) || this.store.sessions.has(id)) continue
       try {
         const meta = (await this.store.get(id, { metadataOnly: true, promote: false, cacheOnMiss: false }))
@@ -3574,7 +3573,7 @@ export class SessionService {
             await this.revokeOwnedShare(session)
             await this.deps.clearRelayCompletions?.(id, session.profile, session.owner_person_id)
           } catch (error) { if (!(error instanceof SessionNotFound)) throw error }
-          const finalize = id === sid && !(await this.store.wasDeleted(id))
+          const finalize = id === sid && !(await this.store.backend.tombstones.has(id))
           try { if (!(await this.store.delete(id))) throw new HttpFailure(500, 'Failed to delete session data') }
           catch (error) { if (!(error instanceof DraftDeleteFailed)) throw error; draftDeleteFailed = true }
           if (finalize) await this.finalizeSession(sid, eventProfile, 'delete')
@@ -3642,7 +3641,7 @@ export class SessionService {
         if (this.store.sessions.has(sid)) return false
         // Fail closed: an unreadable owner path is not proof the owner is gone, so the sweep stops instead.
         let owned: boolean
-        try { owned = await this.store.exists(sid) } catch { return true }
+        try { owned = await this.store.backend.exists(sid) } catch { return true }
         if (owned) return false
         try { await this.store.deps.drafts.delete(sid) } catch { draftDeleteFailed = true }
         return false
@@ -3652,7 +3651,7 @@ export class SessionService {
     let rewroteIndex = false
     try {
       const rows = (await this.store.readIndexEntries())
-      const live = (await this.store.persistedIds())
+      const live = (await this.store.backend.ids())
       const survivors = rows.filter((entry) => {
         const id = str(entry.session_id)
         if (!id || live.has(id) || this.store.sessions.has(id)) return true
@@ -3860,7 +3859,7 @@ export class SessionService {
   async meshyDirective(sid: string, ref: string): Promise<MeshyDirective> {
     const { transcript } = await this.fullTranscript(await this.resolveSessionId(sid))
     for (const message of transcript) {
-      if (!isMessageDict(message) || message.role !== 'assistant') continue
+      if (!isDict(message) || message.role !== 'assistant') continue
       const found = meshyDirectives(messageText(message.content)).find((d) => d.ref === ref)
       if (found) return found
     }
@@ -4008,7 +4007,7 @@ export class SessionService {
 }
 
 async function existsSessionFile(store: SessionStore, sid: string): Promise<boolean> {
-  return (await store.persistedIds()).has(sid)
+  return (await store.backend.ids()).has(sid)
 }
 
 import { createHash } from 'node:crypto'
@@ -4376,7 +4375,7 @@ export { titleFrom }
 /** TAL-2676: where `profile` last viewed `s`, or null when it never did. */
 function viewedPosition(s: Session, profile: string): ViewedRow | null {
   const positions = s.extra[VIEWED_POSITIONS_KEY]
-  const own = isMessageDict(positions) ? positions[profile] : null
-  if (!isMessageDict(own)) return null
+  const own = isDict(positions) ? positions[profile] : null
+  if (!isDict(own)) return null
   return { message_id: typeof own.message_id === 'string' ? own.message_id : null, timestamp: typeof own.timestamp === 'number' ? own.timestamp : null }
 }

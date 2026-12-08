@@ -1581,7 +1581,7 @@ describe('foreign session detail windows (TAL-1249)', () => {
     session('f-empty', 'cli', 3000, { count: 0 })
     session('f-gone', 'webui', 3100, { count: 2 })
     insertRows('f-gone', [{ role: 'user', content: 'Deleted', ts: 3101 }, { role: 'assistant', content: 'Gone', ts: 3102 }])
-    await s.deps.sessionStore.recordDeletedTombstone('f-gone')
+    await s.deps.sessionStore.backend.tombstones.add('f-gone')
   })
   afterAll(async () => { db.close(); await s.close() })
 
@@ -1595,7 +1595,7 @@ describe('foreign session detail windows (TAL-1249)', () => {
     expect(transcriptReads).toEqual([])
     expect(projections).toBe(0)
     for (const key of ['message_count', 'last_message_at', 'read_only', 'read_only_reason', 'is_cli_session', 'source_tag', 'title', 'profile']) expect(meta[key], key).toEqual(full[key])
-    expect(await s.deps.sessionStore.exists(sid)).toBe(false)
+    expect(await s.deps.sessionStore.backend.exists(sid)).toBe(false)
   })
 
   it.each([['f-cli', 2], ['f-tip', 2], ['f-cli', 1]] as const)('pages %s with msg_limit=%i consistently with the full read', async (sid, limit) => {
@@ -1626,7 +1626,7 @@ describe('foreign session detail windows (TAL-1249)', () => {
       before = offset
     }
     expect(covered.map((m) => m.timestamp)).toEqual(all.map((m) => m.timestamp))
-    expect(await s.deps.sessionStore.exists(sid)).toBe(false)
+    expect(await s.deps.sessionStore.backend.exists(sid)).toBe(false)
   })
 
   it('keeps the full read\'s todo list and tool outcome on a page without them', async () => {
@@ -1645,7 +1645,7 @@ describe('foreign session detail windows (TAL-1249)', () => {
     const [, owned] = await detail(canonical, query)
     expect(owned.read_only).toBe(true)
     expect(owned.read_only_reason).toContain('gateway')
-    for (const sid of ['f-empty', 'f-gone', 'f-sub', canonical]) expect(await s.deps.sessionStore.exists(sid)).toBe(false)
+    for (const sid of ['f-empty', 'f-gone', 'f-sub', canonical]) expect(await s.deps.sessionStore.backend.exists(sid)).toBe(false)
     // Another profile's row answers 409 before any transcript read.
     const lookup = vi.spyOn(s.deps.sessions as unknown as { lookupCliMeta: (sid: string) => Promise<Json | null> }, 'lookupCliMeta').mockResolvedValue({ session_id: 'f-cli', profile: 'other', source_tag: 'cli' })
     try {
@@ -1660,7 +1660,7 @@ describe('foreign session detail windows (TAL-1249)', () => {
       mkdirSync(join(other.state, 'state.db'))
       const res = await other.get(`/api/session?session_id=f-cli${query}`)
       expect(res.status).toBe(503)
-      expect(await other.deps.sessionStore.exists('f-cli')).toBe(false)
+      expect(await other.deps.sessionStore.backend.exists('f-cli')).toBe(false)
     } finally { await other.close() }
   })
 })

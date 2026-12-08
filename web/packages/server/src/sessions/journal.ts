@@ -1,4 +1,4 @@
-import { str } from '../util.js'
+import { isDict, str } from '../util.js'
 import type { JournalBackend, JournalWriter } from './storage/backend.js'
 
 export type RunJournal = JournalBackend
@@ -221,7 +221,7 @@ export class PromptReplayFilter {
   async visible(entry: PromptRow): Promise<boolean> {
     if (!REPLAY_PROMPT_EVENTS.has(entry.event) || !Number.isSafeInteger(entry.seq) || entry.seq <= 0 || !entry.run_id) return true
     const clarify = entry.event === 'clarify'
-    if (clarify && isRecord(entry.payload) && entry.payload.status === 'resolved') return true
+    if (clarify && isDict(entry.payload) && entry.payload.status === 'resolved') return true
     if (!clarify && entry.run_id === this.liveRun) return true
     let run = this.runs.get(entry.run_id)
     if (!run) this.runs.set(entry.run_id, run = { rows: this.rows(entry), done: false, terminal: 0, clarified: 0 })
@@ -233,14 +233,13 @@ export class PromptReplayFilter {
       const row = next.value
       if (row.run_id !== entry.run_id || !Number.isSafeInteger(row.seq)) continue
       if (row.terminal && TERMINAL_SSE_EVENTS.has(row.event)) run.terminal = Math.max(run.terminal, row.seq)
-      else if (row.event === 'tool_complete' && isRecord(row.payload) && row.payload.name === 'clarify') run.clarified = Math.max(run.clarified, row.seq)
+      else if (row.event === 'tool_complete' && isDict(row.payload) && row.payload.name === 'clarify') run.clarified = Math.max(run.clarified, row.seq)
     }
   }
 
   async close(): Promise<void> { for (const run of this.runs.values()) await run.rows.return?.() }
 }
 
-const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === 'object' && !Array.isArray(value)
 
 /** The rows of `events` after `prompt` in its run: `PromptReplayFilter` evidence from a replay already in memory. */
 export function* runRowsAfter(prompt: PromptRow, ...events: readonly JournalEvent[][]): Generator<JournalEvent> {

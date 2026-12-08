@@ -5,7 +5,7 @@
  * its `skill_provenance_generation` clear fence), so a release without them keeps them untouched.
  */
 import type { Session } from './session.js'
-import { isDict } from './merge.js'
+import { isDict } from '../util.js'
 
 const COUNTS_KEY = 'skill_provenance'
 const GENERATION_KEY = 'skill_provenance_generation'

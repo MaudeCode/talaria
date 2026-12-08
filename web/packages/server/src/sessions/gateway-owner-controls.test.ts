@@ -185,7 +185,7 @@ describe('canonical owner attachment', () => {
     }
     const calls = sidecar.calls.filter((c) => c.method === 'gateway.session' && (c.params as { action: string }).action === 'submit')
     expect(calls.map((c) => c.params)).toEqual(Array(2).fill(expect.objectContaining({ request_id: 'same-request', session_id: sid, profile_home: s.state })))
-    expect(await s.deps.sessionStore.exists(sid)).toBe(false)
+    expect(await s.deps.sessionStore.backend.exists(sid)).toBe(false)
     expect(sidecar.calls.some((c) => c.method === 'chat.start')).toBe(false)
   })
 
@@ -465,7 +465,7 @@ describe('canonical owner attachment', () => {
     expect(frames.some((f) => f.event === 'session_snapshot' && (f.data as { replay_gap: boolean }).replay_gap)).toBe(true)
     const done = frames.find((f) => f.event === 'done')?.data as { session: { messages: { content?: unknown }[] } } | undefined
     expect(done?.session.messages.some((message) => message.content === 'owner answer')).toBe(true)
-    expect(await s.deps.sessionStore.exists(sid)).toBe(false)
+    expect(await s.deps.sessionStore.backend.exists(sid)).toBe(false)
     expect(sidecar.calls.some((c) => c.method === 'chat.start')).toBe(false)
   })
 
@@ -510,7 +510,7 @@ describe('canonical owner attachment', () => {
     const source = vi.spyOn(s.deps.sessions.deps, 'contextWindowSourceFor').mockReturnValue('fallback')
     expect.soft((await (await s.get(`/api/session?session_id=${sid}`)).json() as { session: Record<string, unknown> }).session).toMatchObject({ context_window_source: null })
     source.mockRestore()
-    expect.soft(await s.deps.sessionStore.exists(sid)).toBe(false)
+    expect.soft(await s.deps.sessionStore.backend.exists(sid)).toBe(false)
   })
 
   it('keeps a later model event when a deferred HTTP receipt arrives after it', async () => {

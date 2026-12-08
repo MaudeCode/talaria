@@ -6,7 +6,8 @@ import type { ActivityTool, WebAudioCompletion, WebPushPreferences } from '@maud
 import { redactString } from '../../redact.js'
 import { markdownPlainText } from '../../text/markdown.js'
 import { messageTurnId } from '../anchor.js'
-import { bodyExcerpt, finalAnswerOf, isConversationalAssistant, isDict } from '../merge.js'
+import { bodyExcerpt, finalAnswerOf, isConversationalAssistant } from '../merge.js'
+import { isDict } from '../../util.js'
 
 export type AlertKind = 'approval' | 'input' | 'completion' | 'failure' | 'decision'
 

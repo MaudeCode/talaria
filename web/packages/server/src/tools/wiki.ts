@@ -8,10 +8,11 @@ import { constants, readFileSync, type Stats } from 'node:fs'
 import { lstat as fsLstat, open, readdir, realpath as fsRealpath, stat as fsStat, type FileHandle } from 'node:fs/promises'
 import { basename, isAbsolute, join, relative, sep } from 'node:path'
 import { parseDotenv } from '../cli/dotenv.js'
-import { isDict, type Config, type Dict } from '../config/agent-config.js'
+import { type Config, type Dict } from '../config/agent-config.js'
 import { HttpFailure } from '../sessions/service.js'
 import { expandHome, isWithin, resolvePathLikePython } from '../workspace/paths.js'
 import { readHandleUpTo } from '../workspace/fs.js'
+import { isDict } from '../util.js'
 
 export const WIKI_DOCS_URL = 'https://hermes-agent.nousresearch.com/docs/user-guide/skills/bundled/research/research-llm-wiki'
 const SECTIONS = ['entities', 'concepts', 'comparisons', 'queries']

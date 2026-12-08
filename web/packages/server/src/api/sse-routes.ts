@@ -11,8 +11,8 @@ import { reasoningProjection } from '../sessions/reasoning-display.js'
 import type { RequestContext } from '../http/context.js'
 import { parseRunJournalEventId, PromptReplayFilter, runRowsAfter, type JournalEvent, type RunJournal, type RunSummary } from '../sessions/journal.js'
 import type { SessionJournalReplay } from '../sessions/storage/backend.js'
-import { nextItem, nextSessionItem, type StreamSubscriber } from '../sessions/streams.js'
-import { nextPendingItem, pendingForViewer } from '../sessions/pending.js'
+import { nextItem, type StreamSubscriber } from '../sessions/streams.js'
+import { pendingForViewer } from '../sessions/pending.js'
 import { ensureTrustedAuthSession, sessionCanManageServer } from '../auth/gate.js'
 import type { Session } from '../sessions/session.js'
 import { withSessionWireFlags } from '../sessions/list.js'
@@ -508,7 +508,7 @@ export async function handleSessionStream(ctx: RequestContext): Promise<void> {
     for (;;) {
       if (!(await sse.ready())) return
       if (nativeEnded) return
-      const item = await nextSessionItem(sub, sse.waitMs())
+      const item = await nextItem(sub, sse.waitMs())
       if (sse.isClosed || nativeEnded || controller.signal.aborted) return
       if (!item) { sse.comment('keepalive'); continue }
       sse.event(item[0], item[1], item[2])
@@ -811,7 +811,7 @@ async function promptStream(ctx: RequestContext, kind: 'approval' | 'clarify'): 
     sse.event('initial', view(initial))
     for (;;) {
       if (!(await sse.ready())) return
-      const item = await nextPendingItem(sub, SSE_HEARTBEAT_INTERVAL_MS)
+      const item = await nextItem(sub, SSE_HEARTBEAT_INTERVAL_MS)
       if (sse.isClosed) return
       if (!item) { sse.comment('keepalive'); continue }
       sse.event(kind, view(item))

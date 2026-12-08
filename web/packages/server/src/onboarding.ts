@@ -6,12 +6,12 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { readFileSync } from 'node:fs'
 import type { AgentConfig, Config, Dict } from './config/agent-config.js'
-import { bindCredentialsToRoute, canonicaliseProviderId, dict, isDict, isReference, modelSection, parseProviderQualifiedModel } from './config/agent-config.js'
+import { bindCredentialsToRoute, canonicaliseProviderId, dict, isReference, modelSection, parseProviderQualifiedModel } from './config/agent-config.js'
 import { EnvWriteError, loadEnvFile } from './providers/env-file.js'
 import { PROVIDER_CATEGORIES, PROVIDER_DISPLAY, SUPPORTED_PROVIDER_SETUPS, UNSUPPORTED_PROVIDER_NOTE } from './providers/tables.js'
 import type { ModelsCatalog } from './providers/catalog.js'
 import { displayBotName, type SettingsStore } from './settings.js'
-import { str } from './util.js'
+import { isDict, str } from './util.js'
 
 export class OnboardingError extends Error {
   constructor(message: string, readonly status = 400) {

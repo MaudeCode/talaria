@@ -43,13 +43,13 @@ import { SessionGoals } from './goals.js'
 import { turnTerminalState } from './anchor.js'
 import { persistentStateChanges, persistentStateSnapshot } from './state-saved.js'
 import { agentBuildParams, webuiEphemeralSystemPrompt, workspaceSystemMessage } from './turn-context.js'
-import { agentSteerText, asRefusedAsk, assistantReplyAddedAfterCurrentTurn, attachedFilesPrompt, buildPartialMessage, dedupeContext, checkpointTurnStart, extractToolCallsFromMessages, finalAnswerOf, hasNativeImages, isConversationalAssistant, withFinalAssistantAnswer, isDict, mergeDisplayMessagesAfterAgentResult, messageIdentity, messageText, pendingUserRow, sanitizeMessagesForApi, withDataUseRequirements, sessionLacksFinalAssistantAnswer, splitDisplayText, splitInlineThinking, stateDbSeenId, joinReasoning, reasoningFieldsText, toolOutcome, withoutBinaryText, withoutMaxIterationSummaryRequest, withNativeImagesRestored, withNestedJson, withoutNativeImages, withoutToolImages, type IdentityCache } from './merge.js'
+import { agentSteerText, asRefusedAsk, assistantReplyAddedAfterCurrentTurn, attachedFilesPrompt, buildPartialMessage, dedupeContext, checkpointTurnStart, extractToolCallsFromMessages, finalAnswerOf, hasNativeImages, isConversationalAssistant, withFinalAssistantAnswer, mergeDisplayMessagesAfterAgentResult, messageIdentity, messageText, pendingUserRow, sanitizeMessagesForApi, withDataUseRequirements, sessionLacksFinalAssistantAnswer, splitDisplayText, splitInlineThinking, stateDbSeenId, joinReasoning, reasoningFieldsText, toolOutcome, withoutBinaryText, withoutMaxIterationSummaryRequest, withNativeImagesRestored, withNestedJson, withoutNativeImages, withoutToolImages, type IdentityCache } from './merge.js'
 import { isAutomaticSource, mayBecomeSilentReply, turnOrigin, recordBackgroundReview, recordBackgroundUpdate, type BackgroundUpdate } from './background-updates.js'
 import { countExchanges, fallbackTitleFromExchange, firstExchangeSnippets, isGenericFallbackTitle, latestExchangeSnippets, looksInvalidGeneratedTitle, looksLikeDefaultCliTitle, sanitizeGeneratedTitle, titleExchange, titleLanguageMismatch, titlePrompts } from './titles.js'
 import { WORKSPACE_BUSY_MESSAGE } from '../workspace/git.js'
 import { CHECKPOINT_STORE_BUSY_MESSAGE } from '../workspace/rollback.js'
 import type { WorkspaceRegistry } from '../workspace/workspaces.js'
-import { str } from '../util.js'
+import { isDict, oneLine, str } from '../util.js'
 import { toolEditDiff } from './tool-display.js'
 import { settledActivityPhase, startsBackgroundWork } from './background-tasks.js'
 import { skillGeneration, successfulSkillViewName } from './skill-provenance.js'
@@ -654,7 +654,7 @@ export class TurnRunner {
 
   /** Hygiene sweep: a deleted session's hold, notices and goal go with it (TAL-899, TAL-803, TAL-808). */
   async sweep(): Promise<void> {
-    const exists = async (sid: string): Promise<boolean> => (await this.deps.store.exists(sid))
+    const exists = async (sid: string): Promise<boolean> => (await this.deps.store.backend.exists(sid))
     for (const sid of this.stopHeld) if (!(await exists(sid))) this.stopHeld.delete(sid)
     await this.notices.sweep(exists)
     await this.goals.sweep(exists)
@@ -2279,7 +2279,7 @@ export class TurnRunner {
     let current: Session = s
     try { current = (await this.deps.store.get(sessionId)) } catch {
       // A session deleted while the title prompt ran stays deleted.
-      if ((await this.deps.store.wasDeleted(sessionId))) return
+      if ((await this.deps.store.backend.tombstones.has(sessionId))) return
       current = s
     }
     if ((await this.deps.service().isReadOnly(current))) { (await status('skipped', 'read_only', str(current.title).trim())); return }
@@ -2333,7 +2333,7 @@ export class TurnRunner {
     if (!cfg || !titleGenerationEnabled(cfg)) { (await status('refresh_skipped', cfg ? 'title_generation_disabled' : 'config_unavailable', placeholder)); return }
     const { title: next, status: llmStatus, rawPreview } = await this.llmTitle(latest, userText, assistantText)
     if (!next) { (await status('refresh_skipped', llmStatus || 'empty', placeholder, rawPreview)); return }
-    const normalize = (value: string): string => value.replace(/\s+/g, ' ').trim().toLowerCase()
+    const normalize = (value: string): string => oneLine(value).toLowerCase()
     if (normalize(next) === normalize(placeholder)) { (await status('refresh_skipped', 'same_title', placeholder, rawPreview)); return }
     const current = (await read())
     // The user may have renamed the session while the title prompt ran.
