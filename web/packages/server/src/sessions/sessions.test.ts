@@ -1818,12 +1818,12 @@ describe('state.db rows past the last read merge by row id (TAL-493)', () => {
    * The Agent's in-place compaction: archive every live row (`compacted = 1`; the carried tail, here the tool results,
    * `compacted = 0`) and re-insert each as a copy that keeps its role, timestamp and tool call.
    */
-  function compactInPlace(sid: string, rewrite: (content: string) => string, carried: (row: { role: string; tool_call_id: string | null }) => boolean = (row) => row.tool_call_id !== null): void {
+  function compactInPlace(sid: string, rewrite: (content: string) => string, carried: (row: { role: string; tool_call_id: string | null }) => boolean = (row) => row.tool_call_id !== null, { archive = true } = {}): void {
     const db = openStateDb(join(s.state, 'state.db'))
     try {
       ensureAgentColumns(db)
       const live = db.prepare('SELECT id, role, content, timestamp, tool_call_id FROM messages WHERE session_id = ? AND (active IS NULL OR active != 0) ORDER BY id').all(sid) as { id: number; role: string; content: string; timestamp: number; tool_call_id: string | null }[]
-      for (const row of live) db.prepare('UPDATE messages SET active = 0, compacted = ? WHERE id = ?').run(carried(row) ? 0 : 1, row.id)
+      if (archive) for (const row of live) db.prepare('UPDATE messages SET active = 0, compacted = ? WHERE id = ?').run(carried(row) ? 0 : 1, row.id)
       for (const row of live) db.prepare('INSERT INTO messages (session_id, role, content, timestamp, tool_call_id) VALUES (?, ?, ?, ?, ?)').run(sid, row.role, rewrite(row.content), row.timestamp, row.tool_call_id)
     } finally { db.close() }
   }
@@ -1855,6 +1855,27 @@ describe('state.db rows past the last read merge by row id (TAL-493)', () => {
     // A CLI row committed after the compaction still arrives.
     commit(sid, [['user', 'late CLI', 400]])
     expect((await served(sid)).slice(-2)).toEqual(['CLI meanwhile', 'late CLI'])
+  })
+
+  it('a cold-cache prune that copies the history and leaves the originals active adds no rows to the transcript (TAL-2950)', async () => {
+    const sid = await seeded([['user', 'u1', 100], ['assistant', '', 101], ['user', 'u2', 102], ['assistant', 'a2', 103]])
+    const db = openStateDb(join(s.state, 'state.db'))
+    try {
+      ensureAgentColumns(db)
+      db.prepare('INSERT INTO messages (session_id, role, content, timestamp, tool_call_id) VALUES (?, ?, ?, ?, ?)').run(sid, 'tool', 'bulky tool result', 101.5, 'call_1')
+    } finally { db.close() }
+    await turn(sid, 'status')
+    const before = await served(sid)
+    sidecar.respond('chat.start', (params) => {
+      // The Agent cannot name the history rows it was sent, so it re-inserts the pruned history and archives nothing.
+      compactInPlace(sid, (content) => (content === 'bulky tool result' ? '[Duplicate tool output — same content as a more recent call]' : content), undefined, { archive: false })
+      commit(sid, [['user', 'again', 300], ['user', 'CLI meanwhile', 300.5], ['assistant', 'again answered', 301]])
+      return completedTurn([...params.conversation_history, { role: 'user', content: str(params.user_message) }, { role: 'assistant', content: 'again answered' }])
+    })
+    const start = await json(await post(s, '/api/chat/start', { session_id: sid, message: 'again' }))
+    await s.sse(`/api/chat/stream?stream_id=${String(start.stream_id)}`, (f) => f.event === 'stream_end')
+    expect(await served(sid)).toEqual([...before, 'again', 'again answered', 'CLI meanwhile'])
+    expect((await sent(sid)).filter((c) => c === 'u1')).toEqual(['u1'])
   })
 
   it('a compaction that carries an attachment prompt forward with its attached-files line and a steer emptied appends neither (TAL-2619)', async () => {
