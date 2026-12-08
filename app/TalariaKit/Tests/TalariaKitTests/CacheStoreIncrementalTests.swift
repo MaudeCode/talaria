@@ -19,17 +19,8 @@ final class CacheStoreIncrementalTests: XCTestCase {
                     // Observe every stored property, including cache/detail metadata, so even an
                     // equal-value setter invalidation counts as a write to this row.
                     let fields: [PartialKeyPath<CachedSession>] = [
-                        \.cacheKey, \.serverURLString, \.sessionID, \.title,
-                        \.workspace, \.workspaceName, \.model, \.modelProvider,
-                        \.messageCount, \.createdAt, \.updatedAt, \.lastMessageAt,
-                        \.sortTs, \.pinned, \.archived, \.projectId,
-                        \.profile, \.inputTokens, \.outputTokens, \.estimatedCost,
-                        \.activeStreamId, \.isStreaming, \.isCliSession, \.userMessageCount,
-                        \.hasPendingUserMessage, \.pendingStartedAt, \.worktreePath, \.sourceTag,
-                        \.rawSource, \.sessionSource, \.sourceLabel, \.sourceKind,
-                        \.parentSessionId, \.relationshipType, \.readOnly, \.isReadOnly,
-                        \.listPosition, \.branchedFromSessionID, \.branchedFromTitle, \.canPin,
-                        \.canArchive, \.canDelete, \.canDuplicate, \.canBranch,
+                        \.cacheKey, \.serverURLString, \.sessionID, \.summaryData,
+                        \.listPosition, \.branchedFromSessionID, \.branchedFromTitle,
                         \.transcriptOnly, \.runStatusData, \.ownerAttachmentData, \.executionModeData,
                         \.recentMessagesOffset, \.recentMessagesTruncated, \.recentMessagesCount, \.recentMessagesExpiresAt,
                         \.cachedAt, \.expiresAt,
