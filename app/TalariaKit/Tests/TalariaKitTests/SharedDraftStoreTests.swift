@@ -78,11 +78,6 @@ final class SharedDraftStoreTests: XCTestCase {
         XCTAssertEqual(sharedImport.attachments.first?.typeIdentifier, "com.adobe.pdf")
         XCTAssertEqual(sharedImport.attachments.first?.data, attachmentData)
         XCTAssertNil(try takeNextImport(from: directory))
-        XCTAssertFalse(
-            FileManager.default.fileExists(
-                atPath: directory.appendingPathComponent(TalariaShareDraft.pendingAttachmentsDirectoryName).path
-            )
-        )
     }
 
     func testPendingImportSupportsAttachmentOnlyShare() throws {
@@ -325,45 +320,6 @@ final class SharedDraftStoreTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: fileURL), originalData)
     }
 
-    func testPendingImportDecodesLegacyDraftOnlyPayload() throws {
-        let directory = try temporaryDirectory()
-        let payloadURL = directory.appendingPathComponent(TalariaShareDraft.pendingDraftFileName)
-        let legacyPayload = """
-        {
-          "draft": "Legacy note",
-          "createdAt": 1800000002
-        }
-        """
-        try Data(legacyPayload.utf8).write(to: payloadURL)
-
-        let sharedImport = try XCTUnwrap(try takeNextImport(from: directory))
-
-        XCTAssertEqual(sharedImport.draft, "Legacy note")
-        XCTAssertTrue(sharedImport.attachments.isEmpty)
-    }
-
-    func testMalformedLegacyPayloadDoesNotBlockTransactionalInbox() throws {
-        let directory = try temporaryDirectory()
-        try saveDraft("Valid new share", in: directory)
-
-        let legacyPayloadURL = directory.appendingPathComponent(TalariaShareDraft.pendingDraftFileName)
-        try Data("not json".utf8).write(to: legacyPayloadURL)
-        let legacyAttachmentsURL = directory.appendingPathComponent(
-            TalariaShareDraft.pendingAttachmentsDirectoryName,
-            isDirectory: true
-        )
-        try FileManager.default.createDirectory(at: legacyAttachmentsURL, withIntermediateDirectories: true)
-        try Data("orphan".utf8).write(to: legacyAttachmentsURL.appendingPathComponent("orphan.txt"))
-
-        let reservation = try XCTUnwrap(
-            try TalariaShareDraft.reserveNextPendingImport(from: directory)
-        )
-
-        XCTAssertEqual(reservation.sharedImport.draft, "Valid new share")
-        XCTAssertFalse(FileManager.default.fileExists(atPath: legacyPayloadURL.path))
-        XCTAssertFalse(FileManager.default.fileExists(atPath: legacyAttachmentsURL.path))
-    }
-
     func testEmptyPendingDraftIsNotWritten() throws {
         let directory = try temporaryDirectory()
 
@@ -477,44 +433,6 @@ final class SharedDraftStoreTests: XCTestCase {
         }
 
         XCTAssertEqual(try takeNextImport(from: directory)?.draft, "Keep me")
-    }
-
-    func testLegacyImportRejectsAggregateOverflowWithoutDeletingStagedFiles() throws {
-        let directory = try temporaryDirectory()
-        let attachmentsDirectory = directory.appendingPathComponent(
-            TalariaShareDraft.pendingAttachmentsDirectoryName,
-            isDirectory: true
-        )
-        try FileManager.default.createDirectory(at: attachmentsDirectory, withIntermediateDirectories: true)
-
-        let attachmentSize = TalariaShareDraft.maximumSharedImportBytes / 2 + 1
-        let attachments = ["first.bin", "second.bin"]
-        for filename in attachments {
-            try Data(count: attachmentSize).write(to: attachmentsDirectory.appendingPathComponent(filename))
-        }
-        let payload = SharedDraftPayload(
-            draft: "",
-            createdAt: Date(),
-            attachments: attachments.map {
-                SharedAttachmentPayload(
-                    filename: $0,
-                    storedFileName: $0,
-                    typeIdentifier: nil,
-                    size: attachmentSize
-                )
-            }
-        )
-        let payloadURL = directory.appendingPathComponent(TalariaShareDraft.pendingDraftFileName)
-        try JSONEncoder().encode(payload).write(to: payloadURL)
-
-        XCTAssertThrowsError(try TalariaShareDraft.reserveNextPendingImport(from: directory)) { error in
-            XCTAssertEqual(
-                error as? SharedDraftStoreError,
-                .totalAttachmentBytesExceeded(maximumBytes: TalariaShareDraft.maximumSharedImportBytes)
-            )
-        }
-        XCTAssertTrue(FileManager.default.fileExists(atPath: payloadURL.path))
-        XCTAssertTrue(FileManager.default.fileExists(atPath: attachmentsDirectory.path))
     }
 
     private func saveDraft(_ draft: String, in directory: URL, now: Date = Date()) throws {

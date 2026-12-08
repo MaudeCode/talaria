@@ -15,7 +15,8 @@ final class AuthManagerStateTests: XCTestCase {
     ) throws -> (AuthManager, MockAuthAPIClient, URL) {
         let server = URL(string: "https://recovery.test")!
         let keychain = InMemoryKeychainStore()
-        try keychain.save(server.absoluteString, forKey: .serverURL)
+        let registry = ServerRegistry.inMemory()
+        try registry.activate(url: server)
         if let password { try keychain.save(password, forKey: .serverPassword, scope: server.absoluteString) }
         if let oidcProfile { try keychain.save(oidcProfile, forKey: .authenticatedProfile, scope: server.absoluteString) }
         let client = MockAuthAPIClient(authStatus: status)
@@ -23,7 +24,7 @@ final class AuthManagerStateTests: XCTestCase {
             keychain: keychain, clientFactory: { _ in client },
             probeClientFactory: { _, _, _ in client }, headerStore: CustomHeaderStore(),
             cookieStorage: cookieStorage, profileEntityCache: profileEntityCache,
-            serverRegistry: ServerRegistry.inMemory()
+            serverRegistry: registry
         )
         return (manager, client, server)
     }
@@ -185,7 +186,8 @@ final class AuthManagerStateTests: XCTestCase {
     func testRecoveryProbeCapturesOriginalHeadersAndCookieJar() async throws {
         let server = URL(string: "https://probe.test")!
         let keychain = InMemoryKeychainStore()
-        try keychain.save(server.absoluteString, forKey: .serverURL)
+        let registry = ServerRegistry.inMemory()
+        try registry.activate(url: server)
         let headers = [CustomHeader(name: "X-Fixture", value: "original")]
         try keychain.save(try XCTUnwrap(headers.encodedForStorage()), forKey: .customHeaders, scope: server.absoluteString)
         let client = MockAuthAPIClient(authStatus: AuthStatusResponse(loggedIn: false))
@@ -200,7 +202,7 @@ final class AuthManagerStateTests: XCTestCase {
                 return client
             },
             headerStore: CustomHeaderStore(), cookieStorage: cookieStorage,
-            profileEntityCache: profileEntityCache, serverRegistry: ServerRegistry.inMemory()
+            profileEntityCache: profileEntityCache, serverRegistry: registry
         )
         manager.handleAPIError(APIError.unauthorized)
         manager.updateCustomHeaders([CustomHeader(name: "X-Fixture", value: "changed")], persist: false)
@@ -239,7 +241,6 @@ final class AuthManagerStateTests: XCTestCase {
         manager.handleAPIError(APIError.http(statusCode: 502, body: ""))
 
         XCTAssertEqual(manager.state, .loggedIn(server: server))
-        XCTAssertEqual(keychain.savedValues[.serverURL], server.absoluteString)
     }
 
     func testSignOutFullyClearsServerAndReturnsToUnconfigured() async throws {
@@ -254,7 +255,6 @@ final class AuthManagerStateTests: XCTestCase {
         await manager.signOut()
 
         XCTAssertEqual(manager.state, .unconfigured)
-        XCTAssertNil(keychain.savedValues[.serverURL])
         // Server-side logout is still attempted best-effort when reachable.
         XCTAssertEqual(client.logoutCallCount, 1)
     }
@@ -276,7 +276,6 @@ final class AuthManagerStateTests: XCTestCase {
         await manager.signOut()
 
         XCTAssertEqual(manager.state, .unconfigured)
-        XCTAssertNil(keychain.savedValues[.serverURL])
         XCTAssertEqual(client.logoutCallCount, 1)
     }
 
@@ -298,7 +297,6 @@ final class AuthManagerStateTests: XCTestCase {
         await manager.signOut()
 
         XCTAssertEqual(manager.state, .unconfigured)
-        XCTAssertNil(keychain.savedValues[.serverURL])
         XCTAssertEqual(client.logoutCallCount, 1)
     }
 
@@ -384,7 +382,6 @@ final class AuthManagerStateTests: XCTestCase {
         manager.switchActiveServer(to: bAccount)
 
         XCTAssertEqual(manager.state, .loggedIn(server: serverB))
-        XCTAssertEqual(keychain.savedValues[.serverURL], "https://b.test")
         XCTAssertEqual(registry.activeServerID, "https://b.test")
         XCTAssertEqual(manager.activeServerID, "https://b.test")
     }
@@ -401,27 +398,6 @@ final class AuthManagerStateTests: XCTestCase {
         XCTAssertEqual(registry.activeServerID, "https://a.test")
     }
 
-    func testSwitchUsesRegistryWhenLegacyURLMirrorFails() async throws {
-        let keychain = InMemoryKeychainStore()
-        let registry = ServerRegistry.inMemory(keychain: keychain)
-        let (manager, _, bAccount) = try await makeTwoServerManager(keychain: keychain, registry: registry)
-        keychain.saveErrors[.serverURL] = PreconditionFailure()
-
-        manager.switchActiveServer(to: bAccount)
-
-        XCTAssertEqual(manager.state, .loggedIn(server: try XCTUnwrap(URL(string: "https://b.test"))))
-        XCTAssertEqual(registry.activeServerID, "https://b.test")
-        XCTAssertEqual(keychain.savedValues[.serverURL], "https://a.test")
-
-        let restored = AuthManager(
-            keychain: keychain,
-            cookieStorage: cookieStorage,
-            profileEntityCache: profileEntityCache,
-            serverRegistry: registry
-        )
-        XCTAssertEqual(restored.state, .loggedIn(server: try XCTUnwrap(URL(string: "https://b.test"))))
-    }
-
     func testRemoveActiveServerAutoSwitchesToRemaining() async throws {
         let keychain = InMemoryKeychainStore()
         let registry = ServerRegistry.inMemory(keychain: keychain)
@@ -432,7 +408,6 @@ final class AuthManagerStateTests: XCTestCase {
 
         XCTAssertEqual(manager.state, .loggedIn(server: serverB))
         XCTAssertEqual(registry.servers.map(\.id), ["https://b.test"])
-        XCTAssertEqual(keychain.savedValues[.serverURL], "https://b.test")
     }
 
     func testRemoveLastServerReturnsToOnboarding() async throws {
@@ -452,7 +427,6 @@ final class AuthManagerStateTests: XCTestCase {
 
         XCTAssertEqual(manager.state, .unconfigured)
         XCTAssertTrue(registry.servers.isEmpty)
-        XCTAssertNil(keychain.savedValues[.serverURL])
     }
 
     func testRemoveNonActiveServerLeavesActiveLoggedIn() async throws {
@@ -465,7 +439,6 @@ final class AuthManagerStateTests: XCTestCase {
 
         XCTAssertEqual(manager.state, .loggedIn(server: serverA))
         XCTAssertEqual(registry.servers.map(\.id), ["https://a.test"])
-        XCTAssertEqual(keychain.savedValues[.serverURL], "https://a.test")
     }
 
     func testRemoveNonActiveServerClearsOnlyItsCookies() async throws {
@@ -653,7 +626,6 @@ final class AuthManagerStateTests: XCTestCase {
         XCTAssertEqual(outcome, .added(try XCTUnwrap(URL(string: "https://b.test"))))
         XCTAssertEqual(manager.state, .loggedIn(server: try XCTUnwrap(URL(string: "https://b.test"))))
         XCTAssertEqual(Set(manager.servers.map(\.id)), ["https://a.test", "https://b.test"])
-        XCTAssertEqual(keychain.savedValues[.serverURL], "https://b.test")
         XCTAssertNil(widgetDefaults.object(forKey: ProviderQuotaWidgetSnapshotStore.storageKey))
     }
 
@@ -711,7 +683,6 @@ final class AuthManagerStateTests: XCTestCase {
         let outcome = await manager.addServer(serverURLString: "https://b.test", password: "")
 
         XCTAssertEqual(outcome, .failed)
-        XCTAssertEqual(keychain.savedValues[.serverURL], "https://a.test")
         XCTAssertEqual(registry.activeServerID, "https://a.test")
         XCTAssertEqual(manager.state, .loggedIn(server: try XCTUnwrap(URL(string: "https://a.test"))))
     }

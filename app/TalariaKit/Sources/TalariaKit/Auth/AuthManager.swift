@@ -266,10 +266,7 @@ public final class AuthManager {
             let resolvedCookieStore = cookieStore ?? (
                 keychain is KeychainStore
                     ? .shared
-                    : ServerCookieStore(
-                        keychain: keychain,
-                        legacyStorage: ServerCookieStore.makeIsolatedStorage()
-                    )
+                    : ServerCookieStore(keychain: keychain)
             )
             fallbackCookieStorage = nil
             cookieStorageProvider = resolvedCookieStore.storage(for:)
@@ -837,7 +834,6 @@ public final class AuthManager {
             try? recordAuthenticatedProfile(nil, for: serverURL)
             throw error
         }
-        try? keychain.save(serverURL.absoluteString, forKey: .serverURL)
         headerStore.replace(with: headers)
         persistCustomHeaders(for: serverURL)
         refreshServers()
@@ -869,7 +865,6 @@ public final class AuthManager {
             try? recordAuthenticatedProfile(nil, for: serverURL)
             throw error
         }
-        try? keychain.save(serverURL.absoluteString, forKey: .serverURL)
         persistCustomHeaders(for: serverURL)
         refreshServers()
         if previousServerID != serverURL.absoluteString {
@@ -976,7 +971,6 @@ public final class AuthManager {
             lastErrorMessage = error.localizedDescription
             return
         }
-        try? keychain.save(serverURL.absoluteString, forKey: .serverURL)
         refreshServers()
         hydrateCustomHeaders(for: serverURL)
         // Drop the App Intents profile picker cache (#339): it holds the previous server's
@@ -1069,8 +1063,6 @@ public final class AuthManager {
         let nextActive = try serverRegistry.remove(id: server.absoluteString)
         finishRecovery()
 
-        // Always drop any pre-#16 global header remnant on a sign-out path.
-        try? keychain.delete(.customHeaders)
         clearLocalArtifacts(for: server)
         // Drop the App Intents profile picker cache (#339): the cached profiles belong to the
         // server being removed, so they're stale whether we switch to another server (its
@@ -1081,12 +1073,10 @@ public final class AuthManager {
         refreshServers()
 
         if let nextActive, let nextURL = URL(string: nextActive.urlString) {
-            try? keychain.save(nextURL.absoluteString, forKey: .serverURL)
             hydrateCustomHeaders(for: nextURL)
             lastErrorMessage = nil
             state = .loggedIn(server: nextURL)
         } else {
-            try? keychain.delete(.serverURL)
             headerStore.replace(with: [])
             state = .unconfigured
         }
@@ -1189,19 +1179,12 @@ public final class AuthManager {
     }
 
     /// Clears local auth for `server` (a full per-server sign-out): forgets that
-    /// server's saved URL, its scoped custom headers, and its cookies, leaving any
+    /// server's scoped custom headers, credentials and cookies, leaving any
     /// other configured server untouched (#16).
     ///
     /// When `server` is nil there's no active server to
-    /// scope to, so we fall back to clearing the global remnants and the whole
-    /// cookie jar as a safe reset.
+    /// scope to, so we fall back to clearing the whole cookie jar as a safe reset.
     private func clearLocalAuth(for server: URL?) {
-        // The legacy single-server URL key is global; always clear it on sign-out.
-        try? keychain.delete(.serverURL)
-        // Drop any pre-#16 global header blob too, so it can't linger or be
-        // re-migrated after the user has signed out.
-        try? keychain.delete(.customHeaders)
-
         if let server {
             try? keychain.delete(.customHeaders, scope: server.absoluteString)
             try? keychain.delete(.authenticatedProfile, scope: server.absoluteString)
@@ -1345,7 +1328,6 @@ public final class AuthManager {
         guard canCommit() else { return false }
         if wasUnconfigured {
             _ = try? serverRegistry.setActive(id: serverID)
-            try? keychain.save(serverURL.absoluteString, forKey: .serverURL)
             hydrateCustomHeaders(for: serverURL)
             refreshServers()
             state = .loggedIn(server: serverURL)
@@ -1502,24 +1484,9 @@ public final class AuthManager {
     }
 
     /// Loads `server`'s custom headers into the live snapshot before any client is
-    /// built, so the first request after launch already carries them (#255). On the
-    /// first launch after the per-server split there's no scoped entry yet, so we
-    /// migrate the pre-#16 global blob in place — write it under the scoped key and
-    /// drop the global remnant — and use it. One scoped Keychain read on the
-    /// steady-state path (#16).
+    /// built, so the first request after launch already carries them (#255).
     private func hydrateCustomHeaders(for server: URL) {
-        let scope = server.absoluteString
-        let stored: String?
-        if let scoped = try? keychain.load(.customHeaders, scope: scope) {
-            stored = scoped
-        } else if let legacy = try? keychain.load(.customHeaders) {
-            try? keychain.save(legacy, forKey: .customHeaders, scope: scope)
-            try? keychain.delete(.customHeaders)
-            stored = legacy
-        } else {
-            stored = nil
-        }
-        headerStore.replace(with: [CustomHeader].decodeFromStorage(stored))
+        headerStore.replace(with: [CustomHeader].decodeFromStorage(try? keychain.load(.customHeaders, scope: server.absoluteString)))
     }
 
     /// Clears one exact server's independent cookie jar and persisted snapshot.
@@ -1541,33 +1508,13 @@ public final class AuthManager {
     }
 
     private func restoreSavedServer() {
-        let savedURL: URL
-        if let active = serverRegistry.activeServer,
-           let activeURL = URL(string: active.urlString) {
-            savedURL = activeURL
-            serverRegistry.mirrorIdentityIfActive(active)
-        } else {
-            guard
-                let savedValue = try? keychain.load(.serverURL),
-                let legacyURL = URL(string: savedValue)
-            else {
-                // No saved server: nothing is active, so no scoped headers apply.
-                state = .unconfigured
-                return
-            }
-
-            // One-time migration of the legacy single-server key into the registry.
-            do {
-                try serverRegistry.activate(url: legacyURL)
-            } catch {
-                lastErrorMessage = error.localizedDescription
-                state = .unconfigured
-                return
-            }
-            savedURL = legacyURL
+        guard let active = serverRegistry.activeServer, let savedURL = URL(string: active.urlString) else {
+            // No saved server: nothing is active, so no scoped headers apply.
+            state = .unconfigured
+            return
         }
-        // Hydrate this server's headers (migrating the pre-#16 global blob on the
-        // first launch after the split) before any client is built, so the first
+        serverRegistry.mirrorIdentityIfActive(active)
+        // Hydrate this server's headers before any client is built, so the first
         // request after launch carries the saved headers (#255/#16).
         hydrateCustomHeaders(for: savedURL)
         state = .loggedIn(server: savedURL)

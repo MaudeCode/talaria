@@ -17,13 +17,14 @@ final class PersonIdentityTests: XCTestCase {
     private func signedInManager(status: AuthStatusResponse) throws -> (AuthManager, MockAuthAPIClient, URL) {
         let server = URL(string: "https://people.test")!
         let keychain = InMemoryKeychainStore()
-        try keychain.save(server.absoluteString, forKey: .serverURL)
+        let registry = ServerRegistry.inMemory()
+        try registry.activate(url: server)
         let client = MockAuthAPIClient(authStatus: status)
         let manager = AuthManager(
             keychain: keychain, clientFactory: { _ in client },
             probeClientFactory: { _, _, _ in client }, headerStore: CustomHeaderStore(),
             cookieStorage: cookieStorage, profileEntityCache: ProfileEntityCache(defaults: nil),
-            serverRegistry: ServerRegistry.inMemory()
+            serverRegistry: registry
         )
         return (manager, client, server)
     }
@@ -105,7 +106,8 @@ final class PersonIdentityTests: XCTestCase {
     func testPasswordSignInAfterAnSSOPersonPurgesThatPersonsState() async throws {
         let server = URL(string: "https://people.test")!
         let keychain = InMemoryKeychainStore()
-        try keychain.save(server.absoluteString, forKey: .serverURL)
+        let registry = ServerRegistry.inMemory()
+        try registry.activate(url: server)
         try keychain.save("member\noidc:alice", forKey: .authenticatedProfile, scope: server.absoluteString)
         let client = MockAuthAPIClient(authStatus: AuthStatusResponse(authEnabled: true, loggedIn: false, passwordAuthEnabled: true))
         var purged: [URL] = []
@@ -114,7 +116,7 @@ final class PersonIdentityTests: XCTestCase {
             probeClientFactory: { _, _, _ in client }, headerStore: CustomHeaderStore(),
             cookieStorage: cookieStorage, profileEntityCache: ProfileEntityCache(defaults: nil),
             resetServerScopedState: { purged.append($0) },
-            serverRegistry: ServerRegistry.inMemory()
+            serverRegistry: registry
         )
         manager.handleAPIError(APIError.unauthorized)
         await manager.recoveryTask?.value

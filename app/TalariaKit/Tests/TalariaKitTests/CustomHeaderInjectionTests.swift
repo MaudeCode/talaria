@@ -270,7 +270,6 @@ final class CustomHeaderAuthManagerTests: XCTestCase {
         // Headers persist under this server's scoped key, not a global one (#16).
         let saved = try XCTUnwrap(keychain.scopedValue(.customHeaders, scope: "https://proxy.test"))
         XCTAssertEqual([CustomHeader].decodeFromStorage(saved).map(\.value), ["Bearer abc"])
-        XCTAssertNil(keychain.savedValues[.customHeaders])
     }
 
     func testPasskeyOnlyServerShowsSpecificMessageAndDoesNotLogIn() async throws {
@@ -283,7 +282,7 @@ final class CustomHeaderAuthManagerTests: XCTestCase {
         XCTAssertEqual(manager.lastErrorMessage, AuthManager.passkeyOnlyMessage)
         XCTAssertEqual(manager.state, .unconfigured)
         XCTAssertEqual(client.loginPasswords, [])
-        XCTAssertNil(keychain.savedValues[.serverURL])
+        XCTAssertEqual(manager.servers, [])
     }
 
     /// Trusted-header deployments — the reverse-proxy setups the custom-header
@@ -305,7 +304,7 @@ final class CustomHeaderAuthManagerTests: XCTestCase {
         XCTAssertNil(manager.lastErrorMessage)
         XCTAssertEqual(client.loginPasswords, [], "There is no credential to send.")
         XCTAssertEqual(manager.state, .loggedIn(server: try XCTUnwrap(URL(string: "https://example.test"))))
-        XCTAssertEqual(keychain.savedValues[.serverURL], "https://example.test")
+        XCTAssertEqual(manager.servers.map(\.id), ["https://example.test"])
     }
 
     /// Browser and app cookie jars are separate, so external browser sign-in
@@ -449,27 +448,6 @@ final class CustomHeaderAuthManagerTests: XCTestCase {
         // persist:true (editor dismissed) → now written to the Keychain.
         manager.updateCustomHeaders([CustomHeader(name: "X-Live", value: "1")], persist: true)
         XCTAssertNotNil(keychain.scopedValue(.customHeaders, scope: "https://example.test"))
-    }
-
-    func testLaunchMigratesLegacyGlobalHeadersToActiveServerScope() throws {
-        let keychain = InMemoryKeychainStore()
-        let encoded = try XCTUnwrap([CustomHeader(name: "Authorization", value: "Bearer saved")].encodedForStorage())
-        // Pre-#16 state: one global header blob alongside the single saved server.
-        try keychain.save(encoded, forKey: .customHeaders)
-        try keychain.save("https://legacy.test", forKey: .serverURL)
-        let store = CustomHeaderStore()
-
-        _ = makeManager(
-            keychain: keychain,
-            store: store,
-            client: MockAuthAPIClient(authStatus: AuthStatusResponse(authEnabled: false))
-        )
-
-        // On launch the blob is hydrated into the live snapshot, moved under the
-        // saved server's scoped key, and the global remnant is removed (#16).
-        XCTAssertEqual(store.snapshot().map(\.value), ["Bearer saved"])
-        XCTAssertNotNil(keychain.scopedValue(.customHeaders, scope: "https://legacy.test"))
-        XCTAssertNil(keychain.savedValues[.customHeaders])
     }
 }
 

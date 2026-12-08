@@ -228,7 +228,7 @@ struct UITestFixtureEnvironment {
         UserDefaults.standard.removeObject(forKey: TaskSidebarDisclosureSettings.recentCompletionsAreExpandedKey)
         UserDefaults.standard.removeObject(forKey: TaskSidebarDisclosureSettings.scheduledJobsAreExpandedKey)
 
-        let keychain = UITestFixtureKeychainStore(serverURL: configured ? serverURL : nil)
+        let keychain = UITestFixtureKeychainStore()
         let defaultsName = "dev.kil.talaria.ui-test-fixture"
         let defaults = UserDefaults(suiteName: defaultsName)!
         defaults.removePersistentDomain(forName: defaultsName)
@@ -246,6 +246,8 @@ struct UITestFixtureEnvironment {
         LiveActivityApprovalResponder.shared = LiveActivityApprovalResponder(
             makeClient: { _ in client }, activeServer: { serverURL.absoluteString }, appLock: .shared, display: .system
         )
+        let serverRegistry = ServerRegistry(keychain: keychain, identityDefaults: defaults)
+        if configured { try! serverRegistry.activate(url: serverURL) }
         let authManager = AuthManager(
             keychain: keychain,
             // The fixture server keeps the shared client every other screen uses; another server gets its own (TAL-70).
@@ -256,7 +258,7 @@ struct UITestFixtureEnvironment {
             headerStore: .shared,
             cookieStorage: URLSessionConfiguration.ephemeral.httpCookieStorage!,
             profileEntityCache: ProfileEntityCache(defaults: nil),
-            serverRegistry: ServerRegistry(keychain: keychain, identityDefaults: defaults)
+            serverRegistry: serverRegistry
         )
         return UITestFixtureEnvironment(
             authManager: authManager,
@@ -301,11 +303,7 @@ final class UITestFixtureHold: @unchecked Sendable {
 
 private final class UITestFixtureKeychainStore: KeychainStoring {
     private let lock = NSLock()
-    private var values: [String: String]
-
-    init(serverURL: URL?) {
-        values = serverURL.map { [KeychainStore.Key.serverURL.rawValue: $0.absoluteString] } ?? [:]
-    }
+    private var values: [String: String] = [:]
 
     func save(_ value: String, forKey key: KeychainStore.Key) throws {
         lock.withLock { values[key.rawValue] = value }

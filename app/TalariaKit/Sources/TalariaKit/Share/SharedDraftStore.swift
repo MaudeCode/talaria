@@ -91,10 +91,6 @@ public enum TalariaShareDraft {
             ?? "group.dev.kil.talaria"
     }
 
-    // Legacy single-slot names. Existing installs may still have one of these records.
-    public static let pendingDraftFileName = "pending-share-draft.json"
-    public static let pendingAttachmentsDirectoryName = "pending-share-attachments"
-
     public static let inboxDirectoryName = "share-inbox-v1"
     public static let pendingItemsDirectoryName = "pending"
     public static let reservedItemsDirectoryName = "reserved"
@@ -188,7 +184,6 @@ public enum TalariaShareDraft {
         reservationTimeout: TimeInterval = reservationLifetime
     ) throws -> SharedImportReservation? {
         try prepareInbox(in: directory, fileManager: fileManager)
-        try migrateLegacyPendingImportIfNeeded(in: directory, fileManager: fileManager, now: now)
         try recoverExpiredReservations(
             in: directory,
             fileManager: fileManager,
@@ -251,7 +246,6 @@ public enum TalariaShareDraft {
         reservationTimeout: TimeInterval = reservationLifetime
     ) throws -> Bool {
         try prepareInbox(in: directory, fileManager: fileManager)
-        try migrateLegacyPendingImportIfNeeded(in: directory, fileManager: fileManager, now: now)
         try recoverExpiredReservations(
             in: directory,
             fileManager: fileManager,
@@ -461,44 +455,6 @@ public enum TalariaShareDraft {
         }
     }
 
-    private static func migrateLegacyPendingImportIfNeeded(
-        in directory: URL,
-        fileManager: FileManager,
-        now: Date
-    ) throws {
-        let legacyPayloadURL = pendingDraftURL(in: directory)
-        guard fileManager.fileExists(atPath: legacyPayloadURL.path) else {
-            return
-        }
-
-        let legacyData = try Data(contentsOf: legacyPayloadURL)
-        let payload: SharedDraftPayload
-        do {
-            payload = try JSONDecoder().decode(SharedDraftPayload.self, from: legacyData)
-        } catch {
-            // The legacy format has no partial recovery path. Drop malformed data so
-            // it cannot permanently block valid records in the transactional inbox.
-            try? fileManager.removeItem(at: legacyPayloadURL)
-            try? fileManager.removeItem(at: pendingAttachmentsDirectoryURL(in: directory))
-            return
-        }
-        let draft = (payload.draft ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        let attachments = try loadLegacyAttachments(from: payload, in: directory, fileManager: fileManager)
-        let sharedImport = try normalizedImport(draft: draft, attachments: attachments)
-
-        if !sharedImport.isEmpty {
-            try enqueue(
-                sharedImport,
-                createdAt: payload.createdAt ?? now,
-                in: directory,
-                fileManager: fileManager
-            )
-        }
-
-        try fileManager.removeItem(at: legacyPayloadURL)
-        try? fileManager.removeItem(at: pendingAttachmentsDirectoryURL(in: directory))
-    }
-
     private static func recoverExpiredReservations(
         in directory: URL,
         fileManager: FileManager,
@@ -589,18 +545,6 @@ public enum TalariaShareDraft {
         return try loadAttachments(
             payload.attachments ?? [],
             from: directory,
-            fileManager: fileManager
-        )
-    }
-
-    private static func loadLegacyAttachments(
-        from payload: SharedDraftPayload,
-        in directory: URL,
-        fileManager: FileManager
-    ) throws -> [SharedAttachmentImport] {
-        try loadAttachments(
-            payload.attachments ?? [],
-            from: pendingAttachmentsDirectoryURL(in: directory),
             fileManager: fileManager
         )
     }
@@ -763,14 +707,6 @@ public enum TalariaShareDraft {
 
     private static func attachmentsURL(in itemURL: URL) -> URL {
         itemURL.appendingPathComponent(attachmentsDirectoryName, isDirectory: true)
-    }
-
-    private static func pendingDraftURL(in directory: URL) -> URL {
-        directory.appendingPathComponent(pendingDraftFileName, isDirectory: false)
-    }
-
-    private static func pendingAttachmentsDirectoryURL(in directory: URL) -> URL {
-        directory.appendingPathComponent(pendingAttachmentsDirectoryName, isDirectory: true)
     }
 
     private static func uniqueNonEmptyStrings(_ values: [String]) -> [String] {

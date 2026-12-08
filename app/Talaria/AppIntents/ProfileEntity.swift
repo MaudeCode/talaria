@@ -180,28 +180,13 @@ struct AppIntentServer {
         }
     }
 
-    /// Loads the server's stored custom headers (scoped key first, then the pre-#16 global
-    /// blob) without mutating the Keychain — mirrors `AuthManager.hydrateCustomHeaders`, but
-    /// read-only since this runs in the App Intents process.
+    /// Loads the server's stored custom headers, like `AuthManager.hydrateCustomHeaders`.
     private static func customHeaders(for server: URL) -> [CustomHeader] {
-        let keychain = KeychainStore()
-        let stored: String?
-        if let scoped = try? keychain.load(.customHeaders, scope: server.absoluteString) {
-            stored = scoped
-        } else {
-            stored = try? keychain.load(.customHeaders)
-        }
-        return [CustomHeader].decodeFromStorage(stored)
+        [CustomHeader].decodeFromStorage(try? KeychainStore().load(.customHeaders, scope: server.absoluteString))
     }
 
     private static func savedServerURL() -> URL? {
-        if let raw = ServerRegistry.shared.activeServer?.urlString,
-           let url = URL(string: raw) {
-            return url
-        }
-        // Pre-registry installs are migrated by AuthManager on the next app launch.
-        guard let raw = try? KeychainStore().load(.serverURL) else { return nil }
-        return URL(string: raw)
+        ServerRegistry.shared.activeServer.flatMap { URL(string: $0.urlString) }
     }
 }
 #endif

@@ -17,7 +17,6 @@ public protocol KeychainStoring {
 
 public struct KeychainStore: KeychainStoring {
     public enum Key: String, Sendable {
-        case serverURL = "server_url"
         // JSON-encoded [{name, value}] of user-supplied request headers (#255).
         // Values may be secrets, so the list lives in the Keychain, not defaults.
         case customHeaders = "custom_headers"
@@ -86,8 +85,8 @@ public struct KeychainStore: KeychainStoring {
 
     /// Namespaces a logical key by a server scope. `::` can't appear in a key's
     /// raw value (they're lowercase identifiers), so it's an unambiguous separator
-    /// and the legacy unscoped account (`custom_headers`) never collides with a
-    /// scoped one (`custom_headers::https://host`).
+    /// and an unscoped account (`servers`) never collides with a scoped one
+    /// (`custom_headers::https://host`).
     public static func scopedKey(_ key: Key, scope: String) -> String {
         "\(key.rawValue)::\(scope)"
     }

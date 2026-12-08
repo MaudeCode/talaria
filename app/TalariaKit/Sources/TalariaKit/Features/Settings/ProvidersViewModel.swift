@@ -77,8 +77,7 @@ public final class ProvidersViewModel {
            !snapshot.sources.isEmpty,
            snapshot.serverID == ResponseCache.serverIdentity(for: server),
            snapshot.profileID == (ActiveServerProfile.name(for: server) ?? "default") {
-            // Older builds cached `removed` rows; Insights renders only live server sources.
-            quotaSources = snapshot.sources.filter { $0.status != "removed" }.map(\.quotaSource)
+            quotaSources = snapshot.sources.map(\.quotaSource)
             hasStableQuotaSources = true
             quotaScopeID = snapshot.sources.first?.scopeID
             quotaProfileID = snapshot.profileID
