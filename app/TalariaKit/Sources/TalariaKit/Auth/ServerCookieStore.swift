@@ -5,15 +5,10 @@ public final class ServerCookieStore: @unchecked Sendable {
     public static let shared = ServerCookieStore()
 
     private let keychain: any KeychainStoring
-    private let legacyStorage: HTTPCookieStorage
     private let storages = OSAllocatedUnfairLock(initialState: [String: HTTPCookieStorage]())
 
-    public init(
-        keychain: any KeychainStoring = KeychainStore(),
-        legacyStorage: HTTPCookieStorage = .shared
-    ) {
+    public init(keychain: any KeychainStoring = KeychainStore()) {
         self.keychain = keychain
-        self.legacyStorage = legacyStorage
     }
 
     public func storage(for server: URL) -> HTTPCookieStorage {
@@ -27,20 +22,6 @@ public final class ServerCookieStore: @unchecked Sendable {
                let data = encoded.data(using: .utf8),
                let cookies = try? JSONDecoder().decode([StoredCookie].self, from: data) {
                 cookies.compactMap(\.cookie).forEach(storage.setCookie)
-            } else {
-                // One-time migration from the legacy shared jar. The first exact
-                // server URL to claim a host gets its old cookie; a second port
-                // fails closed instead of inheriting that credential.
-                let legacy = legacyStorage.cookies(for: server) ?? []
-                legacy.forEach(storage.setCookie)
-                if !legacy.isEmpty {
-                    do {
-                        try persist(legacy, for: server)
-                        legacy.forEach(legacyStorage.deleteCookie)
-                    } catch {
-                        // Keep the legacy source intact so migration can retry.
-                    }
-                }
             }
             storages[scope] = storage
             return storage

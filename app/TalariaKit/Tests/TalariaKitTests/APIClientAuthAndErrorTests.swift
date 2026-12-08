@@ -46,7 +46,6 @@ final class APIClientAuthAndErrorTests: APIClientTestCase {
         let expectedURL = try XCTUnwrap(URL(string: "http://100.96.12.34:9119"))
         XCTAssertEqual(requestedURLs, [expectedURL])
         XCTAssertEqual(client.loginPasswords, [])
-        XCTAssertEqual(keychain.savedValues[.serverURL], expectedURL.absoluteString)
         XCTAssertEqual(manager.state, .loggedIn(server: expectedURL))
         XCTAssertNil(manager.lastErrorMessage)
     }
@@ -79,7 +78,6 @@ final class APIClientAuthAndErrorTests: APIClientTestCase {
         await manager.configure(serverURLString: "https://example.test", password: "")
 
         XCTAssertEqual(client.loginPasswords, [])
-        XCTAssertNil(keychain.savedValues[.serverURL])
         XCTAssertEqual(manager.state, .unconfigured)
         XCTAssertEqual(manager.lastErrorMessage, OnboardingViewModel.emptyPasswordMessage)
     }
@@ -100,7 +98,6 @@ final class APIClientAuthAndErrorTests: APIClientTestCase {
 
         let expectedURL = try XCTUnwrap(URL(string: "https://example.test"))
         XCTAssertEqual(client.loginPasswords, ["secret"])
-        XCTAssertEqual(keychain.savedValues[.serverURL], expectedURL.absoluteString)
         XCTAssertEqual(manager.state, .loggedIn(server: expectedURL))
         XCTAssertNil(manager.lastErrorMessage)
     }
@@ -419,16 +416,17 @@ final class APIClientAuthAndErrorTests: APIClientTestCase {
     func testAuthManagerCompletesNativeOIDCWithoutSavingBeforeExchange() async throws {
         let keychain = InMemoryKeychainStore()
         let client = OIDCMockAuthAPIClient()
+        let registry = ServerRegistry.inMemory()
         let manager = AuthManager(
             keychain: keychain,
             clientFactory: { _ in client },
             webAuthenticator: { _, scheme in
-                XCTAssertNil(keychain.savedValues[.serverURL])
+                XCTAssertTrue(registry.servers.isEmpty)
                 return try XCTUnwrap(URL(
                     string: "\(scheme)://oidc-callback?code=exchange-code&state=\(try XCTUnwrap(client.state))&flow_id=flow-1&server_id=server-1"
                 ))
             },
-            serverRegistry: ServerRegistry.inMemory()
+            serverRegistry: registry
         )
 
         await manager.configureWithOIDC(serverURLString: "https://example.test")
@@ -440,7 +438,6 @@ final class APIClientAuthAndErrorTests: APIClientTestCase {
             client.codeChallenge
         )
         XCTAssertEqual(client.cancelledFlowIDs, [])
-        XCTAssertEqual(keychain.savedValues[.serverURL], "https://example.test")
         XCTAssertEqual(manager.state, .loggedIn(server: try XCTUnwrap(URL(string: "https://example.test"))))
         XCTAssertNil(manager.lastErrorMessage)
     }
@@ -459,7 +456,6 @@ final class APIClientAuthAndErrorTests: APIClientTestCase {
         await manager.configureWithOIDC(serverURLString: "https://example.test")
 
         XCTAssertEqual(client.cancelledFlowIDs, ["flow-1"])
-        XCTAssertNil(keychain.savedValues[.serverURL])
         XCTAssertEqual(manager.state, .unconfigured)
         XCTAssertEqual(manager.lastErrorMessage, OIDCSignInError.cancelled.localizedDescription)
     }
@@ -484,7 +480,6 @@ final class APIClientAuthAndErrorTests: APIClientTestCase {
 
         XCTAssertEqual(client.cancelledFlowIDs, ["flow-1"])
         XCTAssertEqual(client.exchangeCodes, [])
-        XCTAssertNil(keychain.savedValues[.serverURL])
         XCTAssertEqual(manager.state, .unconfigured)
         XCTAssertEqual(
             manager.lastErrorMessage,
@@ -516,7 +511,6 @@ final class APIClientAuthAndErrorTests: APIClientTestCase {
             await manager.configureWithOIDC(serverURLString: "https://example.test")
 
             XCTAssertEqual(client.exchangeCodes, [])
-            XCTAssertNil(keychain.savedValues[.serverURL])
             XCTAssertEqual(manager.state, .unconfigured)
             XCTAssertNotNil(manager.lastErrorMessage)
         }
@@ -626,7 +620,6 @@ final class APIClientAuthAndErrorTests: APIClientTestCase {
 
         XCTAssertEqual(client.exchangeCodes, ["exchange-code"])
         XCTAssertEqual(client.logoutCount, 1)
-        XCTAssertNil(keychain.savedValues[.serverURL])
         XCTAssertEqual(manager.state, .unconfigured)
     }
 
@@ -792,7 +785,6 @@ final class APIClientAuthAndErrorTests: APIClientTestCase {
 
         XCTAssertEqual(client.exchangeCodes, ["exchange-code"])
         XCTAssertEqual(client.logoutCount, 1)
-        XCTAssertNil(keychain.savedValues[.serverURL])
         XCTAssertEqual(manager.state, .unconfigured)
         XCTAssertEqual(manager.lastErrorMessage, APIError.unauthorized.localizedDescription)
     }
@@ -802,7 +794,6 @@ final class APIClientAuthAndErrorTests: APIClientTestCase {
         let activeURL = try XCTUnwrap(URL(string: "https://active.test"))
         let newURL = try XCTUnwrap(URL(string: "https://new.test"))
         let keychain = InMemoryKeychainStore()
-        try keychain.save(activeURL.absoluteString, forKey: .serverURL)
         let registry = ServerRegistry.inMemory()
         try registry.activate(url: activeURL)
         let client = OIDCMockAuthAPIClient(authorizationBaseURL: newURL)
@@ -813,7 +804,6 @@ final class APIClientAuthAndErrorTests: APIClientTestCase {
             probeClientFactory: { _, _, _ in client },
             webAuthenticator: { _, scheme in
                 XCTAssertEqual(manager.state, .loggedIn(server: activeURL))
-                XCTAssertEqual(keychain.savedValues[.serverURL], activeURL.absoluteString)
                 return try XCTUnwrap(URL(
                     string: "\(scheme)://oidc-callback?code=exchange-code&state=\(try XCTUnwrap(client.state))&flow_id=flow-1&server_id=server-1"
                 ))
@@ -835,7 +825,6 @@ final class APIClientAuthAndErrorTests: APIClientTestCase {
         XCTAssertEqual(result, .added(newURL))
         XCTAssertEqual(client.beginCount, 1)
         XCTAssertEqual(manager.state, .loggedIn(server: newURL))
-        XCTAssertEqual(keychain.savedValues[.serverURL], newURL.absoluteString)
         XCTAssertEqual(keychain.scopedValue(.authenticatedProfile, scope: newURL.absoluteString), "member")
     }
 
@@ -845,10 +834,7 @@ final class APIClientAuthAndErrorTests: APIClientTestCase {
     func testNativeOIDCReconcilesServerActiveProfileBeforeCommittingLogin() async throws {
         let server = try XCTUnwrap(URL(string: "https://example.test"))
         let keychain = InMemoryKeychainStore()
-        let cookieStore = ServerCookieStore(
-            keychain: keychain,
-            legacyStorage: ServerCookieStore.makeIsolatedStorage()
-        )
+        let cookieStore = ServerCookieStore(keychain: keychain)
         // Stale local identity left by a previous sign-in on the same server.
         try keychain.save("default", forKey: .authenticatedProfile, scope: server.absoluteString)
         var resets: [URL] = []
@@ -917,10 +903,7 @@ final class APIClientAuthAndErrorTests: APIClientTestCase {
                     string: "\(scheme)://oidc-callback?code=exchange-code&state=\(try XCTUnwrap(client.state))&flow_id=flow-1&server_id=server-1"
                 ))
             },
-            cookieStore: ServerCookieStore(
-                keychain: keychain,
-                legacyStorage: ServerCookieStore.makeIsolatedStorage()
-            ),
+            cookieStore: ServerCookieStore(keychain: keychain),
             profileEntityCache: ProfileEntityCache(defaults: nil),
             resetServerScopedState: { resets.append($0) },
             serverRegistry: ServerRegistry.inMemory(keychain: keychain)
@@ -949,10 +932,7 @@ final class APIClientAuthAndErrorTests: APIClientTestCase {
                     string: "\(scheme)://oidc-callback?code=exchange-code&state=\(try XCTUnwrap(client.state))&flow_id=flow-1&server_id=server-1"
                 ))
             },
-            cookieStore: ServerCookieStore(
-                keychain: keychain,
-                legacyStorage: ServerCookieStore.makeIsolatedStorage()
-            ),
+            cookieStore: ServerCookieStore(keychain: keychain),
             profileEntityCache: ProfileEntityCache(defaults: nil),
             resetServerScopedState: { _ in },
             serverRegistry: registry
@@ -974,7 +954,6 @@ final class APIClientAuthAndErrorTests: APIClientTestCase {
         let activeURL = try XCTUnwrap(URL(string: "https://active.test"))
         let newURL = try XCTUnwrap(URL(string: "https://new.test"))
         let keychain = InMemoryKeychainStore()
-        try keychain.save(activeURL.absoluteString, forKey: .serverURL)
         try keychain.save("default", forKey: .authenticatedProfile, scope: newURL.absoluteString)
         let registry = ServerRegistry.inMemory(keychain: keychain)
         try registry.activate(url: activeURL)
@@ -989,10 +968,7 @@ final class APIClientAuthAndErrorTests: APIClientTestCase {
                     string: "\(scheme)://oidc-callback?code=exchange-code&state=\(try XCTUnwrap(client.state))&flow_id=flow-1&server_id=server-1"
                 ))
             },
-            cookieStore: ServerCookieStore(
-                keychain: keychain,
-                legacyStorage: ServerCookieStore.makeIsolatedStorage()
-            ),
+            cookieStore: ServerCookieStore(keychain: keychain),
             profileEntityCache: ProfileEntityCache(defaults: nil),
             resetServerScopedState: { _ in },
             serverRegistry: registry
@@ -1002,7 +978,6 @@ final class APIClientAuthAndErrorTests: APIClientTestCase {
 
         XCTAssertEqual(result, .failed)
         XCTAssertEqual(manager.state, .loggedIn(server: activeURL))
-        XCTAssertEqual(keychain.savedValues[.serverURL], activeURL.absoluteString)
         XCTAssertEqual(registry.servers.map(\.id), [activeURL.absoluteString])
         XCTAssertNil(keychain.scopedValue(.sessionCookies, scope: newURL.absoluteString))
         XCTAssertNil(keychain.scopedValue(.authenticatedProfile, scope: newURL.absoluteString))
@@ -1012,7 +987,8 @@ final class APIClientAuthAndErrorTests: APIClientTestCase {
     func testOIDCRecoveryPreservesCookiesOnCancellationAndDismissesOnSuccess() async throws {
         let server = URL(string: "https://example.test")!
         let keychain = InMemoryKeychainStore()
-        try keychain.save(server.absoluteString, forKey: .serverURL)
+        let registry = ServerRegistry.inMemory(keychain: keychain)
+        try registry.activate(url: server)
         try keychain.save("member", forKey: .authenticatedProfile, scope: server.absoluteString)
         let cookies = ServerCookieStore.makeIsolatedStorage()
         cookies.setCookie(Self.makeCookie(name: "hermes_session", value: "old-cookie", for: server))
@@ -1028,7 +1004,7 @@ final class APIClientAuthAndErrorTests: APIClientTestCase {
                 return URL(string: "\(scheme)://oidc-callback?code=exchange-code&state=\(client.state!)&flow_id=flow-1&server_id=server-1")!
             },
             cookieStorage: cookies, profileEntityCache: ProfileEntityCache(defaults: nil),
-            serverRegistry: ServerRegistry.inMemory(keychain: keychain)
+            serverRegistry: registry
         )
         manager.handleAPIError(APIError.unauthorized)
         await manager.recoveryTask?.value
@@ -1052,7 +1028,8 @@ final class APIClientAuthAndErrorTests: APIClientTestCase {
     func testSigningInAsAnotherPersonPurgesThePreviousPersonsState() async throws {
         let server = URL(string: "https://example.test")!
         let keychain = InMemoryKeychainStore()
-        try keychain.save(server.absoluteString, forKey: .serverURL)
+        let registry = ServerRegistry.inMemory(keychain: keychain)
+        try registry.activate(url: server)
         let cookies = ServerCookieStore.makeIsolatedStorage()
         let client = OIDCMockAuthAPIClient()
         var purged: [URL] = []
@@ -1064,7 +1041,7 @@ final class APIClientAuthAndErrorTests: APIClientTestCase {
             },
             cookieStorage: cookies, profileEntityCache: ProfileEntityCache(defaults: nil),
             resetServerScopedState: { purged.append($0) },
-            serverRegistry: ServerRegistry.inMemory(keychain: keychain)
+            serverRegistry: registry
         )
         client.personID = "oidc:alice"
         manager.reauthenticateActivePerson()
@@ -1130,10 +1107,7 @@ final class APIClientAuthAndErrorTests: APIClientTestCase {
 
         for (label, result) in cases {
             let keychain = InMemoryKeychainStore()
-            let cookieStore = ServerCookieStore(
-                keychain: keychain,
-                legacyStorage: ServerCookieStore.makeIsolatedStorage()
-            )
+            let cookieStore = ServerCookieStore(keychain: keychain)
             let registry = ServerRegistry.inMemory(keychain: keychain)
             var resets: [URL] = []
             let client = OIDCMockAuthAPIClient(
@@ -1168,7 +1142,6 @@ final class APIClientAuthAndErrorTests: APIClientTestCase {
             XCTAssertTrue(cookieStore.storage(for: server).cookies?.isEmpty ?? true, label)
             XCTAssertNil(keychain.scopedValue(.sessionCookies, scope: server.absoluteString), label)
             XCTAssertNil(keychain.scopedValue(.authenticatedProfile, scope: server.absoluteString), label)
-            XCTAssertNil(keychain.savedValues[.serverURL], label)
             XCTAssertTrue(registry.servers.isEmpty, label)
             XCTAssertTrue(resets.isEmpty, label)
         }
@@ -1179,13 +1152,9 @@ final class APIClientAuthAndErrorTests: APIClientTestCase {
         let activeURL = try XCTUnwrap(URL(string: "https://active.test"))
         let newURL = try XCTUnwrap(URL(string: "https://new.test"))
         let keychain = InMemoryKeychainStore()
-        let cookieStore = ServerCookieStore(
-            keychain: keychain,
-            legacyStorage: ServerCookieStore.makeIsolatedStorage()
-        )
+        let cookieStore = ServerCookieStore(keychain: keychain)
         let registry = ServerRegistry.inMemory(keychain: keychain)
         try registry.activate(url: activeURL)
-        try keychain.save(activeURL.absoluteString, forKey: .serverURL)
         try keychain.save("owner", forKey: .authenticatedProfile, scope: activeURL.absoluteString)
         cookieStore.storage(for: activeURL).setCookie(
             Self.makeCookie(name: "hermes_session", value: "active-session", for: activeURL)
@@ -1219,7 +1188,6 @@ final class APIClientAuthAndErrorTests: APIClientTestCase {
         // The previously active server, its cookies, and its profile are untouched.
         XCTAssertEqual(manager.state, .loggedIn(server: activeURL))
         XCTAssertEqual(registry.servers.map(\.id), [activeURL.absoluteString])
-        XCTAssertEqual(keychain.savedValues[.serverURL], activeURL.absoluteString)
         XCTAssertEqual(
             cookieStore.storage(for: activeURL).cookies(for: activeURL)?.map(\.value),
             ["active-session"]
@@ -1273,10 +1241,7 @@ final class APIClientAuthAndErrorTests: APIClientTestCase {
                     string: "\(scheme)://oidc-callback?code=exchange-code&state=\(try XCTUnwrap(client.state))&flow_id=flow-1&server_id=server-1"
                 ))
             },
-            cookieStore: ServerCookieStore(
-                keychain: keychain,
-                legacyStorage: ServerCookieStore.makeIsolatedStorage()
-            ),
+            cookieStore: ServerCookieStore(keychain: keychain),
             profileEntityCache: ProfileEntityCache(defaults: nil),
             resetServerScopedState: AuthManager.serverScopedStateReset(
                 cacheContainer: container,
@@ -1357,10 +1322,7 @@ final class APIClientAuthAndErrorTests: APIClientTestCase {
         let manager = AuthManager(
             keychain: keychain,
             clientFactory: { _ in MockAuthAPIClient(authStatus: AuthStatusResponse(authEnabled: false)) },
-            cookieStore: ServerCookieStore(
-                keychain: keychain,
-                legacyStorage: ServerCookieStore.makeIsolatedStorage()
-            ),
+            cookieStore: ServerCookieStore(keychain: keychain),
             profileEntityCache: ProfileEntityCache(defaults: nil),
             resetServerScopedState: AuthManager.serverScopedStateReset(
                 cacheContainer: container,
@@ -1431,10 +1393,7 @@ final class APIClientAuthAndErrorTests: APIClientTestCase {
         let manager = AuthManager(
             keychain: keychain,
             clientFactory: { _ in MockAuthAPIClient(authStatus: AuthStatusResponse(authEnabled: false)) },
-            cookieStore: ServerCookieStore(
-                keychain: keychain,
-                legacyStorage: ServerCookieStore.makeIsolatedStorage()
-            ),
+            cookieStore: ServerCookieStore(keychain: keychain),
             profileEntityCache: ProfileEntityCache(defaults: nil),
             resetServerScopedState: AuthManager.serverScopedStateReset(
                 cacheContainer: container,
@@ -1459,10 +1418,7 @@ final class APIClientAuthAndErrorTests: APIClientTestCase {
     func testNativeOIDCSupersededBeforeProfileResetNeverPurgesLocalState() async throws {
         let server = try XCTUnwrap(URL(string: "https://example.test"))
         let keychain = InMemoryKeychainStore()
-        let cookieStore = ServerCookieStore(
-            keychain: keychain,
-            legacyStorage: ServerCookieStore.makeIsolatedStorage()
-        )
+        let cookieStore = ServerCookieStore(keychain: keychain)
         let registry = ServerRegistry.inMemory(keychain: keychain)
         var inputRevision = 0
         var resetCount = 0
@@ -1509,10 +1465,7 @@ final class APIClientAuthAndErrorTests: APIClientTestCase {
     func testNativeOIDCAbandonsAttemptSupersededDuringProfileReset() async throws {
         let server = try XCTUnwrap(URL(string: "https://example.test"))
         let keychain = InMemoryKeychainStore()
-        let cookieStore = ServerCookieStore(
-            keychain: keychain,
-            legacyStorage: ServerCookieStore.makeIsolatedStorage()
-        )
+        let cookieStore = ServerCookieStore(keychain: keychain)
         let registry = ServerRegistry.inMemory(keychain: keychain)
         var inputRevision = 0
         let client = OIDCMockAuthAPIClient(
@@ -1548,7 +1501,6 @@ final class APIClientAuthAndErrorTests: APIClientTestCase {
         XCTAssertNil(manager.lastErrorMessage)
         XCTAssertTrue(cookieStore.storage(for: server).cookies?.isEmpty ?? true)
         XCTAssertNil(keychain.scopedValue(.sessionCookies, scope: server.absoluteString))
-        XCTAssertNil(keychain.savedValues[.serverURL])
         XCTAssertTrue(registry.servers.isEmpty)
     }
 
@@ -1556,10 +1508,7 @@ final class APIClientAuthAndErrorTests: APIClientTestCase {
     func testNativeOIDCFailsClosedWhenProfileScopedPurgeFails() async throws {
         let server = try XCTUnwrap(URL(string: "https://example.test"))
         let keychain = InMemoryKeychainStore()
-        let cookieStore = ServerCookieStore(
-            keychain: keychain,
-            legacyStorage: ServerCookieStore.makeIsolatedStorage()
-        )
+        let cookieStore = ServerCookieStore(keychain: keychain)
         let registry = ServerRegistry.inMemory(keychain: keychain)
         try keychain.save("default", forKey: .authenticatedProfile, scope: server.absoluteString)
         let client = OIDCMockAuthAPIClient(
@@ -1593,7 +1542,6 @@ final class APIClientAuthAndErrorTests: APIClientTestCase {
         XCTAssertEqual(client.logoutCount, 1)
         XCTAssertTrue(cookieStore.storage(for: server).cookies?.isEmpty ?? true)
         XCTAssertNil(keychain.scopedValue(.sessionCookies, scope: server.absoluteString))
-        XCTAssertNil(keychain.savedValues[.serverURL])
         XCTAssertTrue(registry.servers.isEmpty)
         XCTAssertEqual(keychain.scopedValue(.authenticatedProfile, scope: server.absoluteString), "default")
     }
@@ -1630,8 +1578,7 @@ final class APIClientAuthAndErrorTests: APIClientTestCase {
 
     func testServerCookieStoreIsolatesSameHostPortsAndRestoresFromKeychain() throws {
         let keychain = InMemoryKeychainStore()
-        let legacy = try XCTUnwrap(URLSessionConfiguration.ephemeral.httpCookieStorage)
-        let store = ServerCookieStore(keychain: keychain, legacyStorage: legacy)
+        let store = ServerCookieStore(keychain: keychain)
         let first = try XCTUnwrap(URL(string: "https://same.test:8443"))
         let second = try XCTUnwrap(URL(string: "https://same.test:9443"))
         let firstCookie = try makeSessionCookie(value: "first")
@@ -1649,45 +1596,9 @@ final class APIClientAuthAndErrorTests: APIClientTestCase {
         XCTAssertTrue(store.storage(for: first).cookies?.isEmpty ?? true)
         XCTAssertEqual(store.storage(for: second).cookies(for: second)?.map(\.value), ["second"])
 
-        let restored = ServerCookieStore(
-            keychain: keychain,
-            legacyStorage: try XCTUnwrap(URLSessionConfiguration.ephemeral.httpCookieStorage)
-        )
+        let restored = ServerCookieStore(keychain: keychain)
         XCTAssertTrue(restored.storage(for: first).cookies?.isEmpty ?? true)
         XCTAssertEqual(restored.storage(for: second).cookies(for: second)?.map(\.value), ["second"])
-    }
-
-    func testServerCookieStorePersistsLegacyCookieBeforeDeletingSource() throws {
-        let keychain = InMemoryKeychainStore()
-        let legacy = try XCTUnwrap(URLSessionConfiguration.ephemeral.httpCookieStorage)
-        legacy.cookies?.forEach(legacy.deleteCookie)
-        let server = try XCTUnwrap(URL(string: "https://same.test"))
-        legacy.setCookie(try makeSessionCookie(value: "legacy"))
-
-        let store = ServerCookieStore(keychain: keychain, legacyStorage: legacy)
-
-        XCTAssertEqual(store.storage(for: server).cookies(for: server)?.map(\.value), ["legacy"])
-        XCTAssertTrue(legacy.cookies(for: server)?.isEmpty ?? true)
-
-        let restored = ServerCookieStore(
-            keychain: keychain,
-            legacyStorage: try XCTUnwrap(URLSessionConfiguration.ephemeral.httpCookieStorage)
-        )
-        XCTAssertEqual(restored.storage(for: server).cookies(for: server)?.map(\.value), ["legacy"])
-    }
-
-    func testServerCookieStoreKeepsLegacyCookieWhenMigrationPersistenceFails() throws {
-        let keychain = InMemoryKeychainStore()
-        keychain.saveError = NSError(domain: "ServerCookieStoreTests", code: 1)
-        let legacy = try XCTUnwrap(URLSessionConfiguration.ephemeral.httpCookieStorage)
-        legacy.cookies?.forEach(legacy.deleteCookie)
-        let server = try XCTUnwrap(URL(string: "https://same.test"))
-        legacy.setCookie(try makeSessionCookie(value: "legacy"))
-
-        let store = ServerCookieStore(keychain: keychain, legacyStorage: legacy)
-
-        XCTAssertEqual(store.storage(for: server).cookies(for: server)?.map(\.value), ["legacy"])
-        XCTAssertEqual(legacy.cookies(for: server)?.map(\.value), ["legacy"])
     }
 
     @MainActor
@@ -1695,14 +1606,10 @@ final class APIClientAuthAndErrorTests: APIClientTestCase {
         let keychain = InMemoryKeychainStore()
         let first = try XCTUnwrap(URL(string: "https://same.test:8443"))
         let second = try XCTUnwrap(URL(string: "https://same.test:9443"))
-        try keychain.save(first.absoluteString, forKey: .serverURL)
         let registry = ServerRegistry.inMemory()
         try registry.activate(url: second)
         try registry.activate(url: first)
-        let store = ServerCookieStore(
-            keychain: keychain,
-            legacyStorage: try XCTUnwrap(URLSessionConfiguration.ephemeral.httpCookieStorage)
-        )
+        let store = ServerCookieStore(keychain: keychain)
         store.storage(for: first).setCookie(try makeSessionCookie(value: "first"))
         store.storage(for: second).setCookie(try makeSessionCookie(value: "second"))
         let manager = AuthManager(

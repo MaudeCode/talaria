@@ -53,6 +53,15 @@ Every exception requires a non-empty reason.
 - Follow root server-owned state (`../AGENTS.md`): views and view models render
   decoded contract fields; derivation from server data goes on the server
   through `$talaria-upstream-contract`.
+- Stored data stays readable when the newest Stable minor release or the two
+  before it wrote it. Delete a migration or old-format reader once the last
+  release that wrote its format is older than that. Two readers stay: one that
+  lazily reads long-lived user content (session files, journals, chat drafts,
+  projects), and one that guards access (auth records). A share-extension
+  handoff is transient, not long-lived content. A new old-format reader
+  names, in a comment beside it, the last release that wrote that format. The
+  offline SwiftData cache is disposable: a schema change drops its rows and the
+  next load refills them, with no migration.
 - Before adding code, inspect nearby callers and existing helpers. Reuse or
   consolidate behavior with multiple callers, delete obsolete code, keep files
   and types cohesive, avoid single-use abstractions, and create a Kanvil follow-up

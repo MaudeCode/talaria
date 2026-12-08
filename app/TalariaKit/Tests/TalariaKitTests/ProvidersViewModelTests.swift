@@ -156,7 +156,7 @@ final class ProvidersViewModelTests: APIClientTestCase {
     }
 
     @MainActor
-    func testSnapshotRestoreDropsRemovedRowsFromOlderBuilds() throws {
+    func testSnapshotRestoreIsScopedToItsServerAndProfile() throws {
         let defaults = UserDefaults.ephemeral("ProvidersViewModelSnapshotRestore")
         let store = ProviderQuotaWidgetSnapshotStore(defaults: defaults)
         let row = { (id: String, status: String) in
@@ -176,7 +176,7 @@ final class ProvidersViewModelTests: APIClientTestCase {
         }
         XCTAssertTrue(store.save(
             scopeID: "qscope_default",
-            sources: [row("qsrc_codex_new", "available"), row("qsrc_codex_old", "removed")],
+            sources: [row("qsrc_codex_new", "available")],
             serverID: ResponseCache.serverIdentity(for: Self.serverURL),
             profileID: "default"
         ))

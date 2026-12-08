@@ -359,7 +359,7 @@ public struct SessionSidebarGroup: Decodable, Equatable, Sendable {
     }
 }
 
-public enum SessionSourceKind: String, Sendable, Hashable {
+public enum SessionSourceKind: String, Encodable, Sendable, Hashable {
     case webui, cli, messaging, cron, webhook, subagent, claudeCode = "claude_code", kanban, api, other
 
     init?(serverValue: String?) {
@@ -370,8 +370,8 @@ public enum SessionSourceKind: String, Sendable, Hashable {
 
 /// The server's summary of the prompts waiting on the user in a session (`attention`): approvals outrank clarify
 /// questions, and both outrank open decision reviews (TAL-1965). A kind this build does not know decodes as `.other`.
-public struct SessionAttention: Decodable, Equatable, Hashable, Sendable {
-    public enum Kind: String, Sendable, Hashable {
+public struct SessionAttention: Codable, Equatable, Hashable, Sendable {
+    public enum Kind: String, Encodable, Sendable, Hashable {
         case approval, clarify, decision, other
     }
 
@@ -392,7 +392,7 @@ public struct SessionAttention: Decodable, Equatable, Hashable, Sendable {
     }
 }
 
-public struct SessionSummary: Decodable, Equatable, Hashable, Identifiable, Sendable {
+public struct SessionSummary: Codable, Equatable, Hashable, Identifiable, Sendable {
     public var id: String {
         if let sessionId, !sessionId.isEmpty {
             return sessionId
@@ -406,7 +406,7 @@ public struct SessionSummary: Decodable, Equatable, Hashable, Identifiable, Send
     public let sessionId: String?
     public let title: String?
     /// A confirmed rename's search title, retained until the next authoritative list response.
-    let searchTitle: String?
+    var searchTitle: String?
     public let workspace: String?
     /// The server's label for `workspace` (TAL-303); nil from an older server, which shows none.
     public let workspaceName: String?
@@ -414,7 +414,7 @@ public struct SessionSummary: Decodable, Equatable, Hashable, Identifiable, Send
     public let model: String?
     public let modelProvider: String?
     /// TAL-301: the catalog entry the server says `model`/`modelProvider` selects.
-    public let modelOptionID: String?
+    public internal(set) var modelOptionID: String?
     public let messageCount: Int?
     public let createdAt: Double?
     public let updatedAt: Double?
@@ -427,7 +427,7 @@ public struct SessionSummary: Decodable, Equatable, Hashable, Identifiable, Send
     public let sidebarGroup: String?
     public let projectId: String?
     /// The visible project's name from the server's session list.
-    public let projectName: String?
+    public internal(set) var projectName: String?
     public let profile: String?
     public let inputTokens: Int?
     public let outputTokens: Int?
@@ -459,14 +459,14 @@ public struct SessionSummary: Decodable, Equatable, Hashable, Identifiable, Send
     /// The server's delete gate (TAL-627); absent on older servers, which follow `readOnly`.
     public let canDelete: Bool?
     public let canDuplicate: Bool?
-    public let matchType: String?
+    public internal(set) var matchType: String?
     /// Server-redacted excerpt around the content hit; only `/api/sessions/search`
     /// rows with `match_type == "content"` carry it, and older servers omit it.
-    public let matchPreview: String?
+    public internal(set) var matchPreview: String?
     /// The content hit's absolute index in the server's message pagination space.
     public let matchMessageIdx: Int?
     /// The approval or clarify prompt waiting on the user (TAL-1460); nil when none waits or the server is older.
-    public let attention: SessionAttention?
+    public internal(set) var attention: SessionAttention?
 
     public init(
         sessionId: String? = nil,
@@ -597,8 +597,9 @@ public struct SessionSummary: Decodable, Equatable, Hashable, Identifiable, Send
         searchTitle = nil
         workspace = container.decodeLossyStringIfPresent(forKey: .workspace)
         workspaceName = container.decodeLossyStringIfPresent(forKey: .workspaceName)
-        // Older servers send only the workspace label. An explicit null hides the subtitle.
-        placeLabel = container.contains(.placeLabel)
+        // Older servers send only the workspace label. An explicit null hides the subtitle. The offline cache's
+        // own JSON omits a nil label, so it never takes the fallback.
+        placeLabel = container.contains(.placeLabel) || decoder.userInfo[.cachedSessionSummary] != nil
             ? container.decodeLossyStringIfPresent(forKey: .placeLabel)
             : workspaceName
         model = container.decodeLossyStringIfPresent(forKey: .model)

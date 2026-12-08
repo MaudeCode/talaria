@@ -254,8 +254,8 @@ final class CacheStoreTests: XCTestCase {
         XCTAssertEqual(cachedSessions.map(\.sessionID).sorted(), ["keep", "new"])
 
         let updatedSession = try XCTUnwrap(cachedSessions.first { $0.sessionID == "keep" })
-        XCTAssertEqual(updatedSession.title, "Updated planning")
-        XCTAssertEqual(updatedSession.lastMessageAt, 1_770_000_100)
+        XCTAssertEqual(updatedSession.summary?.title, "Updated planning")
+        XCTAssertEqual(updatedSession.summary?.lastMessageAt, 1_770_000_100)
         XCTAssertEqual(updatedSession.cachedAt, secondCachedAt)
         XCTAssertEqual(updatedSession.expiresAt, secondCachedAt.addingTimeInterval(CachePolicy.ttl))
     }
@@ -510,6 +510,46 @@ final class CacheStoreTests: XCTestCase {
         XCTAssertFalse(try makeChatViewModel(session: subagent, server: serverURL).canBranch)
     }
 
+    /// TAL-2959: the cache keeps the server's row as one JSON column, so every field round-trips except the
+    /// live-only ones `cachedRow` clears.
+    func testACachedRowRoundTripsEveryFieldTheCacheKeeps() throws {
+        let context = try makeContext()
+        let serverURL = URL(string: "https://example.test")!
+        let fixture = try XCTUnwrap(JSONSerialization.jsonObject(with: sharedContractFixture("web-session")) as? [String: Any])
+        var row = try XCTUnwrap((fixture["session_list"] as? [String: Any])?["sessions"] as? [[String: Any]]).first ?? [:]
+        row.merge([
+            "workspace": "/srv/fixture", "workspace_name": "Fixture", "place_label": "Fixture place", "model": "fixture-model",
+            "archived": false, "model_provider": "fixture-provider", "model_option_id": "fixture-option", "message_count": 7, "project_id": "project-1",
+            "project_name": "Fixture project", "profile": "fixture", "input_tokens": 11, "output_tokens": 12, "estimated_cost": 0.5,
+            "active_stream_id": "stream-1", "user_message_count": 3, "pending_started_at": 1_789_100_001, "worktree_path": "/srv/tree",
+            "source_tag": "tag", "raw_source": "raw", "session_source": "source", "source_label": "Label", "parent_session_id": "parent",
+            "relationship_type": "branch", "match_type": "content", "match_preview": "preview", "match_message_idx": 4,
+            "attention": ["kind": "approval", "count": 1],
+        ]) { _, new in new }
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        let decoded = try decoder.decode(SessionSummary.self, from: JSONSerialization.data(withJSONObject: row))
+        let stored = decoded.replacingTitle(with: try XCTUnwrap(decoded.title), searchTitle: "Fixture search")
+        func nilFields(_ session: SessionSummary) -> [String] {
+            Mirror(reflecting: session).children.compactMap { child in
+                let value = Mirror(reflecting: child.value)
+                return value.displayStyle == .optional && value.children.isEmpty ? child.label : nil
+            }
+        }
+        XCTAssertEqual(nilFields(stored), [], "The fixture row sets every optional field")
+
+        // An explicit null place hides the subtitle; the cached row must not fall back to the workspace label.
+        let hiddenPlace = SessionSummary(sessionId: "hidden-place", workspaceName: "Fixture")
+        try CacheStore.cacheSessions([stored, hiddenPlace], serverURL: serverURL, in: context)
+
+        let cached = try CacheStore.cachedSessions(serverURL: serverURL, in: context)
+        XCTAssertEqual(cached, [stored.cachedRow, hiddenPlace])
+        XCTAssertEqual(
+            Set(nilFields(cached[0])),
+            ["searchTitle", "modelOptionID", "projectName", "matchType", "matchPreview", "attention"]
+        )
+    }
+
     /// A prompt waiting on the user is live state: a cached row shows no Approval or Input (TAL-760).
     func testACachedRowShowsNoAttention() throws {
         let context = try makeContext()
@@ -588,7 +628,7 @@ final class CacheStoreTests: XCTestCase {
         XCTAssertEqual(cachedSessions.map(\.sessionID).sorted(), ["existing", "fork"])
 
         let forkedSession = try XCTUnwrap(cachedSessions.first { $0.sessionID == "fork" })
-        XCTAssertEqual(forkedSession.title, "Existing (fork)")
+        XCTAssertEqual(forkedSession.summary?.title, "Existing (fork)")
         XCTAssertEqual(forkedSession.cachedAt, secondCachedAt)
     }
 
@@ -617,7 +657,7 @@ final class CacheStoreTests: XCTestCase {
         try CacheStore.cacheBranchedFrom(link, session: SessionSummary(sessionId: "fresh-fork", title: "Plan (fork)"), serverURL: serverURL, in: context)
 
         XCTAssertEqual(try CacheStore.cachedBranchedFrom(serverURL: serverURL, sessionID: "fresh-fork", in: context), link)
-        XCTAssertEqual(try fetchCachedSessions(in: context).map(\.title), ["Plan (fork)"])
+        XCTAssertEqual(try fetchCachedSessions(in: context).map(\.summary?.title), ["Plan (fork)"])
     }
 
     func testCachedSessionsReturnsOnlyUnexpiredVisibleSessionsForServer() throws {

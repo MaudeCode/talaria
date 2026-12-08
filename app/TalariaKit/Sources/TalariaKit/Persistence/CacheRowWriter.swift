@@ -5,6 +5,7 @@ import Foundation
 struct CacheRowWriter<Row: AnyObject> {
     let row: Row
     var encoder = JSONEncoder()
+    var decoder = JSONDecoder()
     private(set) var changed = false
 
     mutating func set<Value: Equatable>(_ field: ReferenceWritableKeyPath<Row, Value>, _ value: Value) {
@@ -16,7 +17,7 @@ struct CacheRowWriter<Row: AnyObject> {
     /// Stores `value` as JSON, skipping the encode when the stored JSON already decodes to it.
     mutating func setJSON<Value: Codable & Equatable>(_ field: ReferenceWritableKeyPath<Row, Data?>, _ value: Value?) {
         guard let value else { return set(field, nil) }
-        if let data = row[keyPath: field], (try? JSONDecoder().decode(Value.self, from: data)) == value { return }
+        if let data = row[keyPath: field], (try? decoder.decode(Value.self, from: data)) == value { return }
         set(field, try? encoder.encode(value))
     }
 

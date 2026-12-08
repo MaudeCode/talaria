@@ -42,9 +42,9 @@ public enum CacheStore {
         )
 
         return try context.fetch(descriptor)
-            .filter { $0.transcriptOnly != true && $0.archived != true && $0.expiresAt > now }
+            .filter { $0.transcriptOnly != true && $0.expiresAt > now }
             .sorted { ($0.listPosition ?? .max) < ($1.listPosition ?? .max) }
-            .map(SessionSummary.init(cachedSession:))
+            .compactMap(\.summary)
     }
 
     @MainActor
@@ -519,61 +519,6 @@ public enum CacheStore {
         return try context.fetch(descriptor).first
     }
 
-}
-
-private extension SessionSummary {
-    init(cachedSession: CachedSession) {
-        sessionId = cachedSession.sessionID
-        title = cachedSession.title
-        searchTitle = nil
-        workspace = cachedSession.workspace
-        workspaceName = cachedSession.workspaceName
-        placeLabel = cachedSession.placeLabel
-        model = cachedSession.model
-        modelProvider = cachedSession.modelProvider
-        // Pairs with the live catalog only; the cached row has none (TAL-301).
-        modelOptionID = nil
-        messageCount = cachedSession.messageCount
-        createdAt = cachedSession.createdAt
-        updatedAt = cachedSession.updatedAt
-        lastMessageAt = cachedSession.lastMessageAt
-        sortTs = cachedSession.sortTs
-        pinned = cachedSession.pinned
-        archived = cachedSession.archived
-        sidebarGroup = cachedSession.sidebarGroup
-        projectId = cachedSession.projectId
-        projectName = nil
-        profile = cachedSession.profile
-        inputTokens = cachedSession.inputTokens
-        outputTokens = cachedSession.outputTokens
-        estimatedCost = cachedSession.estimatedCost
-        activeStreamId = cachedSession.activeStreamId
-        isStreaming = cachedSession.isStreaming
-        isCliSession = cachedSession.isCliSession
-        userMessageCount = cachedSession.userMessageCount
-        hasPendingUserMessage = cachedSession.hasPendingUserMessage
-        pendingStartedAt = cachedSession.pendingStartedAt
-        worktreePath = cachedSession.worktreePath
-        sourceTag = cachedSession.sourceTag
-        rawSource = cachedSession.rawSource
-        sessionSource = cachedSession.sessionSource
-        sourceLabel = cachedSession.sourceLabel
-        sourceKind = SessionSourceKind(serverValue: cachedSession.sourceKind)
-        parentSessionId = cachedSession.parentSessionId
-        relationshipType = cachedSession.relationshipType
-        readOnly = cachedSession.readOnly
-        canBranch = cachedSession.canBranch
-        accessProvisional = cachedSession.accessProvisional
-        canPin = cachedSession.canPin
-        canArchive = cachedSession.canArchive
-        canDelete = cachedSession.canDelete
-        canDuplicate = cachedSession.canDuplicate
-        matchType = nil
-        matchPreview = nil
-        matchMessageIdx = cachedSession.matchMessageIdx
-        // A prompt waiting on the user is live state; a cached row shows none.
-        attention = nil
-    }
 }
 
 private extension ChatMessage {

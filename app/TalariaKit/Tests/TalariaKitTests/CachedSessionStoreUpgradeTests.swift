@@ -2,10 +2,10 @@ import SwiftData
 import XCTest
 @testable import TalariaKit
 
-/// A cache store written before the row action gates (TAL-723) opens under the current model.
+/// A cache store written before the summary column (TAL-2959) opens under the current model.
 @MainActor
 final class CachedSessionStoreUpgradeTests: XCTestCase {
-    func testAStoreWrittenBeforeTheRowActionGatesOpensAndKeepsItsRows() throws {
+    func testAStoreWrittenBeforeTheSummaryColumnOpensHidesItsRowsAndRefills() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -15,15 +15,15 @@ final class CachedSessionStoreUpgradeTests: XCTestCase {
 
         do {
             let container = try ModelContainer(
-                for: PreRowActionGates.CachedSession.self, CachedMessage.self,
+                for: PreSummaryColumn.CachedSession.self, CachedMessage.self,
                 configurations: ModelConfiguration(url: storeURL, cloudKitDatabase: .none)
             )
             let context = ModelContext(container)
-            context.insert(PreRowActionGates.CachedSession(
+            context.insert(PreSummaryColumn.CachedSession(
                 cacheKey: CachedSession.cacheKey(serverURLString: serverURL.absoluteString, sessionID: "old"),
                 serverURLString: serverURL.absoluteString,
                 sessionID: "old",
-                title: "Cached before the gates",
+                title: "Cached before the summary column",
                 cachedAt: cachedAt
             ))
             try context.save()
@@ -34,24 +34,21 @@ final class CachedSessionStoreUpgradeTests: XCTestCase {
             configurations: ModelConfiguration(url: storeURL, cloudKitDatabase: .none)
         )
         let context = ModelContext(container)
-        let old = try XCTUnwrap(CacheStore.cachedSessions(serverURL: serverURL, in: context).first)
-        XCTAssertEqual(old.title, "Cached before the gates")
-        XCTAssertNil(old.canPin)
-        XCTAssertNil(old.canBranch)
+        XCTAssertEqual(try CacheStore.cachedSessions(serverURL: serverURL, in: context), [])
 
         try CacheStore.cacheSessions(
-            [SessionSummary(sessionId: "old", title: "Reloaded", canBranch: false, canPin: true, canArchive: true, canDelete: false, canDuplicate: true)],
+            [SessionSummary(sessionId: "old", title: "Reloaded", canPin: true)],
             serverURL: serverURL,
             in: context
         )
         let reloaded = try XCTUnwrap(CacheStore.cachedSessions(serverURL: serverURL, in: context).first)
+        XCTAssertEqual(reloaded.title, "Reloaded")
         XCTAssertEqual(reloaded.canPin, true)
-        XCTAssertEqual(reloaded.canBranch, false)
     }
 }
 
-/// `CachedSession` as main stored it before TAL-723; SwiftData names the entity after the bare class name.
-enum PreRowActionGates {
+/// `CachedSession` as main stored it before TAL-2959; SwiftData names the entity after the bare class name.
+enum PreSummaryColumn {
     @Model
     final class CachedSession {
         @Attribute(.unique) var cacheKey: String
@@ -60,6 +57,7 @@ enum PreRowActionGates {
         var title: String?
         var workspace: String?
         var workspaceName: String?
+        var placeLabel: String?
         var model: String?
         var modelProvider: String?
         var messageCount: Int?
@@ -69,6 +67,7 @@ enum PreRowActionGates {
         var sortTs: Double?
         var pinned: Bool?
         var archived: Bool?
+        var sidebarGroup: String?
         var projectId: String?
         var profile: String?
         var inputTokens: Int?
@@ -93,6 +92,21 @@ enum PreRowActionGates {
         var listPosition: Int?
         var branchedFromSessionID: String?
         var branchedFromTitle: String?
+        var canPin: Bool?
+        var canArchive: Bool?
+        var canDelete: Bool?
+        var canDuplicate: Bool?
+        var canBranch: Bool?
+        var accessProvisional: Bool?
+        var matchMessageIdx: Int?
+        var transcriptOnly: Bool?
+        var runStatusData: Data?
+        var ownerAttachmentData: Data?
+        var executionModeData: Data?
+        var recentMessagesOffset: Int?
+        var recentMessagesTruncated: Bool?
+        var recentMessagesCount: Int?
+        var recentMessagesExpiresAt: Date?
         var cachedAt: Date
         var expiresAt: Date
 

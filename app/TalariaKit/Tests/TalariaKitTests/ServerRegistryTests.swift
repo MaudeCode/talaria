@@ -350,28 +350,6 @@ final class ServerRegistryTests: XCTestCase {
 
     // MARK: - Migration + lifecycle through AuthManager
 
-    func testLegacyServerURLMigratesIntoRegistryOnLaunch() throws {
-        let keychain = InMemoryKeychainStore()
-        try keychain.save("https://legacy.test", forKey: .serverURL)
-        let defaults = UserDefaults.ephemeral()
-        defaults.set("Casey", forKey: SessionIdentitySettings.displayNameKey)
-        defaults.set("#34C759", forKey: HeaderLogoColor.storageKey)
-        let stamp = fixedDate
-        let registry = ServerRegistry(keychain: keychain, identityDefaults: defaults, now: { stamp })
-
-        // Constructing AuthManager runs restoreSavedServer() → the one-time migration.
-        _ = AuthManager(
-            keychain: keychain,
-            clientFactory: { _ in MockAuthAPIClient(authStatus: AuthStatusResponse(authEnabled: false, loggedIn: false)) },
-            cookieStorage: cookieStorage,
-            serverRegistry: registry
-        )
-
-        XCTAssertEqual(registry.activeServer?.id, "https://legacy.test")
-        XCTAssertEqual(registry.activeServer?.displayName, "Casey")
-        XCTAssertEqual(registry.activeServer?.headerLogoColorHex, "#34C759")
-    }
-
     func testNoSavedServerLeavesRegistryEmptyOnLaunch() {
         let keychain = InMemoryKeychainStore()
         let registry = ServerRegistry(keychain: keychain, identityDefaults: .ephemeral())
