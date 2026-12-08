@@ -302,6 +302,19 @@
       ],
       "message": "test-audit leak: never read or write the simulator-wide general pasteboard; record copies with recordCopies() and paste through the control's own seam, such as UIPasteControl.target.paste(itemProviders:) (docs/testing.md)"
     },
+    "leak-account-launch-files": {
+      "paths": [
+        "web/sidecar/tests/"
+      ],
+      "patterns": [
+        "\\benv\\s*=\\s*isolated_env\\("
+      ],
+      "nearby": {
+        "lines": 8,
+        "pattern": "\\b(?:get_launchd_plist_path|get_systemd_unit_path|_generated_launch_files|refresh_launch_files)\\("
+      },
+      "message": "test-audit leak: the Agent's launch-file paths follow pwd's account home, not HOME; run a launch-file proof under launch_file_env(...), which points pwd at the disposable home in every process (docs/testing.md)"
+    },
     "ready-send": {
       "paths": [
         "app/TalariaTests/"
