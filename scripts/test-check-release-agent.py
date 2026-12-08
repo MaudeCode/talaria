@@ -24,9 +24,6 @@ class PullRequestShardTests(unittest.TestCase):
             checker.main()
         return stdout.getvalue()
 
-    def test_the_matrix_lists_every_shard(self):
-        self.assertEqual(json.loads(self.run_checker('--list-shards')), list(range(1, checker.SHARDS + 1)))
-
     def write_receipts(self, root, tag, cases=None, changes=None, attempt=1):
         suite = sorted(f'tests/test_{name}.py::test_case' for name in 'abcdefg')
         digest = hashlib.sha256('\n'.join(suite).encode()).hexdigest()

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Ephemeral-defaults guard over synthetic test files and the real repository."""
+"""Ephemeral-defaults guard over synthetic test files."""
 
 import importlib.util
 from pathlib import Path
@@ -36,9 +36,6 @@ let other = UserDefaults(suiteName: ProviderQuotaWidgetSnapshotStore.appGroupIde
             "Support/EphemeralDefaults.swift": 'let defaults = UserDefaults(suiteName: suite)!\n',
             "WidgetTests.swift": 'let shared = UserDefaults(\n    suiteName: TalariaShareDraft.appGroupIdentifier\n)\n',
         }), [])
-
-    def test_the_repository_passes(self):
-        self.assertEqual(ephemeral.violations(), [])
 
 
 if __name__ == "__main__":

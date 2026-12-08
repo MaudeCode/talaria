@@ -9,8 +9,10 @@ export RUNNER_TEMP
 trap 'rm -rf "$RUNNER_TEMP"' EXIT
 
 # The command runs detached with its own arguments; wait prints its log and passes its status on.
-"$script" start passing bash -c 'sleep 1; echo "prepared $1"' _ "a simulator"
+# The command finishes only once the test lets it, after checking that nothing was printed before it finished.
+"$script" start passing bash -c 'until [[ -f "$2" ]]; do sleep 0.05; done; echo "prepared $1"' _ "a simulator" "$RUNNER_TEMP/go"
 expect_eq "$(cat "$RUNNER_TEMP/passing.log" 2>/dev/null)" ""
+: > "$RUNNER_TEMP/go"
 expect_eq "$("$script" wait passing)" "prepared a simulator"
 
 "$script" start failing bash -c 'echo broken; exit 3'

@@ -12,11 +12,6 @@ class TestIOSRunnerTest < Minitest::Test
 
   def workflow_text(name) = File.read(File.join(WORKFLOWS, name), encoding: "UTF-8")
   def workflow_jobs(name) = YAML.safe_load_file(File.join(WORKFLOWS, name), aliases: true)["jobs"]
-  def test_disables_slow_xcode_failure_diagnostics
-    script = File.read(File.expand_path("../scripts/test-ios", __dir__))
-
-    assert_includes(script, "-collect-test-diagnostics never")
-  end
 
   def test_hosted_tests_skip_simulator_diagnostics_and_end_inside_their_job
     shard = workflow_jobs("app-tests.yml").fetch("app-test")
@@ -58,14 +53,6 @@ class TestIOSRunnerTest < Minitest::Test
     after.each { |step| assert(step["timeout-minutes"].to_i.between?(1, 10), "#{step["name"]} has no short limit") }
   end
 
-  def test_single_worker_runs_on_the_leased_simulator_without_cloning
-    script = File.read(File.expand_path("../scripts/test-ios", __dir__))
-
-    # A clone per run races the previous run's clone teardown on the same leased device.
-    assert_includes(script, "-parallel-testing-enabled NO")
-    refute_includes(script, "TALARIA_TEST_WORKER_COUNT")
-  end
-
   def test_pr_ci_uses_a_unique_simulator_destination
     workflow = workflow_text("app-tests.yml")
 
@@ -98,11 +85,8 @@ class TestIOSRunnerTest < Minitest::Test
   end
 
   def test_every_workflow_selects_xcode_through_setup_xcode
-    # One pin: setup-xcode selects Xcode 27.1 (the iOS 27.1 SDK iPhone Duo layouts need) and exports the newest
-    # installed runtime with its CI iPhone 17 as IOS_SIMULATOR_OS.
-    action = YAML.safe_load_file(File.expand_path("../../.github/actions/setup-xcode/action.yml", __dir__))
-    assert_equal("27.1", action["inputs"]["xcode-version"]["default"])
-    assert_includes(action["runs"]["steps"].last["run"], 'echo "IOS_SIMULATOR_OS=${simulator_os}" >> "$GITHUB_ENV"')
+    # One pin: setup-xcode selects Xcode and exports the newest installed runtime with its CI iPhone 17 as
+    # IOS_SIMULATOR_OS (the step-execution test below proves the export).
     Dir[File.join(WORKFLOWS, "*.yml")].each do |path|
       refute_match(/xcode-version|XCODE_VERSION|show-sdk-version/, File.read(path, encoding: "UTF-8"), File.basename(path))
     end

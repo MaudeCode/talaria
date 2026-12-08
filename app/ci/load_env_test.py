@@ -32,13 +32,13 @@ class LoadEnvTests(unittest.TestCase):
     def tearDown(self):
         self.temporary_directory.cleanup()
 
-    def run_loader(self, *, environment=None, command=None):
+    def run_loader(self, *, environment=None):
         clean_environment = {
             "PATH": os.environ["PATH"],
             **(environment or {}),
         }
         return subprocess.run(
-            [self.root / "scripts" / "load-env", command or self.command],
+            [self.root / "scripts" / "load-env", self.command],
             cwd=self.root,
             env=clean_environment,
             capture_output=True,
@@ -109,19 +109,6 @@ class LoadEnvTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn(f"{malformed}:2", result.stderr)
         self.assertNotIn("secret-value", result.stderr)
-
-    def test_legacy_webui_file_remains_supported(self):
-        webui_command = self.command.with_name("webui-json")
-        self.command.rename(webui_command)
-        legacy = self.root / "legacy.env"
-        legacy.write_text("EXPLICIT=legacy\n")
-
-        values = self.values(
-            environment={"TALARIA_WEB_ENV_FILE": str(legacy)},
-            command=webui_command,
-        )
-
-        self.assertEqual(values["EXPLICIT"], "legacy")
 
 
 if __name__ == "__main__":

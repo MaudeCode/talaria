@@ -33,15 +33,14 @@ class AllowedTests(unittest.TestCase):
             "web/docs/images/ui-sessions.PNG",
             "evidence.pdf",
             "web/docs/evidence.avif",
+            # A folder merely named like a bundle suffix is not enough.
+            "docs/not-an.xcassets-folder/screenshot.png",
         ]:
             self.assertFalse(cci.allowed(path), path)
 
     def test_non_images_are_ignored(self):
         for path in ["web/docs/pr-media/2518/PR_BODY.md", "docs/validation/TAL-322/README.md", "web/static/dist/index.html"]:
             self.assertTrue(cci.allowed(path), path)
-
-    def test_a_folder_merely_named_like_a_bundle_suffix_is_not_enough(self):
-        self.assertFalse(cci.allowed("docs/not-an.xcassets-folder/screenshot.png"))
 
 
 if __name__ == "__main__":

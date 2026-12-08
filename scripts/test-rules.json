@@ -5,9 +5,13 @@
     "app/TalariaKit/Tests",
     "relay/tests",
     "web/packages",
-    "web/sidecar/tests"
+    "web/sidecar/tests",
+    "app/ci",
+    "releases",
+    "scripts",
+    "web/scripts"
   ],
-  "filePattern": "^(?:app/TalariaTests/.*\\.swift|app/TalariaKit/Tests/.*\\.swift|web/sidecar/tests/.*\\.py|relay/tests/.*\\.ts|web/packages/[^/]+/(?:e2e/.*|src/test/.*|src/.*\\.test|(?:vitest|playwright)\\.config)\\.tsx?)$",
+  "filePattern": "^(?:app/TalariaTests/.*\\.swift|app/TalariaKit/Tests/.*\\.swift|web/sidecar/tests/.*\\.py|relay/tests/.*\\.ts|web/packages/[^/]+/(?:e2e/.*|src/test/.*|src/.*\\.test|(?:vitest|playwright)\\.config)\\.tsx?|scripts/test-[^/]+\\.py|app/ci/[^/]+_test\\.(?:py|rb|sh)|web/scripts/(?:.*/)?test[^/]*\\.py|releases/test_[^/]+\\.py)$",
   "excludeFilePattern": "/node_modules/",
   "baseline": "scripts/test-rules-baseline.json",
   "rules": {
@@ -25,6 +29,16 @@
         "\\basyncio\\.sleep\\(\\s*(?!0\\s*\\))"
       ],
       "message": "test-audit clock: wait on the event or drive a controlled clock, never a fixed sleep (docs/testing.md)"
+    },
+    "clock-shell-sleep": {
+      "paths": [
+        "app/ci/"
+      ],
+      "excludeFilePattern": "^(?!.*_test\\.sh$)",
+      "patterns": [
+        "(?:^|[;'\\\"]|&&|\\|\\|)\\s*sleep\\s+[0-9.]"
+      ],
+      "message": "test-audit clock: poll the record the background process writes under the suite's shared deadline (wait_until in app/ci/test_assertions.sh), never a fixed sleep (docs/testing.md)"
     },
     "clock-elapsed": {
       "paths": [

@@ -52,13 +52,10 @@ def main():
         fail("usage: scripts/load-env <command> [argument ...]")
 
     repository_root = Path(__file__).resolve().parent.parent
-    command = Path(sys.argv[1])
     original_keys = set(os.environ)
     files = [repository_root / ".env", repository_root / ".env.local"]
 
     explicit_file = os.environ.get("TALARIA_ENV_FILE")
-    if not explicit_file and command.name == "webui-json":
-        explicit_file = os.environ.get("TALARIA_WEB_ENV_FILE")
     if explicit_file:
         files.append(Path(explicit_file).expanduser())
 

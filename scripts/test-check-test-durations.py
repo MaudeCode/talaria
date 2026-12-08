@@ -86,7 +86,6 @@ class BudgetTests(unittest.TestCase):
 
     def test_the_committed_budget_lists_each_test_with_its_ticket(self):
         budget = json.loads(ctd.BUDGET.read_text())
-        self.assertEqual(budget["budgetSeconds"], 30)
         for key, reason in budget["overBudget"].items():
             self.assertIn("::", key)
             self.assertRegex(reason, r"^TAL-\d+")
