@@ -50,21 +50,6 @@ final class ChatStreamCoordinatorTests: APIClientTestCase {
     }
 
     @MainActor
-    func testRefreshedTranscriptUsesServerPhaseWhileForegroundRunIsInactive() async throws {
-        let stream = CoordinatorSpySSEStreamingClient()
-        let manager = CoordinatorSpyLiveActivityManager()
-        let delegate = CoordinatorDelegateSpy()
-        delegate.serverTerminalState = "completed"
-        let coordinator = makeCoordinator(streamClient: stream, liveActivityManager: manager, delegate: delegate) { request in
-            apiTestJSONResponse(#"{"active":false,"activity_phase":"running"}"#, for: request)
-        }
-        coordinator.start(streamID: "parent")
-        await coordinator.refreshTranscriptIfCompleted(streamID: "parent")
-        XCTAssertTrue(manager.ends.isEmpty)
-        XCTAssertEqual(manager.updates.last, .promptSettled)
-    }
-
-    @MainActor
     func testRefreshedTranscriptAndCancellationUseSessionActivityPhase() {
         for phase in ["running", "waiting_for_approval", "waiting_for_input", "stale"] {
             let stream = CoordinatorSpySSEStreamingClient()
@@ -395,92 +380,6 @@ final class ChatStreamCoordinatorTests: APIClientTestCase {
         XCTAssertNil(coordinator.activeStreamID)
         XCTAssertEqual(liveActivityManager.ends.last?.status, .cancelled)
         XCTAssertTrue(delegate.completedNeedsTranscriptRefreshValues.isEmpty)
-    }
-
-    @MainActor
-    func testRefreshTranscriptIfCompletedWithoutAssistantKeepsWaitingWithoutEndingLiveActivity() async throws {
-        let streamClient = CoordinatorSpySSEStreamingClient()
-        let liveActivityManager = CoordinatorSpyLiveActivityManager()
-        let delegate = CoordinatorDelegateSpy()
-        delegate.serverTerminalState = nil
-        let coordinator = makeCoordinator(
-            streamClient: streamClient,
-            liveActivityManager: liveActivityManager,
-            delegate: delegate
-        ) { request in
-            XCTAssertEqual(request.url?.path, "/api/chat/stream/status")
-            return apiTestJSONResponse(#"{"active": false, "stream_id": "stream-123"}"#, for: request)
-        }
-
-        coordinator.start(streamID: "stream-123")
-
-        await coordinator.refreshTranscriptIfCompleted(streamID: "stream-123")
-
-        // The live SSE is still connected here, so the foreground safety net must
-        // keep waiting for the real completion rather than finalizing (#246). This
-        // is the deliberate counterpart to the reconnect-after-suspend fix.
-        XCTAssertEqual(coordinator.activeStreamID, "stream-123")
-        XCTAssertEqual(delegate.loadMessagesCount, 1)
-        XCTAssertTrue(liveActivityManager.ends.isEmpty)
-    }
-
-    @MainActor
-    func testRefreshTranscriptIfCompletedBailsWhenStreamReplacedDuringLoad() async throws {
-        let streamClient = CoordinatorSpySSEStreamingClient()
-        let liveActivityManager = CoordinatorSpyLiveActivityManager()
-        let delegate = CoordinatorDelegateSpy()
-        delegate.serverTerminalState = "completed"
-        let coordinator = makeCoordinator(
-            streamClient: streamClient,
-            liveActivityManager: liveActivityManager,
-            delegate: delegate
-        ) { request in
-            XCTAssertEqual(request.url?.path, "/api/chat/stream/status")
-            return apiTestJSONResponse(#"{"active": false, "stream_id": "stream-123"}"#, for: request)
-        }
-        // A newer run starts while the transcript reload is suspended.
-        delegate.onLoadMessages = {
-            coordinator.start(streamID: "stream-new")
-        }
-
-        coordinator.start(streamID: "stream-123")
-
-        await coordinator.refreshTranscriptIfCompleted(streamID: "stream-123")
-
-        // PR #266: the post-load guard must bail so the newer stream is neither
-        // finalized nor clobbered by the now-stale refresh.
-        XCTAssertEqual(coordinator.activeStreamID, "stream-new")
-        XCTAssertTrue(liveActivityManager.ends.isEmpty)
-    }
-
-    @MainActor
-    func testRefreshTranscriptIfCompletedSkipsFinalizeWhenRunCompletesDuringLoad() async throws {
-        let streamClient = CoordinatorSpySSEStreamingClient()
-        let liveActivityManager = CoordinatorSpyLiveActivityManager()
-        let delegate = CoordinatorDelegateSpy()
-        delegate.serverTerminalState = "completed"
-        let coordinator = makeCoordinator(
-            streamClient: streamClient,
-            liveActivityManager: liveActivityManager,
-            delegate: delegate
-        ) { request in
-            XCTAssertEqual(request.url?.path, "/api/chat/stream/status")
-            return apiTestJSONResponse(#"{"active": false, "stream_id": "stream-123"}"#, for: request)
-        }
-        // The live SSE delivers completion while the transcript reload is suspended.
-        delegate.onLoadMessages = {
-            streamClient.emit(.done(DoneStreamEvent()))
-        }
-
-        coordinator.start(streamID: "stream-123")
-
-        await coordinator.refreshTranscriptIfCompleted(streamID: "stream-123")
-
-        // PR #266 #2: only the live-SSE completion finalizes; the now-stale refresh
-        // must not finalize again (no double end / double finishStream). The run
-        // generation captured before the load changed, so the refresh bails.
-        XCTAssertEqual(liveActivityManager.ends.map(\.status), [.complete])
-        XCTAssertNil(coordinator.activeStreamID)
     }
 
     @MainActor

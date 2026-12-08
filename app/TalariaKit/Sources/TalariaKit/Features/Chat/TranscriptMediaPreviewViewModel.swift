@@ -108,10 +108,6 @@ public final class TranscriptMediaPreviewViewModel {
         }
     }
 
-    func originalImageData() async throws -> Data {
-        try await originalMediaData()
-    }
-
     func originalMediaData() async throws -> Data {
         if let originalData {
             return originalData

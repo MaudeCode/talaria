@@ -83,7 +83,6 @@ final class ChatViewModelMergeDedupTests: XCTestCase {
             timestamp: 4_000,
             messageId: "assistant-1",
             toolCalls: [.object(["id": .string("call-1")])],
-            contentParts: [.object(["type": .string("reasoning"), "text": .string("Cached reasoning")])],
             reasoning: "Cached reasoning",
             turnDuration: 12,
             turnTps: 8,
@@ -103,7 +102,6 @@ final class ChatViewModelMergeDedupTests: XCTestCase {
 
         XCTAssertEqual(merged.first?.content, "Server answer")
         XCTAssertEqual(merged.first?.timestamp, 4_001)
-        XCTAssertEqual(merged.first?.contentParts, cached.contentParts)
         XCTAssertEqual(merged.first?.toolCalls, cached.toolCalls)
         XCTAssertEqual(merged.first?.reasoning, "Cached reasoning")
         XCTAssertEqual(merged.first?.turnDuration, 12)

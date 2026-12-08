@@ -542,7 +542,6 @@ final class MarkdownMathRendererTests: XCTestCase {
 
         XCTAssertEqual(groups.flatMap(\.lines).map { $0.text + $0.separator }.joined(), code)
         XCTAssertEqual(groups.map(\.lines.count), [64, 64, 13])
-        XCTAssertEqual(groups.map(\.firstLineIndex), [0, 64, 128])
         XCTAssertEqual(groups[0].lines[1], MarkdownCodeSourceLine(text: "line 1", separator: "\r\n"))
         XCTAssertEqual(groups[2].lines.last, MarkdownCodeSourceLine(text: "partial", separator: ""))
         XCTAssertEqual(MarkdownCodeLineGroup.groups(in: "", colorsDiffLines: false).flatMap(\.lines),

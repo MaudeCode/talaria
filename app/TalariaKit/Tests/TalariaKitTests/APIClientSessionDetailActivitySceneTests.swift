@@ -29,11 +29,7 @@ func testSessionDecodesActivitySceneInOrder() async throws {
 
     let response = try await client.session(id: "abc123")
     let message = try XCTUnwrap(response.session?.messages?.first)
-    let timeline = AssistantActivityTimeline.persisted(
-        message: message,
-        reasoningGroups: [],
-        toolCallGroups: []
-    )
+    let timeline = try XCTUnwrap(AssistantActivityTimeline.authoritativeScene(message: message))
 
     XCTAssertEqual(timeline.rows.map(\.kind), ["prose", "reasoning", "tools", "prose"])
     XCTAssertEqual(timeline.rows.compactMap(\.text), ["Before tool.", "I should inspect now.", "After tool."])
@@ -43,27 +39,6 @@ func testSessionDecodesActivitySceneInOrder() async throws {
     XCTAssertEqual(reasoning.titles, ["Planning implementation"])
     XCTAssertEqual(timeline.toolCalls.map(\.id), ["call-1"])
     XCTAssertEqual(timeline.toolCalls.first?.preview, "contents")
-
-    let groupedTimeline = AssistantActivityTimeline.persisted(
-        assistantSegments: [
-            TranscriptAssistantSegment(
-                anchorID: "assistant-earlier",
-                message: ChatMessage(
-                    role: "assistant",
-                    content: "Duplicated outside the disclosure before this fix.",
-                    timestamp: nil,
-                    messageId: "assistant-earlier",
-                    reasoning: "Earlier reasoning."
-                )
-            ),
-            TranscriptAssistantSegment(anchorID: "assistant-1", message: message)
-        ],
-        reasoningGroups: [],
-        toolCallGroups: []
-    )
-    XCTAssertEqual(groupedTimeline.rows.map(\.kind), timeline.rows.map(\.kind))
-    XCTAssertEqual(groupedTimeline.rows.compactMap(\.text), timeline.rows.compactMap(\.text))
-    XCTAssertEqual(groupedTimeline.toolCalls.map(\.id), timeline.toolCalls.map(\.id))
 
     let completedTurn = try XCTUnwrap(CompletedAssistantTurn(rows: timeline.rows))
     XCTAssertEqual(completedTurn.workRows.map(\.kind), ["prose", "reasoning", "tools"])
@@ -136,7 +111,7 @@ func testActiveSteeringSceneKeepsPreSteerProseInTheFirstExpandedPhase() throws {
     XCTAssertEqual(turn.phases.first?.steeringAfter?.text, "Stop now")
 }
 
-func testContentPartsPreserveTextToolTextOrderAndOutputText() async throws {
+func testContentPartsDecodeTheirTextAsTheMessageContent() async throws {
     let client = makeClient { request in
         apiTestJSONResponse("""
         {
@@ -158,16 +133,7 @@ func testContentPartsPreserveTextToolTextOrderAndOutputText() async throws {
 
     let response = try await client.session(id: "abc123")
     let message = try XCTUnwrap(response.session?.messages?.first)
-    let timeline = AssistantActivityTimeline.persisted(
-        message: message,
-        reasoningGroups: [],
-        toolCallGroups: []
-    )
-
     XCTAssertEqual(message.content, "Before tool.It is 18C and sunny.")
-    XCTAssertEqual(timeline.rows.map(\.kind), ["prose", "tools", "prose"])
-    XCTAssertEqual(timeline.rows.compactMap(\.text), ["Before tool.", "It is 18C and sunny."])
-    XCTAssertEqual(timeline.toolCalls.first?.id, "call-1")
 
     // A tool part first keeps both parts, and only the text becomes the content.
     let decoder = JSONDecoder()
@@ -178,113 +144,6 @@ func testContentPartsPreserveTextToolTextOrderAndOutputText() async throws {
     """#.utf8))
     XCTAssertEqual(toolFirst.content, "File search finished.")
     XCTAssertEqual(toolFirst.contentParts?.count, 2)
-}
-
-func testContentPartsEndingInToolDoNotHideTrailingWorkAsFinalProse() throws {
-    let decoder = JSONDecoder()
-    decoder.keyDecodingStrategy = .convertFromSnakeCase
-    let message = try decoder.decode(ChatMessage.self, from: Data("""
-    {
-      "role": "assistant",
-      "message_id": "assistant-tool-tail",
-      "content": [
-        {"type":"text","text":"I will inspect it."},
-        {"type":"tool_use","id":"call-1","name":"terminal","input":{"command":"pwd"}}
-      ]
-    }
-    """.utf8))
-
-    let timeline = AssistantActivityTimeline.persisted(
-        message: message,
-        reasoningGroups: [],
-        toolCallGroups: []
-    )
-    let turn = try XCTUnwrap(CompletedAssistantTurn(rows: timeline.rows))
-
-    XCTAssertEqual(timeline.rows.map(\.kind), ["prose", "tools"])
-    XCTAssertEqual(turn.finalAnswer, "")
-    XCTAssertEqual(turn.workSegments, turn.segments)
-}
-
-func testCombinedFallbackAssistantRowsUseMessageScopedIDs() {
-    let timeline = AssistantActivityTimeline.persisted(
-        assistantSegments: [
-            TranscriptAssistantSegment(
-                anchorID: "assistant-1",
-                message: ChatMessage(
-                    role: "assistant",
-                    content: "First.",
-                    timestamp: nil,
-                    messageId: "assistant-1"
-                )
-            ),
-            TranscriptAssistantSegment(
-                anchorID: "assistant-2",
-                message: ChatMessage(
-                    role: "assistant",
-                    content: "Second.",
-                    timestamp: nil,
-                    messageId: "assistant-2"
-                )
-            )
-        ],
-        reasoningGroups: [],
-        toolCallGroups: []
-    )
-
-    XCTAssertEqual(timeline.rows.map(\.id), ["assistant-1:scene:final", "assistant-2:scene:final"])
-    XCTAssertEqual(Set(timeline.rows.map(\.id)).count, timeline.rows.count)
-}
-
-func testTurnFallbackKeepsEarlierSegmentsWhenFinalMessageUsesOutputText() {
-    let segments = [
-        TranscriptAssistantSegment(
-            anchorID: "assistant-work",
-            message: ChatMessage(
-                role: "assistant",
-                content: nil,
-                timestamp: 1,
-                messageId: "assistant-work",
-                contentParts: [
-                    .object([
-                        "type": .string("reasoning"),
-                        "text": .string("Inspect the workspace.")
-                    ]),
-                    .object([
-                        "type": .string("tool_use"),
-                        "id": .string("call-1"),
-                        "name": .string("terminal"),
-                        "input": .object(["command": .string("pwd")])
-                    ])
-                ]
-            )
-        ),
-        TranscriptAssistantSegment(
-            anchorID: "assistant-final",
-            message: ChatMessage(
-                role: "assistant",
-                content: "Finished.",
-                timestamp: 2,
-                messageId: "assistant-final",
-                contentParts: [
-                    .object([
-                        "type": .string("output_text"),
-                        "output_text": .string("Finished.")
-                    ])
-                ]
-            )
-        )
-    ]
-
-    let timeline = AssistantActivityTimeline.persisted(
-        assistantSegments: segments,
-        reasoningGroups: [],
-        toolCallGroups: []
-    )
-
-    XCTAssertEqual(timeline.rows.map(\.kind), ["reasoning", "tools", "prose"])
-    XCTAssertEqual(timeline.rows.compactMap(\.text), ["Inspect the workspace.", "Finished."])
-    XCTAssertEqual(timeline.toolCalls.map(\.id), ["call-1"])
 }
 
 func testActivitySceneUsesAuthoritativeFinalAnswerInsteadOfFlattenedContent() throws {
@@ -310,11 +169,7 @@ func testActivitySceneUsesAuthoritativeFinalAnswerInsteadOfFlattenedContent() th
     }
     """.utf8))
 
-    let timeline = AssistantActivityTimeline.persisted(
-        message: message,
-        reasoningGroups: [],
-        toolCallGroups: []
-    )
+    let timeline = try XCTUnwrap(AssistantActivityTimeline.authoritativeScene(message: message))
 
     XCTAssertEqual(message.content, "Progress update.Finished.")
     XCTAssertEqual(timeline.rows.compactMap(\.text), ["Progress update.", "Finished."])
@@ -375,11 +230,7 @@ func testActivitySceneDecodingKeepsValidRowsAroundMalformedFields() throws {
     XCTAssertEqual(message.activityScene?.activityRows?.first?.orderIndex, 1)
     XCTAssertEqual(message.turnDuration, 12.5)
     XCTAssertEqual(
-        AssistantActivityTimeline.persisted(
-            message: message,
-            reasoningGroups: [],
-            toolCallGroups: []
-        ).rows.map(\.kind),
+        AssistantActivityTimeline.authoritativeScene(message: message)?.rows.map(\.kind),
         ["reasoning", "tools", "prose"]
     )
 }
@@ -408,57 +259,6 @@ func testActivitySceneIgnoresEmptyTimestampedRowsWithoutTouchingAdjacentRows() t
     XCTAssertEqual(timeline.rows.map(\.kind), ["tools", "prose"])
     XCTAssertEqual(timeline.rows.first?.createdAt, 3)
     XCTAssertEqual(timeline.rows.last?.text, "Done.")
-}
-
-func testContentPartToolsUseResolvedResultsWithoutCompletingUnresolvedCalls() {
-    let message = ChatMessage(
-        role: "assistant",
-        content: nil,
-        timestamp: 1,
-        messageId: "assistant-tools",
-        contentParts: [
-            .object([
-                "type": .string("tool_use"),
-                "id": .string("call-failed"),
-                "name": .string("terminal"),
-                "input": .object(["command": .string("false")])
-            ]),
-            .object([
-                "type": .string("tool_use"),
-                "id": .string("call-pending"),
-                "name": .string("search_files"),
-                "input": .object(["pattern": .string("*.md")])
-            ])
-        ]
-    )
-    let resolvedGroups = [
-        ToolCallGroup(
-            id: "resolved",
-            anchorMessageID: "assistant-tools",
-            toolCalls: [
-                ToolCall(
-                    id: "call-failed",
-                    name: "terminal",
-                    preview: "Command failed",
-                    args: ["command": .string("false")],
-                    isError: true,
-                    isCompleted: true
-                )
-            ]
-        )
-    ]
-
-    let timeline = AssistantActivityTimeline.persisted(
-        message: message,
-        reasoningGroups: [],
-        toolCallGroups: resolvedGroups
-    )
-
-    XCTAssertEqual(timeline.toolCalls.map(\.id), ["call-failed", "call-pending"])
-    XCTAssertEqual(timeline.toolCalls.first?.preview, "Command failed")
-    XCTAssertEqual(timeline.toolCalls.first?.isError, true)
-    XCTAssertEqual(timeline.toolCalls.first?.isCompleted, true)
-    XCTAssertEqual(timeline.toolCalls.last?.isCompleted, false)
 }
 
 func testEmptyTerminalSceneStillCarriesTheServerOutcome() throws {
@@ -527,7 +327,7 @@ func testADelegationRowCarriesTheServersProgressForTheWorkItStarted() async thro
 
     let response = try await client.session(id: "abc123")
     let message = try XCTUnwrap(response.session?.messages?.first)
-    let calls = AssistantActivityTimeline.persisted(message: message, reasoningGroups: [], toolCallGroups: []).toolCalls
+    let calls = try XCTUnwrap(AssistantActivityTimeline.authoritativeScene(message: message)).toolCalls
     XCTAssertEqual(calls.first?.background, BackgroundLink(taskIds: ["call-1-1", "call-1-2"], status: .completed, agents: .init(total: 3, completed: 2, failed: 1, running: 0)))
     XCTAssertNil(calls.last?.background)
 }

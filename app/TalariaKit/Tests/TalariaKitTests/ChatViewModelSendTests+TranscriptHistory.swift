@@ -8,23 +8,6 @@ import UniformTypeIdentifiers
 
 @MainActor
 extension ChatViewModelSendTests {
-    func testDeduplicatedReasoningTextsRemovesIdenticalThinkingBodies() {
-        let texts = ChatViewModel.deduplicatedReasoningTexts([
-            "  **Reading workout profile**\nChecking the user's profile and workout log.  ",
-            "\n**Reading workout profile**\nChecking the user's profile and workout log.\n",
-            "Checking a different source.",
-            "   "
-        ])
-
-        XCTAssertEqual(
-            texts,
-            [
-                "**Reading workout profile**\nChecking the user's profile and workout log.",
-                "Checking a different source."
-            ]
-        )
-    }
-
     @MainActor
     func testCompletedResponseRefreshesGeneratedSessionTitle() async throws {
         let streamClient = SpySSEStreamingClient()

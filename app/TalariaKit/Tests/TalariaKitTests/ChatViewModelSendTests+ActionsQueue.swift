@@ -2381,7 +2381,7 @@ extension ChatViewModelSendTests {
           {"row_id":"tool:small","order_index":1,"role":"tool","tool":{"id":"small","name":"read_file","preview":null,"result":"short","raw_args":"{}","raw_result":"short","done":true,"is_error":false,"duration":null,"cost_usd":null}}
         ]}}
         """#.utf8))
-        let timeline = AssistantActivityTimeline.persisted(message: message, reasoningGroups: [], toolCallGroups: [])
+        let timeline = try XCTUnwrap(AssistantActivityTimeline.authoritativeScene(message: message))
         XCTAssertEqual(timeline.toolCalls.map(\.id), ["big", "small"])
         XCTAssertEqual(timeline.toolCalls.map(\.resultTruncated), [true, false])
         // TAL-2338: a scene row's raw view, as the server sent it.

@@ -326,40 +326,6 @@ public struct CompletedAssistantTurn: Equatable, Sendable {
 public struct AssistantActivityTimeline: Equatable, Sendable {
     public private(set) var rows: [AssistantActivityRow] = []
 
-    var persistedContentParts: [JSONValue] {
-        rows.flatMap { row -> [JSONValue] in
-            switch row.content {
-            case .prose(let text):
-                return [.object(["type": .string("text"), "text": .string(text)])]
-            case .reasoning(let reasoning):
-                var part: [String: JSONValue] = [
-                    "type": .string("reasoning"),
-                    "text": .string(reasoning.text)
-                ]
-                if !reasoning.titles.isEmpty {
-                    part["titles"] = .array(reasoning.titles.map(JSONValue.string))
-                }
-                return [.object(part)]
-            case .tools(let toolCalls):
-                return toolCalls.map { toolCall in
-                    var part: [String: JSONValue] = [
-                        "type": .string("assistant_activity_tool"),
-                        "id": .string(toolCall.id),
-                        "name": .string(toolCall.name ?? "tool"),
-                        "input": .object(toolCall.args ?? [:])
-                    ]
-                    if let preview = toolCall.preview { part["preview"] = .string(preview) }
-                    if let duration = toolCall.duration { part["duration"] = .number(duration) }
-                    if let isError = toolCall.isError { part["is_error"] = .bool(isError) }
-                    part["done"] = .bool(toolCall.isCompleted)
-                    return .object(part)
-                }
-            case .steering:
-                return []
-            }
-        }
-    }
-
     var reasoningText: String {
         rows.compactMap { row in
             guard case .reasoning(let reasoning) = row.content else { return nil }
@@ -450,19 +416,6 @@ public struct AssistantActivityTimeline: Equatable, Sendable {
         }
     }
 
-    func tool(at index: Int) -> ToolCall? {
-        guard index >= 0 else { return nil }
-        var currentIndex = 0
-        for row in rows {
-            guard case .tools(let toolCalls) = row.content else { continue }
-            if index < currentIndex + toolCalls.count {
-                return toolCalls[index - currentIndex]
-            }
-            currentIndex += toolCalls.count
-        }
-        return nil
-    }
-
     mutating func updateTool(at index: Int, _ update: (ToolCall) -> ToolCall) -> Bool {
         guard index >= 0 else { return false }
         var currentIndex = 0
@@ -488,74 +441,6 @@ public struct AssistantActivityTimeline: Equatable, Sendable {
         }
     }
 
-    static func persisted(
-        message: ChatMessage,
-        reasoningGroups: [ReasoningGroup],
-        toolCallGroups: [ToolCallGroup]
-    ) -> AssistantActivityTimeline {
-        if let timeline = authoritativeScene(message: message) {
-            return timeline
-        }
-
-        if let contentParts = message.contentParts, !contentParts.isEmpty {
-            var timeline = AssistantActivityTimeline()
-            for (index, part) in contentParts.enumerated() {
-                timeline.appendContentPart(part, sourceIndex: index)
-            }
-            if !timeline.rows.isEmpty {
-                timeline.enrichTools(from: toolCallGroups)
-                return timeline
-            }
-        }
-
-        var timeline = AssistantActivityTimeline()
-        for (index, group) in reasoningGroups.enumerated() {
-            let titles = !group.titles.isEmpty
-                ? group.titles
-                : (index == reasoningGroups.count - 1 ? message.reasoningTitles ?? [] : [])
-            timeline.appendReasoning(group.text, titles: titles, id: group.id)
-        }
-        for group in toolCallGroups {
-            for toolCall in group.toolCalls {
-                timeline.appendTool(toolCall, id: group.id)
-            }
-        }
-        timeline.appendFinalProseIfNeeded(message.content)
-        return timeline
-    }
-
-    static func persisted(
-        assistantSegments: [TranscriptAssistantSegment],
-        reasoningGroups: [ReasoningGroup],
-        toolCallGroups: [ToolCallGroup]
-    ) -> AssistantActivityTimeline {
-        guard let finalSegment = assistantSegments.last else { return AssistantActivityTimeline() }
-        if let timeline = authoritativeScene(message: finalSegment.message) {
-            return timeline
-        }
-
-        var timeline = AssistantActivityTimeline()
-
-        for segment in assistantSegments {
-            let segmentTimeline = persisted(
-                message: segment.message,
-                reasoningGroups: reasoningGroups.filter { $0.anchorMessageID == segment.anchorID },
-                toolCallGroups: toolCallGroups.filter { $0.anchorMessageID == segment.anchorID }
-            )
-            timeline.rows.append(contentsOf: segmentTimeline.rows.map { row in
-                AssistantActivityRow(
-                    id: "\(segment.anchorID):\(row.id)",
-                    content: row.content,
-                    createdAt: row.createdAt,
-                    isFinalAnswer: row.isFinalAnswer,
-                    display: row.display
-                )
-            })
-        }
-
-        return timeline
-    }
-
     public static func authoritativeScene(message: ChatMessage, earlierRows: [AssistantActivitySceneRow] = []) -> AssistantActivityTimeline? {
         guard let scene = message.activityScene,
               scene.version == "activity_scene_v1"
@@ -579,46 +464,6 @@ public struct AssistantActivityTimeline: Equatable, Sendable {
         }
         guard !timeline.rows.isEmpty else { return nil }
         return timeline
-    }
-
-    private mutating func enrichTools(from toolCallGroups: [ToolCallGroup]) {
-        let resolvedTools = toolCallGroups.flatMap(\.toolCalls)
-        guard !resolvedTools.isEmpty else { return }
-
-        for rowIndex in rows.indices {
-            guard case .tools(var toolCalls) = rows[rowIndex].content else { continue }
-            for toolIndex in toolCalls.indices {
-                let toolCall = toolCalls[toolIndex]
-                guard let resolved = resolvedTools.last(where: { $0.id == toolCall.id }) else { continue }
-                var enriched = ToolCall(
-                    id: toolCall.id,
-                    name: toolCall.name ?? resolved.name,
-                    preview: resolved.preview ?? toolCall.preview,
-                    args: toolCall.args ?? resolved.args,
-                    argsFields: toolCall.argsFields ?? resolved.argsFields,
-                    rawArgs: toolCall.rawArgs ?? resolved.rawArgs,
-                    rawResult: resolved.rawResult ?? toolCall.rawResult,
-                    kind: toolCall.kind ?? resolved.kind,
-                    verb: toolCall.verb ?? resolved.verb,
-                    app: toolCall.app ?? resolved.app,
-                    target: toolCall.target ?? resolved.target,
-                    resultView: resolved.resultView ?? toolCall.resultView,
-                    editDiff: resolved.editDiff ?? toolCall.editDiff,
-                    duration: resolved.duration ?? toolCall.duration,
-                    isError: resolved.isError ?? toolCall.isError,
-                    isCompleted: toolCall.isCompleted || resolved.isCompleted,
-                    startedAt: min(toolCall.startedAt, resolved.startedAt),
-                    isHidden: toolCall.isHidden,
-                    processID: toolCall.processID ?? resolved.processID
-                )
-                // TAL-2340: a running call keeps the server's start its timer counts from.
-                enriched.timerStart = toolCall.timerStart ?? resolved.timerStart
-                enriched.displayFlags = toolCall.displayFlags
-                enriched.screenAction = toolCall.screenAction
-                toolCalls[toolIndex] = enriched
-            }
-            rows[rowIndex].content = .tools(toolCalls)
-        }
     }
 
     private mutating func appendText(
@@ -693,64 +538,6 @@ public struct AssistantActivityTimeline: Equatable, Sendable {
         }
     }
 
-    private mutating func appendContentPart(_ part: JSONValue, sourceIndex: Int) {
-        if case .string(let text) = part {
-            appendProseIfPresent(text, id: "content:\(sourceIndex)")
-            return
-        }
-        guard case .object(let object) = part,
-              let type = Self.string(object["type"])
-        else { return }
-
-        switch type {
-        case "text", "input_text", "output_text":
-            appendProseIfPresent(
-                Self.string(object["text"])
-                    ?? Self.string(object["content"])
-                    ?? Self.string(object["input_text"])
-                    ?? Self.string(object["output_text"]),
-                id: "content:\(sourceIndex)"
-            )
-        case "thinking", "reasoning":
-            appendReasoningIfPresent(
-                Self.string(object["thinking"])
-                    ?? Self.string(object["reasoning"])
-                    ?? Self.string(object["text"])
-                    ?? Self.string(object["content"]),
-                titles: Self.strings(object["titles"]),
-                id: "content:\(sourceIndex)"
-            )
-        case "tool_use", "assistant_activity_tool":
-            if let toolCall = Self.toolCall(
-                object: object,
-                fallbackID: "content-tool:\(sourceIndex)",
-                status: Self.string(object["status"])
-            ) {
-                appendTool(toolCall, id: "content:\(sourceIndex)")
-            }
-        default:
-            break
-        }
-    }
-
-    private mutating func appendFinalProseIfNeeded(_ text: String?) {
-        guard let text = Self.nonEmpty(text) else { return }
-        let normalizedText = Self.normalized(text)
-        let alreadyPresentIndex = rows.lastIndex { row in
-            guard case .prose(let prose) = row.content else { return false }
-            return Self.normalized(prose) == normalizedText
-        }
-        if let alreadyPresentIndex {
-            rows[alreadyPresentIndex].isFinalAnswer = true
-        } else {
-            rows.append(AssistantActivityRow(
-                id: "scene:final",
-                content: .prose(text),
-                isFinalAnswer: true
-            ))
-        }
-    }
-
     @discardableResult
     private mutating func appendProseIfPresent(_ text: String?, id: String) -> Bool {
         guard let text = Self.nonEmpty(text) else { return false }
@@ -808,54 +595,6 @@ public struct AssistantActivityTimeline: Equatable, Sendable {
         return try? decoder.decode(BackgroundLink.self, from: data)
     }
 
-    private static func toolCall(
-        object: [String: JSONValue]?,
-        fallbackID: String,
-        status: String?
-    ) -> ToolCall? {
-        guard let object else { return nil }
-        let function = Self.object(object["function"])
-        let id = Self.nonEmpty(Self.string(object["id"]))
-            ?? Self.nonEmpty(Self.string(object["tid"]))
-            ?? Self.nonEmpty(Self.string(object["tool_call_id"]))
-            ?? Self.nonEmpty(Self.string(object["tool_use_id"]))
-            ?? fallbackID
-        let name = Self.nonEmpty(Self.string(object["name"]))
-            ?? Self.nonEmpty(Self.string(object["tool_name"]))
-            ?? Self.nonEmpty(Self.string(function?["name"]))
-            ?? "tool"
-        let preview = Self.nonEmpty(Self.string(object["snippet"]))
-            ?? Self.nonEmpty(Self.string(object["preview"]))
-            ?? Self.nonEmpty(Self.string(object["result"]))
-            ?? Self.nonEmpty(Self.string(object["output"]))
-        let args = Self.object(object["args"])
-            ?? Self.object(object["input"])
-            ?? Self.arguments(Self.string(function?["arguments"]))
-        let isError = Self.bool(object["is_error"]) ?? Self.bool(object["error"])
-        var call = ToolCall(
-            id: id,
-            name: name,
-            preview: preview,
-            args: args,
-            argsFields: ToolField.rows(object["args_fields"]),
-            rawArgs: Self.string(object["raw_args"]),
-            rawResult: Self.string(object["raw_result"]),
-            kind: ToolDisplayKind(serverValue: Self.string(object["kind"])),
-            verb: ToolVerb(serverValue: Self.string(object["verb"])),
-            app: ToolApp(object["app"]),
-            target: Self.string(object["target"]),
-            progress: ToolProgress(object["progress"]),
-            resultView: ToolResultView(object["result_view"]),
-            editDiff: ToolEditDiff(object["edit_diff"]),
-            duration: Self.number(object["duration"]),
-            isError: isError,
-            isCompleted: status == "completed" || Self.bool(object["done"]) == true,
-            isHidden: Self.bool(object["hidden"]) == true
-        )
-        call.displayFlags = ToolDisplayFlags(object)
-        return call
-    }
-
     private static func string(_ value: JSONValue?) -> String? {
         guard let value else { return nil }
         switch value {
@@ -872,14 +611,6 @@ public struct AssistantActivityTimeline: Equatable, Sendable {
     private static func object(_ value: JSONValue?) -> [String: JSONValue]? {
         guard case .object(let object) = value else { return nil }
         return object
-    }
-
-    private static func strings(_ value: JSONValue?) -> [String] {
-        guard case .array(let values) = value else { return [] }
-        return ReasoningTitleMetadata.normalize(values.compactMap { value in
-            guard case .string(let string) = value else { return nil }
-            return string
-        })
     }
 
     private static func bool(_ value: JSONValue?) -> Bool? {
@@ -899,22 +630,9 @@ public struct AssistantActivityTimeline: Equatable, Sendable {
         }
     }
 
-    private static func arguments(_ value: String?) -> [String: JSONValue]? {
-        guard let value,
-              let data = value.data(using: .utf8),
-              let decoded = try? JSONDecoder().decode(JSONValue.self, from: data),
-              case .object(let object) = decoded
-        else { return nil }
-        return object
-    }
-
     private static func nonEmpty(_ text: String?) -> String? {
         guard let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
         return text
-    }
-
-    private static func normalized(_ text: String) -> String {
-        text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }
 }
 

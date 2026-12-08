@@ -412,8 +412,7 @@ final class AgentLiveActivityManager: AgentLiveActivityManaging {
             guard state.isFinal == false else { return nil }
             // Skip a stream whose SSE is live in this process right now: the
             // foreground coordinator owns its completion and a transient server
-            // "inactive" must not let us finalize it early (mirrors the
-            // refreshTranscriptIfCompleted safety net). Cleared on suspend/end, so
+            // "inactive" must not let us finalize it early. Cleared on suspend/end, so
             // a genuinely stuck orphan is never excluded here. (PR #266 #3)
             guard streamID != activeConnectedStreamID else { return nil }
             return OrphanedLiveActivity(
