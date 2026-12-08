@@ -3,7 +3,9 @@
 
 Run: python3 scripts/test-check-test-durations.py
 """
+import contextlib
 import importlib.util
+import io
 import json
 import tempfile
 import unittest
@@ -42,11 +44,11 @@ BUDGET = {"budgetSeconds": 30, "overBudget": {
 
 
 class BudgetTests(unittest.TestCase):
-    def run_check(self, name, text):
+    def run_check(self, name, text, *options):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp, name)
             path.write_text(text)
-            return self.main([str(path)])
+            return self.main([*options, str(path)])
 
     def main(self, paths):
         with tempfile.TemporaryDirectory() as tmp:
@@ -72,6 +74,15 @@ class BudgetTests(unittest.TestCase):
     def test_a_report_with_no_test_cases_fails(self):
         self.assertEqual(self.run_check("junit.xml", "<testsuites/>"), 1)
         self.assertEqual(self.main([]), 1)
+
+    def test_slowest_lists_the_n_slowest_cases_without_judging_the_budget(self):
+        # The App hosted shards print this report beside the budget check, from the same xcresult JSON.
+        stdout = io.StringIO()
+        with contextlib.redirect_stdout(stdout):
+            status = self.run_check("tests.json", json.dumps(XCRESULT).replace('"{seconds}"', "31"), "--slowest", "2")
+        self.assertEqual(status, 0)
+        self.assertEqual(stdout.getvalue(), "Slowest test cases:\n  90.000s  ChatTests::testListed\n"
+                                            "  31.000s  ChatTests::testNew\n")
 
     def test_the_committed_budget_lists_each_test_with_its_ticket(self):
         budget = json.loads(ctd.BUDGET.read_text())

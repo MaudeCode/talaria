@@ -632,31 +632,7 @@ jobs:
             --path "${RESULT_BUNDLE_PATH}" \
             --compact > test-results.json
 
-          python3 - <<'PY' | tee slowest-tests.txt
-          import json
-
-          with open("test-results.json", encoding="utf-8") as results_file:
-              results = json.load(results_file)
-
-          tests = []
-
-          def visit(node, parents):
-              name = node.get("name", "<unnamed>")
-              node_type = node.get("nodeType")
-              path = [*parents, name]
-              duration = node.get("durationInSeconds")
-              if node_type == "Test Case" and isinstance(duration, (int, float)):
-                  tests.append((duration, " / ".join(path)))
-              for child in node.get("children", []):
-                  visit(child, path)
-
-          for root in results.get("testNodes", []):
-              visit(root, [])
-
-          print("Slowest test cases:")
-          for duration, name in sorted(tests, reverse=True)[:20]:
-              print(f"{duration:8.3f}s  {name}")
-          PY
+          python3 ../scripts/check-test-durations.py --slowest 20 test-results.json | tee slowest-tests.txt
 
           {
             echo ""
@@ -696,42 +672,10 @@ jobs:
 
   app-test-gate:
     # The suite's one result: every shard passed and every planned identifier ran exactly once, in its own shard, with
-    # nothing unplanned beside it. An explicit lane's gate is app-test-selected-gate, never this job.
-    name: App hosted tests
+    # nothing unplanned beside it. An explicit lane's result carries a name no full suite carries (TAL-2390).
+    name: ${{ inputs.hosted_lane == 'explicit' && 'App selected hosted tests' || 'App hosted tests' }}
     needs: [build-started, app-test]
-    if: inputs.mode == 'hosted' && inputs.hosted_lane == 'full'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ inputs.ref || github.sha }}
-          sparse-checkout: |
-            app/ci
-            scripts
-
-      - name: Download the test cases each shard ran
-        uses: actions/download-artifact@v8
-        with:
-          pattern: app-hosted-cases-*
-          merge-multiple: true
-          path: ${{ runner.temp }}/hosted-cases
-
-      - name: Require every planned identifier to run exactly once
-        env:
-          PLAN: ${{ needs.build-started.outputs.plan }}
-        run: |
-          set -euo pipefail
-          printf '%s' "${PLAN}" > "${RUNNER_TEMP}/shards.json"
-          ci/hosted-test-shard check "${RUNNER_TEMP}/shards.json" "${RUNNER_TEMP}/hosted-cases" | tee -a "${GITHUB_STEP_SUMMARY}"
-          ci/hosted-test-shard report "${RUNNER_TEMP}/shards.json" "${RUNNER_TEMP}/hosted-cases" | tee -a "${GITHUB_STEP_SUMMARY}"
-
-  app-test-selected-gate:
-    # An explicit hosted lane's one result, under a name no full suite carries: the same proof as app-test-gate for the
-    # identifiers its plan selected (TAL-2390).
-    name: App selected hosted tests
-    needs: [build-started, app-test]
-    if: inputs.mode == 'hosted' && inputs.hosted_lane == 'explicit'
+    if: inputs.mode == 'hosted' && (inputs.hosted_lane == 'full' || inputs.hosted_lane == 'explicit')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

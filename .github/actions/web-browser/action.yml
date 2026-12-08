@@ -15,17 +15,8 @@ inputs:
 runs:
   using: composite
   steps:
-    - name: Set up Node
-      uses: actions/setup-node@v7
-      with:
-        node-version-file: web/.nvmrc
-        cache: npm
-        cache-dependency-path: web/package-lock.json
-
-    - name: Clean install (workspace lockfile is authoritative)
-      shell: bash
-      working-directory: web
-      run: npm ci --no-audit --no-fund
+    - name: Set up the Web toolchain
+      uses: ./.github/actions/web-toolchain
 
     - name: Build contracts and server
       shell: bash

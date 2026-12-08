@@ -86,12 +86,22 @@ def published_releases():
             if release.get("draft") is False and release.get("published_at")]
 
 
+def latest_set(published):
+    """The source commit of the newest published release set, or None before bootstrap."""
+    sets = [release for release in published if re.fullmatch(r"release-set-[a-f0-9]{40}", release.get("tag_name", ""))]
+    return max(sets, key=lambda release: release["published_at"])["tag_name"].removeprefix("release-set-") if sets else None
+
+
+def latest(_args):
+    source = latest_set(published_releases())
+    if not source:
+        raise ValueError("no published release set to release after")
+    print(source)
+
+
 def require_latest_predecessor(previous):
     published = published_releases()
-    sets = [release for release in published if re.fullmatch(r"release-set-[a-f0-9]{40}", release.get("tag_name", ""))]
-    latest = max(sets, key=lambda release: release["published_at"]) if sets else None
-    expected = latest["tag_name"].removeprefix("release-set-") if latest else None
-    if (previous["releaseSet"] if previous else None) != expected:
+    if (previous["releaseSet"] if previous else None) != latest_set(published):
         raise ValueError("previous_release_set must identify the latest published release set; empty is valid only before bootstrap")
     return published
 
@@ -174,6 +184,7 @@ def main():
     previous_parser = commands.add_parser("previous")
     previous_parser.add_argument("source")
     previous_parser.add_argument("--output", type=Path, required=True)
+    commands.add_parser("latest", help="Print the source commit of the newest published release set.")
     resolve_parser = commands.add_parser("prepare")
     resolve_parser.add_argument("--request", type=Path, required=True)
     resolve_parser.add_argument("--previous", type=Path)
@@ -190,6 +201,8 @@ def main():
     args = parser.parse_args()
     if args.action == "previous":
         previous(args)
+    elif args.action == "latest":
+        latest(args)
     elif args.action == "prepare":
         prepare(args)
     else:

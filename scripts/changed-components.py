@@ -204,6 +204,10 @@ def path_suites(path):
         return WORKFLOWS["app-tests.yml"]  # The package tests' steps, called only from app-tests.yml.
     if path == ".github/actions/web-browser/action.yml":
         return {"web_frontend", "tooling"}  # The Playwright job's steps, called only from web-verify.yml.
+    if path == ".github/actions/web-toolchain/action.yml":
+        return WORKFLOWS["web-verify.yml"]  # Node and uv for web-verify.yml's jobs, the Playwright action and the canary.
+    if path == ".github/actions/release-node/action.yml":
+        return {"relay", "tooling"}  # Node and pnpm for Relay verification and the release builds.
     if path == ".github/actions/setup-bash/action.yml":
         return {"app", "app_tooling", "tooling"}  # bash 5 for the App's scripts in the macOS App and App tooling jobs.
     if path == ".github/actions/setup-xcode/action.yml":

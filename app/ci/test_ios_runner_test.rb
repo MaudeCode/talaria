@@ -423,13 +423,12 @@ class TestIOSRunnerTest < Minitest::Test
       assert_match(/-\$\{\{ matrix\.shard \}\}\z/, upload["with"]["name"], "shards overwrite each other's #{upload["name"]}")
     end
     # "App hosted tests" is the suite's one result: every shard passed and every planned
-    # identifier ran exactly once. A selected run's gate is its own job, "App selected hosted tests", with the same proof.
-    gates = jobs.values_at("app-test-gate", "app-test-selected-gate")
-    assert_equal([["App hosted tests", %w[build-started app-test], "inputs.mode == 'hosted' && inputs.hosted_lane == 'full'", "ubuntu-latest"],
-                  ["App selected hosted tests", %w[build-started app-test], "inputs.mode == 'hosted' && inputs.hosted_lane == 'explicit'", "ubuntu-latest"]],
-                 gates.map { |gate| gate.values_at("name", "needs", "if", "runs-on") })
-    assert_equal(*gates.map { |gate| gate["steps"] })
-    gate = gates.first
+    # identifier ran exactly once. A selected run's gate is the same job under its own name, "App selected hosted tests".
+    gate = jobs.fetch("app-test-gate")
+    assert_equal(["${{ inputs.hosted_lane == 'explicit' && 'App selected hosted tests' || 'App hosted tests' }}",
+                  %w[build-started app-test],
+                  "inputs.mode == 'hosted' && (inputs.hosted_lane == 'full' || inputs.hosted_lane == 'explicit')", "ubuntu-latest"],
+                 gate.values_at("name", "needs", "if", "runs-on"))
     assert_equal("app-hosted-cases-*", gate["steps"].find { |step| step["uses"].to_s.start_with?("actions/download-artifact@") }["with"]["pattern"])
     assert_includes(gate["steps"].last["run"], "set -euo pipefail")
     assert_includes(gate["steps"].last["run"], 'ci/hosted-test-shard check "${RUNNER_TEMP}/shards.json" "${RUNNER_TEMP}/hosted-cases"')

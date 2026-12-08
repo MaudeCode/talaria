@@ -153,7 +153,7 @@ def web_npm(plan, build, directory):
 
 
 def web(plan, build, directory, output):
-    """GHCR publication on the self-hosted pool, after `web_npm`: confirm the npm readback, then push the image."""
+    """GHCR publication in the web-publish job, after `web_npm`: confirm the npm readback, then push the image."""
     component = _web_component(plan, build)
     image = build["image"]
     tag = f"ghcr.io/maudecode/talaria-web:{component['tag']}"
