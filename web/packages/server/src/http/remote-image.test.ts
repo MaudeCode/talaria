@@ -1,6 +1,7 @@
 /** TAL-2199: the server relays only remote images it vouched for, over https, as an allowed image within a cap. */
 import { afterEach, describe, expect, it } from 'vitest'
 import { bootTestServer, type TestServer } from '../test/harness.js'
+import { withGlobalFetch } from '../test/logo-host.js'
 import { fetchRemoteImage, inlineRemoteImage, RemoteImageError, vouchRemoteImage } from './remote-image.js'
 
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47])
@@ -32,10 +33,10 @@ describe('fetchRemoteImage', () => {
   it('inlines a logo as a data URL once per URL, and an SVG among the logo types', async () => {
     let calls = 0
     const svg: typeof fetch = () => { calls += 1; return Promise.resolve(new Response('<svg/>', { headers: { 'content-type': 'image/svg+xml' } })) }
-    const twice = await Promise.all([inlineRemoteImage('https://logos.example/a.svg', svg), inlineRemoteImage('https://logos.example/a.svg', svg)])
+    const twice = await withGlobalFetch(() => Promise.all([inlineRemoteImage('https://logos.example/a.svg'), inlineRemoteImage('https://logos.example/a.svg')]), svg)
     expect(twice).toEqual(Array(2).fill(`data:image/svg+xml;base64,${Buffer.from('<svg/>').toString('base64')}`))
     expect(calls).toBe(1)
-    expect(await inlineRemoteImage('https://logos.example/big.png', () => Promise.resolve(png({ 'content-length': String(64 * 1024) })))).toBeNull()
+    expect(await withGlobalFetch(() => inlineRemoteImage('https://logos.example/big.png'), () => Promise.resolve(png({ 'content-length': String(64 * 1024) })))).toBeNull()
   })
 })
 

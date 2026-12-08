@@ -1,4 +1,7 @@
-import { afterEach, expect, it } from 'vitest'
+import { mkdtempSync, realpathSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, expect, it, onTestFinished } from 'vitest'
 import { bootTestServer, type TestServer } from '../test/harness.js'
 
 useJsonStorage()
@@ -180,22 +183,27 @@ it('reconciles restart and lost-ACK claims without replaying uncertain admission
   await documents.close()
 })
 
-it('keeps restricted workspace authority when a detached queue dispatches', async () => {
+it('refuses a detached queue card in a workspace only the server owner may use, without starting its turn', async () => {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), 'talaria-queue-home-')))
+  onTestFinished(() => { rmSync(home, { recursive: true, force: true }) })
   const sidecar = new FakeSidecar()
   sidecar.respond('chat.start', completed)
-  server = await bootTestServer({ sidecar, env: { TALARIA_WEB_PASSWORD: 'synthetic-password' } })
+  server = await bootTestServer({ sidecar, home, env: { TALARIA_WEB_PASSWORD: 'synthetic-password' } })
   const deps = server.deps
-  const session = await deps.sessionStore.newSession({ profile: 'default' })
+  // TAL-2200: `$HOME` is a workspace only the server owner may work in.
+  const session = await deps.sessionStore.newSession({ profile: 'default', workspace: home })
   const token = deps.auth.createSession({ authType: 'password', username: 'scoped-user', boundProfile: 'default' })
   const headers = { cookie: `${deps.auth.cookieName()}=${token}`, origin: server.base, 'X-Hermes-CSRF-Token': deps.auth.csrfTokenForSession(token)!, 'content-type': 'application/json' }
   const send = (path: string, body: unknown) => server!.get(path, { method: 'POST', headers, body: JSON.stringify(body) })
   const created = await send('/api/prompt-queues', { request_id: 'workspace-authority', cards: [{ session_id: session.session_id, project_id: null, text: 'Synthetic prompt' }] })
   expect(created.status).toBe(200)
   const run = await created.json() as PromptQueueRun
-  const authorize = vi.spyOn(deps.workspaces, 'resolveImplicitWithRecovery')
   expect((await send(`/api/prompt-queues/${run.id}/action`, { revision: run.revision, action: 'start' })).status).toBe(200)
   await deps.promptQueues.settled()
-  expect(authorize).toHaveBeenCalledWith(session.workspace, expect.any(Function), 'default', false)
+  const refused = ((await (await server.get('/api/prompt-queues', { headers })).json()) as { runs: PromptQueueRun[] }).runs[0]!
+  expect(refused).toMatchObject({ phase: 'refused', error: `Path is outside the allowed workspace roots: ${home}` })
+  expect(refused.cards[0]!.status).toBe('refused')
+  expect(sidecar.calls.filter((call) => call.method === 'chat.start')).toEqual([])
 })
 
 it('hides queues across authenticated owners and profiles', async () => {

@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { LiveActivityGroups } from './activity-groups.js'
 import { anchorActivitySceneTransportPreview, buildTurnScene } from './anchor.js'
-import { stubDisplaySettings } from './display-settings.js'
+import { stubDisplaySettings } from '../test/display-settings.js'
 
 type Json = Record<string, unknown>
 const call = (id: string, name: string, args: Json = {}) => ({ id, type: 'function', function: { name, arguments: JSON.stringify(args) } })

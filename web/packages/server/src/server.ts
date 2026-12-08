@@ -130,6 +130,8 @@ export async function startServer(app: App, config: ServerConfig, opts: StartSer
     const gatewayRestarts = settle('gateway restart', () => app.deps.gatewayRestarts.quiesce())
     // A retention sweep finishes its current file step before the process exits.
     const hygiene = settle('retention sweep', () => app.deps.hygiene.stop())
+    // TAL-2601: an owed post-update check runs `git fetch` in the Agent checkout; one left running holds its lock.
+    const updateCheck = settle('update check', () => app.deps.updates.settled())
     // Stop listening at once; an open stream still receives its run's last frames while the drain runs.
     const stopped = new Promise<void>((resolve) => { server.close(() => { resolve() }) })
     server.closeIdleConnections()
@@ -141,6 +143,7 @@ export async function startServer(app: App, config: ServerConfig, opts: StartSer
     await stopped
     await hygiene
     await gatewayRestarts
+    await updateCheck
     // Auth state is persisted write-behind: land pending session and login-attempt writes before the process exits.
     await settle('auth persistence', () => app.deps.auth.flushPersistence())
     await settle('state database', () => stopStateDbWorker())

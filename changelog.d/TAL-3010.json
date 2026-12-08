@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Stopping Talaria Web right after an update waits for its follow-up update check, so the next check does not find the Agent checkout still locked.",
+      "highlight": false,
+      "components": [
+        "web"
+      ]
+    }
+  ]
+}

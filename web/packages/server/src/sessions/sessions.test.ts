@@ -17,7 +17,7 @@ import { SidecarError } from '../sidecar/client.js'
 import { str } from '../util.js'
 import { diffHunks } from '../text/diff.js'
 import { rememberConnectorLogos } from './tool-display.js'
-import { LOGO_DATA_URL, logoFetch } from '../test/logo-host.js'
+import { LOGO_DATA_URL, withGlobalFetch } from '../test/logo-host.js'
 import { JsonJournalWriter as RunJournalWriter } from './storage/json-journal.js'
 import typedRows from '../test/fixtures/agent-typed-rows.json' with { type: 'json' }
 
@@ -3728,7 +3728,7 @@ describe('session detail ships Kanban rows (TAL-2327)', () => {
 
 describe('session detail names MCP and connector calls by app and action (TAL-2330)', () => {
   let s: TestServer
-  beforeAll(async () => { s = await bootTestServer(); await rememberConnectorLogos([{ slug: 'gmail', logo_url: 'https://logos.example/gmail.svg' }, { slug: 'notion', logo_url: null }], logoFetch) })
+  beforeAll(async () => { s = await bootTestServer(); await withGlobalFetch(() => rememberConnectorLogos([{ slug: 'gmail', logo_url: 'https://logos.example/gmail.svg' }, { slug: 'notion', logo_url: null }])) })
   afterAll(() => s.close())
 
   const fixturePath = join(import.meta.dirname, '../../../../../contracts/fixtures/web-session.json')

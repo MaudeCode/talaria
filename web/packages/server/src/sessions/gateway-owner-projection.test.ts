@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SessionEnvelopeSchema, ChatEventSchema, type GatewaySnapshot, type GatewaySessionResult } from '@maudecode/talaria-web-contracts'
 import type { StreamFrame } from '../sidecar/client.js'
-import { type TestServer, openStateDb } from '../test/harness.js'
+import { type SseFrame, type TestServer, openStateDb } from '../test/harness.js'
 import { FakeSidecar } from '../sidecar/fake.js'
 import { admission, attached, bootOwnerAttachment, fixture, ownerHelpers, sid, snapshot } from '../test/gateway-owner.js'
 import { GatewaySessions } from './gateway-sessions.js'
@@ -26,6 +26,18 @@ describe('canonical owner attachment', () => {
   beforeEach(async () => { ({ s, db, sidecar } = await bootOwnerAttachment()) })
   afterEach(async () => { db.close(); await s.close() })
   const { post, observeOwner, holdOwnerReceipt } = ownerHelpers(() => ({ s, sidecar }))
+  /** Opens the session list's event stream; `body` is the notification text of the first completion it carries. */
+  const completionNotice = async (): Promise<{ body: Promise<string | undefined> }> => {
+    let subscribed!: () => void
+    const ready = new Promise<void>((resolve) => { subscribed = resolve })
+    const audio = (frame: SseFrame) => (frame.data as { web_audio?: { notification?: { body: string } }[] }).web_audio ?? []
+    const frames = s.sse('/api/sessions/events', (frame) => {
+      if (frame.event === 'initial') subscribed()
+      return frame.event === 'sessions_changed' && audio(frame).length > 0
+    })
+    await ready
+    return { body: frames.then((read) => audio(read.at(-1)!)[0]?.notification?.body) }
+  }
 
   it('classifies an elapsed native cache deadline as cold in the public snapshot', async () => {
     sidecar.respond('gateway.session', () => attached(snapshot({ prompt_cache_warm_until: 1 })))
@@ -300,7 +312,7 @@ describe('canonical owner attachment', () => {
   })
 
   it('publishes a generic completion for a live owner-confirmed turn with no answer', async () => {
-    const changes = vi.spyOn(s.deps.events, 'publish')
+    const notice = await completionNotice()
     const prompt = admission()
     const watch = await observeOwner(snapshot({ running: true, pending: [prompt], messages: [
       { role: 'user', content: 'Previous prompt', message_id: 'previous' },
@@ -309,12 +321,11 @@ describe('canonical owner attachment', () => {
     ], message_count: 3 }))
     watch.finish()
     await watch.read
-    await vi.waitFor(() => { expect(changes.mock.calls.some(([reason]) => reason === 'web_completion')).toBe(true) })
-    expect(changes.mock.calls.find(([reason]) => reason === 'web_completion')?.[1]?.webAudio?.notification?.body).toBe('Completed')
+    expect(await notice.body).toBe('Completed')
   })
 
   it('quotes the native final answer when the completion frame windows out its prompt', async () => {
-    const changes = vi.spyOn(s.deps.events, 'publish')
+    const notice = await completionNotice()
     const prompt = admission()
     const user = { role: 'user', content: 'Run the checks', message_id: prompt.admission_id }
     const watch = await observeOwner(snapshot({ running: true, pending: [prompt], messages: [user], message_count: 1 }))
@@ -327,23 +338,21 @@ describe('canonical owner attachment', () => {
     watch.finish()
     const frames = await watch.read
     expect(frames.find(({ event }) => event === 'done')?.data).toMatchObject({ session: { _messages_offset: 1, _messages_truncated: true } })
-    await vi.waitFor(() => { expect(changes.mock.calls.some(([reason]) => reason === 'web_completion')).toBe(true) })
-    expect(changes.mock.calls.find(([reason]) => reason === 'web_completion')?.[1]?.webAudio?.notification?.body).toBe('All checks passed')
+    expect(await notice.body).toBe('All checks passed')
   })
 
   it('quotes the final answer of a chat whose rows come from its stored read (TAL-2817)', async () => {
-    const changes = vi.spyOn(s.deps.events, 'publish')
+    const notice = await completionNotice()
     const prompt = admission()
     const rows = [{ row_kind: 'message', role: 'user', text: prompt.text, row_id: 1 }, { row_kind: 'message', role: 'assistant', text: 'Stored answer', row_id: 2 }]
     const watch = await observeOwner(snapshot({ running: true, pending: [prompt], messages: rows, message_count: 2, stored_rows: true }))
     watch.finish()
     await watch.read
-    await vi.waitFor(() => { expect(changes.mock.calls.some(([reason]) => reason === 'web_completion')).toBe(true) })
-    expect(changes.mock.calls.find(([reason]) => reason === 'web_completion')?.[1]?.webAudio?.notification?.body).toBe('Stored answer')
+    expect(await notice.body).toBe('Stored answer')
   })
 
   it('keeps the native completion answer when the read already sees the next execution', async () => {
-    const changes = vi.spyOn(s.deps.events, 'publish')
+    const notice = await completionNotice()
     const prompt = admission()
     const messages = [
       { role: 'user', content: 'Current prompt', message_id: prompt.admission_id },
@@ -358,8 +367,7 @@ describe('canonical owner attachment', () => {
     ], message_count: 4 }, false, false)
     try { await vi.waitFor(() => { expect(receipt.requested).toBe(true) }) } finally { receipt.release() }
     await watch.read
-    await vi.waitFor(() => { expect(changes.mock.calls.some(([reason]) => reason === 'web_completion')).toBe(true) })
-    expect(changes.mock.calls.find(([reason]) => reason === 'web_completion')?.[1]?.webAudio?.notification?.body).toBe('Current answer with ghp_ab...6789')
+    expect(await notice.body).toBe('Current answer with ghp_ab...6789')
   })
 
   it.each(['failed', 'cancelled'])('keeps native %s completions quiet', async (outcome) => {

@@ -51,8 +51,9 @@ describe('cron store read cost (TAL-1716)', () => {
   const listCalls = (sidecar: FakeSidecar) => sidecar.calls.filter((call) => call.method === 'cron.list').map((call) => call.params as { profile_home: string; probe_store?: boolean })
 
   it('lists four visible stores concurrently and probes each at most once per five minutes', async () => {
-    vi.useFakeTimers({ toFake: ['Date'] })
+    let nowMs = 1_800_000_000_000
     const { service, sidecar, deps, homes } = setup()
+    deps.now = () => nowMs / 1000
     const four = { default: homes.default, research: homes.research, ops: `${homes.default}/profiles/ops`, media: `${homes.default}/profiles/media` }
     deps.profileNames = () => Promise.resolve(Object.keys(four).map((name) => ({ name, visible: true })))
     deps.profileHome = (name) => four[name as keyof typeof four]
@@ -61,19 +62,20 @@ describe('cron store read cost (TAL-1716)', () => {
     sidecar.respond('cron.list', ({ profile_home, probe_store }) => new Promise((resolve) => {
       held.push(() => { resolve({ jobs: [], ...(probe_store ? { store_health: profile_home === homes.default ? health : null } : {}) }) })
     }))
-    const release = async (count: number) => { await new Promise(setImmediate); expect(held).toHaveLength(count); for (const run of held.splice(0)) run() }
+    // All four are held at once: the listing is concurrent.
+    const release = async (count: number) => { await vi.waitFor(() => { expect(held).toHaveLength(count) }); for (const run of held.splice(0)) run() }
     const first = service.list('default', 'counted')
     await release(4)
     await expect(first).resolves.toMatchObject({ unwritable_stores: [{ profile: 'default', store: health.store }] })
     expect(listCalls(sidecar).filter((call) => call.probe_store)).toHaveLength(4)
 
-    vi.advanceTimersByTime(5 * 60_000 - 1)
+    nowMs += 5 * 60_000 - 1
     const memoized = service.list('default', 'counted')
     await release(4)
     await expect(memoized).resolves.toMatchObject({ unwritable_stores: [{ profile: 'default', store: health.store }] })
     expect(listCalls(sidecar).filter((call) => call.probe_store)).toHaveLength(4)
 
-    vi.advanceTimersByTime(1)
+    nowMs += 1
     const expired = service.list('default', 'counted')
     await release(4)
     await expired

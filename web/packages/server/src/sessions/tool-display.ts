@@ -115,10 +115,10 @@ function actionPhrase(tool: string, app = ''): string {
  */
 const connectorLogos = new Map<string, string | null>()
 /** Settles once every logo of this catalog read has its inline form (or none). */
-export function rememberConnectorLogos(catalog: readonly { slug: string; logo_url: string | null }[], fetchImpl?: typeof fetch): Promise<void> {
+export function rememberConnectorLogos(catalog: readonly { slug: string; logo_url: string | null }[]): Promise<void> {
   return Promise.all(catalog.map(async (row) => {
     if (!connectorLogos.has(row.slug)) connectorLogos.set(row.slug, null)
-    connectorLogos.set(row.slug, row.logo_url ? await inlineRemoteImage(row.logo_url, fetchImpl) : null)
+    connectorLogos.set(row.slug, row.logo_url ? await inlineRemoteImage(row.logo_url) : null)
   })).then(() => undefined)
 }
 /** A connector's logo as clients show it. */

@@ -68,20 +68,25 @@ describe('AgentBackups (TAL-2661)', () => {
 
   it('starts the next backup only after a cancelled one has stopped', async () => {
     const { b, root, sidecar } = setup()
-    let stopped: () => void = () => undefined
+    let firstStopped = false
+    let stop: () => void = () => undefined
     sidecar.respond('backup.create', (_params, _emit, opts) => new Promise((resolve) => {
-      opts.signal?.addEventListener('abort', () => { stopped = () => { resolve({ status: 'cancelled' }) } })
+      opts.signal?.addEventListener('abort', () => { stop = () => { firstStopped = true; resolve({ status: 'cancelled' }) } })
     }))
-    const calls = () => sidecar.calls.filter((c) => c.method === 'backup.create').length
     const first = b.start(root)
-    await vi.waitFor(() => { expect(calls()).toBe(1) })
+    await vi.waitFor(() => { expect(sidecar.calls.filter((c) => c.method === 'backup.create')).toHaveLength(1) })
     b.discard(first.id)
-    archives(sidecar)
+    // Recorded as the next command arrives: the cancelled one had stopped by then.
+    const firstStoppedAtNext: boolean[] = []
+    sidecar.respond('backup.create', (params) => {
+      firstStoppedAtNext.push(firstStopped)
+      writeFileSync(params.output, 'PK archive', { mode: 0o600 })
+      return { status: 'completed', size_bytes: 10, returncode: 0 }
+    })
     expect(b.start(root).state).toBe('running')
-    await new Promise((r) => setImmediate(r))
-    expect(calls()).toBe(1)
-    stopped()
-    await vi.waitFor(() => { expect([calls(), b.current()?.state]).toEqual([2, 'ready']) })
+    stop()
+    await vi.waitFor(() => { expect(b.current()?.state).toBe('ready') })
+    expect(firstStoppedAtNext).toEqual([true])
   })
 
   it('reports a failure without its secret and removes the failed run', async () => {

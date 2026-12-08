@@ -2182,15 +2182,17 @@ describe('settings, profiles, models, providers, reasoning, onboarding', () => {
     })
 
     it('TAL-2656: a create whose answer was lost after the home was made keeps the profile and warns, without a second create', async () => {
-      const call = vi.spyOn(sidecar, 'call')
-      // As `SidecarClient` after an exit: restarting, so every later call is refused until it is ready again.
-      const exit = (params: { name: string }) => { mkdirSync(home(params.name), { recursive: true }); sidecar.status = 'restarting'; throw new SidecarError('sidecar exited', { condition: 'sidecar_unavailable' }) }
+      // As `SidecarClient` after an exit: restarting, so every later call is refused until it is ready again. Like it, the
+      // fake gives up on a create the server set a deadline: one still provisioning must never be cut short.
+      const exit = (params: { name: string }, _emit: unknown, opts: { timeoutMs?: number }) => {
+        if (opts.timeoutMs !== 0) throw new SidecarError('sidecar call profiles.create timed out', { condition: 'sidecar_timeout' })
+        mkdirSync(home(params.name), { recursive: true }); sidecar.status = 'restarting'; throw new SidecarError('sidecar exited', { condition: 'sidecar_unavailable' })
+      }
       sidecar.respond('profiles.create', exit)
       const creates = () => sidecar.calls.filter((c) => c.method === 'profiles.create').length
       const before = creates()
       try {
         const res = await post(s, '/api/profile/create', { name: 'lost' })
-        expect(call.mock.calls.find(([method]) => method === 'profiles.create')?.[2], 'no client timeout cuts a create that is still provisioning short').toEqual({ timeoutMs: 0 })
         expect(res.status).toBe(200)
         const body = await json(res)
         expect((body.profile as Json).name).toBe('lost')
@@ -2207,7 +2209,6 @@ describe('settings, profiles, models, providers, reasoning, onboarding', () => {
         expect(creates() - before, 'neither the lost create nor its retry ran a second sidecar create').toBe(2)
       } finally {
         sidecar.status = 'ready'
-        call.mockRestore()
       }
       // Any other failure is the sidecar's answer, never a lost one, even with the home on disk.
       sidecar.respond('profiles.create', (params) => { mkdirSync(home(params.name), { recursive: true }); throw new SidecarError('disk full', { condition: 'sidecar_error' }) })

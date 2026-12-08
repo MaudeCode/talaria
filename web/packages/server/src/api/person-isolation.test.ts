@@ -3,17 +3,26 @@
  * identities against one disposable server; each sees only their own sessions, an unowned (legacy) session reaches
  * only an owner, and nothing a client sends can name a different person.
  */
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, onTestFinished } from 'vitest'
+import type { SidecarParams, SidecarResultInput } from '@maudecode/talaria-web-contracts'
+import type { SidecarReply } from '../sidecar/server-methods.js'
 import { FakeSidecar } from '../sidecar/fake.js'
 import { bootTestServer, type SseFrame, type TestServer } from '../test/harness.js'
+import { attached, bootOwnerAttachment, sid as ownedSid, snapshot } from '../test/gateway-owner.js'
 
 const ISSUER = 'https://identity.invalid'
 const OIDC_ENV = { TALARIA_WEB_OIDC_ISSUER: ISSUER, TALARIA_WEB_OIDC_CLIENT_ID: 'synthetic-client', TALARIA_WEB_OIDC_ALLOW_CLAIM: 'email_verified', TALARIA_WEB_OIDC_ALLOW_VALUES: 'true', TALARIA_WEB_OIDC_OWNER_CLAIM: 'groups', TALARIA_WEB_OIDC_OWNER_VALUES: 'admins' }
 
 interface Client { headers: Record<string, string>; cookie: string }
 interface AuthStatusBody { person_isolation?: { version: number; enabled: boolean }; person?: { id: string; display_name: string } | null }
+
+const turnResult = (params: SidecarParams<'chat.start'>): SidecarResultInput<'chat.start'> => ({
+  status: 'completed', messages: [...params.conversation_history, { role: 'user', content: params.user_message }, { role: 'assistant', content: 'answer' }], final_response: 'answer', error: null, failed: false, partial: false, compression_exhausted: false, tool_limit_reached: false, max_iterations_summary_request: '',
+  usage: { prompt_tokens: 1, completion_tokens: 1, cache_read_tokens: 0, cache_write_tokens: 0, estimated_cost_usd: 0 }, context: { context_length: 200000 }, model: 'test-model', provider: 'test', compressed: false, agent_session_id: 'synthetic', token_sent: true, pending_steer: '', live_tool_calls: [],
+})
 
 let s: TestServer | null = null
 afterEach(async () => { await s?.close(); s = null })
@@ -71,57 +80,91 @@ async function status(server: TestServer, client: Client): Promise<AuthStatusBod
 }
 
 describe('workspace authority from the request', () => {
-  it.each([false, true])('passes restricted authority with person isolation %s', async (isolation) => {
-    const server = await boot(isolation)
-    const client = signIn(server, 'alice')
-    const sid = await chat(server, client)
-    const lookup = vi.spyOn(server.deps.workspaces, 'resolveTrusted')
-    const add = vi.spyOn(server.deps.workspaces, 'validateToAdd')
-    const workspace = server.deps.config.defaultWorkspace
-    const created = await post(server, client, '/api/projects/create', { name: 'Project' })
-    expect(created.status).toBe(200)
-    const { project } = await created.json() as { project: { project_id: string } }
+  /** A server whose workspace rules see a disposable `$HOME`, which only the server owner may work in (TAL-2200). */
+  async function bootWithHome(isolation: boolean): Promise<{ server: TestServer; home: string }> {
+    const home = realpathSync(mkdtempSync(join(tmpdir(), 'talaria-person-home-')))
+    onTestFinished(() => { rmSync(home, { recursive: true, force: true }) })
+    s = await bootTestServer({
+      home,
+      env: { ...OIDC_ENV, ...(isolation ? { TALARIA_WEB_PERSON_ISOLATION: '1' } : {}) },
+      deps: (deps) => { deps.oidc.sessionBindingIsCurrent = () => Promise.resolve(true) },
+    })
+    return { server: s, home }
+  }
 
-    for (const [route, body] of [
-      ['/api/session/new', { workspace }],
-      ['/api/session/update', { session_id: sid, workspace }],
-      ['/api/projects/bind', { project_id: project.project_id, workspaces: [workspace] }],
-    ] as const) {
-      lookup.mockClear()
-      expect((await post(server, client, route, body)).status, route).toBe(200)
-      expect(lookup.mock.calls.some(([path, , serverOwner]) => path === workspace && !serverOwner), route).toBe(true)
+  it.each([false, true])('refuses `$HOME` as a workspace to a non-owner and accepts it from the owner, person isolation %s', async (isolation) => {
+    const { server, home } = await bootWithHome(isolation)
+    for (const owner of [false, true]) {
+      const client = signIn(server, owner ? 'olive' : 'alice', owner)
+      const sid = await chat(server, client)
+      const created = await post(server, client, '/api/projects/create', { name: 'Project' })
+      expect(created.status).toBe(200)
+      const { project } = await created.json() as { project: { project_id: string } }
+      for (const [route, body] of [
+        ['/api/session/new', { workspace: home }],
+        ['/api/session/update', { session_id: sid, workspace: home }],
+        ['/api/projects/bind', { project_id: project.project_id, workspaces: [home] }],
+        ['/api/workspaces/add', { path: home }],
+      ] as const) {
+        const response = await post(server, client, route, body)
+        expect(response.status, `${route} owner=${String(owner)}`).toBe(owner ? 200 : 400)
+        if (!owner) expect(await response.json(), route).toMatchObject({ error: `Path is outside the allowed workspace roots: ${home}` })
+      }
     }
-    await post(server, client, '/api/workspaces/add', { path: workspace })
-    expect(add.mock.calls.some(([path, , serverOwner]) => path === workspace && !serverOwner)).toBe(true)
   })
 
-  it.each(['safe', 'ignore_config'])('passes restricted authority for %s diagnostic creation', async (mode) => {
-    const server = await boot(true)
-    const client = signIn(server, 'alice')
-    const workspace = server.deps.config.defaultWorkspace
-    const resolve = vi.spyOn(server.deps.workspaces, 'resolveTrusted')
-    await post(server, client, '/api/session/new', { execution_mode: mode, workspace })
-    expect(resolve).toHaveBeenCalledWith(workspace, 'default', false)
+  it.each(['safe', 'ignore_config'])('refuses `$HOME` to a non-owner for %s diagnostic creation', async (mode) => {
+    const { server, home } = await bootWithHome(true)
+    const response = await post(server, signIn(server, 'alice'), '/api/session/new', { execution_mode: mode, workspace: home })
+    expect(response.status).toBe(400)
+    expect(await response.json()).toEqual({ error: `Path is outside the allowed workspace roots: ${home}` })
   })
 
-  it('passes restricted authority to native workspace mutations', async () => {
-    const server = await boot(true)
-    const client = signIn(server, 'alice')
-    const sid = await chat(server, client)
-    const owner = server.deps.sessions.owner!
-    const action = vi.spyOn(owner, 'action').mockRejectedValue(new Error('Synthetic native owner refusal'))
-    const body = { session_id: sid, action: 'mutate', request_id: 'workspace-change', expected_revision: 0, execution_generation: 0, operation: 'workspace', payload: { cwd: server.workspace } }
-    await post(server, client, '/api/chat/owner-action', body)
-    expect(action).toHaveBeenCalledWith(sid, expect.objectContaining(body), false)
+  it('refuses a native workspace mutation outside every allowed root to a non-owner and dispatches the owner\'s', async () => {
+    const home = realpathSync(mkdtempSync(join(tmpdir(), 'talaria-person-home-')))
+    onTestFinished(() => { rmSync(home, { recursive: true, force: true }) })
+    const outside = join(home, 'project')
+    mkdirSync(outside)
+    const attachment = await bootOwnerAttachment({ home, env: OIDC_ENV, deps: (deps) => { deps.oidc.sessionBindingIsCurrent = () => Promise.resolve(true) } })
+    s = attachment.s
+    onTestFinished(() => { attachment.db.close() })
+    attachment.sidecar.respond('gateway.session', () => attached(snapshot()))
+    const mutations = () => attachment.sidecar.calls.filter((call) => call.method === 'gateway.session' && (call.params as { action: string }).action === 'mutate').map((call) => (call.params as { payload: { cwd: string } }).payload.cwd)
+    const body = { session_id: ownedSid, action: 'mutate', request_id: 'workspace-change', expected_revision: 2, execution_generation: 1, operation: 'workspace', payload: { cwd: outside } }
+    const refused = await post(s, signIn(s, 'alice'), '/api/chat/owner-action', body)
+    expect(refused.status).toBe(400)
+    expect(await refused.json()).toMatchObject({ error: 'The workspace must be trusted before selecting it' })
+    expect(mutations()).toEqual([])
+    await post(s, signIn(s, 'olive', true), '/api/chat/owner-action', { ...body, request_id: 'owner-workspace-change' })
+    expect(mutations()).toEqual([outside])
   })
 
-  it.each([false, true])('records server-owner authority (%s) at ordinary chat admission', async (serverOwner) => {
-    const server = await boot(true, new FakeSidecar())
+  it.each([false, true])('lets an ordinary chat turn register a folder outside every root only for the server owner (%s)', async (serverOwner) => {
+    const home = realpathSync(mkdtempSync(join(tmpdir(), 'talaria-person-home-')))
+    onTestFinished(() => { rmSync(home, { recursive: true, force: true }) })
+    const outside = join(home, 'project')
+    mkdirSync(outside)
+    const sidecar = new FakeSidecar()
+    s = await bootTestServer({ sidecar, home, env: { ...OIDC_ENV, TALARIA_WEB_PERSON_ISOLATION: '1' }, deps: (deps) => { deps.oidc.sessionBindingIsCurrent = () => Promise.resolve(true) } })
+    const server = s
     const client = signIn(server, 'alice', serverOwner)
     const sid = await chat(server, client)
-    const start = vi.spyOn(server.deps.turns, 'start').mockRejectedValue(new Error('Synthetic turn refusal'))
-    await post(server, client, '/api/chat/start', { session_id: sid, message: 'Synthetic prompt' })
-    expect(start).toHaveBeenCalledWith(expect.objectContaining({ session_id: sid }), expect.objectContaining({ workspaceServerOwner: serverOwner }))
+    const before = await server.deps.workspaces.load('default')
+    // The Agent's workspace tool asks the server while the turn this request admitted is still running.
+    let added!: Promise<SidecarReply>
+    sidecar.respond('chat.start', (params) => {
+      added = sidecar.serverRequest('server.workspace_add', { caller_session_id: params.session_id, path: outside })
+      return added.then(() => turnResult(params))
+    })
+    const started = await post(server, client, '/api/chat/start', { session_id: sid, message: 'Synthetic prompt' })
+    expect(started.status).toBe(200)
+    await server.deps.turns.finished(((await started.json()) as { stream_id: string }).stream_id)
+    if (serverOwner) {
+      expect(await added).toMatchObject({ result: { ok: true, workspaces: expect.arrayContaining([expect.objectContaining({ path: outside })]) as unknown } })
+    } else {
+      expect(await added).toMatchObject({ error: { message: `Path is outside the allowed workspace roots: ${outside}` } })
+      expect(await server.deps.workspaces.load('default')).toEqual(before)
+    }
   })
 
   it('uses the last authorized workspace for an implicit new session', async () => {

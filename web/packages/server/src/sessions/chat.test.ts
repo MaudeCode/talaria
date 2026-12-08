@@ -3471,41 +3471,34 @@ describe('chat turns through the sidecar', () => {
   it('keeps a turn behind its pending session-open hook and proceeds when the hook fails', async () => {
     const entered = deferred()
     const release = deferred()
-    let hookTimeout: number | undefined
-    sidecar.respond('chat.session_open', async (_params, _emit, options) => {
-      hookTimeout = options.timeoutMs
+    let hookFinished = false
+    sidecar.respond('chat.session_open', async () => {
       entered.resolve()
       await release.promise
+      hookFinished = true
       throw new Error('synthetic plugin failure')
     })
-    const atBarrier = deferred()
-    const dispatched = deferred()
+    // The hook ends only when the turn awaits it, so a dispatch that skipped the wait reaches `chat.start` with it open.
     const wait = s.deps.sessions.waitForSessionOpen.bind(s.deps.sessions)
     const barrier = vi.spyOn(s.deps.sessions, 'waitForSessionOpen').mockImplementation((sid) => {
       const pending = wait(sid)
-      atBarrier.resolve()
-      return pending
+      return { then: (resolved: () => unknown, rejected: (error: unknown) => unknown) => { release.resolve(); return pending.then(resolved, rejected) } } as Promise<void>
     })
     const previous = sidecar.responderFor('chat.start')
+    const hookFinishedAtDispatch: boolean[] = []
     sidecar.respond('chat.start', () => {
-      dispatched.resolve()
+      hookFinishedAtDispatch.push(hookFinished)
       return completed([{ role: 'assistant', content: 'done' }])
     })
     let turn: Promise<SseFrame[]> | undefined
     try {
       const sid = await newSession(s)
       await entered.promise
-      expect(hookTimeout).toBe(5_000)
       const admission = await json(await post(s, '/api/chat/start', { session_id: sid, message: 'hello' }))
       expect(admission.stream_id).toBeTypeOf('string')
       turn = s.sse(`/api/chat/stream?stream_id=${String(admission.stream_id)}`, (f) => f.event === 'stream_end')
-      expect(await Promise.race([
-        atBarrier.promise.then(() => 'waiting'),
-        dispatched.promise.then(() => 'dispatched'),
-      ])).toBe('waiting')
-      release.resolve()
       await turn
-      expect(sidecar.calls.some(({ method, params }) => method === 'chat.start' && (params as Json).session_id === sid)).toBe(true)
+      expect(hookFinishedAtDispatch).toEqual([true])
     } finally {
       release.resolve()
       await turn

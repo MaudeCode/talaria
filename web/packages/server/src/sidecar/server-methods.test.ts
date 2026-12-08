@@ -1,7 +1,7 @@
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { RPC_ERROR_CODES, SIDECAR_SERVER_METHODS } from '@maudecode/talaria-web-contracts'
 import { SidecarClient } from './client.js'
 import { FakeSidecar } from './fake.js'
@@ -942,16 +942,22 @@ describe('server.project_*, workspace_*, profile_list, goal_get, goal_set (TAL-1
     expect(workspaces).toEqual({ result: await route('/api/workspaces') })
   })
 
-  it.each([false, true])('passes an authenticated agent turn’s server-owner authority (%s) to workspace registration', async (workspaceServerOwner) => {
+  it.each([false, true])('registers a folder outside every workspace root only for an authenticated server-owner turn (%s)', async (workspaceServerOwner) => {
     vi.spyOn(s.deps.auth, 'isAuthEnabled').mockResolvedValue(true)
-    const path = syntheticRepo()
+    const outside = realpathSync(mkdtempSync(join(tmpdir(), 'talaria-outside-roots-')))
+    onTestFinished(() => { rmSync(outside, { recursive: true, force: true }) })
     s.deps.registry.activeRuns.set('workspace-tool-run', {
       stream_id: 'workspace-tool-run', session_id: 'agentcaller', started_at: 1, phase: 'running',
       workspace: s.workspace, model: null, provider: null, ephemeral: false, workspaceServerOwner,
     })
-    const validate = vi.spyOn(s.deps.workspaces, 'validateToAdd')
-    await ask('server.workspace_add', { path, name: 'Synthetic' })
-    expect(validate).toHaveBeenCalledWith(path, 'default', workspaceServerOwner)
+    const before = await s.deps.workspaces.load('default')
+    const added = await ask('server.workspace_add', { path: outside, name: 'Synthetic' })
+    if (workspaceServerOwner) {
+      expect(added).toMatchObject({ result: { ok: true, workspaces: expect.arrayContaining([{ path: outside, name: 'Synthetic' }]) as unknown } })
+    } else {
+      expect(added).toMatchObject({ error: { message: `Path is outside the allowed workspace roots: ${outside}`, data: { condition: 'refused' } } })
+      expect(await s.deps.workspaces.load('default')).toEqual(before)
+    }
   })
 
   it('refuses an invalid workspace path with the route\'s own validation error', async () => {
