@@ -1,8 +1,7 @@
 /** TAL-1967: proposal routes. Approve applies through the route that owns the proposal's kind, as the approving owner. */
 import { call, implement } from '@orpc/server'
 import { proposalsContract } from '@maudecode/talaria-web-contracts'
-import { HttpError, type ApiContext } from './router.js'
-import { HttpFailure } from '../sessions/service.js'
+import { type ApiContext } from './router.js'
 import { mcpUpdateBody, type ProposalApply } from '../sessions/proposals.js'
 import type { RequestContext } from '../http/context.js'
 import { ensureTrustedAuthSession, sessionCanManageServer } from '../auth/gate.js'
@@ -11,13 +10,6 @@ import { settingsRouter } from './settings-router.js'
 import { automationRouter } from './automation-router.js'
 
 const os = implement(proposalsContract).$context<ApiContext>()
-
-async function run<T>(fn: () => Promise<T>): Promise<T> {
-  try { return await fn() } catch (error) {
-    if (error instanceof HttpFailure) throw new HttpError(error.status, error.message, error.extra)
-    throw error
-  }
-}
 
 const owner = async (ctx: RequestContext): Promise<boolean> => sessionCanManageServer(ctx, await ensureTrustedAuthSession(ctx))
 
@@ -55,7 +47,7 @@ const applyThrough = (ctx: RequestContext): ProposalApply => async (proposal) =>
 }
 
 export const proposalsRouter = os.router({ proposals: {
-  get: os.proposals.get.handler(({ input, context: { ctx } }) => run(async () => ctx.deps.proposals.get(input.proposal_id, await owner(ctx)))),
-  approve: os.proposals.approve.handler(({ input, context: { ctx } }) => run(async () => ctx.deps.proposals.approve(input.proposal_id, input.payload_hash, await owner(ctx), applyThrough(ctx)))),
-  reject: os.proposals.reject.handler(({ input, context: { ctx } }) => run(async () => ctx.deps.proposals.reject(input.proposal_id, await owner(ctx)))),
+  get: os.proposals.get.handler(async ({ input, context: { ctx } }) => ctx.deps.proposals.get(input.proposal_id, await owner(ctx))),
+  approve: os.proposals.approve.handler(async ({ input, context: { ctx } }) => ctx.deps.proposals.approve(input.proposal_id, input.payload_hash, await owner(ctx), applyThrough(ctx))),
+  reject: os.proposals.reject.handler(async ({ input, context: { ctx } }) => ctx.deps.proposals.reject(input.proposal_id, await owner(ctx))),
 } })

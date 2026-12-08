@@ -5,15 +5,14 @@ import { kanbanCall } from './automation-router.js'
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import { toolsContract, type GatewayLifecycle, type GatewayMode, type GatewayStatus, type PluginAutoUpdateView, type PluginIdleTaskView, type PluginOAuthClientView, type PluginSettingField, type SidecarMethodName, type SidecarParams, type SidecarResult } from '@maudecode/talaria-web-contracts'
-import { HttpError, requireFields, type ApiContext } from './router.js'
+import { home, HttpError, requireFields, type ApiContext } from './router.js'
 import { requestSessionIdGuard } from './session-visibility.js'
 import type { RequestContext } from '../http/context.js'
 import { clientStreamKey } from './sse-routes.js'
 import { activeProfileName, profilesMatch, ensureTrustedAuthSession, sessionCanManageServer, requestCanManageServer } from '../auth/gate.js'
-import { currentChatReadiness, HttpFailure } from '../sessions/service.js'
-import { SessionNotFound } from '../sessions/store.js'
+import { currentChatReadiness } from '../sessions/service.js'
 import { stateDbSessionReadAsync } from '../sessions/state-db.js'
-import { ConfigUnavailable, type Config, type Dict } from '../config/agent-config.js'
+import { type Config, type Dict } from '../config/agent-config.js'
 import { SidecarError } from '../sidecar/client.js'
 import { createPrompt, deletePrompt, externalNotesEnabled, loadPrompts, readMemory, requestPromptRefresh, writeMemory, previewMemoryCompaction, applyMemoryCompaction, type MemoryWriteDeps } from '../tools/memory.js'
 import { notesSources, notesSourcesFor, type NotesDeps } from '../tools/notes/registry.js'
@@ -41,7 +40,6 @@ import { EnvWriteError, loadEnvFile } from '../providers/env-file.js'
 import { loadGatewaySessionIdentityMap } from '../sessions/list.js'
 import { gitBadge } from '../workspace/git.js'
 import { sanitizeError } from '../workspace/media.js'
-import { MeshyError } from '../tools/meshy.js'
 import { dashboardScope } from '../tools/dashboard-plugins.js'
 import { cachedUpdateCheck, isWebChannel, normalizeWebChannel, updatesCheckView, type UpdateProgress, type WebChannel } from '../tools/updates.js'
 import { pyBool } from '../settings.js'
@@ -52,25 +50,6 @@ import { updateNotificationScope } from './notification-scope.js'
 
 const os = implement(toolsContract).$context<ApiContext>().use(requestSessionIdGuard)
 
-function failure(error: unknown): never {
-  if (error instanceof HttpError) throw error
-  if (error instanceof HttpFailure) throw new HttpError(error.status, error.message, error.extra)
-  if (error instanceof SessionNotFound) throw new HttpError(404, 'Session not found')
-  if (error instanceof ConfigUnavailable) throw new HttpError(503, error.message)
-  if (error instanceof SidecarError) throw new HttpError(error.condition === 'sidecar_unavailable' ? 503 : 500, error.message, { condition: error.condition })
-  throw error
-}
-
-/** Handler boundary: contract outputs are pinned loose objects (index signatures), so the concrete return type is erased here like the `as never` casts elsewhere. */
-async function run<T>(fn: () => Promise<T> | T): Promise<never> {
-  try {
-    return (await fn()) as never
-  } catch (error) {
-    return failure(error)
-  }
-}
-
-const home = (ctx: RequestContext): string => ctx.deps.profileHome(activeProfileName(ctx))
 /**
  * TAL-2717: the profile cookie is shared by every tab, so a page still showing another profile names the one its data came
  * from; a write naming a profile that is no longer active lands nowhere. Without `profile` (the App) the write goes as before.
@@ -83,12 +62,7 @@ function activeHome(ctx: RequestContext, profile: string | undefined): string {
 
 /** TAL-1514: Meshy work for the active profile, aborted when the request goes away. */
 function meshy<T>(ctx: RequestContext, fn: (signal: AbortSignal) => Promise<T>): Promise<never> {
-  return run(async () => {
-    try { return await untilClosed(ctx, fn) } catch (error) {
-      if (error instanceof MeshyError) throw new HttpFailure(error.status, error.message)
-      throw error
-    }
-  })
+  return untilClosed(ctx, fn) as Promise<never>
 }
 
 /** `fn` with a signal that aborts when the request goes away. */
@@ -138,16 +112,16 @@ function claimCommandSlots(ctx: RequestContext): (() => void) | null {
   return () => { releaseProfile(); releasePrincipal?.() }
 }
 
-/** A slash command's sidecar failure: `notFound` is 404, bad input 400, the rest as `failure` maps them. */
+/** A slash command's sidecar failure: `notFound` is 404, bad input 400, the rest as `httpError` maps them. */
 function commandFailure(error: unknown, notFound: string, message: string): never {
   if (error instanceof SidecarError && error.condition === notFound) throw new HttpError(404, message)
   return inputFailure(error)
 }
 
-/** A sidecar refusal of bad input is 400; the rest as `failure` maps them. */
+/** A sidecar refusal of bad input is 400; the rest as `httpError` maps them. */
 function inputFailure(error: unknown): never {
   if (error instanceof SidecarError && (error.condition === 'invalid_params' || error.code === -32602)) throw new HttpError(400, error.message)
-  return failure(error)
+  throw error
 }
 
 type ToolsetsCatalog = SidecarResult<'toolsets.catalog'>
@@ -589,14 +563,14 @@ function memoryWriteDeps(ctx: RequestContext, profileHome: string): MemoryWriteD
 
 export const toolsRouter = os.router({
   // TAL-2144: the menu's search and its Not available section, decided here so the client renders the rows as sent.
-  toolsetsCatalog: os.toolsetsCatalog.handler(({ input, context: { ctx } }) => run(async () => {
+  toolsetsCatalog: os.toolsetsCatalog.handler(async ({ input, context: { ctx } }) => {
     const catalog = await runningSidecar(ctx).call('toolsets.catalog', { profile_home: home(ctx), enabled_toolsets: input.toolsets })
     return catalogRows(catalog, input.q?.trim().toLowerCase())
-  })),
-  toolsetDefaults: os.toolsetDefaults.handler(({ context: { ctx } }) => run(async () => catalogRows(await runningSidecar(ctx).call('toolsets.defaults', { profile_home: home(ctx) })))),
+  }),
+  toolsetDefaults: os.toolsetDefaults.handler(async ({ context: { ctx } }) => catalogRows(await runningSidecar(ctx).call('toolsets.defaults', { profile_home: home(ctx) }))),
   // The sidecar applies the one toggle to the saved list with the Agent's own saver; holding the per-file lock makes that
   // read-modify-write atomic against every other config.yaml write, so two toggles never overwrite each other.
-  toolsetDefaultsSet: os.toolsetDefaultsSet.handler(({ input, context: { ctx } }) => run(async () => {
+  toolsetDefaultsSet: os.toolsetDefaultsSet.handler(async ({ input, context: { ctx } }) => {
     const profileHome = home(ctx)
     let saved: ToolsetsCatalog | undefined
     await ctx.deps.agentConfig.update(profileHome, async () => {
@@ -604,22 +578,22 @@ export const toolsRouter = os.router({
       return false
     })
     return catalogRows(saved!)
-  })),
+  }),
   skills: {
-    revisions: os.skills.revisions.handler(({ input, context: { ctx } }) => run(async () => {
+    revisions: os.skills.revisions.handler(async ({ input, context: { ctx } }) => {
       const history = await ctx.deps.skills.revisions(home(ctx), input)
       const redact = (text: string) => redactString(text, ctx.deps.sessions.deps.redactEnabled())
       return { ...history, revisions: history.revisions.map((row) => ({ ...row, actor: row.actor === null ? null : redact(row.actor) })),
         selected: history.selected && { ...history.selected, content: redact(history.selected.content) },
         comparison: history.comparison && { ...history.comparison, diff: redact(history.comparison.diff) } }
-    })),
-    replayPlan: os.skills.replayPlan.handler(({ input, context: { ctx } }) => run(() => ctx.deps.skillReplays.plan(home(ctx), input, replayRedact(ctx)))),
-    replays: os.skills.replays.handler(({ input, context: { ctx } }) => run(async () => ctx.deps.skillReplays.list(await replayScope(ctx), input.name, replayRedact(ctx)))),
-    replayStart: os.skills.replayStart.handler(({ input, context: { ctx } }) => run(async () => ctx.deps.skillReplays.start(await replayScope(ctx), home(ctx), input, replayRedact(ctx)))),
-    replayCancel: os.skills.replayCancel.handler(({ input, context: { ctx } }) => run(async () => ctx.deps.skillReplays.cancel(await replayScope(ctx), input.id, replayRedact(ctx)))),
-    list: os.skills.list.handler(({ input, context: { ctx } }) => run(async () => ({ ...skillListing(await ctx.deps.skills.list(home(ctx)), input.q, str(input.category).trim()), profile: activeProfileName(ctx) }))),
-    usage: os.skills.usage.handler(({ context: { ctx } }) => run(() => ctx.deps.skills.usage(home(ctx)) as Promise<never>)),
-    content: os.skills.content.handler(({ input, context: { ctx } }) => run(async () => {
+    }),
+    replayPlan: os.skills.replayPlan.handler(({ input, context: { ctx } }) => ctx.deps.skillReplays.plan(home(ctx), input, replayRedact(ctx))),
+    replays: os.skills.replays.handler(async ({ input, context: { ctx } }) => ctx.deps.skillReplays.list(await replayScope(ctx), input.name, replayRedact(ctx))),
+    replayStart: os.skills.replayStart.handler(async ({ input, context: { ctx } }) => ctx.deps.skillReplays.start(await replayScope(ctx), home(ctx), input, replayRedact(ctx))),
+    replayCancel: os.skills.replayCancel.handler(async ({ input, context: { ctx } }) => ctx.deps.skillReplays.cancel(await replayScope(ctx), input.id, replayRedact(ctx))),
+    list: os.skills.list.handler(async ({ input, context: { ctx } }) => ({ ...skillListing(await ctx.deps.skills.list(home(ctx)), input.q, str(input.category).trim()), profile: activeProfileName(ctx) })),
+    usage: os.skills.usage.handler(({ context: { ctx } }) => ctx.deps.skills.usage(home(ctx)) as Promise<never>),
+    content: os.skills.content.handler(async ({ input, context: { ctx } }) => {
       const name = str(input.name)
       if (!name) throw new HttpError(400, 'name required')
       const file = str(input.file)
@@ -630,38 +604,38 @@ export const toolsRouter = os.router({
       const data = await ctx.deps.skills.view(home(ctx), name)
       if (fence !== null && data.success === true) await ctx.deps.sessions.recordSkillUse(sid, [data.name], { generation: fence })
       return data
-    })),
-    save: os.skills.save.handler(({ input, context: { ctx } }) => run(() => {
+    }),
+    save: os.skills.save.handler(({ input, context: { ctx } }) => {
       requireFields(input, 'name', 'content')
       return ctx.deps.skills.save(activeHome(ctx, input.profile), str(input.name), str(input.content), str(input.category))
-    })),
-    delete: os.skills.delete.handler(({ input, context: { ctx } }) => run(() => {
+    }),
+    delete: os.skills.delete.handler(({ input, context: { ctx } }) => {
       if (input.name === undefined) throw new HttpError(400, 'Missing required field(s): name')
       return ctx.deps.skills.delete(activeHome(ctx, input.profile), str(input.name))
-    })),
-    toggle: os.skills.toggle.handler(({ input, context: { ctx } }) => run(() => {
+    }),
+    toggle: os.skills.toggle.handler(({ input, context: { ctx } }) => {
       if (input.name === undefined || input.enabled === undefined) throw new HttpError(400, 'Missing required field(s): name, enabled')
       return ctx.deps.skills.toggle(activeHome(ctx, input.profile), str(input.name).trim(), pyBool(input.enabled))
-    })),
-    lock: os.skills.lock.handler(({ input, context: { ctx } }) => run(() => ctx.deps.skills.setLocked(activeHome(ctx, input.profile), input.name, input.locked))),
+    }),
+    lock: os.skills.lock.handler(({ input, context: { ctx } }) => ctx.deps.skills.setLocked(activeHome(ctx, input.profile), input.name, input.locked)),
   },
   memory: {
-    compactionPreview: os.memory.compactionPreview.handler(({ input, context: { ctx } }) => run(async () => {
+    compactionPreview: os.memory.compactionPreview.handler(async ({ input, context: { ctx } }) => {
       const profileHome = home(ctx)
       return previewMemoryCompaction(profileHome, await ctx.deps.agentConfig.read(profileHome), input.section, input.revision, {
         ...memoryWriteDeps(ctx, profileHome), now: ctx.deps.nowSeconds,
         complete: (messages) => runningSidecar(ctx).call('aux.complete', { profile_home: profileHome, task: 'compression', messages, main_fallback: false, max_tokens: 4096, temperature: 0.2 }, { timeoutMs: 60_000 }),
       })
-    })),
-    compactionApply: os.memory.compactionApply.handler(({ input, context: { ctx } }) => run(async () => {
+    }),
+    compactionApply: os.memory.compactionApply.handler(async ({ input, context: { ctx } }) => {
       const profileHome = home(ctx)
       return applyMemoryCompaction(profileHome, await ctx.deps.agentConfig.read(profileHome), input.receipt, { ...memoryWriteDeps(ctx, profileHome), now: ctx.deps.nowSeconds })
-    })),
-    get: os.memory.get.handler(({ input, context: { ctx } }) => run(async () => {
+    }),
+    get: os.memory.get.handler(async ({ input, context: { ctx } }) => {
       const config = await ctx.deps.agentConfig.read(home(ctx))
       return { ...await readMemory(home(ctx), config, (await memoryWorkspace(ctx, str(input.session_id), str(input.workspace))), ctx.deps.config.env, ctx.deps.sessions.deps.redactEnabled(), ctx.deps.auth.signingKey(), ctx.deps.git), profile: activeProfileName(ctx) } as never
-    })),
-    write: os.memory.write.handler(({ input, context: { ctx } }) => run(async () => {
+    }),
+    write: os.memory.write.handler(async ({ input, context: { ctx } }) => {
       const section = input.section ?? input.target
       if (section === undefined || input.content === undefined) throw new HttpError(400, 'Missing required field(s): section, content')
       const profileHome = activeHome(ctx, input.profile)
@@ -669,39 +643,39 @@ export const toolsRouter = os.router({
       // Only SOUL.md: a session's MEMORY.md and USER.md snapshot is frozen by design.
       if (saved.section === 'soul') await requestPromptRefresh(ctx.deps.sidecar(), profileHome, ctx.deps.log)
       return saved
-    })),
+    }),
   },
   pendingWrites: {
-    list: os.pendingWrites.list.handler(({ input, context: { ctx } }) => run(async () => {
+    list: os.pendingWrites.list.handler(async ({ input, context: { ctx } }) => {
       // Without the Agent nothing can be reviewed, so the page shows no panel (the Agent's own status reports it down).
       const sidecar = ctx.deps.sidecar()
       const { enabled, items } = sidecar ? await sidecar.call('write_approval.pending', { profile_home: home(ctx), kind: input.kind }) : { enabled: false, items: [] }
       const redact = (text: string): string => redactString(text, ctx.deps.sessions.deps.redactEnabled())
       // Display text is redacted like the memory page; `revision` stays the sidecar's hash of the raw diff it rechecks.
       return { kind: input.kind, visible: items.length > 0, enabled, items: items.map((item) => ({ ...item, summary: redact(item.summary), diff: redact(item.diff) })) }
-    })),
-    approve: os.pendingWrites.approve.handler(({ input, context: { ctx } }) => run(() => reviewPendingWrites(ctx, 'approve', input))),
-    reject: os.pendingWrites.reject.handler(({ input, context: { ctx } }) => run(() => reviewPendingWrites(ctx, 'reject', input))),
+    }),
+    approve: os.pendingWrites.approve.handler(({ input, context: { ctx } }) => reviewPendingWrites(ctx, 'approve', input)),
+    reject: os.pendingWrites.reject.handler(({ input, context: { ctx } }) => reviewPendingWrites(ctx, 'reject', input)),
   },
   prompts: {
-    list: os.prompts.list.handler(({ context: { ctx } }) => run(() => ({ prompts: loadPrompts(home(ctx)) }))),
-    create: os.prompts.create.handler(({ input, context: { ctx } }) => run(() => ({ ok: true as const, prompt: createPrompt(home(ctx), str(input.text), str(input.label), ctx.deps.nowSeconds()) }))),
-    delete: os.prompts.delete.handler(({ input, context: { ctx } }) => run(() => { deletePrompt(home(ctx), str(input.id).trim()); return { ok: true as const } })),
+    list: os.prompts.list.handler(({ context: { ctx } }) => ({ prompts: loadPrompts(home(ctx)) }) as never),
+    create: os.prompts.create.handler(({ input, context: { ctx } }) => ({ ok: true as const, prompt: createPrompt(home(ctx), str(input.text), str(input.label), ctx.deps.nowSeconds()) }) as never),
+    delete: os.prompts.delete.handler(({ input, context: { ctx } }) => { deletePrompt(home(ctx), str(input.id).trim()); return { ok: true as const } }),
   },
   commands: {
-    list: os.commands.list.handler(({ input, context: { ctx } }) => run(async () => {
+    list: os.commands.list.handler(async ({ input, context: { ctx } }) => {
       const commands = commandCatalog((await sessionAgentCommands(ctx, input.session_id)) ?? [], await sessionCanManageServer(ctx, await ensureTrustedAuthSession(ctx)))
       return { commands: input.prefix === undefined && input.client === undefined ? commands : suggestCommands(commands, input.prefix ?? '', input.client) }
-    })),
+    }),
     // TAL-1927: plain text needs neither the registry nor the owner check; the request guard already checked `session_id`.
-    classify: os.commands.classify.handler(({ input, context: { ctx } }) => run(async () => {
+    classify: os.commands.classify.handler(async ({ input, context: { ctx } }) => {
       if (!commandToken(input.text)) return { kind: 'text' as const }
       const owner = await sessionCanManageServer(ctx, await ensureTrustedAuthSession(ctx))
       const decision = classifyCommand(input.text, await sessionAgentCommands(ctx, input.session_id), { owner, client: 'web' })
       if (!decision) throw new HttpError(503, COMMAND_REGISTRY_UNAVAILABLE)
       return decision
-    })),
-    exec: os.commands.exec.handler(({ input, signal, context: { ctx } }) => run(async () => {
+    }),
+    exec: os.commands.exec.handler(async ({ input, signal, context: { ctx } }) => {
       const typed = str(input.command).trim()
       if (!typed) throw new HttpError(400, 'command is required')
       // TAL-1577: a catalog's generated `_`/`-` alias runs as the command it names; only a name with a separator can be one.
@@ -774,16 +748,16 @@ export const toolsRouter = os.router({
         for (const id of prompts) ctx.deps.pending.resolveClarify(sessionId, id)
       }
       return settled(output)
-    })),
-    bundles: os.commands.bundles.handler(({ context: { ctx } }) => run(async () => {
+    }),
+    bundles: os.commands.bundles.handler(async ({ context: { ctx } }) => {
       const sidecar = ctx.deps.sidecar()
       try {
         return { bundles: sidecar ? (await sidecar.call('commands.bundles', { profile_home: home(ctx) })).bundles : [] }
       } catch {
         return { bundles: [] }
       }
-    })),
-    resolveBundle: os.commands.resolveBundle.handler(({ input, context: { ctx } }) => run(async () => {
+    }),
+    resolveBundle: os.commands.resolveBundle.handler(async ({ input, context: { ctx } }) => {
       const command = str(input.command).trim()
       if (!command) throw new HttpError(400, 'command is required')
       try {
@@ -796,37 +770,37 @@ export const toolsRouter = os.router({
       } catch (error) {
         return commandFailure(error, 'bundle_not_found', 'Bundle command not found')
       }
-    })),
-    resolveMoa: os.commands.resolveMoa.handler(({ input, context: { ctx } }) => run(async () => {
+    }),
+    resolveMoa: os.commands.resolveMoa.handler(async ({ input, context: { ctx } }) => {
       try {
-        return (await runningSidecar(ctx).call('commands.moa_preset', { profile_home: home(ctx), preset: str(input.preset).trim() || null })).moa
+        return (await runningSidecar(ctx).call('commands.moa_preset', { profile_home: home(ctx), preset: str(input.preset).trim() || null })).moa as never
       } catch (error) {
         if (error instanceof SidecarError && error.condition === 'moa_unavailable') throw new HttpError(503, error.message)
         throw error
       }
-    })),
+    }),
   },
   notes: {
-    sources: os.notes.sources.handler(({ context: { ctx } }) => run(async () => {
+    sources: os.notes.sources.handler(async ({ context: { ctx } }) => {
       const config = await ctx.deps.agentConfig.read(home(ctx))
-      return notesSources(config, externalNotesEnabled(ctx.deps.config.env, config), notesDeps(ctx)) as never
-    })),
-    search: os.notes.search.handler(({ input, context: { ctx } }) => run(async () => {
+      return notesSources(config, externalNotesEnabled(ctx.deps.config.env, config), notesDeps(ctx))
+    }),
+    search: os.notes.search.handler(async ({ input, context: { ctx } }) => {
       const source = await notesSource(ctx, input.source, { results: [] })
       const query = str(input.q).trim()
-      return { source: source.id, query, results: await notesCall(source, { query, results: [] }, () => untilClosed(ctx, (signal) => source.search(query, notesLimit(input.limit), signal))) }
-    })),
-    item: os.notes.item.handler(({ input, context: { ctx } }) => run(async () => {
+      return { source: source.id, query, results: await notesCall(source, { query, results: [] }, () => untilClosed(ctx, (signal) => source.search(query, notesLimit(input.limit), signal))) } as never
+    }),
+    item: os.notes.item.handler(async ({ input, context: { ctx } }) => {
       const source = await notesSource(ctx, input.source, {})
-      return { source: source.id, note: await notesCall(source, {}, () => source.item(str(input.id))) }
-    })),
+      return { source: source.id, note: await notesCall(source, {}, () => source.item(str(input.id))) } as never
+    }),
   },
   wiki: {
-    status: os.wiki.status.handler(({ context: { ctx } }) => run(async () => wikiPages.status(await wikiLocation(ctx)))),
-    browse: os.wiki.browse.handler(({ context: { ctx } }) => run(async () => wikiPages.browse(await wikiLocation(ctx)))),
-    page: os.wiki.page.handler(({ input, context: { ctx } }) => run(async () => wikiPages.page(await wikiLocation(ctx), str(input.path)))),
+    status: os.wiki.status.handler(async ({ context: { ctx } }) => wikiPages.status(await wikiLocation(ctx)) as never),
+    browse: os.wiki.browse.handler(async ({ context: { ctx } }) => wikiPages.browse(await wikiLocation(ctx)) as never),
+    page: os.wiki.page.handler(async ({ input, context: { ctx } }) => wikiPages.page(await wikiLocation(ctx), str(input.path))),
   },
-  insights: os.insights.handler(({ input, context: { ctx } }) => run(async () => {
+  insights: os.insights.handler(async ({ input, context: { ctx } }) => {
     let entries: Dict[] = []
     try { entries = (await ctx.deps.sessionStore.readIndexEntries()) } catch { entries = [] }
     // TAL-48: insights cover only the sessions this request may see; Agent rows of other sessions are unowned.
@@ -835,32 +809,32 @@ export const toolsRouter = os.router({
     const visible = new Set(entries.map((entry) => str(entry.session_id)))
     const stateRows = async (cutoff: number) => filterAsync(await stateDbSessionReadAsync([], 'insightsSessionRows', join(home(ctx), 'state.db'), cutoff), async (row) => visible.has(str(row.session_id)) || await sessions.personMaySeeForeign(str(row.session_id)))
     return buildInsights(entries, input, ctx.deps.nowSeconds(), stateRows) as never
-  })),
-  logs: os.logs.handler(({ input, signal, context: { ctx } }) => run(async () => {
+  }),
+  logs: os.logs.handler(async ({ input, signal, context: { ctx } }) => {
     // TAL-2139: this server's own logs cover every person and profile, so only the server owner reads them.
     const { env, stateDir, port } = ctx.deps.config
     const owner = await sessionCanManageServer(ctx, await ensureTrustedAuthSession(ctx))
     return readLogTail(logCatalog(home(ctx), owner ? { env, stateDir, port } : null), input, signal) as Promise<never>
-  })),
+  }),
   ops: {
-    agent: os.ops.agent.handler(({ context: { ctx } }) => run(async () => { const [gateway, chat, lifecycle] = await Promise.all([health(ctx), currentChatReadiness(ctx.deps.sidecar(), ctx.deps.nowSeconds), ctx.deps.gatewayLifecycle(home(ctx))]); return { ...gateway, chat, gateway_lifecycle: lifecycle } })),
-    system: os.ops.system.handler(({ context: { ctx } }) => run(() => systemHealth(ctx.deps.config.stateDir, ctx.deps.runtimeDiagnostics()) as never)),
-    restart: os.ops.restart.handler(({ context: { ctx } }) => run(() => controlledGateway(ctx, 'restart', async () => {
+    agent: os.ops.agent.handler(async ({ context: { ctx } }) => { const [gateway, chat, lifecycle] = await Promise.all([health(ctx), currentChatReadiness(ctx.deps.sidecar(), ctx.deps.nowSeconds), ctx.deps.gatewayLifecycle(home(ctx))]); return { ...gateway, chat, gateway_lifecycle: lifecycle } as never }),
+    system: os.ops.system.handler(({ context: { ctx } }) => systemHealth(ctx.deps.config.stateDir, ctx.deps.runtimeDiagnostics()) as never),
+    restart: os.ops.restart.handler(({ context: { ctx } }) => controlledGateway(ctx, 'restart', async () => {
       const sidecar = ctx.deps.sidecar()
       if (!sidecar) throw new HttpError(500, 'Hermes Agent sidecar is not running')
       const outcome = await restartGateway(sidecar, home(ctx), true).finally(forgetGatewayProbes)
       if (outcome.status === 'completed') return { ok: true as const, message: 'Gateway service restarted successfully' }
       if (outcome.status === 'busy') throw new HttpError(429, outcome.message || 'Restart already in progress. Please wait a moment and try again.')
       throw new HttpError(500, outcome.message || 'Internal error running restart')
-    }))),
-    dashboard: os.ops.dashboard.handler(({ context: { ctx } }) => run(async () => { const config: Dict = await ctx.deps.agentConfig.read(home(ctx)).catch(() => ({})); return dashboardStatus(config, ctx.deps.config.env, ctx.deps.fetch) as Promise<never> })),
-    dashboardConfig: os.ops.dashboardConfig.handler(({ context: { ctx } }) => run(async () => dashboardConfig(await ctx.deps.agentConfig.read(home(ctx)).catch(() => ({}))))),
-    saveDashboardConfig: os.ops.saveDashboardConfig.handler(({ input, context: { ctx } }) => run(async () => {
+    })),
+    dashboard: os.ops.dashboard.handler(async ({ context: { ctx } }) => { const config: Dict = await ctx.deps.agentConfig.read(home(ctx)).catch(() => ({})); return dashboardStatus(config, ctx.deps.config.env, ctx.deps.fetch) as Promise<never> }),
+    dashboardConfig: os.ops.dashboardConfig.handler(async ({ context: { ctx } }) => dashboardConfig(await ctx.deps.agentConfig.read(home(ctx)).catch(() => ({})))),
+    saveDashboardConfig: os.ops.saveDashboardConfig.handler(async ({ input, context: { ctx } }) => {
       const next = parseDashboardConfig(input)
       await ctx.deps.agentConfig.update(home(ctx), (config) => { applyDashboardConfig(config, next) })
       return next
-    })),
-    projectOs: os.ops.projectOs.handler(({ input, context: { ctx } }) => run(async () => {
+    }),
+    projectOs: os.ops.projectOs.handler(async ({ input, context: { ctx } }) => {
       const profile = activeProfileName(ctx)
       return projectOsDashboard(str(input.board), {
         localIo: ctx.deps.workspaces.profileSupportsLocalIo(profile),
@@ -869,22 +843,22 @@ export const toolsRouter = os.router({
         git: async (repoRoot) => gitBadge(await ctx.deps.git.status(repoRoot, { useCache: true })),
         cwd: process.cwd(),
       })
-    })),
-    shutdown: os.ops.shutdown.handler(({ context: { ctx } }) => run(() => {
+    }),
+    shutdown: os.ops.shutdown.handler(({ context: { ctx } }) => {
       ctx.deps.log(`[shutdown-request] remote=${ctx.peer || 'unknown'} method=${ctx.method} path=${ctx.path.slice(0, 240)} ua=${(ctx.header('user-agent') ?? 'no-ua').replace(/[\x00-\x1f\x7f]+/g, '?').slice(0, 240)}`)
       ctx.deps.requestShutdown()
       return { status: 'shutting_down' as const }
-    })),
+    }),
   },
   gateway: {
-    status: os.gateway.status.handler(({ context: { ctx } }) => run(() => currentGatewayStatus(ctx))),
-    start: os.gateway.start.handler(({ context: { ctx } }) => run(() => gatewayAction(ctx, 'start'))),
-    stop: os.gateway.stop.handler(({ context: { ctx } }) => run(() => gatewayAction(ctx, 'stop'))),
-    restart: os.gateway.restart.handler(({ context: { ctx } }) => run(() => gatewayAction(ctx, 'restart'))),
+    status: os.gateway.status.handler(({ context: { ctx } }) => currentGatewayStatus(ctx)),
+    start: os.gateway.start.handler(({ context: { ctx } }) => gatewayAction(ctx, 'start') as never),
+    stop: os.gateway.stop.handler(({ context: { ctx } }) => gatewayAction(ctx, 'stop') as never),
+    restart: os.gateway.restart.handler(({ context: { ctx } }) => gatewayAction(ctx, 'restart') as never),
   },
   agentBackup: {
-    status: os.agentBackup.status.handler(({ context: { ctx } }) => run(() => agentBackupStatus(ctx))),
-    create: os.agentBackup.create.handler(({ context: { ctx } }) => run(() => {
+    status: os.agentBackup.status.handler(({ context: { ctx } }) => agentBackupStatus(ctx)),
+    create: os.agentBackup.create.handler(({ context: { ctx } }) => {
       const reason = agentBackupRefusal(ctx)
       if (reason) throw new HttpError(403, 'Only the root profile can back up the whole Agent home.', { code: 'agent_backup_unavailable', unavailable_reason: reason })
       try { ctx.deps.agentBackups.start(ctx.deps.profileHome('default')) } catch (error) {
@@ -892,40 +866,40 @@ export const toolsRouter = os.router({
         throw error
       }
       return agentBackupStatus(ctx)
-    })),
-    restoreStatus: os.agentBackup.restoreStatus.handler(({ context: { ctx } }) => run(() => {
+    }),
+    restoreStatus: os.agentBackup.restoreStatus.handler(({ context: { ctx } }) => {
       assertAgentRestoreScope(ctx)
       return ctx.deps.agentRestores.status()
-    })),
-    restoreConfirm: os.agentBackup.restoreConfirm.handler(({ input, context: { ctx } }) => run(() => {
+    }),
+    restoreConfirm: os.agentBackup.restoreConfirm.handler(({ input, context: { ctx } }) => {
       assertAgentRestoreScope(ctx)
       return ctx.deps.agentRestores.confirm(input.id, ctx.deps.profileHome('default'))
-    })),
-    discard: os.agentBackup.discard.handler(({ input, context: { ctx } }) => run(() => {
+    }),
+    discard: os.agentBackup.discard.handler(({ input, context: { ctx } }) => {
       const reason = agentBackupRefusal(ctx)
       if (reason === 'named_profile' || reason === 'isolated_profile') throw new HttpError(403, 'Only the root profile can manage the Agent-home backup.', { code: 'agent_backup_unavailable', unavailable_reason: reason })
       ctx.deps.agentBackups.discard(input.id)
       return agentBackupStatus(ctx)
-    })),
+    }),
   },
   mcp: {
-    servers: os.mcp.servers.handler(({ context: { ctx } }) => run(async () => ctx.deps.mcp.servers(home(ctx), await sessionCanManageServer(ctx, await ensureTrustedAuthSession(ctx))) as Promise<never>)),
-    tools: os.mcp.tools.handler(({ input, context: { ctx } }) => run(() => ctx.deps.mcp.tools(home(ctx), input.q) as Promise<never>)),
-    action: os.mcp.action.handler(({ input, context: { ctx } }) => run(async () => {
+    servers: os.mcp.servers.handler(async ({ context: { ctx } }) => ctx.deps.mcp.servers(home(ctx), await sessionCanManageServer(ctx, await ensureTrustedAuthSession(ctx))) as Promise<never>),
+    tools: os.mcp.tools.handler(({ input, context: { ctx } }) => ctx.deps.mcp.tools(home(ctx), input.q) as Promise<never>),
+    action: os.mcp.action.handler(async ({ input, context: { ctx } }) => {
       const { name, ...body } = input
       const target = decodeURIComponent(name)
       if (body.delete === true) return ctx.deps.mcp.delete(home(ctx), target)
       if ('enabled' in body && !('url' in body) && !('command' in body)) return ctx.deps.mcp.toggle(home(ctx), target, body.enabled)
       return ctx.deps.mcp.update(home(ctx), target, body)
-    })),
-    toggle: os.mcp.toggle.handler(({ input, context: { ctx } }) => run(() => ctx.deps.mcp.toggle(home(ctx), decodeURIComponent(input.name), input.enabled))),
-    update: os.mcp.update.handler(({ input, context: { ctx } }) => run(() => { const { name, ...body } = input; return ctx.deps.mcp.update(home(ctx), decodeURIComponent(name), body) as Promise<never> })),
-    delete: os.mcp.delete.handler(({ input, context: { ctx } }) => run(() => ctx.deps.mcp.delete(home(ctx), decodeURIComponent(input.name)))),
+    }),
+    toggle: os.mcp.toggle.handler(({ input, context: { ctx } }) => ctx.deps.mcp.toggle(home(ctx), decodeURIComponent(input.name), input.enabled)),
+    update: os.mcp.update.handler(({ input, context: { ctx } }) => { const { name, ...body } = input; return ctx.deps.mcp.update(home(ctx), decodeURIComponent(name), body) as Promise<never> }),
+    delete: os.mcp.delete.handler(({ input, context: { ctx } }) => ctx.deps.mcp.delete(home(ctx), decodeURIComponent(input.name))),
   },
   connectors: {
     // Fails closed: no sidecar, or one that cannot answer, hides the page.
-    available: os.connectors.available.handler(({ context: { ctx } }) => run(async () => ({ available: ctx.deps.sidecar() ? await connectorCall(ctx, 'connectors.available', {}).then((r) => r.available, () => false) : false }))),
-    page: os.connectors.page.handler(({ context: { ctx } }) => run(async () => {
+    available: os.connectors.available.handler(async ({ context: { ctx } }) => ({ available: ctx.deps.sidecar() ? await connectorCall(ctx, 'connectors.available', {}).then((r) => r.available, () => false) : false })),
+    page: os.connectors.page.handler(async ({ context: { ctx } }) => {
       if (!ctx.deps.sidecar() || !(await connectorCall(ctx, 'connectors.available', {})).available) return { available: false, connectors: [], policy_revision: null, rules_error: null, sign_in_required: false }
       const [catalog, accounts, policy] = await Promise.all([
         connectorRead(ctx, 'connectors.catalog'), connectorRead(ctx, 'connectors.accounts'), connectorRead(ctx, 'connectors.policy.get'),
@@ -937,38 +911,38 @@ export const toolsRouter = os.router({
         catalog.signInRequired || accounts.signInRequired || policy.signInRequired)
       // Accounts has already recorded native sightings, including connections made outside Web.
       return { ...page, sign_in_offer: await ctx.deps.connectorOffers.view(home(ctx), runningSidecar(ctx)) }
-    })),
-    dismissOffer: os.connectors.dismissOffer.handler(({ input, context: { ctx } }) => run(() => ctx.deps.connectorOffers.view(home(ctx), runningSidecar(ctx), input.offer_id))),
-    tools: os.connectors.tools.handler(({ input, context: { ctx } }) => run(async () => {
+    }),
+    dismissOffer: os.connectors.dismissOffer.handler(({ input, context: { ctx } }) => ctx.deps.connectorOffers.view(home(ctx), runningSidecar(ctx), input.offer_id)),
+    tools: os.connectors.tools.handler(async ({ input, context: { ctx } }) => {
       const [listing, policy] = await Promise.all([connectorCall(ctx, 'connectors.tools', { connector: input.connector }), connectorRead(ctx, 'connectors.policy.get')])
       return connectorTools(listing, policy.value, input.q)
-    })),
-    setPolicy: os.connectors.setPolicy.handler(({ input, context: { ctx } }) => run(async () => {
+    }),
+    setPolicy: os.connectors.setPolicy.handler(async ({ input, context: { ctx } }) => {
       const change = input.tool === undefined ? (typeof input.enabled === 'boolean' ? { enabled: input.enabled } : null)
         : typeof input.tool_enabled === 'boolean' && input.enabled === undefined ? { tool: input.tool, tool_enabled: input.tool_enabled } : null
       if (!change) throw new HttpError(400, 'Send `enabled`, or `tool` with `tool_enabled`.', { code: 'policy_invalid' })
       const { revision } = await connectorCall(ctx, 'connectors.policy.set', { connector: input.connector, expected_revision: input.revision, ...change })
       return { ok: true as const, revision }
-    })),
-    connect: os.connectors.connect.handler(({ input, context: { ctx } }) => run(async () => operationView(ctx, await connectorCall(ctx, 'connectors.connect', { connector: input.connector, ...(input.nous_account_id ? { nous_account_id: input.nous_account_id } : {}) })))),
-    removeAccount: os.connectors.removeAccount.handler(({ input, context: { ctx } }) => run(async () => {
+    }),
+    connect: os.connectors.connect.handler(async ({ input, context: { ctx } }) => operationView(ctx, await connectorCall(ctx, 'connectors.connect', { connector: input.connector, ...(input.nous_account_id ? { nous_account_id: input.nous_account_id } : {}) }))),
+    removeAccount: os.connectors.removeAccount.handler(async ({ input, context: { ctx } }) => {
       await connectorCall(ctx, 'connectors.remove', { connection_id: input.connection_id })
       return { ok: true as const }
-    })),
-    operation: os.connectors.operation.handler(({ input, context: { ctx } }) => run(async () => {
+    }),
+    operation: os.connectors.operation.handler(async ({ input, context: { ctx } }) => {
       const owner = connectionOwner(ctx, input)
       return owner ? owner.gateway.connection(owner.session_id, owner.authority_epoch, input.op_id) : operationView(ctx, await connectorCall(ctx, 'connectors.operation', { op_id: input.op_id }))
-    })),
-    respond: os.connectors.respond.handler(({ input, context: { ctx } }) => run(async () => {
+    }),
+    respond: os.connectors.respond.handler(async ({ input, context: { ctx } }) => {
       const owner = connectionOwner(ctx, input)
       if (owner) return owner.gateway.connectionMove(owner.session_id, owner.authority_epoch, input.op_id, input)
       // Only a move the operation offers now reaches the Agent: the view decides, the sidecar applies.
       const move = offeredMove(connectorOperation(await connectorCall(ctx, 'connectors.operation', { op_id: input.op_id })), input)
       if (!move || move.action === 'wake') throw new HttpError(409, 'That move is not open on this connection.', { code: 'operation_refused' })
       return operationView(ctx, await connectorCall(ctx, 'connectors.respond', { op_id: input.op_id, action: move.action, ...(move.target ? { target: move.target } : {}), ...(move.env ? { env: move.env } : {}) }))
-    })),
+    }),
   },
-  plugins: os.plugins.handler(({ input, context: { ctx } }) => run(async () => {
+  plugins: os.plugins.handler(async ({ input, context: { ctx } }) => {
     const sidecar = ctx.deps.sidecar()
     const hooks = ['pre_tool_call', 'post_tool_call', 'pre_llm_call', 'post_llm_call']
     const editable = await sessionCanManageServer(ctx, await ensureTrustedAuthSession(ctx))
@@ -1003,13 +977,13 @@ export const toolsRouter = os.router({
       ctx.deps.log(`[plugins] visibility payload failed: ${str((error as Error).message)}`)
       return { plugins: [], total: 0, empty: true, supported_hooks: hooks, read_only: true, unavailable: true }
     }
-  })),
-  pluginCatalog: os.pluginCatalog.handler(({ input, context: { ctx } }) => run(async () => {
+  }),
+  pluginCatalog: os.pluginCatalog.handler(async ({ input, context: { ctx } }) => {
     const result = await runningSidecar(ctx).call('plugins.catalog', { profile_home: home(ctx), ...input })
     const readOnly = !await sessionCanManageServer(ctx, await ensureTrustedAuthSession(ctx))
     return { ...result, read_only: readOnly, entries: result.entries.map((entry) => ({ ...entry, can_install: !readOnly && entry.can_install, can_update: !readOnly && entry.can_update })) }
-  })),
-  pluginInstall: os.pluginInstall.handler(({ input, context: { ctx } }) => run(async () => {
+  }),
+  pluginInstall: os.pluginInstall.handler(async ({ input, context: { ctx } }) => {
     try {
       return await runningSidecar(ctx).call('plugins.install', { profile_home: home(ctx), ...input }, { timeoutMs: 0 })
     } catch (error) {
@@ -1019,17 +993,17 @@ export const toolsRouter = os.router({
       if (!definitiveRefusal(error)) throw new HttpError(503, 'Install outcome is unknown. Refresh Plugins to check the installed identity before trying again.', { condition: 'plugin_install_unconfirmed' })
       throw error
     }
-  })),
-  pluginUpdate: os.pluginUpdate.handler(({ input, context: { ctx } }) => run(async () => {
+  }),
+  pluginUpdate: os.pluginUpdate.handler(async ({ input, context: { ctx } }) => {
     try {
       return await runningSidecar(ctx).call('plugins.update', { profile_home: home(ctx), key: input.key, accept_caution: input.accept_caution, ...(input.consent_token ? { consent_token: input.consent_token } : {}) }, { timeoutMs: 0 })
     } catch (error) {
       throwPluginUpdateError(error)
     }
-  })),
-  pluginUpdateAll: os.pluginUpdateAll.handler(({ context: { ctx } }) => run(() => runningSidecar(ctx).call('plugins.update_all', { profile_home: home(ctx) }, { timeoutMs: 0 }).catch(throwPluginUpdateError))),
-  pluginAutoUpdate: os.pluginAutoUpdate.handler(({ input, context: { ctx } }) => run(async () => pluginAutoUpdateView(ctx, await runningSidecar(ctx).call('plugins.auto_update_set', { profile_home: home(ctx), enabled: input.enabled }).catch(throwPluginUpdateError)))),
-  pluginEnabled: os.pluginEnabled.handler(({ input, context: { ctx } }) => run(async () => {
+  }),
+  pluginUpdateAll: os.pluginUpdateAll.handler(({ context: { ctx } }) => runningSidecar(ctx).call('plugins.update_all', { profile_home: home(ctx) }, { timeoutMs: 0 }).catch(throwPluginUpdateError)),
+  pluginAutoUpdate: os.pluginAutoUpdate.handler(async ({ input, context: { ctx } }) => pluginAutoUpdateView(ctx, await runningSidecar(ctx).call('plugins.auto_update_set', { profile_home: home(ctx), enabled: input.enabled }).catch(throwPluginUpdateError))),
+  pluginEnabled: os.pluginEnabled.handler(async ({ input, context: { ctx } }) => {
     let result
     try {
       result = await runningSidecar(ctx).call('plugins.set_enabled', { profile_home: home(ctx), key: input.key, enabled: input.enabled }, { timeoutMs: 0 })
@@ -1040,8 +1014,8 @@ export const toolsRouter = os.router({
     if (!result.supported) throw new HttpError(503, 'This Hermes Agent cannot turn plugins on or off from Web', { condition: 'plugin_enable_unsupported' })
     if (!result.ok) throw new HttpError(409, result.error ?? `Plugin '${input.key}' could not be changed`, { condition: 'plugin_enable_refused' })
     return { key: result.name ?? input.key, enabled: input.enabled, restart_required: result.restart_required === true }
-  })),
-  pluginSettings: os.pluginSettings.handler(({ input, context: { ctx } }) => run(() => serializePluginSettingsSave(async () => {
+  }),
+  pluginSettings: os.pluginSettings.handler(({ input, context: { ctx } }) => serializePluginSettingsSave(async () => {
     const sidecar = runningSidecar(ctx)
     const fields = (await pluginSettingsList(ctx)).find((entry) => entry.key === input.key)?.fields
     if (!fields) throw new HttpError(404, `Plugin '${input.key}' declares no settings`)
@@ -1082,104 +1056,104 @@ export const toolsRouter = os.router({
       throw error
     }
     return { ok: true as const, key: result.key, runtime_application: result.runtime_application ?? 'restart_required', written: [...result.written, ...secretFields.map((field) => field.key)], settings: pluginSettingsFieldsView(ctx, result.fields) }
-  }))),
-  pluginOAuthRedirect: os.pluginOAuthRedirect.handler(({ input, context: { ctx } }) => run(async () => {
+  })),
+  pluginOAuthRedirect: os.pluginOAuthRedirect.handler(async ({ input, context: { ctx } }) => {
     // Only this flow's own answer reaches the sidecar: its loopback address and its `state`.
     const verdict = checkPastedRedirect(input.flow_id, home(ctx), input.url)
     if (verdict === 'unknown') throw new HttpError(404, 'Unknown or expired sign-in.', { condition: 'oauth_flow_not_found' })
     if (verdict === 'invalid') throw new HttpError(400, 'That is not the address this sign-in sends the browser back to.', { condition: 'oauth_redirect_invalid' })
     return oauthView(await oauthCall(ctx, 'oauth.submit_redirect', { profile_home: home(ctx), flow_id: input.flow_id, url: input.url }))
-  })),
-  pluginIdleTask: os.pluginIdleTask.handler(({ input, context: { ctx } }) => run(async () => {
+  }),
+  pluginIdleTask: os.pluginIdleTask.handler(async ({ input, context: { ctx } }) => {
     try {
       return pluginIdleTaskView(await runningSidecar(ctx).call('plugins.idle_task_set_paused', { profile_home: home(ctx), key: input.key, task: input.task, paused: input.paused }), true)
     } catch (error) {
       const status = error instanceof SidecarError ? IDLE_TASK_STATUS[error.condition] : undefined
       throw status ? new HttpError(status, (error as Error).message, { condition: (error as SidecarError).condition }) : error
     }
-  })),
-  pluginOAuthLogout: os.pluginOAuthLogout.handler(({ input, context: { ctx } }) => run(async () => {
+  }),
+  pluginOAuthLogout: os.pluginOAuthLogout.handler(async ({ input, context: { ctx } }) => {
     try {
       const result = await runningSidecar(ctx).call('plugins.oauth_logout', { profile_home: home(ctx), key: input.key, id: input.id })
       return { ok: true as const, removed: result.removed }
     } catch (error) {
       if (error instanceof SidecarError && error.condition === 'oauth_unsupported') throw new HttpError(409, error.message, { condition: error.condition })
-      return failure(error)
+      throw error
     }
-  })),
+  }),
   updates: {
-    check: os.updates.check.handler(({ context: { ctx } }) => run(async () => {
+    check: os.updates.check.handler(async ({ context: { ctx } }) => {
       const [settings, down] = await Promise.all([ctx.deps.settings.load(), gatewayDown(ctx)])
-      return updatesCheckView(cachedUpdateCheck(ctx.deps.updates, settings), down) as never
-    })),
-    checkNow: os.updates.checkNow.handler(({ input, context: { ctx } }) => run(async () => {
+      return updatesCheckView(cachedUpdateCheck(ctx.deps.updates, settings), down)
+    }),
+    checkNow: os.updates.checkNow.handler(async ({ input, context: { ctx } }) => {
       const down = gatewayDown(ctx)
       const settings = (await ctx.deps.settings.load())
       const force = pyBool(input.force)
-      if (settings.check_for_updates === false && !force) return updatesCheckView({ disabled: true }, await down) as never
+      if (settings.check_for_updates === false && !force) return updatesCheckView({ disabled: true }, await down)
       // An explicit body channel wins over a debounced, not-yet-saved setting.
       const channel = isWebChannel(input.channel) ? input.channel : normalizeWebChannel(settings.update_channel)
       ctx.deps.log(`[updates] checking for updates (force=${String(force)}, channel=${channel})`)
-      return updatesCheckView(await ctx.deps.updates.check(force, !pyBool(settings.ignore_agent_updates), channel, input.agent_channel), await down) as never
-    })),
-    apply: os.updates.apply.handler(({ input, context: { ctx } }) => run(() => applyWithNotification(ctx, input, 'apply'))),
-    force: os.updates.force.handler(({ input, context: { ctx } }) => run(() => applyWithNotification(ctx, input, 'force'))),
-    clearLock: os.updates.clearLock.handler(({ input, context: { ctx } }) => run(() => applyWithNotification(ctx, input, 'clearLock'))),
-    summary: os.updates.summary.handler(({ input, context: { ctx } }) => run(async () => ctx.deps.updates.summarize(input.target, (await ctx.deps.settings.load()).check_for_updates === false) as never)),
+      return updatesCheckView(await ctx.deps.updates.check(force, !pyBool(settings.ignore_agent_updates), channel, input.agent_channel), await down)
+    }),
+    apply: os.updates.apply.handler(({ input, context: { ctx } }) => applyWithNotification(ctx, input, 'apply')),
+    force: os.updates.force.handler(({ input, context: { ctx } }) => applyWithNotification(ctx, input, 'force')),
+    clearLock: os.updates.clearLock.handler(({ input, context: { ctx } }) => applyWithNotification(ctx, input, 'clearLock')),
+    summary: os.updates.summary.handler(async ({ input, context: { ctx } }) => ctx.deps.updates.summarize(input.target, (await ctx.deps.settings.load()).check_for_updates === false) as never),
   },
   updateNotifications: {
-    list: os.updateNotifications.list.handler(({ input, context: { ctx } }) => run(async () => {
+    list: os.updateNotifications.list.handler(async ({ input, context: { ctx } }) => {
       const scope = await inboxScope(ctx, input.tab_id, input.cron_completions === '1')
       const frontendBuild = (await ctx.deps.updateNotifications.syncTabBuild(scope, input.loaded_build ?? null, ctx.deps.spa.buildId()))
-      return { ...(await ctx.deps.updateNotifications.list(scope, frontendBuild.refresh_required)), frontend_build: frontendBuild } as never
-    })),
-    read: os.updateNotifications.read.handler(({ input, context: { ctx } }) => run(async () => {
+      return { ...(await ctx.deps.updateNotifications.list(scope, frontendBuild.refresh_required)), frontend_build: frontendBuild }
+    }),
+    read: os.updateNotifications.read.handler(async ({ input, context: { ctx } }) => {
       const notification = (await ctx.deps.updateNotifications.read(await inboxScope(ctx, input.tab_id, ctx.deps.updateNotifications.isCronCompletion(input.id)), input.id))
       if (!notification) throw new HttpError(404, 'Update notification not found')
-      return notification as never
-    })),
-    dismiss: os.updateNotifications.dismiss.handler(({ input, context: { ctx } }) => run(async () => {
+      return notification
+    }),
+    dismiss: os.updateNotifications.dismiss.handler(async ({ input, context: { ctx } }) => {
       const result = (await ctx.deps.updateNotifications.dismiss(await inboxScope(ctx, input.tab_id, ctx.deps.updateNotifications.isCronCompletion(input.id)), input.id))
       if (result === 'acknowledgement_required') throw new HttpError(409, 'This notification requires acknowledgement before it can be dismissed')
       return { ok: true as const }
-    })),
-    clear: os.updateNotifications.clear.handler(({ input, context: { ctx } }) => run(async () => {
+    }),
+    clear: os.updateNotifications.clear.handler(async ({ input, context: { ctx } }) => {
       const scope = await inboxScope(ctx, input.tab_id, input.cron_completions === '1')
       const frontendBuild = (await ctx.deps.updateNotifications.syncTabBuild(scope, input.loaded_build ?? null, ctx.deps.spa.buildId()))
-      return { ...(await ctx.deps.updateNotifications.clear(scope, frontendBuild.refresh_required)), frontend_build: frontendBuild } as never
-    })),
-    cancel: os.updateNotifications.cancel.handler(({ input, context: { ctx } }) => run(async () => {
+      return { ...(await ctx.deps.updateNotifications.clear(scope, frontendBuild.refresh_required)), frontend_build: frontendBuild }
+    }),
+    cancel: os.updateNotifications.cancel.handler(async ({ input, context: { ctx } }) => {
       const notification = (await ctx.deps.updateNotifications.cancelUpdate(await updateNotificationScope(ctx), input.id))
       if (!notification) throw new HttpError(404, 'Awaiting update notification not found')
-      return notification as never
-    })),
-    action: os.updateNotifications.action.handler(({ input, context: { ctx } }) => run(async () => {
+      return notification
+    }),
+    action: os.updateNotifications.action.handler(async ({ input, context: { ctx } }) => {
       const scope = await updateNotificationScope(ctx, input.tab_id)
       // TAL-1274: an auto-prune answer runs the Agent's /autoprune for the profile before the question records it.
       const answer = await ctx.deps.pruneAdvice.answer(scope, input.id, input.action_id, home(ctx))
       if (answer && 'refused' in answer) throw new HttpError(409, answer.refused)
-      if (answer) return answer.notification as never
+      if (answer) return answer.notification
       const notification = (await ctx.deps.updateNotifications.action(scope, input.id, input.action_id))
       if (!notification) throw new HttpError(404, 'Notification action not found')
       // TAL-2625: a Restart now shown for another gateway or less running work restarts nothing; the record offers a fresh one.
       if (isGatewayRestartNow(input.action_id) && (await ctx.deps.gatewayRestarts.restartNow(notification.id, input.action_id)) === 'stale') throw new HttpError(409, 'The gateway or its running work changed since Restart now was shown. Check the waiting restart and try again.')
-      return notification as never
-    })),
+      return notification
+    }),
   },
   screen: {
-    view: os.screen.view.handler(({ input, context: { ctx } }) => run(async () => {
+    view: os.screen.view.handler(async ({ input, context: { ctx } }) => {
       const screen = await ctx.deps.screens.viewerView(home(ctx), input.view_id)
       if (screen === 'not_open') throw new HttpError(404, 'That screen viewer is not open')
       return screen
-    })),
-    lease: os.screen.lease.handler(({ input, context: { ctx } }) => run(async () => {
+    }),
+    lease: os.screen.lease.handler(async ({ input, context: { ctx } }) => {
       const screen = await ctx.deps.screens.lease(home(ctx), input.view_id, input.action)
       if (screen === 'not_open') throw new HttpError(404, 'That screen viewer is not open')
       if (screen === 'not_ready') throw new HttpError(409, 'The screen viewer is still connecting')
       return screen
-    })),
+    }),
   },
-  transcribeCapability: os.transcribeCapability.handler(({ context: { ctx } }) => run(async () => {
+  transcribeCapability: os.transcribeCapability.handler(async ({ context: { ctx } }) => {
     const unavailable = { ok: true as const, available: false, provider: 'none', streaming: false, warm_supported: false }
     const sidecar = ctx.deps.sidecar()
     if (!sidecar) return unavailable
@@ -1189,15 +1163,15 @@ export const toolsRouter = os.router({
     } catch {
       return unavailable
     }
-  })),
+  }),
   speech: {
-    prepare: os.speech.prepare.handler(({ input, context: { ctx } }) => run(async () => ({ spoken_text: await spokenText(ctx, input.text.trim()) }))),
-    voice: os.speech.voice.handler(({ context: { ctx } }) => run(() => speechVoice(ctx))),
-    setVoice: os.speech.setVoice.handler(({ input, context: { ctx } }) => run(() => setSpeechVoice(ctx, input))),
-    setKey: os.speech.setKey.handler(({ input, context: { ctx } }) => run(() => setSpeechKey(ctx, input.api_key))),
-    voices: os.speech.voices.handler(({ input, context: { ctx } }) => run(() => searchSpeechVoices(ctx, input))),
+    prepare: os.speech.prepare.handler(async ({ input, context: { ctx } }) => ({ spoken_text: await spokenText(ctx, input.text.trim()) })),
+    voice: os.speech.voice.handler(({ context: { ctx } }) => speechVoice(ctx)),
+    setVoice: os.speech.setVoice.handler(({ input, context: { ctx } }) => setSpeechVoice(ctx, input)),
+    setKey: os.speech.setKey.handler(({ input, context: { ctx } }) => setSpeechKey(ctx, input.api_key)),
+    voices: os.speech.voices.handler(({ input, context: { ctx } }) => searchSpeechVoices(ctx, input)),
   },
-  transcribeWarm: os.transcribeWarm.handler(({ context: { ctx } }) => run(() => {
+  transcribeWarm: os.transcribeWarm.handler(({ context: { ctx } }) => {
     const sidecar = ctx.deps.sidecar()
     const profileHome = home(ctx)
     // One load per profile at a time: a record start during a running load joins it rather than holding another sidecar slot.
@@ -1214,7 +1188,7 @@ export const toolsRouter = os.router({
         .finally(() => { warmingHomes.delete(profileHome); release() })
     }
     return { ok: true as const }
-  })),
+  }),
   meshy: {
     overview: os.meshy.overview.handler(({ context: { ctx } }) => meshy(ctx, (signal) => ctx.deps.meshy.overview(dashboardScope(ctx), signal))),
     card: os.meshy.card.handler(({ input, context: { ctx } }) => meshy(ctx, async (signal) => {
@@ -1228,12 +1202,12 @@ export const toolsRouter = os.router({
     save: os.meshy.save.handler(({ input, context: { ctx } }) => meshy(ctx, () => ctx.deps.meshy.save(dashboardScope(ctx), input))),
     saveImages: os.meshy.saveImages.handler(({ input, context: { ctx } }) => meshy(ctx, () => ctx.deps.meshy.saveImages(dashboardScope(ctx), input.task_id))),
   },
-  clientEvents: os.clientEvents.handler(({ input, context: { ctx } }) => run(() => {
+  clientEvents: os.clientEvents.handler(({ input, context: { ctx } }) => {
     if (ctx.deps.clientEventLimiter.limited(ctx.peer || 'unknown')) throw new HttpError(429, 'rate_limited', { ok: false })
     const payload = sanitizeClientEvent(input)
     ctx.deps.log(`[client-event] from ${ctx.peer || 'unknown'}: ${JSON.stringify(payload)}`)
     return { ok: true as const, event: str(payload.event) || null }
-  })),
+  }),
 })
 
 function updateTarget(raw: unknown): 'webui' | 'agent' {

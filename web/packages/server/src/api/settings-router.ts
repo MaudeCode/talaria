@@ -6,7 +6,7 @@ import { RuntimeCredentialError, writeRuntimeCredential } from '../providers/run
 import { QuotaChipWindowSchema, settingsContract } from '@maudecode/talaria-web-contracts'
 import { cachedUpdateCheck, updatePending, WEB_UPDATE_CHANNELS } from '../tools/updates.js'
 import { gatewayRecordedAt, type GatewayProcess } from '../tools/health.js'
-import { HttpError, type ApiContext } from './router.js'
+import { home, HttpError, httpError, type ApiContext } from './router.js'
 import { requestSessionIdGuard } from './session-visibility.js'
 import type { AppDeps, RequestContext } from '../http/context.js'
 import { activeProfileName, buildProfileCookie, ensureTrustedAuthSession, queueSignInCookie, sessionCanManageServer } from '../auth/gate.js'
@@ -16,10 +16,8 @@ import { isPrivateLan } from '../http/addresses.js'
 import { HttpFailure } from '../sessions/service.js'
 import { SidecarError } from '../sidecar/client.js'
 import type { ModelFavorite, SidecarParams, SidecarResult } from '@maudecode/talaria-web-contracts'
-import { SessionNotFound } from '../sessions/store.js'
-import { configBoolean, managedAgentApprovals, managedPhoneRedaction, phoneRedaction, REDACT_PHONE_NUMBERS_KEY, setPhoneRedaction, auxiliaryModels, auxiliaryReasoning, previewAuxiliaryReasoning, compressionPrepareAhead, dict, parseProviderQualifiedModel, DISCUSSION_LIMITS_KEY, discussionLimits, type DiscussionLimits, isDict, modelSection, canonicaliseProviderId, ConfigUnavailable, MAX_TOKENS_UNAVAILABLE, maxTokensStatus, PREPARE_AHEAD_KEY, talkTiming, findPersonality, reasoningStatus, chatServiceTier, effectiveServiceTier, type SpeedTier, setAgentApprovals, setAuxiliaryModel, setDefaultModel, setMaxTokens, unlistedAuxiliaryOverrides, validReasoningEffort, type AuxEfforts, type Dict } from '../config/agent-config.js'
-import { ProfileError, validateProfileName } from '../profiles/profiles.js'
-import { OnboardingError } from '../onboarding.js'
+import { configBoolean, managedAgentApprovals, managedPhoneRedaction, phoneRedaction, REDACT_PHONE_NUMBERS_KEY, setPhoneRedaction, auxiliaryModels, auxiliaryReasoning, previewAuxiliaryReasoning, compressionPrepareAhead, dict, parseProviderQualifiedModel, DISCUSSION_LIMITS_KEY, discussionLimits, type DiscussionLimits, isDict, modelSection, canonicaliseProviderId, MAX_TOKENS_UNAVAILABLE, maxTokensStatus, PREPARE_AHEAD_KEY, talkTiming, findPersonality, reasoningStatus, chatServiceTier, effectiveServiceTier, type SpeedTier, setAgentApprovals, setAuxiliaryModel, setDefaultModel, setMaxTokens, unlistedAuxiliaryOverrides, validReasoningEffort, type AuxEfforts, type Dict } from '../config/agent-config.js'
+import { validateProfileName } from '../profiles/profiles.js'
 import { EnvWriteError } from '../providers/env-file.js'
 import { composerQuota, displayName, labelForModel, providerEnvVar, providerListing, searchedCatalog, stampAuxiliarySelections, type QuotaSourceRow } from '../providers/catalog.js'
 import { OAUTH_PROVIDERS, SUPPORTED_PROVIDER_SETUPS } from '../providers/tables.js'
@@ -32,29 +30,12 @@ import { fallbackCheckView } from '../providers/fallback-check.js'
 
 const os = implement(settingsContract).$context<ApiContext>().use(requestSessionIdGuard)
 
-function failure(error: unknown, fallbackStatus?: number): never {
-  if (error instanceof HttpError) throw error
-  if (error instanceof HttpFailure) throw new HttpError(error.status, error.message, error.extra ?? {})
-  if (error instanceof ProfileError || error instanceof OnboardingError) throw new HttpError(error.status, error.message)
-  if (error instanceof SessionNotFound) throw new HttpError(404, 'Session not found')
-  if (error instanceof SidecarError && ['config_write_refused', 'config_key_managed', 'config_policy_unavailable'].includes(error.condition)) {
-    throw new HttpError(error.condition === 'config_policy_unavailable' ? 503 : 409, error.message, { condition: error.condition })
-  }
-  if (error instanceof ConfigUnavailable) throw new HttpError(503, error.message)
-  if (fallbackStatus !== undefined) throw new HttpError(fallbackStatus, str((error as Error).message))
-  throw error
+/** A refused model, reasoning or delegation write: a typed failure as `httpError` maps it, anything else, a sidecar error included, a 400 with its message. */
+function refusedWrite(error: unknown): HttpError {
+  const mapped = httpError(error)
+  return mapped && !(error instanceof SidecarError && mapped.status === 500) ? mapped : new HttpError(400, str((error as Error).message))
 }
 
-/** Handler boundary: contract outputs are pinned loose objects (index signatures), so the concrete return type is erased here like the `as never` casts elsewhere. */
-async function run<T>(fn: () => Promise<T> | T): Promise<never> {
-  try {
-    return (await fn()) as never
-  } catch (error) {
-    return failure(error)
-  }
-}
-
-const home = (ctx: RequestContext): string => ctx.deps.profileHome(activeProfileName(ctx))
 /**
  * The active profile's auxiliary slots, stamped against the same catalog `/api/models` answers. TAL-1285: the
  * independent reads (speed tiers, ownership, delegation, the Agent's slots and their reasoning, the catalog) run together.
@@ -395,7 +376,7 @@ async function saveSettings(ctx: RequestContext, input: Dict): Promise<Dict> {
   try {
     Object.assign(saved, maxTokens ?? maxTokensStatus(await deps.agentConfig.read(cfgHome)))
   } catch (error) {
-    if (maxTokensProvided) failure(error)
+    if (maxTokensProvided) throw error
     Object.assign(saved, MAX_TOKENS_UNAVAILABLE)
   }
   const authEnabledAfter = await auth.isAuthEnabled()
@@ -560,26 +541,26 @@ async function settingsOverview(ctx: RequestContext) {
 
 export const settingsRouter = os.router({
   feedback: {
-    diagnostics: os.feedback.diagnostics.handler(({ context: { ctx } }) => run(() => feedbackDiagnostics(ctx.deps, home(ctx)))),
-    options: os.feedback.options.handler(({ context: { ctx } }) => run(() => feedbackOptions(ctx.deps))),
-    submit: os.feedback.submit.handler(({ input, context: { ctx } }) => run(() => submitFeedback(ctx.deps, home(ctx), input))),
+    diagnostics: os.feedback.diagnostics.handler(({ context: { ctx } }) => feedbackDiagnostics(ctx.deps, home(ctx))),
+    options: os.feedback.options.handler(({ context: { ctx } }) => feedbackOptions(ctx.deps)),
+    submit: os.feedback.submit.handler(({ input, context: { ctx } }) => submitFeedback(ctx.deps, home(ctx), input)),
   },
   settings: {
-    get: os.settings.get.handler(({ context: { ctx } }) => run(async () => (await settingsPayload(ctx)))),
-    save: os.settings.save.handler(({ input, context: { ctx } }) => run(() => saveSettings(ctx, input))),
-    overview: os.settings.overview.handler(({ context: { ctx } }) => run(() => settingsOverview(ctx))),
+    get: os.settings.get.handler(async ({ context: { ctx } }) => (await settingsPayload(ctx))),
+    save: os.settings.save.handler(({ input, context: { ctx } }) => saveSettings(ctx, input)),
+    overview: os.settings.overview.handler(({ context: { ctx } }) => settingsOverview(ctx)),
     linkCheck: os.settings.linkCheck.handler(async ({ input, context: { ctx } }) => checkExternalLink(input.url, linkPreferences((await ctx.deps.settings.load())))),
   },
   profileImport: {
-    discover: os.profileImport.discover.handler(({ context: { ctx } }) => run(() => importProfile(ctx, { action: 'discover' }))),
-    preview: os.profileImport.preview.handler(({ input, context: { ctx } }) => run(() => importProfile(ctx, { action: 'preview', ...input }))),
-    result: os.profileImport.result.handler(({ input, context: { ctx } }) => run(() => importProfile(ctx, { action: 'result', ...input }))),
-    apply: os.profileImport.apply.handler(({ input, context: { ctx } }) => run(() => importProfile(ctx, { action: 'apply', ...input }))),
+    discover: os.profileImport.discover.handler(({ context: { ctx } }) => importProfile(ctx, { action: 'discover' })),
+    preview: os.profileImport.preview.handler(({ input, context: { ctx } }) => importProfile(ctx, { action: 'preview', ...input })),
+    result: os.profileImport.result.handler(({ input, context: { ctx } }) => importProfile(ctx, { action: 'result', ...input })),
+    apply: os.profileImport.apply.handler(({ input, context: { ctx } }) => importProfile(ctx, { action: 'apply', ...input })),
   },
   profiles: {
-    list: os.profiles.list.handler(({ context: { ctx } }) => run(() => profileList(ctx.deps))),
-    active: os.profiles.active.handler(({ context: { ctx } }) => run(async () => (await ctx.deps.profiles.activePayload(activeProfileName(ctx))) as never)),
-    switch: os.profiles.switch.handler(({ input, context: { ctx } }) => run(async () => {
+    list: os.profiles.list.handler(({ context: { ctx } }) => profileList(ctx.deps)),
+    active: os.profiles.active.handler(async ({ context: { ctx } }) => await ctx.deps.profiles.activePayload(activeProfileName(ctx)) as never),
+    switch: os.profiles.switch.handler(async ({ input, context: { ctx } }) => {
       const name = str(input.name ?? input.profile).trim()
       if (!name) throw new HttpError(400, 'name is required')
       // Python `switch_profile`: an invalid name is a `ValueError`, which the route answered as 404.
@@ -595,8 +576,8 @@ export const settingsRouter = os.router({
       const sessionCookie = ctx.trusted.cookieValue ?? null
       if (!(sessionCookie && bound && name === bound)) ctx.queueCookie(await buildProfileCookie(ctx, name, sessionCookie))
       return result as never
-    })),
-    create: os.profiles.create.handler(({ input, context: { ctx } }) => run(async () => {
+    }),
+    create: os.profiles.create.handler(async ({ input, context: { ctx } }) => {
       if (!(await canManageServer(ctx))) throw new HttpError(403, 'An owner session is required to manage profiles')
       const name = str(input.name).trim()
       if (!name) throw new HttpError(400, 'name is required')
@@ -607,15 +588,15 @@ export const settingsRouter = os.router({
       if (baseUrl && !/^https?:\/\//.test(baseUrl)) throw new HttpError(400, 'base_url must start with http:// or https://')
       const created = await ctx.deps.profiles.create({ name, clone_from: cloneFrom, clone_config: pyBool(input.clone_config), base_url: baseUrl, api_key: str(input.api_key).trim() || null, default_model: str(input.default_model).trim() || null, model_provider: str(input.model_provider).trim() || null, inherit_credentials: input.inherit_credentials === true })
       return { ok: true as const, profile: created.profile as never, ...(created.warnings.length ? { warnings: created.warnings } : {}), ...(created.inherited.length ? { inherited: created.inherited } : {}) }
-    })),
-    update: os.profiles.update.handler(({ input, context: { ctx } }) => run(async () => {
+    }),
+    update: os.profiles.update.handler(async ({ input, context: { ctx } }) => {
       if (!(await canManageServer(ctx))) throw new HttpError(403, 'An owner session is required to manage profiles')
       const name = input.name.trim()
       if (!name) throw new HttpError(400, 'name is required')
       const profile = await ctx.deps.profiles.update(name, { display_name: input.display_name, description: input.description }, activeProfileName(ctx))
       return { ok: true as const, profile: profile as never }
-    })),
-    delete: os.profiles.delete.handler(({ input, context: { ctx } }) => run(async () => {
+    }),
+    delete: os.profiles.delete.handler(async ({ input, context: { ctx } }) => {
       if (!(await canManageServer(ctx))) throw new HttpError(403, 'An owner session is required to manage profiles')
       const name = str(input.name ?? input.profile).trim()
       if (!name) throw new HttpError(400, 'name is required')
@@ -625,42 +606,42 @@ export const settingsRouter = os.router({
       // would otherwise recreate `profiles/<name>` through the config writer.
       if (active === name) ctx.queueCookie(await buildProfileCookie(ctx, 'default', ctx.trusted.cookieValue ?? null))
       return result
-    })),
+    }),
   },
   models: {
-    picker: os.models.picker.handler(({ input, context: { ctx } }) => run(() => ctx.deps.catalog.settingsModelPicker(home(ctx), activeProfileName(ctx), input))),
-    hidden: os.models.hidden.handler(({ input, context: { ctx } }) => run(() => modelPreferenceWrite(async () => ({ ok: true as const, hidden_models: await ctx.deps.settings.setModelHidden(modelPreferenceProfile(ctx, input.profile), canonicalModelPreference(input), input.hidden) })))),
-    list: os.models.list.handler(({ input, context: { ctx } }) => run(async () => {
+    picker: os.models.picker.handler(({ input, context: { ctx } }) => ctx.deps.catalog.settingsModelPicker(home(ctx), activeProfileName(ctx), input)),
+    hidden: os.models.hidden.handler(({ input, context: { ctx } }) => modelPreferenceWrite(async () => ({ ok: true as const, hidden_models: await ctx.deps.settings.setModelHidden(modelPreferenceProfile(ctx, input.profile), canonicalModelPreference(input), input.hidden) }))),
+    list: os.models.list.handler(async ({ input, context: { ctx } }) => {
       const freshness = str(input.freshness).trim().toLowerCase()
       if (freshness && freshness !== 'session_visit') throw new HttpError(400, `unknown models freshness: ${freshness}`)
       const catalog = await ctx.deps.catalog.pickerModels(home(ctx), activeProfileName(ctx))
-      return input.q?.trim() ? searchedCatalog(catalog, input.q) : catalog
-    })),
-    live: os.models.live.handler(({ input, context: { ctx } }) => run(() => ctx.deps.catalog.liveModels(home(ctx), str(input.provider)))),
-    refresh: os.models.refresh.handler(({ input, context: { ctx } }) => run(async () => {
+      return (input.q?.trim() ? searchedCatalog(catalog, input.q) : catalog) as never
+    }),
+    live: os.models.live.handler(({ input, context: { ctx } }) => ctx.deps.catalog.liveModels(home(ctx), str(input.provider)) as never),
+    refresh: os.models.refresh.handler(async ({ input, context: { ctx } }) => {
       const provider = str(input.provider).trim().toLowerCase() || null
       ctx.deps.catalog.invalidate(home(ctx), provider ?? undefined, { preserveConfirmed: true })
       ctx.deps.agentConfig.invalidate(home(ctx))
       // The Agent keeps its own catalog cache; a provider refresh reaches past it.
       if (provider) await ctx.deps.catalog.liveModelIds(home(ctx), provider, { force: true })
-      return { ok: true as const, provider, models: await ctx.deps.catalog.pickerModels(home(ctx), activeProfileName(ctx)) }
-    })),
-    favorite: os.models.favorite.handler(({ input, context: { ctx } }) => run(() => modelPreferenceWrite(async () => ({ ok: true as const, favorites: await ctx.deps.settings.setModelFavorite(modelPreferenceProfile(ctx, input.profile), canonicalModelPreference(input), input.favorite) })))),
-    importFavorites: os.models.importFavorites.handler(({ input, context: { ctx } }) => run(async () => ({ ok: true as const, ...(await ctx.deps.settings.importModelFavorites(modelPreferenceProfile(ctx, input.profile), input.favorites.map(canonicalModelPreference))) }))),
-    delegation: os.models.delegation.handler(({ context: { ctx }, input }) => run(async () => {
+      return { ok: true as const, provider, models: await ctx.deps.catalog.pickerModels(home(ctx), activeProfileName(ctx)) } as never
+    }),
+    favorite: os.models.favorite.handler(({ input, context: { ctx } }) => modelPreferenceWrite(async () => ({ ok: true as const, favorites: await ctx.deps.settings.setModelFavorite(modelPreferenceProfile(ctx, input.profile), canonicalModelPreference(input), input.favorite) }))),
+    importFavorites: os.models.importFavorites.handler(async ({ input, context: { ctx } }) => ({ ok: true as const, ...(await ctx.deps.settings.importModelFavorites(modelPreferenceProfile(ctx, input.profile), input.favorites.map(canonicalModelPreference))) })),
+    delegation: os.models.delegation.handler(async ({ context: { ctx }, input }) => {
       try {
         await ctx.deps.agentConfig.setDelegation(home(ctx), input)
-        return await auxiliaryState(ctx)
-      } catch (error) { return failure(error, 400) }
-    })),
-    auxiliary: os.models.auxiliary.handler(({ context: { ctx } }) => run(() => auxiliaryState(ctx) as never)),
-    fallback: os.models.fallback.handler(({ context: { ctx } }) => run(async () => {
+        return await auxiliaryState(ctx) as never
+      } catch (error) { throw refusedWrite(error) }
+    }),
+    auxiliary: os.models.auxiliary.handler(({ context: { ctx } }) => auxiliaryState(ctx) as never),
+    fallback: os.models.fallback.handler(async ({ context: { ctx } }) => {
       const profileHome = home(ctx)
       // Labels are cosmetic: a catalog failure must not hide the verdicts.
       const [result, catalog] = await Promise.all([ctx.deps.agentConfig.fallbackCheck(profileHome), ctx.deps.catalog.models(profileHome).catch(() => undefined)])
       return fallbackCheckView(result, catalog)
-    })),
-    set: os.models.set.handler(({ input, context: { ctx } }) => run(async () => {
+    }),
+    set: os.models.set.handler(async ({ input, context: { ctx } }) => {
       const scope = str(input.scope).trim()
       const provider = str(input.provider).trim() || 'auto'
       const model = str(input.model).trim()
@@ -676,33 +657,33 @@ export const settingsRouter = os.router({
         }
         if (scope === 'main') return await setDefaultModel(ctx.deps.agentConfig, home(ctx), model, provider === 'auto' ? null : provider, input.advanced)
       } catch (error) {
-        failure(error, 400)
+        throw refusedWrite(error)
       } finally {
         ctx.deps.catalog.invalidate()
       }
       throw new HttpError(400, `unknown scope: ${scope}`)
-    })),
-    setDefault: os.models.setDefault.handler(({ input, context: { ctx } }) => run(async () => {
+    }),
+    setDefault: os.models.setDefault.handler(async ({ input, context: { ctx } }) => {
       const provider = str(input.provider).trim().toLowerCase() === 'auto' ? null : input.provider ?? null
       await requireOwnerForConnection(ctx, input.advanced)
       try {
         return await setDefaultModel(ctx.deps.agentConfig, home(ctx), input.model, provider, input.advanced)
       } catch (error) {
-        failure(error, 400)
+        throw refusedWrite(error)
       } finally {
         ctx.deps.catalog.invalidate()
       }
-    })),
+    }),
   },
   providers: {
-    list: os.providers.list.handler(({ input, context: { ctx } }) => run(async () => {
+    list: os.providers.list.handler(async ({ input, context: { ctx } }) => {
       const payload = providerListing(await ctx.deps.catalog.providers(home(ctx)), input.q)
       // The install route is operator-only; a member's card keeps its explanation without the offer.
       if (payload.providers.some((row) => row.install_hint) && !(await canManageServer(ctx))) for (const row of payload.providers) delete row.install_hint
       return payload as never
-    })),
-    setKey: os.providers.setKey.handler(({ input, context: { ctx } }) => run(() => setProviderKey(ctx, str(input.provider).trim().toLowerCase(), input.api_key === null || input.api_key === undefined ? null : str(input.api_key).trim() || null))),
-    delete: os.providers.delete.handler(({ input, context: { ctx } }) => run(async () => {
+    }),
+    setKey: os.providers.setKey.handler(({ input, context: { ctx } }) => setProviderKey(ctx, str(input.provider).trim().toLowerCase(), input.api_key === null || input.api_key === undefined ? null : str(input.api_key).trim() || null)),
+    delete: os.providers.delete.handler(async ({ input, context: { ctx } }) => {
       const pid = str(input.provider).trim().toLowerCase()
       // The YAML copy goes first and its failure is the response: a credential deletion is only "removed" once every
       // persisted source is clear. Provider detection canonicalises ids, so every alias block (`providers.ramp` for
@@ -722,40 +703,40 @@ export const settingsRouter = os.router({
         return changed
       })
       return setProviderKey(ctx, pid, null)
-    })),
-    selfHosted: os.providers.selfHosted.handler(({ input, context: { ctx } }) => run(async () => { const r = await ctx.deps.onboarding.selfHosted(input); ctx.deps.catalog.invalidate(); return r })),
-    quota: os.providers.quota.handler(({ input, context: { ctx } }) => run(() => ctx.deps.catalog.quota(home(ctx), str(input.provider).trim() || null, { refresh: truthy(input.refresh) }))),
-    quotas: os.providers.quotas.handler(({ input, context: { ctx } }) => run(() => quotasWithSidebar(ctx, { sourceId: str(input.source).trim() || null, refresh: truthy(input.refresh), provider: str(input.provider).trim() || null }) as never)),
-    resetCredits: os.providers.resetCredits.handler(({ input, context: { ctx } }) => run(async () => {
+    }),
+    selfHosted: os.providers.selfHosted.handler(async ({ input, context: { ctx } }) => { const r = await ctx.deps.onboarding.selfHosted(input); ctx.deps.catalog.invalidate(); return r }),
+    quota: os.providers.quota.handler(({ input, context: { ctx } }) => ctx.deps.catalog.quota(home(ctx), str(input.provider).trim() || null, { refresh: truthy(input.refresh) }) as never),
+    quotas: os.providers.quotas.handler(({ input, context: { ctx } }) => quotasWithSidebar(ctx, { sourceId: str(input.source).trim() || null, refresh: truthy(input.refresh), provider: str(input.provider).trim() || null }) as never),
+    resetCredits: os.providers.resetCredits.handler(async ({ input, context: { ctx } }) => {
       const body = await ctx.deps.catalog.resetCredits(home(ctx), activeProfileName(ctx), input.source)
       if (!body) throw new HttpError(404, 'Unknown OpenAI Codex quota source')
       return body
-    })),
-    redeemResetCredit: os.providers.redeemResetCredit.handler(({ input, context: { ctx } }) => run(async () => {
+    }),
+    redeemResetCredit: os.providers.redeemResetCredit.handler(async ({ input, context: { ctx } }) => {
       const body = await ctx.deps.catalog.redeemResetCredit(home(ctx), activeProfileName(ctx), input.source, input.credit_id, input.request_id)
       if (!body) throw new HttpError(404, 'Unknown OpenAI Codex quota source')
       return body
-    })),
-    costHistory: os.providers.costHistory.handler(({ input, context: { ctx } }) => run(() => {
+    }),
+    costHistory: os.providers.costHistory.handler(({ input, context: { ctx } }) => {
       const parsed = Number.parseInt(str(input.days ?? '7').trim() || '7', 10)
       const days = Number.isFinite(parsed) ? Math.max(1, Math.min(parsed, 365)) : 7
-      return ctx.deps.catalog.costHistory(home(ctx), str(input.provider).trim() || null, days)
-    })),
+      return ctx.deps.catalog.costHistory(home(ctx), str(input.provider).trim() || null, days) as never
+    }),
   },
   reasoning: {
-    get: os.reasoning.get.handler(({ input, context: { ctx } }) => run(async () => {
+    get: os.reasoning.get.handler(async ({ input, context: { ctx } }) => {
       if (input.auxiliary_task !== undefined) {
         if (input.session_id !== undefined) throw new HttpError(400, 'Use either auxiliary_task or session_id')
         try {
-          return { auxiliary_reasoning: await previewAuxiliaryReasoning(ctx.deps.agentConfig, home(ctx), input.auxiliary_task, input, auxEfforts(ctx)) }
-        } catch (error) { return failure(error, 400) }
+          return { auxiliary_reasoning: await previewAuxiliaryReasoning(ctx.deps.agentConfig, home(ctx), input.auxiliary_task, input, auxEfforts(ctx)) } as never
+        } catch (error) { throw refusedWrite(error) }
       }
       const config = await ctx.deps.agentConfig.read(home(ctx))
       // TAL-1647: a chat answers with its own effort for the model its turns run on; a chat Web keeps no record of reads the profile's.
       const chat = input.session_id === undefined ? null : await ctx.deps.sessions.visibleSessionRecord(input.session_id)
-      return chat ? chatReasoningStatus(ctx, config, chat) : reasoningStatus(config, effortsResolver(ctx), { ...requestedModel(ctx, input), baseUrl: input.base_url ?? null })
-    })),
-    set: os.reasoning.set.handler(({ input, context: { ctx } }) => run(async () => {
+      return (chat ? chatReasoningStatus(ctx, config, chat) : reasoningStatus(config, effortsResolver(ctx), { ...requestedModel(ctx, input), baseUrl: input.base_url ?? null })) as never
+    }),
+    set: os.reasoning.set.handler(async ({ input, context: { ctx } }) => {
       const h = home(ctx)
       if (input.display !== undefined && input.display !== null) {
         const flag = str(input.display).trim().toLowerCase()
@@ -771,7 +752,7 @@ export const settingsRouter = os.router({
           display.platforms = platforms
           c.display = display
         })
-        return reasoningStatus(config, effortsResolver(ctx))
+        return reasoningStatus(config, effortsResolver(ctx)) as never
       }
       if (input.service_tier !== undefined) {
         // TAL-1423: a chat's speed is that chat's alone; the profile's `model.service_tier` is only written by Settings.
@@ -796,17 +777,17 @@ export const settingsRouter = os.router({
           else Reflect.deleteProperty(agent, 'reasoning_effort')
           c.agent = agent
         })
-        return reasoningStatus(config, effortsResolver(ctx), { ...requestedModel(ctx, input), baseUrl: input.base_url ?? null })
+        return reasoningStatus(config, effortsResolver(ctx), { ...requestedModel(ctx, input), baseUrl: input.base_url ?? null }) as never
       }
       throw new HttpError(400, "reasoning: must supply 'display', 'effort' or 'service_tier'")
-    })),
+    }),
   },
   personalities: {
-    list: os.personalities.list.handler(({ context: { ctx } }) => run(async () => {
+    list: os.personalities.list.handler(async ({ context: { ctx } }) => {
       const rows = await ctx.deps.agentConfig.personalities(home(ctx))
       return { personalities: rows.map(({ name, description }) => ({ name, description })), autocomplete_names: personalityAutocompleteNames(rows) }
-    })),
-    set: os.personalities.set.handler(({ input, context: { ctx } }) => run(async () => {
+    }),
+    set: os.personalities.set.handler(async ({ input, context: { ctx } }) => {
       const sid = str(input.session_id).trim()
       if (!sid) throw new HttpError(400, 'Missing required field: session_id')
       if (input.name === undefined) throw new HttpError(400, 'Missing required field: name')
@@ -822,29 +803,29 @@ export const settingsRouter = os.router({
       }
       const personality = await ctx.deps.sessions.setPersonality(sid, name || null)
       return { ok: true as const, personality, prompt }
-    })),
+    }),
   },
   onboarding: {
-    status: os.onboarding.status.handler(({ context: { ctx } }) => run(async () => (await ctx.deps.onboarding.status()) as never)),
-    setup: os.onboarding.setup.handler(({ input, context: { ctx } }) => run(async () => {
+    status: os.onboarding.status.handler(async ({ context: { ctx } }) => await ctx.deps.onboarding.status() as never),
+    setup: os.onboarding.setup.handler(async ({ input, context: { ctx } }) => {
       if (!(await onboardingGateAllows(ctx))) throw new HttpError(403, 'Onboarding setup is only available from local networks when auth is not enabled. To bypass this on a remote server, set TALARIA_WEB_ONBOARDING_OPEN=1.')
       const result = await ctx.deps.onboarding.setup(input)
       ctx.deps.catalog.invalidate()
       return result
-    })),
-    complete: os.onboarding.complete.handler(({ context: { ctx } }) => run(async () => {
+    }),
+    complete: os.onboarding.complete.handler(async ({ context: { ctx } }) => {
       if (!(await onboardingGateAllows(ctx))) throw new HttpError(403, 'Onboarding is only available from local networks when auth is not enabled. To bypass this on a remote server, set TALARIA_WEB_ONBOARDING_OPEN=1.')
       return (await ctx.deps.onboarding.complete()) as never
-    })),
-    probe: os.onboarding.probe.handler(({ input, context: { ctx } }) => run(async () => {
+    }),
+    probe: os.onboarding.probe.handler(async ({ input, context: { ctx } }) => {
       if (!(await onboardingGateAllows(ctx))) throw new HttpError(403, 'Onboarding probe is only available from local networks when auth is not enabled. To bypass this on a remote server, set TALARIA_WEB_ONBOARDING_OPEN=1.')
       try {
         return await ctx.deps.onboarding.probe(str(input.base_url), str(input.api_key).trim() || null)
       } catch (error) {
         throw new HttpError(500, `probe failed: ${str((error as Error).message)}`)
       }
-    })),
-    oauthStart: os.onboarding.oauthStart.handler(({ input, context: { ctx } }) => run(async () => {
+    }),
+    oauthStart: os.onboarding.oauthStart.handler(async ({ input, context: { ctx } }) => {
       if (!(await onboardingGateAllows(ctx))) throw new HttpError(403, OAUTH_GATE_DENIED)
       const raw = str(input.provider).trim()
       // A plugin key keeps its case; built-in provider ids are lowercase.
@@ -866,20 +847,20 @@ export const settingsRouter = os.router({
         ok: true, flow_id: flow.flow_id, provider: flow.provider, status: flow.status, user_code: flow.user_code, verification_url: flow.verification_url, url: flow.verification_url,
         expires_in: flow.expires_in, interval: flow.interval, redirect_uri: flow.redirect_uri, authorize_host: flow.authorize_host, token_host: flow.token_host,
       }
-    })),
-    oauthCancel: os.onboarding.oauthCancel.handler(({ input, context: { ctx } }) => run(async () => {
+    }),
+    oauthCancel: os.onboarding.oauthCancel.handler(async ({ input, context: { ctx } }) => {
       if (!(await onboardingGateAllows(ctx))) throw new HttpError(403, OAUTH_GATE_DENIED)
       const flow = await oauthCall(ctx, 'oauth.cancel', { profile_home: home(ctx), flow_id: oauthFlowId(input.flow_id) })
       // The cancel answer is about the request: a flow that had already ended keeps its own ending.
       return { ...oauthView(flow), ok: flow.status === 'cancelled' }
-    })),
-    oauthPoll: os.onboarding.oauthPoll.handler(({ input, context: { ctx } }) => run(async () => {
+    }),
+    oauthPoll: os.onboarding.oauthPoll.handler(async ({ input, context: { ctx } }) => {
       if (!(await onboardingGateAllows(ctx))) throw new HttpError(403, OAUTH_GATE_DENIED)
       const flow = await oauthCall(ctx, 'oauth.poll', { profile_home: home(ctx), flow_id: oauthFlowId(input.flow_id) })
       // A new credential changes which providers and models the catalog lists.
       if (flow.status === 'approved') ctx.deps.catalog.invalidate()
       return oauthView(flow)
-    })),
+    }),
   },
 })
 

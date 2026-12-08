@@ -4,8 +4,7 @@
  * `.env`, and remembers the names voice search showed.
  */
 import type { SidecarResult, SpeechVoice, SpeechVoiceSet, SpeechVoices, SpeechVoicesQuery } from '@maudecode/talaria-web-contracts'
-import { HttpError } from '../api/router.js'
-import { activeProfileName } from '../auth/gate.js'
+import { home, HttpError } from '../api/router.js'
 import type { RequestContext } from '../http/context.js'
 import { writeApiKey } from '../api/settings-router.js'
 import { SidecarError } from '../sidecar/client.js'
@@ -55,8 +54,6 @@ const ELEVENLABS_FILTERS: SpeechVoice['voice_filters'] = {
   language: ['en', 'es', 'fr', 'de', 'it', 'pt', 'pl', 'hi', 'ja', 'zh', 'ko', 'ar'],
 }
 const SEARCH_REFUSALS: Record<string, number> = { voice_search_unconfigured: 409, voice_search_unavailable: 409, voice_search_failed: 502 }
-
-const home = (ctx: RequestContext): string => ctx.deps.profileHome(activeProfileName(ctx))
 
 function sidecarOf(ctx: RequestContext) {
   const sidecar = ctx.deps.sidecar()

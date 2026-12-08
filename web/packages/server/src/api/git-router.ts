@@ -15,27 +15,10 @@ import { storageFull, str } from '../util.js'
 
 const os = implement(gitContract).$context<ApiContext>().use(requestSessionIdGuard)
 
-/** Python `_git_bad`: `{error, code}` with the classified reason. */
-function gitBad(error: unknown, status = 400): never {
-  if (error instanceof HttpError) throw error
-  // A run that is active where the mutation would change files is the same 409 the router answers up front.
-  if (error instanceof GitWorkspaceError) throw new HttpError(error.code === 'active_stream' ? 409 : status, sanitizeError(error), { code: error.code || 'git_failed' })
-  // Python let anything that was not a `GitWorkspaceError` escape to the dispatcher's 500.
-  throw error
-}
-
 /** Python: `ValueError` (every message `worktrees.ts` raises on purpose) → 400; a full disk → the dispatcher's 507; anything else → 500 sanitised. */
 function worktreeFailure(error: unknown): never {
   if (storageFull(error)) throw error
   throw error instanceof Error && !('code' in error) ? new HttpError(400, error.message) : new HttpError(500, sanitizeError(error))
-}
-
-async function guard<T>(fn: () => Promise<T> | T): Promise<T> {
-  try {
-    return await fn()
-  } catch (error) {
-    return gitBad(error)
-  }
 }
 
 /**
@@ -120,73 +103,73 @@ function rollbackError(error: unknown): HttpError {
 }
 
 export const gitRouter = os.router({
-  gitInfo: os.gitInfo.handler(({ input, context: { ctx } }) => guard(async () => {
+  gitInfo: os.gitInfo.handler(async ({ input, context: { ctx } }) => {
     const { workspace } = (await gitSession(ctx, input.session_id))
     return { git: gitBadge(await ctx.deps.git.status(workspace, { useCache: true })) }
-  })),
+  }),
   git: {
-    status: os.git.status.handler(({ input, context: { ctx } }) => guard(async () => {
+    status: os.git.status.handler(async ({ input, context: { ctx } }) => {
       const { workspace } = (await gitSession(ctx, input.session_id))
       return { git: asStatus(input.scope === 'branch' ? await ctx.deps.git.branchStatus(workspace) : await ctx.deps.git.status(workspace, { useCache: true })) }
-    })),
-    branches: os.git.branches.handler(({ input, context: { ctx } }) => guard(async () => ({ branches: await ctx.deps.git.branches((await gitSession(ctx, input.session_id)).workspace) }))),
-    diff: os.git.diff.handler(({ input, context: { ctx } }) => guard(async () => {
+    }),
+    branches: os.git.branches.handler(async ({ input, context: { ctx } }) => ({ branches: await ctx.deps.git.branches((await gitSession(ctx, input.session_id)).workspace) })),
+    diff: os.git.diff.handler(async ({ input, context: { ctx } }) => {
       const { workspace } = (await gitSession(ctx, input.session_id))
       if (!input.path) throw new HttpError(400, 'path required')
       const kind = input.scope === 'branch' ? 'branch' : input.kind ?? (input.staged === '1' ? 'staged' : 'unstaged')
       return { diff: await ctx.deps.git.diff(workspace, input.path, kind) }
-    })),
-    stage: os.git.stage.handler(({ input, context: { ctx } }) => guard(async () => {
+    }),
+    stage: os.git.stage.handler(async ({ input, context: { ctx } }) => {
       const paths = pathsFromBody(input)
       const { session, workspace } = (await gitSession(ctx, input.session_id))
       return { ok: true as const, git: await workingTreeMutation(ctx, session, workspace, () => ctx.deps.git.stage(workspace, paths)) }
-    })),
-    unstage: os.git.unstage.handler(({ input, context: { ctx } }) => guard(async () => {
+    }),
+    unstage: os.git.unstage.handler(async ({ input, context: { ctx } }) => {
       const paths = pathsFromBody(input)
       const { session, workspace } = (await gitSession(ctx, input.session_id))
       return { ok: true as const, git: await workingTreeMutation(ctx, session, workspace, () => ctx.deps.git.unstage(workspace, paths)) }
-    })),
-    discard: os.git.discard.handler(({ input, context: { ctx } }) => guard(async () => {
+    }),
+    discard: os.git.discard.handler(async ({ input, context: { ctx } }) => {
       const paths = pathsFromBody(input)
       const { session, workspace } = (await gitSession(ctx, input.session_id))
       return { ok: true as const, git: await workingTreeMutation(ctx, session, workspace, () => ctx.deps.git.discard(workspace, paths, { deleteUntracked: Boolean(input.delete_untracked) })) }
-    })),
-    commit: os.git.commit.handler(({ input, context: { ctx } }) => guard(async () => {
+    }),
+    commit: os.git.commit.handler(async ({ input, context: { ctx } }) => {
       const { session, workspace } = (await gitSession(ctx, input.session_id))
       return workingTreeMutation(ctx, session, workspace, () => ctx.deps.git.commit(workspace, input.message)) as Promise<{ ok: true; commit: string; status: GitStatus }>
-    })),
-    commitSelected: os.git.commitSelected.handler(({ input, context: { ctx } }) => guard(async () => {
+    }),
+    commitSelected: os.git.commitSelected.handler(async ({ input, context: { ctx } }) => {
       const paths = pathsFromBody(input)
       const { session, workspace } = (await gitSession(ctx, input.session_id))
       return workingTreeMutation(ctx, session, workspace, () => ctx.deps.git.commitSelected(workspace, input.message, paths)) as Promise<{ ok: true; commit: string; paths: string[]; status: GitStatus }>
-    })),
-    commitMessage: os.git.commitMessage.handler(({ input, context: { ctx } }) => guard(async () => {
+    }),
+    commitMessage: os.git.commitMessage.handler(async ({ input, context: { ctx } }) => {
       const { session, workspace } = (await gitSession(ctx, input.session_id))
       return generateCommitMessage(ctx, session, await ctx.deps.git.stagedCommitMessagePrompt(workspace))
-    })),
-    commitMessageSelected: os.git.commitMessageSelected.handler(({ input, context: { ctx } }) => guard(async () => {
+    }),
+    commitMessageSelected: os.git.commitMessageSelected.handler(async ({ input, context: { ctx } }) => {
       const paths = pathsFromBody(input)
       const { session, workspace } = (await gitSession(ctx, input.session_id))
       return generateCommitMessage(ctx, session, await ctx.deps.git.selectedCommitMessagePrompt(workspace, paths))
-    })),
-    fetch: os.git.fetch.handler(({ input, context: { ctx } }) => guard(async () => ctx.deps.git.fetch((await gitSession(ctx, input.session_id)).workspace) as Promise<{ ok: true; message: string; status: GitStatus }>)),
-    pull: os.git.pull.handler(({ input, context: { ctx } }) => guard(async () => {
+    }),
+    fetch: os.git.fetch.handler(async ({ input, context: { ctx } }) => ctx.deps.git.fetch((await gitSession(ctx, input.session_id)).workspace) as Promise<{ ok: true; message: string; status: GitStatus }>),
+    pull: os.git.pull.handler(async ({ input, context: { ctx } }) => {
       const { session, workspace } = (await gitSession(ctx, input.session_id))
       return workingTreeMutation(ctx, session, workspace, () => ctx.deps.git.pull(workspace)) as Promise<{ ok: true; message: string; status: GitStatus }>
-    })),
-    push: os.git.push.handler(({ input, context: { ctx } }) => guard(async () => {
+    }),
+    push: os.git.push.handler(async ({ input, context: { ctx } }) => {
       const { session, workspace } = (await gitSession(ctx, input.session_id))
       rejectDestructiveIfUnsafe(ctx, session)
       return ctx.deps.git.push(workspace) as Promise<{ ok: true; message: string; status: GitStatus }>
-    })),
-    checkout: os.git.checkout.handler(({ input, context: { ctx } }) => guard(async () => {
+    }),
+    checkout: os.git.checkout.handler(async ({ input, context: { ctx } }) => {
       requireFields(input, 'session_id', 'ref', 'mode')
       const { session, workspace } = (await gitSession(ctx, input.session_id))
       // Python: `str(body.get("mode"))` / `str(body.get("dirty_mode", "block"))` verbatim (no trimming) and `bool(track)`.
       const result = await workingTreeMutation(ctx, session, workspace, () => ctx.deps.git.checkout(workspace, input.ref, input.mode, { newBranch: input.new_branch ?? null, track: Boolean(input.track), dirtyMode: input.dirty_mode ?? 'block' }))
       return { ok: true as const, git: result.status, branches: result.branches, current_branch: result.current_branch, message: result.message } as never
-    })),
-    stashCheckout: os.git.stashCheckout.handler(({ input, context: { ctx } }) => guard(async () => {
+    }),
+    stashCheckout: os.git.stashCheckout.handler(async ({ input, context: { ctx } }) => {
       requireFields(input, 'session_id', 'ref', 'mode')
       const { session, workspace } = (await gitSession(ctx, input.session_id))
       const r = await workingTreeMutation(ctx, session, workspace, () => ctx.deps.git.stashAndCheckout(workspace, input.ref, input.mode, { newBranch: input.new_branch ?? null, track: Boolean(input.track) }))
@@ -194,7 +177,7 @@ export const gitRouter = os.router({
         ok: true as const, git: r.status, branches: r.branches, current_branch: r.current_branch, message: r.message, stash_name: r.stash_name, stashed: r.stashed,
         restored_stash: r.restored_stash, restore_failed: r.restore_failed, restore_error: r.restore_error, restore_stash: r.restore_stash,
       } as never
-    })),
+    }),
   },
   rollback: {
     list: os.rollback.list.handler(async ({ input, context: { ctx } }) => {
@@ -265,7 +248,7 @@ export const gitRouter = os.router({
         const worktree = str(session.worktree_path)
         return await (worktree ? ctx.deps.git.removeWorktreeExclusive(worktree, str(session.worktree_repo_root) || null, remove) : remove()) as { ok: true; removed_path: string; warnings: string[] | null }
       } catch (error) {
-        if (error instanceof GitWorkspaceError) gitBad(error)
+        if (error instanceof GitWorkspaceError) throw error
         worktreeFailure(error)
       }
     }),
