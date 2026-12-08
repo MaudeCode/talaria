@@ -30,6 +30,7 @@ import { newResource, useResourceEffects, useResourceMutation, withCreated, with
 import { getStreamContext, useStreamContext } from '../../stream/connection'
 import { isDefiniteRefusal } from '../../contracts/common'
 import { useLocale } from '../../i18n/useLocale'
+import { currentLocale } from '../../i18n/runtime'
 
 // Same owner for single-card and bulk writes; profile/server identity comes from the connection context.
 const cardResource = (board: string | undefined, id: string) => JSON.stringify(['kanban', board, id])
@@ -448,7 +449,7 @@ function KanbanInspection({ mode, current, filters, onChanged }: { mode: string;
             {n.timing.offset !== null && n.timing.width !== null && <div className={cn(METER_RAIL, 'mb-2')} aria-hidden="true"><div className="absolute inset-y-0 min-w-px rounded-full bg-accent" style={{ left: `${n.timing.offset * 100}%`, width: `${n.timing.width * 100}%` }} /></div>}
             <span>{n.timing.start === null ? m.kanban_timing_unknown() : formatDate(n.timing.start)}</span>
             {n.timing.end !== null && <span> → {formatDate(n.timing.end)}</span>}
-            <span className="ml-2">{n.timing.duration_seconds !== null ? m.kanban_duration_seconds({ count: Math.floor(n.timing.duration_seconds).toLocaleString() }) : n.timing.start !== null ? m.kanban_timing_unknown() : null}</span>
+            <span className="ml-2">{n.timing.duration_seconds !== null ? m.kanban_duration_seconds({ count: Math.floor(n.timing.duration_seconds).toLocaleString(currentLocale()) }) : n.timing.start !== null ? m.kanban_timing_unknown() : null}</span>
           </div> : <div className="min-w-0 py-2 text-xs text-muted">
             {ancestors.length === 0 && descendants.length === 0 && <span>{m.kanban_no_relationships()}</span>}
             {(ancestors.length > 0 || descendants.length > 0) && <details open={expanded.has(n.key)} onToggle={(e) => { const open = e.currentTarget.open; setExpanded(prev => { if (prev.has(n.key) === open) return prev; const next = new Set(prev); if (open) next.add(n.key); else next.delete(n.key); return next }) }}>

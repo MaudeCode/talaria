@@ -2180,6 +2180,8 @@
 	"usage_output_tokens": "Token output",
 	"usage_personality_none": "nessuna",
 	"usage_settings_tip": "Nota: le stime dei costi sono approssimative.",
+	"usage_tokens_in_out": "{input} in ingresso · {output} in uscita",
+	"usage_tokens_total": "{total} token",
 	"usage_total": "Token totali",
 	"usage_unknown": "sconosciuto",
 	"user_profile": "Profilo Utente",

@@ -3,6 +3,8 @@ import { m } from '../paraglide/messages.js'
 import { isApiError } from '../contracts/common'
 import { Button } from './Button'
 import { cn } from './cn'
+import { currentLocale } from '../i18n/runtime'
+import { formatDateTime } from '../i18n/units'
 
 /** Centered live-status line; the pulsing accent dot is the app's "working" idiom (see LiveTurnView). */
 export function LoadingState({ label, className, compact = false }: { label?: string; className?: string; compact?: boolean }) {
@@ -52,7 +54,7 @@ export function formatDate(ts: number | string | null | undefined): string {
   if (ts === null || ts === undefined || ts === '') return ''
   const n = epochMs(ts)
   if (!Number.isFinite(n)) return String(ts)
-  return new Date(n).toLocaleString()
+  return formatDateTime(currentLocale(), n)
 }
 
 /** A server timestamp (epoch seconds or ms, or an ISO string) as epoch ms; NaN when unparseable. */

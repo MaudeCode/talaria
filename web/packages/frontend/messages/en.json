@@ -3817,6 +3817,23 @@
 	"usage_output_tokens": "Output tokens",
 	"usage_personality_none": "none",
 	"usage_settings_tip": "Note: cost estimates are approximate.",
+	"usage_tokens_in_out": "{input} in · {output} out",
+	"usage_tokens_total": [
+		{
+			"declarations": [
+				"input count",
+				"input total",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "{total} token",
+				"countPlural=*": "{total} tokens"
+			}
+		}
+	],
 	"usage_total": "Total tokens",
 	"usage_unknown": "unknown",
 	"user_profile": "User Profile",

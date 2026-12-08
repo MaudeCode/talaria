@@ -2046,6 +2046,8 @@
 	"usage_output_tokens": "출력 토큰",
 	"usage_personality_none": "없음",
 	"usage_settings_tip": "참고: 비용 추정치는 대략적인 값입니다.",
+	"usage_tokens_in_out": "입력 {input} · 출력 {output}",
+	"usage_tokens_total": "토큰 {total}개",
 	"usage_total": "총 토큰",
 	"usage_unknown": "알 수 없음",
 	"user_profile": "User Profile",

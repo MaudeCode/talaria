@@ -29,6 +29,12 @@ export function resetTime(locale: string, value: string | number): string {
   return at.toLocaleString(locale, today ? { hour: 'numeric', minute: '2-digit' } : withinWeek ? { weekday: 'short', hour: 'numeric', minute: '2-digit' } : { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
 }
 
+/** A date (Date, epoch ms or ISO string) in the app's `locale`; `''` when it does not parse. `options` default to date and time. */
+export function formatDateTime(locale: string, value: Date | number | string, options?: Intl.DateTimeFormatOptions): string {
+  const at = new Date(value)
+  return Number.isNaN(at.valueOf()) ? '' : at.toLocaleString(locale, options)
+}
+
 /** Minutes as `1d 6h` / `18h` / `45m`; formatting only, the minutes are the server's. */
 export function formatMinutes(locale: string, minutes: number): string {
   const total = Math.round(Math.abs(minutes))

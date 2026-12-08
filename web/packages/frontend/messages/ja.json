@@ -1981,6 +1981,8 @@
 	"usage_output_tokens": "出力トークン",
 	"usage_personality_none": "なし",
 	"usage_settings_tip": "注: コスト推定はおおよその値です。",
+	"usage_tokens_in_out": "入力 {input} · 出力 {output}",
+	"usage_tokens_total": "{total} トークン",
 	"usage_total": "合計トークン",
 	"usage_unknown": "不明",
 	"user_profile": "ユーザープロファイル",

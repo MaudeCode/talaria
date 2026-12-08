@@ -17,6 +17,8 @@ import { copyWithToast } from '../../lib/clipboard'
 import { useDebounced } from '../../lib/useDebounced'
 import { SettingRow, SettingsStats, SETTINGS_PAGE } from '../settings/SettingsGroup'
 import { EmptyState, ErrorState, LoadingState } from '../../ui/States'
+import { currentLocale } from '../../i18n/runtime'
+import { formatDateTime } from '../../i18n/units'
 
 const DEFAULT_FILE = 'agent'
 const DEFAULT_TAIL = 500
@@ -26,7 +28,7 @@ const LEVEL_TOKEN: Record<LogLevel, () => string> = { error: m.logs_token_error,
 const LEVEL_TEXT: Partial<Record<LogLevel, string>> = { error: 'text-error', warning: 'text-warning' }
 const LEVEL_LABEL = { warning: m.logs_severity_warnings, error: m.logs_severity_errors }
 const fileLabel = (file: string) => (Object.hasOwn(FILE_LABEL, file) ? FILE_LABEL[file]?.() : undefined) ?? file
-const tailLabel = (tail: number) => m.logs_last_lines({ n: tail.toLocaleString() })
+const tailLabel = (tail: number) => m.logs_last_lines({ n: tail.toLocaleString(currentLocale()) })
 
 /** The element the page scrolls in: the nearest ancestor that scrolls vertically. */
 function scrollParent(el: HTMLElement | null): HTMLElement | null {
@@ -98,7 +100,7 @@ export function LogsPage() {
   const shown = entries.map(lineText)
   const files = data?.files ?? []
   const missing = files.find((f) => f.id === file)?.exists === false || (data?.lines.length === 0 && Boolean(data.hint))
-  const read = logs.dataUpdatedAt ? new Date(logs.dataUpdatedAt).toLocaleTimeString() : ''
+  const read = logs.dataUpdatedAt ? formatDateTime(currentLocale(), logs.dataUpdatedAt, { timeStyle: 'medium' }) : ''
   const n = data?.counts?.lines
   const filtered = Boolean(q) || level !== undefined
   const activeFilters = [
@@ -161,9 +163,9 @@ export function LogsPage() {
           <>
             {data.counts && (
               <SettingsStats label={m.logs_title()} stats={[
-                { id: 'errors', label: m.logs_severity_errors(), value: data.counts.error.toLocaleString(), tone: data.count_tones?.error ?? undefined },
-                { id: 'warnings', label: m.logs_warnings(), value: data.counts.warning.toLocaleString(), tone: data.count_tones?.warning ?? undefined },
-                { id: 'lines', label: m.logs_tail_label(), value: data.counts.lines.toLocaleString() },
+                { id: 'errors', label: m.logs_severity_errors(), value: data.counts.error.toLocaleString(currentLocale()), tone: data.count_tones?.error ?? undefined },
+                { id: 'warnings', label: m.logs_warnings(), value: data.counts.warning.toLocaleString(currentLocale()), tone: data.count_tones?.warning ?? undefined },
+                { id: 'lines', label: m.logs_tail_label(), value: data.counts.lines.toLocaleString(currentLocale()) },
                 { id: 'updated', label: m.logs_updated(), value: read },
               ]} />
             )}
@@ -186,7 +188,7 @@ export function LogsPage() {
                 </ol>
               </div>
               <p role="status" className="text-xs text-muted" data-log-footer="">
-                {n !== undefined && (filtered && data.matched !== undefined ? m.logs_matching_lines({ matched: data.matched.toLocaleString(), n: n.toLocaleString() }) : m.logs_last_lines({ n: n.toLocaleString() }))}
+                {n !== undefined && (filtered && data.matched !== undefined ? m.logs_matching_lines({ matched: data.matched.toLocaleString(currentLocale()), n: n.toLocaleString(currentLocale()) }) : m.logs_last_lines({ n: n.toLocaleString(currentLocale()) }))}
               </p>
             </div>
           </>

@@ -63,7 +63,7 @@ it('reads the source, severity, query and tail of a bookmarked Logs view (TAL-27
   const user = userEvent.setup()
   const menu = await openFilters(user)
   expect(within(menu).getByRole('searchbox')).toHaveValue('401')
-  for (const name of [m.logs_file_gateway(), m.logs_severity_errors(), m.logs_last_lines({ n: (1000).toLocaleString() })]) {
+  for (const name of [m.logs_file_gateway(), m.logs_severity_errors(), m.logs_last_lines({ n: (1000).toLocaleString('en') })]) {
     expect(within(menu).getByRole('menuitemradio', { name })).toBeChecked()
   }
   await user.keyboard('{Escape}')

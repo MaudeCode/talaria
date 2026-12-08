@@ -1927,6 +1927,8 @@
 	"usage_cache_hit_detail": "缓存：{a0}% 命中（读取 {a1} / 写入 {a2}）",
 	"usage_cached_percent": "{a0}% 已缓存",
 	"usage_personality_none": "无",
+	"usage_tokens_in_out": "输入 {input} · 输出 {output}",
+	"usage_tokens_total": "{total} 个 token",
 	"user_profile": "用户画像",
 	"view": "查看",
 	"view_image": "查看图片",

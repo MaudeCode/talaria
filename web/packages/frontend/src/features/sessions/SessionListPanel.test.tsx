@@ -7,6 +7,7 @@ import { notifyManager, QueryClient, QueryClientProvider } from '@tanstack/react
 import { useSyncExternalStore, type ReactNode } from 'react'
 import { SessionsListSchema, type SessionRow } from '../../contracts'
 import { ApiError } from '../../contracts/common'
+import { applyLocale } from '../../i18n/runtime'
 
 const settings = vi.hoisted(() => ({ value: {} as Record<string, unknown> }))
 vi.mock('../../api/endpoints', () => ({ fetchSettings: () => Promise.resolve({ sound_enabled: false, ...settings.value }), fetchSessions: vi.fn(), searchSessions: vi.fn(), fetchProjects: vi.fn(), archiveSession: vi.fn(), bulkSessions: vi.fn(), createProject: vi.fn() }))
@@ -636,6 +637,16 @@ describe('sidebar chat ages (TAL-2758)', () => {
     const sort_ts = Date.parse(timestamp) / 1000
     expect(groupSessionRows([row('age', 'Chat age', { sort_ts })], at).map(({ id }) => id)).toEqual([group])
     expect(relativeTime(sort_ts, at)).toBe(label)
+  })
+})
+
+describe('sidebar chat dates follow the app language (TAL-2989)', () => {
+  afterEach(async () => { await applyLocale('en', { persist: false }) })
+
+  it('writes an older chat date in German when the app language is German', async () => {
+    await applyLocale('de', { persist: false })
+    const at = Date.parse('2026-11-27T12:00:00Z')
+    expect(relativeTime(Date.parse('2025-03-05T12:00:00Z') / 1000, at)).toBe('5. März 2025')
   })
 })
 

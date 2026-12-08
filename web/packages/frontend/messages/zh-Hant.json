@@ -1979,6 +1979,8 @@
 	"usage_output_tokens": "輸出 Token",
 	"usage_personality_none": "無",
 	"usage_settings_tip": "注意：成本估計僅供參考。",
+	"usage_tokens_in_out": "輸入 {input} · 輸出 {output}",
+	"usage_tokens_total": "{total} 個 token",
 	"usage_total": "Token 總計",
 	"usage_unknown": "未知",
 	"user_profile": "使用者設定檔",

@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
+import { applyLocale } from '../../i18n/runtime'
 import { CronJobSchema, type CronJob } from '../../contracts'
 import { usageStrip } from './cronJob'
 
@@ -17,8 +18,19 @@ describe('CronJobSchema', () => {
 
 describe('usageStrip', () => {
   it('formats tokens, cost and model compactly', () => {
-    expect(usageStrip({ input_tokens: 1_240, output_tokens: 830, estimated_cost_usd: 0.0042, model: 'gpt-5.4' })).toBe('1.2k in · 830 out · $0.0042 · gpt-5.4')
-    expect(usageStrip({ total_tokens: 2_000_000 })).toBe('2M tokens')
-    expect(usageStrip(undefined)).toBe('')
+    expect(usageStrip({ input_tokens: 1_240, output_tokens: 830, estimated_cost_usd: 0.0042, model: 'gpt-5.4' }, 'en')).toBe('1.2K in · 830 out · $0.0042 · gpt-5.4')
+    expect(usageStrip({ total_tokens: 2_000_000 }, 'en')).toBe('2M tokens')
+    expect(usageStrip({ total_tokens: 1 }, 'en')).toBe('1 token')
+    expect(usageStrip(undefined, 'en')).toBe('')
+  })
+
+  describe('in the app language (TAL-2989)', () => {
+    afterEach(async () => { await applyLocale('en', { persist: false }) })
+
+    it('writes the usage line in German with German numbers', async () => {
+      await applyLocale('de', { persist: false })
+      expect(usageStrip({ input_tokens: 1_240_000, output_tokens: 830, estimated_cost_usd: 0.0042, model: 'gpt-5.4' }, 'de')).toBe('1,2\u00a0Mio. Eingabe · 830 Ausgabe · 0,0042\u00a0$ · gpt-5.4')
+      expect(usageStrip({ total_tokens: 2_000_000 }, 'de')).toBe('2\u00a0Mio. Tokens')
+    })
   })
 })

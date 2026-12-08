@@ -30,6 +30,8 @@ import { getStreamContext, useStreamContext } from '../../stream/connection'
 import { randomHex } from '../../lib/randomHex'
 import { MotionList } from '../../ui/MotionList'
 import { SwapText } from '../../ui/SwapText'
+import { currentLocale } from '../../i18n/runtime'
+import { formatDateTime } from '../../i18n/units'
 
 const SESSION_DRAG_TYPE = 'application/x-talaria-session-pin'
 const DAYS_IN_WEEK = 7
@@ -71,7 +73,7 @@ export function relativeTime(ts: number | null | undefined, now = Date.now()): s
   if (daysAgo < 2 * DAYS_IN_WEEK) return m.session_time_last_week()
   const options: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric' }
   if (date.getFullYear() !== today.getFullYear()) options.year = 'numeric'
-  return date.toLocaleDateString(undefined, options)
+  return formatDateTime(currentLocale(), date, options)
 }
 
 type GroupId = 'pinned' | 'today' | 'yesterday' | 'week' | 'older' | 'scheduled' | 'webhook'
@@ -334,8 +336,8 @@ export function SessionListPanel() {
   const isCollapsed = (id: GroupId) => !(searching && isDisclosure(id)) && !!collapsedGroups[id]
   const shownRows = (g: { id: GroupId; rows: SessionRow[] }) => (isDisclosure(g.id) && !searching ? g.rows.slice(0, DISCLOSURE_PREVIEW) : g.rows)
   const disclosureCount: Record<DisclosureId, string> = {
-    scheduled: `${(data?.scheduled_session_count ?? 0).toLocaleString()}${data?.scheduled_sessions_truncated ? '+' : ''}`,
-    webhook: `${(data?.webhook_session_count ?? 0).toLocaleString()}${data?.webhook_sessions_truncated ? '+' : ''}`,
+    scheduled: `${(data?.scheduled_session_count ?? 0).toLocaleString(currentLocale())}${data?.scheduled_sessions_truncated ? '+' : ''}`,
+    webhook: `${(data?.webhook_session_count ?? 0).toLocaleString(currentLocale())}${data?.webhook_sessions_truncated ? '+' : ''}`,
   }
   // View all closes when a row in it opens another session.
   const [viewAll, setViewAll] = useState<{ id: DisclosureId; at: string | null } | null>(null)
