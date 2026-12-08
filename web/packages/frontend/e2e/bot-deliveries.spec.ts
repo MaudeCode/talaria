@@ -4,8 +4,8 @@ import { expect, expectNoOverflow, test } from './fixtures'
 
 test.use({ serviceWorkers: 'block' })
 
-// TAL-2684: the composer wiring and layout of the Bot Chat's teammate requests; their states and a failed reread are
-// owned by src/features/background/BotDeliveries.test.tsx.
+// TAL-2684: the composer wiring and layout of the Bot Chat's teammate requests; their states are owned by
+// src/features/background/BotDeliveries.test.tsx.
 test('the Bot Chat\'s composer chip opens its teammate requests without overflowing', async ({ page }, testInfo) => {
   const shared = JSON.parse(readFileSync(resolve(import.meta.dirname, '../../../../contracts/fixtures/bot-deliveries.json'), 'utf8')) as Record<string, unknown>
   const sid = 'bot-chat-tip'

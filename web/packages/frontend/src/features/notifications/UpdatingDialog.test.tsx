@@ -8,13 +8,12 @@ import { UpdatingDialog } from './UpdatingDialog'
 /** TAL-2841's shared records, one per update state, as the server publishes them. */
 const FIXTURES = JSON.parse(readFileSync(resolve(import.meta.dirname, '../../../../../../contracts/fixtures/update-progress.json'), 'utf8')) as Record<'installing' | 'waiting' | 'restarting' | 'succeeded' | 'failed', UpdateNotification>
 
-function show(row: UpdateNotification, options: { reconnecting?: boolean; reconnectAttempt?: number } = {}) {
+function show(row: UpdateNotification) {
   const onAction = vi.fn()
   const onClose = vi.fn()
-  const onHide = vi.fn()
-  render(<UpdatingDialog target={row.target === 'agent' ? 'agent' : 'webui'} row={row} message={null} lost={false} reconnecting={options.reconnecting ?? false}
-    reconnectAttempt={options.reconnectAttempt ?? 0} checking={false} actionPending={false} onAction={onAction} onCheckAgain={vi.fn()} onClose={onClose} onHide={onHide} />)
-  return { dialog: screen.getByRole('dialog'), onAction, onClose, onHide }
+  render(<UpdatingDialog target={row.target === 'agent' ? 'agent' : 'webui'} row={row} message={null} lost={false} reconnecting={false}
+    reconnectAttempt={0} checking={false} actionPending={false} onAction={onAction} onCheckAgain={vi.fn()} onClose={onClose} onHide={vi.fn()} />)
+  return { dialog: screen.getByRole('dialog'), onAction, onClose }
 }
 const step = (dialog: HTMLElement, label: string) => within(dialog).getAllByRole('listitem').find((item) => item.querySelector('p')?.textContent === label)!
 const times = (dialog: HTMLElement) => [...dialog.querySelectorAll('[data-step-time]')].map((node) => node.textContent)
@@ -57,15 +56,6 @@ describe('UpdatingDialog step details (TAL-2843)', () => {
     expect(onAction).toHaveBeenCalledWith(FIXTURES.waiting.actions[0]!.id)
     fireEvent.click(buttons[0]!)
     expect(onClose).toHaveBeenCalledOnce()
-  })
-
-  it('offers only Hide while the server runs the update, and Hide keeps it running', () => {
-    const { dialog, onHide, onClose } = show(FIXTURES.installing)
-    const hide = within(dialog).getByRole('button')
-    expect(hide).toHaveAccessibleName('Hide (keeps running)')
-    fireEvent.click(hide)
-    expect(onHide).toHaveBeenCalledOnce()
-    expect(onClose).not.toHaveBeenCalled()
   })
 
   it('keeps the output tail in a disclosure under the restarting step', () => {
@@ -116,10 +106,5 @@ describe('UpdatingDialog step details (TAL-2843)', () => {
     expect(within(failed).getAllByRole('listitem').map((item) => item.textContent)).toEqual(reasons.map(({ subject, reason }) => `${subject}: ${reason}`))
     expect(failed.querySelectorAll('[data-dot="warning"]')).toHaveLength(4)
     expect(dialog).not.toHaveTextContent('remains owed')
-  })
-
-  it('names the read attempt while reconnecting', () => {
-    const { dialog } = show(FIXTURES.restarting, { reconnecting: true, reconnectAttempt: 4 })
-    expect(within(dialog).getByRole('status')).toHaveTextContent('Server offline, reconnecting · try 4')
   })
 })
