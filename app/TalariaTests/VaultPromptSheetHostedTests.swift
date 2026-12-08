@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 import XCTest
 @testable import Talaria
-import TalariaKit
+@testable import TalariaKit
 
 /// TAL-887: the Agent's password-manager prompts render from the shared contract examples alone: masked secrets,
 /// visible identifier and code, and Submit or Skip.
