@@ -1,0 +1,146 @@
+## unlock
+ClarificationPendingResponse
+  pending: PendingClarification
+    clarifyId: "contract-vault-unlock"
+    headId: nil
+    question: nil
+    sessionId: "contract-session"
+    requestedAt: 1800000000.0
+    timeoutSeconds: 120
+    expiresAt: 1800000120.0
+    steps: Array<ClarificationStep> (0)
+    vault: VaultPrompt
+      kind: TalariaKit.VaultPrompt.Kind.unlock
+      backend: "bitwarden"
+      displayName: "Bitwarden"
+      site: nil
+      hint: nil
+      skill: nil
+      secret: nil
+      fields: Array<Field> (1)
+        [0]: Field
+          key: TalariaKit.VaultPrompt.Field.Key.masterPassword
+          secure: true
+      canAnswer: true
+      timeoutAt: 1800000120.0
+  pendingCount: 1
+  withdrawn: nil
+## save_login
+ClarificationPendingResponse
+  pending: PendingClarification
+    clarifyId: "contract-vault-login"
+    headId: nil
+    question: nil
+    sessionId: "contract-session"
+    requestedAt: 1800000000.0
+    timeoutSeconds: 180
+    expiresAt: 1800000180.0
+    steps: Array<ClarificationStep> (0)
+    vault: VaultPrompt
+      kind: TalariaKit.VaultPrompt.Kind.saveLogin
+      backend: nil
+      displayName: nil
+      site: "login.example.com"
+      hint: nil
+      skill: nil
+      secret: nil
+      fields: Array<Field> (2)
+        [0]: Field
+          key: TalariaKit.VaultPrompt.Field.Key.identifier
+          secure: false
+        [1]: Field
+          key: TalariaKit.VaultPrompt.Field.Key.password
+          secure: true
+      canAnswer: true
+      timeoutAt: 1800000180.0
+  pendingCount: 1
+  withdrawn: nil
+## code
+ClarificationPendingResponse
+  pending: PendingClarification
+    clarifyId: "contract-vault-code"
+    headId: nil
+    question: nil
+    sessionId: "contract-session"
+    requestedAt: 1800000000.0
+    timeoutSeconds: 180
+    expiresAt: 1800000180.0
+    steps: Array<ClarificationStep> (0)
+    vault: VaultPrompt
+      kind: TalariaKit.VaultPrompt.Kind.code
+      backend: nil
+      displayName: nil
+      site: "login.example.com"
+      hint: nil
+      skill: nil
+      secret: nil
+      fields: Array<Field> (1)
+        [0]: Field
+          key: TalariaKit.VaultPrompt.Field.Key.code
+          secure: false
+      canAnswer: true
+      timeoutAt: 1800000180.0
+  pendingCount: 1
+  withdrawn: nil
+## skill_secret
+ClarificationPendingResponse
+  pending: PendingClarification
+    clarifyId: "contract-skill-secret"
+    headId: nil
+    question: nil
+    sessionId: "contract-session"
+    requestedAt: 1800000000.0
+    timeoutSeconds: 120
+    expiresAt: 1800000120.0
+    steps: Array<ClarificationStep> (0)
+    vault: VaultPrompt
+      kind: TalariaKit.VaultPrompt.Kind.skillSecret
+      backend: nil
+      displayName: nil
+      site: nil
+      hint: "Enter the test key"
+      skill: Skill
+        envVar: "EXAMPLE_API_KEY"
+        skillName: "example"
+        help: "https://example.com/keys"
+        requiredFor: "example setup"
+      secret: nil
+      fields: Array<Field> (1)
+        [0]: Field
+          key: TalariaKit.VaultPrompt.Field.Key.secret
+          secure: true
+      canAnswer: true
+      timeoutAt: 1800000120.0
+  pendingCount: 1
+  withdrawn: nil
+## agent_secret
+ClarificationPendingResponse
+  pending: PendingClarification
+    clarifyId: "contract-agent-secret"
+    headId: nil
+    question: nil
+    sessionId: "contract-session"
+    requestedAt: 1800000000.0
+    timeoutSeconds: 3600
+    expiresAt: 1800003600.0
+    steps: Array<ClarificationStep> (0)
+    vault: VaultPrompt
+      kind: TalariaKit.VaultPrompt.Kind.agentSecret
+      backend: nil
+      displayName: nil
+      site: nil
+      hint: nil
+      skill: nil
+      secret: Secret
+        envName: "FOO_API_KEY"
+        purpose: "Read your Foo dashboards to build the weekly report."
+        optional: false
+        existedBefore: true
+      fields: Array<Field> (1)
+        [0]: Field
+          key: TalariaKit.VaultPrompt.Field.Key.secret
+          secure: true
+      canAnswer: true
+      timeoutAt: 1800003600.0
+  pendingCount: 1
+  withdrawn: nil

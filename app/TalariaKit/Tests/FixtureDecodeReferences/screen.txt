@@ -1,0 +1,70 @@
+## views.running
+AgentScreen
+  available: true
+  state: TalariaKit.AgentScreen.State.running
+  control: TalariaKit.AgentScreen.Control.agent
+  installCommand: nil
+## views.not_installed
+AgentScreen
+  available: true
+  state: TalariaKit.AgentScreen.State.notInstalled
+  control: TalariaKit.AgentScreen.Control.agent
+  installCommand: "sudo apt-get install -y tigervnc-standalone-server xfce4"
+## views.unavailable
+AgentScreen
+  available: false
+  state: TalariaKit.AgentScreen.State.unsupported
+  control: TalariaKit.AgentScreen.Control.agent
+  installCommand: nil
+## live_tool.data
+Array<SSEEvent> (1)
+  [0]: SSEEvent.toolStarted
+    ToolStreamEvent
+      eventType: nil
+      name: "computer_use"
+      preview: nil
+      args: Dictionary<String, JSONValue> (3)
+        "action": JSONValue.string
+          "click"
+        "app": JSONValue.string
+          "Firefox"
+        "element": JSONValue.number
+          12.0
+      argsFields: Array<ToolField> (3)
+        [0]: ToolField
+          key: "action"
+          value: "click"
+          multiline: false
+        [1]: ToolField
+          key: "app"
+          value: "Firefox"
+          multiline: false
+        [2]: ToolField
+          key: "element"
+          value: "12"
+          multiline: false
+      rawArgs: "{\n  \"action\": \"click\",\n  \"app\": \"Firefox\",\n  \"element\": 12\n}"
+      rawResult: nil
+      duration: nil
+      isError: nil
+      stableID: "call-screen"
+      kind: TalariaKit.ToolDisplayKind.computer
+      verb: TalariaKit.ToolVerb.click
+      app: nil
+      target: nil
+      progress: nil
+      resultView: nil
+      editDiff: nil
+      focusPath: nil
+      isHidden: false
+      groupID: nil
+      group: nil
+      startedAt: nil
+      processID: nil
+      displayFlags: ToolDisplayFlags
+        opensRaw: false
+        mediaInDetails: false
+        activityUnnamed: false
+        showsCard: false
+      activityUnnamed: false
+      screenAction: true

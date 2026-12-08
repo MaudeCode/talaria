@@ -1,0 +1,18 @@
+## heard
+TranscribeResponse
+  ok: true
+  transcript: "Ship the release notes."
+  error: nil
+  noSpeech: false
+## filtered
+TranscribeResponse
+  ok: true
+  transcript: ""
+  error: nil
+  noSpeech: false
+## no_speech
+TranscribeResponse
+  ok: true
+  transcript: ""
+  error: nil
+  noSpeech: true

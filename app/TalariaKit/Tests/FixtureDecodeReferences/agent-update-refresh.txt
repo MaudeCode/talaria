@@ -1,0 +1,15 @@
+## (whole file)
+UpdatesApplyResponse
+  ok: false
+  status: nil
+  message: "Active dashboard work may be interrupted by a graceful refresh."
+  restartBlocked: nil
+  recoveryPending: nil
+  notificationId: nil
+  interruptConfirmation: nil
+  agentConfirmation: AgentConfirmation.refresh
+    (token: String, services: Array<String>, revision: Optional<String>)
+      token: "cccccccccccccccccccccccccccccccc"
+      services: Array<String> (1)
+        [0]: "synthetic.dashboard"
+      revision: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"

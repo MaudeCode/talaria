@@ -1,0 +1,48 @@
+## mixed.view
+FallbackCheckResponse
+  available: true
+  entries: Array<Entry> (4)
+    [0]: Entry
+      position: 1
+      provider: "openrouter"
+      providerLabel: "OpenRouter"
+      model: "vendor/pooled-model"
+      configured: true
+      authReady: true
+      status: "ready"
+      error: nil
+    [1]: Entry
+      position: 2
+      provider: "nosuchprovider"
+      providerLabel: "nosuchprovider"
+      model: "ghost"
+      configured: false
+      authReady: false
+      status: "config"
+      error: "Unknown provider \'nosuchprovider\'. Check \'hermes model\' for available providers, or run \'hermes doctor\' to diagnose config issues."
+    [2]: Entry
+      position: 3
+      provider: "copilot-acp"
+      providerLabel: "copilot-acp"
+      model: "gpt-5"
+      configured: false
+      authReady: false
+      status: "config"
+      error: "Unknown provider \'copilot-acp\'.\n\nGitHub Copilot moved out of core into the \'github-copilot\' plugin: install it with `hermes plugins install github-copilot`."
+    [3]: Entry
+      position: 4
+      provider: "anthropic"
+      providerLabel: "Anthropic"
+      model: "claude-sonnet-4-6"
+      configured: true
+      authReady: false
+      status: "auth"
+      error: "No Anthropic credentials found. Run \'hermes auth add anthropic\' to sign in, or set ANTHROPIC_TOKEN / ANTHROPIC_API_KEY."
+## none.view
+FallbackCheckResponse
+  available: true
+  entries: Array<Entry> (0)
+## unavailable.view
+FallbackCheckResponse
+  available: false
+  entries: Array<Entry> (0)

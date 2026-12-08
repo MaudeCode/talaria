@@ -1,0 +1,30 @@
+## (whole file)
+SkillsResponse
+  skills: Array<SkillSummary> (2)
+    [0]: SkillSummary
+      fallbackIdentity: <decoded identity>
+      name: "a/one"
+      category: "a"
+      description: "First copy"
+      path: nil
+      disabled: false
+      tags: nil
+      relatedSkills: nil
+    [1]: SkillSummary
+      fallbackIdentity: <decoded identity>
+      name: "b/two"
+      category: "b"
+      description: "Second copy"
+      path: nil
+      disabled: false
+      tags: nil
+      relatedSkills: nil
+  categoryGroups: Array<SkillCategoryGroup> (2)
+    [0]: SkillCategoryGroup
+      category: "a"
+      names: Array<String> (1)
+        [0]: "a/one"
+    [1]: SkillCategoryGroup
+      category: "b"
+      names: Array<String> (1)
+        [0]: "b/two"

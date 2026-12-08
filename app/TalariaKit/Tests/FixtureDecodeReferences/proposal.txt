@@ -1,0 +1,71 @@
+## proposal
+Proposal
+  proposalId: "pr_0a1b2c3d"
+  sessionId: "synthetic-session"
+  summary: "Add MCP server notes"
+  diff: Array<DiffLine> (3)
+    [0]: DiffLine
+      id: 0
+      kind: TalariaKit.DiffLine.Kind.addition
+      text: "+command: npx"
+      oldLineNumber: nil
+      newLineNumber: 1
+    [1]: DiffLine
+      id: 1
+      kind: TalariaKit.DiffLine.Kind.addition
+      text: "+args: [\"-y\",\"notes-mcp\"]"
+      oldLineNumber: nil
+      newLineNumber: 2
+    [2]: DiffLine
+      id: 2
+      kind: TalariaKit.DiffLine.Kind.addition
+      text: "+env: {\"NOTES_TOKEN\":\"${NOTES_TOKEN}\"}"
+      oldLineNumber: nil
+      newLineNumber: 3
+  fields: Array<Field> (0)
+  riskNotes: Array<String> (2)
+    [0]: "Runs npx -y notes-mcp on this machine and gives the agent its tools."
+    [1]: "Passes NOTES_TOKEN from the profile\'s .env to it."
+  payloadHash: "5f1c0e9a2b7d4c13"
+  actions: Actions
+    canApprove: true
+    canReject: true
+  status: TalariaKit.Proposal.Status.pending
+  outcome: Outcome
+    text: nil
+    error: nil
+## applied
+Proposal
+  proposalId: "pr_0a1b2c3d"
+  sessionId: "synthetic-session"
+  summary: "Schedule task Morning digest"
+  diff: Array<DiffLine> (0)
+  fields: Array<Field> (3)
+    [0]: Field
+      label: "Title"
+      value: "Morning digest"
+    [1]: Field
+      label: "Schedule"
+      value: "every day at 08:00"
+    [2]: Field
+      label: "Prompt"
+      value: "Summarize the inbox."
+  riskNotes: Array<String> (1)
+    [0]: "Runs the prompt unattended on this schedule with the profile\'s tools."
+  payloadHash: "9a7e4410c2b3f581"
+  actions: Actions
+    canApprove: false
+    canReject: false
+  status: TalariaKit.Proposal.Status.applied
+  outcome: Outcome
+    text: "Scheduled Morning digest (job-1)."
+    error: nil
+## ref
+ProposalRef
+  proposalId: "pr_0a1b2c3d"
+  kind: "mcp_server"
+  summary: "Add MCP server notes"
+## event
+ProposalEvent
+  sessionId: "synthetic-session"
+  proposalId: "pr_0a1b2c3d"

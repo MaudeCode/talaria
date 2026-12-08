@@ -1,0 +1,3 @@
+## response
+SpeechPrepareResponse
+  spokenText: "Saved to, see and commit 4bf46b7c8."

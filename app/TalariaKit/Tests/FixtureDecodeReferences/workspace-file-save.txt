@@ -1,0 +1,23 @@
+## text
+FileResponse
+  content: "Original"
+  path: "valuable.txt"
+  name: nil
+  language: nil
+  size: nil
+  lines: nil
+  error: nil
+## office
+FileResponse
+  content: "Original"
+  path: "valuable.docx"
+  name: nil
+  language: nil
+  size: nil
+  lines: nil
+  error: nil
+## previewTooLarge
+(code: Optional<String>, message: Optional<String>, reason: Optional<String>)
+  code: nil
+  message: "File is too large to preview (400,000-byte limit)."
+  reason: nil

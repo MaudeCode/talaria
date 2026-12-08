@@ -1,0 +1,129 @@
+## message
+ChatMessage
+  role: "assistant"
+  content: "The tests passed. The change is ready for review."
+  timestamp: nil
+  messageId: nil
+  serverRowID: nil
+  name: nil
+  toolCallId: nil
+  toolUseId: nil
+  toolCalls: nil
+  contentParts: nil
+  reasoning: nil
+  reasoningTitles: nil
+  activityScene: nil
+  attachments: nil
+  turnDuration: nil
+  turnTps: nil
+  turnUsage: nil
+  turnSummary: nil
+  turnId: nil
+  spokenReply: nil
+  steer: nil
+  displayExcerpt: nil
+  copyButton: nil
+  reactionView: MessageReactionView
+    rowId: 42
+    state: State
+      items: Array<Item> (2)
+        [0]: Item
+          emoji: "👍"
+          count: 1
+          mine: true
+        [1]: Item
+          emoji: "🎉"
+          count: 1
+          mine: false
+      selected: "👍"
+    actions: Array<Action> (7)
+      [0]: Action
+        emoji: "👍"
+        result: State
+          items: Array<Item> (1)
+            [0]: Item
+              emoji: "🎉"
+              count: 1
+              mine: false
+          selected: nil
+      [1]: Action
+        emoji: "👎"
+        result: State
+          items: Array<Item> (2)
+            [0]: Item
+              emoji: "👎"
+              count: 1
+              mine: true
+            [1]: Item
+              emoji: "🎉"
+              count: 1
+              mine: false
+          selected: "👎"
+      [2]: Action
+        emoji: "❤️"
+        result: State
+          items: Array<Item> (2)
+            [0]: Item
+              emoji: "❤️"
+              count: 1
+              mine: true
+            [1]: Item
+              emoji: "🎉"
+              count: 1
+              mine: false
+          selected: "❤️"
+      [3]: Action
+        emoji: "😂"
+        result: State
+          items: Array<Item> (2)
+            [0]: Item
+              emoji: "😂"
+              count: 1
+              mine: true
+            [1]: Item
+              emoji: "🎉"
+              count: 1
+              mine: false
+          selected: "😂"
+      [4]: Action
+        emoji: "😮"
+        result: State
+          items: Array<Item> (2)
+            [0]: Item
+              emoji: "😮"
+              count: 1
+              mine: true
+            [1]: Item
+              emoji: "🎉"
+              count: 1
+              mine: false
+          selected: "😮"
+      [5]: Action
+        emoji: "🎉"
+        result: State
+          items: Array<Item> (1)
+            [0]: Item
+              emoji: "🎉"
+              count: 2
+              mine: true
+          selected: "🎉"
+      [6]: Action
+        emoji: nil
+        result: State
+          items: Array<Item> (1)
+            [0]: Item
+              emoji: "🎉"
+              count: 1
+              mine: false
+          selected: nil
+  linkPreviewURL: nil
+  collapsible: false
+  displayBody: nil
+  backgroundUpdate: nil
+  talariaActivity: nil
+  delivery: nil
+  backgroundSilent: false
+  markerKind: nil
+  markerBody: nil
+  display: nil
+  localVoicePhase: nil

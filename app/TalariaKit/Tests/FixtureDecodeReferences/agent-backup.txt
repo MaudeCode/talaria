@@ -1,0 +1,60 @@
+## idle
+AgentBackupStatus
+  available: true
+  server: "talaria-host"
+  profile: "default"
+  job: nil
+## running
+AgentBackupStatus
+  available: true
+  server: "talaria-host"
+  profile: "default"
+  job: AgentBackupJob
+    id: "0f3c9a1e5b7d4c2a8e6f1b3d5a7c9e0f"
+    phase: "archiving"
+    completed: 412
+    total: 1280
+    complete: nil
+    fileName: nil
+    sizeBytes: nil
+    downloadUrl: nil
+    expiresAt: nil
+    state: "running"
+## ready
+AgentBackupStatus
+  available: true
+  server: "talaria-host"
+  profile: "default"
+  job: AgentBackupJob
+    id: "0f3c9a1e5b7d4c2a8e6f1b3d5a7c9e0f"
+    phase: nil
+    completed: 1280
+    total: 1280
+    complete: true
+    fileName: "hermes-agent-home-20270115-080000.zip"
+    sizeBytes: 48211904
+    downloadUrl: "api/agent-backup/download?id=0f3c9a1e5b7d4c2a8e6f1b3d5a7c9e0f"
+    expiresAt: 1800003642.0
+    state: "ready"
+## failed
+AgentBackupStatus
+  available: true
+  server: "talaria-host"
+  profile: "default"
+  job: AgentBackupJob
+    id: "0f3c9a1e5b7d4c2a8e6f1b3d5a7c9e0f"
+    phase: nil
+    completed: nil
+    total: nil
+    complete: nil
+    fileName: nil
+    sizeBytes: nil
+    downloadUrl: nil
+    expiresAt: nil
+    state: "failed"
+## named_profile
+AgentBackupStatus
+  available: false
+  server: "talaria-host"
+  profile: "default"
+  job: nil

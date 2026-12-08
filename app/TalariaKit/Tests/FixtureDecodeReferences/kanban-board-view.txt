@@ -1,0 +1,354 @@
+## boards.view
+KanbanBoardsResponse
+  boards: Array<KanbanBoard> (3)
+    [0]: KanbanBoard
+      slug: "default"
+      name: "Default"
+      description: nil
+      icon: nil
+      color: nil
+      isCurrent: true
+      total: 0
+      counts: Dictionary<String, Int> (0)
+      readOnly: nil
+      removable: false
+    [1]: KanbanBoard
+      slug: "ops"
+      name: "Ops"
+      description: nil
+      icon: nil
+      color: nil
+      isCurrent: false
+      total: 0
+      counts: Dictionary<String, Int> (0)
+      readOnly: nil
+      removable: true
+    [2]: KanbanBoard
+      slug: "old"
+      name: "Old"
+      description: nil
+      icon: nil
+      color: nil
+      isCurrent: false
+      total: 0
+      counts: Dictionary<String, Int> (0)
+      readOnly: nil
+      removable: false
+  current: "default"
+  readOnly: false
+## laned_board.view
+KanbanBoardSnapshot
+  columns: Array<KanbanColumn> (2)
+    [0]: KanbanColumn
+      name: "todo"
+      cards: Array<KanbanCard> (2)
+        [0]: KanbanCard
+          cardID: "t_1"
+          title: "Task t_1"
+          status: KanbanStatus
+            rawValue: "todo"
+          assignee: "builder"
+          body: nil
+          tenant: nil
+          priority: 0
+          commentCount: nil
+          linkCounts: nil
+          ageSeconds: nil
+          createdAt: nil
+          updatedAt: nil
+          workspaceKind: nil
+          workspacePath: nil
+          skills: nil
+          maxRuntimeSeconds: nil
+          currentRunID: nil
+          currentRunStartedAt: nil
+          claimLock: nil
+          claimExpires: nil
+          workerID: nil
+          availableActions: KanbanCardActions
+            block: false
+            unblock: false
+            complete: false
+            archive: true
+            moveTo: Array<String> (2)
+              [0]: "triage"
+              [1]: "ready"
+          requiresRunningExitConfirmation: false
+        [1]: KanbanCard
+          cardID: "t_2"
+          title: "Task t_2"
+          status: KanbanStatus
+            rawValue: "todo"
+          assignee: nil
+          body: nil
+          tenant: nil
+          priority: 0
+          commentCount: nil
+          linkCounts: nil
+          ageSeconds: nil
+          createdAt: nil
+          updatedAt: nil
+          workspaceKind: nil
+          workspacePath: nil
+          skills: nil
+          maxRuntimeSeconds: nil
+          currentRunID: nil
+          currentRunStartedAt: nil
+          claimLock: nil
+          claimExpires: nil
+          workerID: nil
+          availableActions: KanbanCardActions
+            block: false
+            unblock: false
+            complete: false
+            archive: true
+            moveTo: Array<String> (2)
+              [0]: "triage"
+              [1]: "ready"
+          requiresRunningExitConfirmation: false
+    [1]: KanbanColumn
+      name: "ready"
+      cards: Array<KanbanCard> (2)
+        [0]: KanbanCard
+          cardID: "t_3"
+          title: "Task t_3"
+          status: KanbanStatus
+            rawValue: "ready"
+          assignee: "reviewer"
+          body: nil
+          tenant: nil
+          priority: 0
+          commentCount: nil
+          linkCounts: nil
+          ageSeconds: nil
+          createdAt: nil
+          updatedAt: nil
+          workspaceKind: nil
+          workspacePath: nil
+          skills: nil
+          maxRuntimeSeconds: nil
+          currentRunID: nil
+          currentRunStartedAt: nil
+          claimLock: nil
+          claimExpires: nil
+          workerID: nil
+          availableActions: KanbanCardActions
+            block: true
+            unblock: false
+            complete: false
+            archive: true
+            moveTo: Array<String> (2)
+              [0]: "triage"
+              [1]: "todo"
+          requiresRunningExitConfirmation: false
+        [1]: KanbanCard
+          cardID: "t_4"
+          title: "Task t_4"
+          status: KanbanStatus
+            rawValue: "ready"
+          assignee: "builder"
+          body: nil
+          tenant: nil
+          priority: 0
+          commentCount: nil
+          linkCounts: nil
+          ageSeconds: nil
+          createdAt: nil
+          updatedAt: nil
+          workspaceKind: nil
+          workspacePath: nil
+          skills: nil
+          maxRuntimeSeconds: nil
+          currentRunID: nil
+          currentRunStartedAt: nil
+          claimLock: nil
+          claimExpires: nil
+          workerID: nil
+          availableActions: KanbanCardActions
+            block: true
+            unblock: false
+            complete: false
+            archive: true
+            moveTo: Array<String> (2)
+              [0]: "triage"
+              [1]: "todo"
+          requiresRunningExitConfirmation: false
+  tenants: Array<String> (0)
+  assignees: Array<String> (2)
+    [0]: "builder"
+    [1]: "reviewer"
+  filters: KanbanAppliedFilters
+    tenant: nil
+    assignee: nil
+    includeArchived: false
+    onlyMine: false
+    profile: nil
+  changed: true
+  latestEventID: 4
+  readOnly: false
+  bulkMoveTargets: Array<String> (5)
+    [0]: "triage"
+    [1]: "todo"
+    [2]: "ready"
+    [3]: "blocked"
+    [4]: "done"
+  laneByProfile: true
+  lanes: Array<KanbanLane> (3)
+    [0]: KanbanLane
+      assignee: "builder"
+      count: 2
+      columns: Array<KanbanColumn> (2)
+        [0]: KanbanColumn
+          name: "todo"
+          cards: Array<KanbanCard> (1)
+            [0]: KanbanCard
+              cardID: "t_1"
+              title: "Task t_1"
+              status: KanbanStatus
+                rawValue: "todo"
+              assignee: "builder"
+              body: nil
+              tenant: nil
+              priority: 0
+              commentCount: nil
+              linkCounts: nil
+              ageSeconds: nil
+              createdAt: nil
+              updatedAt: nil
+              workspaceKind: nil
+              workspacePath: nil
+              skills: nil
+              maxRuntimeSeconds: nil
+              currentRunID: nil
+              currentRunStartedAt: nil
+              claimLock: nil
+              claimExpires: nil
+              workerID: nil
+              availableActions: KanbanCardActions
+                block: false
+                unblock: false
+                complete: false
+                archive: true
+                moveTo: Array<String> (2)
+                  [0]: "triage"
+                  [1]: "ready"
+              requiresRunningExitConfirmation: false
+        [1]: KanbanColumn
+          name: "ready"
+          cards: Array<KanbanCard> (1)
+            [0]: KanbanCard
+              cardID: "t_4"
+              title: "Task t_4"
+              status: KanbanStatus
+                rawValue: "ready"
+              assignee: "builder"
+              body: nil
+              tenant: nil
+              priority: 0
+              commentCount: nil
+              linkCounts: nil
+              ageSeconds: nil
+              createdAt: nil
+              updatedAt: nil
+              workspaceKind: nil
+              workspacePath: nil
+              skills: nil
+              maxRuntimeSeconds: nil
+              currentRunID: nil
+              currentRunStartedAt: nil
+              claimLock: nil
+              claimExpires: nil
+              workerID: nil
+              availableActions: KanbanCardActions
+                block: true
+                unblock: false
+                complete: false
+                archive: true
+                moveTo: Array<String> (2)
+                  [0]: "triage"
+                  [1]: "todo"
+              requiresRunningExitConfirmation: false
+    [1]: KanbanLane
+      assignee: "reviewer"
+      count: 1
+      columns: Array<KanbanColumn> (2)
+        [0]: KanbanColumn
+          name: "todo"
+          cards: Array<KanbanCard> (0)
+        [1]: KanbanColumn
+          name: "ready"
+          cards: Array<KanbanCard> (1)
+            [0]: KanbanCard
+              cardID: "t_3"
+              title: "Task t_3"
+              status: KanbanStatus
+                rawValue: "ready"
+              assignee: "reviewer"
+              body: nil
+              tenant: nil
+              priority: 0
+              commentCount: nil
+              linkCounts: nil
+              ageSeconds: nil
+              createdAt: nil
+              updatedAt: nil
+              workspaceKind: nil
+              workspacePath: nil
+              skills: nil
+              maxRuntimeSeconds: nil
+              currentRunID: nil
+              currentRunStartedAt: nil
+              claimLock: nil
+              claimExpires: nil
+              workerID: nil
+              availableActions: KanbanCardActions
+                block: true
+                unblock: false
+                complete: false
+                archive: true
+                moveTo: Array<String> (2)
+                  [0]: "triage"
+                  [1]: "todo"
+              requiresRunningExitConfirmation: false
+    [2]: KanbanLane
+      assignee: nil
+      count: 1
+      columns: Array<KanbanColumn> (2)
+        [0]: KanbanColumn
+          name: "todo"
+          cards: Array<KanbanCard> (1)
+            [0]: KanbanCard
+              cardID: "t_2"
+              title: "Task t_2"
+              status: KanbanStatus
+                rawValue: "todo"
+              assignee: nil
+              body: nil
+              tenant: nil
+              priority: 0
+              commentCount: nil
+              linkCounts: nil
+              ageSeconds: nil
+              createdAt: nil
+              updatedAt: nil
+              workspaceKind: nil
+              workspacePath: nil
+              skills: nil
+              maxRuntimeSeconds: nil
+              currentRunID: nil
+              currentRunStartedAt: nil
+              claimLock: nil
+              claimExpires: nil
+              workerID: nil
+              availableActions: KanbanCardActions
+                block: false
+                unblock: false
+                complete: false
+                archive: true
+                moveTo: Array<String> (2)
+                  [0]: "triage"
+                  [1]: "ready"
+              requiresRunningExitConfirmation: false
+        [1]: KanbanColumn
+          name: "ready"
+          cards: Array<KanbanCard> (0)

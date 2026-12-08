@@ -1,0 +1,71 @@
+## explicit
+AuxiliaryReasoning
+  saved: "medium"
+  effective: "medium"
+  inherited: false
+  defaultSource: "provider"
+  options: Array<String> (4)
+    [0]: "low"
+    [1]: "medium"
+    [2]: "high"
+    [3]: "none"
+  unavailable: nil
+## inherited
+AuxiliaryReasoning
+  saved: nil
+  effective: ""
+  inherited: true
+  defaultSource: "provider"
+  options: Array<String> (4)
+    [0]: "low"
+    [1]: "medium"
+    [2]: "high"
+    [3]: "none"
+  unavailable: nil
+## disabled
+AuxiliaryReasoning
+  saved: "none"
+  effective: "none"
+  inherited: false
+  defaultSource: "provider"
+  options: Array<String> (3)
+    [0]: "low"
+    [1]: "high"
+    [2]: "none"
+  unavailable: nil
+## delegation
+AuxiliaryReasoning
+  saved: nil
+  effective: ""
+  inherited: true
+  defaultSource: "parent"
+  options: Array<String> (4)
+    [0]: "low"
+    [1]: "medium"
+    [2]: "high"
+    [3]: "none"
+  unavailable: nil
+## slot_ignores_effort
+AuxiliaryReasoning
+  saved: nil
+  effective: ""
+  inherited: true
+  defaultSource: "provider"
+  options: Array<String> (0)
+  unavailable: "slot"
+## model_without_reasoning
+AuxiliaryReasoning
+  saved: nil
+  effective: ""
+  inherited: true
+  defaultSource: "provider"
+  options: Array<String> (0)
+  unavailable: "model"
+## agent_unknown
+AuxiliaryReasoning
+  saved: "high"
+  effective: nil
+  inherited: false
+  defaultSource: "provider"
+  options: Array<String> (0)
+  unavailable: "agent"

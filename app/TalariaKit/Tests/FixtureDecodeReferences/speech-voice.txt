@@ -1,0 +1,69 @@
+## voice
+SpeechVoice
+  provider: "elevenlabs"
+  providers: Array<Engine> (3)
+    [0]: Engine
+      id: "edge"
+      label: "Edge TTS"
+    [1]: Engine
+      id: "elevenlabs"
+      label: "ElevenLabs"
+    [2]: Engine
+      id: "piper"
+      label: "Piper (local)"
+  keySupported: true
+  keySet: true
+  voiceSupported: true
+  voiceId: "synthetic-voice-1"
+  voiceName: "Rachel"
+  modelId: "eleven_v4_turbo"
+  modelOptions: Array<Model> (3)
+    [0]: Model
+      id: "eleven_v4_turbo"
+      label: "v4 Turbo"
+      fastest: true
+    [1]: Model
+      id: "eleven_v4"
+      label: "v4"
+      fastest: false
+    [2]: Model
+      id: "eleven_multilingual_v2"
+      label: "Multilingual v2"
+      fastest: false
+  voiceSearchAvailable: true
+  voiceFilters: Filters
+    gender: Array<String> (3)
+      [0]: "female"
+      [1]: "male"
+      [2]: "neutral"
+    age: Array<String> (3)
+      [0]: "young"
+      [1]: "middle_aged"
+      [2]: "old"
+    language: Array<String> (12)
+      [0]: "en"
+      [1]: "es"
+      [2]: "fr"
+      [3]: "de"
+      [4]: "it"
+      [5]: "pt"
+      [6]: "pl"
+      [7]: "hi"
+      [8]: "ja"
+      [9]: "zh"
+      [10]: "ko"
+      [11]: "ar"
+## voices
+SpeechVoicesPage
+  voices: Array<Voice> (2)
+    [0]: Voice
+      voiceId: "synthetic-voice-1"
+      name: "Rachel"
+      detail: "Calm narrator"
+      previewUrl: URL(https://cdn.example/synthetic-voice-1.mp3)
+    [1]: Voice
+      voiceId: "synthetic-voice-2"
+      name: "Brian"
+      detail: "male · middle aged"
+      previewUrl: nil
+  nextPage: "2"

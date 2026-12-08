@@ -1,0 +1,12 @@
+## (whole file)
+AgentRestoreStatus
+  available: true
+  canUpload: true
+  server: "fixture.invalid"
+  profile: "default"
+  job: AgentRestoreJob
+    id: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    fileName: "fixture.zip"
+    canConfirm: false
+    recoveryUrl: "api/agent-backup/recovery?id=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    state: "partial"

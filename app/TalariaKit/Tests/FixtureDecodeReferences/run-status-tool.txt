@@ -1,0 +1,36 @@
+## running.data.status
+RunStatus
+  phase: "working"
+  progressPercent: nil
+  wait: nil
+  currentTool: AgentRunActivityTool
+    kind: "shell"
+    target: "npm test"
+    done: false
+    failed: nil
+    verb: nil
+    app: nil
+    outcome: nil
+## held.data.status
+RunStatus
+  phase: "working"
+  progressPercent: nil
+  wait: nil
+  currentTool: AgentRunActivityTool
+    kind: "shell"
+    target: "npm test"
+    done: false
+    failed: nil
+    verb: nil
+    app: nil
+    outcome: Outcome
+      key: "pending_approval"
+      tone: "attention"
+      count: nil
+      value: nil
+## between.data.status
+RunStatus
+  phase: "working"
+  progressPercent: nil
+  wait: nil
+  currentTool: nil

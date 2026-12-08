@@ -1,0 +1,7 @@
+## destination
+UpdateNotificationDestination
+  key: "tasks.history"
+  label: "Open task history"
+  jobId: "digest"
+  profile: "default"
+  executionId: "digest-run-a"

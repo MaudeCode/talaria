@@ -1,0 +1,6 @@
+## warmable
+TranscribeCapability
+  warmSupported: true
+## unwarmable
+TranscribeCapability
+  warmSupported: false

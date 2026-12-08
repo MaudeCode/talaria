@@ -1,0 +1,80 @@
+## (whole file)
+ActivitySummary
+  runningCount: 2
+  waitingCount: 2
+  rows: Array<Row> (4)
+    [0]: Row
+      sessionId: "approval"
+      title: "Chat approval"
+      phase: "waiting_for_approval"
+      startedAt: 1799998000.0
+      updatedAt: 1800000000.0
+      deepLink: "/sessions/approval"
+      approvalId: "appr-1"
+    [1]: Row
+      sessionId: "input"
+      title: "Chat input"
+      phase: "waiting_for_input"
+      startedAt: 1799998500.0
+      updatedAt: 1800000000.0
+      deepLink: "/sessions/input"
+      approvalId: nil
+    [2]: Row
+      sessionId: "run_new"
+      title: "Chat run_new"
+      phase: "running"
+      startedAt: 1799999500.0
+      updatedAt: 1800000000.0
+      deepLink: "/sessions/run_new"
+      approvalId: nil
+    [3]: Row
+      sessionId: "run_old"
+      title: "Chat run_old"
+      phase: "running"
+      startedAt: 1799999000.0
+      updatedAt: 1800000000.0
+      deepLink: "/sessions/run_old"
+      approvalId: nil
+  waiting: Array<Row> (2)
+    [0]: Row
+      sessionId: "approval"
+      title: "Chat approval"
+      phase: "waiting_for_approval"
+      startedAt: 1799998000.0
+      updatedAt: 1800000000.0
+      deepLink: "/sessions/approval"
+      approvalId: "appr-1"
+    [1]: Row
+      sessionId: "input"
+      title: "Chat input"
+      phase: "waiting_for_input"
+      startedAt: 1799998500.0
+      updatedAt: 1800000000.0
+      deepLink: "/sessions/input"
+      approvalId: nil
+  running: Array<Row> (2)
+    [0]: Row
+      sessionId: "run_new"
+      title: "Chat run_new"
+      phase: "running"
+      startedAt: 1799999500.0
+      updatedAt: 1800000000.0
+      deepLink: "/sessions/run_new"
+      approvalId: nil
+    [1]: Row
+      sessionId: "run_old"
+      title: "Chat run_old"
+      phase: "running"
+      startedAt: 1799999000.0
+      updatedAt: 1800000000.0
+      deepLink: "/sessions/run_old"
+      approvalId: nil
+  approvals: Array<Row> (1)
+    [0]: Row
+      sessionId: "approval"
+      title: "Chat approval"
+      phase: "waiting_for_approval"
+      startedAt: 1799998000.0
+      updatedAt: 1800000000.0
+      deepLink: "/sessions/approval"
+      approvalId: "appr-1"

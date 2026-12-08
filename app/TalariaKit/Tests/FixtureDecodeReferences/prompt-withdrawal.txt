@@ -1,0 +1,12 @@
+## approval_timeout
+ApprovalPendingResponse
+  pending: nil
+  pendingCount: 0
+  withdrawn: PromptWithdrawal
+    kind: TalariaKit.PromptWithdrawal.Kind.approval
+    reason: TalariaKit.PromptWithdrawal.Reason.timeout
+## resolved
+ApprovalPendingResponse
+  pending: nil
+  pendingCount: 0
+  withdrawn: nil

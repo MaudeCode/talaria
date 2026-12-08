@@ -1,0 +1,33 @@
+## app
+WhatsNewAnnouncement
+  schemaVersion: 1
+  id: "app-1.1.0"
+  component: "app"
+  version: "1.1.0"
+  sourceCommit: "0123456789abcdef0123456789abcdef01234567"
+  rows: Array<Row> (5)
+    [0]: Row
+      id: "TAL-9-1"
+      icon: "chat"
+      title: "Pinned chats"
+      description: "Keep the conversations you use most at the top of the list."
+    [1]: Row
+      id: "TAL-10-1"
+      icon: "voice"
+      title: "Dictation"
+      description: "Speak your message and Talaria types it for you."
+    [2]: Row
+      id: "TAL-11-1"
+      icon: "attachment"
+      title: "Attach any file"
+      description: "Add documents from Files to a message."
+    [3]: Row
+      id: "TAL-11-2"
+      icon: "notifications"
+      title: "Calmer notifications"
+      description: "Alerts from the same chat now arrive together."
+    [4]: Row
+      id: "TAL-11-3"
+      icon: "appearance"
+      title: "Fresh colors"
+      description: "Chats use clearer colors in light and dark mode."

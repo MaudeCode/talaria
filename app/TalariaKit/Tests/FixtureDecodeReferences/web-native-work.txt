@@ -1,0 +1,209 @@
+## background_tasks.available
+BackgroundTasksResponse
+  tasks: Array<BackgroundWorkTask> (4)
+    [0]: BackgroundWorkTask
+      taskId: "owner-work-1e47063479c7c3eab65d1435273aaf48"
+      kind: TalariaKit.BackgroundWorkTask.Kind.delegation
+      status: TalariaKit.BackgroundWorkTask.Status.running
+      title: "Check the tests"
+      agents: Agents
+        total: 1
+        completed: 0
+        failed: 0
+        running: 1
+      exitCode: nil
+      resultAvailable: false
+      pinned: true
+      dismissible: false
+      active: true
+      canStop: false
+      canSteer: false
+      childSessions: Array<ChildSession> (0)
+      processId: nil
+      outputTail: nil
+    [1]: BackgroundWorkTask
+      taskId: "owner-work-bb83e33e45c2ed60a87052e5983598e5"
+      kind: TalariaKit.BackgroundWorkTask.Kind.delegation
+      status: TalariaKit.BackgroundWorkTask.Status.running
+      title: "Read the logs"
+      agents: Agents
+        total: 1
+        completed: 0
+        failed: 0
+        running: 1
+      exitCode: nil
+      resultAvailable: true
+      pinned: true
+      dismissible: false
+      active: true
+      canStop: true
+      canSteer: true
+      childSessions: Array<ChildSession> (0)
+      processId: nil
+      outputTail: nil
+    [2]: BackgroundWorkTask
+      taskId: "owner-work-271bc3285aa81c19961e5ebd32bc2af4"
+      kind: TalariaKit.BackgroundWorkTask.Kind.process
+      status: TalariaKit.BackgroundWorkTask.Status.running
+      title: "npm run dev"
+      agents: nil
+      exitCode: nil
+      resultAvailable: true
+      pinned: true
+      dismissible: false
+      active: true
+      canStop: true
+      canSteer: false
+      childSessions: Array<ChildSession> (0)
+      processId: "proc_server"
+      outputTail: "listening on 5173"
+    [3]: BackgroundWorkTask
+      taskId: "owner-work-fe2d5b8431bd7d9870ad9669b420afc5"
+      kind: TalariaKit.BackgroundWorkTask.Kind.process
+      status: TalariaKit.BackgroundWorkTask.Status.completed
+      title: "make build"
+      agents: nil
+      exitCode: 0
+      resultAvailable: true
+      pinned: false
+      dismissible: false
+      active: false
+      canStop: false
+      canSteer: false
+      childSessions: Array<ChildSession> (0)
+      processId: "proc_build"
+      outputTail: nil
+  agentAvailable: true
+  activityPhase: "running"
+  ownerWork: TalariaKit.BackgroundTasksResponse.OwnerWork.available
+  pinnedCount: 3
+  delegationStatus: DelegationStatus
+    availability: TalariaKit.DelegationStatus.Availability.unsupported
+    runningCount: nil
+    awaitingDeliveryCount: nil
+    memoryLive: nil
+    visible: true
+    refresh: false
+  workerCount: 3
+## background_tasks.settled_after_unconfirmed_stop
+BackgroundTasksResponse
+  tasks: Array<BackgroundWorkTask> (4)
+    [0]: BackgroundWorkTask
+      taskId: "owner-work-1e47063479c7c3eab65d1435273aaf48"
+      kind: TalariaKit.BackgroundWorkTask.Kind.delegation
+      status: TalariaKit.BackgroundWorkTask.Status.running
+      title: "Check the tests"
+      agents: Agents
+        total: 1
+        completed: 0
+        failed: 0
+        running: 1
+      exitCode: nil
+      resultAvailable: false
+      pinned: true
+      dismissible: false
+      active: true
+      canStop: false
+      canSteer: false
+      childSessions: Array<ChildSession> (0)
+      processId: nil
+      outputTail: nil
+    [1]: BackgroundWorkTask
+      taskId: "owner-work-bb83e33e45c2ed60a87052e5983598e5"
+      kind: TalariaKit.BackgroundWorkTask.Kind.delegation
+      status: TalariaKit.BackgroundWorkTask.Status.running
+      title: "Read the logs"
+      agents: Agents
+        total: 1
+        completed: 0
+        failed: 0
+        running: 1
+      exitCode: nil
+      resultAvailable: true
+      pinned: true
+      dismissible: false
+      active: true
+      canStop: true
+      canSteer: true
+      childSessions: Array<ChildSession> (0)
+      processId: nil
+      outputTail: nil
+    [2]: BackgroundWorkTask
+      taskId: "owner-work-271bc3285aa81c19961e5ebd32bc2af4"
+      kind: TalariaKit.BackgroundWorkTask.Kind.process
+      status: TalariaKit.BackgroundWorkTask.Status.cancelled
+      title: "npm run dev"
+      agents: nil
+      exitCode: -15
+      resultAvailable: true
+      pinned: false
+      dismissible: false
+      active: false
+      canStop: false
+      canSteer: false
+      childSessions: Array<ChildSession> (0)
+      processId: "proc_server"
+      outputTail: nil
+    [3]: BackgroundWorkTask
+      taskId: "owner-work-fe2d5b8431bd7d9870ad9669b420afc5"
+      kind: TalariaKit.BackgroundWorkTask.Kind.process
+      status: TalariaKit.BackgroundWorkTask.Status.completed
+      title: "make build"
+      agents: nil
+      exitCode: 0
+      resultAvailable: true
+      pinned: false
+      dismissible: false
+      active: false
+      canStop: false
+      canSteer: false
+      childSessions: Array<ChildSession> (0)
+      processId: "proc_build"
+      outputTail: nil
+  agentAvailable: true
+  activityPhase: "running"
+  ownerWork: TalariaKit.BackgroundTasksResponse.OwnerWork.available
+  pinnedCount: 2
+  delegationStatus: DelegationStatus
+    availability: TalariaKit.DelegationStatus.Availability.unsupported
+    runningCount: nil
+    awaitingDeliveryCount: nil
+    memoryLive: nil
+    visible: true
+    refresh: false
+  workerCount: 2
+## background_tasks.unsupported
+BackgroundTasksResponse
+  tasks: Array<BackgroundWorkTask> (0)
+  agentAvailable: true
+  activityPhase: "stale"
+  ownerWork: TalariaKit.BackgroundTasksResponse.OwnerWork.unsupported
+  pinnedCount: 0
+  delegationStatus: DelegationStatus
+    availability: TalariaKit.DelegationStatus.Availability.unsupported
+    runningCount: nil
+    awaitingDeliveryCount: nil
+    memoryLive: nil
+    visible: false
+    refresh: false
+  workerCount: 0
+## background_tasks.unavailable
+BackgroundTasksResponse
+  tasks: Array<BackgroundWorkTask> (0)
+  agentAvailable: true
+  activityPhase: "stale"
+  ownerWork: TalariaKit.BackgroundTasksResponse.OwnerWork.unavailable
+  pinnedCount: 0
+  delegationStatus: DelegationStatus
+    availability: TalariaKit.DelegationStatus.Availability.unsupported
+    runningCount: nil
+    awaitingDeliveryCount: nil
+    memoryLive: nil
+    visible: false
+    refresh: false
+  workerCount: 0
+## background_tasks.stop_unconfirmed.body
+(code: Optional<String>, message: Optional<String>, reason: Optional<String>)
+  code: nil
+  message: "Could not confirm what the owning Agent did. Background Work shows its current state."
+  reason: nil

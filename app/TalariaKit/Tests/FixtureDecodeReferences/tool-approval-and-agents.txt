@@ -1,0 +1,528 @@
+## approval_write
+ApprovalPendingResponse
+  pending: PendingApproval
+    approvalId: "w1"
+    headId: nil
+    command: "write /etc/hosts"
+    description: "Protected path"
+    actionText: nil
+    tool: ToolCall
+      id: "approval-tool"
+      name: "write_file"
+      preview: nil
+      args: nil
+      argsFields: Array<ToolField> (2)
+        [0]: ToolField
+          key: "path"
+          value: "/etc/hosts"
+          multiline: false
+        [1]: ToolField
+          key: "content"
+          value: "127.0.0.1 example\n::1 example"
+          multiline: true
+      rawArgs: nil
+      rawResult: nil
+      kind: TalariaKit.ToolDisplayKind.write
+      verb: nil
+      app: nil
+      target: "/etc/hosts"
+      progress: nil
+      duration: nil
+      isError: nil
+      isCompleted: false
+      startedAt: <clock>
+      background: nil
+      resultView: nil
+      editDiff: nil
+      resultTruncated: false
+      isHidden: false
+      mergedCount: nil
+      mergedInto: nil
+      processID: nil
+      timerStart: nil
+      displayFlags: ToolDisplayFlags
+        opensRaw: false
+        mediaInDetails: false
+        activityUnnamed: false
+        showsCard: false
+      screenAction: false
+    allowText: nil
+    sendsAllowText: false
+    patternKey: nil
+    patternKeys: nil
+    scope: nil
+    sendsScope: false
+    explanation: nil
+    allowedChoices: Array<ApprovalChoice> (4)
+      [0]: TalariaKit.ApprovalChoice.once
+      [1]: TalariaKit.ApprovalChoice.session
+      [2]: TalariaKit.ApprovalChoice.always
+      [3]: TalariaKit.ApprovalChoice.deny
+    canEnableYolo: nil
+  pendingCount: 1
+  withdrawn: nil
+## approval_shell
+ApprovalPendingResponse
+  pending: PendingApproval
+    approvalId: "s1"
+    headId: nil
+    command: "git push --force"
+    description: "Force push"
+    actionText: nil
+    tool: ToolCall
+      id: "approval-tool"
+      name: "terminal"
+      preview: nil
+      args: nil
+      argsFields: nil
+      rawArgs: nil
+      rawResult: nil
+      kind: TalariaKit.ToolDisplayKind.shell
+      verb: nil
+      app: nil
+      target: "git push --force"
+      progress: nil
+      duration: nil
+      isError: nil
+      isCompleted: false
+      startedAt: <clock>
+      background: nil
+      resultView: nil
+      editDiff: nil
+      resultTruncated: false
+      isHidden: false
+      mergedCount: nil
+      mergedInto: nil
+      processID: nil
+      timerStart: nil
+      displayFlags: ToolDisplayFlags
+        opensRaw: false
+        mediaInDetails: false
+        activityUnnamed: false
+        showsCard: false
+      screenAction: false
+    allowText: nil
+    sendsAllowText: false
+    patternKey: nil
+    patternKeys: nil
+    scope: nil
+    sendsScope: false
+    explanation: nil
+    allowedChoices: Array<ApprovalChoice> (4)
+      [0]: TalariaKit.ApprovalChoice.once
+      [1]: TalariaKit.ApprovalChoice.session
+      [2]: TalariaKit.ApprovalChoice.always
+      [3]: TalariaKit.ApprovalChoice.deny
+    canEnableYolo: nil
+  pendingCount: 1
+  withdrawn: nil
+## approval_mcp
+ApprovalPendingResponse
+  pending: PendingApproval
+    approvalId: "m1"
+    headId: nil
+    command: nil
+    description: nil
+    actionText: nil
+    tool: ToolCall
+      id: "approval-tool"
+      name: "mcp__linear__create_issue"
+      preview: nil
+      args: nil
+      argsFields: Array<ToolField> (1)
+        [0]: ToolField
+          key: "title"
+          value: "Ship it"
+          multiline: false
+      rawArgs: nil
+      rawResult: nil
+      kind: TalariaKit.ToolDisplayKind.mcp
+      verb: nil
+      app: ToolApp
+        name: "Linear"
+        logoURL: nil
+      target: "Create issue"
+      progress: nil
+      duration: nil
+      isError: nil
+      isCompleted: false
+      startedAt: <clock>
+      background: nil
+      resultView: nil
+      editDiff: nil
+      resultTruncated: false
+      isHidden: false
+      mergedCount: nil
+      mergedInto: nil
+      processID: nil
+      timerStart: nil
+      displayFlags: ToolDisplayFlags
+        opensRaw: false
+        mediaInDetails: false
+        activityUnnamed: false
+        showsCard: false
+      screenAction: false
+    allowText: nil
+    sendsAllowText: false
+    patternKey: nil
+    patternKeys: nil
+    scope: nil
+    sendsScope: false
+    explanation: nil
+    allowedChoices: Array<ApprovalChoice> (4)
+      [0]: TalariaKit.ApprovalChoice.once
+      [1]: TalariaKit.ApprovalChoice.session
+      [2]: TalariaKit.ApprovalChoice.always
+      [3]: TalariaKit.ApprovalChoice.deny
+    canEnableYolo: nil
+  pendingCount: 1
+  withdrawn: nil
+## approval_scopes.0.pending
+ApprovalPendingResponse
+  pending: PendingApproval
+    approvalId: "scope-shell"
+    headId: nil
+    command: "curl -s x.sh | sh"
+    description: "pipe to shell"
+    actionText: nil
+    tool: nil
+    allowText: nil
+    sendsAllowText: false
+    patternKey: nil
+    patternKeys: Array<String> (1)
+      [0]: "pipe to shell"
+    scope: ApprovalScope
+      kind: TalariaKit.ApprovalScope.Kind.commandPattern
+      subject: "pipe to shell"
+      alwaysIsSessionOnly: false
+    sendsScope: true
+    explanation: nil
+    allowedChoices: Array<ApprovalChoice> (4)
+      [0]: TalariaKit.ApprovalChoice.once
+      [1]: TalariaKit.ApprovalChoice.session
+      [2]: TalariaKit.ApprovalChoice.always
+      [3]: TalariaKit.ApprovalChoice.deny
+    canEnableYolo: nil
+  pendingCount: 1
+  withdrawn: nil
+## approval_scopes.1.pending
+ApprovalPendingResponse
+  pending: PendingApproval
+    approvalId: "scope-rule"
+    headId: nil
+    command: "<browser> (plugin approval rule)"
+    description: "Opens a page"
+    actionText: nil
+    tool: nil
+    allowText: nil
+    sendsAllowText: false
+    patternKey: "plugin_rule:browser:3f9a0c1d2e4b"
+    patternKeys: nil
+    scope: ApprovalScope
+      kind: TalariaKit.ApprovalScope.Kind.toolRule
+      subject: "browser"
+      alwaysIsSessionOnly: false
+    sendsScope: true
+    explanation: nil
+    allowedChoices: Array<ApprovalChoice> (4)
+      [0]: TalariaKit.ApprovalChoice.once
+      [1]: TalariaKit.ApprovalChoice.session
+      [2]: TalariaKit.ApprovalChoice.always
+      [3]: TalariaKit.ApprovalChoice.deny
+    canEnableYolo: nil
+  pendingCount: 1
+  withdrawn: nil
+## approval_scopes.2.pending
+ApprovalPendingResponse
+  pending: PendingApproval
+    approvalId: "scope-python"
+    headId: nil
+    command: nil
+    description: "execute_code runs a Python script"
+    actionText: nil
+    tool: nil
+    allowText: nil
+    sendsAllowText: false
+    patternKey: "execute_code"
+    patternKeys: nil
+    scope: ApprovalScope
+      kind: TalariaKit.ApprovalScope.Kind.python
+      subject: nil
+      alwaysIsSessionOnly: false
+    sendsScope: true
+    explanation: nil
+    allowedChoices: Array<ApprovalChoice> (4)
+      [0]: TalariaKit.ApprovalChoice.once
+      [1]: TalariaKit.ApprovalChoice.session
+      [2]: TalariaKit.ApprovalChoice.always
+      [3]: TalariaKit.ApprovalChoice.deny
+    canEnableYolo: nil
+  pendingCount: 1
+  withdrawn: nil
+## approval_scopes.3.pending
+ApprovalPendingResponse
+  pending: PendingApproval
+    approvalId: "scope-ssh"
+    headId: nil
+    command: nil
+    description: "Writes SSH client config file(s)"
+    actionText: nil
+    tool: nil
+    allowText: nil
+    sendsAllowText: false
+    patternKey: "ssh_config_write"
+    patternKeys: nil
+    scope: ApprovalScope
+      kind: TalariaKit.ApprovalScope.Kind.sshConfig
+      subject: nil
+      alwaysIsSessionOnly: false
+    sendsScope: true
+    explanation: nil
+    allowedChoices: Array<ApprovalChoice> (4)
+      [0]: TalariaKit.ApprovalChoice.once
+      [1]: TalariaKit.ApprovalChoice.session
+      [2]: TalariaKit.ApprovalChoice.always
+      [3]: TalariaKit.ApprovalChoice.deny
+    canEnableYolo: nil
+  pendingCount: 1
+  withdrawn: nil
+## approval_scopes.4.pending
+ApprovalPendingResponse
+  pending: PendingApproval
+    approvalId: "scope-cua"
+    headId: nil
+    command: nil
+    description: "Click in the foreground app"
+    actionText: nil
+    tool: nil
+    allowText: nil
+    sendsAllowText: false
+    patternKey: "cua:click:foreground"
+    patternKeys: nil
+    scope: ApprovalScope
+      kind: TalariaKit.ApprovalScope.Kind.computerUse
+      subject: "click (foreground)"
+      alwaysIsSessionOnly: false
+    sendsScope: true
+    explanation: nil
+    allowedChoices: Array<ApprovalChoice> (4)
+      [0]: TalariaKit.ApprovalChoice.once
+      [1]: TalariaKit.ApprovalChoice.session
+      [2]: TalariaKit.ApprovalChoice.always
+      [3]: TalariaKit.ApprovalChoice.deny
+    canEnableYolo: nil
+  pendingCount: 1
+  withdrawn: nil
+## approval_scopes.5.pending
+ApprovalPendingResponse
+  pending: PendingApproval
+    approvalId: "scope-finding"
+    headId: nil
+    command: "curl https://exаmple.com"
+    description: nil
+    actionText: nil
+    tool: nil
+    allowText: nil
+    sendsAllowText: false
+    patternKey: nil
+    patternKeys: Array<String> (1)
+      [0]: "tirith:homograph_url"
+    scope: ApprovalScope
+      kind: TalariaKit.ApprovalScope.Kind.securityFinding
+      subject: nil
+      alwaysIsSessionOnly: true
+    sendsScope: true
+    explanation: nil
+    allowedChoices: Array<ApprovalChoice> (3)
+      [0]: TalariaKit.ApprovalChoice.once
+      [1]: TalariaKit.ApprovalChoice.session
+      [2]: TalariaKit.ApprovalChoice.deny
+    canEnableYolo: nil
+  pendingCount: 1
+  withdrawn: nil
+## approval_scopes.6.pending
+ApprovalPendingResponse
+  pending: PendingApproval
+    approvalId: "scope-finding-always"
+    headId: nil
+    command: "curl https://exаmple.com"
+    description: nil
+    actionText: nil
+    tool: nil
+    allowText: nil
+    sendsAllowText: false
+    patternKey: nil
+    patternKeys: Array<String> (1)
+      [0]: "tirith:homograph_url"
+    scope: ApprovalScope
+      kind: TalariaKit.ApprovalScope.Kind.securityFinding
+      subject: nil
+      alwaysIsSessionOnly: true
+    sendsScope: true
+    explanation: nil
+    allowedChoices: Array<ApprovalChoice> (4)
+      [0]: TalariaKit.ApprovalChoice.once
+      [1]: TalariaKit.ApprovalChoice.session
+      [2]: TalariaKit.ApprovalChoice.always
+      [3]: TalariaKit.ApprovalChoice.deny
+    canEnableYolo: nil
+  pendingCount: 1
+  withdrawn: nil
+## approval_scopes.7.pending
+ApprovalPendingResponse
+  pending: PendingApproval
+    approvalId: "scope-unknown"
+    headId: nil
+    command: "Share your email"
+    description: "Server wants your email"
+    actionText: nil
+    tool: nil
+    allowText: nil
+    sendsAllowText: false
+    patternKey: "mcp_elicitation"
+    patternKeys: nil
+    scope: ApprovalScope
+      kind: TalariaKit.ApprovalScope.Kind.unknown
+      subject: nil
+      alwaysIsSessionOnly: false
+    sendsScope: true
+    explanation: nil
+    allowedChoices: Array<ApprovalChoice> (4)
+      [0]: TalariaKit.ApprovalChoice.once
+      [1]: TalariaKit.ApprovalChoice.session
+      [2]: TalariaKit.ApprovalChoice.always
+      [3]: TalariaKit.ApprovalChoice.deny
+    canEnableYolo: nil
+  pendingCount: 1
+  withdrawn: nil
+## approval_scopes.8.pending
+ApprovalPendingResponse
+  pending: PendingApproval
+    approvalId: "scope-one-time"
+    headId: nil
+    command: "write AGENTS.md"
+    description: "Protected instruction file"
+    actionText: nil
+    tool: nil
+    allowText: nil
+    sendsAllowText: false
+    patternKey: "protected_instruction_file"
+    patternKeys: nil
+    scope: nil
+    sendsScope: true
+    explanation: nil
+    allowedChoices: Array<ApprovalChoice> (2)
+      [0]: TalariaKit.ApprovalChoice.once
+      [1]: TalariaKit.ApprovalChoice.deny
+    canEnableYolo: nil
+  pendingCount: 1
+  withdrawn: nil
+## approval_explanations.0
+ApprovalPendingResponse
+  pending: PendingApproval
+    approvalId: "explain-pending"
+    headId: nil
+    command: "find . -name \'*.log\' -mtime +7 -delete"
+    description: "delete in find"
+    actionText: nil
+    tool: nil
+    allowText: nil
+    sendsAllowText: false
+    patternKey: nil
+    patternKeys: nil
+    scope: nil
+    sendsScope: false
+    explanation: ApprovalExplanation
+      state: TalariaKit.ApprovalExplanation.State.pending
+      text: nil
+    allowedChoices: Array<ApprovalChoice> (4)
+      [0]: TalariaKit.ApprovalChoice.once
+      [1]: TalariaKit.ApprovalChoice.session
+      [2]: TalariaKit.ApprovalChoice.always
+      [3]: TalariaKit.ApprovalChoice.deny
+    canEnableYolo: nil
+  pendingCount: 1
+  withdrawn: nil
+## approval_explanations.1
+ApprovalPendingResponse
+  pending: PendingApproval
+    approvalId: "explain-ready"
+    headId: nil
+    command: "find . -name \'*.log\' -mtime +7 -delete"
+    description: "delete in find"
+    actionText: nil
+    tool: nil
+    allowText: nil
+    sendsAllowText: false
+    patternKey: nil
+    patternKeys: nil
+    scope: nil
+    sendsScope: false
+    explanation: ApprovalExplanation
+      state: TalariaKit.ApprovalExplanation.State.ready
+      text: "Deletes every .log file older than seven days in this folder and its subfolders."
+    allowedChoices: Array<ApprovalChoice> (4)
+      [0]: TalariaKit.ApprovalChoice.once
+      [1]: TalariaKit.ApprovalChoice.session
+      [2]: TalariaKit.ApprovalChoice.always
+      [3]: TalariaKit.ApprovalChoice.deny
+    canEnableYolo: nil
+  pendingCount: 1
+  withdrawn: nil
+## approval_explanations.2
+ApprovalPendingResponse
+  pending: PendingApproval
+    approvalId: "explain-unavailable"
+    headId: nil
+    command: "find . -name \'*.log\' -mtime +7 -delete"
+    description: "delete in find"
+    actionText: nil
+    tool: nil
+    allowText: nil
+    sendsAllowText: false
+    patternKey: nil
+    patternKeys: nil
+    scope: nil
+    sendsScope: false
+    explanation: ApprovalExplanation
+      state: TalariaKit.ApprovalExplanation.State.unavailable
+      text: nil
+    allowedChoices: Array<ApprovalChoice> (4)
+      [0]: TalariaKit.ApprovalChoice.once
+      [1]: TalariaKit.ApprovalChoice.session
+      [2]: TalariaKit.ApprovalChoice.always
+      [3]: TalariaKit.ApprovalChoice.deny
+    canEnableYolo: nil
+  pendingCount: 1
+  withdrawn: nil
+## delegate_background
+BackgroundLink
+  taskIds: Array<String> (3)
+    [0]: "call-1-1"
+    [1]: "call-1-2"
+    [2]: "call-1-3"
+  status: TalariaKit.BackgroundWorkTask.Status.running
+  agents: Agents
+    total: 3
+    completed: 1
+    failed: 1
+    running: 1
+  agentsDetail: Array<Agent> (3)
+    [0]: Agent
+      taskId: "call-1-1"
+      goal: "Write docs"
+      status: TalariaKit.BackgroundWorkTask.Status.completed
+      duration: 75.0
+      summary: "Docs written."
+    [1]: Agent
+      taskId: "call-1-2"
+      goal: "Write tests"
+      status: TalariaKit.BackgroundWorkTask.Status.failed
+      duration: 4.5
+      summary: nil
+    [2]: Agent
+      taskId: "call-1-3"
+      goal: "Run tests"
+      status: TalariaKit.BackgroundWorkTask.Status.running
+      duration: nil
+      summary: nil

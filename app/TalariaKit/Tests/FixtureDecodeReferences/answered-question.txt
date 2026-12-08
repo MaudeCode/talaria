@@ -1,0 +1,76 @@
+## row
+AssistantActivitySceneRow
+  talariaActivity: nil
+  rowID: "tool:ask"
+  orderIndex: nil
+  role: "tool"
+  text: nil
+  titles: nil
+  createdAt: nil
+  tool: Dictionary<String, JSONValue> (12)
+    "args": JSONValue.object
+      Dictionary<String, JSONValue> (1)
+        "questions": JSONValue.array
+          Array<JSONValue> (2)
+            [0]: JSONValue.object
+              Dictionary<String, JSONValue> (1)
+                "question": JSONValue.string
+                  "Which branch should I deploy?"
+            [1]: JSONValue.object
+              Dictionary<String, JSONValue> (1)
+                "question": JSONValue.string
+                  "Run the migrations first?"
+    "cost_usd": TalariaKit.JSONValue.null
+    "done": JSONValue.bool
+      true
+    "duration": TalariaKit.JSONValue.null
+    "id": JSONValue.string
+      "ask"
+    "is_error": JSONValue.bool
+      false
+    "kind": JSONValue.string
+      "question"
+    "name": JSONValue.string
+      "clarify"
+    "preview": TalariaKit.JSONValue.null
+    "result_view": JSONValue.object
+      Dictionary<String, JSONValue> (2)
+        "outcome": JSONValue.object
+          Dictionary<String, JSONValue> (3)
+            "key": JSONValue.string
+              "answered"
+            "tone": JSONValue.string
+              "neutral"
+            "value": JSONValue.string
+              "release"
+        "rows": JSONValue.object
+          Dictionary<String, JSONValue> (2)
+            "rows": JSONValue.array
+              Array<JSONValue> (2)
+                [0]: JSONValue.object
+                  Dictionary<String, JSONValue> (2)
+                    "detail": JSONValue.string
+                      "release"
+                    "label": JSONValue.string
+                      "Which branch should I deploy?"
+                [1]: JSONValue.object
+                  Dictionary<String, JSONValue> (2)
+                    "detail": JSONValue.string
+                      "No answer"
+                    "label": JSONValue.string
+                      "Run the migrations first?"
+            "title": JSONValue.string
+              "The clarification timed out."
+    "shows_card": JSONValue.bool
+      true
+    "target": JSONValue.string
+      ""
+  steering: nil
+  displayText: nil
+  media: nil
+  diagramPreviews: nil
+  groupID: "group:1"
+  group: nil
+  mergedCount: nil
+  mergedInto: nil
+  disclosureKey: nil

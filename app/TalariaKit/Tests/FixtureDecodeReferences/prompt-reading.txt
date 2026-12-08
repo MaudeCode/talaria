@@ -1,0 +1,106 @@
+## progress.data
+Array<SSEEvent> (1)
+  [0]: SSEEvent.runStatus
+    (sessionID: String, status: Optional<RunStatus>)
+      sessionID: "synthetic-prompt-reading"
+      status: RunStatus
+        phase: "prompt_reading"
+        progressPercent: 42.0
+        wait: nil
+        currentTool: nil
+## unknown.data
+Array<SSEEvent> (1)
+  [0]: SSEEvent.runStatus
+    (sessionID: String, status: Optional<RunStatus>)
+      sessionID: "synthetic-prompt-reading"
+      status: RunStatus
+        phase: "prompt_reading"
+        progressPercent: nil
+        wait: nil
+        currentTool: nil
+## cleared.data
+Array<SSEEvent> (1)
+  [0]: SSEEvent.runStatus
+    (sessionID: String, status: Optional<RunStatus>)
+      sessionID: "synthetic-prompt-reading"
+      status: nil
+## session
+SessionDetail
+  sessionId: "synthetic-prompt-reading"
+  title: "Local model"
+  workspace: nil
+  workspaceName: nil
+  placeLabel: nil
+  model: nil
+  modelProvider: nil
+  modelOptionID: nil
+  messageCount: nil
+  createdAt: nil
+  updatedAt: nil
+  lastMessageAt: nil
+  sortTs: 1800000000.0
+  pinned: nil
+  archived: nil
+  sidebarGroup: nil
+  projectId: nil
+  profile: nil
+  inputTokens: nil
+  outputTokens: nil
+  estimatedCost: nil
+  activityPhase: nil
+  refreshAfter: nil
+  activeStreamId: "synthetic-run"
+  isStreaming: true
+  activeTurnOrigin: nil
+  pendingSteers: nil
+  notices: nil
+  pendingUserMessage: nil
+  pendingAttachments: nil
+  pendingStartedAt: nil
+  compressionStartedAt: nil
+  runStatus: RunStatus
+    phase: "prompt_reading"
+    progressPercent: 42.0
+    wait: nil
+    currentTool: nil
+  hasRunStatus: true
+  worktreePath: nil
+  thresholdTokens: nil
+  contextUsedTokens: nil
+  contextWindowTokens: nil
+  contextUsagePercent: nil
+  contextThresholdPercent: nil
+  promptCache: nil
+  isCliSession: nil
+  sourceTag: nil
+  rawSource: nil
+  sessionSource: nil
+  sourceLabel: nil
+  sourceKind: TalariaKit.SessionSourceKind.webui
+  parentSessionId: nil
+  relationshipType: nil
+  readOnly: false
+  ownerAttachment: nil
+  executionMode: nil
+  canBranch: true
+  canPin: true
+  canArchive: true
+  canDelete: true
+  canDuplicate: true
+  assistantName: nil
+  confirmsDeepTruncate: nil
+  clearGeneration: nil
+  goal: nil
+  decisionReview: nil
+  screen: nil
+  showReasoning: nil
+  messages: Array<ChatMessage> (0)
+  toolCalls: nil
+  messagesTruncated: nil
+  messagesOffset: nil
+  unreadFromMessageId: nil
+  branchedFrom: nil
+  focusPath: nil
+  transcriptSeq: nil
+  enabledToolsets: nil
+  statesEnabledToolsets: false

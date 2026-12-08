@@ -1,0 +1,7 @@
+## (whole file)
+SessionEventFrame.spokenTurnStarted
+  (sessionID: String, streamID: String, turnID: String, source: Optional<String>)
+    sessionID: "chat-1"
+    streamID: "wake-1"
+    turnID: "wake-1"
+    source: "process_wakeup"

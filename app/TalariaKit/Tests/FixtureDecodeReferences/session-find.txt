@@ -1,0 +1,28 @@
+## response
+SessionFindResponse
+  sessionId: "find_fixture"
+  matches: Array<Match> (3)
+    [0]: Match
+      messageId: "u1"
+      range: TextRange
+        start: 13
+        end: 17
+      block: nil
+    [1]: Match
+      messageId: "a2"
+      range: TextRange
+        start: 4
+        end: 8
+      block: Block
+        digest: "8e7f4173a33155f88aa164891d8ca3648dff8d3e4ea0e9dd4b9749f0374967e4"
+        occurrence: 0
+    [2]: Match
+      messageId: "a2"
+      range: TextRange
+        start: 38
+        end: 42
+      block: Block
+        digest: "8e7f4173a33155f88aa164891d8ca3648dff8d3e4ea0e9dd4b9749f0374967e4"
+        occurrence: 0
+  count: 3
+  truncated: false

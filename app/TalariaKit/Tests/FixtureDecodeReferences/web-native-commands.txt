@@ -1,0 +1,30 @@
+## quick_command
+AgentCommand
+  fallbackIdentity: <decoded identity>
+  name: "deploy"
+  description: "exec: ./deploy.sh"
+  category: "User commands"
+  aliases: Array<String> (0)
+  argsHint: ""
+  subcommands: Array<String> (0)
+  cliOnly: false
+  gatewayOnly: false
+  handler: "agent"
+  clients: Array<String> (2)
+    [0]: "web"
+    [1]: "ios"
+  unsupportedMessage: nil
+  exec: true
+## exec_response
+CommandExecResponse
+  output: "⚗ Reviewing this conversation in the background (focus: deploy steps) — any memory/skill updates will be reported when done."
+## refused_response
+(code: Optional<String>, message: Optional<String>, reason: Optional<String>)
+  code: "owner_command_refused"
+  message: "This command is not available in this chat."
+  reason: nil
+## unknown_response
+(code: Optional<String>, message: Optional<String>, reason: Optional<String>)
+  code: "owner_command_unknown"
+  message: "The command outcome is unknown. Check the chat before running it again."
+  reason: nil

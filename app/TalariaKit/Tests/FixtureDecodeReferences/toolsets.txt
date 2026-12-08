@@ -1,0 +1,40 @@
+## (whole file)
+ToolsetsCatalog
+  toolsets: Array<ToolsetChoice> (3)
+    [0]: ToolsetChoice
+      name: "file"
+      description: "Read and write files"
+      available: true
+      selected: true
+      unavailableReason: nil
+      canDeselect: false
+      group: "available"
+      strippedTools: Array<String> (0)
+      strippedBy: Array<String> (0)
+    [1]: ToolsetChoice
+      name: "todo"
+      description: "Task lists"
+      available: false
+      selected: false
+      unavailableReason: "disabled"
+      canDeselect: false
+      group: "not_available"
+      strippedTools: Array<String> (0)
+      strippedBy: Array<String> (0)
+    [2]: ToolsetChoice
+      name: "web"
+      description: "Search and read the web"
+      available: true
+      selected: false
+      unavailableReason: nil
+      canDeselect: true
+      group: "available"
+      strippedTools: Array<String> (1)
+        [0]: "web_search"
+      strippedBy: Array<String> (1)
+        [0]: "search"
+  selectedToolsets: Array<String> (1)
+    [0]: "file"
+  usingDefaults: true
+  defaultToolsets: Array<String> (1)
+    [0]: "file"

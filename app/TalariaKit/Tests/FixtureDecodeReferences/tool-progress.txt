@@ -1,0 +1,74 @@
+## running.data
+Array<SSEEvent> (1)
+  [0]: SSEEvent.toolProgress
+    ToolStreamEvent
+      eventType: nil
+      name: nil
+      preview: nil
+      args: nil
+      argsFields: nil
+      rawArgs: nil
+      rawResult: nil
+      duration: nil
+      isError: nil
+      stableID: "call-index"
+      kind: nil
+      verb: nil
+      app: nil
+      target: nil
+      progress: ToolProgress
+        percent: 42.0
+        message: "indexing files"
+      resultView: nil
+      editDiff: nil
+      focusPath: nil
+      isHidden: false
+      groupID: nil
+      group: nil
+      startedAt: nil
+      processID: nil
+      displayFlags: ToolDisplayFlags
+        opensRaw: false
+        mediaInDetails: false
+        activityUnnamed: false
+        showsCard: false
+      activityUnnamed: false
+      screenAction: false
+## completed.data
+Array<SSEEvent> (1)
+  [0]: SSEEvent.toolCompleted
+    ToolStreamEvent
+      eventType: nil
+      name: "mcp__index"
+      preview: nil
+      args: nil
+      argsFields: nil
+      rawArgs: nil
+      rawResult: nil
+      duration: nil
+      isError: nil
+      stableID: "call-index"
+      kind: nil
+      verb: nil
+      app: nil
+      target: nil
+      progress: nil
+      resultView: nil
+      editDiff: nil
+      focusPath: nil
+      isHidden: false
+      groupID: nil
+      group: nil
+      startedAt: nil
+      processID: nil
+      displayFlags: ToolDisplayFlags
+        opensRaw: false
+        mediaInDetails: false
+        activityUnnamed: false
+        showsCard: false
+      activityUnnamed: false
+      screenAction: false
+## tool.progress
+ToolProgress
+  percent: 42.0
+  message: "indexing files"

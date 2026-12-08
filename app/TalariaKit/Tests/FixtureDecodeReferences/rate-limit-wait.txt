@@ -1,0 +1,5 @@
+## wait.data.wait
+Wait
+  providerLabel: "OpenRouter"
+  until: 1800000600.0
+  untilKind: "reset"
