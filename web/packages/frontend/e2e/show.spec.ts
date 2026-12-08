@@ -90,16 +90,19 @@ test('renders every show block kind, and the HTML frame reaches neither the sess
       await shot(`kind-${String(index)}`)
     }
 
-    const original = page.viewportSize()
-    for (const [width, height] of WIDTHS) {
-      await page.setViewportSize({ width, height })
-      for (const index of [2, 3, 5]) {
-        await block(index).scrollIntoViewIfNeeded()
-        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `no horizontal scroll at ${String(width)}px`).toBe(true)
-        await shot(`block-${String(index)}-${String(width)}`)
+    // The widths are set here, so one project runs them.
+    if (testInfo.project.name === 'desktop') {
+      const original = page.viewportSize()
+      for (const [width, height] of WIDTHS) {
+        await page.setViewportSize({ width, height })
+        for (const index of [2, 3, 5]) {
+          await block(index).scrollIntoViewIfNeeded()
+          expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `no horizontal scroll at ${String(width)}px`).toBe(true)
+          await shot(`block-${String(index)}-${String(width)}`)
+        }
       }
+      if (original) await page.setViewportSize(original)
     }
-    if (original) await page.setViewportSize(original)
 
     // Open on the text file shows it on the side panel's Files page.
     await block(1).getByRole('button', { name: 'Open' }).click()
@@ -168,14 +171,17 @@ test('renders delivered files with Download, and notes one that changed after de
     expect(await Promise.all([1, 2].map((index) => block(index).innerText()))).toEqual(rows.slice(1))
     await shot('changed')
 
-    const original = page.viewportSize()
-    for (const [width, height] of WIDTHS) {
-      await page.setViewportSize({ width, height })
-      await block(0).scrollIntoViewIfNeeded()
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `no horizontal scroll at ${String(width)}px`).toBe(true)
-      await shot(`width-${String(width)}`)
+    // The widths are set here, so one project runs them.
+    if (testInfo.project.name === 'desktop') {
+      const original = page.viewportSize()
+      for (const [width, height] of WIDTHS) {
+        await page.setViewportSize({ width, height })
+        await block(0).scrollIntoViewIfNeeded()
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `no horizontal scroll at ${String(width)}px`).toBe(true)
+        await shot(`width-${String(width)}`)
+      }
+      if (original) await page.setViewportSize(original)
     }
-    if (original) await page.setViewportSize(original)
 
     // Open on the text report shows it on the side panel's Files page.
     await block(0).getByRole('button', { name: 'Open' }).click()

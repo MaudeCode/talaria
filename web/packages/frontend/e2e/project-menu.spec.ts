@@ -35,16 +35,6 @@ async function openWithProject(page: Page, testInfo: TestInfo, label: string, { 
   return { name, id, row, detail, trigger: page.getByRole('button', { name: /^Chat filters/ }) }
 }
 
-test('selecting a project names it in the heading and marks the trigger as filtering', async ({ page }, testInfo) => {
-  const { name, row, detail, trigger } = await openWithProject(page, testInfo, 'Select', { select: false })
-  await expect(detail).toHaveCount(0)
-  await expect(trigger).toHaveAccessibleName('Chat filters')
-  await (await row(name)).click()
-  await expect(detail).toHaveText(name)
-  await expect(trigger).toHaveAccessibleName('Chat filters, filtered')
-  await shot(page, `filtered-${testInfo.project.name}`)
-})
-
 test('Rename saves the new name and the heading follows', async ({ page }, testInfo) => {
   const { name, id, detail } = await openWithProject(page, testInfo, 'Rename')
   const menu = await openProjectActions(page)

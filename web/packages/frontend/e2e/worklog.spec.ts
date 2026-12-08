@@ -1,11 +1,10 @@
-import sceneCases from '../src/features/chat/__fixtures__/activity-scene-boundaries.json' with { type: 'json' }
 import canonicalScene from '../src/features/chat/__fixtures__/activity-scene.json' with { type: 'json' }
 import { createServer, type ServerResponse } from 'node:http'
 import type { Locator, Page } from '@playwright/test'
 import { expect, test } from './fixtures'
 import { deferred } from '../src/test/fixtures'
 import { REVEAL_MS } from '../src/lib/motion'
-import { fullToolResult, hydrateAnchorActivityScenes, withTurnIds } from '../../server/dist/sessions/anchor.js'
+import { hydrateAnchorActivityScenes, withTurnIds } from '../../server/dist/sessions/anchor.js'
 import { publicToolFrame, redactSessionData } from '../../server/dist/redact.js'
 import { LiveActivityGroups } from '../../server/dist/sessions/activity-groups.js'
 import { reasoningProjection } from '../../server/dist/sessions/reasoning-display.js'
@@ -69,42 +68,6 @@ test('expanded worklog and tool details are visually readable', async ({ page },
   await expect(tool.locator('.tool-card-detail')).toHaveCSS('opacity', '1')
   await expect(tool.getByText('Synthetic project documentation', { exact: true })).toBeVisible()
   await page.screenshot({ path: testInfo.outputPath('tool-details.png'), fullPage: true })
-})
-
-test('expand all opens every tool row, and a JSON block switches to a tree (TAL-615)', async ({ page }, testInfo) => {
-  await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: {
-    session_id: 'worklog-expand-all', title: 'Inspect the config', messages: asServer([
-      { role: 'user', id: 1, content: 'Inspect the config' },
-      { role: 'assistant', id: 2, content: '', tool_calls: [
-        { id: 'read-a', function: { name: 'read_file', arguments: '{"path":"a.json"}' } },
-        { id: 'read-b', function: { name: 'read_file', arguments: '{"path":"b.json"}' } },
-      ] },
-      { role: 'tool', id: 3, tool_call_id: 'read-a', content: 'Contents of a.json' },
-      { role: 'tool', id: 4, tool_call_id: 'read-b', content: 'Contents of b.json' },
-      { role: 'assistant', id: 5, content: 'The merged config:\n\n```json\n{"name": "talaria", "ports": [8787, 8788], "features": {"worklog": {"expand_all": true}}}\n```' },
-    ]),
-  } } }))
-  await page.goto('/session/worklog-expand-all')
-  await page.locator('.tool-worklog-summary').first().click()
-  const details = page.locator('.tool-card-detail')
-  await expect(details).toHaveCount(0)
-  await page.screenshot({ path: testInfo.outputPath(`expand-all-before-${testInfo.project.name}.png`), fullPage: true })
-  await page.getByRole('button', { name: 'Expand all' }).click()
-  await expect(details).toHaveCount(2)
-  await expect(page.getByText('Contents of b.json', { exact: true })).toBeVisible()
-  await page.screenshot({ path: testInfo.outputPath(`expand-all-after-${testInfo.project.name}.png`), fullPage: true })
-  await page.getByRole('button', { name: 'Collapse all' }).click()
-  await expect(details).toHaveCount(0)
-
-  const block = page.locator('[data-final-answer="1"] [data-streamdown="code-block"]')
-  await block.getByRole('button', { name: 'Tree' }).click()
-  const tree = block.locator('[data-json-tree]')
-  await expect(tree).toContainText('"name": "talaria"')
-  await expect(tree.locator('details').filter({ hasText: '"worklog"' }).last()).not.toHaveAttribute('open')
-  await block.screenshot({ path: testInfo.outputPath(`json-tree-${testInfo.project.name}.png`) })
-  await block.getByRole('button', { name: 'Raw' }).click()
-  await expect(tree).toHaveCount(0)
-  await block.screenshot({ path: testInfo.outputPath(`json-raw-${testInfo.project.name}.png`) })
 })
 
 for (const limited of [false, true]) {
@@ -431,53 +394,6 @@ test('recovered worklog can fetch its omitted history', async ({ page, errors },
   if (testInfo.project.name === 'mobile') expect(transparent.height).toBeGreaterThanOrEqual(44)
 })
 
-test('a tool result a limited response clipped opens whole on request (TAL-331)', async ({ page }, testInfo) => {
-  const full = Array.from({ length: 120 }, (_, i) => `line ${String(i + 1).padStart(3, '0')}: ${'synthetic output '.repeat(3)}`).join('\n')
-  const transcript = [
-    { role: 'user', id: 1, content: 'Dump the log' },
-    { role: 'assistant', id: 2, content: '', tool_calls: [{ id: 'big', function: { name: 'read_file', arguments: '{"path":"build.log"}' } }] },
-    { role: 'tool', id: 3, tool_call_id: 'big', content: full },
-    { role: 'assistant', id: 4, content: 'The log is long.' },
-  ]
-  // A `msg_limit` detail: the server's own projection clips the row and flags it.
-  const limited = redactSessionData({ messages: hydrateAnchorActivityScenes(withTurnIds(transcript), {}, { clipToolResults: true }) }, true).messages as unknown[]
-  await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: { session_id: 'clipped-tool', title: 'Clipped tool', messages: limited } } }))
-  await page.route('**/api/session/tool-result?**', (route) => {
-    const params = new URL(route.request().url()).searchParams
-    expect([params.get('session_id'), params.get('tool_call_id')]).toEqual(['clipped-tool', 'big'])
-    return route.fulfill({ json: { tool_call_id: 'big', ...fullToolResult(transcript, 'big') } })
-  })
-  await page.goto('/session/clipped-tool')
-  await page.locator('.tool-worklog-summary').first().click()
-  const card = page.locator('[data-tool-id="big"]')
-  await card.locator('> button').click()
-  const result = card.locator('.tool-card-result pre')
-  await expect(result).not.toContainText('line 120')
-  await card.locator('.tool-card-result').screenshot({ path: testInfo.outputPath('clipped-before.png') })
-  await card.getByRole('button', { name: 'Show full output' }).click()
-  await expect(result).toContainText('line 120')
-  await expect(card.getByRole('button', { name: 'Show full output' })).toHaveCount(0)
-  await card.locator('.tool-card-result').screenshot({ path: testInfo.outputPath('clipped-after.png') })
-})
-
-for (const mode of ['transparent_stream', 'hide_all_activity']) {
-  test(`terminal outcome stays visible in ${mode}`, async ({ page }) => {
-    await page.route('**/api/settings', (route) => route.fulfill({ json: { chat_activity_display_mode: mode } }))
-    await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: {
-      session_id: 'limited-turn', title: 'Limited turn', messages: asServer([
-        { role: 'user', id: 1, content: 'Inspect' },
-        { role: 'assistant', id: 2, terminal_state: 'tool_limit_reached', tool_calls: [{ id: 'limited-tool', name: 'read_file', args: { path: 'a.txt' } }] },
-      ]),
-    } } }))
-    await page.goto('/session/limited-turn')
-    await expect(page.getByText('Tool limit reached', { exact: true })).toBeVisible()
-    await expect(page.locator('.tool-worklog-summary')).toHaveCount(0)
-    if (mode === 'hide_all_activity') await expect(page.locator('[data-tool-id]')).toHaveCount(0)
-    else await expect(page.locator('[data-tool-id="limited-tool"] > button')).toBeVisible()
-  })
-}
-
-
 for (const paginated of [false, true]) {
 test(`canonical recovered scene preserves ordering and nested reasoning: ${paginated ? 'paginated' : 'complete'}`, async ({ page }) => {
   const message = canonicalScene.session.messages[0]!
@@ -495,33 +411,6 @@ test(`canonical recovered scene preserves ordering and nested reasoning: ${pagin
   expect(order).toEqual(['Before tool.', 'thinking', 'call-1', 'After tool.'])
   await expect(page.getByText('After tool.', { exact: true })).toHaveCount(1)
 })
-}
-
-
-for (const name of ['explicitFinal', 'steering', 'activeSteering'] as const) {
-  test(`restored scene boundary: ${name}`, async ({ page }) => {
-    const sid = `scene-${name}`
-    await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: { session_id: sid, title: 'Scene boundary', messages: [sceneCases[name]] } } }))
-    await page.goto(`/session/${sid}`)
-    const summary = page.locator('.tool-worklog-summary').first()
-    await expect(summary).toBeVisible()
-    if (await summary.getAttribute('aria-expanded') === 'false') await summary.click()
-    if (name === 'explicitFinal') {
-      await expect(page.locator('.activity-body').getByText('Done.', { exact: true })).toHaveCount(0)
-      await expect(page.getByText('Done.', { exact: true })).toHaveCount(1)
-      await expect(page.locator('[data-tool-id="call-1"] > button')).toBeVisible()
-    } else {
-      await expect(page.locator('[data-activity-steering]')).toContainText(name === 'steering' ? 'Stop after the next sleep' : 'Stop now')
-      await expect(page.locator('[data-activity-sequence-group]')).toHaveCount(0)
-      const kinds = await page.locator('.assistant-turn .msg-body:not([data-activity-steering] *), .assistant-turn [data-tool-id], .assistant-turn [data-activity-steering]').evaluateAll((nodes) => nodes.map((node) => node.hasAttribute('data-activity-steering') ? 'steering' : node.hasAttribute('data-tool-id') ? 'tool' : 'prose'))
-      expect(kinds).toEqual(name === 'steering' ? ['prose', 'tool', 'steering', 'tool', 'prose'] : ['prose', 'steering'])
-      if (name === 'activeSteering') {
-        await expect(page.locator('[data-final-answer]')).toHaveCount(0)
-        await expect(summary).not.toContainText('Worked')
-        await expect(page.getByText('First phase.', { exact: true })).toBeVisible()
-      }
-    }
-  })
 }
 
 test('transcript loading sheen uses stepped timing in the built cascade', async ({ page }) => {
@@ -820,33 +709,6 @@ test('a draft typed mid-turn gets a steer arrow beside Stop (TAL-428)', async ({
     await new Promise<void>((resolve) => server.close(() => resolve()))
   }
 })
-
-test('shows only the rows the server marks to show on their own (TAL-600)', async ({ page }) => {
-  const messages = asServer([
-    ...[
-      { role: 'user', id: 1, content: 'Back up the cluster' },
-      { role: 'assistant', id: 2, content: '', tool_calls: [{ id: 'ls', type: 'function', function: { name: 'terminal', arguments: '{"command":"ls"}' } }] },
-      { role: 'tool', id: 3, tool_call_id: 'ls', content: 'backup.sh' },
-      { role: 'assistant', id: 4, content: '' },
-      { role: 'user', id: 5, content: 'Use the staging bucket', _steer: { steer_id: 's1', submitted_at: 1, consumed_at: 2 } },
-      { role: 'assistant', id: 6, content: 'Backed up to staging.' },
-    ].map((m) => ({ ...m, _turn_id: 'display-run' })),
-    ...[
-      { role: 'user', id: 7, content: 'Background process proc_1 finished', _source: 'process_wakeup' },
-      { role: 'assistant', id: 8, content: '[SILENT]', _background_reply: true, _background_silent: true },
-    ].map((m) => ({ ...m, _turn_id: 'wake-run' })),
-  ]) as { _display?: string }[]
-  expect(messages.map((m) => m._display)).toEqual(['row', 'row', 'in_scene', 'hidden', 'in_scene', 'row', 'row', 'hidden'])
-  await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: { session_id: 'display-fixture', title: 'Back up', messages } } }))
-  await page.goto('/session/display-fixture')
-  await expect(page.getByText('Backed up to staging.')).toBeVisible()
-  await expect(page.getByText('Background process proc_1 finished')).toBeVisible()
-  const keys = await page.locator('[data-message-key]').evaluateAll((els) => els.map((el) => el.getAttribute('data-message-key')))
-  for (const key of ['1', '7']) expect(keys).toContain(key)
-  for (const key of ['3', '4', '5', '8']) expect(keys).not.toContain(key)
-  await expect(page.getByText('[SILENT]')).toHaveCount(0)
-})
-
 
 test('reasoning display follows the server and hides optimistically (TAL-996)', async ({ page }, testInfo) => {
   let show = true

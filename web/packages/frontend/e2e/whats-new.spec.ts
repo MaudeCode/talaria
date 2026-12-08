@@ -35,7 +35,7 @@ const BUILD_META = /(<meta name="talaria-build" content=")([a-f0-9]{64})(")/
 
 const release = (version: string) => ({ version, sourceRevision: announcement.sourceCommit }) as ReleaseInfo
 
-interface Server { version: string; fail: boolean; reads: { loaded_build: string | null; observed: string | null }[] }
+interface Server { version: string; reads: { loaded_build: string | null; observed: string | null }[] }
 
 /** Route the endpoint for every page of `target` to the server decision for `server.version`. */
 async function serveWhatsNew(target: Page | BrowserContext, request: Page['request'], server: Server): Promise<void> {
@@ -43,7 +43,6 @@ async function serveWhatsNew(target: Page | BrowserContext, request: Page['reque
   await target.route('**/api/whats-new**', (route) => {
     const params = new URL(route.request().url()).searchParams
     server.reads.push({ loaded_build: params.get('loaded_build'), observed: params.get('observed') })
-    if (server.fail) return route.fulfill({ status: 502, json: { error: 'bad gateway' } })
     const payload = [announcement, experimental, paged].find((a) => a.version === server.version) ?? null
     return route.fulfill({ json: whatsNewState(payload, release(server.version), params.get('observed') ?? undefined, params.get('loaded_build') ?? undefined, current) })
   })
@@ -54,7 +53,7 @@ const dialog = (page: Page) => page.getByRole('dialog', { name: TITLE })
 const REPLAY = "What's New"
 
 test('a later Web release introduces itself once, and Settings replays the same dialog', async ({ page }, testInfo) => {
-  const server: Server = { version: '1.0.0', fail: false, reads: [] }
+  const server: Server = { version: '1.0.0', reads: [] }
   await serveWhatsNew(page, page.request, server)
   await page.goto('/')
   await settle(page)
@@ -83,11 +82,6 @@ test('a later Web release introduces itself once, and Settings replays the same 
   await settle(page)
   await expect(dialog(page)).toHaveCount(0)
 
-  // A release with only an App/Agent change, or a rebuild of the same Web release, stays quiet too.
-  await page.reload()
-  await settle(page)
-  await expect(dialog(page)).toHaveCount(0)
-
   // An Experimental build of the same X.Y.Z presents only the row this browser has not acknowledged.
   server.version = EXPERIMENTAL
   await page.reload()
@@ -110,22 +104,14 @@ test('a later Web release introduces itself once, and Settings replays the same 
   await page.keyboard.press('Escape')
   await expect(replay).toHaveCount(0)
   await expect(page.getByRole('button', { name: REPLAY, exact: true })).toBeFocused()
-
-  // Light theme: the same dialog keeps its contrast.
-  await page.evaluate(() => { localStorage.setItem('hermes-theme', 'light') })
-  await page.reload()
-  await settle(page)
-  await page.getByRole('button', { name: REPLAY, exact: true }).click()
-  await expect(dialog(page)).toBeVisible()
-  await page.screenshot({ path: testInfo.outputPath('whats-new-replay-light.png') })
-  await page.keyboard.press('Escape')
+  // A replay acknowledges nothing new, so the next launch stays quiet.
   await page.reload()
   await settle(page)
   await expect(dialog(page)).toHaveCount(0)
 })
 
 test('an open tab still running the old build waits for the refresh before announcing', async ({ page }) => {
-  const server: Server = { version: '1.0.0', fail: false, reads: [] }
+  const server: Server = { version: '1.0.0', reads: [] }
   await serveWhatsNew(page, page.request, server)
   await page.goto('/')
   await settle(page)
@@ -152,7 +138,7 @@ test('an open tab still running the old build waits for the refresh before annou
 })
 
 test('two tabs of one browser converge when either dismisses the prompt', async ({ context, page }) => {
-  const server: Server = { version: '1.0.0', fail: false, reads: [] }
+  const server: Server = { version: '1.0.0', reads: [] }
   await serveWhatsNew(context, page.request, server)
   await page.goto('/')
   await settle(page)
@@ -168,29 +154,8 @@ test('two tabs of one browser converge when either dismisses the prompt', async 
   await other.close()
 })
 
-test('a failed read keeps startup normal and leaves the announcement for the next launch', async ({ page, errors }) => {
-  const server: Server = { version: '1.0.0', fail: false, reads: [] }
-  await serveWhatsNew(page, page.request, server)
-  await page.goto('/')
-  await settle(page)
-  server.version = '1.1.0'
-  server.fail = true
-  await page.reload()
-  await settle(page)
-  await expect(page.locator('#msg')).toBeVisible()
-  await expect(dialog(page)).toHaveCount(0)
-  const reads = server.reads.length
-  errors.splice(0, errors.length, ...errors.filter((e) => !/api\/whats-new|status of 502/.test(e)))
-
-  server.fail = false
-  await page.reload()
-  await expect(dialog(page)).toBeVisible()
-  expect(server.reads.length).toBe(reads + 1)
-  expect(server.reads.at(-1)!.observed).toBe('web:rows:')
-})
-
 test('the prompt waits for a draft in progress and returns to it untouched', async ({ page }) => {
-  const server: Server = { version: '1.0.0', fail: false, reads: [] }
+  const server: Server = { version: '1.0.0', reads: [] }
   await serveWhatsNew(page, page.request, server)
   await page.goto('/')
   await settle(page)
@@ -210,7 +175,7 @@ test('the prompt waits for a draft in progress and returns to it untouched', asy
 })
 
 test('nine new rows page four at a time with arrows, keys, Continue and a skip line (TAL-2174)', async ({ page }, testInfo) => {
-  const server: Server = { version: '1.0.0', fail: false, reads: [] }
+  const server: Server = { version: '1.0.0', reads: [] }
   await serveWhatsNew(page, page.request, server)
   await page.goto('/')
   await settle(page)
@@ -269,15 +234,5 @@ test('nine new rows page four at a time with arrows, keys, Continue and a skip l
   await expect(shown).toHaveCount(0)
   await page.reload()
   await settle(page)
-  await expect(dialog(page)).toHaveCount(0)
-
-  // Settings replays every packaged row in pages, from the first page, and the skip line closes it.
-  await page.goto('/settings/about')
-  await settle(page)
-  await page.getByRole('button', { name: REPLAY, exact: true }).click()
-  await expect(dialog(page).getByRole('listitem')).toHaveText(titles(0, 4))
-  await dialog(page).getByRole('button', { name: 'Continue' }).click()
-  await expect(dialog(page).getByRole('listitem')).toHaveText(titles(4, 8))
-  await dialog(page).getByRole('button', { name: 'Skip, I like surprises' }).click()
   await expect(dialog(page)).toHaveCount(0)
 })

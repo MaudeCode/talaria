@@ -28,7 +28,8 @@ async function textIsUnclipped(locator: Locator, text: string): Promise<boolean>
   }, text)
 }
 
-for (const legacy of [true, false]) test(`${legacy ? 'legacy' : 'native'} model allowance and quota views`, async ({ page }, info) => {
+// A plain model list without allowances is SettingsSections.test.tsx's.
+test('native model allowance and quota views', async ({ page }, info) => {
   const models = [
     { id: 'included', label: 'Included model', provider_id: 'nous', bare_id: 'included', allowance: { state: 'included', usage_level: 'low', resets_at_ms: null,
       cost_comparison: { multiplier: 0.4, basis: { model_id: 'hermes-base', name: 'Hermes Base' } },
@@ -38,8 +39,8 @@ for (const legacy of [true, false]) test(`${legacy ? 'legacy' : 'native'} model 
     { id: 'large', label: 'Large model with a long catalog name (via Nous)', provider_id: 'nous', bare_id: 'large', allowance: { state: 'blocked', usage_level: 'top_tier', resets_at_ms: null } },
   ]
   const plan = { kind: 'usage_window', plan: 'Pro', gauges: [{ label: 'week', title: 'Weekly', scope: 'all', left_fraction: 0, style: 'red', resets_at_ms: null }, { label: 'large', title: 'Large', scope: 'top_tier', left_fraction: 0.8, style: 'green', resets_at_ms: null }], top_tier_model_ids: ['large'], featured_model_ids: ['included'], paused_reason: null, credits_pay: false }
-  const group = { provider: 'Nous', provider_id: 'nous', models: legacy ? models.map((m) => ({ id: m.id, label: m.label, provider_id: m.provider_id, bare_id: m.bare_id })) : models,
-    ...(legacy ? {} : { plan_usage: plan, sections: [{ kind: 'recommended', model_ids: ['included'] }, { kind: 'other', model_ids: ['saved', 'free', 'large'] }] }),
+  const group = { provider: 'Nous', provider_id: 'nous', models,
+    plan_usage: plan, sections: [{ kind: 'recommended', model_ids: ['included'] }, { kind: 'other', model_ids: ['saved', 'free', 'large'] }],
   }
   await page.route('**/api/models', (route) => route.fulfill({ json: { default_model: 'saved', default_option_id: 'saved', groups: [group] } }))
   await page.route('**/api/model/auxiliary', (route) => route.fulfill({ json: { main: { model: 'saved', provider: 'nous' }, tasks: [] } }))
@@ -47,71 +48,63 @@ for (const legacy of [true, false]) test(`${legacy ? 'legacy' : 'native'} model 
   // TAL-2137: the main model's Change button opens the model picker on the saved model's provider, its sections labelled.
   await page.getByRole('button', { name: 'Change model', exact: true }).click()
   await expect(page.getByRole('option')).toHaveCount(4)
-  if (!legacy) {
-    await expect(page.getByRole('dialog', { name: 'Default Model' }).getByText('Recommended', { exact: true })).toBeVisible()
-    await expect(page.getByRole('option', { name: 'Large model with a long catalog name (via Nous) · Large · Allowance exhausted', exact: true })).toBeVisible()
-    await expect(page.getByRole('option', { name: 'Saved model · Allowance unknown', exact: true })).toBeVisible()
-  }
+  await expect(page.getByRole('dialog', { name: 'Default Model' }).getByText('Recommended', { exact: true })).toBeVisible()
+  await expect(page.getByRole('option', { name: 'Large model with a long catalog name (via Nous) · Large · Allowance exhausted', exact: true })).toBeVisible()
+  await expect(page.getByRole('option', { name: 'Saved model · Allowance unknown', exact: true })).toBeVisible()
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-  await page.screenshot({ animations: 'disabled', path: info.outputPath(legacy ? 'before-models.png' : 'after-models.png') })
-  if (!legacy) {
-    const included = page.getByRole('option', { name: 'Included model · Included · 0.4× vs Hermes Base', exact: true })
-    await expect(included).toBeVisible()
-    expect(await textIsUnclipped(included, 'Included model')).toBe(true)
-    expect(await textIsUnclipped(included, '0.4× vs Hermes Base')).toBe(true)
-    expect(await textIsUnclipped(page.getByRole('option', { name: 'Large model with a long catalog name (via Nous) · Large · Allowance exhausted', exact: true }), 'Allowance exhausted')).toBe(true)
-  }
+  await page.screenshot({ animations: 'disabled', path: info.outputPath('models.png') })
+  const included = page.getByRole('option', { name: 'Included model · Included · 0.4× vs Hermes Base', exact: true })
+  await expect(included).toBeVisible()
+  expect(await textIsUnclipped(included, 'Included model')).toBe(true)
+  expect(await textIsUnclipped(included, '0.4× vs Hermes Base')).toBe(true)
+  expect(await textIsUnclipped(page.getByRole('option', { name: 'Large model with a long catalog name (via Nous) · Large · Allowance exhausted', exact: true }), 'Allowance exhausted')).toBe(true)
   await page.keyboard.press('Escape')
   await routeProviders(page, () => ({ active_provider: 'nous', providers: [{ id: 'nous', display_name: 'Nous', configured: true, has_key: true }] }))
   let quotaPhase = 'fresh'
   await page.route('**/api/provider/quotas*', (route) => route.fulfill({ json: {
     version: 1, computed_at: '2026-01-01T00:00:00Z', scope_id: 'test-scope', profile_id: 'default', active_provider: 'nous', requested_source_id: null, missing_source: false,
     availability: { authoritative: quotaPhase !== 'offline', status: quotaPhase === 'offline' ? 'unavailable' : 'available', generation: 'synthetic-generation', unavailable_reason: quotaPhase === 'offline' ? 'Account status temporarily unavailable.' : null },
-    sources: legacy || quotaPhase === 'offline' ? [] : [{ source_id: 'test-nous', provider_id: 'nous', status: 'available', plan_usage: { ...plan, credits_pay: quotaPhase === 'credits' }, plan_stale: false, windows: [] }],
+    sources: quotaPhase === 'offline' ? [] : [{ source_id: 'test-nous', provider_id: 'nous', status: 'available', plan_usage: { ...plan, credits_pay: quotaPhase === 'credits' }, plan_stale: false, windows: [] }],
   } }))
   // TAL-2135: a plan allowance shows on its provider's own page.
   await page.goto('/settings/providers/nous'); await settle(page)
-  if (!legacy) {
-    await expect(page.getByTestId('provider-plan-usage')).toContainText('0% remaining')
-    await expect(page.getByTestId('provider-plan-usage')).toContainText('80% remaining')
-    await expect(page.getByText('Credits cover usage after allowance')).toHaveCount(0)
-  }
+  await expect(page.getByTestId('provider-plan-usage')).toContainText('0% remaining')
+  await expect(page.getByTestId('provider-plan-usage')).toContainText('80% remaining')
+  await expect(page.getByText('Credits cover usage after allowance')).toHaveCount(0)
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-  await page.screenshot({ animations: 'disabled', path: info.outputPath(legacy ? 'before-quotas.png' : 'after-quotas.png') })
-  if (!legacy) {
-    quotaPhase = 'credits'
-    await page.getByRole('button', { name: 'Refresh quotas', exact: true }).click()
-    await expect(page.getByText('Credits cover usage after allowance')).toBeVisible()
-    await page.screenshot({ animations: 'disabled', path: info.outputPath('credits-before.png') })
-    quotaPhase = 'offline'
-    await page.getByRole('button', { name: 'Refresh quotas', exact: true }).click()
-    await expect(page.getByTestId('provider-plan-usage')).toContainText('Last-confirmed data')
-    await expect(page.getByText('Credits cover usage after allowance')).toHaveCount(0)
-    await page.screenshot({ animations: 'disabled', path: info.outputPath('credits-after.png') })
-    const created = await page.request.post('/api/session/new', { data: {} })
-    expect(created.ok()).toBe(true)
-    const { session } = await created.json() as { session: { session_id: string } }
-    await page.route('**/api/session?**', async (route) => {
-      const response = await route.fetch()
-      const body = await response.json() as { session: Record<string, unknown> }
-      await route.fulfill({ response, json: { ...body, session: { ...body.session, model: 'saved', model_provider: 'nous', model_option_id: 'saved' } } })
-    })
-    await page.goto(`/session/${session.session_id}`); await settle(page)
-    await page.locator('#msg').fill('Synthetic draft for model inspection')
-    await expect.poll(async () => await page.locator('#composerModelChip').isVisible() || await page.locator('#composerMobileConfigBtn').isVisible()).toBe(true)
-    if (await page.locator('#composerModelChip').isVisible()) await page.locator('#composerModelChip').click()
-    else {
-      await page.locator('#composerMobileConfigBtn').click()
-      await page.locator('#composerMobileConfigPanel').getByRole('button', { name: /model:/i }).click()
-    }
-    const list = page.getByRole('dialog', { name: 'Conversation model' }).getByRole('listbox')
-    await expect(list.getByRole('option')).toHaveCount(4)
-    await page.screenshot({ animations: 'disabled', path: info.outputPath('composer-models.png') })
-    await expect(list.getByRole('option', { name: 'Included model · Included · 0.4× vs Hermes Base', exact: true })).toBeVisible()
-    expect(await textIsUnclipped(page.getByRole('option', { name: 'Large model with a long catalog name (via Nous) · Large · Allowance exhausted', exact: true }), 'Allowance exhausted')).toBe(true)
-    await expect(list.getByText('Recommended', { exact: true })).toBeVisible()
-    await expect(list.getByText('Other', { exact: true })).toBeVisible()
+  await page.screenshot({ animations: 'disabled', path: info.outputPath('quotas.png') })
+  quotaPhase = 'credits'
+  await page.getByRole('button', { name: 'Refresh quotas', exact: true }).click()
+  await expect(page.getByText('Credits cover usage after allowance')).toBeVisible()
+  await page.screenshot({ animations: 'disabled', path: info.outputPath('credits-before.png') })
+  quotaPhase = 'offline'
+  await page.getByRole('button', { name: 'Refresh quotas', exact: true }).click()
+  await expect(page.getByTestId('provider-plan-usage')).toContainText('Last-confirmed data')
+  await expect(page.getByText('Credits cover usage after allowance')).toHaveCount(0)
+  await page.screenshot({ animations: 'disabled', path: info.outputPath('credits-after.png') })
+  const created = await page.request.post('/api/session/new', { data: {} })
+  expect(created.ok()).toBe(true)
+  const { session } = await created.json() as { session: { session_id: string } }
+  await page.route('**/api/session?**', async (route) => {
+    const response = await route.fetch()
+    const body = await response.json() as { session: Record<string, unknown> }
+    await route.fulfill({ response, json: { ...body, session: { ...body.session, model: 'saved', model_provider: 'nous', model_option_id: 'saved' } } })
+  })
+  await page.goto(`/session/${session.session_id}`); await settle(page)
+  await page.locator('#msg').fill('Synthetic draft for model inspection')
+  await expect.poll(async () => await page.locator('#composerModelChip').isVisible() || await page.locator('#composerMobileConfigBtn').isVisible()).toBe(true)
+  if (await page.locator('#composerModelChip').isVisible()) await page.locator('#composerModelChip').click()
+  else {
+    await page.locator('#composerMobileConfigBtn').click()
+    await page.locator('#composerMobileConfigPanel').getByRole('button', { name: /model:/i }).click()
   }
+  const list = page.getByRole('dialog', { name: 'Conversation model' }).getByRole('listbox')
+  await expect(list.getByRole('option')).toHaveCount(4)
+  await page.screenshot({ animations: 'disabled', path: info.outputPath('composer-models.png') })
+  await expect(list.getByRole('option', { name: 'Included model · Included · 0.4× vs Hermes Base', exact: true })).toBeVisible()
+  expect(await textIsUnclipped(page.getByRole('option', { name: 'Large model with a long catalog name (via Nous) · Large · Allowance exhausted', exact: true }), 'Allowance exhausted')).toBe(true)
+  await expect(list.getByText('Recommended', { exact: true })).toBeVisible()
+  await expect(list.getByText('Other', { exact: true })).toBeVisible()
 })
 
 test('run allowance follows the current stream and clears on replacement', async ({ page }, info) => {

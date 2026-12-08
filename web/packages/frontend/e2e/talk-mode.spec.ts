@@ -345,11 +345,12 @@ async function turn(page: Page, devices: Awaited<ReturnType<typeof fakeDevices>>
 // With motion, so the recording shows the ring and the meter as people see them.
 test.describe('walkthrough', () => {
   test.use({ reducedMotion: 'no-preference' })
-  for (const scheme of ['dark', 'light'] as const) test(`Talk mode holds two spoken turns, in full screen and in the strip, and keeps its size (${scheme})`, async ({ page }, testInfo) => {
-    await page.addInitScript((scheme) => { localStorage.setItem('hermes-theme', scheme) }, scheme)
+  // One theme: no check here reads it, and the foldable test below covers both.
+  test('Talk mode holds two spoken turns, in full screen and in the strip, and keeps its size', async ({ page }, testInfo) => {
+    await page.addInitScript(() => { localStorage.setItem('hermes-theme', 'dark') })
     const devices = await fakeDevices(page)
     const chat = await talkChat(page)
-    const shot = (name: string) => settledShot(page, testInfo.outputPath(`${name}-${scheme}.png`))
+    const shot = (name: string) => settledShot(page, testInfo.outputPath(`${name}.png`))
     try {
       await page.goto(`/session/${SESSION}`)
       await settle(page)

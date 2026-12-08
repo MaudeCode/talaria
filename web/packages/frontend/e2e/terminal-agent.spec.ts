@@ -60,14 +60,17 @@ test('a terminal the agent opened shows its card, and Open focuses the live pane
     expect('result' in read && (read.result as { running: boolean }).running, 'the same terminal is still live').toBe(true)
     await shot('pane')
 
-    const original = page.viewportSize()
-    for (const [width, height] of WIDTHS) {
-      await page.setViewportSize({ width, height })
-      await card.scrollIntoViewIfNeeded()
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `no horizontal scroll at ${String(width)}px`).toBe(true)
-      await shot(`pane-${String(width)}`)
+    // The widths are set here, so one project runs them.
+    if (testInfo.project.name === 'desktop') {
+      const original = page.viewportSize()
+      for (const [width, height] of WIDTHS) {
+        await page.setViewportSize({ width, height })
+        await card.scrollIntoViewIfNeeded()
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `no horizontal scroll at ${String(width)}px`).toBe(true)
+        await shot(`pane-${String(width)}`)
+      }
+      if (original) await page.setViewportSize(original)
     }
-    if (original) await page.setViewportSize(original)
   } finally {
     await page.goto('about:blank')
     server.deps.terminals.closeAll()

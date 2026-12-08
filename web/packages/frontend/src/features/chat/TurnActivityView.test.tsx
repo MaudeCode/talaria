@@ -499,6 +499,27 @@ describe('turn worklog presentation', () => {
     }
   })
 
+  it('restores an explicit final answer outside the worklog, and a steer still running with no answer yet', () => {
+    const open = (view: ReturnType<typeof render>) => {
+      const summary = view.container.querySelector('.tool-worklog-summary')!
+      if (summary.getAttribute('aria-expanded') === 'false') fireEvent.click(summary)
+      return summary
+    }
+    const final = render(<View activity={persistedActivity(projectMessages([sceneCases.explicitFinal as Message])[0]!)} />)
+    open(final)
+    expect(final.container.querySelector('[data-tool-id="call-1"]')).not.toBeNull()
+    expect(screen.getAllByText('Done.')).toHaveLength(1)
+    expect(final.container.querySelector('.activity-body')).not.toHaveTextContent('Done.')
+    cleanup()
+    const active = render(<View activity={persistedActivity(projectMessages([sceneCases.activeSteering as Message])[0]!)} />)
+    const summary = open(active)
+    expect(active.container.querySelector('[data-activity-steering]')).toHaveTextContent('Stop now')
+    expect(active.container.querySelectorAll('[data-activity-sequence-group]')).toHaveLength(0)
+    expect(active.container.querySelector('[data-final-answer]')).toBeNull()
+    expect(summary).not.toHaveTextContent('Worked')
+    expect(screen.getByText('First phase.')).toBeVisible()
+  })
+
   it('keeps a consumed steer visible as a user message between Worked phases after the turn settles', () => {
     const steering = { row_id: 'steering:s1', role: 'steering', text: 'Check b too', steering: { steer_id: 's1', consumed: true, submitted_at: 1, consumed_at: 2 } }
     const view = render(<View activity={settled({ activity_rows: rows(toolRow('a'), steering, toolRow('b')), final_answer: 'Done.' })} />)
