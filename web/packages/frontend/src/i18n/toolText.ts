@@ -1,8 +1,9 @@
 // Tool activity labels, worklog summaries, list joiners, and "processed for"
-// wording per locale. Ported verbatim from the legacy static/i18n.js helper
-// block (HWEB-100). These stay code rather than Paraglide messages because
-// they compose grammar from tables with count-free fallbacks.
-/* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-return, @typescript-eslint/no-unsafe-call, @typescript-eslint/restrict-plus-operands */
+// wording per locale, first ported from the legacy static/i18n.js helper block
+// (HWEB-100). Each locale is word tables; `assemble` builds every locale's
+// sentences. These stay code rather than Paraglide messages because they
+// compose grammar from tables with count-free fallbacks.
+/* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-return, @typescript-eslint/no-unsafe-call */
 export type ToolActionState = 'running' | 'done'
 export type ToolKind = 'shell' | 'read' | 'list' | 'search' | 'web' | 'write' | 'skill' | 'memory' | 'delegate' | 'talaria' | 'image' | 'audio' | 'video' | 'image_analysis' | 'video_analysis' | 'session' | 'schedule' | 'connection' | 'question' | 'kanban' | 'todo' | 'browser' | 'computer' | 'mcp' | 'connector' | 'unknown' | (string & {})
 
@@ -318,92 +319,6 @@ const _I18N_TOOL_SUMMARY_TEXT_ZH_HANT: any = {
     connector: { running: ['正在使用應用程式', '正在使用 {n} 個應用程式'], done: ['已使用應用程式', '已使用 {n} 個應用程式'] },
     unknown: { running: ['正在執行工具', '正在執行 {n} 個工具'], done: ['已執行工具', '已執行 {n} 個工具'] },
 };
-function _i18nProcessedElapsed(prefix?: any, duration?: any) {
-  return duration ? `${prefix} ${duration}` : prefix;
-}
-function _i18nProcessedElapsedEn(duration?: any) {
-  return duration ? `Worked for ${duration}` : 'Worked';
-}
-function _i18nProcessedElapsedRu(duration?: any) {
-  return _i18nProcessedElapsed('Обработано', duration);
-}
-function _i18nProcessedElapsedZh(duration?: any) {
-  return _i18nProcessedElapsed('已处理', duration);
-}
-function _i18nProcessedElapsedZhHant(duration?: any) {
-  return _i18nProcessedElapsed('已處理', duration);
-}
-function _i18nToolActionLabelFromMap(map?: any, kind?: any, state?: any, target?: any, display?: any, failed?: any) {
-  const verbs = map[kind] || map.unknown || _I18N_TOOL_ACTION_TEXT_EN.unknown;
-  const object = target || verbs.fallback || display || 'tool';
-  if (failed) return `Failed to ${verbs.fail || 'run'} ${object}`;
-  return `${verbs[state] || verbs.running} ${object}`;
-}
-function _i18nToolActionLabelEn(kind?: any, state?: any, target?: any, display?: any, failed?: any) {
-  return _i18nToolActionLabelFromMap(_I18N_TOOL_ACTION_TEXT_EN, kind, state, target, display, failed);
-}
-function _i18nToolActionLabelRu(kind?: any, state?: any, target?: any, display?: any, failed?: any) {
-  const verbs = _I18N_TOOL_ACTION_TEXT_RU[kind] || _I18N_TOOL_ACTION_TEXT_RU.unknown;
-  const object = target || verbs.fallback || display || 'инструмент';
-  if (failed) return `Не удалось ${verbs.fail || 'выполнить'} ${object}`;
-  return `${verbs[state] || verbs.running} ${object}`;
-}
-function _i18nToolActionLabelZh(kind?: any, state?: any, target?: any, display?: any, failed?: any) {
-  if (failed) {
-    const verbs = _I18N_TOOL_ACTION_TEXT_ZH[kind] || _I18N_TOOL_ACTION_TEXT_ZH.unknown;
-    return `未能${verbs.fail || '运行'} ${target || verbs.fallback || display || '工具'}`;
-  }
-  return _i18nToolActionLabelFromMap(_I18N_TOOL_ACTION_TEXT_ZH, kind, state, target, display, failed);
-}
-function _i18nToolActionLabelZhHant(kind?: any, state?: any, target?: any, display?: any, failed?: any) {
-  if (failed) {
-    const verbs = _I18N_TOOL_ACTION_TEXT_ZH_HANT[kind] || _I18N_TOOL_ACTION_TEXT_ZH_HANT.unknown;
-    return `未能${verbs.fail || '執行'} ${target || verbs.fallback || display || '工具'}`;
-  }
-  return _i18nToolActionLabelFromMap(_I18N_TOOL_ACTION_TEXT_ZH_HANT, kind, state, target, display, failed);
-}
-function _i18nToolWorklogSummaryFromMap(map?: any, kind?: any, state?: any, count?: any, countFreeMap?: any) {
-  const n = Math.max(1, Number(count) || 1);
-  const form = (map[kind] || map.unknown || _I18N_TOOL_SUMMARY_TEXT_EN.unknown)[state] || map.unknown.running;
-  const picked = n === 1 ? form[0] : form[1];
-  if (!picked.includes('{n}')) return picked.trim();
-  const countFree = countFreeMap && (countFreeMap[kind] || countFreeMap.unknown);
-  return ((countFree && (countFree[state] || countFree.running)) || form[0]).trim();
-}
-function _i18nToolWorklogSummaryEn(kind?: any, state?: any, count?: any) {
-  return _i18nToolWorklogSummaryFromMap(_I18N_TOOL_SUMMARY_TEXT_EN, kind, state, count);
-}
-function _i18nToolWorklogSummaryRu(kind?: any, state?: any, count?: any) {
-  const n = Math.max(1, Number(count) || 1);
-  const form = (_I18N_TOOL_SUMMARY_TEXT_RU[kind] || _I18N_TOOL_SUMMARY_TEXT_RU.unknown)[state]
-    || _I18N_TOOL_SUMMARY_TEXT_RU.unknown.running;
-  if (n === 1) return form[0];
-  const countFree = _I18N_TOOL_SUMMARY_TEXT_RU_COUNT_FREE[kind]
-    || _I18N_TOOL_SUMMARY_TEXT_RU_COUNT_FREE.unknown;
-  return countFree[state] || countFree.running;
-}
-function _i18nToolWorklogSummaryZh(kind?: any, state?: any, count?: any) {
-  return _i18nToolWorklogSummaryFromMap(_I18N_TOOL_SUMMARY_TEXT_ZH, kind, state, count);
-}
-function _i18nToolWorklogSummaryZhHant(kind?: any, state?: any, count?: any) {
-  return _i18nToolWorklogSummaryFromMap(_I18N_TOOL_SUMMARY_TEXT_ZH_HANT, kind, state, count);
-}
-function _i18nToolSummaryJoinEn(parts?: any) {
-  if (!Array.isArray(parts)) return '';
-  return parts.filter(Boolean).map((part, index) => (
-    index ? part.charAt(0).toLocaleLowerCase() + part.slice(1) : part
-  )).join(', ');
-}
-function _i18nToolSummaryJoinRu(parts?: any) {
-  return Array.isArray(parts) ? parts.filter(Boolean).join(', ') : '';
-}
-function _i18nToolSummaryJoinCjk(parts?: any) {
-  const items = Array.isArray(parts) ? parts.filter(Boolean) : [];
-  if (items.length <= 1) return items[0] || '';
-  if (items.length === 2) return `${items[0]}和${items[1]}`;
-  return `${items.slice(0, -1).join('、')}和${items[items.length - 1]}`;
-}
-
 const _I18N_TOOL_ACTION_TEXT_VI: any = {
     shell: { running: 'Đang chạy', done: 'Đã chạy', fail: 'chạy', fallback: 'lệnh' },
     read: { running: 'Đang đọc', done: 'Đã đọc', fail: 'đọc', fallback: 'tệp' },
@@ -475,19 +390,6 @@ const _I18N_TOOL_SUMMARY_TEXT_VI: any = {
     connector: { running: ['Đang dùng ứng dụng', 'Đang dùng {n} ứng dụng'], done: ['Đã dùng ứng dụng', 'Đã dùng {n} ứng dụng'] },
     unknown: { running: ['Đang chạy công cụ', 'Đang chạy {n} công cụ'], done: ['Đã chạy công cụ', 'Đã chạy {n} công cụ'] },
 };
-function _i18nProcessedElapsedVi(duration?: any) {
-  return _i18nProcessedElapsed('Đã xử lý', duration);
-}
-function _i18nToolActionLabelVi(kind?: any, state?: any, target?: any, display?: any, failed?: any) {
-  const verbs = _I18N_TOOL_ACTION_TEXT_VI[kind] || _I18N_TOOL_ACTION_TEXT_VI.unknown;
-  const object = target || verbs.fallback || display || 'công cụ';
-  if (failed) return `Không thể ${verbs.fail || 'chạy'} ${object}`;
-  return `${verbs[state] || verbs.running} ${object}`;
-}
-function _i18nToolWorklogSummaryVi(kind?: any, state?: any, count?: any) {
-  return _i18nToolWorklogSummaryFromMap(_I18N_TOOL_SUMMARY_TEXT_VI, kind, state, count);
-}
-
 const _I18N_TOOL_ACTION_TEXT_PL: any = {
     shell: { running: 'Uruchamianie', done: 'Uruchomiono', fail: 'uruchomić', fallback: 'polecenie' },
     read: { running: 'Odczytywanie', done: 'Odczytano', fail: 'odczytać', fallback: 'plik' },
@@ -587,32 +489,6 @@ const _I18N_TOOL_SUMMARY_TEXT_PL_COUNT_FREE: any = {
     connector: { running: 'Używanie aplikacji', done: 'Użyto aplikacji' },
     unknown: { running: 'Uruchamianie narzędzi', done: 'Uruchomiono narzędzia' },
 };
-function _i18nProcessedElapsedPl(duration?: any) {
-  return _i18nProcessedElapsed('Przetworzono', duration);
-}
-function _i18nToolActionLabelPl(kind?: any, state?: any, target?: any, display?: any, failed?: any) {
-  const verbs = _I18N_TOOL_ACTION_TEXT_PL[kind] || _I18N_TOOL_ACTION_TEXT_PL.unknown;
-  const object = target || verbs.fallback || display || 'narzędzie';
-  if (failed) return `Nie udało się ${verbs.fail || 'uruchomić'} ${object}`;
-  return `${verbs[state] || verbs.running} ${object}`;
-}
-function _i18nToolWorklogSummaryPl(kind?: any, state?: any, count?: any) {
-  return _i18nToolWorklogSummaryFromMap(
-    _I18N_TOOL_SUMMARY_TEXT_PL,
-    kind,
-    state,
-    count,
-    _I18N_TOOL_SUMMARY_TEXT_PL_COUNT_FREE,
-  );
-}
-function _i18nToolSummaryJoinPl(parts?: any) {
-  return Array.isArray(parts) ? parts.filter(Boolean).join(', ') : '';
-}
-function _i18nToolSummaryJoinVi(parts?: any) {
-  return Array.isArray(parts) ? parts.filter(Boolean).join(', ') : '';
-}
-
-// Czech (cs) tool/worklog helpers — Slavic plural forms (1 / few 2-4 / many 5+ handled by _i18nToolWorklogSummaryFromMap's singular/plural split; UI uses n===1 vs plural).
 const _I18N_TOOL_ACTION_TEXT_CS: any = {
     shell: { running: 'Spouštění', done: 'Spuštěno', fail: 'spustit', fallback: 'příkaz' },
     read: { running: 'Čtení', done: 'Přečteno', fail: 'přečíst', fallback: 'soubor' },
@@ -712,28 +588,6 @@ const _I18N_TOOL_SUMMARY_TEXT_CS_COUNT_FREE: any = {
     connector: { running: 'Používání aplikací', done: 'Použity aplikace' },
     unknown: { running: 'Spouštění nástrojů', done: 'Spuštěny nástroje' },
 };
-function _i18nProcessedElapsedCs(duration?: any) {
-  return _i18nProcessedElapsed('Zpracováno', duration);
-}
-function _i18nToolActionLabelCs(kind?: any, state?: any, target?: any, display?: any, failed?: any) {
-  const verbs = _I18N_TOOL_ACTION_TEXT_CS[kind] || _I18N_TOOL_ACTION_TEXT_CS.unknown;
-  const object = target || verbs.fallback || display || 'nástroj';
-  if (failed) return `Nepodařilo se ${verbs.fail || 'spustit'} ${object}`;
-  return `${verbs[state] || verbs.running} ${object}`;
-}
-function _i18nToolWorklogSummaryCs(kind?: any, state?: any, count?: any) {
-  return _i18nToolWorklogSummaryFromMap(
-    _I18N_TOOL_SUMMARY_TEXT_CS,
-    kind,
-    state,
-    count,
-    _I18N_TOOL_SUMMARY_TEXT_CS_COUNT_FREE,
-  );
-}
-function _i18nToolSummaryJoinCs(parts?: any) {
-  return Array.isArray(parts) ? parts.filter(Boolean).join(', ') : '';
-}
-
 export interface ToolText {
   actionLabel: (kind: ToolKind, state: ToolActionState, target?: string, display?: string, failed?: boolean) => string
   worklogSummary: (kind: ToolKind, state: ToolActionState, count?: number) => string
@@ -741,16 +595,56 @@ export interface ToolText {
   processedElapsed: (duration?: string) => string
 }
 
-const EN_TEXT: ToolText = { actionLabel: _i18nToolActionLabelEn, worklogSummary: _i18nToolWorklogSummaryEn, summaryJoin: _i18nToolSummaryJoinEn, processedElapsed: _i18nProcessedElapsedEn }
+/** One locale's words; `assemble` puts every locale's sentences together the same way. */
+interface ToolWords {
+  actions: any
+  /** `[one, several]` per kind and state. A several form that carries `{n}` reads as `countFree`'s words, else as the one form. */
+  summaries: any
+  countFree?: any
+  /** Comes before the fail verb, with its own trailing space where the language has one. */
+  failed: string
+  failVerb: string
+  /** Names the object when neither the target, the kind nor the tool's name does. */
+  tool: string
+  worked: string
+  workedFor?: string
+  join?: { separator?: string; last?: string; lowerFollowing?: boolean }
+}
+
+function assemble(w: ToolWords): ToolText {
+  const { separator = ', ', last = separator, lowerFollowing = false } = w.join ?? {}
+  return {
+    actionLabel: (kind, state, target, display, failed) => {
+      const verbs = w.actions[kind] || w.actions.unknown
+      const object = target || verbs.fallback || display || w.tool
+      return failed ? `${w.failed}${verbs.fail || w.failVerb} ${object}` : `${verbs[state] || verbs.running} ${object}`
+    },
+    worklogSummary: (kind, state, count) => {
+      const form = (w.summaries[kind] || w.summaries.unknown)[state] || w.summaries.unknown.running
+      const picked = Math.max(1, Number(count) || 1) === 1 ? form[0] : form[1]
+      if (!picked.includes('{n}')) return picked.trim()
+      const countFree = w.countFree && (w.countFree[kind] || w.countFree.unknown)
+      return ((countFree && (countFree[state] || countFree.running)) || form[0]).trim()
+    },
+    summaryJoin: (parts) => {
+      const items = Array.isArray(parts) ? parts.filter(Boolean).map((part, index) => (lowerFollowing && index ? part.charAt(0).toLocaleLowerCase() + part.slice(1) : part)) : []
+      return items.length <= 1 ? items[0] || '' : `${items.slice(0, -1).join(separator)}${last}${items[items.length - 1]}`
+    },
+    processedElapsed: (duration) => (duration ? `${w.workedFor ?? w.worked} ${duration}` : w.worked),
+  }
+}
+
+const EN_TEXT = assemble({ actions: _I18N_TOOL_ACTION_TEXT_EN, summaries: _I18N_TOOL_SUMMARY_TEXT_EN, failed: 'Failed to ', failVerb: 'run', tool: 'tool', worked: 'Worked', workedFor: 'Worked for', join: { lowerFollowing: true } })
+const CJK_JOIN = { separator: '、', last: '和' }
 
 const TABLE: Record<string, ToolText> = {
   en: EN_TEXT,
-  ru: { actionLabel: _i18nToolActionLabelRu, worklogSummary: _i18nToolWorklogSummaryRu, summaryJoin: _i18nToolSummaryJoinRu, processedElapsed: _i18nProcessedElapsedRu },
-  zh: { actionLabel: _i18nToolActionLabelZh, worklogSummary: _i18nToolWorklogSummaryZh, summaryJoin: _i18nToolSummaryJoinCjk, processedElapsed: _i18nProcessedElapsedZh },
-  'zh-Hant': { actionLabel: _i18nToolActionLabelZhHant, worklogSummary: _i18nToolWorklogSummaryZhHant, summaryJoin: _i18nToolSummaryJoinCjk, processedElapsed: _i18nProcessedElapsedZhHant },
-  vi: { actionLabel: _i18nToolActionLabelVi, worklogSummary: _i18nToolWorklogSummaryVi, summaryJoin: _i18nToolSummaryJoinVi, processedElapsed: _i18nProcessedElapsedVi },
-  pl: { actionLabel: _i18nToolActionLabelPl, worklogSummary: _i18nToolWorklogSummaryPl, summaryJoin: _i18nToolSummaryJoinPl, processedElapsed: _i18nProcessedElapsedPl },
-  cs: { actionLabel: _i18nToolActionLabelCs, worklogSummary: _i18nToolWorklogSummaryCs, summaryJoin: _i18nToolSummaryJoinCs, processedElapsed: _i18nProcessedElapsedCs },
+  ru: assemble({ actions: _I18N_TOOL_ACTION_TEXT_RU, summaries: _I18N_TOOL_SUMMARY_TEXT_RU, countFree: _I18N_TOOL_SUMMARY_TEXT_RU_COUNT_FREE, failed: 'Не удалось ', failVerb: 'выполнить', tool: 'инструмент', worked: 'Обработано' }),
+  zh: assemble({ actions: _I18N_TOOL_ACTION_TEXT_ZH, summaries: _I18N_TOOL_SUMMARY_TEXT_ZH, failed: '未能', failVerb: '运行', tool: '工具', worked: '已处理', join: CJK_JOIN }),
+  'zh-Hant': assemble({ actions: _I18N_TOOL_ACTION_TEXT_ZH_HANT, summaries: _I18N_TOOL_SUMMARY_TEXT_ZH_HANT, failed: '未能', failVerb: '執行', tool: '工具', worked: '已處理', join: CJK_JOIN }),
+  vi: assemble({ actions: _I18N_TOOL_ACTION_TEXT_VI, summaries: _I18N_TOOL_SUMMARY_TEXT_VI, failed: 'Không thể ', failVerb: 'chạy', tool: 'công cụ', worked: 'Đã xử lý' }),
+  pl: assemble({ actions: _I18N_TOOL_ACTION_TEXT_PL, summaries: _I18N_TOOL_SUMMARY_TEXT_PL, countFree: _I18N_TOOL_SUMMARY_TEXT_PL_COUNT_FREE, failed: 'Nie udało się ', failVerb: 'uruchomić', tool: 'narzędzie', worked: 'Przetworzono' }),
+  cs: assemble({ actions: _I18N_TOOL_ACTION_TEXT_CS, summaries: _I18N_TOOL_SUMMARY_TEXT_CS, countFree: _I18N_TOOL_SUMMARY_TEXT_CS_COUNT_FREE, failed: 'Nepodařilo se ', failVerb: 'spustit', tool: 'nástroj', worked: 'Zpracováno' }),
 }
 
 /** Locale-specific tool text; every other locale falls back to English, as the legacy catalogue did. */
