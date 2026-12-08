@@ -2707,6 +2707,9 @@ export class SessionService {
       // row this read saw, so those rows join the stored transcript and model history first.
       const transcript = keep >= s.messages.length ? this.mergedTranscript(s, s.messages, read.rows) : s.messages
       const row = transcript[keep]
+      // TAL-2952: the prompt of the turn the cut lands in, which Regenerate resends.
+      const cutUser = findLastUserIndex(transcript.slice(0, keep + 1))
+      const last_user_text = cutUser === null ? null : redactString(this.resendText(transcript[cutUser]!), this.deps.redactEnabled())
       const attachments = row?.role === 'user' ? this.resendAttachments(normalizeUserDisplay(row)) : []
       const restored = await Promise.all(attachments.map((attachment) => this.restoreEditAttachment(sid, attachment)))
       const last_user_attachments = restored.filter((attachment) => attachment !== null)
@@ -2718,7 +2721,7 @@ export class SessionService {
       truncateSessionAtKeep(s, keep, this.deps.now())
       this.markStateDbSeen(s, read, { boundary: true })
       await this.store.save(s)
-      return { ok: true as const, ...(attachments.length ? { last_user_attachments, dropped_attachment_count } : {}) }
+      return { ok: true as const, ...(last_user_text === null ? {} : { last_user_text }), ...(attachments.length ? { last_user_attachments, dropped_attachment_count } : {}) }
     })
     if (!result.ok) return result
     await this.deps.runtime.evictAgent(sid)
@@ -3271,6 +3274,12 @@ export class SessionService {
     return { ...rest, path: join(blobs.attachmentRoot(), ...destination.split('/').slice(1)) }
   }
 
+  /** A user row's text as a resend shows it (TAL-1881): a withheld prompt masked like the transcript, an ordinary one raw. */
+  private resendText(row: Message): string {
+    const shownText = extractText(normalizeUserDisplay(row).content)
+    return withheldPromptText(row) === null ? shownText : str(redactText(shownText, this.deps.redactEnabled()))
+  }
+
   private resendAttachments(prompt: Message) {
     return attachmentViews(Array.isArray(prompt.attachments) ? prompt.attachments : []).filter((a): a is Record<string, unknown> => isDict(a) && Boolean(str(a.path).trim()))
   }
@@ -3286,11 +3295,8 @@ export class SessionService {
       // What a client resends (TAL-515): the files that reached the model, which only ever got attachments with a path,
       // and the prompt as typed. The attached-files line is the server's only when such files exist; otherwise the user
       // typed it. Nothing to resend fails before the exchange is removed.
-      const prompt = normalizeUserDisplay(history[lastUser]!)
-      const shownText = extractText(prompt.content)
-      // A withheld prompt leaves masked, as the transcript shows it. An ordinary prompt's raw text is what Retry resends (TAL-1881).
-      const lastUserText = withheldPromptText(history[lastUser]) === null ? shownText : str(redactText(shownText, this.deps.redactEnabled()))
-      const lastUserAttachments = this.resendAttachments(prompt)
+      const lastUserText = this.resendText(history[lastUser]!)
+      const lastUserAttachments = this.resendAttachments(normalizeUserDisplay(history[lastUser]!))
       const lastUserPrompt = stripWorkspacePrefix(lastUserAttachments.length ? stripAttachedFilesMarker(lastUserText) : lastUserText, true)
       if (!lastUserPrompt && !lastUserAttachments.length) return { error: 'The last message has nothing to resend.' }
       const removed = history.length - lastUser

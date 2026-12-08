@@ -154,6 +154,8 @@ public struct SessionTruncateResponse: Decodable, Sendable {
     public let discardUserTurns: Int?
     public let discardMessages: Int?
     public let confirmToken: String?
+    /// The prompt of the turn the cut lands in, which Regenerate resends (TAL-2952); an older server sends none.
+    public let lastUserText: String?
     /// The cut message's files the server kept for a resend (TAL-2065), and how many it could not keep.
     public let lastUserAttachments: [MessageAttachment]?
     public let droppedAttachmentCount: Int?

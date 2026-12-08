@@ -5912,6 +5912,8 @@ extension ChatViewModel {
             }
             text = editedText
         } else {
+            // Old-server fallback (TAL-2952): a server without the cut's `last_user_text` names no prompt, so this device
+            // finds it before cutting. TAL-3044 deletes it, and this refusal, once every supported server sends the field.
             guard let userText = Self.precedingUserMessageText(in: messages, beforeVisibleIndex: context.visibleIndex) else {
                 messageActionErrorMessage = String(localized: "Load older messages before regenerating this response.")
                 return false
@@ -5950,11 +5952,12 @@ extension ChatViewModel {
                     return true
                 }
             }
+            let sentText = isEdit ? text : cut.lastUserText ?? text
             let outcome = await performChatSend(
                 sessionID: sessionID,
                 localMessageID: "local-\(UUID().uuidString)",
-                displayContent: text,
-                messageForAPI: text,
+                displayContent: sentText,
+                messageForAPI: sentText,
                 modelContext: modelContext,
                 appendsUserMessage: isEdit
             )
