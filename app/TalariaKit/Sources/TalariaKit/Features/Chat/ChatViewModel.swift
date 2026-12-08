@@ -208,28 +208,20 @@ public final class ChatViewModel {
     @ObservationIgnored private var pendingReasoningDisclosureKey: String?
     @ObservationIgnored private var pendingStreamingContentFlushTask: Task<Void, Never>?
     @ObservationIgnored private var isDeferringTranscriptMapping = false
+    /// Archived live tool and reasoning cards with no assistant row to sit under. An anchored turn shows through
+    /// `archivedAssistantActivity` and the server's scene rows, so only these loose cards are kept (TAL-2952).
     private(set) var completedToolCallGroups: [ToolCallGroup] = []
-    private var completedToolCallGroupLookup = ToolCallGroupAnchorLookup()
-    private(set) var completedReasoningGroups: [ReasoningGroup] = [] {
-        didSet { recomputeDisplayedReasoningGroups() }
-    }
+    private(set) var completedReasoningGroups: [ReasoningGroup] = []
     private(set) var archivedAssistantActivity: [String: [AssistantActivityRow]] = [:]
     /// Earlier scene rows paged from the server for long completed turns, keyed by the turn's anchor.
     public private(set) var earlierSceneRows: [String: [AssistantActivitySceneRow]] = [:]
     /// A turn's earlier-rows read the reader started: `.loading` while it pages, `.failed` until the next tap. TAL-1975.
     private var earlierSceneRowsLoadStates: [String: EarlierSceneRowsLoadState] = [:]
-    /// Memoized reasoning cards (TAL-855): derived when the messages, their offset or the archived groups change,
-    /// and assigned only when the cards differ, so stream ticks and keystrokes leave them alone.
-    public private(set) var displayedReasoningGroups: [ReasoningGroup] = []
-    private var reasoningGroupsByAnchorID: [String?: [ReasoningGroup]] = [:]
-#if DEBUG
-    @ObservationIgnored private(set) var displayedReasoningGroupsUpdateCount = 0
-#endif
     public func reasoningGroupsForAnchor(_ anchorMessageID: String?) -> [ReasoningGroup] {
-        reasoningGroupsByAnchorID[anchorMessageID] ?? []
+        completedReasoningGroups.filter { $0.anchorMessageID == anchorMessageID }
     }
     public func completedToolCallGroupsForAnchor(_ anchorMessageID: String?) -> [ToolCallGroup] {
-        completedToolCallGroupLookup.groups(anchorMessageID: anchorMessageID)
+        completedToolCallGroups.filter { $0.anchorMessageID == anchorMessageID }
     }
     public func archivedActivityRowsForAnchor(_ anchorMessageID: String?) -> [AssistantActivityRow] {
         anchorMessageID.flatMap { archivedAssistantActivity[$0] } ?? []
@@ -322,16 +314,11 @@ public final class ChatViewModel {
         let wasDeferring = isDeferringTranscriptMapping
         let previousMessages = messages
         let previousOffset = messagesOffset
-        let previousReasoningGroups = completedReasoningGroups
         isDeferringTranscriptMapping = true
         defer {
             isDeferringTranscriptMapping = wasDeferring
-            if !wasDeferring {
-                if messages != previousMessages || messagesOffset != previousOffset {
-                    recomputeDisplayedTranscriptMessages()
-                } else if completedReasoningGroups != previousReasoningGroups {
-                    recomputeDisplayedReasoningGroups()
-                }
+            if !wasDeferring, messages != previousMessages || messagesOffset != previousOffset {
+                recomputeDisplayedTranscriptMessages()
             }
         }
         update()
@@ -346,22 +333,6 @@ public final class ChatViewModel {
             from: messages,
             messageOffset: messagesOffset
         )
-        recomputeDisplayedReasoningGroups()
-    }
-
-    private func recomputeDisplayedReasoningGroups() {
-        guard !isDeferringTranscriptMapping else { return }
-        let groups = Self.reasoningDisplayGroups(
-            messages: messages,
-            messageOffset: messagesOffset,
-            archivedGroups: completedReasoningGroups
-        )
-        guard groups != displayedReasoningGroups else { return }
-#if DEBUG
-        displayedReasoningGroupsUpdateCount += 1
-#endif
-        displayedReasoningGroups = groups
-        reasoningGroupsByAnchorID = Dictionary(grouping: groups, by: \.anchorMessageID)
     }
     /// TAL-833: the standing `/goal` every session detail carries; nil hides its chip.
     public private(set) var sessionGoal: SessionGoal?
@@ -2582,10 +2553,7 @@ extension ChatViewModel {
             if let title = session?.title, titleVersionAtFetch == sessionListOwner?.resourceMetadataVersion(for: sessionID), ownsCurrentCache {
                 displayTitle = Self.displayTitle(from: title)
             }
-            setCompletedToolCallGroups(ToolCallGroup.groups(
-                messages: messages,
-                messageOffset: messagesOffset
-            ))
+            setCompletedToolCallGroups([])
             completedReasoningGroups = []
             liveAssistantActivity.removeAll()
             toolCallAnchorMessageID = nil
@@ -2862,10 +2830,7 @@ extension ChatViewModel {
             currentModel = session.model ?? currentModel
             currentModelProvider = session.modelProvider ?? currentModelProvider
             currentProfile = session.profile ?? currentProfile
-            setCompletedToolCallGroups(ToolCallGroup.groups(
-                messages: messages,
-                messageOffset: messagesOffset
-            ))
+            setCompletedToolCallGroups([])
             completedReasoningGroups = []
 
             if let modelContext {
@@ -5308,10 +5273,7 @@ extension ChatViewModel {
             currentModel = session.model ?? currentModel
             currentModelProvider = session.modelProvider ?? currentModelProvider
             currentProfile = session.profile ?? currentProfile
-            setCompletedToolCallGroups(ToolCallGroup.groups(
-                messages: messages,
-                messageOffset: messagesOffset
-            ))
+            setCompletedToolCallGroups([])
             completedReasoningGroups = []
             liveAssistantActivity.removeAll()
             streamingAssistantMessageID = nil
@@ -5435,10 +5397,7 @@ extension ChatViewModel {
             if let session = sessionResponse.session {
                 messages = session.messages ?? []
                 updateOlderMessagePagination(from: session, loadedMessageCount: messages.count)
-                setCompletedToolCallGroups(ToolCallGroup.groups(
-                    messages: messages,
-                    messageOffset: messagesOffset
-                ))
+                setCompletedToolCallGroups([])
                 completedReasoningGroups = []
             } else {
                 await loadMessages()
@@ -6136,10 +6095,7 @@ extension ChatViewModel {
         if let session = truncateResponse.session {
             messages = session.messages ?? []
             updateOlderMessagePagination(from: session, loadedMessageCount: messages.count)
-            setCompletedToolCallGroups(ToolCallGroup.groups(
-                messages: messages,
-                messageOffset: messagesOffset
-            ))
+            setCompletedToolCallGroups([])
             completedReasoningGroups = []
             liveAssistantActivity.removeAll()
             toolCallAnchorMessageID = nil
@@ -6958,28 +6914,13 @@ extension ChatViewModel {
 
         contextWindowSnapshot = ContextWindowSnapshot(session: completedSession)
         if didApplyCompletedTranscript || completedSession.toolCalls != nil {
-            let rebuiltToolCallGroups = ToolCallGroup.groups(
-                messages: messages,
-                messageOffset: messagesOffset
-            )
-            // The server's resolved calls are authoritative; the live cards stand in only when the transcript has none
-            // for the current turn.
-            let currentTurnAnchors = Set(TranscriptTurnClassifier.currentTurnAssistantAnchorIDs(
-                in: messages,
-                messageOffset: messagesOffset
-            ))
-            if !liveToolCalls.isEmpty,
-               !rebuiltToolCallGroups.contains(where: { $0.anchorMessageID.map(currentTurnAnchors.contains) == true }) {
-                let fallbackAnchorMessageID = currentTurnToolCallFallbackAnchorMessageID()
-                setCompletedToolCallGroups(rebuiltToolCallGroups + [
-                    ToolCallGroup(
-                        id: "completed-live-tools-\(fallbackAnchorMessageID ?? "unanchored")",
-                        anchorMessageID: fallbackAnchorMessageID,
-                        toolCalls: liveToolCalls
-                    )
+            // The live cards stay only when no assistant row exists to carry them; an anchored turn shows its scene.
+            if !liveToolCalls.isEmpty, currentTurnToolCallFallbackAnchorMessageID() == nil {
+                setCompletedToolCallGroups([
+                    ToolCallGroup(id: "completed-live-tools-unanchored", anchorMessageID: nil, toolCalls: liveToolCalls)
                 ])
             } else {
-                setCompletedToolCallGroups(rebuiltToolCallGroups)
+                setCompletedToolCallGroups([])
             }
             liveAssistantActivity.removeAll()
         }
@@ -6994,11 +6935,8 @@ extension ChatViewModel {
     }
 
     private func setCompletedToolCallGroups(_ groups: [ToolCallGroup]) {
-        let lookup = ToolCallGroupAnchorLookup(groups: groups)
         guard completedToolCallGroups != groups else { return }
-
         completedToolCallGroups = groups
-        completedToolCallGroupLookup = lookup
     }
 
     private func archiveLiveActivityIfNeeded() {
@@ -7030,7 +6968,7 @@ extension ChatViewModel {
     }
 
     private func archiveLiveToolCallsIfNeeded() {
-        guard !liveToolCalls.isEmpty else { return }
+        guard !liveToolCalls.isEmpty, toolCallAnchorMessageID == nil else { return }
 
         appendCompletedToolCallGroup(
             ToolCallGroup(
@@ -7053,7 +6991,9 @@ extension ChatViewModel {
     }
 
     private func archiveLiveReasoningIfNeeded() {
-        guard !liveReasoningText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        guard reasoningAnchorMessageID == nil,
+              !liveReasoningText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        else { return }
 
         completedReasoningGroups.append(
             ReasoningGroup(
@@ -7350,7 +7290,6 @@ extension ChatViewModel {
     }
 
     private func updateStreamingAssistantMessage(at messageIndex: Int, with message: ChatMessage) {
-        let previousMessage = messages[messageIndex]
         isDeferringTranscriptMapping = true
         messages[messageIndex] = message
         isDeferringTranscriptMapping = false
@@ -7380,14 +7319,6 @@ extension ChatViewModel {
             assistantSegments: updatedSegments,
             rowKey: existingTranscriptMessage.rowKey
         )
-
-        // A streamed update reaches the reasoning cards only through candidates anchored at this message: its own
-        // reasoning, or an archived group whose echo is stripped against its content.
-        let anchorID = TranscriptTurnClassifier.anchorID(for: message, at: messageIndex, messageOffset: messagesOffset)
-        if previousMessage.reasoning != nil || message.reasoning != nil
-            || completedReasoningGroups.contains(where: { $0.anchorMessageID == anchorID }) {
-            recomputeDisplayedReasoningGroups()
-        }
     }
 
     @discardableResult

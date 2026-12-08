@@ -55,7 +55,6 @@ final class APIClientConfigurationTests: APIClientTestCase {
             )
         ]
 
-        XCTAssertEqual(ChatViewModel.reasoningDisplayGroups(messages: messages, archivedGroups: []), [])
         XCTAssertEqual(
             ChatViewModel.transcriptMessages(from: messages).last?.message.content,
             "<think>Not reasoning.</think>Use the `<think>` tag."

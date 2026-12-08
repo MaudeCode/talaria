@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "A thinking card shown on its own in a chat keeps its titles after you reopen the chat during a reply.",
+      "highlight": false,
+      "components": [
+        "app"
+      ]
+    }
+  ]
+}

@@ -104,43 +104,6 @@ final class ChatViewModelStreamingPaceTests: XCTestCase {
         XCTAssertEqual(viewModel.displayedTranscriptMessages.last?.message.content, "alpha beta")
     }
 
-    /// TAL-855: reasoning cards are derived when the transcript changes and published only when they differ.
-    @MainActor
-    func testReasoningCardsUpdateOnceForANewReasoningReplyAndNotPerStreamTick() async throws {
-        let streamClient = PacingSpySSEStreamingClient()
-        let viewModel = try makeViewModel(
-            streamClient: streamClient,
-            heldFragmentDelayNanoseconds: 1_000_000,
-            sessionMessages: Self.reasoningTranscript(turns: 1)
-        )
-        await viewModel.loadMessages()
-        XCTAssertEqual(viewModel.displayedReasoningGroups.map(\.anchorMessageID), ["assistant-0"])
-        XCTAssertEqual(viewModel.reasoningGroupsForAnchor("assistant-0").map(\.text), ["Weigh question 0."])
-        let loadedUpdates = viewModel.displayedReasoningGroupsUpdateCount
-
-        let didStart = await viewModel.sendMessage("Question 1")
-        XCTAssertTrue(didStart)
-        streamClient.emit(.token("alpha "))
-        try await observeAssistantContent(viewModel, until: "alpha ")
-        streamClient.emit(.token("beta"))
-        try await observeAssistantContent(viewModel, until: "alpha beta")
-        XCTAssertEqual(viewModel.displayedReasoningGroupsUpdateCount, loadedUpdates,
-                       "A send and its stream ticks leave the reasoning cards alone")
-
-        streamClient.emit(.done(DoneStreamEvent()))
-        streamClient.emit(.streamEnd)
-        try await waitUntil { await viewModel.activeStreamID == nil }
-        XCTAssertEqual(viewModel.displayedReasoningGroupsUpdateCount, loadedUpdates)
-        stubSession(messages: Self.reasoningTranscript(turns: 2))
-        await viewModel.loadMessages()
-
-        XCTAssertEqual(viewModel.displayedReasoningGroupsUpdateCount, loadedUpdates + 1,
-                       "The reply carrying new reasoning publishes the cards once")
-        XCTAssertEqual(viewModel.displayedReasoningGroups.map(\.anchorMessageID), ["assistant-0", "assistant-1"])
-        XCTAssertEqual(viewModel.reasoningGroupsForAnchor("assistant-1").map(\.text), ["Weigh question 1."])
-        XCTAssertEqual(viewModel.reasoningGroupsForAnchor(nil), [])
-    }
-
     /// TAL-1242: the transcript keys its reading-place hold on `excerptRevision`, so it bumps once per excerpt change
     /// and never for a stream tick that changes only the trailing message's text.
     @MainActor
@@ -379,16 +342,6 @@ final class ChatViewModelStreamingPaceTests: XCTestCase {
                 )
             }
         }
-    }
-
-    /// `turns` question-and-answer pairs, each answer carrying its own reasoning.
-    private static func reasoningTranscript(turns: Int) -> String {
-        let rows = (0..<turns).map { turn in
-            #"{"role": "user", "content": "Question \#(turn)", "message_id": "user-\#(turn)"}, "#
-                + #"{"role": "assistant", "content": "Answer \#(turn).", "message_id": "assistant-\#(turn)", "#
-                + #""reasoning": "Weigh question \#(turn)."}"#
-        }
-        return "[\(rows.joined(separator: ", "))]"
     }
 
     /// A question and a long answer the server sends whole or folded to an excerpt.

@@ -663,6 +663,44 @@ extension ChatViewModelSendTests {
         reopened.suspendStreamForNavigation()
     }
 
+    /// TAL-2952: an archived reasoning card with no assistant row to sit under keeps the titles it streamed with.
+    func testRestoredLooseReasoningCardKeepsItsTitles() throws {
+        ChatViewModel.resetActiveStreamSnapshotsForTesting()
+        defer { ChatViewModel.resetActiveStreamSnapshotsForTesting() }
+        let server = URL(string: "https://tal2952-loose-reasoning.test")!
+        let loose = ReasoningGroup(anchorMessageID: nil, text: "Check the plan.", titles: ["Planning"])
+        ActiveChatStreamSnapshotStore.shared.save(
+            ActiveChatStreamSnapshot(
+                messages: [ChatMessage(role: "user", content: "Plan it", timestamp: 1, messageId: "user-1")],
+                messagesOffset: 0,
+                displayTitle: "Planning",
+                completedToolCallGroups: [],
+                completedReasoningGroups: [loose],
+                liveAssistantActivity: AssistantActivityTimeline(),
+                activeStreamLastEventID: nil,
+                streamingAssistantMessageID: nil,
+                toolCallAnchorMessageID: nil,
+                reasoningAnchorMessageID: nil,
+                contextWindowSnapshot: nil,
+                localAttachmentPreviews: [:]
+            ),
+            server: server,
+            sessionID: "session-abc",
+            streamID: "stream-123"
+        )
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        let row = try decoder.decode(SessionSummary.self, from: Data(#"{"session_id":"session-abc","title":"Planning","is_streaming":true,"active_stream_id":"stream-123"}"#.utf8))
+        let viewModel = try makeViewModel(sessionSummary: row, server: server) { _ in
+            XCTFail("The snapshot paints without the network")
+            throw URLError(.badURL)
+        }
+
+        viewModel.prepareInitialMessageLoad(modelContext: try makeContext())
+
+        XCTAssertEqual(viewModel.reasoningGroupsForAnchor(nil).map(\.titles), [["Planning"]])
+    }
+
     func testReopenedInactiveStreamReplayUsesRestoredSnapshotEventID() {
         runMainActorTest {
             ChatViewModel.resetActiveStreamSnapshotsForTesting()
@@ -881,223 +919,6 @@ extension ChatViewModelSendTests {
             XCTAssertEqual(viewModel.messages.compactMap(\.content), ["Summarize", "Done."])
         }
     }
-    @MainActor
-    func testCompletedStreamSessionKeepsLiveToolsOnlyWhereTheTranscriptHasNone() async throws {
-        let streamClient = SpySSEStreamingClient()
-        let viewModel = try makeViewModel(streamClient: streamClient) { request in
-            XCTAssertEqual(request.url?.path, "/api/chat/start")
-            return apiTestJSONResponse("""
-            {
-              "session_id": "session-abc",
-              "stream_id": "stream-123"
-            }
-            """, for: request)
-        }
-
-        let didStart = await viewModel.sendMessage("Check option 2")
-        XCTAssertTrue(didStart)
-
-        streamClient.emit(.toolStarted(ToolStreamEvent(
-            eventType: "tool",
-            name: "skill_view",
-            preview: "xurl",
-            args: ["name": .string("xurl")],
-            duration: nil,
-            isError: nil,
-            stableID: "toolu-skill-xurl"
-        )))
-        streamClient.emit(.toolCompleted(ToolStreamEvent(
-            eventType: "tool_complete",
-            name: "skill_view",
-            preview: "X/Twitter via xurl CLI",
-            args: ["name": .string("xurl")],
-            duration: 0.2,
-            isError: false,
-            stableID: "toolu-skill-xurl"
-        )))
-        streamClient.emit(.toolStarted(ToolStreamEvent(
-            eventType: "tool",
-            name: "terminal",
-            preview: "which xurl",
-            args: ["command": .string("which xurl")],
-            duration: nil,
-            isError: nil,
-            stableID: "toolu-terminal-xurl"
-        )))
-        streamClient.emit(.toolCompleted(ToolStreamEvent(
-            eventType: "tool_complete",
-            name: "terminal",
-            preview: "xurl not installed",
-            args: ["command": .string("which xurl")],
-            duration: 0.4,
-            isError: false,
-            stableID: "toolu-terminal-xurl"
-        )))
-
-        let completedSession = try makeSessionDetail("""
-        {
-          "session_id": "session-abc",
-          "messages": [
-            {
-              "role": "user",
-              "content": "Check option 2",
-              "message_id": "user-option"
-            },
-            {
-              "role": "assistant",
-              "content": "xurl is not installed.",
-              "message_id": "assistant-final"
-            }
-          ]
-        }
-        """)
-
-        streamClient.emit(.done(DoneStreamEvent(session: completedSession)))
-
-        XCTAssertNil(viewModel.activeStreamID)
-        XCTAssertTrue(viewModel.liveToolCalls.isEmpty)
-        // The transcript carries no calls for this turn, so the live cards stay, anchored to its reply.
-        XCTAssertEqual(viewModel.completedToolCallGroups.count, 1)
-        XCTAssertEqual(viewModel.completedToolCallGroups.first?.anchorMessageID, "assistant-final")
-        XCTAssertEqual(viewModel.completedToolCallGroups.first?.toolCalls.map(\.name), ["skill_view", "terminal"])
-        XCTAssertEqual(viewModel.completedToolCallGroups.first?.toolCalls.map(\.preview), ["X/Twitter via xurl CLI", "xurl not installed"])
-        XCTAssertEqual(
-            viewModel.completedToolCallGroupsForAnchor("assistant-final"),
-            viewModel.completedToolCallGroups
-        )
-    }
-
-    @MainActor
-    func testCompletedStreamSessionRendersTheServerResolvedToolsInsteadOfLiveFallback() async throws {
-        let streamClient = SpySSEStreamingClient()
-        let viewModel = try makeViewModel(streamClient: streamClient) { request in
-            XCTAssertEqual(request.url?.path, "/api/chat/start")
-            return apiTestJSONResponse("""
-            {
-              "session_id": "session-abc",
-              "stream_id": "stream-123"
-            }
-            """, for: request)
-        }
-
-        let didStart = await viewModel.sendMessage("I am testing tool use. Use terminal and search files.")
-        XCTAssertTrue(didStart)
-
-        streamClient.emit(.toolStarted(ToolStreamEvent(
-            eventType: "tool",
-            name: "terminal",
-            preview: "pwd",
-            args: nil,
-            duration: nil,
-            isError: nil,
-            stableID: "call-terminal"
-        )))
-        streamClient.emit(.toolCompleted(ToolStreamEvent(
-            eventType: "tool_complete",
-            name: "terminal",
-            preview: "/tmp/workspace",
-            args: nil,
-            duration: 0.2,
-            isError: false,
-            stableID: "call-terminal"
-        )))
-        streamClient.emit(.toolStarted(ToolStreamEvent(
-            eventType: "tool",
-            name: "search_files",
-            preview: "README",
-            args: nil,
-            duration: nil,
-            isError: nil,
-            stableID: "call-search"
-        )))
-        streamClient.emit(.toolCompleted(ToolStreamEvent(
-            eventType: "tool_complete",
-            name: "search_files",
-            preview: "README.md",
-            args: nil,
-            duration: 0.4,
-            isError: false,
-            stableID: "call-search"
-        )))
-
-        XCTAssertEqual(viewModel.liveToolCalls.map(\.name), ["terminal", "search_files"])
-
-        let completedSession = try makeSessionDetail("""
-        {
-          "session_id": "session-abc",
-          "messages": [
-            {
-              "role": "user",
-              "content": "I am testing tool use. Use terminal and search files.",
-              "message_id": "user-tools"
-            },
-            {
-              "role": "assistant",
-              "content": "",
-              "message_id": "assistant-tools",
-              "tool_calls": [
-                {
-                  "id": "call-terminal",
-                  "function": {
-                    "name": "terminal",
-                    "arguments": "{\\"command\\":\\"pwd\\"}"
-                  },
-                  "done": true,
-                  "is_error": false,
-                  "duration": 1.5,
-                  "result": "/tmp/workspace"
-                },
-                {
-                  "id": "call-search",
-                  "function": {
-                    "name": "search_files",
-                    "arguments": "{\\"pattern\\":\\"README\\"}"
-                  },
-                  "done": true,
-                  "is_error": true,
-                  "duration": 2.5,
-                  "result": "README.md"
-                }
-              ]
-            },
-            {
-              "role": "tool",
-              "content": "/tmp/workspace",
-              "message_id": "tool-terminal",
-              "tool_call_id": "call-terminal"
-            },
-            {
-              "role": "tool",
-              "content": "README.md",
-              "message_id": "tool-search",
-              "tool_call_id": "call-search"
-            },
-            {
-              "role": "assistant",
-              "content": "Done.",
-              "message_id": "assistant-final"
-            }
-          ]
-        }
-        """)
-
-        streamClient.emit(.done(DoneStreamEvent(session: completedSession)))
-
-        XCTAssertNil(viewModel.activeStreamID)
-        XCTAssertTrue(viewModel.liveToolCalls.isEmpty)
-        XCTAssertEqual(viewModel.completedToolCallGroups.count, 1)
-        XCTAssertEqual(viewModel.completedToolCallGroups.first?.anchorMessageID, "assistant-tools")
-        XCTAssertEqual(viewModel.completedToolCallGroups.first?.toolCalls.map(\.name), ["terminal", "search_files"])
-        XCTAssertEqual(viewModel.completedToolCallGroups.first?.toolCalls.map(\.id), ["call-terminal", "call-search"])
-        XCTAssertEqual(viewModel.completedToolCallGroups.first?.toolCalls.first?.preview, "/tmp/workspace")
-        XCTAssertEqual(viewModel.completedToolCallGroups.first?.toolCalls.first?.args?["command"], .string("pwd"))
-        XCTAssertEqual(viewModel.completedToolCallGroups.first?.toolCalls.last?.preview, "README.md")
-        XCTAssertEqual(viewModel.completedToolCallGroups.first?.toolCalls.last?.args?["pattern"], .string("README"))
-        // The server's durations and error states, not the live stream's.
-        XCTAssertEqual(viewModel.completedToolCallGroups.first?.toolCalls.map(\.duration), [1.5, 2.5])
-        XCTAssertEqual(viewModel.completedToolCallGroups.first?.toolCalls.map(\.isError), [false, true])
-    }
-
     @MainActor
     func testLiveAssistantActivityPreservesProseReasoningToolProseOrder() async throws {
         let streamClient = SpySSEStreamingClient()

@@ -2,129 +2,6 @@ import XCTest
 @testable import TalariaKit
 
 extension APIClientSessionDetailTests {
-func testToolCallGroupAnchorLookupReturnsGroupsByAnchor() {
-    let firstAssistantGroup = ToolCallGroup(
-        id: "group-a",
-        anchorMessageID: "assistant-a",
-        toolCalls: [
-            ToolCall(id: "tool-a", name: "read_file", preview: nil, args: nil)
-        ]
-    )
-    let transcriptTailGroup = ToolCallGroup(
-        id: "group-tail",
-        anchorMessageID: nil,
-        toolCalls: [
-            ToolCall(id: "tool-tail", name: "terminal", preview: nil, args: nil)
-        ]
-    )
-    let secondAssistantGroup = ToolCallGroup(
-        id: "group-b",
-        anchorMessageID: "assistant-b",
-        toolCalls: [
-            ToolCall(id: "tool-b", name: "search_files", preview: nil, args: nil)
-        ]
-    )
-    let secondGroupForFirstAssistant = ToolCallGroup(
-        id: "group-a-2",
-        anchorMessageID: "assistant-a",
-        toolCalls: [
-            ToolCall(id: "tool-a-2", name: "apply_patch", preview: nil, args: nil)
-        ]
-    )
-
-    let lookup = ToolCallGroupAnchorLookup(groups: [
-        firstAssistantGroup,
-        transcriptTailGroup,
-        secondAssistantGroup,
-        secondGroupForFirstAssistant
-    ])
-
-    XCTAssertEqual(lookup.groups(anchorMessageID: "assistant-a").map(\.id), ["group-a", "group-a-2"])
-    XCTAssertEqual(lookup.groups(anchorMessageID: "assistant-b").map(\.id), ["group-b"])
-    XCTAssertEqual(lookup.groups(anchorMessageID: nil).map(\.id), ["group-tail"])
-    XCTAssertTrue(lookup.groups(anchorMessageID: "missing").isEmpty)
-}
-
-func testMessageToolCallsGroupFromTheServerResolvedFields() {
-    let messages = [
-        ChatMessage(
-            role: "assistant",
-            content: "",
-            timestamp: 1_770_000_001,
-            messageId: "assistant-tools",
-            toolCalls: [
-                .object([
-                    "id": .string("call-1"),
-                    "function": .object([
-                        "name": .string("terminal"),
-                        "arguments": .string(#"{"command":"make test"}"#)
-                    ]),
-                    "done": .bool(true),
-                    "is_error": .bool(true),
-                    "duration": .number(3.5),
-                    "result": .string(#"{"exit_code": 2}"#)
-                ]),
-                .object([
-                    "id": .string("call-2"),
-                    "function": .object([
-                        "name": .string("read_file"),
-                        "arguments": .string(#"{"path":"README.md"}"#)
-                    ]),
-                    "done": .bool(false),
-                    "is_error": .bool(false),
-                    "duration": .null,
-                    "result": .null
-                ])
-            ]
-        ),
-        // A tool row is never paired on the client: the server's `result` is the card's preview.
-        ChatMessage(
-            role: "tool",
-            content: "unpaired",
-            timestamp: 1_770_000_002,
-            messageId: "tool-result-1",
-            toolCallId: "call-2"
-        )
-    ]
-
-    let groups = ToolCallGroup.groups(messages: messages, messageOffset: nil)
-
-    XCTAssertEqual(groups.count, 1)
-    XCTAssertEqual(groups.first?.id, "persisted-tools-assistant-tools")
-    XCTAssertEqual(groups.first?.anchorMessageID, "assistant-tools")
-    XCTAssertEqual(groups.first?.toolCalls.map(\.id), ["call-1", "call-2"])
-    XCTAssertEqual(groups.first?.toolCalls.map(\.name), ["terminal", "read_file"])
-    XCTAssertEqual(groups.first?.toolCalls.map(\.preview), [#"{"exit_code": 2}"#, nil])
-    XCTAssertEqual(groups.first?.toolCalls.map(\.isError), [true, false])
-    XCTAssertEqual(groups.first?.toolCalls.map(\.duration), [3.5, nil])
-    XCTAssertEqual(groups.first?.toolCalls.map(\.isCompleted), [true, false])
-    XCTAssertEqual(groups.first?.toolCalls.first?.args?["command"], .string("make test"))
-}
-
-func testOlderServerToolCallsShowCompletedWithoutOutcome() {
-    let messages = [
-        ChatMessage(
-            role: "assistant",
-            content: "",
-            timestamp: 1_770_000_001,
-            messageId: "assistant-tools",
-            toolCalls: [
-                .object([
-                    "id": .string("call-1"),
-                    "function": .object(["name": .string("terminal"), "arguments": .string(#"{"command":"pwd"}"#)])
-                ])
-            ]
-        )
-    ]
-
-    let call = ToolCallGroup.groups(messages: messages, messageOffset: nil).first?.toolCalls.first
-
-    XCTAssertEqual(call?.isCompleted, true)
-    XCTAssertNil(call?.isError)
-    XCTAssertNil(call?.duration)
-    XCTAssertNil(call?.preview)
-}
-
 func testToolCallStatusDisplayHidesCompletedCollapsedText() {
     let display = ToolCallStatusDisplay(
         toolCall: ToolCall(
@@ -229,22 +106,16 @@ func testToolResultViewDecodesTheServerOutcome() throws {
     XCTAssertNil(newer.outcome)
 }
 
-/// TAL-2318: the server's argument and result rows, from a tool frame and a session detail's call, win over local formatting.
+/// TAL-2318: the server's argument and result rows from a tool frame win over local formatting.
 func testTheCardShowsTheServerArgumentAndResultRows() throws {
     let rows = #"[{"key":"names","value":"- a\n- b","multiline":true},{"key":"limit","value":"3","multiline":false}]"#
     let result = #"{"text":"{}","fields":[{"key":"total","value":"2","multiline":false}]}"#
     let event = try JSONDecoder().decode(ToolStreamEvent.self, from: Data(#"{"id":"call-list","name":"session_list","args":{"limit":3,"names":["a","b"]},"args_fields":\#(rows),"result_view":\#(result)}"#.utf8))
     let completed = ToolCall(id: "call-list", name: "session_list", preview: nil, args: nil).applyingCompletionPayload(event)
-    let message = ChatMessage(role: "assistant", content: "", timestamp: nil, messageId: "calls", toolCalls: [
-        .object(["id": .string("call-list"), "name": .string("session_list"), "args": .object(["limit": .number(3)]), "args_fields": try JSONDecoder().decode(JSONValue.self, from: Data(rows.utf8)), "result_view": try JSONDecoder().decode(JSONValue.self, from: Data(result.utf8))])
-    ])
-    let persisted = try XCTUnwrap(ToolCallGroup.groups(messages: [message], messageOffset: nil).first?.toolCalls.first)
-    for call in [completed, persisted] {
-        let content = ToolCallDisplayFormatter.content(for: call)
-        XCTAssertEqual(content.argumentRows.map(\.key), ["names", "limit"])
-        XCTAssertEqual(content.argumentRows.first?.value, "- a\n- b")
-        XCTAssertEqual(content.result?.rows, [ToolCallArgumentDisplay(key: "total", value: "2")])
-    }
+    let content = ToolCallDisplayFormatter.content(for: completed)
+    XCTAssertEqual(content.argumentRows.map(\.key), ["names", "limit"])
+    XCTAssertEqual(content.argumentRows.first?.value, "- a\n- b")
+    XCTAssertEqual(content.result?.rows, [ToolCallArgumentDisplay(key: "total", value: "2")])
 }
 
 /// TAL-2338: the server's raw view rides a call from its start and completion frames; formatted Copy copies the rows shown.
@@ -405,12 +276,6 @@ func testOpenAIToolRowsWithNilMessageIDsUseRawIndexAnchors() {
         )
     ]
 
-    let groups = ToolCallGroup.groups(messages: messages, messageOffset: 4)
-    let reasoningGroups = ChatViewModel.reasoningDisplayGroups(
-        messages: messages,
-        messageOffset: 4,
-        archivedGroups: []
-    )
     let transcriptMessages = ChatViewModel.transcriptMessages(from: messages, messageOffset: 4)
 
     XCTAssertEqual(transcriptMessages.map(\.anchorID), ["raw:4", "raw:9"])
@@ -418,15 +283,6 @@ func testOpenAIToolRowsWithNilMessageIDsUseRawIndexAnchors() {
         transcriptMessages.last?.assistantSegments.map(\.anchorID),
         ["raw:5", "raw:7", "raw:9"]
     )
-    XCTAssertEqual(groups.count, 2)
-    XCTAssertEqual(groups.map(\.anchorMessageID), ["raw:5", "raw:7"])
-    XCTAssertEqual(groups.map { $0.toolCalls.map(\.id) }, [["functions.terminal:1"], ["functions.search_files:2"]])
-    XCTAssertEqual(groups.map { $0.toolCalls.map(\.name) }, [["terminal"], ["search_files"]])
-    XCTAssertEqual(reasoningGroups.map(\.anchorMessageID), ["raw:5", "raw:7", "raw:9"])
-    XCTAssertEqual(reasoningGroups[0].text, "The user wants me to use terminal and search_files. I should run a quick command to show both work.")
-    XCTAssertEqual(reasoningGroups[1].text, "Terminal works. Now run search_files to show that works too.")
-    XCTAssertTrue(reasoningGroups[2].text.contains("Both tools worked. I should give a concise summary."))
-    XCTAssertFalse(reasoningGroups[2].text.contains(finalAnswer))
 }
 
 func testLiveToolCallGroupUsesStableAnchorKeyAndPreservesToolIDs() {
@@ -463,94 +319,4 @@ func testLiveToolCallGroupUsesStableAnchorKeyAndPreservesToolIDs() {
     XCTAssertEqual(unanchoredGroup.id, "live-tools-unanchored")
 }
 
-
-func testReasoningDisplayReadsTheServerReasoningAndStripsVisibleAnswerEcho() {
-    let finalAnswer = """
-    **Terminal:** `/Users/hermes` directory listed.
-
-    **Search files:** 5 `config.yaml` matches found.
-    """
-    let messages = [
-        ChatMessage(
-            role: "user",
-            content: "Use terminal and search files",
-            timestamp: 1_770_000_000,
-            messageId: "user-tools"
-        ),
-        ChatMessage(
-            role: "assistant",
-            content: nil,
-            timestamp: 1_770_000_001,
-            messageId: "assistant-tools",
-            contentParts: [
-                .object([
-                    "type": .string("tool_use"),
-                    "id": .string("toolu-terminal"),
-                    "name": .string("terminal"),
-                    "input": .object(["command": .string("ls -la")])
-                ]),
-                .object([
-                    "type": .string("tool_use"),
-                    "id": .string("toolu-search"),
-                    "name": .string("search_files"),
-                    "input": .object(["pattern": .string("config.yaml")])
-                ])
-            ],
-            // The server moves typed thinking parts into the row's one reasoning string (TAL-302).
-            reasoning: "The user wants me to use terminal and search_files. I should run a quick command."
-        ),
-        ChatMessage(
-            role: "user",
-            content: nil,
-            timestamp: 1_770_000_002,
-            messageId: "tool-results",
-            contentParts: [
-                .object([
-                    "type": .string("tool_result"),
-                    "tool_use_id": .string("toolu-terminal"),
-                    "content": .string("81 entries")
-                ]),
-                .object([
-                    "type": .string("tool_result"),
-                    "tool_use_id": .string("toolu-search"),
-                    "content": .string("5 matches")
-                ])
-            ]
-        ),
-        ChatMessage(
-            role: "assistant",
-            content: nil,
-            timestamp: 1_770_000_003,
-            messageId: "assistant-post-tools",
-            reasoning: "Terminal works. Now run search_files to show that works too."
-        ),
-        ChatMessage(
-            role: "assistant",
-            content: finalAnswer,
-            timestamp: 1_770_000_004,
-            messageId: "assistant-final",
-            reasoning: """
-            The user wants me to use terminal and search_files. I should run a quick command.
-            Terminal works. Now run search_files to show that works too.
-            Both tools worked. I should give a concise summary.
-
-            \(finalAnswer)
-            """
-        )
-    ]
-
-    let reasoningGroups = ChatViewModel.reasoningDisplayGroups(messages: messages, archivedGroups: [])
-    let transcriptMessages = ChatViewModel.transcriptMessages(from: messages)
-
-    XCTAssertEqual(reasoningGroups.map(\.anchorMessageID), [
-        "assistant-tools",
-        "assistant-post-tools",
-        "assistant-final"
-    ])
-    XCTAssertEqual(reasoningGroups[0].text, "The user wants me to use terminal and search_files. I should run a quick command.")
-    XCTAssertEqual(reasoningGroups[1].text, "Terminal works. Now run search_files to show that works too.")
-    XCTAssertTrue(reasoningGroups[2].text.contains("Both tools worked. I should give a concise summary."))
-    XCTAssertFalse(reasoningGroups[2].text.contains("**Terminal:**"))
-    XCTAssertFalse(transcriptMessages.contains { $0.message.id == "tool-results" })
-}
 }
