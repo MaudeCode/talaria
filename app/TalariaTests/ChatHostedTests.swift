@@ -1471,7 +1471,7 @@ final class ChatHostedTests: XCTestCase {
         if expandDisclosure {
             if boundaryTurn {
                 HostedAccessibility.activate(try await requireElement(in: window) {
-                    $0.accessibilityLabel == "Worked" && $0.accessibilityHint == "Double tap to expand work."
+                    $0.accessibilityLabel == "Worked" && $0.accessibilityHint == "Double tap to expand details."
                         && isVisible($0)
                 })
                 _ = try await requireElement(in: window) { $0.accessibilityLabel?.hasPrefix("Boundary work 0.") == true }
@@ -1717,7 +1717,7 @@ final class ChatHostedTests: XCTestCase {
         if expandDisclosure {
             if boundaryTurn {
                 XCTAssertNotNil(HostedAccessibility.elements(in: window).first {
-                    $0.accessibilityLabel == "Worked" && $0.accessibilityHint == "Double tap to collapse work."
+                    $0.accessibilityLabel == "Worked" && $0.accessibilityHint == "Double tap to collapse details."
                 }, "Paging inside a turn must retain its expanded work")
                 // Recycle the actual rich row, then return to its stable native target.
                 // Its disclosure belongs to the row slot, not the removed view body.

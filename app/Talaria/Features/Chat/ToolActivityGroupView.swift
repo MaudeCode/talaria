@@ -35,30 +35,16 @@ private struct MergedToolCallsView: View {
     var body: some View {
         let title = AssistantActivitySummary.mergedTitle(for: head, count: count)
         VStack(alignment: .leading, spacing: 2) {
-            Button {
-                withAnimation(ChatMotion.disclosure(reduceMotion: reduceMotion)) { isExpanded.toggle() }
-            } label: {
-                HStack(spacing: 8) {
-                    ToolActivityIcon(name: AssistantActivitySummary.icon(for: head))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 16, height: 16)
-                    Text(title)
-                        .font(AppFont.callout())
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                    Spacer(minLength: 4)
-                    Image(systemName: "chevron.right")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                        .rotationEffect(.degrees(isExpanded ? 90 : 0))
-                }
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
+            TranscriptDisclosureRow(isExpanded: $isExpanded, accessibilityLabel: title, identifier: "merged-tool-calls") {
+                ToolActivityIcon(name: AssistantActivitySummary.icon(for: head))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 16, height: 16)
+                Text(title)
+                    .font(AppFont.callout())
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel(title)
-            .accessibilityHint(isExpanded ? "Double tap to collapse work." : "Double tap to expand work.")
 
             if isExpanded {
                 // Indented under the row, so the calls after it read as the group's own.

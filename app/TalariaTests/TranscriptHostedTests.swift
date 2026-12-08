@@ -830,20 +830,20 @@ final class TranscriptHostedTests: XCTestCase {
         let window = try hostWindow(fixture.chat(try await fixture.session()), size: HostedSize.phone)
 
         let earlier = try await requireElement(in: window, label: "Worked for 12s")
-        XCTAssertEqual(earlier.accessibilityHint, "Double tap to collapse work.", "The server opens the earlier turn")
+        XCTAssertEqual(earlier.accessibilityHint, "Double tap to collapse details.", "The server opens the earlier turn")
         let work = await awaitElement(in: window) { $0.accessibilityLabel?.contains("parser.swift") == true }
         XCTAssertNotNil(work, "The running turn's work is not shown")
         attachHostedScreenshot(window, name: "running-subagent-before")
         HostedAccessibility.activate(earlier)
         let collapsed = await awaitCondition {
-            HostedAccessibility.element(in: window, label: "Worked for 12s")?.accessibilityHint == "Double tap to expand work."
+            HostedAccessibility.element(in: window, label: "Worked for 12s")?.accessibilityHint == "Double tap to expand details."
         }
         XCTAssertTrue(collapsed)
 
         let settledDetail = try Self.subagentDetail("settled")
         UITestFixtureURLProtocol.sessionDetail.withLock { $0 = settledDetail }
         _ = try await requireElement(in: window, label: "All fixed.", "The settled scene never replaced the running one")
-        XCTAssertEqual(HostedAccessibility.element(in: window, label: "Worked for 12s")?.accessibilityHint, "Double tap to expand work.",
+        XCTAssertEqual(HostedAccessibility.element(in: window, label: "Worked for 12s")?.accessibilityHint, "Double tap to expand details.",
                        "The reread reopened the turn the reader collapsed")
         settle(0.3)
         attachHostedScreenshot(window, name: "running-subagent-settled")
@@ -876,6 +876,43 @@ final class TranscriptHostedTests: XCTestCase {
         XCTAssertTrue(opened, "The merged row does not open to each call: \(labels())")
         settle(0.3)
         attachHostedScreenshot(window, name: "activity-groups-merged-open")
+    }
+
+    /// TAL-2955: a merged run of calls opens like every transcript disclosure: after the reader scrolls to the group,
+    /// the row they tapped stays where it was while the run opens below it, and it speaks the shared row's hint.
+    func testOpeningAMergedRunKeepsTheTappedRowInPlace() async throws {
+        let fixture = try FixtureApp(for: self)
+        let detail = try Self.activityGroupDetail()
+        UITestFixtureURLProtocol.sessionDetail.withLock { $0 = detail }
+        // Short enough that the open group overflows, so its top sits above the viewport.
+        let window = try hostWindow(fixture.chat(try await fixture.session()), size: CGSize(width: 390, height: 480))
+        HostedAccessibility.activate(try await requireElement(in: window, label: "Completed activity, Read files, ran a command"))
+        _ = try await requireElement(in: window, label: "Read files")
+        let scroll = try transcriptScrollView(in: window)
+        let opened = await awaitIdleTranscript(in: window, scroll: scroll)
+        XCTAssertTrue(opened, "The group must open and settle before the reader scrolls")
+        // A drag ends SwiftUI's initial bottom anchor, as for a reader who scrolled to the group.
+        let coordinator = try XCTUnwrap(historyObserver(in: window)?.coordinator)
+        coordinator.scrollPositionController?.userDidBeginDragging()
+        scroll.delegate?.scrollViewWillBeginDragging?(scroll)
+        coordinator.onFollowEvent(.userScrollBegin)
+        scroll.delegate?.scrollViewDidEndDragging?(scroll, willDecelerate: false)
+        coordinator.onFollowEvent(.userScrollEnd(isAtBottom: true))
+        let dragged = await awaitIdleTranscript(in: window, scroll: scroll)
+        XCTAssertTrue(dragged)
+        let merged = try await requireElement(in: window, label: "Read files")
+        let before = merged.accessibilityFrame.minY
+        let hintBefore = merged.accessibilityHint
+        HostedAccessibility.activate(merged)
+        let labels = { HostedAccessibility.elements(in: window).compactMap(\.accessibilityLabel) }
+        let calls = await awaitCondition { labels().contains { $0.contains("gamma.swift") } }
+        XCTAssertTrue(calls, "The merged row does not open to its calls")
+        let settled = await awaitIdleTranscript(in: window, scroll: scroll)
+        XCTAssertTrue(settled)
+        let after = try await requireElement(in: window, label: "Read files")
+        XCTAssertEqual(after.accessibilityFrame.minY, before, accuracy: 2, "Opening the merged run moved the row the reader tapped")
+        XCTAssertEqual(hintBefore, "Double tap to expand details.")
+        XCTAssertEqual(after.accessibilityHint, "Double tap to collapse details.")
     }
 
     /// TAL-2027: a settled turn shows the question the agent asked and the answer it got, from the shared
