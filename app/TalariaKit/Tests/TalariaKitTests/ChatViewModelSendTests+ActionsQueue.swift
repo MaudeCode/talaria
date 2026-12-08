@@ -44,17 +44,17 @@ extension ChatViewModelSendTests {
             uploads += 1
             return apiTestJSONResponse(#"{"filename":"intent.txt","path":"/tmp/intent.txt","size":4,"mime":"text/plain","is_image":false,"max_attachments_per_message":1}"#, for: request)
         }
-        let staged = await viewModel.uploadAttachment(data: Data("file".utf8), filename: "intent.txt")
+        let staged = await viewModel.attachmentCoordinator.uploadAttachment(data: Data("file".utf8), filename: "intent.txt")
         let original = try XCTUnwrap(staged)
         let didStart = await viewModel.sendMessage("First prompt", waitForSession: {
-            let extra = await viewModel.uploadAttachment(data: Data("extra".utf8), filename: "extra.txt")
+            let extra = await viewModel.attachmentCoordinator.uploadAttachment(data: Data("extra".utf8), filename: "extra.txt")
             XCTAssertNil(extra, "Files already carried by the pending send still count toward the server's cap during startup")
             return false
         })
         XCTAssertFalse(didStart)
         XCTAssertEqual(uploads, 1)
-        XCTAssertEqual(viewModel.pendingAttachments.map(\.id), [original.id])
-        XCTAssertTrue(viewModel.pendingAttachments.allSatisfy(\.isReadyToSend), "Returning a failed startup's files must release its cap reservation")
+        XCTAssertEqual(viewModel.attachmentCoordinator.composerAttachments.map(\.id), [original.id])
+        XCTAssertTrue(viewModel.attachmentCoordinator.composerAttachments.allSatisfy(\.isReadyToSend), "Returning a failed startup's files must release its cap reservation")
     }
 
     func testFirstSendWaitsWithOneRowThenAdoptsAndSendsExactlyOnce() async throws {
@@ -96,7 +96,7 @@ extension ChatViewModelSendTests {
                     waiting.fulfill()
                 }
             }, sessionAttachments: {
-                viewModel.pendingAttachments.filter { $0.id == initialFile?.id }
+                viewModel.attachmentCoordinator.composerAttachments.filter { $0.id == initialFile?.id }
             })
         }
         await fulfillment(of: [waiting], timeout: 10)
@@ -115,9 +115,9 @@ extension ChatViewModelSendTests {
             expectedInteractionGeneration: viewModel.composerConfigurationInteractionGeneration
         )
         XCTAssertEqual(viewModel.selectedWorkspacePath, "/tmp/saved", "A pending first row must not prevent restoring its submitted configuration")
-        initialFile = await viewModel.uploadAttachment(data: Data("file".utf8), filename: "intent.txt")
+        initialFile = await viewModel.attachmentCoordinator.uploadAttachment(data: Data("file".utf8), filename: "intent.txt")
         XCTAssertNotNil(initialFile)
-        let newerFile = await viewModel.uploadAttachment(data: Data("newer".utf8), filename: "newer.txt")
+        let newerFile = await viewModel.attachmentCoordinator.uploadAttachment(data: Data("newer".utf8), filename: "newer.txt")
         creation?.resume(returning: true)
         await fulfillment(of: [startArrived], timeout: 10)
         let body = try apiTestJSONBody(from: requests.request(at: 0).request)
@@ -136,7 +136,7 @@ extension ChatViewModelSendTests {
         XCTAssertTrue(didStart)
         XCTAssertEqual(viewModel.messages.count, 1)
         XCTAssertEqual(viewModel.activeStreamID, "first-stream")
-        XCTAssertEqual(viewModel.pendingAttachments.map(\.id), [try XCTUnwrap(newerFile).id])
+        XCTAssertEqual(viewModel.attachmentCoordinator.composerAttachments.map(\.id), [try XCTUnwrap(newerFile).id])
     }
 
     func testFailedCreationAndNavigationNeverStartAPendingFirstSend() async throws {
@@ -427,9 +427,9 @@ extension ChatViewModelSendTests {
 
         XCTAssertTrue(didEdit)
         XCTAssertNil(startBody)
-        XCTAssertEqual(viewModel.pendingAttachments.map(\.path), [file["path"] as? String])
-        XCTAssertEqual(viewModel.pendingAttachments.map(\.name), [file["filename"] as? String])
-        XCTAssertEqual(viewModel.pendingAttachments.map(\.isImage), [true])
+        XCTAssertEqual(viewModel.attachmentCoordinator.composerAttachments.map(\.path), [file["path"] as? String])
+        XCTAssertEqual(viewModel.attachmentCoordinator.composerAttachments.map(\.name), [file["filename"] as? String])
+        XCTAssertEqual(viewModel.attachmentCoordinator.composerAttachments.map(\.isImage), [true])
         let dropped = try XCTUnwrap(returned["dropped_attachment_count"] as? Int)
         XCTAssertEqual(viewModel.currentNotice?.text, "Attachments no longer available: \(dropped)")
         let text = viewModel.takeReturnedComposerTexts()
@@ -441,7 +441,7 @@ extension ChatViewModelSendTests {
         XCTAssertEqual(startBody?["message"] as? String, "Edited question")
         let sent = try XCTUnwrap(startBody?["attachments"] as? [[String: Any]])
         XCTAssertEqual(sent.map { $0["path"] as? String }, [file["path"] as? String])
-        XCTAssertTrue(viewModel.pendingAttachments.isEmpty)
+        XCTAssertTrue(viewModel.attachmentCoordinator.composerAttachments.isEmpty)
     }
 
     /// TAL-929: the server holds a cut of more than one user turn; nothing changes until the confirmed resend.
@@ -2105,7 +2105,7 @@ extension ChatViewModelSendTests {
 
         let didStartFirstMessage = await viewModel.sendMessage("first message")
         XCTAssertTrue(didStartFirstMessage)
-        await viewModel.uploadAttachment(data: Data("notes".utf8), filename: "notes.txt")
+        await viewModel.attachmentCoordinator.uploadAttachment(data: Data("notes".utf8), filename: "notes.txt")
         let queueCommand = try XCTUnwrap(SlashCommandCatalog.command(named: "queue"))
         let queued = await viewModel.executeSlashCommand(queueCommand, args: "queued message")
         XCTAssertEqual(queued, .executed(message: nil))

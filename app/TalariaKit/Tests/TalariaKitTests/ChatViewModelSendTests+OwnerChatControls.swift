@@ -561,7 +561,7 @@ extension ChatViewModelSendTests {
         await viewModel.reconnectStreamIfNeeded()
 
         stream.emit(SSEEventDecoder.decode(eventType: "approval", data: #"{"approval_id":"prompt-1","command":"rm -rf build","allowed_choices":["once","deny"],"can_enable_yolo":false,"pending_count":1}"#))
-        let approval = try XCTUnwrap(viewModel.approvalPrompt?.pending)
+        let approval = try XCTUnwrap(viewModel.pendingActionCoordinator.approvalPrompt?.pending)
         XCTAssertEqual(ApprovalChoice.allCases.filter(approval.allows), [.once, .deny])
         XCTAssertFalse(approval.allowsApprovalBypass)
         let legacy = try XCTUnwrap(ApprovalPendingResponse.streamPayload(from: Data(#"{"approval_id":"a","command":"ls"}"#.utf8)).pending)
@@ -569,7 +569,7 @@ extension ChatViewModelSendTests {
         XCTAssertTrue(legacy.allowsApprovalBypass)
 
         stream.emit(SSEEventDecoder.decode(eventType: "clarify", data: #"{"clarify_id":"prompt-2","steps":[{"qid":"q0","question":"Pick a color","choices":["red","blue"],"multi_select":false}],"pending_count":1}"#))
-        XCTAssertNotNil(viewModel.clarificationPrompt, "The owner's clarification is answerable here")
+        XCTAssertNotNil(viewModel.pendingActionCoordinator.clarificationPrompt, "The owner's clarification is answerable here")
         XCTAssertFalse(viewModel.isComposerReadOnly)
 
         stream.emit(SSEEventDecoder.decode(eventType: "session_snapshot", data: #"{"session":\#(Self.ownerSessionObject(attachment: normal, activeStreamID: "owner-stream")),"replay_gap":true}"#))
@@ -592,7 +592,7 @@ extension ChatViewModelSendTests {
         for (index, shape) in shapes.enumerated() {
             let frame = #"{"approval_id":"prompt-\#(index)","command":"rm -rf build","allowed_choices":\#(shape.choices),"pending_count":1}"#
             stream.emit(SSEEventDecoder.decode(eventType: "approval", data: frame))
-            let streamed = try XCTUnwrap(viewModel.approvalPrompt?.pending, shape.choices)
+            let streamed = try XCTUnwrap(viewModel.pendingActionCoordinator.approvalPrompt?.pending, shape.choices)
             XCTAssertEqual(streamed.approvalId, "prompt-\(index)", shape.choices)
             XCTAssertEqual(ApprovalChoice.allCases.filter(streamed.allows), shape.offered, "stream \(shape.choices)")
             let fetched = try XCTUnwrap(JSONDecoder().decode(ApprovalPendingResponse.self, from: Data(#"{"pending":\#(frame),"pending_count":1}"#.utf8)).pending)
@@ -616,9 +616,9 @@ extension ChatViewModelSendTests {
         stream.emit(SSEEventDecoder.decode(eventType: "approval", data: #"{"approval_id":"owner-approval","command":"rm -rf build","allowed_choices":["once","deny"],"can_enable_yolo":false,"pending_count":1}"#))
         approvals.emit(SSEEventDecoder.decode(eventType: "initial", data: #"{"pending":null,"pending_count":0}"#))
 
-        XCTAssertEqual(viewModel.approvalPrompt?.pending.approvalId, "owner-approval", "The late empty snapshot must not hide the owner's approval")
+        XCTAssertEqual(viewModel.pendingActionCoordinator.approvalPrompt?.pending.approvalId, "owner-approval", "The late empty snapshot must not hide the owner's approval")
         approvals.emit(SSEEventDecoder.decode(eventType: "approval", data: #"{"pending":null,"pending_count":0}"#))
-        XCTAssertNil(viewModel.approvalPrompt, "A later update from the approval stream still applies")
+        XCTAssertNil(viewModel.pendingActionCoordinator.approvalPrompt, "A later update from the approval stream still applies")
     }
 
     /// Slash text in an owner chat goes to the owning Agent as typed; no local command runs (no device queue, no setting change).
@@ -726,11 +726,11 @@ extension ChatViewModelSendTests {
         }
         await viewModel.loadMessages()
         await viewModel.reconnectStreamIfNeeded()
-        await viewModel.refreshApprovalBypassState()
+        await viewModel.pendingActionCoordinator.refreshApprovalBypassState()
 
         stream.emit(SSEEventDecoder.decode(eventType: "approval", data: #"{"approval_id":"owner-approval","command":"rm -rf build","allowed_choices":["once","deny"],"can_enable_yolo":false,"pending_count":1}"#))
 
-        XCTAssertEqual(viewModel.approvalPrompt?.pending.approvalId, "owner-approval", "The owner still waits for this answer")
+        XCTAssertEqual(viewModel.pendingActionCoordinator.approvalPrompt?.pending.approvalId, "owner-approval", "The owner still waits for this answer")
         XCTAssertFalse(viewModel.isSessionApprovalBypassEnabled, "No bypass chip: the owner decides its approvals")
     }
 

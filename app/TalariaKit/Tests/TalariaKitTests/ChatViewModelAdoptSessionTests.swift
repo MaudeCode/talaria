@@ -55,18 +55,18 @@ extension ChatViewModelSendTests {
                 throw URLError(.badURL)
             }
         }
-        let staged = await model.stageAttachment(data: Data("synthetic bytes".utf8), filename: "first.txt")
+        let staged = await model.attachmentCoordinator.stageAttachment(data: Data("synthetic bytes".utf8), filename: "first.txt")
         let id = try XCTUnwrap(staged?.id)
         let first = await model.sendMessage("First prompt", waitForSession: {
             creations += 1
             model.adoptCreatedSession(SessionSummary(sessionId: "created", title: "Created"))
-            await model.uploadStagedAttachments()
+            await model.attachmentCoordinator.uploadStagedAttachments()
             return true
-        }, sessionAttachments: { model.sessionStartupAttachments })
+        }, sessionAttachments: { model.attachmentCoordinator.sessionStartupAttachments })
         XCTAssertFalse(first)
-        XCTAssertEqual(model.pendingAttachments.map(\.id), [id])
-        XCTAssertEqual(model.pendingAttachments.first?.path, "/uploads/first.txt")
-        XCTAssertTrue(model.sessionStartupAttachments.isEmpty)
+        XCTAssertEqual(model.attachmentCoordinator.composerAttachments.map(\.id), [id])
+        XCTAssertEqual(model.attachmentCoordinator.composerAttachments.first?.path, "/uploads/first.txt")
+        XCTAssertTrue(model.attachmentCoordinator.sessionStartupAttachments.isEmpty)
         let retry = await model.sendMessage("First prompt")
         XCTAssertTrue(retry)
         XCTAssertEqual(creations, 1)

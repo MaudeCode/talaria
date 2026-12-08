@@ -34,7 +34,7 @@ extension ChatViewModelSendTests {
             }
         }
 
-        await viewModel.uploadAttachment(
+        await viewModel.attachmentCoordinator.uploadAttachment(
             data: Data([0x00, 0x01, 0x02, 0x03]),
             filename: "photo.png",
             previewData: Data([0x99])
@@ -44,8 +44,8 @@ extension ChatViewModelSendTests {
 
         XCTAssertFalse(didStart)
         XCTAssertTrue(viewModel.messages.isEmpty)
-        XCTAssertTrue(viewModel.localAttachmentPreviews.isEmpty)
-        XCTAssertEqual(viewModel.pendingAttachments.count, 1)
+        XCTAssertTrue(viewModel.attachmentCoordinator.localAttachmentPreviews.isEmpty)
+        XCTAssertEqual(viewModel.attachmentCoordinator.composerAttachments.count, 1)
         XCTAssertNotNil(viewModel.lastError)
         XCTAssertNotNil(viewModel.sendErrorMessage)
     }

@@ -32,7 +32,7 @@ final class ClarificationTests: APIClientTestCase {
             XCTAssertNil(model.currentNotice)
             XCTAssertNil(model.lastError)
             XCTAssertGreaterThan(stream.stopCount, 0)
-            XCTAssertNil(model.clarificationPrompt)
+            XCTAssertNil(model.pendingActionCoordinator.clarificationPrompt)
         }
     }
 
@@ -77,16 +77,16 @@ final class ClarificationTests: APIClientTestCase {
         stream.emit(.clarificationPending(ClarificationPendingResponse(
             pending: PendingClarification(clarifyId: "command-choice", sessionId: "session-abc", steps: [clarifyStep("Environment?", choices: ["Development", "Production"])]), pendingCount: 1
         )))
-        let prompt = try XCTUnwrap(model.clarificationPrompt)
-        model.setClarificationDraftResponse("Development", promptID: prompt.id)
-        let answered = await model.submitClarificationDraft(promptID: prompt.id)
+        let prompt = try XCTUnwrap(model.pendingActionCoordinator.clarificationPrompt)
+        model.pendingActionCoordinator.setClarificationDraftResponse("Development", promptID: prompt.id)
+        let answered = await model.pendingActionCoordinator.submitClarificationDraft(promptID: prompt.id)
         XCTAssertTrue(answered)
         let result = await command.value
         XCTAssertEqual(result, .executed(message: nil))
         XCTAssertEqual(model.currentNotice?.text, "private-dev")
         XCTAssertEqual(requests.count, 1)
         XCTAssertTrue(model.messages.isEmpty)
-        XCTAssertNil(model.clarificationPrompt)
+        XCTAssertNil(model.pendingActionCoordinator.clarificationPrompt)
         XCTAssertGreaterThan(stream.stopCount, 0)
     }
 
@@ -137,24 +137,24 @@ final class ClarificationTests: APIClientTestCase {
             let first = isBatch ? #"{"qid":"branch","question":"Branch?","choices":[],"multi_select":false},"# : ""
             let payload = #"{"pending":{"clarify_id":"server-steps","question":"Legacy text","choices_offered":["wrong"],"steps":["# + first + #"{"qid":"checks","question":"Checks?","choices":["unit","ui"],"multi_select":true}]}}"#
             let update = try JSONDecoder().decode(ClarificationPendingResponse.self, from: Data(payload.utf8))
-            model.applyClarificationUpdate(update, sessionID: "session-abc")
+            model.pendingActionCoordinator.applyClarificationUpdate(update, sessionID: "session-abc")
             if isBatch {
-                let advanced = await model.respondToClarification("main")
+                let advanced = await model.pendingActionCoordinator.respondToClarification("main")
                 XCTAssertTrue(advanced)
                 XCTAssertNil(received, "Paging must not submit early")
             }
-            let prompt = try XCTUnwrap(model.clarificationPrompt)
+            let prompt = try XCTUnwrap(model.pendingActionCoordinator.clarificationPrompt)
             XCTAssertEqual(prompt.question, "Checks?")
             XCTAssertTrue(prompt.isMultiSelect)
-            model.toggleClarificationChoice("unit", promptID: prompt.id)
-            model.toggleClarificationChoice("ui", promptID: prompt.id)
-            XCTAssertEqual(model.clarificationSelectedChoices, ["unit", "ui"])
-            let submitted = await model.submitClarificationDraft(promptID: prompt.id)
+            model.pendingActionCoordinator.toggleClarificationChoice("unit", promptID: prompt.id)
+            model.pendingActionCoordinator.toggleClarificationChoice("ui", promptID: prompt.id)
+            XCTAssertEqual(model.pendingActionCoordinator.clarificationSelectedChoices, ["unit", "ui"])
+            let submitted = await model.pendingActionCoordinator.submitClarificationDraft(promptID: prompt.id)
             XCTAssertTrue(submitted)
             var expected: [String: JSONValue] = ["checks": .array([.string("unit"), .string("ui")])]
             if isBatch { expected["branch"] = .string("main") }
             XCTAssertEqual(received, expected)
-            XCTAssertNil(model.clarificationPrompt)
+            XCTAssertNil(model.pendingActionCoordinator.clarificationPrompt)
         }
     }
 
@@ -174,9 +174,9 @@ final class ClarificationTests: APIClientTestCase {
         guard case .clarificationPending(let update) = SSEEventDecoder.decode(eventType: "clarify", data: payload) else {
             return XCTFail("A legacy clarify frame still decodes as a clarification")
         }
-        model.applyClarificationUpdate(update, sessionID: "session-abc")
-        XCTAssertNil(model.clarificationPrompt)
-        let responded = await model.respondToClarification("main")
+        model.pendingActionCoordinator.applyClarificationUpdate(update, sessionID: "session-abc")
+        XCTAssertNil(model.pendingActionCoordinator.clarificationPrompt)
+        let responded = await model.pendingActionCoordinator.respondToClarification("main")
         XCTAssertFalse(responded)
     }
 
@@ -342,13 +342,13 @@ final class ClarificationTests: APIClientTestCase {
             pendingCount: 1
         )))
 
-        let didRespond = await viewModel.respondToClarification("Use main")
+        let didRespond = await viewModel.pendingActionCoordinator.respondToClarification("Use main")
 
         // Expired prompt: the stale card dismisses with a friendly explanation
         // instead of sticking around behind a generic failure (issue #25).
         XCTAssertFalse(didRespond)
-        XCTAssertNil(viewModel.clarificationPrompt)
-        XCTAssertNil(viewModel.clarificationErrorMessage)
+        XCTAssertNil(viewModel.pendingActionCoordinator.clarificationPrompt)
+        XCTAssertNil(viewModel.pendingActionCoordinator.clarificationErrorMessage)
         XCTAssertEqual(
             viewModel.sendErrorMessage,
             PendingPromptExpiredError(prompt: .clarification).localizedDescription
@@ -455,22 +455,22 @@ final class ClarificationTests: APIClientTestCase {
             pendingCount: 1
         )))
 
-        XCTAssertEqual(viewModel.clarificationPrompt?.sessionID, "session-abc")
-        XCTAssertEqual(viewModel.clarificationPrompt?.pending.clarifyId, "clarify-1")
-        XCTAssertEqual(viewModel.clarificationPrompt?.question, "Which branch?")
-        XCTAssertEqual(viewModel.clarificationPrompt?.choices, ["main", "release"])
+        XCTAssertEqual(viewModel.pendingActionCoordinator.clarificationPrompt?.sessionID, "session-abc")
+        XCTAssertEqual(viewModel.pendingActionCoordinator.clarificationPrompt?.pending.clarifyId, "clarify-1")
+        XCTAssertEqual(viewModel.pendingActionCoordinator.clarificationPrompt?.question, "Which branch?")
+        XCTAssertEqual(viewModel.pendingActionCoordinator.clarificationPrompt?.choices, ["main", "release"])
 
-        let promptID = try XCTUnwrap(viewModel.clarificationPrompt?.id)
-        viewModel.setClarificationDraftResponse("  Use main  ", promptID: promptID)
-        let didRespond = await viewModel.submitClarificationDraft(promptID: promptID)
+        let promptID = try XCTUnwrap(viewModel.pendingActionCoordinator.clarificationPrompt?.id)
+        viewModel.pendingActionCoordinator.setClarificationDraftResponse("  Use main  ", promptID: promptID)
+        let didRespond = await viewModel.pendingActionCoordinator.submitClarificationDraft(promptID: promptID)
         XCTAssertTrue(didRespond)
-        XCTAssertEqual(viewModel.clarificationDraftResponse, "")
+        XCTAssertEqual(viewModel.pendingActionCoordinator.clarificationDraftResponse, "")
 
         XCTAssertEqual(respondBody?["session_id"] as? String, "session-abc")
         XCTAssertEqual(try submittedAnswers(try XCTUnwrap(respondBody)), ["q0": .string("Use main")])
         XCTAssertEqual(respondBody?["clarify_id"] as? String, "clarify-1")
         XCTAssertTrue(didFetchPendingAfterResponse)
-        XCTAssertNil(viewModel.clarificationPrompt)
+        XCTAssertNil(viewModel.pendingActionCoordinator.clarificationPrompt)
         XCTAssertEqual(streamClient.stopCount, 0)
         XCTAssertEqual(viewModel.activeStreamID, "stream-123")
     }
@@ -507,15 +507,15 @@ final class ClarificationTests: APIClientTestCase {
             pendingCount: 1
         )))
 
-        let promptID = try XCTUnwrap(viewModel.clarificationPrompt?.id)
-        viewModel.setClarificationDraftResponse("Use main", promptID: promptID)
-        let didRespond = await viewModel.submitClarificationDraft(promptID: promptID)
-        XCTAssertEqual(viewModel.clarificationDraftResponse, "Use main")
+        let promptID = try XCTUnwrap(viewModel.pendingActionCoordinator.clarificationPrompt?.id)
+        viewModel.pendingActionCoordinator.setClarificationDraftResponse("Use main", promptID: promptID)
+        let didRespond = await viewModel.pendingActionCoordinator.submitClarificationDraft(promptID: promptID)
+        XCTAssertEqual(viewModel.pendingActionCoordinator.clarificationDraftResponse, "Use main")
 
         XCTAssertFalse(didRespond)
-        XCTAssertEqual(viewModel.clarificationPrompt?.pending.clarifyId, "clarify-1")
+        XCTAssertEqual(viewModel.pendingActionCoordinator.clarificationPrompt?.pending.clarifyId, "clarify-1")
         XCTAssertNotNil(viewModel.lastError)
-        XCTAssertEqual(viewModel.clarificationErrorMessage, viewModel.sendErrorMessage)
+        XCTAssertEqual(viewModel.pendingActionCoordinator.clarificationErrorMessage, viewModel.sendErrorMessage)
         XCTAssertEqual(viewModel.activeStreamID, "stream-123")
     }
 
@@ -529,7 +529,7 @@ final class ClarificationTests: APIClientTestCase {
         let didStart = await viewModel.sendMessage("Continue")
         XCTAssertTrue(didStart)
 
-        viewModel.applyClarificationUpdate(
+        viewModel.pendingActionCoordinator.applyClarificationUpdate(
             ClarificationPendingResponse(
                 pending: PendingClarification(
                     clarifyId: "other-clarify",
@@ -541,9 +541,9 @@ final class ClarificationTests: APIClientTestCase {
             sessionID: "other-session"
         )
 
-        XCTAssertNil(viewModel.clarificationPrompt)
+        XCTAssertNil(viewModel.pendingActionCoordinator.clarificationPrompt)
 
-        viewModel.applyClarificationUpdate(
+        viewModel.pendingActionCoordinator.applyClarificationUpdate(
             ClarificationPendingResponse(
                 pending: PendingClarification(
                     clarifyId: "current-clarify",
@@ -555,7 +555,7 @@ final class ClarificationTests: APIClientTestCase {
             sessionID: "session-abc"
         )
 
-        XCTAssertEqual(viewModel.clarificationPrompt?.pending.clarifyId, "current-clarify")
+        XCTAssertEqual(viewModel.pendingActionCoordinator.clarificationPrompt?.pending.clarifyId, "current-clarify")
     }
 
     @MainActor
@@ -569,30 +569,30 @@ final class ClarificationTests: APIClientTestCase {
             pending: PendingClarification(clarifyId: "first", sessionId: "session-abc", steps: [clarifyStep("First?")]),
             pendingCount: 2
         )
-        viewModel.applyClarificationUpdate(first, sessionID: "session-abc")
-        let firstID = try XCTUnwrap(viewModel.clarificationPrompt?.id)
-        viewModel.setClarificationDraftResponse(" \n ", promptID: firstID)
-        let emptySent = await viewModel.submitClarificationDraft(promptID: firstID)
+        viewModel.pendingActionCoordinator.applyClarificationUpdate(first, sessionID: "session-abc")
+        let firstID = try XCTUnwrap(viewModel.pendingActionCoordinator.clarificationPrompt?.id)
+        viewModel.pendingActionCoordinator.setClarificationDraftResponse(" \n ", promptID: firstID)
+        let emptySent = await viewModel.pendingActionCoordinator.submitClarificationDraft(promptID: firstID)
         XCTAssertFalse(emptySent)
-        viewModel.setClarificationDraftResponse("/interrupt is a literal answer", promptID: firstID)
-        viewModel.applyClarificationUpdate(first, sessionID: "session-abc")
-        XCTAssertEqual(viewModel.clarificationDraftResponse, "/interrupt is a literal answer")
+        viewModel.pendingActionCoordinator.setClarificationDraftResponse("/interrupt is a literal answer", promptID: firstID)
+        viewModel.pendingActionCoordinator.applyClarificationUpdate(first, sessionID: "session-abc")
+        XCTAssertEqual(viewModel.pendingActionCoordinator.clarificationDraftResponse, "/interrupt is a literal answer")
 
-        viewModel.applyClarificationUpdate(ClarificationPendingResponse(
+        viewModel.pendingActionCoordinator.applyClarificationUpdate(ClarificationPendingResponse(
             pending: PendingClarification(clarifyId: "second", sessionId: "session-abc", steps: [clarifyStep("Second?")]),
             pendingCount: 1
         ), sessionID: "session-abc")
-        let secondID = try XCTUnwrap(viewModel.clarificationPrompt?.id)
-        XCTAssertEqual(viewModel.clarificationDraftResponse, "")
-        XCTAssertNil(viewModel.clarificationErrorMessage)
-        viewModel.setClarificationDraftResponse("late keyboard callback", promptID: firstID)
-        XCTAssertEqual(viewModel.clarificationDraftResponse, "")
-        let staleSent = await viewModel.submitClarificationDraft(promptID: firstID)
+        let secondID = try XCTUnwrap(viewModel.pendingActionCoordinator.clarificationPrompt?.id)
+        XCTAssertEqual(viewModel.pendingActionCoordinator.clarificationDraftResponse, "")
+        XCTAssertNil(viewModel.pendingActionCoordinator.clarificationErrorMessage)
+        viewModel.pendingActionCoordinator.setClarificationDraftResponse("late keyboard callback", promptID: firstID)
+        XCTAssertEqual(viewModel.pendingActionCoordinator.clarificationDraftResponse, "")
+        let staleSent = await viewModel.pendingActionCoordinator.submitClarificationDraft(promptID: firstID)
         XCTAssertFalse(staleSent)
-        viewModel.setClarificationDraftResponse("Second answer", promptID: secondID)
-        viewModel.applyClarificationUpdate(ClarificationPendingResponse(pending: nil, pendingCount: 0), sessionID: "session-abc")
-        XCTAssertEqual(viewModel.clarificationDraftResponse, "")
-        XCTAssertNil(viewModel.clarificationPrompt)
+        viewModel.pendingActionCoordinator.setClarificationDraftResponse("Second answer", promptID: secondID)
+        viewModel.pendingActionCoordinator.applyClarificationUpdate(ClarificationPendingResponse(pending: nil, pendingCount: 0), sessionID: "session-abc")
+        XCTAssertEqual(viewModel.pendingActionCoordinator.clarificationDraftResponse, "")
+        XCTAssertNil(viewModel.pendingActionCoordinator.clarificationPrompt)
     }
 
     @MainActor
@@ -615,21 +615,21 @@ final class ClarificationTests: APIClientTestCase {
             }
         }
         _ = await viewModel.sendMessage("Continue")
-        await viewModel.uploadAttachment(data: Data("draft".utf8), filename: "draft.txt")
-        let attachmentIDs = viewModel.pendingAttachments.map(\.id)
+        await viewModel.attachmentCoordinator.uploadAttachment(data: Data("draft".utf8), filename: "draft.txt")
+        let attachmentIDs = viewModel.attachmentCoordinator.composerAttachments.map(\.id)
         XCTAssertEqual(attachmentIDs.count, 1)
-        viewModel.applyClarificationUpdate(ClarificationPendingResponse(
+        viewModel.pendingActionCoordinator.applyClarificationUpdate(ClarificationPendingResponse(
             pending: PendingClarification(clarifyId: "choice", sessionId: "session-abc", steps: [clarifyStep("Pick?", choices: ["A", "B"])]),
             pendingCount: 1
         ), sessionID: "session-abc")
-        let promptID = try XCTUnwrap(viewModel.clarificationPrompt?.id)
-        viewModel.setClarificationDraftResponse("Unsent typed answer", promptID: promptID)
-        let didRespond = await viewModel.respondToClarification("B")
+        let promptID = try XCTUnwrap(viewModel.pendingActionCoordinator.clarificationPrompt?.id)
+        viewModel.pendingActionCoordinator.setClarificationDraftResponse("Unsent typed answer", promptID: promptID)
+        let didRespond = await viewModel.pendingActionCoordinator.respondToClarification("B")
         XCTAssertTrue(didRespond)
         XCTAssertEqual(try submittedAnswers(try XCTUnwrap(responseBody)), ["q0": .string("B")])
         XCTAssertNil(responseBody?["attachments"])
-        XCTAssertEqual(viewModel.pendingAttachments.map(\.id), attachmentIDs)
-        XCTAssertEqual(viewModel.clarificationDraftResponse, "")
+        XCTAssertEqual(viewModel.attachmentCoordinator.composerAttachments.map(\.id), attachmentIDs)
+        XCTAssertEqual(viewModel.pendingActionCoordinator.clarificationDraftResponse, "")
         XCTAssertEqual(viewModel.activeStreamID, "stream-123")
     }
 
@@ -700,31 +700,31 @@ final class ClarificationTests: APIClientTestCase {
         }
         _ = await viewModel.sendMessage("Continue")
         let update = try JSONDecoder().decode(ClarificationPendingResponse.self, from: Data(#"{"pending":{"clarify_id":"batch","steps":[{"qid":"q0","question":"First?","choices":["A","B"],"multi_select":false},{"qid":"q1","question":"Second?","choices":["C","D"],"multi_select":true}]},"pending_count":1}"#.utf8))
-        viewModel.applyClarificationUpdate(update, sessionID: "session-abc")
-        let firstID = try XCTUnwrap(viewModel.clarificationPrompt?.id)
-        let advanced = await viewModel.respondToClarification("B")
+        viewModel.pendingActionCoordinator.applyClarificationUpdate(update, sessionID: "session-abc")
+        let firstID = try XCTUnwrap(viewModel.pendingActionCoordinator.clarificationPrompt?.id)
+        let advanced = await viewModel.pendingActionCoordinator.respondToClarification("B")
         XCTAssertTrue(advanced)
         XCTAssertEqual(attempts, 0, "Do not resolve the server prompt before every question is answered")
-        XCTAssertEqual(viewModel.clarificationPrompt?.question, "Second?")
-        let secondID = try XCTUnwrap(viewModel.clarificationPrompt?.id)
+        XCTAssertEqual(viewModel.pendingActionCoordinator.clarificationPrompt?.question, "Second?")
+        let secondID = try XCTUnwrap(viewModel.pendingActionCoordinator.clarificationPrompt?.id)
         XCTAssertNotEqual(firstID, secondID)
-        viewModel.setClarificationDraftResponse("late first answer", promptID: firstID)
-        XCTAssertEqual(viewModel.clarificationDraftResponse, "")
-        viewModel.applyClarificationUpdate(update, sessionID: "session-abc")
-        XCTAssertEqual(viewModel.clarificationPrompt?.questionID, "q1", "Refreshing the same batch must retain progress")
-        viewModel.toggleClarificationChoice("C", promptID: secondID)
-        viewModel.toggleClarificationChoice("D", promptID: secondID)
-        viewModel.setClarificationDraftResponse("Other", promptID: secondID)
-        let failed = await viewModel.submitClarificationDraft(promptID: secondID)
+        viewModel.pendingActionCoordinator.setClarificationDraftResponse("late first answer", promptID: firstID)
+        XCTAssertEqual(viewModel.pendingActionCoordinator.clarificationDraftResponse, "")
+        viewModel.pendingActionCoordinator.applyClarificationUpdate(update, sessionID: "session-abc")
+        XCTAssertEqual(viewModel.pendingActionCoordinator.clarificationPrompt?.questionID, "q1", "Refreshing the same batch must retain progress")
+        viewModel.pendingActionCoordinator.toggleClarificationChoice("C", promptID: secondID)
+        viewModel.pendingActionCoordinator.toggleClarificationChoice("D", promptID: secondID)
+        viewModel.pendingActionCoordinator.setClarificationDraftResponse("Other", promptID: secondID)
+        let failed = await viewModel.pendingActionCoordinator.submitClarificationDraft(promptID: secondID)
         XCTAssertFalse(failed)
-        XCTAssertEqual(viewModel.clarificationDraftResponse, "Other")
-        XCTAssertEqual(viewModel.clarificationSelectedChoices, ["C", "D"])
+        XCTAssertEqual(viewModel.pendingActionCoordinator.clarificationDraftResponse, "Other")
+        XCTAssertEqual(viewModel.pendingActionCoordinator.clarificationSelectedChoices, ["C", "D"])
         XCTAssertEqual(receivedAnswers, ["q0": .string("B"), "q1": .array([.string("C"), .string("D"), .string("Other")])])
-        let retried = await viewModel.submitClarificationDraft(promptID: secondID)
+        let retried = await viewModel.pendingActionCoordinator.submitClarificationDraft(promptID: secondID)
         XCTAssertTrue(retried)
         XCTAssertEqual(attempts, 2)
-        XCTAssertNil(viewModel.clarificationPrompt)
-        XCTAssertEqual(viewModel.clarificationSelectedChoices, [])
+        XCTAssertNil(viewModel.pendingActionCoordinator.clarificationPrompt)
+        XCTAssertEqual(viewModel.pendingActionCoordinator.clarificationSelectedChoices, [])
     }
 
     @MainActor
@@ -745,27 +745,27 @@ final class ClarificationTests: APIClientTestCase {
         }
         _ = await model.sendMessage("Continue")
         let update = try JSONDecoder().decode(ClarificationPendingResponse.self, from: Data(#"{"pending":{"clarify_id":"pages","steps":[{"qid":"q0","question":"First?","choices":[],"multi_select":false},{"qid":"q1","question":"Second?","choices":["Tea"],"multi_select":true,"multi_select":false}]}}"#.utf8))
-        model.applyClarificationUpdate(update, sessionID: "session-abc")
-        let first = try XCTUnwrap(model.clarificationPrompt?.id)
-        model.setClarificationDraftResponse("First draft", promptID: first)
-        model.selectClarificationStep(1, promptID: first)
-        let second = try XCTUnwrap(model.clarificationPrompt?.id)
-        model.toggleClarificationChoice("Tea", promptID: second)
-        model.setClarificationDraftResponse("Second draft", promptID: second)
-        model.selectClarificationStep(0, promptID: second)
-        XCTAssertEqual(model.clarificationDraftResponse, "First draft")
-        model.setClarificationDraftResponse("", promptID: first)
-        model.selectClarificationStep(1, promptID: first)
-        XCTAssertEqual(model.clarificationSelectedChoices, ["Tea"])
-        XCTAssertEqual(model.clarificationDraftResponse, "Second draft")
-        let incomplete = await model.submitClarificationDraft(promptID: second)
+        model.pendingActionCoordinator.applyClarificationUpdate(update, sessionID: "session-abc")
+        let first = try XCTUnwrap(model.pendingActionCoordinator.clarificationPrompt?.id)
+        model.pendingActionCoordinator.setClarificationDraftResponse("First draft", promptID: first)
+        model.pendingActionCoordinator.selectClarificationStep(1, promptID: first)
+        let second = try XCTUnwrap(model.pendingActionCoordinator.clarificationPrompt?.id)
+        model.pendingActionCoordinator.toggleClarificationChoice("Tea", promptID: second)
+        model.pendingActionCoordinator.setClarificationDraftResponse("Second draft", promptID: second)
+        model.pendingActionCoordinator.selectClarificationStep(0, promptID: second)
+        XCTAssertEqual(model.pendingActionCoordinator.clarificationDraftResponse, "First draft")
+        model.pendingActionCoordinator.setClarificationDraftResponse("", promptID: first)
+        model.pendingActionCoordinator.selectClarificationStep(1, promptID: first)
+        XCTAssertEqual(model.pendingActionCoordinator.clarificationSelectedChoices, ["Tea"])
+        XCTAssertEqual(model.pendingActionCoordinator.clarificationDraftResponse, "Second draft")
+        let incomplete = await model.pendingActionCoordinator.submitClarificationDraft(promptID: second)
         XCTAssertFalse(incomplete)
         XCTAssertNil(received)
-        XCTAssertEqual(model.clarificationPrompt?.questionIndex, 0)
-        model.setClarificationDraftResponse("Edited first", promptID: first)
-        _ = await model.submitClarificationDraft(promptID: first)
-        XCTAssertEqual(model.clarificationDraftResponse, "Second draft")
-        let submitted = await model.submitClarificationDraft(promptID: second)
+        XCTAssertEqual(model.pendingActionCoordinator.clarificationPrompt?.questionIndex, 0)
+        model.pendingActionCoordinator.setClarificationDraftResponse("Edited first", promptID: first)
+        _ = await model.pendingActionCoordinator.submitClarificationDraft(promptID: first)
+        XCTAssertEqual(model.pendingActionCoordinator.clarificationDraftResponse, "Second draft")
+        let submitted = await model.pendingActionCoordinator.submitClarificationDraft(promptID: second)
         XCTAssertTrue(submitted)
         XCTAssertEqual(received, ["q0": .string("Edited first"), "q1": .array([.string("Tea"), .string("Second draft")])])
     }
@@ -848,13 +848,13 @@ final class ClarificationTests: APIClientTestCase {
             }
         }
         _ = await model.sendMessage("Continue")
-        model.applyClarificationUpdate(.init(pending: PendingClarification(clarifyId: "old", steps: [clarifyStep("Old?")]), pendingCount: 1), sessionID: "session-abc")
-        let response = Task { await model.respondToClarification("Old answer") }
+        model.pendingActionCoordinator.applyClarificationUpdate(.init(pending: PendingClarification(clarifyId: "old", steps: [clarifyStep("Old?")]), pendingCount: 1), sessionID: "session-abc")
+        let response = Task { await model.pendingActionCoordinator.respondToClarification("Old answer") }
         await fulfillment(of: [pendingRead], timeout: 10)
-        model.applyClarificationUpdate(.init(pending: PendingClarification(clarifyId: "new", steps: [clarifyStep("New?")]), pendingCount: 1), sessionID: "session-abc")
+        model.pendingActionCoordinator.applyClarificationUpdate(.init(pending: PendingClarification(clarifyId: "new", steps: [clarifyStep("New?")]), pendingCount: 1), sessionID: "session-abc")
         release.signal()
         _ = await response.value
-        XCTAssertEqual(model.clarificationPrompt?.pending.clarifyId, "new")
+        XCTAssertEqual(model.pendingActionCoordinator.clarificationPrompt?.pending.clarifyId, "new")
     }
 
     /// TAL-887: the shared vault prompts decode from contract fields, render as the vault prompt (never the composer's
@@ -878,25 +878,25 @@ final class ClarificationTests: APIClientTestCase {
         _ = await model.sendMessage("Log in")
 
         let unlock = try vaultFixture("unlock")
-        model.applyClarificationUpdate(unlock, sessionID: "session-abc")
-        XCTAssertNil(model.clarificationPrompt)
-        var prompt = try XCTUnwrap(model.vaultPrompt)
+        model.pendingActionCoordinator.applyClarificationUpdate(unlock, sessionID: "session-abc")
+        XCTAssertNil(model.pendingActionCoordinator.clarificationPrompt)
+        var prompt = try XCTUnwrap(model.pendingActionCoordinator.vaultPrompt)
         XCTAssertEqual(prompt.pending.vault?.kind, .unlock)
         XCTAssertEqual(prompt.pending.vault?.displayName, "Bitwarden")
         XCTAssertEqual(prompt.pending.vault?.fields.map(\.key), [.masterPassword])
         XCTAssertEqual(prompt.pending.vault?.fields.map(\.secure), [true])
         XCTAssertEqual(prompt.pending.vault?.timeoutAt, 1_800_000_120)
-        let unlocked = await model.respondToVaultPrompt(["master_password": "correct horse"], promptID: prompt.id)
+        let unlocked = await model.pendingActionCoordinator.respondToVaultPrompt(["master_password": "correct horse"], promptID: prompt.id)
         XCTAssertTrue(unlocked)
-        XCTAssertNil(model.vaultPrompt)
+        XCTAssertNil(model.pendingActionCoordinator.vaultPrompt)
 
         let login = try vaultFixture("save_login")
-        model.applyClarificationUpdate(login, sessionID: "session-abc")
-        prompt = try XCTUnwrap(model.vaultPrompt)
+        model.pendingActionCoordinator.applyClarificationUpdate(login, sessionID: "session-abc")
+        prompt = try XCTUnwrap(model.pendingActionCoordinator.vaultPrompt)
         XCTAssertEqual(prompt.pending.vault?.site, "login.example.com")
         XCTAssertEqual(prompt.pending.vault?.fields.map(\.key), [.identifier, .password])
         XCTAssertEqual(prompt.pending.vault?.fields.map(\.secure), [false, true])
-        let declined = await model.respondToVaultPrompt(nil, promptID: prompt.id)
+        let declined = await model.pendingActionCoordinator.respondToVaultPrompt(nil, promptID: prompt.id)
         XCTAssertTrue(declined)
 
         XCTAssertEqual(bodies.count, 2)

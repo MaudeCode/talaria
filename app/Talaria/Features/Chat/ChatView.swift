@@ -428,7 +428,7 @@ struct ChatView: View {
     // call alongside the rest of the screen in one expression (#316 pushed it over the
     // "unable to type-check in reasonable time" limit).
     private func messageComposer(availableHeight: CGFloat) -> some View {
-        let prompt = viewModel.clarificationPrompt
+        let prompt = viewModel.pendingActionCoordinator.clarificationPrompt
         return messageComposerInput(prompt: prompt, availableHeight: availableHeight)
             // Replacing the input also cancels picker presentation; dictation, which the chat owns, stops with it.
             .id(prompt?.id ?? "message")
@@ -455,7 +455,7 @@ struct ChatView: View {
             availableHeight: availableHeight,
             heightAboveComposer: composerAccessoryVisibleItemCount > 0 ? (composerAccessoriesHeight ?? 0) + 8 : 0,
             isFocused: $composerIsFocused,
-            isSending: prompt != nil ? viewModel.isRespondingToClarification : viewModel.isSubmittingMessage,
+            isSending: prompt != nil ? viewModel.pendingActionCoordinator.isRespondingToClarification : viewModel.isSubmittingMessage,
             isCompressingSession: prompt == nil && viewModel.isCompressingSession,
             isWaitingForStream: prompt == nil && viewModel.activeStreamID != nil,
             isCancellingStream: prompt == nil && viewModel.isCancellingStream,
@@ -492,23 +492,23 @@ struct ChatView: View {
             showsReasoningControl: viewModel.showsReasoningEffortControl,
             isResettingReasoning: viewModel.isResettingOwnerReasoning,
             isUpdatingConfiguration: viewModel.isUpdatingComposerConfiguration,
-            pendingAttachments: viewModel.pendingAttachments,
+            pendingAttachments: viewModel.attachmentCoordinator.composerAttachments,
             // An in-flight draft restore counts as an upload in progress: until
             // it finishes, the composer does not yet hold the attachments the
             // user expects this message to carry.
-            isUploadingAttachment: prompt == nil && (viewModel.isUploadingAttachment || isRestoringDraftAttachments || stagingAttachmentBatches > 0),
-            attachmentUploadCount: viewModel.attachmentUploadCount,
-            attachmentUploadGeneration: viewModel.attachmentUploadGeneration,
+            isUploadingAttachment: prompt == nil && (viewModel.attachmentCoordinator.isUploadingAttachment || isRestoringDraftAttachments || stagingAttachmentBatches > 0),
+            attachmentUploadCount: viewModel.attachmentCoordinator.uploadInFlightCount,
+            attachmentUploadGeneration: viewModel.attachmentCoordinator.uploadStartGeneration,
             isSendingVoiceNote: viewModel.isSendingVoiceNote,
             hasUnsentVoiceNote: viewModel.pendingVoiceDraft != nil,
             autoStartsVoiceInput: prompt == nil && voiceStart == .dictation,
             voiceInputRequestID: 0,
             voiceInput: viewModel.voiceInput,
             apiClient: viewModel.client,
-            uploadAttachmentErrorMessage: prompt == nil ? viewModel.uploadAttachmentErrorMessage : nil,
+            uploadAttachmentErrorMessage: prompt == nil ? viewModel.attachmentCoordinator.uploadAttachmentErrorMessage : nil,
             onSend: { behavior in
                 Task {
-                    guard prompt?.id == viewModel.clarificationPrompt?.id else { return }
+                    guard prompt?.id == viewModel.pendingActionCoordinator.clarificationPrompt?.id else { return }
                     if let prompt {
                         await submitClarification(promptID: prompt.id)
                     } else {
@@ -527,7 +527,7 @@ struct ChatView: View {
             },
             onSelectModel: { option, effort in
                 Task {
-                    guard viewModel.clarificationPrompt == nil else { return }
+                    guard viewModel.pendingActionCoordinator.clarificationPrompt == nil else { return }
                     let didSelect = await viewModel.selectComposerModel(option, reasoningEffort: effort)
                     if didSelect {
                         ChatHaptics.configurationSelected(isEnabled: isHapticsEnabled)
@@ -555,7 +555,7 @@ struct ChatView: View {
                 await viewModel.loadSkillSlashSuggestions()
             },
             onSelectWorkspace: { path in
-                guard viewModel.clarificationPrompt == nil else { return }
+                guard viewModel.pendingActionCoordinator.clarificationPrompt == nil else { return }
                 let didSelect = await viewModel.selectWorkspacePath(path)
                 if didSelect {
                     ChatHaptics.configurationSelected(isEnabled: isHapticsEnabled)
@@ -566,7 +566,7 @@ struct ChatView: View {
             },
             onSelectReasoningEffort: { effort in
                 Task {
-                    guard viewModel.clarificationPrompt == nil else { return }
+                    guard viewModel.pendingActionCoordinator.clarificationPrompt == nil else { return }
                     let didSelect = await viewModel.selectReasoningEffort(effort)
                     if didSelect {
                         ChatHaptics.configurationSelected(isEnabled: isHapticsEnabled)
@@ -599,7 +599,7 @@ struct ChatView: View {
                 // The receipt also fences a restore response that is still in flight.
                 lastSyncedDraftAttachments.removeAll { $0.id == id }
                 draftAttachmentsPendingRetry.removeAll { $0.id == id }
-                viewModel.removePendingAttachment(id: id)
+                viewModel.attachmentCoordinator.removePendingAttachment(id: id)
                 if lastSyncedDraftAttachments.isEmpty { isRestoringDraftAttachments = false }
                 syncDraftAttachments()
             },
@@ -609,7 +609,7 @@ struct ChatView: View {
                 }
             },
             onDismissUploadAttachmentError: {
-                viewModel.setUploadAttachmentError(nil)
+                viewModel.attachmentCoordinator.setUploadAttachmentError(nil)
             },
             onDismissComposerError: { viewModel.clearComposerErrors(modelPreferences: $0) },
             onSelectGitBranch: { target in
@@ -629,31 +629,31 @@ struct ChatView: View {
             talkStrip: talkShowsStrip ? talk : nil,
             onStartTalk: talkEntry,
             clarificationPrompt: prompt,
-            clarificationErrorMessage: viewModel.clarificationErrorMessage,
-            clarificationSelectedChoices: viewModel.clarificationSelectedChoices,
+            clarificationErrorMessage: viewModel.pendingActionCoordinator.clarificationErrorMessage,
+            clarificationSelectedChoices: viewModel.pendingActionCoordinator.clarificationSelectedChoices,
             onToggleClarificationChoice: { choice in
                 guard let prompt else { return }
-                viewModel.toggleClarificationChoice(choice, promptID: prompt.id)
+                viewModel.pendingActionCoordinator.toggleClarificationChoice(choice, promptID: prompt.id)
             },
             onSelectClarificationQuestion: { index in
                 guard let prompt else { return }
-                viewModel.selectClarificationStep(index, promptID: prompt.id)
+                viewModel.pendingActionCoordinator.selectClarificationStep(index, promptID: prompt.id)
             },
             onSubmitClarification: { response in
                 guard let prompt else { return }
                 Task { await submitClarification(response, promptID: prompt.id) }
             },
             approval: prompt == nil ? approvalContent : nil,
-            connectionOperation: viewModel.connectionOperation,
-            connectionRunningTargets: viewModel.connectionRunningTargets,
-            connectionErrorMessage: viewModel.connectionErrorMessage,
+            connectionOperation: viewModel.pendingActionCoordinator.connectionOperation,
+            connectionRunningTargets: viewModel.pendingActionCoordinator.connectionRunningTargets,
+            connectionErrorMessage: viewModel.pendingActionCoordinator.connectionErrorMessage,
             onConnectionMove: { move, env in
-                guard let opID = viewModel.connectionOperation?.opId else { return }
-                Task { await viewModel.respondToConnectionOperation(move, env: env, opID: opID) }
+                guard let opID = viewModel.pendingActionCoordinator.connectionOperation?.opId else { return }
+                Task { await viewModel.pendingActionCoordinator.respondToConnectionOperation(move, env: env, opID: opID) }
             },
             onDismissConnection: {
-                guard let opID = viewModel.connectionOperation?.opId else { return }
-                viewModel.dismissConnectionOperation(opID: opID)
+                guard let opID = viewModel.pendingActionCoordinator.connectionOperation?.opId else { return }
+                viewModel.pendingActionCoordinator.dismissConnectionOperation(opID: opID)
             },
             executionModes: viewModel.hasSession || sessionStart == .starting || viewModel.selectedProfileName != newChatModeOwner?.activeProfileName ? [] : (newChatModeOwner?.newChatComposerExecutionModes ?? []),
             selectedExecutionMode: retained?.creationExecutionMode ?? newChatModeOwner?.selectedNewChatExecutionMode ?? .normal,
@@ -831,7 +831,7 @@ struct ChatView: View {
         withStreamEvents(withPromptLifecycle(chat))
             .modifier(
                 ChatDraftSyncModifier(
-                    pendingAttachments: viewModel.pendingAttachments,
+                    pendingAttachments: viewModel.attachmentCoordinator.composerAttachments,
                     composerSettings: currentComposerSettings,
                     voiceNote: viewModel.pendingVoiceDraft,
                     onAttachmentsChange: { syncDraftAttachments() },
@@ -870,18 +870,18 @@ struct ChatView: View {
     // `withLifecycle`'s modifiers in three functions: one chain of them all took the type checker seconds (TAL-2470).
     private func withPromptLifecycle(_ chat: some View) -> some View {
         chat
-        .onChange(of: viewModel.clarificationPrompt?.requestID, initial: true) { _, requestID in
+        .onChange(of: viewModel.pendingActionCoordinator.clarificationPrompt?.requestID, initial: true) { _, requestID in
             guard requestID != nil else { return }
             clarificationPanelHeight = 320
             dismissKeyboard()
         }
-        .onChange(of: viewModel.connectionOperation?.opId, initial: true) { _, opID in
+        .onChange(of: viewModel.pendingActionCoordinator.connectionOperation?.opId, initial: true) { _, opID in
             guard opID != nil else { return }
             clarificationPanelHeight = 320
             dismissKeyboard()
         }
         // An approval leaves the keyboard alone: its answer is a button, and the user may be typing a follow-up.
-        .onChange(of: viewModel.approvalPrompt?.id, initial: true) { _, approvalID in
+        .onChange(of: viewModel.pendingActionCoordinator.approvalPrompt?.id, initial: true) { _, approvalID in
             guard approvalID != nil else { return }
             clarificationPanelHeight = 320
         }
@@ -892,7 +892,7 @@ struct ChatView: View {
         .task(id: didCompleteInitialAppearance) {
             await handleInitialAppearanceTask()
         }
-        .task(id: viewModel.streamCoordinatorSessionID) { await viewModel.refreshPromptWithdrawal() }
+        .task(id: viewModel.streamCoordinatorSessionID) { await viewModel.pendingActionCoordinator.refreshWithdrawal() }
         // TAL-1484: the server's unread position moves only on these reports, so every visit makes one.
         .task(id: viewModel.hasReadServerTranscript && scenePhase == .active) {
             guard viewModel.hasReadServerTranscript, scenePhase == .active,
@@ -912,7 +912,7 @@ struct ChatView: View {
             // A banner's Allow, Deny or Reply answered this chat's prompt outside it (TAL-1469).
             .onReceive(NotificationCenter.default.publisher(for: .talariaSessionNotificationArrived)) { notification in
                 guard !(notification.object is SessionStartRefresh) else { return }
-                Task { await viewModel.refreshPendingPrompts() }
+                Task { await viewModel.pendingActionCoordinator.refreshPendingPrompts() }
             }
             .onChange(of: viewModel.activeStreamID) { endedStreamID, _ in
                 handleActiveStreamChange(endedStreamID: endedStreamID)
@@ -922,12 +922,12 @@ struct ChatView: View {
                 // message-count auto-follow racing it) lands without an animated jump (#289).
                 cacheFirstSnapUntil = Date().addingTimeInterval(0.35)
             }
-            .onChange(of: viewModel.isUploadingAttachment) { _, isUploading in
+            .onChange(of: viewModel.attachmentCoordinator.isUploadingAttachment) { _, isUploading in
                 if !isUploading {
                     applyInitialComposerFocusPolicyIfNeeded()
                 }
             }
-            .onChange(of: viewModel.uploadAttachmentErrorMessage) { _, newValue in
+            .onChange(of: viewModel.attachmentCoordinator.uploadAttachmentErrorMessage) { _, newValue in
                 if newValue == nil {
                     applyInitialComposerFocusPolicyIfNeeded()
                 }
@@ -994,7 +994,7 @@ struct ChatView: View {
                 }
                 Task {
                     await viewModel.reconnectStreamIfNeeded(modelContext: modelContext)
-                await viewModel.refreshPromptWithdrawal()
+                await viewModel.pendingActionCoordinator.refreshWithdrawal()
 
                     if viewModel.activeStreamID != nil {
                         handleActiveStreamChange()
@@ -1024,7 +1024,7 @@ struct ChatView: View {
     private var showsEmptyTranscript: Bool {
         // An unhydrated chat must not remove the stack's compose action while its messages load.
         !awaitsInitialTranscript
-            && !viewModel.hasMessages && viewModel.clarificationPrompt == nil && viewModel.activeStreamID == nil
+            && !viewModel.hasMessages && viewModel.pendingActionCoordinator.clarificationPrompt == nil && viewModel.activeStreamID == nil
     }
 
     private var chatWithToolbar: some View {
@@ -1362,7 +1362,7 @@ struct ChatView: View {
         Binding(get: { !viewModel.companionFocus.isHidden && !companionPageIsSuspended }, set: { shown in
             // Only a page the column suspended needs the column's room back; a hidden one shows beside it as it is.
             if shown, companionPageIsSuspended { splitFilesInspector?.resumeCompanionPage() }
-            viewModel.setCompanionPageHidden(!shown)
+            viewModel.companionFocus.isHidden = !shown
         })
     }
 
@@ -1717,10 +1717,10 @@ struct ChatView: View {
             presentedChat.overlay { talkBesideCover }.accessibilityHidden(talkHoldsBar)
         ).overlay { talkFullScreen })))
             .onChange(of: splitFilesInspector?.secondaryChat != nil) { wasOpen, isOpen in
-                if wasOpen && !isOpen { viewModel.setCompanionPageHidden(false) }
+                if wasOpen && !isOpen { viewModel.companionFocus.isHidden = false }
                 reportFilesInspector()
             }
-            .environment(\.retryPendingAttachment) { id in Task { await viewModel.retryAttachment(id: id) } }
+            .environment(\.retryPendingAttachment) { id in Task { await viewModel.attachmentCoordinator.retryPendingAttachment(id: id) } }
             .navigationDestination(item: $forkedSession) { session in
                 // A fork opens in the same column, so the same split view makes room for its Files.
                 ChatView(session: session, server: server, onAPIError: onAPIError,
@@ -1924,16 +1924,16 @@ struct ChatView: View {
             // TAL-887: the Agent's password-manager prompt; it closes when the server's queue moves on. One this viewer
             // cannot answer (TAL-1969) may also be closed here.
             .sheet(item: Binding(
-                get: { viewModel.vaultPrompt.flatMap { $0.id == closedVaultPromptID ? nil : $0 } },
-                set: { if $0 == nil, viewModel.vaultPrompt?.pending.vault?.canAnswer == false { closedVaultPromptID = viewModel.vaultPrompt?.id } }
+                get: { viewModel.pendingActionCoordinator.vaultPrompt.flatMap { $0.id == closedVaultPromptID ? nil : $0 } },
+                set: { if $0 == nil, viewModel.pendingActionCoordinator.vaultPrompt?.pending.vault?.canAnswer == false { closedVaultPromptID = viewModel.pendingActionCoordinator.vaultPrompt?.id } }
             )) { prompt in
                 if let vault = prompt.pending.vault {
                     VaultPromptSheet(
                         vault: vault,
-                        isResponding: viewModel.isRespondingToClarification,
-                        errorMessage: viewModel.clarificationErrorMessage,
+                        isResponding: viewModel.pendingActionCoordinator.isRespondingToClarification,
+                        errorMessage: viewModel.pendingActionCoordinator.clarificationErrorMessage,
                         onRespond: { values in
-                            Task { await viewModel.respondToVaultPrompt(values, promptID: prompt.id) }
+                            Task { await viewModel.pendingActionCoordinator.respondToVaultPrompt(values, promptID: prompt.id) }
                         },
                         onClose: { closedVaultPromptID = prompt.id }
                     )
@@ -2335,11 +2335,11 @@ struct ChatView: View {
                 ) {
                     showApprovalBypassOffConfirmation = true
                 }
-                .disabled(viewModel.isRespondingToApproval)
+                .disabled(viewModel.pendingActionCoordinator.isRespondingToApproval)
                 .accessibilityHint(String(localized: "Turn off approval bypass"))
                 .alert(String(localized: "Turn off approval bypass"), isPresented: $showApprovalBypassOffConfirmation) {
                     Button(String(localized: "Turn off approval bypass"), role: .destructive) {
-                        Task { await viewModel.disableApprovalBypassForCurrentSession() }
+                        Task { await viewModel.pendingActionCoordinator.disableApprovalBypassForCurrentSession() }
                     }
                     Button(String(localized: "Cancel"), role: .cancel) {}
                 }
@@ -2360,9 +2360,9 @@ struct ChatView: View {
     }
 
     private var visiblePromptWithdrawal: PromptWithdrawal? {
-        guard !viewModel.isSubmittingMessage, viewModel.approvalPrompt == nil,
-              viewModel.clarificationPrompt == nil, viewModel.vaultPrompt == nil else { return nil }
-        return viewModel.promptWithdrawal
+        guard !viewModel.isSubmittingMessage, viewModel.pendingActionCoordinator.approvalPrompt == nil,
+              viewModel.pendingActionCoordinator.clarificationPrompt == nil, viewModel.pendingActionCoordinator.vaultPrompt == nil else { return nil }
+        return viewModel.pendingActionCoordinator.withdrawal
     }
 
     private func promptWithdrawalText(_ withdrawal: PromptWithdrawal) -> String {
@@ -2378,14 +2378,14 @@ struct ChatView: View {
 
     /// TAL-2021: the approval the composer's question slot shows, unless it is collapsed into its chip.
     private var approvalContent: ApprovalRequestContent? {
-        guard isApprovalExpanded, let approvalPrompt = viewModel.approvalPrompt else { return nil }
+        guard isApprovalExpanded, let approvalPrompt = viewModel.pendingActionCoordinator.approvalPrompt else { return nil }
         return ApprovalRequestContent(
             prompt: approvalPrompt,
-            isResponding: viewModel.isRespondingToApproval,
-            errorMessage: viewModel.approvalErrorMessage,
+            isResponding: viewModel.pendingActionCoordinator.isRespondingToApproval,
+            errorMessage: viewModel.pendingActionCoordinator.approvalErrorMessage,
             onChoice: { choice in
                 Task {
-                    let didRespond = await viewModel.respondToApproval(choice)
+                    let didRespond = await viewModel.pendingActionCoordinator.respondToApproval(choice)
                     if didRespond {
                         ChatHaptics.approvalSubmitted(choice, isEnabled: isHapticsEnabled)
                     }
@@ -2393,7 +2393,7 @@ struct ChatView: View {
             },
             onSkipAll: {
                 Task {
-                    let didSkip = await viewModel.skipApprovalsForCurrentSession()
+                    let didSkip = await viewModel.pendingActionCoordinator.skipApprovalsForCurrentSession()
                     if didSkip {
                         ChatHaptics.approvalBypassEnabled(isEnabled: isHapticsEnabled)
                     }
@@ -2404,12 +2404,12 @@ struct ChatView: View {
     }
 
     private var isApprovalExpanded: Bool {
-        viewModel.approvalPrompt.map { $0.id != collapsedApprovalID } == true
+        viewModel.pendingActionCoordinator.approvalPrompt.map { $0.id != collapsedApprovalID } == true
     }
 
     /// A question takes the slot first, so the chip stands only for an approval the user folded away.
     private var showsApprovalChip: Bool {
-        viewModel.approvalPrompt != nil && !isApprovalExpanded && viewModel.clarificationPrompt == nil
+        viewModel.pendingActionCoordinator.approvalPrompt != nil && !isApprovalExpanded && viewModel.pendingActionCoordinator.clarificationPrompt == nil
     }
 
     private var approvalChip: some View {
@@ -2577,7 +2577,7 @@ struct ChatView: View {
                 streamingAssistantMessageID: viewModel.streamingAssistantMessageID,
                 liveTokensPerSecond: viewModel.liveTokensPerSecond,
                 showsRunStateCheck: viewModel.showsRunStateCheck,
-                clarificationPrompt: viewModel.clarificationPrompt,
+                clarificationPrompt: viewModel.pendingActionCoordinator.clarificationPrompt,
                 showsThinkingAndToolCards: chat.showsThinkingAndToolCards,
                 shouldFollowLatestMessage: chat.shouldFollowLatestMessage,
                 isDisclosureSettling: chat.isDisclosureSettling,
@@ -2593,7 +2593,7 @@ struct ChatView: View {
                 scrollToBottomRequest: chat.scrollToBottomRequest,
                 followReplayRequest: chat.followReplayRequest,
                 assistantName: viewModel.assistantName,
-                localAttachmentPreviews: viewModel.localAttachmentPreviews,
+                localAttachmentPreviews: viewModel.attachmentCoordinator.localAttachmentPreviews,
                 listeningMessageID: viewModel.listeningMessageID,
                 isViewingCachedData: viewModel.isViewingCachedData,
                 isSessionReadOnly: viewModel.isSessionReadOnly,
@@ -2604,16 +2604,16 @@ struct ChatView: View {
                 isEditingMessage: viewModel.isEditingMessage,
                 isForkingMessage: viewModel.isForkingMessage,
                 loadAttachmentImage: { path in
-                    await viewModel.attachmentImageData(path: path)
+                    await viewModel.attachmentCoordinator.attachmentImageData(path: path)
                 },
                 loadAttachmentData: { path in
                     await viewModel.attachmentRawData(path: path)
                 },
                 loadTranscriptMediaImage: { reference in
-                    await viewModel.transcriptMediaThumbnailData(for: reference)
+                    await viewModel.attachmentCoordinator.transcriptMediaThumbnailData(for: reference)
                 },
                 loadTranscriptMediaData: { reference in
-                    await viewModel.transcriptMediaData(for: reference)
+                    await viewModel.attachmentCoordinator.transcriptMediaData(for: reference)
                 },
                 transcriptMediaCacheNamespace: chat.transcriptMediaCacheNamespace,
                 actionContext: { message, visibleIndex in
@@ -2761,8 +2761,8 @@ struct ChatView: View {
                 .transcriptLinks(perform: chat.handleTranscriptLink)
                 .environment(\.chatTranscriptMedia, ChatTranscriptMedia(
                     cacheNamespace: chat.transcriptMediaCacheNamespace,
-                    loadImage: { reference in await viewModel.transcriptMediaThumbnailData(for: reference) },
-                    loadData: { reference in await viewModel.transcriptMediaData(for: reference) },
+                    loadImage: { reference in await viewModel.attachmentCoordinator.transcriptMediaThumbnailData(for: reference) },
+                    loadData: { reference in await viewModel.attachmentCoordinator.transcriptMediaData(for: reference) },
                     preview: { reference in chat.transcriptMediaPreviewItem = TranscriptMediaPreviewItem(reference: reference) },
                     htmlPreviewURL: { viewModel.client.transcriptHTMLPreviewURL(for: $0) }
                 ))
@@ -2885,10 +2885,10 @@ struct ChatView: View {
             hasMessages: viewModel.hasMessages,
             isFocused: composerIsFocused,
             hasDraft: false,
-            hasPendingAttachments: !viewModel.pendingAttachments.isEmpty,
+            hasPendingAttachments: !viewModel.attachmentCoordinator.composerAttachments.isEmpty,
             isLoadingComposerConfiguration: viewModel.isLoadingComposerConfiguration,
             isBusyOrUnavailable: isComposerBusyOrUnavailable,
-            requiresExpandedPresentation: composerRequiresExpandedPresentation || viewModel.clarificationPrompt != nil || viewModel.connectionOperation != nil
+            requiresExpandedPresentation: composerRequiresExpandedPresentation || viewModel.pendingActionCoordinator.clarificationPrompt != nil || viewModel.pendingActionCoordinator.connectionOperation != nil
         )
     }
 
@@ -2905,13 +2905,13 @@ struct ChatView: View {
         viewModel.isViewingCachedData
             || viewModel.isSubmittingMessage
             || viewModel.isCompressingSession
-            || viewModel.isUploadingAttachment
+            || viewModel.attachmentCoordinator.isUploadingAttachment
             || viewModel.isUpdatingComposerConfiguration
             || viewModel.isCancellingStream
             || viewModel.sendErrorMessage != nil
             || viewModel.streamWarningMessage != nil
             || viewModel.composerConfigurationErrorMessage != nil
-            || viewModel.uploadAttachmentErrorMessage != nil
+            || viewModel.attachmentCoordinator.uploadAttachmentErrorMessage != nil
     }
 
     private var activeRunStatusPresentation: ChatActiveRunStatusPresentation? {
@@ -2936,7 +2936,7 @@ struct ChatView: View {
     }
 
     private var showsApprovalBypassStatus: Bool {
-        viewModel.isSessionApprovalBypassEnabled && viewModel.approvalPrompt == nil
+        viewModel.isSessionApprovalBypassEnabled && viewModel.pendingActionCoordinator.approvalPrompt == nil
     }
 
     private var goalChipPresentation: SessionGoalChipPresentation? {
@@ -3104,7 +3104,7 @@ struct ChatView: View {
                     isRestoringDraftAttachments = true
                 }
                 await beginSessionWork()
-                await viewModel.uploadStagedAttachments()
+                await viewModel.attachmentCoordinator.uploadStagedAttachments()
                 guard !Task.isCancelled, generation == sessionStartGeneration else { return false }
                 if let settings = pendingCreationSettings {
                     await viewModel.restoreDraftSettings(settings,
@@ -3118,9 +3118,9 @@ struct ChatView: View {
                     pendingCreationSettings = nil
                     pendingCreationInteractionGeneration = nil
                 }
-                let importFailure = initialAttachments.isEmpty && (viewModel.sessionStartupAttachments + viewModel.pendingAttachments).allSatisfy(\.isReadyToSend) ? nil
+                let importFailure = initialAttachments.isEmpty && (viewModel.attachmentCoordinator.sessionStartupAttachments + viewModel.attachmentCoordinator.composerAttachments).allSatisfy(\.isReadyToSend) ? nil
                     : String(localized: "Couldn't upload every attachment. Retry before sending.")
-                if viewModel.uploadAttachmentErrorMessage != nil {
+                if viewModel.attachmentCoordinator.uploadAttachmentErrorMessage != nil {
                     // The composer's status line shows the upload error.
                     failSessionStart()
                     return false
@@ -3299,13 +3299,13 @@ struct ChatView: View {
     }
 
     private func submitClarification(_ response: String? = nil, promptID: String) async {
-        guard viewModel.clarificationPrompt?.id == promptID,
+        guard viewModel.pendingActionCoordinator.clarificationPrompt?.id == promptID,
               !viewModel.isViewingCachedData, !viewModel.isComposerReadOnly else { return }
         let didRespond: Bool
         if let response {
-            didRespond = await viewModel.respondToClarification(response)
+            didRespond = await viewModel.pendingActionCoordinator.respondToClarification(response)
         } else {
-            didRespond = await viewModel.submitClarificationDraft(promptID: promptID)
+            didRespond = await viewModel.pendingActionCoordinator.submitClarificationDraft(promptID: promptID)
         }
         if didRespond {
             ChatHaptics.clarificationSubmitted(isEnabled: isHapticsEnabled)
@@ -3316,7 +3316,7 @@ struct ChatView: View {
     /// as that slash command. During a reply it sends with `behavior` (Ctrl+Return's alternate or the menu's
     /// choice), or else the stored setting; a chosen behavior sends a slash-led draft as text rather than running it.
     private func sendDraftMessage(as command: String? = nil, behavior: StreamingSendBehavior? = nil) async {
-        guard viewModel.clarificationPrompt == nil, !viewModel.isSubmittingMessage else { return }
+        guard viewModel.pendingActionCoordinator.clarificationPrompt == nil, !viewModel.isSubmittingMessage else { return }
         let submittedDraft = draftMessage
         let submittedDraftRevision = draftRevision
         let submissionGeneration = sessionStartGeneration
@@ -3421,7 +3421,7 @@ struct ChatView: View {
     }
 
     private func sendVoiceNote(audioData: Data, filename: String) async {
-        guard viewModel.clarificationPrompt == nil else { return }
+        guard viewModel.pendingActionCoordinator.clarificationPrompt == nil else { return }
         prepareTranscriptForExplicitSend()
         let generation = sessionStartGeneration
 
@@ -3490,7 +3490,7 @@ struct ChatView: View {
         guard !viewModel.isSubmittingMessage else { return false }
         let message = pendingSlash?.messageForIdleSend ?? submittedDraft
         guard !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            || !viewModel.pendingAttachments.isEmpty
+            || !viewModel.attachmentCoordinator.composerAttachments.isEmpty
         else {
             return false
         }
@@ -3501,7 +3501,7 @@ struct ChatView: View {
         // draft's whole record set. A record that is not staged — awaiting a
         // re-upload retry, or not yet reached by an in-flight restore — was
         // never carried by this send, so its durable copy must survive.
-        let stagedIDs = Set(viewModel.pendingAttachments.map(\.id))
+        let stagedIDs = Set(viewModel.attachmentCoordinator.composerAttachments.map(\.id))
         pendingSubmissionAttachmentIDs = stagedIDs
         syncDraftAttachments()
         let submittedRecords = lastSyncedDraftAttachments
@@ -3536,7 +3536,7 @@ struct ChatView: View {
             modelContext: modelContext,
             waitForSession: waitForSession,
             sessionAttachments: {
-                let files = (viewModel.sessionStartupAttachments + viewModel.pendingAttachments).filter {
+                let files = (viewModel.attachmentCoordinator.sessionStartupAttachments + viewModel.attachmentCoordinator.composerAttachments).filter {
                     restoredIDs.contains($0.id) || initialImportedAttachmentIDs.contains($0.id)
                 }
                 sessionFileIDs = Set(files.map(\.id))
@@ -3720,7 +3720,7 @@ struct ChatView: View {
 
     /// The open question's answer, read by the composer while it shows; its edits go through `editComposerDraft`.
     private var clarificationDraftBinding: Binding<String> {
-        Binding(get: { viewModel.clarificationDraftResponse }, set: { _ in })
+        Binding(get: { viewModel.pendingActionCoordinator.clarificationDraftResponse }, set: { _ in })
     }
 
     private func editComposerDraft(
@@ -3729,10 +3729,10 @@ struct ChatView: View {
         modelPreferences: SettingsModelPickerViewModel?
     ) {
         // UIKit and voice callbacks can outlive the input they belong to.
-        guard promptID == viewModel.clarificationPrompt?.id else { return }
+        guard promptID == viewModel.pendingActionCoordinator.clarificationPrompt?.id else { return }
         viewModel.clearComposerErrors(modelPreferences: modelPreferences)
         if let promptID {
-            viewModel.setClarificationDraftResponse(newValue, promptID: promptID)
+            viewModel.pendingActionCoordinator.setClarificationDraftResponse(newValue, promptID: promptID)
             draftWriteRevision &+= 1
         } else {
             draftMessage = newValue
@@ -3827,10 +3827,10 @@ struct ChatView: View {
                 continue
             }
 
-            let uploaded = await viewModel.reuploadDraftAttachment(record, data: data)
+            let uploaded = await viewModel.attachmentCoordinator.reuploadDraftAttachment(data: data, draftAttachment: record)
             guard lastSyncedDraftAttachments.contains(where: { $0.id == record.id }) else { continue }
             // A visible failed row already owns its durable copy and retry action.
-            if uploaded == nil, !viewModel.pendingAttachments.contains(where: { $0.id == record.id }) {
+            if uploaded == nil, !viewModel.attachmentCoordinator.composerAttachments.contains(where: { $0.id == record.id }) {
                 pendingRetry.append(record)
             }
         }
@@ -3845,7 +3845,7 @@ struct ChatView: View {
         // say, and its view is going away regardless.
         guard !wasCancelled else { return }
         if !pendingRetry.isEmpty || unrecoverableCount > 0 {
-            viewModel.setUploadAttachmentError(
+            viewModel.attachmentCoordinator.setUploadAttachmentError(
                 draftRestoreFailureMessage(retryCount: pendingRetry.count, droppedCount: unrecoverableCount)
             )
         }
@@ -3875,7 +3875,7 @@ struct ChatView: View {
         // Only records backed by a durable copy are persisted. Without one the
         // record could never be restored, and keeping it would hold the draft
         // alive just to report the attachment as lost on the next open.
-        let pendingRecords = viewModel.pendingAttachments
+        let pendingRecords = viewModel.attachmentCoordinator.composerAttachments
             .map(ChatDraftAttachment.init(pending:))
             .filter { $0.file != nil }
         let retryRecords = draftAttachmentsPendingRetry.filter { retry in
@@ -3947,7 +3947,7 @@ struct ChatView: View {
     }
 
     private func cancelStream() async {
-        guard viewModel.clarificationPrompt == nil else { return }
+        guard viewModel.pendingActionCoordinator.clarificationPrompt == nil else { return }
         let didCancel = await viewModel.cancelActiveStream()
         if didCancel {
             ChatHaptics.streamCancelled(isEnabled: isHapticsEnabled)
@@ -3978,7 +3978,7 @@ struct ChatView: View {
     }
 
     private func handleProfileSelection(_ profile: ProfileSummary) {
-        guard viewModel.clarificationPrompt == nil else { return }
+        guard viewModel.pendingActionCoordinator.clarificationPrompt == nil else { return }
         viewModel.markComposerConfigurationInteraction()
         if viewModel.isSelectedProfile(profile) {
             return
@@ -4024,7 +4024,7 @@ struct ChatView: View {
         onStaged: (Int, PendingAttachment) -> Void = { _, _ in },
         load: @MainActor (Item) async throws -> (data: Data, filename: String, preview: Data?)
     ) async {
-        guard viewModel.clarificationPrompt == nil else { return }
+        guard viewModel.pendingActionCoordinator.clarificationPrompt == nil else { return }
         let context = viewModel.attachmentStagingContext
         stagingAttachmentBatches += 1
         defer { stagingAttachmentBatches -= 1 }
@@ -4034,29 +4034,29 @@ struct ChatView: View {
             do {
                 let file = try await load(item)
                 guard !Task.isCancelled, context == viewModel.attachmentStagingContext else { return }
-                if let attachment = await viewModel.stageAttachment(data: file.data, filename: file.filename, previewData: file.preview) {
+                if let attachment = await viewModel.attachmentCoordinator.stageAttachment(data: file.data, filename: file.filename, previewData: file.preview) {
                     ids.append(attachment.id)
                     onStaged(index, attachment)
                 }
-            } catch { viewModel.setUploadAttachmentError(error.localizedDescription) }
+            } catch { viewModel.attachmentCoordinator.setUploadAttachmentError(error.localizedDescription) }
         }
         guard context == viewModel.attachmentStagingContext else { return }
-        await viewModel.uploadStagedAttachments(ids: ids)
+        await viewModel.attachmentCoordinator.uploadStagedAttachments(ids: ids)
     }
 
     private func uploadInitialAttachmentsIfNeeded() async {
         // Once staged, imports live in the coordinator rather than the raw import buffer.
         // Startup Retry must reuse that durable owner and its sequential upload drain.
-        let failedImports = viewModel.pendingAttachments.filter {
+        let failedImports = viewModel.attachmentCoordinator.composerAttachments.filter {
             guard initialImportedAttachmentIDs.contains($0.id), case .failed = $0.uploadPhase else { return false }
             return true
         }
         for attachment in failedImports {
             guard !Task.isCancelled else { return }
-            await viewModel.retryAttachment(id: attachment.id)
+            await viewModel.attachmentCoordinator.retryPendingAttachment(id: attachment.id)
         }
         guard !didUploadInitialAttachments, !initialAttachments.isEmpty else { return }
-        viewModel.setUploadAttachmentError(nil)
+        viewModel.attachmentCoordinator.setUploadAttachmentError(nil)
         let imports = initialAttachments
         var stagedIndices = Set<Int>()
         await stageAttachments(imports, onStaged: { index, attachment in
@@ -4098,13 +4098,13 @@ struct ChatView: View {
     }
 
     private func handlePastedFileProviders(_ providers: [NSItemProvider]) async {
-        guard viewModel.clarificationPrompt == nil else { return }
+        guard viewModel.pendingActionCoordinator.clarificationPrompt == nil else { return }
         let fileProviders = providers.filter {
             $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier)
         }
 
         guard !fileProviders.isEmpty else {
-            viewModel.setUploadAttachmentError(String(localized: "Paste a copied file to attach it."))
+            viewModel.attachmentCoordinator.setUploadAttachmentError(String(localized: "Paste a copied file to attach it."))
             return
         }
 
@@ -4115,13 +4115,13 @@ struct ChatView: View {
     }
 
     private func handlePastedImageProviders(_ providers: [NSItemProvider]) async {
-        guard viewModel.clarificationPrompt == nil else { return }
+        guard viewModel.pendingActionCoordinator.clarificationPrompt == nil else { return }
         let imageProviders = providers.filter {
             $0.hasItemConformingToTypeIdentifier(UTType.image.identifier)
         }
 
         guard !imageProviders.isEmpty else {
-            viewModel.setUploadAttachmentError(String(localized: "Paste a copied image to attach it."))
+            viewModel.attachmentCoordinator.setUploadAttachmentError(String(localized: "Paste a copied image to attach it."))
             return
         }
 
@@ -4150,9 +4150,9 @@ struct ChatView: View {
     }
 
     private func handlePastedImages(_ images: [UIImage]) async {
-        guard viewModel.clarificationPrompt == nil else { return }
+        guard viewModel.pendingActionCoordinator.clarificationPrompt == nil else { return }
         guard !images.isEmpty else {
-            viewModel.setUploadAttachmentError(String(localized: "Paste a copied image to attach it."))
+            viewModel.attachmentCoordinator.setUploadAttachmentError(String(localized: "Paste a copied image to attach it."))
             return
         }
 
@@ -4211,11 +4211,11 @@ struct ChatView: View {
     }
 
     private func handlePastedFileURLs(_ urls: [URL]) async {
-        guard viewModel.clarificationPrompt == nil else { return }
+        guard viewModel.pendingActionCoordinator.clarificationPrompt == nil else { return }
         let fileURLs = urls.filter(\.isFileURL)
 
         guard !fileURLs.isEmpty else {
-            viewModel.setUploadAttachmentError(String(localized: "Paste a copied file to attach it."))
+            viewModel.attachmentCoordinator.setUploadAttachmentError(String(localized: "Paste a copied file to attach it."))
             return
         }
 
@@ -4356,7 +4356,7 @@ struct ChatView: View {
             viewModel.refreshListenPlaybackProgressAfterSceneActivation()
             endResponseCompletionBackgroundTask()
             // Back from an authorization link: the owner looks now, not at its next tick.
-            Task { await viewModel.wakeConnectionOperation() }
+            Task { await viewModel.pendingActionCoordinator.wakeConnectionOperation() }
             Task {
                 await viewModel.reconnectStreamIfNeeded(modelContext: modelContext)
                 if completionAcknowledger.viewedThrough != nil {
@@ -4584,8 +4584,8 @@ struct ChatView: View {
 
     private var canFocusComposer: Bool {
         !viewModel.isViewingCachedData
-            && !viewModel.isUploadingAttachment
-            && viewModel.uploadAttachmentErrorMessage == nil
+            && !viewModel.attachmentCoordinator.isUploadingAttachment
+            && viewModel.attachmentCoordinator.uploadAttachmentErrorMessage == nil
     }
 
     private func handleInitialAppearanceCompletion() {
@@ -4598,7 +4598,7 @@ struct ChatView: View {
         guard !didApplyInitialComposerFocusPolicy else { return }
         guard didCompleteInitialAppearance, isInitialComposerFocusContentReady else { return }
 
-        if viewModel.clarificationPrompt != nil || !viewModel.messages.isEmpty {
+        if viewModel.pendingActionCoordinator.clarificationPrompt != nil || !viewModel.messages.isEmpty {
             didApplyInitialComposerFocusPolicy = true
             return
         }
@@ -4624,11 +4624,11 @@ struct ChatView: View {
 
     private func requestComposerFocusIfPossible() {
         guard canFocusComposer else { return }
-        let promptID = viewModel.clarificationPrompt?.id
+        let promptID = viewModel.pendingActionCoordinator.clarificationPrompt?.id
 
         Task { @MainActor in
             await Task.yield()
-            guard canFocusComposer, viewModel.clarificationPrompt?.id == promptID else { return }
+            guard canFocusComposer, viewModel.pendingActionCoordinator.clarificationPrompt?.id == promptID else { return }
             composerIsFocused = true
         }
     }

@@ -31,7 +31,7 @@ final class ChatCompanionFocusTests: XCTestCase {
         XCTAssertEqual(chat.companionFocus.path, "Sources/Demo/Gamma.swift")
         XCTAssertFalse(chat.companionFocus.isFollowing)
 
-        chat.followCompanionFocus()
+        chat.companionFocus.resumeFollowing()
         XCTAssertEqual(chat.companionFocus.path, "Sources/Demo/Beta.swift")
         XCTAssertTrue(chat.companionFocus.isFollowing)
     }
@@ -128,7 +128,7 @@ final class ChatCompanionFocusTests: XCTestCase {
         let chat = try makeChat()
         chat.streamCoordinatorAppendToolCall(try frame("tool_a"))
         chat.pinCompanionFile("Sources/Demo/Gamma.swift")
-        chat.showCompanionBrowser(at: "Sources")
+        chat.companionFocus.browserPath = "Sources"
 
         let rebuilt = try makeChat()
         XCTAssertEqual(rebuilt.companionFocus.path, "Sources/Demo/Gamma.swift")
@@ -141,12 +141,12 @@ final class ChatCompanionFocusTests: XCTestCase {
         let chat = try makeChat()
         chat.streamCoordinatorAppendToolCall(try frame("tool_a"))
         XCTAssertFalse(chat.companionFocus.isHidden)
-        chat.setCompanionPageHidden(true)
+        chat.companionFocus.isHidden = true
         chat.streamCoordinatorAppendToolCall(try frame("tool_b"))
         XCTAssertTrue(chat.companionFocus.isHidden, "A new file reopened the page")
         XCTAssertTrue(try makeChat().companionFocus.isHidden, "The rebuilt chat showed the hidden page")
 
-        chat.setCompanionPageHidden(false)
+        chat.companionFocus.isHidden = false
         XCTAssertFalse(try makeChat().companionFocus.isHidden)
     }
 

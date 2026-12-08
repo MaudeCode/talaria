@@ -179,7 +179,7 @@ final class DuoFoldHostedTests: XCTestCase {
         let viewModel = fixtureChat(in: chats).viewModel
         let stream = try XCTUnwrap(viewModel.activeStreamID, "The run never started its stream")
         try await typeIntoComposer("Tent rotation draft", in: window)
-        let staged = await viewModel.stageAttachment(data: Data("Tent notes".utf8), filename: "tent-notes.txt")
+        let staged = await viewModel.attachmentCoordinator.stageAttachment(data: Data("Tent notes".utf8), filename: "tent-notes.txt")
         let file = try XCTUnwrap(staged, "The file was not staged")
         _ = try await requireElement(in: window, label: "Open attachment tent-notes.txt")
         _ = await awaitRenderedQuiet(in: window) { self.chatRequests() }
@@ -192,7 +192,7 @@ final class DuoFoldHostedTests: XCTestCase {
             _ = await awaitRenderedQuiet(in: window) { self.chatRequests() }
             XCTAssertTrue(fixtureChat(in: chats).viewModel === viewModel, "\(moment) replaced the chat's view model")
             XCTAssertEqual(composerDraftText(in: window), "Tent rotation draft", "\(moment) lost the draft")
-            XCTAssertEqual(viewModel.pendingAttachments.map(\.id), [file.id], "\(moment) lost the staged file")
+            XCTAssertEqual(viewModel.attachmentCoordinator.composerAttachments.map(\.id), [file.id], "\(moment) lost the staged file")
             _ = try await requireElement(in: window, label: "Open attachment tent-notes.txt", "\(moment) hid the staged file")
             _ = try await requireElement(in: window, label: "Waiting for control input.", "\(moment) lost the running response")
             XCTAssertEqual(viewModel.activeStreamID, stream, "\(moment) started another stream")

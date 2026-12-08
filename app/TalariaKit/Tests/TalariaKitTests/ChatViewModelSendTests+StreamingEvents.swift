@@ -840,7 +840,7 @@ extension ChatViewModelSendTests {
         """)
         streamClient.emit(.done(DoneStreamEvent(session: completedSession)))
 
-        XCTAssertNil(viewModel.approvalPrompt)
+        XCTAssertNil(viewModel.pendingActionCoordinator.approvalPrompt)
         XCTAssertNil(viewModel.activeStreamID)
         XCTAssertEqual(viewModel.displayTitle, "Approval test")
         XCTAssertEqual(viewModel.messages.compactMap(\.content), [
@@ -1046,8 +1046,8 @@ extension ChatViewModelSendTests {
         ))
 
         XCTAssertNil(viewModel.activeStreamID)
-        XCTAssertEqual(viewModel.promptWithdrawal?.kind, .clarify)
-        XCTAssertEqual(viewModel.promptWithdrawal?.reason, .shutdown)
+        XCTAssertEqual(viewModel.pendingActionCoordinator.withdrawal?.kind, .clarify)
+        XCTAssertEqual(viewModel.pendingActionCoordinator.withdrawal?.reason, .shutdown)
     }
 
 }

@@ -43,19 +43,19 @@ protocol ChatPendingActionCoordinatorDelegate: AnyObject {
 
 @MainActor
 @Observable
-final class ChatPendingActionCoordinator {
+public final class ChatPendingActionCoordinator {
     private var withdrawalBySession: [String: PromptWithdrawal] = [:]
-    var withdrawal: PromptWithdrawal? {
+    public var withdrawal: PromptWithdrawal? {
         guard let sessionID = delegate?.pendingActionSessionID else { return nil }
         return withdrawalBySession[sessionID]
     }
 
-    private(set) var approvalPrompt: ApprovalPromptState?
-    private(set) var isRespondingToApproval = false
-    private(set) var approvalErrorMessage: String?
+    public private(set) var approvalPrompt: ApprovalPromptState?
+    public private(set) var isRespondingToApproval = false
+    public private(set) var approvalErrorMessage: String?
     private(set) var isSessionApprovalBypassEnabled = false
 
-    private(set) var clarificationPrompt: ClarificationPromptState? {
+    public private(set) var clarificationPrompt: ClarificationPromptState? {
         didSet {
             if oldValue?.requestID != clarificationPrompt?.requestID {
                 clarificationUpdateRevision &+= 1
@@ -70,12 +70,12 @@ final class ChatPendingActionCoordinator {
             }
         }
     }
-    private(set) var clarificationDraftResponse = ""
-    private(set) var clarificationSelectedChoices: [String] = []
+    public private(set) var clarificationDraftResponse = ""
+    public private(set) var clarificationSelectedChoices: [String] = []
     private var clarificationAnswers: [String: JSONValue] = [:]
     private var clarificationQuestionDrafts: [String: (text: String, choices: [String])] = [:]
 
-    func selectClarificationStep(_ index: Int, promptID: String) {
+    public func selectClarificationStep(_ index: Int, promptID: String) {
         guard let prompt = clarificationPrompt, prompt.id == promptID,
               prompt.sessionID == delegate?.pendingActionSessionID,
               !isRespondingToClarification,
@@ -99,7 +99,7 @@ final class ChatPendingActionCoordinator {
         }
     }
 
-    func toggleClarificationChoice(_ choice: String, promptID: String) {
+    public func toggleClarificationChoice(_ choice: String, promptID: String) {
         guard let prompt = clarificationPrompt, prompt.id == promptID,
               prompt.isMultiSelect, prompt.choices.contains(choice),
               prompt.sessionID == delegate?.pendingActionSessionID,
@@ -111,22 +111,22 @@ final class ChatPendingActionCoordinator {
         }
     }
 
-    func setClarificationDraftResponse(_ text: String, promptID: String) {
+    public func setClarificationDraftResponse(_ text: String, promptID: String) {
         guard clarificationPrompt?.id == promptID,
               clarificationPrompt?.sessionID == delegate?.pendingActionSessionID,
               !isRespondingToClarification else { return }
         clarificationDraftResponse = text
     }
 
-    func submitClarificationDraft(promptID: String) async -> Bool {
+    public func submitClarificationDraft(promptID: String) async -> Bool {
         guard clarificationPrompt?.id == promptID else { return false }
         return await respondToClarification(clarificationDraftResponse)
     }
 
-    private(set) var isRespondingToClarification = false
-    private(set) var clarificationErrorMessage: String?
+    public private(set) var isRespondingToClarification = false
+    public private(set) var clarificationErrorMessage: String?
     /// A clarify-queue head that is the Agent's password-manager prompt (TAL-887): its own sheet, never the composer.
-    private(set) var vaultPrompt: ClarificationPromptState? {
+    public private(set) var vaultPrompt: ClarificationPromptState? {
         didSet { if oldValue?.id != vaultPrompt?.id { clarificationErrorMessage = nil } }
     }
 
@@ -189,7 +189,7 @@ final class ChatPendingActionCoordinator {
     }
 
     @discardableResult
-    func respondToApproval(_ choice: ApprovalChoice) async -> Bool {
+    public func respondToApproval(_ choice: ApprovalChoice) async -> Bool {
         guard let prompt = approvalPrompt,
               prompt.sessionID == delegate?.pendingActionSessionID
         else { return false }
@@ -244,7 +244,7 @@ final class ChatPendingActionCoordinator {
     }
 
     @discardableResult
-    func skipApprovalsForCurrentSession() async -> Bool {
+    public func skipApprovalsForCurrentSession() async -> Bool {
         guard let prompt = approvalPrompt,
               prompt.sessionID == delegate?.pendingActionSessionID
         else { return false }
@@ -267,7 +267,8 @@ final class ChatPendingActionCoordinator {
         }
     }
 
-    func disableApprovalBypassForCurrentSession() async -> Bool {
+    @discardableResult
+    public func disableApprovalBypassForCurrentSession() async -> Bool {
         guard isSessionApprovalBypassEnabled, !isRespondingToApproval,
               let sessionID = delegate?.pendingActionSessionID else { return false }
         isRespondingToApproval = true
@@ -291,7 +292,7 @@ final class ChatPendingActionCoordinator {
         }
     }
 
-    func refreshPendingPrompts() async {
+    public func refreshPendingPrompts() async {
         guard let sessionID = delegate?.pendingActionSessionID else { return }
         await refreshApprovalPending(sessionID: sessionID)
         await refreshClarificationPending(sessionID: sessionID)
@@ -303,7 +304,7 @@ final class ChatPendingActionCoordinator {
         withdrawalBySession[sessionID] = nil
     }
 
-    func refreshWithdrawal() async {
+    public func refreshWithdrawal() async {
         guard let sessionID = delegate?.pendingActionSessionID else { return }
         let approvalRevision = approvalUpdateRevision
         let clarifyRevision = clarificationUpdateRevision
@@ -344,7 +345,7 @@ final class ChatPendingActionCoordinator {
     }
 
     @discardableResult
-    func respondToClarification(_ responseText: String) async -> Bool {
+    public func respondToClarification(_ responseText: String) async -> Bool {
         guard !isRespondingToClarification,
               let prompt = clarificationPrompt,
               prompt.sessionID == delegate?.pendingActionSessionID
@@ -415,7 +416,7 @@ final class ChatPendingActionCoordinator {
     /// Answers a vault prompt with the typed `values` keyed by field, or declines it with `nil`. The values pass
     /// straight to the server; nothing here keeps them.
     @discardableResult
-    func respondToVaultPrompt(_ values: [String: String]?, promptID: String) async -> Bool {
+    public func respondToVaultPrompt(_ values: [String: String]?, promptID: String) async -> Bool {
         guard !isRespondingToClarification,
               let prompt = vaultPrompt, prompt.id == promptID,
               prompt.sessionID == delegate?.pendingActionSessionID
@@ -701,13 +702,13 @@ final class ChatPendingActionCoordinator {
 /// answer by the operation it named, and only a read decides a lost answer: it is never sent again.
 extension ChatPendingActionCoordinator {
     /// What the chat shows: the server's view with this user's own answers on top. Nil once Continue took the card away.
-    var connectionOperation: ConnectorOperationView? {
+    public var connectionOperation: ConnectorOperationView? {
         guard let connection, connection.sessionID == delegate?.pendingActionSessionID, !connection.isContinuing else { return nil }
         return connection.displayed
     }
 
-    var connectionRunningTargets: Set<String> { visibleConnection?.runningTargets ?? [] }
-    var connectionErrorMessage: String? { visibleConnection?.errorMessage }
+    public var connectionRunningTargets: Set<String> { visibleConnection?.runningTargets ?? [] }
+    public var connectionErrorMessage: String? { visibleConnection?.errorMessage }
 
     private var visibleConnection: ConnectionOperationState? {
         connection?.sessionID == delegate?.pendingActionSessionID ? connection : nil
@@ -731,7 +732,7 @@ extension ChatPendingActionCoordinator {
         }
     }
 
-    func respondToConnectionOperation(_ move: ConnectorOperationMove, env: [String: String]?, opID: String) async {
+    public func respondToConnectionOperation(_ move: ConnectorOperationMove, env: [String: String]? = nil, opID: String) async {
         guard var state = visibleConnection, state.confirmed.opId == opID, state.offers(move) else { return }
         let owner = state.confirmed.owner
         state.inFlight.insert(move)
@@ -781,7 +782,7 @@ extension ChatPendingActionCoordinator {
     }
 
     /// Back from an authorization link: the owner looks now, not at its next tick. The poll covers a failure.
-    func wakeConnectionOperation() async {
+    public func wakeConnectionOperation() async {
         guard let state = visibleConnection, state.confirmed.canWake, !state.confirmed.settled else { return }
         let changes = connectionChangeCount
         do {
@@ -796,7 +797,7 @@ extension ChatPendingActionCoordinator {
     }
 
     /// Closes a settled operation's result. A later frame of it stays closed.
-    func dismissConnectionOperation(opID: String) {
+    public func dismissConnectionOperation(opID: String) {
         guard let state = visibleConnection, state.confirmed.opId == opID, state.confirmed.settled else { return }
         dismissedConnectionOpID = opID
         closeConnection()

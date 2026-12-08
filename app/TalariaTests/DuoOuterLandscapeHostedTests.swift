@@ -226,7 +226,7 @@ final class DuoOuterLandscapeHostedTests: XCTestCase {
         XCTAssertTrue(["Attach File", "Photos"].allSatisfy { title in
             sources.contains { $0.title == title && !$0.attributes.contains(.disabled) }
         }, "Attachment sources: \(sources.map(\.title))")
-        let staged = await model.stageAttachment(data: Data("Tent notes".utf8), filename: "tent-notes.txt")
+        let staged = await model.attachmentCoordinator.stageAttachment(data: Data("Tent notes".utf8), filename: "tent-notes.txt")
         XCTAssertNotNil(staged)
         try await assertWithin(usable, "Open attachment tent-notes.txt", in: window, "Staged file")
         try await assertWithin(usable, "Remove attachment tent-notes.txt", in: window, "Staged file")
