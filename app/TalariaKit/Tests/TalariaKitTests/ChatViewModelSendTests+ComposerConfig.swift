@@ -292,55 +292,51 @@ extension ChatViewModelSendTests {
     func testComposerConfigurationReloadDoesNotOverwriteConcurrentWorkspaceSelection() async throws {
         let initialWorkspace = "/tmp/workspace"
         let selectedWorkspace = "/tmp/selected-workspace"
-        let firstProfilesStarted = expectation(description: "first profiles request started")
-        let releaseFirstProfiles = DispatchSemaphore(value: 0)
+        let host = "composer-config-concurrent-workspace-\(UUID().uuidString.lowercased()).test"
+        let heldFirstProfiles = DeferredRequests()
+        let heldWorkspaceUpdates = DeferredRequests()
         let profileRequests = LockedCounter()
-        var didReleaseFirstProfiles = false
-        func releaseProfilesIfNeeded() {
-            guard !didReleaseFirstProfiles else { return }
-            didReleaseFirstProfiles = true
-            releaseFirstProfiles.signal()
+        let profilesJSON = """
+        {
+          "active": "work",
+          "profiles": [
+            {"name": "work", "model": "gpt-5.4", "provider": "openai", "is_active": true}
+          ]
         }
+        """
+        let sessionUpdateJSON = """
+        {
+          "session": {
+            "session_id": "session-abc",
+            "workspace": "\(selectedWorkspace)",
+            "model": "gpt-5.4",
+            "model_provider": "openai",
+            "profile": "work"
+          }
+        }
+        """
 
-        let viewModel = try makeViewModel(
-            sessionSummary: makeSession(model: "gpt-5.4", modelProvider: "openai", profile: "work")
-        ) { request in
-            switch request.url?.path {
+        DeferredMockURLProtocol.setOnRequest({ transport in
+            switch transport.request.url?.path {
             case "/api/profiles":
-                let requestCount = profileRequests.increment()
-                if requestCount == 1 {
-                    firstProfilesStarted.fulfill()
-                    XCTAssertEqual(releaseFirstProfiles.wait(timeout: .now() + .seconds(5)), .success)
+                if profileRequests.increment() == 1 {
+                    _ = heldFirstProfiles.append(transport)
+                } else {
+                    transport.complete(withJSON: profilesJSON)
                 }
-
-                return apiTestJSONResponse("""
-                {
-                  "active": "work",
-                  "profiles": [
-                    {"name": "work", "model": "gpt-5.4", "provider": "openai", "is_active": true}
-                  ]
-                }
-                """, for: request)
             case "/api/session/update":
-                let body = try XCTUnwrap(apiTestJSONBody(from: request))
-                XCTAssertEqual(body["session_id"] as? String, "session-abc")
-                XCTAssertEqual(body["workspace"] as? String, selectedWorkspace)
-                XCTAssertEqual(body["model"] as? String, "gpt-5.4")
-                XCTAssertEqual(body["model_provider"] as? String, "openai")
-
-                return apiTestJSONResponse("""
-                {
-                  "session": {
-                    "session_id": "session-abc",
-                    "workspace": "\(selectedWorkspace)",
-                    "model": "gpt-5.4",
-                    "model_provider": "openai",
-                    "profile": "work"
-                  }
+                do {
+                    let body = try apiTestJSONBody(from: transport.request)
+                    XCTAssertEqual(body["session_id"] as? String, "session-abc")
+                    XCTAssertEqual(body["workspace"] as? String, selectedWorkspace)
+                    XCTAssertEqual(body["model"] as? String, "gpt-5.4")
+                    XCTAssertEqual(body["model_provider"] as? String, "openai")
+                } catch {
+                    XCTFail("Failed to decode /api/session/update body: \(error)")
                 }
-                """, for: request)
+                _ = heldWorkspaceUpdates.append(transport)
             case "/api/models":
-                return apiTestJSONResponse("""
+                transport.complete(withJSON: """
                 {
                   "default_model": "gpt-5.4",
                   "active_provider": "openai",
@@ -354,11 +350,11 @@ extension ChatViewModelSendTests {
                     }
                   ]
                 }
-                """, for: request)
+                """)
             case "/api/reasoning":
-                return apiTestJSONResponse(#"{"reasoning_effort": "medium"}"#, for: request)
+                transport.complete(withJSON: #"{"reasoning_effort": "medium"}"#)
             case "/api/workspaces":
-                return apiTestJSONResponse("""
+                transport.complete(withJSON: """
                 {
                   "workspaces": [
                     {"path": "\(initialWorkspace)"},
@@ -366,34 +362,66 @@ extension ChatViewModelSendTests {
                   ],
                   "last": "\(initialWorkspace)"
                 }
-                """, for: request)
+                """)
             case "/api/commands":
-                return apiTestJSONResponse(#"{"commands": []}"#, for: request)
+                transport.complete(withJSON: #"{"commands": []}"#)
             default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
+                XCTFail("Unexpected request path: \(transport.request.url?.path ?? "nil")")
+                transport.fail(with: URLError(.badURL))
             }
+        }, forHost: host)
+        defer { DeferredMockURLProtocol.setOnRequest(nil, forHost: host) }
+
+        let viewModel = try makeViewModel(
+            sessionSummary: makeSession(model: "gpt-5.4", modelProvider: "openai", profile: "work"),
+            server: try XCTUnwrap(URL(string: "https://\(host)")),
+            protocolClasses: [DeferredMockURLProtocol.self]
+        ) { _ in
+            XCTFail("The deferred transport answers every request")
+            throw URLError(.badURL)
         }
+        defer { viewModel.cleanupPollingTasks() }
 
         let loadTask = Task { @MainActor in
             await viewModel.loadComposerConfiguration()
         }
-        await fulfillment(of: [firstProfilesStarted], timeout: 10)
-        defer { releaseProfilesIfNeeded() }
+        defer { loadTask.cancel() }
+        try await waitUntil { heldFirstProfiles.count == 1 }
+        guard heldFirstProfiles.count == 1 else { return }
 
         let selectWorkspaceTask = Task { @MainActor in
             await viewModel.selectWorkspacePath(selectedWorkspace)
         }
-        try await waitUntil { viewModel.selectedWorkspacePath == selectedWorkspace }
-        releaseProfilesIfNeeded()
+        defer { selectWorkspaceTask.cancel() }
+        try await waitUntil { heldWorkspaceUpdates.count == 1 }
+        guard heldWorkspaceUpdates.count == 1 else { return }
+        XCTAssertEqual(viewModel.selectedWorkspacePath, selectedWorkspace)
+        XCTAssertTrue(viewModel.isUpdatingComposerConfiguration)
 
-        let didSelectWorkspace = await selectWorkspaceTask.value
+        heldFirstProfiles.request(at: 0).complete(withJSON: profilesJSON)
         await loadTask.value
+
+        XCTAssertEqual(profileRequests.count, 1)
+        XCTAssertTrue(viewModel.profileOptions.isEmpty, "The load that finished during the write must not apply")
+        XCTAssertTrue(viewModel.modelCatalogGroups.isEmpty, "The load that finished during the write must not apply")
+        XCTAssertEqual(viewModel.selectedWorkspacePath, selectedWorkspace)
+
+        heldWorkspaceUpdates.request(at: 0).complete(withJSON: sessionUpdateJSON)
+        let didSelectWorkspace = await selectWorkspaceTask.value
+
+        try await waitUntil {
+            profileRequests.count >= 2
+                && !viewModel.isLoadingComposerConfiguration
+                && !viewModel.profileOptions.isEmpty
+                && !viewModel.modelCatalogGroups.isEmpty
+        }
 
         XCTAssertTrue(didSelectWorkspace)
         XCTAssertEqual(viewModel.selectedWorkspacePath, selectedWorkspace)
         XCTAssertEqual(viewModel.selectedModelID, "gpt-5.4")
         XCTAssertEqual(viewModel.selectedModelProviderID, "openai")
+        XCTAssertEqual(viewModel.profileOptions.map(\.name), ["work"])
+        XCTAssertEqual(viewModel.modelCatalogGroups.flatMap(\.models).map(\.id), ["gpt-5.4"])
         XCTAssertEqual(profileRequests.count, 2)
         XCTAssertNil(viewModel.composerConfigurationErrorMessage)
     }
