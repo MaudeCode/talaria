@@ -1675,9 +1675,12 @@ describe('Agent checkout updates', () => {
     let checked = false
     vi.spyOn(server.deps.updates, 'check').mockReturnValue(gate.then((result) => { checked = true; return result }))
     await (server.deps.updates as unknown as { invalidate: (target: 'webui', applied: Dict) => Promise<void> }).invalidate('webui', { tag: 'web-v2.0.0' })
-    // The check finishes only once the close asks to wait for it; a close that never waits ends with it still running.
+    // The check finishes only once the close awaits what `settled()` returned; a close that never waits, or only starts
+    // the wait, ends with it still running.
     const settled = server.deps.updates.settled.bind(server.deps.updates)
-    vi.spyOn(server.deps.updates, 'settled').mockImplementation(() => { open(); return settled() })
+    vi.spyOn(server.deps.updates, 'settled').mockImplementation(() => ({
+      then: (resolved: () => unknown, rejected: (error: unknown) => unknown) => { open(); return settled().then(resolved, rejected) },
+    }) as Promise<void>)
     await server.close()
     expect(checked).toBe(true)
   })
