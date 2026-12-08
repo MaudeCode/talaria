@@ -1971,6 +1971,34 @@ describe('state.db rows past the last read merge by row id (TAL-493)', () => {
     expect(await served(sid)).toEqual(expected)
   })
 
+  it("drops the Agent's copies of a turn's prompt it can name from a saved transcript, keeping same-text messages and the model context (TAL-2990)", async () => {
+    const sid = String((await newSession(s)).session_id)
+    const rows: Json[] = [
+      { role: 'user', content: 'u1', timestamp: 100, _turn_id: 't1', _absorbed_row_ids: [10], _absorbed_message_uids: ['uid-11'] },
+      { role: 'assistant', content: 'a1', timestamp: 102, _turn_id: 't1' },
+      // The copies the turn absorbed, named by row id and by message uid, whatever their timestamps.
+      { role: 'user', content: 'u1', timestamp: 150, _state_db_row_id: 10 },
+      { role: 'user', content: 'u1', timestamp: 99, _state_db_row_id: 11, _state_db_message_uid: 'uid-11' },
+      // Another surface sent the same text while the turn ran; the turn named other rows.
+      { role: 'user', content: 'u1', timestamp: 101, _state_db_row_id: 12 },
+      // Only the Web's prompt builder wrote the workspace tag.
+      { role: 'user', content: '[Workspace::v1: /w]\nu2', timestamp: 190, _state_db_row_id: 13 },
+      { role: 'user', content: 'u2', timestamp: 200, _turn_id: 't2' },
+      { role: 'assistant', content: 'a2', timestamp: 202, _turn_id: 't2' },
+    ]
+    const session = await s.deps.sessionStore.get(sid)
+    session.messages = rows
+    session.context_messages = rows
+    await s.deps.sessionStore.save(session)
+    const expected = ['u1', 'a1', 'u1', 'u2', 'a2']
+    s.deps.sessionStore.sessions.delete(sid)
+    expect(await served(sid)).toEqual(expected)
+    expect((await s.deps.sessionStore.get(sid)).context_messages.map((m) => m.content)).toEqual(rows.map((m) => m.content))
+    await s.deps.sessionStore.save((await s.deps.sessionStore.get(sid)))
+    s.deps.sessionStore.sessions.delete(sid)
+    expect(await served(sid)).toEqual(expected)
+  })
+
   it('a settlement whose state.db read fails keeps the marker', async () => {
     const sid = await seeded(FOUR)
     expect((await post(s, '/api/session/truncate', { session_id: sid, keep_count: 2 })).status).toBe(200)
