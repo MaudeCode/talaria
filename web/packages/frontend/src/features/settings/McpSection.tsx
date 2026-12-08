@@ -18,6 +18,7 @@ import { EmptyState, ErrorState, LoadingState } from '../../ui/States'
 import { useResourceEffects, useResourceMutation, type ResourceEffect } from '../sessions/useResourceMutation'
 import { ResourceSwitch } from '../sessions/ResourceSwitch'
 import { showToast } from '../toast/toast'
+import { currentLocale } from '../../i18n/runtime'
 
 const STATUS: Record<string, { label: () => string; state: DotState }> = {
   active: { label: m.mcp_status_active, state: 'ok' },
@@ -149,7 +150,7 @@ function McpEventsPanel({ name, events, effect, onChange }: { name: string; even
         <HelpTip label={m.field_help_about({ label: m.mcp_events_switch() })}>{m.mcp_events_help()}</HelpTip>
         <ResourceSwitch effect={effect} checked={events.enabled} disabled={!events.can_edit} onCheckedChange={(on) => onChange({ name, events: on })} aria-label={m.mcp_events_switch_label({ name })} />
       </div>
-      {events.counts.length > 0 && <p className="text-xs text-muted">{events.counts.map(({ state, count }) => EVENT_COUNTS[state]({ n: count.toLocaleString() })).join(' · ')}</p>}
+      {events.counts.length > 0 && <p className="text-xs text-muted">{events.counts.map(({ state, count }) => EVENT_COUNTS[state]({ n: count.toLocaleString(currentLocale()) })).join(' · ')}</p>}
       {events.detail && <p className="text-xs break-words text-muted">{events.detail}</p>}
     </div>
   </details>
@@ -192,10 +193,10 @@ function McpCostEditor({ policy }: { policy: CostPolicy }) {
     <div className="flex flex-wrap items-center gap-2"><span className="text-xs font-medium text-text">{m.mcp_cost_estimate()}</span><span className="text-xs text-muted">{COST_SOURCES[policy.source]()}</span><HelpTip label={m.mcp_cost_provenance()}>{m.mcp_cost_help()}</HelpTip></div>
     {policy.error && <p role="alert" className="text-error">{policy.error}</p>}
     <dl className="text-xs text-muted">
-      <div className="flex flex-wrap gap-2"><dt>{m.mcp_cost_limit()}</dt><dd>{policy.spend_limit.toLocaleString()} {policy.cost_unit} · {COST_SOURCES[policy.field_sources.spend_limit]()}</dd></div>
+      <div className="flex flex-wrap gap-2"><dt>{m.mcp_cost_limit()}</dt><dd>{policy.spend_limit.toLocaleString(currentLocale())} {policy.cost_unit} · {COST_SOURCES[policy.field_sources.spend_limit]()}</dd></div>
       <div className="flex flex-wrap gap-2"><dt>{m.mcp_cost_unit()}</dt><dd>{policy.cost_unit} · {COST_SOURCES[policy.field_sources.cost_unit]()}</dd></div>
       <div className="flex flex-wrap gap-2"><dt>{m.mcp_cost_tools()}</dt><dd>{COST_SOURCES[policy.field_sources.tool_costs]()}</dd></div>
-      {policy.tool_costs.map((cost) => <div key={cost.name} className="flex flex-wrap gap-2"><dt className="font-mono break-all">{cost.name}</dt><dd>{cost.low.toLocaleString()}{cost.high !== cost.low ? `–${cost.high.toLocaleString()}` : ''} {policy.cost_unit}{cost.note ? ` · ${cost.note}` : ''}</dd></div>)}
+      {policy.tool_costs.map((cost) => <div key={cost.name} className="flex flex-wrap gap-2"><dt className="font-mono break-all">{cost.name}</dt><dd>{cost.low.toLocaleString(currentLocale())}{cost.high !== cost.low ? `–${cost.high.toLocaleString(currentLocale())}` : ''} {policy.cost_unit}{cost.note ? ` · ${cost.note}` : ''}</dd></div>)}
     </dl>
     <p className="text-xs text-muted">{m.mcp_cost_reload()}</p>
     {policy.can_edit ? <form onSubmit={(e) => { e.preventDefault(); submit(false) }}>

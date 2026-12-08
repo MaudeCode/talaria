@@ -2198,6 +2198,23 @@
 	"usage_output_tokens": "Jetons de sortie",
 	"usage_personality_none": "aucune",
 	"usage_settings_tip": "Remarque : les estimations de coût sont approximatives.",
+	"usage_tokens_in_out": "{input} en entrée · {output} en sortie",
+	"usage_tokens_total": [
+		{
+			"declarations": [
+				"input count",
+				"input total",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "{total} jeton",
+				"countPlural=*": "{total} jetons"
+			}
+		}
+	],
 	"usage_total": "Jetons totaux",
 	"usage_unknown": "inconnu",
 	"user_profile": "Profil utilisateur",

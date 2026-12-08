@@ -19,14 +19,13 @@ import { useResourceEffects, useResourceMutation, withEffects } from '../session
 import { IconButton } from '../../ui/Button'
 import { RowContextMenu } from '../../ui/Menu'
 import { noticeKey, noticeReadKey, notificationReadKeys, useMarkNotificationRead } from './notificationRead'
+import { currentLocale } from '../../i18n/runtime'
+import { formatDateTime } from '../../i18n/units'
 
 /** Server action that asks this tab to load the build the server now serves; the server clears the notice only after verifying it. */
 const RELOAD_ACTION = 'reload'
 
-const formatTimestamp = (value: string) => {
-  const date = new Date(value)
-  return Number.isNaN(date.valueOf()) ? '' : new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(date)
-}
+const formatTimestamp = (value: string) => formatDateTime(currentLocale(), value, { dateStyle: 'medium', timeStyle: 'short' })
 
 interface CenterContextValue { unread: number; show: () => void }
 const CenterContext = createContext<CenterContextValue | null>(null)

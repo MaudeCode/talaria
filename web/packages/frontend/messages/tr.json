@@ -2046,6 +2046,8 @@
 	"usage_output_tokens": "Çıkış jetonları",
 	"usage_personality_none": "hiçbiri",
 	"usage_settings_tip": "Not: Maliyet tahminleri yaklaşık değerlerdir.",
+	"usage_tokens_in_out": "{input} girdi · {output} çıktı",
+	"usage_tokens_total": "{total} token",
 	"usage_total": "Toplam jeton",
 	"usage_unknown": "bilinmiyor",
 	"user_profile": "Kullanıcı Profili",

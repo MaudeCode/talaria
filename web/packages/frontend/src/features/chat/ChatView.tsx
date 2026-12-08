@@ -50,7 +50,7 @@ import { dismissToast, showRichToast, showToast } from '../toast/toast'
 import { requestOpenCheckpoints } from '../workspace/openCheckpointsRequest'
 import { showErrorToast } from '../toast/errorToast'
 import { isApiError } from '../../contracts/common'
-import { ErrorState, formatDate } from '../../ui/States'
+import { ErrorState, formatDate, formatUsd } from '../../ui/States'
 import { readPersisted, removePersisted, writePersisted } from '../../lib/persisted'
 import type { ActivityMode } from './blocks/Worklog'
 import { createSessionNow, useCreationId } from '../sessions/useNewChat'
@@ -391,8 +391,9 @@ export function ChatView({ sessionId, fromTitle = null }: { sessionId: string | 
       case 'usage': {
         if (!sessionId) return true
         const u = await api.fetchSessionUsage(sessionId)
-        const cache = promptCacheLabel(u.prompt_cache, currentLocale())
-        showToast(`${(u.input_tokens ?? 0).toLocaleString()} in · ${(u.output_tokens ?? 0).toLocaleString()} out${u.estimated_cost ? ` · $${u.estimated_cost.toFixed(4)}` : ''}${cache ? ` · ${cache.full}` : ''}`, 4000)
+        const locale = currentLocale()
+        const cache = promptCacheLabel(u.prompt_cache, locale)
+        showToast([m.usage_tokens_in_out({ input: (u.input_tokens ?? 0).toLocaleString(locale), output: (u.output_tokens ?? 0).toLocaleString(locale) }), ...(u.estimated_cost ? [formatUsd(u.estimated_cost, locale, 4)] : []), ...(cache ? [cache.full] : [])].join(' · '), 4000)
         return true
       }
       case 'yolo': onToggleYolo(); return true

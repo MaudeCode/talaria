@@ -1,6 +1,9 @@
 /** Pure display helpers over the cron job view. The server derives each job's shown status (`shown_state`, TAL-2479), schedule text (`schedule_display` / `schedule_input`, TAL-298) and diagnostics. */
 import type { CronJob, CronRunUsageSchema, CronStatusSchema } from '../../contracts'
 import type { z } from 'zod'
+import { formatCompact } from '../../i18n/units'
+import { m } from '../../paraglide/messages.js'
+import { formatUsd } from '../../ui/States'
 
 export function jobId(job: CronJob): string {
   return job.id ?? job.job_id ?? ''
@@ -27,24 +30,18 @@ export function runningIds(status: z.infer<typeof CronStatusSchema> | undefined)
   return new Set(status && typeof status.running === 'object' ? Object.keys(status.running) : [])
 }
 
-const compact = (n: number | null | undefined): string => {
-  const v = n ?? 0
-  if (!Number.isFinite(v) || v <= 0) return ''
-  if (v >= 1_000_000) return `${(v / 1_000_000).toFixed(v >= 10_000_000 ? 0 : 1).replace(/\.0$/, '')}M`
-  if (v >= 1000) return `${(v / 1000).toFixed(v >= 10_000 ? 0 : 1).replace(/\.0$/, '')}k`
-  return String(Math.round(v))
-}
-
-export function usageStrip(usage: z.infer<typeof CronRunUsageSchema> | undefined): string {
+/** A run's usage line in the app's `locale`: tokens, cost and model. */
+export function usageStrip(usage: z.infer<typeof CronRunUsageSchema> | undefined, locale: string): string {
   if (!usage) return ''
+  const tokens = (n: number | null | undefined) => n && Number.isFinite(n) && n > 0 ? formatCompact(locale, n) : ''
   const parts: string[] = []
-  const input = compact(usage.input_tokens)
-  const output = compact(usage.output_tokens)
-  const total = compact(usage.total_tokens)
-  if (input || output) parts.push(`${input || '0'} in · ${output || '0'} out`)
-  else if (total) parts.push(`${total} tokens`)
+  const input = tokens(usage.input_tokens)
+  const output = tokens(usage.output_tokens)
+  const total = usage.total_tokens ?? 0
+  if (input || output) parts.push(m.usage_tokens_in_out({ input: input || formatCompact(locale, 0), output: output || formatCompact(locale, 0) }))
+  else if (tokens(total)) parts.push(m.usage_tokens_total({ count: total, total: tokens(total) }))
   const cost = Number(usage.estimated_cost_usd)
-  if (Number.isFinite(cost) && cost > 0) parts.push(`$${cost < 0.01 ? cost.toFixed(4) : cost.toFixed(3)}`)
+  if (Number.isFinite(cost) && cost > 0) parts.push(formatUsd(cost, locale, 3))
   if (usage.model) parts.push(usage.model)
   return parts.join(' · ')
 }

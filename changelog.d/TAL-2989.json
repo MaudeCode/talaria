@@ -1,0 +1,10 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Task usage, chat dates, update notices and log times on the web now follow the language chosen in Talaria instead of the browser's.",
+      "highlight": false,
+      "components": ["web"]
+    }
+  ]
+}

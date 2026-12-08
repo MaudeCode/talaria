@@ -2142,6 +2142,23 @@
 	"usage_cache_hit_detail": "Caché: {a0}% de acierto ({a1} lectura / {a2} escritura)",
 	"usage_cached_percent": "{a0}% en caché",
 	"usage_personality_none": "ninguna",
+	"usage_tokens_in_out": "{input} de entrada · {output} de salida",
+	"usage_tokens_total": [
+		{
+			"declarations": [
+				"input count",
+				"input total",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "{total} token",
+				"countPlural=*": "{total} tokens"
+			}
+		}
+	],
 	"user_profile": "User Profile",
 	"view": "View",
 	"view_image": "Ver imagen",

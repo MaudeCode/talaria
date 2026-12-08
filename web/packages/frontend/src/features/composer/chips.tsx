@@ -24,6 +24,7 @@ import { formatDurationUnits, formatElapsed, formatMinutes, formatPercent, reset
 import type { ContextWindowSource, ExecutionMode, ExecutionModes, PromptCacheStatus as CacheStatus, PromptCacheWindow, ReasoningStatus } from '@maudecode/talaria-web-contracts'
 import type { z } from 'zod'
 import type { ProviderQuotasSchema } from '../../contracts'
+import { currentLocale } from '../../i18n/runtime'
 
 /**
  * T3 Code's composer control (TAL-429): borderless and muted until hovered, with a faded chevron. `sm` sits in the card's
@@ -414,27 +415,27 @@ export interface ContextFigures {
 /** Token, cost and cache lines for a usage record as sent: the session's in the context popover, one reply's in its footer (TAL-1076). */
 export function usageDetailLines({ input, output, cacheRead, cacheWrite, cacheHitPercent, cost }: Pick<ContextFigures, 'input' | 'output' | 'cacheRead' | 'cacheWrite' | 'cacheHitPercent' | 'cost'>): string[] {
   return [
-    input != null ? `${m.usage_input_tokens()}: ${input.toLocaleString()}` : null,
-    output != null ? `${m.usage_output_tokens()}: ${output.toLocaleString()}` : null,
+    input != null ? `${m.usage_input_tokens()}: ${input.toLocaleString(currentLocale())}` : null,
+    output != null ? `${m.usage_output_tokens()}: ${output.toLocaleString(currentLocale())}` : null,
     cost != null ? `${m.usage_estimated_cost()}: ${formatUsd(cost)}` : null,
-    cacheHitPercent != null ? m.usage_cache_hit_detail({ a0: cacheHitPercent, a1: (cacheRead ?? 0).toLocaleString(), a2: (cacheWrite ?? 0).toLocaleString() }) : null,
+    cacheHitPercent != null ? m.usage_cache_hit_detail({ a0: cacheHitPercent, a1: (cacheRead ?? 0).toLocaleString(currentLocale()), a2: (cacheWrite ?? 0).toLocaleString(currentLocale()) }) : null,
   ].filter((d) => d !== null)
 }
 
 const WINDOW_SOURCES = { pinned: m.context_window_pinned, fallback: m.context_window_fallback }
 
 /** A window as sent, labelled when the server says it is a pin or a default rather than a detected limit (TAL-1908). */
-const windowText = (tokens: number, source: ContextWindowSource | null | undefined) => source ? `${tokens.toLocaleString()} ${WINDOW_SOURCES[source]()}` : tokens.toLocaleString()
+const windowText = (tokens: number, source: ContextWindowSource | null | undefined) => source ? `${tokens.toLocaleString(currentLocale())} ${WINDOW_SOURCES[source]()}` : tokens.toLocaleString(currentLocale())
 
 function contextStats({ percent, used, window, windowSource, thresholdPercent, ...usage }: ContextFigures) {
   if (percent == null || used == null || window == null) return null
   const tone = percent >= 90 ? 'high' : percent >= 70 ? 'mid' : 'low'
   const threshold = thresholdPercent != null ? `${m.auto_compress_label()}: ${thresholdPercent}%` : null
   const total = windowText(window, windowSource)
-  const title = `${m.composer_context_usage()}: ${percent}% (${used.toLocaleString()} / ${total})${threshold ? ` · ${threshold}` : ''}`
+  const title = `${m.composer_context_usage()}: ${percent}% (${used.toLocaleString(currentLocale())} / ${total})${threshold ? ` · ${threshold}` : ''}`
   // The popover's and phone row's detail lines, after the headline usage line.
   const details = [
-    `${used.toLocaleString()} / ${total}`,
+    `${used.toLocaleString(currentLocale())} / ${total}`,
     threshold,
     ...usageDetailLines(usage),
   ].filter((d) => d !== null)
@@ -581,20 +582,20 @@ function LoadedContextDetail({ sessionId, identity }: { sessionId: string; ident
   const statuses = { loaded: m.context_file_loaded, truncated: m.context_file_truncated, flagged: m.context_file_flagged, shadowed: m.context_file_shadowed, blocked: m.context_file_blocked, empty: m.context_file_empty, unreadable: m.context_file_unreadable, suppressed: m.context_file_suppressed, unknown: m.context_unknown }
   return <div className="mt-2 flex min-w-0 flex-col gap-2 border-t border-border pt-2" data-context-detail>
     {detail.source && <span className="text-muted">{sources[detail.source]()}</span>}
-    {detail.used_tokens != null && detail.window_tokens != null && <span className="tabular-nums">{m.context_detail_occupancy({ used: detail.used_tokens.toLocaleString(), total: windowText(detail.window_tokens, detail.window_source) })}</span>}
+    {detail.used_tokens != null && detail.window_tokens != null && <span className="tabular-nums">{m.context_detail_occupancy({ used: detail.used_tokens.toLocaleString(currentLocale()), total: windowText(detail.window_tokens, detail.window_source) })}</span>}
     {detail.prompt_cache && <PromptCacheRows window={detail.prompt_cache} />}
     <span className="font-medium">{m.context_category_estimates()}</span>
     <dl className="flex flex-col gap-1">
       {detail.categories.map((category) => <div key={category.id}>
-        <div className="flex justify-between gap-4"><dt>{categories[category.id]()}</dt><dd className="tabular-nums">~{category.tokens.toLocaleString()}</dd></div>
+        <div className="flex justify-between gap-4"><dt>{categories[category.id]()}</dt><dd className="tabular-nums">~{category.tokens.toLocaleString(currentLocale())}</dd></div>
         {category.percent != null && <div className="h-0.5 overflow-hidden rounded-full bg-border" aria-hidden="true"><div className="h-full bg-accent" style={{ width: `${category.percent}%` }} /></div>}
       </div>)}
     </dl>
-    {detail.current_turn_output_tokens != null && <span>{m.context_current_output({ tokens: detail.current_turn_output_tokens.toLocaleString() })}</span>}
-    {detail.last_turn_output_tokens != null && <span>{m.context_last_output({ tokens: detail.last_turn_output_tokens.toLocaleString() })}</span>}
+    {detail.current_turn_output_tokens != null && <span>{m.context_current_output({ tokens: detail.current_turn_output_tokens.toLocaleString(currentLocale()) })}</span>}
+    {detail.last_turn_output_tokens != null && <span>{m.context_last_output({ tokens: detail.last_turn_output_tokens.toLocaleString(currentLocale()) })}</span>}
     {detail.files.length > 0 && <><span className="font-medium">{m.context_files()}</span><ul className="flex flex-col gap-2">{detail.files.map((file, i) => <li key={i} className="flex flex-col">
       <span className="flex justify-between gap-4"><span className="font-mono">{file.label === 'Context file' ? m.context_file() : file.label}</span><span>{statuses[file.status]()}</span></span>
-      <span className="tabular-nums text-muted">{m.context_file_size({ characters: file.characters?.toLocaleString() ?? m.context_unknown(), tokens: file.tokens?.toLocaleString() ?? m.context_unknown() })}</span>
+      <span className="tabular-nums text-muted">{m.context_file_size({ characters: file.characters?.toLocaleString(currentLocale()) ?? m.context_unknown(), tokens: file.tokens?.toLocaleString(currentLocale()) ?? m.context_unknown() })}</span>
     </li>)}</ul></>}
     {detail.truncated && <span className="text-muted">{m.context_details_limited()}</span>}
   </div>

@@ -2232,6 +2232,25 @@
 	"usage_output_tokens": "Tokeny wyjściowe",
 	"usage_personality_none": "brak",
 	"usage_settings_tip": "Uwaga: szacunki kosztów są przybliżone.",
+	"usage_tokens_in_out": "{input} na wejściu · {output} na wyjściu",
+	"usage_tokens_total": [
+		{
+			"declarations": [
+				"input count",
+				"input total",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "{total} token",
+				"countPlural=few": "{total} tokeny",
+				"countPlural=many": "{total} tokenów",
+				"countPlural=*": "{total} tokena"
+			}
+		}
+	],
 	"usage_total": "Tokeny łącznie",
 	"usage_unknown": "nieznane",
 	"user_profile": "Profil użytkownika",

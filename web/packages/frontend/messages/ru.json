@@ -2290,6 +2290,25 @@
 	"usage_output_tokens": "Выходные токены",
 	"usage_personality_none": "нет",
 	"usage_settings_tip": "Примечание: оценка стоимости приблизительная.",
+	"usage_tokens_in_out": "{input} на входе · {output} на выходе",
+	"usage_tokens_total": [
+		{
+			"declarations": [
+				"input count",
+				"input total",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "{total} токен",
+				"countPlural=few": "{total} токена",
+				"countPlural=many": "{total} токенов",
+				"countPlural=*": "{total} токена"
+			}
+		}
+	],
 	"usage_total": "Всего токенов",
 	"usage_unknown": "неизвестно",
 	"user_profile": "Пользовательский профиль",

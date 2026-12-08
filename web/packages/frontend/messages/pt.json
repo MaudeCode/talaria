@@ -1999,6 +1999,23 @@
 	"usage_output_tokens": "Tokens de output",
 	"usage_personality_none": "nenhuma",
 	"usage_settings_tip": "Nota: estimativas são aproximadas.",
+	"usage_tokens_in_out": "{input} de entrada · {output} de saída",
+	"usage_tokens_total": [
+		{
+			"declarations": [
+				"input count",
+				"input total",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "{total} token",
+				"countPlural=*": "{total} tokens"
+			}
+		}
+	],
 	"usage_total": "Total de tokens",
 	"usage_unknown": "desconhecido",
 	"user_profile": "Perfil do Usuário",

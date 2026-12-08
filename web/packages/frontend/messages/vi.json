@@ -1979,6 +1979,8 @@
 	"usage_output_tokens": "Token đầu ra",
 	"usage_personality_none": "không có",
 	"usage_settings_tip": "Lưu ý: chi phí chỉ mang tính ước lượng.",
+	"usage_tokens_in_out": "{input} đầu vào · {output} đầu ra",
+	"usage_tokens_total": "{total} token",
 	"usage_total": "Tổng token",
 	"usage_unknown": "không xác định",
 	"user_profile": "Hồ sơ người dùng",

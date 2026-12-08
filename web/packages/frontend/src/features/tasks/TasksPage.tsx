@@ -39,6 +39,7 @@ import { JobForm, type EditorMode } from './JobForm'
 import { useResourceEffects, useResourceMutation, withCreated, withEffects, type ResourceEffect } from '../sessions/useResourceMutation'
 import { getStreamContext, useStreamContext } from '../../stream/connection'
 import { noticeKey, noticeReadKey, useMarkNotificationRead } from '../notifications/notificationRead'
+import { currentLocale } from '../../i18n/runtime'
 
 type CronAction = Parameters<typeof api.cronAction>[0]
 type CronWrite = Exclude<CronAction, 'run'>
@@ -532,7 +533,7 @@ function RunHistory({ jobId: id, isScript, jobStore, notices, execution }: { job
               return (
                 <tr key={run.filename} className={cn('cursor-pointer border-b border-border-subtle last:border-b-0 hover:bg-hover', active && 'bg-(--menu-active-bg) text-(--menu-active-fg)')} onClick={() => pick(run)}>
                   <td className="px-3 py-2"><button type="button" className="text-left" aria-pressed={active} title={run.filename} onClick={(e) => { e.stopPropagation(); pick(run) }}>{formatDate(run.modified)}</button></td>
-                  <td className="px-3 py-2 text-xs text-muted">{isScript ? '' : usageStrip(run.usage)}</td>
+                  <td className="px-3 py-2 text-xs text-muted">{isScript ? '' : usageStrip(run.usage, currentLocale())}</td>
                   <td className="px-3 py-2 text-right text-xs text-muted">{formatBytes(run.size)}</td>
                 </tr>
               )
@@ -556,7 +557,7 @@ function RunBody({ jobId: id, filename, isScript, jobStore }: { jobId: string; f
   if (run.isPending) return <LoadingState />
   if (run.isError || run.data.error) return <div className="text-xs text-error" role="alert">{m.cron_run_load_failed()} {run.isError ? (run.error instanceof Error ? run.error.message : String(run.error)) : run.data.error}</div>
   const body = run.data.response ?? ''
-  const usage = usageStrip(run.data.usage)
+  const usage = usageStrip(run.data.usage, currentLocale())
   return (
     <div data-testid="cron-run-output">
       {usage && <div className="mb-2 text-[11px] text-muted">{usage}</div>}
