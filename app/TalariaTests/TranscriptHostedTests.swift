@@ -136,10 +136,9 @@ final class TranscriptHostedTests: XCTestCase {
                 ("running", #""done":false,"progress":{"percent":42,"message":"indexing"}"#, true),
                 ("completed", #""done":true,"progress":null"#, false)
             ] {
-                let decoder = JSONDecoder()
-                decoder.keyDecodingStrategy = .convertFromSnakeCase
-                let message = try decoder.decode(ChatMessage.self, from: Data(#"{"role":"assistant","content":"","tool_calls":[{"id":"call-index","name":"mcp__index",\#(fields)}]}"#.utf8))
-                let group = try XCTUnwrap(ToolCallGroup.groups(messages: [message], messageOffset: nil).first)
+                let object = try JSONDecoder().decode(JSONValue.self, from: Data(#"{"id":"call-index","name":"mcp__index",\#(fields)}"#.utf8))
+                let call = try XCTUnwrap(ToolCallGroup.toolCall(from: object, fallbackID: "call-index"))
+                let group = ToolCallGroup(anchorMessageID: nil, toolCalls: [call])
                 let window = try hostWindow(ToolActivityGroupView(group: group).padding(), size: size)
                 let labels = HostedAccessibility.labels(in: window)
                 XCTAssertEqual(labels.contains { $0.contains("42% · indexing") }, expected, "Incorrect progress in \(state): \(labels)")

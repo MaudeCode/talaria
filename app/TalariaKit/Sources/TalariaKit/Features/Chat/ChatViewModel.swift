@@ -208,28 +208,20 @@ public final class ChatViewModel {
     @ObservationIgnored private var pendingReasoningDisclosureKey: String?
     @ObservationIgnored private var pendingStreamingContentFlushTask: Task<Void, Never>?
     @ObservationIgnored private var isDeferringTranscriptMapping = false
+    /// Archived live tool and reasoning cards with no assistant row to sit under. An anchored turn shows through
+    /// `archivedAssistantActivity` and the server's scene rows, so only these loose cards are kept (TAL-2952).
     private(set) var completedToolCallGroups: [ToolCallGroup] = []
-    private var completedToolCallGroupLookup = ToolCallGroupAnchorLookup()
-    private(set) var completedReasoningGroups: [ReasoningGroup] = [] {
-        didSet { recomputeDisplayedReasoningGroups() }
-    }
+    private(set) var completedReasoningGroups: [ReasoningGroup] = []
     private(set) var archivedAssistantActivity: [String: [AssistantActivityRow]] = [:]
     /// Earlier scene rows paged from the server for long completed turns, keyed by the turn's anchor.
     public private(set) var earlierSceneRows: [String: [AssistantActivitySceneRow]] = [:]
     /// A turn's earlier-rows read the reader started: `.loading` while it pages, `.failed` until the next tap. TAL-1975.
     private var earlierSceneRowsLoadStates: [String: EarlierSceneRowsLoadState] = [:]
-    /// Memoized reasoning cards (TAL-855): derived when the messages, their offset or the archived groups change,
-    /// and assigned only when the cards differ, so stream ticks and keystrokes leave them alone.
-    public private(set) var displayedReasoningGroups: [ReasoningGroup] = []
-    private var reasoningGroupsByAnchorID: [String?: [ReasoningGroup]] = [:]
-#if DEBUG
-    @ObservationIgnored private(set) var displayedReasoningGroupsUpdateCount = 0
-#endif
     public func reasoningGroupsForAnchor(_ anchorMessageID: String?) -> [ReasoningGroup] {
-        reasoningGroupsByAnchorID[anchorMessageID] ?? []
+        completedReasoningGroups.filter { $0.anchorMessageID == anchorMessageID }
     }
     public func completedToolCallGroupsForAnchor(_ anchorMessageID: String?) -> [ToolCallGroup] {
-        completedToolCallGroupLookup.groups(anchorMessageID: anchorMessageID)
+        completedToolCallGroups.filter { $0.anchorMessageID == anchorMessageID }
     }
     public func archivedActivityRowsForAnchor(_ anchorMessageID: String?) -> [AssistantActivityRow] {
         anchorMessageID.flatMap { archivedAssistantActivity[$0] } ?? []
@@ -322,16 +314,11 @@ public final class ChatViewModel {
         let wasDeferring = isDeferringTranscriptMapping
         let previousMessages = messages
         let previousOffset = messagesOffset
-        let previousReasoningGroups = completedReasoningGroups
         isDeferringTranscriptMapping = true
         defer {
             isDeferringTranscriptMapping = wasDeferring
-            if !wasDeferring {
-                if messages != previousMessages || messagesOffset != previousOffset {
-                    recomputeDisplayedTranscriptMessages()
-                } else if completedReasoningGroups != previousReasoningGroups {
-                    recomputeDisplayedReasoningGroups()
-                }
+            if !wasDeferring, messages != previousMessages || messagesOffset != previousOffset {
+                recomputeDisplayedTranscriptMessages()
             }
         }
         update()
@@ -346,22 +333,6 @@ public final class ChatViewModel {
             from: messages,
             messageOffset: messagesOffset
         )
-        recomputeDisplayedReasoningGroups()
-    }
-
-    private func recomputeDisplayedReasoningGroups() {
-        guard !isDeferringTranscriptMapping else { return }
-        let groups = Self.reasoningDisplayGroups(
-            messages: messages,
-            messageOffset: messagesOffset,
-            archivedGroups: completedReasoningGroups
-        )
-        guard groups != displayedReasoningGroups else { return }
-#if DEBUG
-        displayedReasoningGroupsUpdateCount += 1
-#endif
-        displayedReasoningGroups = groups
-        reasoningGroupsByAnchorID = Dictionary(grouping: groups, by: \.anchorMessageID)
     }
     /// TAL-833: the standing `/goal` every session detail carries; nil hides its chip.
     public private(set) var sessionGoal: SessionGoal?
@@ -2582,15 +2553,7 @@ extension ChatViewModel {
             if let title = session?.title, titleVersionAtFetch == sessionListOwner?.resourceMetadataVersion(for: sessionID), ownsCurrentCache {
                 displayTitle = Self.displayTitle(from: title)
             }
-            setCompletedToolCallGroups(ToolCallGroup.groups(
-                messages: messages,
-                messageOffset: messagesOffset
-            ))
-            completedReasoningGroups = []
-            liveAssistantActivity.removeAll()
-            toolCallAnchorMessageID = nil
-            reasoningAnchorMessageID = nil
-            attachmentCoordinator.removeAllLocalPreviews()
+            resetLiveActivity(archivingFirst: false, removingLocalPreviews: true)
             backgroundTurnStreamID = session?.activeTurnOrigin == "background" ? loadedActiveStreamID : nil
             streamCoordinator.reconcileSessionLoad(
                 loadedActiveStreamID: loadedActiveStreamID,
@@ -2640,13 +2603,8 @@ extension ChatViewModel {
                         isViewingCachedData = true
                         contextWindowSnapshot = nil
                         errorMessage = nil
-                        setCompletedToolCallGroups([])
-                        completedReasoningGroups = []
-                        liveAssistantActivity.removeAll()
-                        toolCallAnchorMessageID = nil
-                        reasoningAnchorMessageID = nil
+                        resetLiveActivity(archivingFirst: false, removingLocalPreviews: true)
                         streamingAssistantMessageID = nil
-                        attachmentCoordinator.removeAllLocalPreviews()
                         streamCoordinator.reconcileSessionLoad(
                             loadedActiveStreamID: nil,
                             preparation: streamLoadPreparation,
@@ -2857,16 +2815,8 @@ extension ChatViewModel {
             if let title = session.title, titleVersionAtFetch == sessionListOwner?.resourceMetadataVersion(for: sessionID), ownsCurrentCache {
                 displayTitle = Self.displayTitle(from: title)
             }
-            applyServerWorkspace(session.workspace, name: session.workspaceName, placeLabel: session.placeLabel)
-            if session.model != nil { currentModelOptionID = session.modelOptionID }
-            currentModel = session.model ?? currentModel
-            currentModelProvider = session.modelProvider ?? currentModelProvider
-            currentProfile = session.profile ?? currentProfile
-            setCompletedToolCallGroups(ToolCallGroup.groups(
-                messages: messages,
-                messageOffset: messagesOffset
-            ))
-            completedReasoningGroups = []
+            applySessionHeader(session)
+            clearCompletedCards()
 
             if let modelContext {
                 do {
@@ -3900,10 +3850,7 @@ extension ChatViewModel {
         transcriptSyncPresentationGeneration &+= 1
         sendErrorMessage = nil
         lastError = nil
-        archiveLiveActivityIfNeeded()
-        liveAssistantActivity.removeAll()
-        reasoningAnchorMessageID = nil
-        toolCallAnchorMessageID = nil
+        resetLiveActivity(archivingFirst: true, removingLocalPreviews: false)
         streamCoordinator.prepareForNewResponse()
         responseCompletionNeedsTranscriptRefresh = false
         defer { finishMessageSend() }
@@ -4376,15 +4323,10 @@ extension ChatViewModel {
         recentMessagesOffset = nil
         recentHasOlderMessages = false
         hasOlderMessages = false
-        setCompletedToolCallGroups([])
-        completedReasoningGroups = []
+        resetLiveActivity(archivingFirst: false, removingLocalPreviews: true)
         archivedAssistantActivity = [:]
-        liveAssistantActivity.removeAll()
         dismissNotice()
         streamingAssistantMessageID = nil
-        toolCallAnchorMessageID = nil
-        reasoningAnchorMessageID = nil
-        attachmentCoordinator.removeAllLocalPreviews()
         sendErrorMessage = nil
     }
 
@@ -5295,30 +5237,22 @@ extension ChatViewModel {
             }
 
             applyReadOnlyState(from: session)
-            messages = session.messages ?? []
-            updateOlderMessagePagination(from: session, loadedMessageCount: messages.count)
+            applyReloadedMessages(
+                session.messages ?? [],
+                from: session,
+                previousMessages: messages,
+                previousMessagesOffset: messagesOffset
+            )
             isViewingCachedData = false
             // The compressed session carries the server's post-compression figures (TAL-299).
             contextWindowSnapshot = ContextWindowSnapshot(session: session)
             if let title = session.title {
                 displayTitle = Self.displayTitle(from: title)
             }
-            applyServerWorkspace(session.workspace, name: session.workspaceName, placeLabel: session.placeLabel)
-            if session.model != nil { currentModelOptionID = session.modelOptionID }
-            currentModel = session.model ?? currentModel
-            currentModelProvider = session.modelProvider ?? currentModelProvider
-            currentProfile = session.profile ?? currentProfile
-            setCompletedToolCallGroups(ToolCallGroup.groups(
-                messages: messages,
-                messageOffset: messagesOffset
-            ))
-            completedReasoningGroups = []
-            liveAssistantActivity.removeAll()
+            applySessionHeader(session)
+            resetLiveActivity(archivingFirst: false, removingLocalPreviews: true)
             streamingAssistantMessageID = nil
-            toolCallAnchorMessageID = nil
-            reasoningAnchorMessageID = nil
             responseCompletionNeedsTranscriptRefresh = false
-            attachmentCoordinator.removeAllLocalPreviews()
 
             let headline = response.summary?.headline?.trimmingCharacters(in: .whitespacesAndNewlines)
             let tokenLine = response.summary?.tokenLine?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -5404,10 +5338,7 @@ extension ChatViewModel {
         isStartingChat = true
         lastError = nil
         sendErrorMessage = nil
-        archiveLiveActivityIfNeeded()
-        liveAssistantActivity.removeAll()
-        reasoningAnchorMessageID = nil
-        toolCallAnchorMessageID = nil
+        resetLiveActivity(archivingFirst: true, removingLocalPreviews: false)
         streamCoordinator.prepareForNewResponse()
         responseCompletionNeedsTranscriptRefresh = false
         defer { isStartingChat = false }
@@ -5433,13 +5364,13 @@ extension ChatViewModel {
                 messageLimit: Self.messagePageLimit
             )
             if let session = sessionResponse.session {
-                messages = session.messages ?? []
-                updateOlderMessagePagination(from: session, loadedMessageCount: messages.count)
-                setCompletedToolCallGroups(ToolCallGroup.groups(
-                    messages: messages,
-                    messageOffset: messagesOffset
-                ))
-                completedReasoningGroups = []
+                applyReloadedMessages(
+                    session.messages ?? [],
+                    from: session,
+                    previousMessages: messages,
+                    previousMessagesOffset: messagesOffset
+                )
+                clearCompletedCards()
             } else {
                 await loadMessages()
                 if let lastError {
@@ -5447,11 +5378,7 @@ extension ChatViewModel {
                 }
             }
 
-            archiveLiveActivityIfNeeded()
-            liveAssistantActivity.removeAll()
-            toolCallAnchorMessageID = nil
-            reasoningAnchorMessageID = nil
-            attachmentCoordinator.removeAllLocalPreviews()
+            resetLiveActivity(archivingFirst: true, removingLocalPreviews: true)
 
             let explicitModelPick = explicitModelPickForChatStart()
             let sentAt = Date()
@@ -5594,13 +5521,10 @@ extension ChatViewModel {
 
     private func prepareForSteeringMessage() -> String? {
         flushPendingStreamingContent()
-        archiveLiveActivityIfNeeded()
-        liveAssistantActivity.removeAll()
+        resetLiveActivity(archivingFirst: true, removingLocalPreviews: false)
         pendingReasoningTitles = []
         let precedingAssistantMessageID = streamingAssistantMessageID
         streamingAssistantMessageID = nil
-        toolCallAnchorMessageID = nil
-        reasoningAnchorMessageID = nil
         return precedingAssistantMessageID
     }
 
@@ -5909,85 +5833,7 @@ extension ChatViewModel {
         confirmToken: String? = nil,
         modelContext: ModelContext? = nil
     ) async -> Bool {
-        guard context.role == .user else {
-            messageActionErrorMessage = String(localized: "Only user messages can be edited.")
-            return false
-        }
-
-        guard !isViewingCachedData else {
-            messageActionErrorMessage = String(localized: "Reconnect to the server to edit a message.")
-            return false
-        }
-
-        guard !isSessionReadOnly else {
-            messageActionErrorMessage = String(localized: "This session is view-only and can't be edited.")
-            return false
-        }
-
-        guard activeStreamID == nil else {
-            messageActionErrorMessage = String(localized: "Wait for the current response to finish before editing.")
-            return false
-        }
-
-        guard let sessionID else {
-            messageActionErrorMessage = String(localized: "The server did not provide a session ID.")
-            return false
-        }
-
-        let editedText = newText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !editedText.isEmpty else {
-            messageActionErrorMessage = String(localized: "The edited message cannot be empty.")
-            return false
-        }
-
-        guard !isSubmittingMessage else { return false }
-        let ownership = sendOwnershipGeneration
-        isEditingMessage = true
-        messageActionErrorMessage = nil
-        lastError = nil
-        defer { isEditingMessage = false }
-
-        do {
-            // Truncate to remove the selected user message and everything after it
-            guard let cut = try await truncateForResend(
-                context,
-                action: .edit(newText: editedText),
-                sessionID: sessionID,
-                confirmToken: confirmToken,
-                modelContext: modelContext
-            ) else { return false }
-
-            guard ownership == sendOwnershipGeneration, !Task.isCancelled else { return false }
-            if let dropped = cut.droppedAttachmentCount, dropped > 0 {
-                showNotice(String(localized: "Attachments no longer available: \(dropped)"), level: .warn)
-            }
-            // TAL-2066: the message's files go back in the composer beside the edited text; Send sends both.
-            let files = (cut.lastUserAttachments ?? []).compactMap(PendingAttachment.init(serverAttachment:))
-            if !files.isEmpty {
-                attachmentCoordinator.restoreServerAttachments(files)
-                returnedComposerTexts.append(editedText)
-                return true
-            }
-            let outcome = await performChatSend(
-                sessionID: sessionID,
-                localMessageID: "local-\(UUID().uuidString)",
-                displayContent: editedText,
-                messageForAPI: editedText,
-                modelContext: modelContext,
-                appendsUserMessage: true
-            )
-            guard ownership == sendOwnershipGeneration, !Task.isCancelled else { return outcome.didStart }
-            if !outcome.didStart {
-                messageActionErrorMessage = sendErrorMessage
-                returnedComposerTexts.append(editedText)
-            }
-            return outcome.didStart
-        } catch {
-            guard ownership == sendOwnershipGeneration, !Task.isCancelled else { return false }
-            lastError = error
-            messageActionErrorMessage = error.localizedDescription
-            return false
-        }
+        await resend(context, action: .edit(newText: newText), confirmToken: confirmToken, modelContext: modelContext)
     }
 
     public func regenerateAssistantResponse(
@@ -5995,73 +5841,7 @@ extension ChatViewModel {
         confirmToken: String? = nil,
         modelContext: ModelContext? = nil
     ) async -> Bool {
-        guard context.role == .assistant else {
-            messageActionErrorMessage = String(localized: "Only assistant messages can be regenerated.")
-            return false
-        }
-
-        guard !isViewingCachedData else {
-            messageActionErrorMessage = String(localized: "Reconnect to the server to regenerate a response.")
-            return false
-        }
-
-        guard !isSessionReadOnly else {
-            messageActionErrorMessage = String(localized: "This session is view-only and can't be regenerated.")
-            return false
-        }
-
-        guard activeStreamID == nil else {
-            messageActionErrorMessage = String(localized: "Wait for the current response to finish before regenerating.")
-            return false
-        }
-
-        guard let sessionID else {
-            messageActionErrorMessage = String(localized: "The server did not provide a session ID.")
-            return false
-        }
-
-        guard let userText = Self.precedingUserMessageText(in: messages, beforeVisibleIndex: context.visibleIndex) else {
-            messageActionErrorMessage = String(localized: "Load older messages before regenerating this response.")
-            return false
-        }
-
-        guard !isSubmittingMessage else { return false }
-        let ownership = sendOwnershipGeneration
-        isRegeneratingMessage = true
-        messageActionErrorMessage = nil
-        lastError = nil
-        stopListening()
-        defer { isRegeneratingMessage = false }
-
-        do {
-            guard try await truncateForResend(
-                context,
-                action: .regenerate,
-                sessionID: sessionID,
-                confirmToken: confirmToken,
-                modelContext: modelContext
-            ) != nil else { return false }
-
-            guard ownership == sendOwnershipGeneration, !Task.isCancelled else { return false }
-            let outcome = await performChatSend(
-                sessionID: sessionID,
-                localMessageID: "local-\(UUID().uuidString)",
-                displayContent: userText,
-                messageForAPI: userText,
-                modelContext: modelContext,
-                appendsUserMessage: false
-            )
-            guard ownership == sendOwnershipGeneration, !Task.isCancelled else { return outcome.didStart }
-            if !outcome.didStart {
-                messageActionErrorMessage = sendErrorMessage
-            }
-            return outcome.didStart
-        } catch {
-            guard ownership == sendOwnershipGeneration, !Task.isCancelled else { return false }
-            lastError = error
-            messageActionErrorMessage = error.localizedDescription
-            return false
-        }
+        await resend(context, action: .regenerate, confirmToken: confirmToken, modelContext: modelContext)
     }
 
     /// Resends a held edit or regenerate with its confirmation token (TAL-929).
@@ -6070,20 +5850,128 @@ extension ChatViewModel {
         modelContext: ModelContext? = nil
     ) async -> Bool {
         deepTruncateConfirmation = nil
-        switch confirmation.action {
-        case let .edit(newText):
-            return await editMessage(
-                confirmation.context,
-                newText: newText,
-                confirmToken: confirmation.confirmToken,
+        return await resend(
+            confirmation.context,
+            action: confirmation.action,
+            confirmToken: confirmation.confirmToken,
+            modelContext: modelContext
+        )
+    }
+
+    /// Edit and Regenerate cut the transcript at the message and send a prompt again (TAL-2952). An edit sends its new
+    /// text as a new user message, or returns it to the composer with the message's files; a regenerate sends the
+    /// preceding user text without a new row.
+    private func resend(
+        _ context: MessageActionContext,
+        action: DeepTruncateConfirmation.Action,
+        confirmToken: String?,
+        modelContext: ModelContext?
+    ) async -> Bool {
+        var editedText: String?
+        if case let .edit(newText) = action { editedText = newText.trimmingCharacters(in: .whitespacesAndNewlines) }
+        let isEdit = editedText != nil
+
+        guard context.role == (isEdit ? .user : .assistant) else {
+            messageActionErrorMessage = isEdit
+                ? String(localized: "Only user messages can be edited.")
+                : String(localized: "Only assistant messages can be regenerated.")
+            return false
+        }
+
+        guard !isViewingCachedData else {
+            messageActionErrorMessage = isEdit
+                ? String(localized: "Reconnect to the server to edit a message.")
+                : String(localized: "Reconnect to the server to regenerate a response.")
+            return false
+        }
+
+        guard !isSessionReadOnly else {
+            messageActionErrorMessage = isEdit
+                ? String(localized: "This session is view-only and can't be edited.")
+                : String(localized: "This session is view-only and can't be regenerated.")
+            return false
+        }
+
+        guard activeStreamID == nil else {
+            messageActionErrorMessage = isEdit
+                ? String(localized: "Wait for the current response to finish before editing.")
+                : String(localized: "Wait for the current response to finish before regenerating.")
+            return false
+        }
+
+        guard let sessionID else {
+            messageActionErrorMessage = String(localized: "The server did not provide a session ID.")
+            return false
+        }
+
+        let text: String
+        if let editedText {
+            guard !editedText.isEmpty else {
+                messageActionErrorMessage = String(localized: "The edited message cannot be empty.")
+                return false
+            }
+            text = editedText
+        } else {
+            // Old-server fallback (TAL-2952): a server without the cut's `last_user_text` names no prompt, so this device
+            // finds it before cutting. TAL-3044 deletes it, and this refusal, once every supported server sends the field.
+            guard let userText = Self.precedingUserMessageText(in: messages, beforeVisibleIndex: context.visibleIndex) else {
+                messageActionErrorMessage = String(localized: "Load older messages before regenerating this response.")
+                return false
+            }
+            text = userText
+        }
+
+        guard !isSubmittingMessage else { return false }
+        let ownership = sendOwnershipGeneration
+        if isEdit { isEditingMessage = true } else { isRegeneratingMessage = true }
+        messageActionErrorMessage = nil
+        lastError = nil
+        if !isEdit { stopListening() }
+        defer { if isEdit { isEditingMessage = false } else { isRegeneratingMessage = false } }
+
+        do {
+            // The cut removes the action's message and everything after it.
+            guard let cut = try await truncateForResend(
+                context,
+                action: isEdit ? .edit(newText: text) : .regenerate,
+                sessionID: sessionID,
+                confirmToken: confirmToken,
                 modelContext: modelContext
+            ) else { return false }
+
+            guard ownership == sendOwnershipGeneration, !Task.isCancelled else { return false }
+            if isEdit {
+                if let dropped = cut.droppedAttachmentCount, dropped > 0 {
+                    showNotice(String(localized: "Attachments no longer available: \(dropped)"), level: .warn)
+                }
+                // TAL-2066: the message's files go back in the composer beside the edited text; Send sends both.
+                let files = (cut.lastUserAttachments ?? []).compactMap(PendingAttachment.init(serverAttachment:))
+                if !files.isEmpty {
+                    attachmentCoordinator.restoreServerAttachments(files)
+                    returnedComposerTexts.append(text)
+                    return true
+                }
+            }
+            let sentText = isEdit ? text : cut.lastUserText ?? text
+            let outcome = await performChatSend(
+                sessionID: sessionID,
+                localMessageID: "local-\(UUID().uuidString)",
+                displayContent: sentText,
+                messageForAPI: sentText,
+                modelContext: modelContext,
+                appendsUserMessage: isEdit
             )
-        case .regenerate:
-            return await regenerateAssistantResponse(
-                confirmation.context,
-                confirmToken: confirmation.confirmToken,
-                modelContext: modelContext
-            )
+            guard ownership == sendOwnershipGeneration, !Task.isCancelled else { return outcome.didStart }
+            if !outcome.didStart {
+                messageActionErrorMessage = sendErrorMessage
+                if isEdit { returnedComposerTexts.append(text) }
+            }
+            return outcome.didStart
+        } catch {
+            guard ownership == sendOwnershipGeneration, !Task.isCancelled else { return false }
+            lastError = error
+            messageActionErrorMessage = error.localizedDescription
+            return false
         }
     }
 
@@ -6134,16 +6022,13 @@ extension ChatViewModel {
 
         streamCoordinator.invalidateSessionLoads()
         if let session = truncateResponse.session {
-            messages = session.messages ?? []
-            updateOlderMessagePagination(from: session, loadedMessageCount: messages.count)
-            setCompletedToolCallGroups(ToolCallGroup.groups(
-                messages: messages,
-                messageOffset: messagesOffset
-            ))
-            completedReasoningGroups = []
-            liveAssistantActivity.removeAll()
-            toolCallAnchorMessageID = nil
-            reasoningAnchorMessageID = nil
+            applyReloadedMessages(
+                session.messages ?? [],
+                from: session,
+                previousMessages: messages,
+                previousMessagesOffset: messagesOffset
+            )
+            resetLiveActivity(archivingFirst: false, removingLocalPreviews: false)
 
             if let modelContext {
                 do {
@@ -6950,55 +6835,56 @@ extension ChatViewModel {
             applyLiveActivitySessionTitle(title)
         }
 
-        applyServerWorkspace(completedSession.workspace, name: completedSession.workspaceName, placeLabel: completedSession.placeLabel)
-        if completedSession.model != nil { currentModelOptionID = completedSession.modelOptionID }
-        currentModel = completedSession.model ?? currentModel
-        currentModelProvider = completedSession.modelProvider ?? currentModelProvider
-        currentProfile = completedSession.profile ?? currentProfile
+        applySessionHeader(completedSession)
 
         contextWindowSnapshot = ContextWindowSnapshot(session: completedSession)
-        if didApplyCompletedTranscript || completedSession.toolCalls != nil {
-            let rebuiltToolCallGroups = ToolCallGroup.groups(
-                messages: messages,
-                messageOffset: messagesOffset
-            )
-            // The server's resolved calls are authoritative; the live cards stand in only when the transcript has none
-            // for the current turn.
-            let currentTurnAnchors = Set(TranscriptTurnClassifier.currentTurnAssistantAnchorIDs(
-                in: messages,
-                messageOffset: messagesOffset
-            ))
-            if !liveToolCalls.isEmpty,
-               !rebuiltToolCallGroups.contains(where: { $0.anchorMessageID.map(currentTurnAnchors.contains) == true }) {
-                let fallbackAnchorMessageID = currentTurnToolCallFallbackAnchorMessageID()
-                setCompletedToolCallGroups(rebuiltToolCallGroups + [
-                    ToolCallGroup(
-                        id: "completed-live-tools-\(fallbackAnchorMessageID ?? "unanchored")",
-                        anchorMessageID: fallbackAnchorMessageID,
-                        toolCalls: liveToolCalls
-                    )
-                ])
-            } else {
-                setCompletedToolCallGroups(rebuiltToolCallGroups)
-            }
-            liveAssistantActivity.removeAll()
-        }
-
+        // The live cards stay only when no assistant row exists to carry them; an anchored turn shows its scene.
+        let looseLiveToolGroups = !liveToolCalls.isEmpty && currentTurnToolCallFallbackAnchorMessageID() == nil
+            ? [ToolCallGroup(id: "completed-live-tools-unanchored", anchorMessageID: nil, toolCalls: liveToolCalls)]
+            : []
         if didApplyCompletedTranscript {
-            completedReasoningGroups = []
-            toolCallAnchorMessageID = nil
-            reasoningAnchorMessageID = nil
-            attachmentCoordinator.removeAllLocalPreviews()
+            resetLiveActivity(archivingFirst: false, removingLocalPreviews: true)
+            setCompletedToolCallGroups(looseLiveToolGroups)
             scheduleStreamingScrollTrigger()
+        } else if completedSession.toolCalls != nil {
+            // Calls without a transcript replace the cards but leave the archived reasoning and anchors.
+            setCompletedToolCallGroups(looseLiveToolGroups)
+            liveAssistantActivity.removeAll()
         }
     }
 
     private func setCompletedToolCallGroups(_ groups: [ToolCallGroup]) {
-        let lookup = ToolCallGroupAnchorLookup(groups: groups)
         guard completedToolCallGroups != groups else { return }
-
         completedToolCallGroups = groups
-        completedToolCallGroupLookup = lookup
+    }
+
+    private func clearCompletedCards() {
+        setCompletedToolCallGroups([])
+        completedReasoningGroups = []
+    }
+
+    /// Ends the live turn's activity once the transcript carries it (TAL-2952). Archiving first keeps the live cards
+    /// under their reply beside the loose cards already archived; otherwise the loose cards go as well.
+    private func resetLiveActivity(archivingFirst: Bool, removingLocalPreviews: Bool) {
+        if archivingFirst {
+            archiveLiveActivityIfNeeded()
+        } else {
+            clearCompletedCards()
+        }
+        liveAssistantActivity.removeAll()
+        toolCallAnchorMessageID = nil
+        reasoningAnchorMessageID = nil
+        if removingLocalPreviews { attachmentCoordinator.removeAllLocalPreviews() }
+    }
+
+    /// The session's model, provider, profile and workspace as the server sent them; an absent model, provider or
+    /// profile keeps the current one.
+    private func applySessionHeader(_ session: SessionDetail) {
+        applyServerWorkspace(session.workspace, name: session.workspaceName, placeLabel: session.placeLabel)
+        if session.model != nil { currentModelOptionID = session.modelOptionID }
+        currentModel = session.model ?? currentModel
+        currentModelProvider = session.modelProvider ?? currentModelProvider
+        currentProfile = session.profile ?? currentProfile
     }
 
     private func archiveLiveActivityIfNeeded() {
@@ -7030,7 +6916,7 @@ extension ChatViewModel {
     }
 
     private func archiveLiveToolCallsIfNeeded() {
-        guard !liveToolCalls.isEmpty else { return }
+        guard !liveToolCalls.isEmpty, toolCallAnchorMessageID == nil else { return }
 
         appendCompletedToolCallGroup(
             ToolCallGroup(
@@ -7053,7 +6939,9 @@ extension ChatViewModel {
     }
 
     private func archiveLiveReasoningIfNeeded() {
-        guard !liveReasoningText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        guard reasoningAnchorMessageID == nil,
+              !liveReasoningText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        else { return }
 
         completedReasoningGroups.append(
             ReasoningGroup(
@@ -7350,7 +7238,6 @@ extension ChatViewModel {
     }
 
     private func updateStreamingAssistantMessage(at messageIndex: Int, with message: ChatMessage) {
-        let previousMessage = messages[messageIndex]
         isDeferringTranscriptMapping = true
         messages[messageIndex] = message
         isDeferringTranscriptMapping = false
@@ -7380,14 +7267,6 @@ extension ChatViewModel {
             assistantSegments: updatedSegments,
             rowKey: existingTranscriptMessage.rowKey
         )
-
-        // A streamed update reaches the reasoning cards only through candidates anchored at this message: its own
-        // reasoning, or an archived group whose echo is stripped against its content.
-        let anchorID = TranscriptTurnClassifier.anchorID(for: message, at: messageIndex, messageOffset: messagesOffset)
-        if previousMessage.reasoning != nil || message.reasoning != nil
-            || completedReasoningGroups.contains(where: { $0.anchorMessageID == anchorID }) {
-            recomputeDisplayedReasoningGroups()
-        }
     }
 
     @discardableResult

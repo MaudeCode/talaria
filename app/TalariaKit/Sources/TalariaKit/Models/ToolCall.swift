@@ -668,28 +668,7 @@ public struct ToolCallGroup: Identifiable, Equatable, Sendable {
         )
     }
 
-    /// Each assistant message's `tool_calls` as the server resolved them (TAL-313): its done, error, duration and result
-    /// fields decide the card. An older server sends none, so its calls show as completed without an error or result.
-    public static func groups(messages: [ChatMessage], messageOffset: Int?) -> [ToolCallGroup] {
-        messages.enumerated().compactMap { messageIndex, message in
-            guard message.role == "assistant" else { return nil }
-            let toolCalls = (message.toolCalls ?? []).enumerated().compactMap { toolIndex, value in
-                toolCall(from: value, fallbackID: "message-tool-\(messageIndex)-\(toolIndex)")
-            }
-            guard !toolCalls.isEmpty else { return nil }
-            let anchorMessageID = TranscriptTurnClassifier.anchorID(
-                for: message,
-                at: messageIndex,
-                messageOffset: messageOffset
-            )
-            return ToolCallGroup(
-                id: "persisted-tools-\(anchorMessageID)",
-                anchorMessageID: anchorMessageID,
-                toolCalls: toolCalls
-            )
-        }
-    }
-
+    /// A server tool object as a card row; an approval's held call is one (TAL-313).
     static func toolCall(from value: JSONValue, fallbackID: String) -> ToolCall? {
         guard case .object(let object) = value else { return nil }
 
@@ -737,20 +716,6 @@ public struct ToolCallGroup: Identifiable, Equatable, Sendable {
     private static func nonEmpty(_ value: String?) -> String? {
         let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed?.isEmpty == false ? trimmed : nil
-    }
-}
-
-public struct ToolCallGroupAnchorLookup: Equatable, Sendable {
-    private let groupsByAnchor: [String?: [ToolCallGroup]]
-
-    public init(groups: [ToolCallGroup] = []) {
-        groupsByAnchor = Dictionary(grouping: groups) { group in
-            group.anchorMessageID
-        }
-    }
-
-    public func groups(anchorMessageID: String?) -> [ToolCallGroup] {
-        groupsByAnchor[anchorMessageID] ?? []
     }
 }
 

@@ -1282,6 +1282,22 @@ describe('a truncate that discards more than one user turn waits for confirmatio
       : { ok: true, last_user_attachments: [], dropped_attachment_count: 1 })
   })
 
+  // TAL-2952: Regenerate resends the cut turn's prompt as Retry derives it, so the App never searches its transcript.
+  it('names the user text of the turn a cut lands in, files and all, rows after its prompt', async () => {
+    const sid = String((await newSession(s)).session_id)
+    const stored = '[Workspace::v1: /tmp/ws]\nSummarize the logs\n\n[Attached files: /tmp/notes.txt]'
+    const file = { filename: 'notes.txt', path: '/tmp/notes.txt', mime: 'text/plain' }
+    await writeMessages(s, sid, [
+      { role: 'user', content: 'first' }, { role: 'assistant', content: 'one' },
+      { role: 'user', content: stored, attachments: [file] },
+      { role: 'assistant', content: 'Reading the logs.' }, { role: 'assistant', content: 'Here is the summary.' },
+    ])
+
+    const response = await post(s, '/api/session/truncate', { session_id: sid, keep_count: 4, confirm_deep_truncate: true })
+    expect(response.status).toBe(200)
+    expect(await json(response)).toMatchObject({ ok: true, last_user_text: stored })
+  })
+
   it.each(['duplicate', 'branch'])('restores a usable attachment in a %s chat', async (action) => {
     const source = String((await newSession(s)).session_id)
     const dir = join(s.deps.blobs.attachmentRoot(), source)

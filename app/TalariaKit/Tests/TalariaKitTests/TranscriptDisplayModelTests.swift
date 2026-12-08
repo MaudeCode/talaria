@@ -69,10 +69,6 @@ final class TranscriptMessageTests: XCTestCase {
 
         XCTAssertEqual(transcript.map(\.assistantSegments.count), [0, 2, 1])
         XCTAssertEqual(transcript[1].assistantSegments.map(\.message.messageId), ["a1", "a2"])
-        XCTAssertEqual(
-            TranscriptTurnClassifier.assistantTurnKeysByAnchorID(messages),
-            ["a1": "turn:run-1", "a2": "turn:run-1", "a3": "turn:run-2"]
-        )
     }
 
     func testTranscriptMessagesHideToolRowsAndPreserveLoadedIndices() {

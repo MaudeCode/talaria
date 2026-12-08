@@ -703,6 +703,42 @@ extension ChatViewModelSendTests {
         XCTAssertEqual(streamClient.startedURLs.count, 1)
     }
 
+    /// TAL-2952: the cut names its turn's prompt, and Regenerate resends that rather than the text this device shows.
+    @MainActor
+    func testRegenerateResendsThePromptTheServerNamesForTheCutTurn() async throws {
+        var startedMessage: String?
+        let viewModel = try makeViewModel(streamClient: SpySSEStreamingClient()) { request in
+            switch request.url?.path {
+            case "/api/session":
+                return apiTestJSONResponse("""
+                {"session": {"session_id": "session-abc", "messages": [
+                  {"role": "user", "content": "Question", "timestamp": 1, "message_id": "u-0"},
+                  {"role": "assistant", "content": "Answer", "timestamp": 2, "message_id": "a-1"}
+                ]}}
+                """, for: request)
+            case "/api/session/truncate":
+                return apiTestJSONResponse("""
+                {"ok": true, "last_user_text": "Question\\n\\n[Attached files: /tmp/notes.txt]", "session": {"session_id": "session-abc", "messages": [
+                  {"role": "user", "content": "Question", "timestamp": 1, "message_id": "u-0"}
+                ]}}
+                """, for: request)
+            case "/api/chat/start":
+                startedMessage = try XCTUnwrap(apiTestJSONBody(from: request))["message"] as? String
+                return apiTestJSONResponse(#"{"session_id": "session-abc", "stream_id": "stream-regen"}"#, for: request)
+            default:
+                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
+                throw URLError(.badURL)
+            }
+        }
+
+        await viewModel.loadMessages()
+        let context = try XCTUnwrap(viewModel.actionContext(for: viewModel.messages[1], visibleIndex: 1))
+        let didRegenerate = await viewModel.regenerateAssistantResponse(context)
+
+        XCTAssertTrue(didRegenerate)
+        XCTAssertEqual(startedMessage, "Question\n\n[Attached files: /tmp/notes.txt]")
+    }
+
     /// The list row said nothing about read-only; the loaded detail is authoritative.
     @MainActor
     func testReadOnlySessionRejectsEditAndRegenerateWithoutTruncating() async throws {

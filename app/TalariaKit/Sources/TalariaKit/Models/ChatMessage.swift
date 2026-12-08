@@ -845,16 +845,6 @@ public enum TranscriptTurnClassifier {
         message.turnId.map { "turn:\($0)" }
     }
 
-    /// Turn keys come from the server's `_turn_id` stamp; a row without one has no shared turn key.
-    public static func assistantTurnKeysByAnchorID(_ messages: [ChatMessage], messageOffset: Int? = nil) -> [String: String] {
-        var keysByMessageID: [String: String] = [:]
-        for (messageIndex, message) in messages.enumerated() where message.role == "assistant" {
-            guard let turnKey = assistantTurnKey(for: message) else { continue }
-            keysByMessageID[anchorID(for: message, at: messageIndex, messageOffset: messageOffset)] = turnKey
-        }
-        return keysByMessageID
-    }
-
     public static func currentTurnAssistantAnchorIDs(in messages: [ChatMessage], messageOffset: Int? = nil) -> [String] {
         let latestUserIndex = messages.lastIndex { isUserTurnBoundary($0) }
         let startIndex = latestUserIndex.map { messages.index(after: $0) } ?? messages.startIndex

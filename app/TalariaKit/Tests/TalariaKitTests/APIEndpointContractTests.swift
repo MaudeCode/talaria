@@ -1127,19 +1127,12 @@ final class SharedContractTests: XCTestCase {
             "tool-anthropic": ["toolu-search done=true error=true duration=nil"],
             "tool-session": ["call-date done=true error=false duration=0.42"]
         ]
-        // Completed turns render their scene; the same calls on the assistant rows carry the same outcomes.
-        let groups = ToolCallGroup.groups(messages: messages, messageOffset: nil)
+        // Completed turns render their scene with the server's outcomes.
         for (turn, calls) in expected {
             let answer = try XCTUnwrap(messages.first { $0.messageId == "\(turn)-answer" })
             let timeline = try XCTUnwrap(AssistantActivityTimeline.authoritativeScene(message: answer))
             XCTAssertEqual(outcomes(timeline.toolCalls), calls, turn)
-            XCTAssertEqual(outcomes(groups.first { $0.anchorMessageID == "\(turn)-calls" }?.toolCalls ?? []), calls, turn)
         }
-        // The running turn's unanswered call is not done.
-        XCTAssertEqual(
-            outcomes(groups.first { $0.anchorMessageID == "tool-live-calls" }?.toolCalls ?? []),
-            ["call-build done=false error=false duration=nil"]
-        )
     }
 
     func testSharedWebSessionRendersEachToolResultFromTheServerView() throws {
@@ -1163,8 +1156,6 @@ final class SharedContractTests: XCTestCase {
         let answer = try XCTUnwrap(messages.first { $0.messageId == "view-answer" })
         let timeline = try XCTUnwrap(AssistantActivityTimeline.authoritativeScene(message: answer))
         XCTAssertEqual(results(timeline.toolCalls), expected)
-        let groups = ToolCallGroup.groups(messages: messages, messageOffset: nil)
-        XCTAssertEqual(results(groups.first { $0.anchorMessageID == "view-calls" }?.toolCalls ?? []), expected)
     }
 
     func testSharedWebSessionCarriesEachReadAndSearchSection() throws {
@@ -1177,30 +1168,28 @@ final class SharedContractTests: XCTestCase {
         let messages = try XCTUnwrap(session.messages)
         let answer = try XCTUnwrap(messages.first { $0.messageId == "file-answer" })
         let timeline = try XCTUnwrap(AssistantActivityTimeline.authoritativeScene(message: answer))
-        let groups = ToolCallGroup.groups(messages: messages, messageOffset: nil)
-        for calls in [timeline.toolCalls, groups.first { $0.anchorMessageID == "file-calls" }?.toolCalls ?? []] {
-            let views = Dictionary(uniqueKeysWithValues: calls.map { ($0.id, $0.resultView) })
-            let excerpt = try XCTUnwrap(views["call-read"]??.fileExcerpt)
-            XCTAssertEqual(excerpt.path, "src/app.ts")
-            XCTAssertEqual(excerpt.focusPath, "src/app.ts")
-            XCTAssertEqual(excerpt.language, "ts")
-            XCTAssertEqual(excerpt.lines.map(\.n), [12, 13])
-            XCTAssertEqual(excerpt.lines.last?.text, "run(2)")
-            XCTAssertEqual([excerpt.totalLines, excerpt.nextOffset], [40, 14])
-            XCTAssertTrue(excerpt.truncated)
-            // TAL-2594: an unwrapped read, like any read from before TAL-2686, carries no wrap width.
-            XCTAssertNil(excerpt.wrappedAt)
-            // A Web from before TAL-2686 has no archive read.
-            if let archive = views["call-archive"] {
-                XCTAssertEqual(archive?.fileExcerpt?.wrappedAt, 20)
-            }
-            let search = try XCTUnwrap(views["call-search"]??.matches)
-            XCTAssertEqual(search.files.map(\.path), ["src/app.ts", "src/run.ts"])
-            XCTAssertEqual(search.files.last?.matches.map(\.line), [1, 4, 9])
-            XCTAssertEqual(search.files.first?.focusPath, "src/app.ts")
-            XCTAssertEqual(views["call-count"]??.matches?.files.map(\.count), [2, 3])
-            XCTAssertEqual(views["call-again"]??.text, "Unchanged since the last read")
+        let calls = timeline.toolCalls
+        let views = Dictionary(uniqueKeysWithValues: calls.map { ($0.id, $0.resultView) })
+        let excerpt = try XCTUnwrap(views["call-read"]??.fileExcerpt)
+        XCTAssertEqual(excerpt.path, "src/app.ts")
+        XCTAssertEqual(excerpt.focusPath, "src/app.ts")
+        XCTAssertEqual(excerpt.language, "ts")
+        XCTAssertEqual(excerpt.lines.map(\.n), [12, 13])
+        XCTAssertEqual(excerpt.lines.last?.text, "run(2)")
+        XCTAssertEqual([excerpt.totalLines, excerpt.nextOffset], [40, 14])
+        XCTAssertTrue(excerpt.truncated)
+        // TAL-2594: an unwrapped read, like any read from before TAL-2686, carries no wrap width.
+        XCTAssertNil(excerpt.wrappedAt)
+        // A Web from before TAL-2686 has no archive read.
+        if let archive = views["call-archive"] {
+            XCTAssertEqual(archive?.fileExcerpt?.wrappedAt, 20)
         }
+        let search = try XCTUnwrap(views["call-search"]??.matches)
+        XCTAssertEqual(search.files.map(\.path), ["src/app.ts", "src/run.ts"])
+        XCTAssertEqual(search.files.last?.matches.map(\.line), [1, 4, 9])
+        XCTAssertEqual(search.files.first?.focusPath, "src/app.ts")
+        XCTAssertEqual(views["call-count"]??.matches?.files.map(\.count), [2, 3])
+        XCTAssertEqual(views["call-again"]??.text, "Unchanged since the last read")
     }
 
     func testSharedWebSessionCarriesEachWebSearchAndExtractSection() throws {
@@ -1213,25 +1202,23 @@ final class SharedContractTests: XCTestCase {
         let messages = try XCTUnwrap(session.messages)
         let answer = try XCTUnwrap(messages.first { $0.messageId == "web-answer" })
         let timeline = try XCTUnwrap(AssistantActivityTimeline.authoritativeScene(message: answer))
-        let groups = ToolCallGroup.groups(messages: messages, messageOffset: nil)
-        for calls in [timeline.toolCalls, groups.first { $0.anchorMessageID == "web-calls" }?.toolCalls ?? []] {
-            let views = Dictionary(uniqueKeysWithValues: calls.map { ($0.id, $0.resultView) })
-            let search = try XCTUnwrap(views["call-web"]??.links)
-            XCTAssertNil(search.answer)
-            XCTAssertEqual(search.items.map(\.title), ["Hermes Agent", "Docs"])
-            XCTAssertEqual(search.items.first?.url, "https://www.example.com/hermes")
-            XCTAssertEqual(search.items.map(\.domain), ["example.com", "docs.example.org"])
-            XCTAssertEqual(search.items.first?.snippet, "An open agent.")
-            let x = try XCTUnwrap(views["call-x"]??.links)
-            XCTAssertEqual(x.answer, "People **like** it.")
-            XCTAssertEqual(x.items.map(\.url), ["https://x.com/b/status/2", "https://x.com/a/status/1"])
-            XCTAssertNil(x.items.first?.snippet)
-            let pages = try XCTUnwrap(views["call-extract"]??.pages)
-            XCTAssertEqual(pages.map(\.title), ["Hermes", "https://blocked.example/"])
-            XCTAssertEqual(pages.first?.excerpt, "# Hermes\n\nAn open agent.")
-            XCTAssertNil(pages.first?.error)
-            XCTAssertEqual(pages.last?.error, "Blocked by website policy")
-        }
+        let calls = timeline.toolCalls
+        let views = Dictionary(uniqueKeysWithValues: calls.map { ($0.id, $0.resultView) })
+        let search = try XCTUnwrap(views["call-web"]??.links)
+        XCTAssertNil(search.answer)
+        XCTAssertEqual(search.items.map(\.title), ["Hermes Agent", "Docs"])
+        XCTAssertEqual(search.items.first?.url, "https://www.example.com/hermes")
+        XCTAssertEqual(search.items.map(\.domain), ["example.com", "docs.example.org"])
+        XCTAssertEqual(search.items.first?.snippet, "An open agent.")
+        let x = try XCTUnwrap(views["call-x"]??.links)
+        XCTAssertEqual(x.answer, "People **like** it.")
+        XCTAssertEqual(x.items.map(\.url), ["https://x.com/b/status/2", "https://x.com/a/status/1"])
+        XCTAssertNil(x.items.first?.snippet)
+        let pages = try XCTUnwrap(views["call-extract"]??.pages)
+        XCTAssertEqual(pages.map(\.title), ["Hermes", "https://blocked.example/"])
+        XCTAssertEqual(pages.first?.excerpt, "# Hermes\n\nAn open agent.")
+        XCTAssertNil(pages.first?.error)
+        XCTAssertEqual(pages.last?.error, "Blocked by website policy")
     }
 
     func testSharedWebSessionCarriesEachMediaAndAnalysisSection() throws {
@@ -1245,34 +1232,32 @@ final class SharedContractTests: XCTestCase {
         let messages = try XCTUnwrap(session.messages)
         let answer = try XCTUnwrap(messages.first { $0.messageId == "media-answer" })
         let timeline = try XCTUnwrap(AssistantActivityTimeline.authoritativeScene(message: answer))
-        let groups = ToolCallGroup.groups(messages: messages, messageOffset: nil)
-        for calls in [timeline.toolCalls, groups.first { $0.anchorMessageID == "media-calls" }?.toolCalls ?? []] {
-            let byID = Dictionary(uniqueKeysWithValues: calls.map { ($0.id, $0) })
-            let image = try XCTUnwrap(byID["call-image"])
-            XCTAssertEqual(image.kind, .image)
-            XCTAssertEqual(image.resultView?.media?.map(\.mediaKind), [.image, .image])
-            XCTAssertEqual(image.resultView?.media?.first?.url, "./api/media?path=%2Fsrv%2Fhermes%2Fcache%2Fgenerated%2Fimages%2Fcat.png&session_id=media-session")
-            // The remote image's URL is whatever this fixture's Web shipped: as written before TAL-2199, its relay after.
-            XCTAssertEqual(image.resultView?.media?.last?.url, expectedImageMedia.last?["url"] as? String)
-            XCTAssertEqual(AssistantActivitySummary.label(for: image), "Generated an image")
-            XCTAssertEqual(AssistantActivitySummary.icon(for: image), "photo")
-            let speech = try XCTUnwrap(byID["call-speech"])
-            XCTAssertEqual(speech.kind, .audio)
-            XCTAssertEqual(speech.resultView?.media?.map(\.mediaKind), [.audio])
-            XCTAssertEqual(AssistantActivitySummary.icon(for: speech), "waveform")
-            let video = try XCTUnwrap(byID["call-video"])
-            XCTAssertEqual(video.kind, .video)
-            XCTAssertEqual(video.resultView?.media?.map(\.url), ["https://cdn.example/wave.mp4"])
-            let failed = try XCTUnwrap(byID["call-failed"])
-            XCTAssertEqual(failed.resultView?.error, "FAL_KEY is not set")
-            XCTAssertNil(failed.resultView?.media)
-            XCTAssertEqual(AssistantActivitySummary.label(for: failed), "Failed to generate an image")
-            let vision = try XCTUnwrap(byID["call-vision"])
-            XCTAssertEqual(vision.kind, .imageAnalysis)
-            XCTAssertEqual(vision.resultView?.analysis, "A **cat** on a sofa.")
-            XCTAssertEqual(AssistantActivitySummary.label(for: vision), "Analyzed an image")
-            XCTAssertEqual(byID["call-native"]?.resultView?.analysis, "Image loaded into your context.")
-        }
+        let calls = timeline.toolCalls
+        let byID = Dictionary(uniqueKeysWithValues: calls.map { ($0.id, $0) })
+        let image = try XCTUnwrap(byID["call-image"])
+        XCTAssertEqual(image.kind, .image)
+        XCTAssertEqual(image.resultView?.media?.map(\.mediaKind), [.image, .image])
+        XCTAssertEqual(image.resultView?.media?.first?.url, "./api/media?path=%2Fsrv%2Fhermes%2Fcache%2Fgenerated%2Fimages%2Fcat.png&session_id=media-session")
+        // The remote image's URL is whatever this fixture's Web shipped: as written before TAL-2199, its relay after.
+        XCTAssertEqual(image.resultView?.media?.last?.url, expectedImageMedia.last?["url"] as? String)
+        XCTAssertEqual(AssistantActivitySummary.label(for: image), "Generated an image")
+        XCTAssertEqual(AssistantActivitySummary.icon(for: image), "photo")
+        let speech = try XCTUnwrap(byID["call-speech"])
+        XCTAssertEqual(speech.kind, .audio)
+        XCTAssertEqual(speech.resultView?.media?.map(\.mediaKind), [.audio])
+        XCTAssertEqual(AssistantActivitySummary.icon(for: speech), "waveform")
+        let video = try XCTUnwrap(byID["call-video"])
+        XCTAssertEqual(video.kind, .video)
+        XCTAssertEqual(video.resultView?.media?.map(\.url), ["https://cdn.example/wave.mp4"])
+        let failed = try XCTUnwrap(byID["call-failed"])
+        XCTAssertEqual(failed.resultView?.error, "FAL_KEY is not set")
+        XCTAssertNil(failed.resultView?.media)
+        XCTAssertEqual(AssistantActivitySummary.label(for: failed), "Failed to generate an image")
+        let vision = try XCTUnwrap(byID["call-vision"])
+        XCTAssertEqual(vision.kind, .imageAnalysis)
+        XCTAssertEqual(vision.resultView?.analysis, "A **cat** on a sofa.")
+        XCTAssertEqual(AssistantActivitySummary.label(for: vision), "Analyzed an image")
+        XCTAssertEqual(byID["call-native"]?.resultView?.analysis, "Image loaded into your context.")
     }
 
     func testSharedWebSessionCarriesEachToolRowsSection() throws {
@@ -1285,44 +1270,42 @@ final class SharedContractTests: XCTestCase {
         let messages = try XCTUnwrap(session.messages)
         let answer = try XCTUnwrap(messages.first { $0.messageId == "rows-answer" })
         let timeline = try XCTUnwrap(AssistantActivityTimeline.authoritativeScene(message: answer))
-        let groups = ToolCallGroup.groups(messages: messages, messageOffset: nil)
-        for calls in [timeline.toolCalls, groups.first { $0.anchorMessageID == "rows-calls" }?.toolCalls ?? []] {
-            let byID = Dictionary(uniqueKeysWithValues: calls.map { ($0.id, $0) })
-            let memory = try XCTUnwrap(byID["call-memory"]?.resultView?.rows)
-            XCTAssertEqual(memory.title, "User profile · 4% — 88/2,200 chars")
-            XCTAssertEqual(memory.rows.map(\.label), ["Added: Prefers short replies"])
-            let staged = try XCTUnwrap(byID["call-skill"]?.resultView?.rows)
-            XCTAssertEqual(staged.rows.map(\.status), ["pending", "pending"])
-            XCTAssertEqual(staged.rows.first?.label, "Waiting for approval")
-            XCTAssertEqual(staged.rows.last?.link?.destinationURL, TalariaDeepLink.sectionURL(.skills))
-            let view = try XCTUnwrap(byID["call-view"]?.resultView?.rows)
-            XCTAssertEqual(view.markdown, "# PDF\n\nUse **pdftotext**.")
-            XCTAssertEqual(view.rows.last?.status, "warn")
-            let search = try XCTUnwrap(byID["call-search"])
-            XCTAssertEqual(search.kind, .session)
-            XCTAssertEqual(search.resultView?.rows?.rows.first?.link?.destinationURL, TalariaDeepLink.sessionURL(sessionID: "past-1"))
-            XCTAssertEqual(AssistantActivitySummary.label(for: search), "Searched past chats for deploy")
-            XCTAssertEqual(AssistantActivitySummary.icon(for: search), "bubble.left.and.bubble.right")
-            let cron = try XCTUnwrap(byID["call-cron"])
-            XCTAssertEqual(cron.kind, .schedule)
-            XCTAssertEqual(cron.resultView?.rows?.rows.first?.link?.destinationURL, TalariaDeepLink.sectionURL(.tasks))
-            XCTAssertEqual(AssistantActivitySummary.label(for: cron), "Managed a scheduled job")
-            XCTAssertEqual(AssistantActivitySummary.icon(for: cron), "calendar.badge.clock")
-            let connect = try XCTUnwrap(byID["call-connect"])
-            XCTAssertEqual(connect.kind, .connection)
-            XCTAssertEqual(connect.resultView?.rows?.rows.first?.link?.destinationURL, TalariaDeepLink.sectionURL(.tools))
-            XCTAssertEqual(AssistantActivitySummary.label(for: connect), "Managed connections")
-            XCTAssertEqual(AssistantActivitySummary.icon(for: connect), "powerplug")
-            let question = try XCTUnwrap(byID["call-clarify"])
-            XCTAssertEqual(question.kind, .question)
-            XCTAssertEqual(question.resultView?.rows?.rows.map { [$0.label, $0.detail] }, [["Which branch?", "dev"]])
-            XCTAssertEqual(AssistantActivitySummary.label(for: question), "Asked a question")
-            XCTAssertEqual(AssistantActivitySummary.icon(for: question), "questionmark.bubble")
-            // TAL-2027: the App reads the server's `shows_card` on an answered question; a Web from before it sends none.
-            let messagesJSON = (example["session"] as? [String: Any])?["messages"] as? [[String: Any]] ?? []
-            let rawQuestion = messagesJSON.flatMap { $0["tool_calls"] as? [[String: Any]] ?? [] }.first { $0["id"] as? String == "call-clarify" }
-            XCTAssertEqual(question.displayFlags.showsCard, rawQuestion?["shows_card"] as? Bool == true)
-        }
+        let calls = timeline.toolCalls
+        let byID = Dictionary(uniqueKeysWithValues: calls.map { ($0.id, $0) })
+        let memory = try XCTUnwrap(byID["call-memory"]?.resultView?.rows)
+        XCTAssertEqual(memory.title, "User profile · 4% — 88/2,200 chars")
+        XCTAssertEqual(memory.rows.map(\.label), ["Added: Prefers short replies"])
+        let staged = try XCTUnwrap(byID["call-skill"]?.resultView?.rows)
+        XCTAssertEqual(staged.rows.map(\.status), ["pending", "pending"])
+        XCTAssertEqual(staged.rows.first?.label, "Waiting for approval")
+        XCTAssertEqual(staged.rows.last?.link?.destinationURL, TalariaDeepLink.sectionURL(.skills))
+        let view = try XCTUnwrap(byID["call-view"]?.resultView?.rows)
+        XCTAssertEqual(view.markdown, "# PDF\n\nUse **pdftotext**.")
+        XCTAssertEqual(view.rows.last?.status, "warn")
+        let search = try XCTUnwrap(byID["call-search"])
+        XCTAssertEqual(search.kind, .session)
+        XCTAssertEqual(search.resultView?.rows?.rows.first?.link?.destinationURL, TalariaDeepLink.sessionURL(sessionID: "past-1"))
+        XCTAssertEqual(AssistantActivitySummary.label(for: search), "Searched past chats for deploy")
+        XCTAssertEqual(AssistantActivitySummary.icon(for: search), "bubble.left.and.bubble.right")
+        let cron = try XCTUnwrap(byID["call-cron"])
+        XCTAssertEqual(cron.kind, .schedule)
+        XCTAssertEqual(cron.resultView?.rows?.rows.first?.link?.destinationURL, TalariaDeepLink.sectionURL(.tasks))
+        XCTAssertEqual(AssistantActivitySummary.label(for: cron), "Managed a scheduled job")
+        XCTAssertEqual(AssistantActivitySummary.icon(for: cron), "calendar.badge.clock")
+        let connect = try XCTUnwrap(byID["call-connect"])
+        XCTAssertEqual(connect.kind, .connection)
+        XCTAssertEqual(connect.resultView?.rows?.rows.first?.link?.destinationURL, TalariaDeepLink.sectionURL(.tools))
+        XCTAssertEqual(AssistantActivitySummary.label(for: connect), "Managed connections")
+        XCTAssertEqual(AssistantActivitySummary.icon(for: connect), "powerplug")
+        let question = try XCTUnwrap(byID["call-clarify"])
+        XCTAssertEqual(question.kind, .question)
+        XCTAssertEqual(question.resultView?.rows?.rows.map { [$0.label, $0.detail] }, [["Which branch?", "dev"]])
+        XCTAssertEqual(AssistantActivitySummary.label(for: question), "Asked a question")
+        XCTAssertEqual(AssistantActivitySummary.icon(for: question), "questionmark.bubble")
+        // TAL-2027: the App reads the server's `shows_card` on an answered question; a Web from before it sends none.
+        let messagesJSON = (example["session"] as? [String: Any])?["messages"] as? [[String: Any]] ?? []
+        let rawQuestion = messagesJSON.flatMap { $0["tool_calls"] as? [[String: Any]] ?? [] }.first { $0["id"] as? String == "call-clarify" }
+        XCTAssertEqual(question.displayFlags.showsCard, rawQuestion?["shows_card"] as? Bool == true)
     }
 
     /// TAL-2335: each call's outcome in the shared tool-rows session, on the scene and the calls alike.
@@ -1337,18 +1320,16 @@ final class SharedContractTests: XCTestCase {
         let messages = try XCTUnwrap(session.messages)
         let answer = try XCTUnwrap(messages.first { $0.messageId == "rows-answer" })
         let timeline = try XCTUnwrap(AssistantActivityTimeline.authoritativeScene(message: answer))
-        let groups = ToolCallGroup.groups(messages: messages, messageOffset: nil)
-        for calls in [timeline.toolCalls, groups.first { $0.anchorMessageID == "rows-calls" }?.toolCalls ?? []] {
-            let outcomes = Dictionary(uniqueKeysWithValues: calls.map { ($0.id, $0.resultView?.outcome) })
-            XCTAssertEqual(outcomes, [
-                "call-memory": ToolOutcome(key: .memoryAdded, tone: .neutral, count: 1),
-                "call-skill": ToolOutcome(key: .pendingApproval, tone: .attention),
-                "call-view": nil, "call-search": nil,
-                "call-cron": ToolOutcome(key: .paused, tone: .neutral),
-                "call-connect": ToolOutcome(key: .needsSignIn, tone: .attention),
-                "call-clarify": ToolOutcome(key: .answered, tone: .neutral, value: "dev"),
-            ])
-        }
+        let calls = timeline.toolCalls
+        let outcomes = Dictionary(uniqueKeysWithValues: calls.map { ($0.id, $0.resultView?.outcome) })
+        XCTAssertEqual(outcomes, [
+            "call-memory": ToolOutcome(key: .memoryAdded, tone: .neutral, count: 1),
+            "call-skill": ToolOutcome(key: .pendingApproval, tone: .attention),
+            "call-view": nil, "call-search": nil,
+            "call-cron": ToolOutcome(key: .paused, tone: .neutral),
+            "call-connect": ToolOutcome(key: .needsSignIn, tone: .attention),
+            "call-clarify": ToolOutcome(key: .answered, tone: .neutral, value: "dev"),
+        ])
     }
 
     /// TAL-2339: each reply's turn summary in the shared tool-outcome session, as the App decodes it.
@@ -1396,20 +1377,18 @@ final class SharedContractTests: XCTestCase {
         let messages = try XCTUnwrap(session.messages)
         let answer = try XCTUnwrap(messages.first { $0.messageId == "kanban-answer" })
         let timeline = try XCTUnwrap(AssistantActivityTimeline.authoritativeScene(message: answer))
-        let groups = ToolCallGroup.groups(messages: messages, messageOffset: nil)
-        for calls in [timeline.toolCalls, groups.first { $0.anchorMessageID == "kanban-calls" }?.toolCalls ?? []] {
-            let byID = Dictionary(uniqueKeysWithValues: calls.map { ($0.id, $0) })
-            XCTAssertEqual(calls.map(\.kind), Array(repeating: .kanban, count: 4))
-            XCTAssertEqual(calls.map(\.verb), [.list, .create, .complete, .comment])
-            XCTAssertEqual(calls.map { AssistantActivitySummary.label(for: $0) }, ["Listed tasks", "Created Write release notes", "Completed t_1", "Commented on t_1"])
-            XCTAssertEqual(calls.map { AssistantActivitySummary.icon(for: $0) }, Array(repeating: "rectangle.split.3x1", count: 4))
-            let created = try XCTUnwrap(byID["call-create"]?.resultView?.rows?.rows.first)
-            XCTAssertEqual(created.label, "Write release notes")
-            XCTAssertEqual(created.link?.destinationURL, TalariaDeepLink.kanbanCardURL(cardID: "t_9", board: "ops"))
-            let listed = try XCTUnwrap(byID["call-list"]?.resultView?.rows?.rows)
-            XCTAssertEqual(listed.map { [$0.label, $0.detail] }, [["Fix login", "ready · scout"]])
-            XCTAssertEqual(listed.first?.link?.destinationURL, TalariaDeepLink.kanbanCardURL(cardID: "t_1"))
-        }
+        let calls = timeline.toolCalls
+        let byID = Dictionary(uniqueKeysWithValues: calls.map { ($0.id, $0) })
+        XCTAssertEqual(calls.map(\.kind), Array(repeating: .kanban, count: 4))
+        XCTAssertEqual(calls.map(\.verb), [.list, .create, .complete, .comment])
+        XCTAssertEqual(calls.map { AssistantActivitySummary.label(for: $0) }, ["Listed tasks", "Created Write release notes", "Completed t_1", "Commented on t_1"])
+        XCTAssertEqual(calls.map { AssistantActivitySummary.icon(for: $0) }, Array(repeating: "rectangle.split.3x1", count: 4))
+        let created = try XCTUnwrap(byID["call-create"]?.resultView?.rows?.rows.first)
+        XCTAssertEqual(created.label, "Write release notes")
+        XCTAssertEqual(created.link?.destinationURL, TalariaDeepLink.kanbanCardURL(cardID: "t_9", board: "ops"))
+        let listed = try XCTUnwrap(byID["call-list"]?.resultView?.rows?.rows)
+        XCTAssertEqual(listed.map { [$0.label, $0.detail] }, [["Fix login", "ready · scout"]])
+        XCTAssertEqual(listed.first?.link?.destinationURL, TalariaDeepLink.kanbanCardURL(cardID: "t_1"))
     }
 
     func testSharedWebSessionLeavesOutTheToolLookupsTheServerHides() throws {
@@ -1439,16 +1418,14 @@ final class SharedContractTests: XCTestCase {
         let messages = try XCTUnwrap(session.messages)
         let answer = try XCTUnwrap(messages.first { $0.messageId == "app-answer" })
         let timeline = try XCTUnwrap(AssistantActivityTimeline.authoritativeScene(message: answer))
-        let groups = ToolCallGroup.groups(messages: messages, messageOffset: nil)
-        for calls in [timeline.toolCalls, groups.first { $0.anchorMessageID == "app-calls" }?.toolCalls ?? []] {
-            XCTAssertEqual(calls.map(\.kind), [.mcp, .connector, .connector])
-            XCTAssertEqual(calls.map { AssistantActivitySummary.label(for: $0) }, ["GitHub · Create issue", "Gmail · Send email (work)", "Notion · Create page"])
-            XCTAssertEqual(calls.map { AssistantActivitySummary.icon(for: $0) }, ["server.rack", "cable.connector", "cable.connector"])
-            XCTAssertEqual(calls.map { $0.app?.logoURL }, expectedLogos)
-            var failed = try XCTUnwrap(calls.first)
-            failed.isError = true
-            XCTAssertEqual(AssistantActivitySummary.label(for: failed), "Failed to use GitHub · Create issue")
-        }
+        let calls = timeline.toolCalls
+        XCTAssertEqual(calls.map(\.kind), [.mcp, .connector, .connector])
+        XCTAssertEqual(calls.map { AssistantActivitySummary.label(for: $0) }, ["GitHub · Create issue", "Gmail · Send email (work)", "Notion · Create page"])
+        XCTAssertEqual(calls.map { AssistantActivitySummary.icon(for: $0) }, ["server.rack", "cable.connector", "cable.connector"])
+        XCTAssertEqual(calls.map { $0.app?.logoURL }, expectedLogos)
+        var failed = try XCTUnwrap(calls.first)
+        failed.isError = true
+        XCTAssertEqual(AssistantActivitySummary.label(for: failed), "Failed to use GitHub · Create issue")
         // Live, a tool frame carries the same app.
         let event = try JSONDecoder().decode(ToolStreamEvent.self, from: Data(#"{"id": "g", "name": "connectors__gmail__GMAIL_SEND_EMAIL", "kind": "connector", "target": "Send email", "app": {"name": "Gmail", "logo_url": null}}"#.utf8))
         XCTAssertEqual(event.app, ToolApp(name: "Gmail"))
@@ -1465,27 +1442,25 @@ final class SharedContractTests: XCTestCase {
         let messages = try XCTUnwrap(session.messages)
         let answer = try XCTUnwrap(messages.first { $0.messageId == "browser-answer" })
         let timeline = try XCTUnwrap(AssistantActivityTimeline.authoritativeScene(message: answer))
-        let groups = ToolCallGroup.groups(messages: messages, messageOffset: nil)
-        for calls in [timeline.toolCalls, groups.first { $0.anchorMessageID == "browser-calls" }?.toolCalls ?? []] {
-            let byID = Dictionary(uniqueKeysWithValues: calls.map { ($0.id, $0) })
-            XCTAssertEqual(calls.map(\.kind), [.browser, .browser, .browser, .browser, .browser, .computer, .computer])
-            XCTAssertEqual(calls.map(\.verb), [.run, .send, .answer, .list, .fill, .capture, .click])
-            XCTAssertEqual(calls.map { AssistantActivitySummary.label(for: $0) }, [
-                "Ran Open the pricing page", "Sent Page.captureScreenshot", "Answered a dialog", "Listed saved logins", "Filled a login",
-                "Captured the screen", "Clicked on the screen",
-            ])
-            XCTAssertEqual(calls.map { AssistantActivitySummary.icon(for: $0) }, Array(repeating: "macwindow", count: 5) + ["desktopcomputer", "desktopcomputer"])
-            let ran = try XCTUnwrap(byID["call-exec"]?.resultView)
-            XCTAssertEqual(ran.fileExcerpt?.path, "")
-            XCTAssertEqual(ran.fileExcerpt?.lines.map(\.text), ["# Open the pricing page", "goto(\"https://example.com/pricing\")", "print(page_info())"])
-            XCTAssertEqual(ran.stdout, "Pricing: $10/month")
-            XCTAssertEqual(ran.media?.map(\.name), ["pricing.png"])
-            XCTAssertEqual(byID["call-cdp"]?.resultView?.rows?.rows.map(\.label), ["Page.captureScreenshot"])
-            XCTAssertEqual(byID["call-fill"]?.resultView?.rows?.rows.map(\.label), ["Filled 2 fields on https://example.com"])
-            let capture = try XCTUnwrap(byID["call-capture"]?.resultView)
-            XCTAssertEqual(capture.rows?.rows.map { [$0.label, $0.detail] }, [["Safari", "Pricing · 2 elements"]])
-            XCTAssertEqual(capture.media?.map(\.name), ["cap_1.png"])
-        }
+        let calls = timeline.toolCalls
+        let byID = Dictionary(uniqueKeysWithValues: calls.map { ($0.id, $0) })
+        XCTAssertEqual(calls.map(\.kind), [.browser, .browser, .browser, .browser, .browser, .computer, .computer])
+        XCTAssertEqual(calls.map(\.verb), [.run, .send, .answer, .list, .fill, .capture, .click])
+        XCTAssertEqual(calls.map { AssistantActivitySummary.label(for: $0) }, [
+            "Ran Open the pricing page", "Sent Page.captureScreenshot", "Answered a dialog", "Listed saved logins", "Filled a login",
+            "Captured the screen", "Clicked on the screen",
+        ])
+        XCTAssertEqual(calls.map { AssistantActivitySummary.icon(for: $0) }, Array(repeating: "macwindow", count: 5) + ["desktopcomputer", "desktopcomputer"])
+        let ran = try XCTUnwrap(byID["call-exec"]?.resultView)
+        XCTAssertEqual(ran.fileExcerpt?.path, "")
+        XCTAssertEqual(ran.fileExcerpt?.lines.map(\.text), ["# Open the pricing page", "goto(\"https://example.com/pricing\")", "print(page_info())"])
+        XCTAssertEqual(ran.stdout, "Pricing: $10/month")
+        XCTAssertEqual(ran.media?.map(\.name), ["pricing.png"])
+        XCTAssertEqual(byID["call-cdp"]?.resultView?.rows?.rows.map(\.label), ["Page.captureScreenshot"])
+        XCTAssertEqual(byID["call-fill"]?.resultView?.rows?.rows.map(\.label), ["Filled 2 fields on https://example.com"])
+        let capture = try XCTUnwrap(byID["call-capture"]?.resultView)
+        XCTAssertEqual(capture.rows?.rows.map { [$0.label, $0.detail] }, [["Safari", "Pricing · 2 elements"]])
+        XCTAssertEqual(capture.media?.map(\.name), ["cap_1.png"])
     }
 
     func testSharedWebSessionCarriesEachFileEditsDiff() throws {
@@ -1507,12 +1482,10 @@ final class SharedContractTests: XCTestCase {
         func edits(_ calls: [ToolCall]) -> [String: ToolEditDiff?] {
             Dictionary(uniqueKeysWithValues: calls.map { ($0.id, $0.editDiff) })
         }
-        // The patch carries its change on the call and its scene row alike; the write, whose result has no diff, carries none.
+        // The patch carries its change on its scene row; the write, whose result has no diff, carries none.
         let answer = try XCTUnwrap(messages.first { $0.messageId == "edit-answer" })
         let timeline = try XCTUnwrap(AssistantActivityTimeline.authoritativeScene(message: answer))
         XCTAssertEqual(edits(timeline.toolCalls), ["call-patch": want, "call-write": nil])
-        let groups = ToolCallGroup.groups(messages: messages, messageOffset: nil)
-        XCTAssertEqual(edits(groups.first { $0.anchorMessageID == "edit-calls" }?.toolCalls ?? []), ["call-patch": want, "call-write": nil])
     }
 
     func testSharedWebSessionCarriesWriteAndSkillEditDiffsFromMetadata() throws {
@@ -1533,8 +1506,6 @@ final class SharedContractTests: XCTestCase {
         let answer = try XCTUnwrap(messages.first { $0.messageId == "meta-answer" })
         let timeline = try XCTUnwrap(AssistantActivityTimeline.authoritativeScene(message: answer))
         XCTAssertEqual(edits(timeline.toolCalls), want)
-        let groups = ToolCallGroup.groups(messages: messages, messageOffset: nil)
-        XCTAssertEqual(edits(groups.first { $0.anchorMessageID == "meta-calls" }?.toolCalls ?? []), want)
     }
 
     func testSharedWebSessionRendersServerBuiltTurnScenes() async throws {

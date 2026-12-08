@@ -40891,6 +40891,10 @@
                           ],
                           "additionalProperties": {}
                         },
+                        "last_user_text": {
+                          "type": "string",
+                          "description": "TAL-2952: the prompt of the turn the cut lands in, as `/api/session/retry` names its `last_user_text`; Regenerate resends it. Absent when no user row precedes the cut and on an older server."
+                        },
                         "last_user_attachments": {
                           "type": "array",
                           "items": {
