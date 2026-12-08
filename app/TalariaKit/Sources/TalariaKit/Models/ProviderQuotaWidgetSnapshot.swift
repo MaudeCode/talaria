@@ -21,6 +21,64 @@ public struct ProviderQuotaWidgetSource: Codable, Equatable, Identifiable, Senda
         self.cachedAt = cachedAt
     }
 
+    private enum CodingKeys: String, CodingKey { case source, scopeID, scopeLabel, cachedAt }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        guard container.contains(.source) else {
+            self = try FlatSnapshotSource(from: decoder).widgetSource
+            return
+        }
+        source = try container.decode(ProviderQuotaSource.self, forKey: .source)
+        scopeID = try container.decode(String.self, forKey: .scopeID)
+        scopeLabel = try container.decode(String.self, forKey: .scopeLabel)
+        cachedAt = try container.decode(Date.self, forKey: .cachedAt)
+    }
+}
+
+/// The flat widget source that v1.27.0 and earlier saved, so a widget keeps its cached figures after the update while
+/// the server is unreachable. Delete once v1.27 is older than the newest Stable minor and the two before it.
+private struct FlatSnapshotSource: Decodable {
+    let sourceID: String
+    let scopeID: String
+    let scopeLabel: String
+    let cachedAt: Date
+    let providerID: String?
+    let providerLabel: String
+    let accountLabel: String
+    let isActiveProvider: Bool
+    let status: String
+    let unavailableReason: String?
+    let plan: String?
+    let windows: [ProviderQuotaWindow]
+    let quota: ProviderQuotaAmount?
+    let retryAfter: String?
+    let fetchedAt: String?
+    let paceWindowIndex: Int?
+    let sessionWindowIndex: Int?
+    let weeklyWindowIndex: Int?
+    let computedAt: String?
+    let urgency: ProviderQuotaUrgencyLevels?
+    let isStale: Bool?
+    let staleSince: String?
+
+    var widgetSource: ProviderQuotaWidgetSource {
+        ProviderQuotaWidgetSource(
+            ProviderQuotaSource(
+                id: sourceID, providerID: providerID ?? "", providerLabel: providerLabel, accountLabel: accountLabel,
+                isActiveProvider: isActiveProvider, supported: true, status: status, plan: plan, windows: windows,
+                quota: quota, unavailableReason: unavailableReason, retryAfter: retryAfter, fetchedAt: fetchedAt,
+                paceWindowIndex: paceWindowIndex, sessionWindowIndex: sessionWindowIndex,
+                weeklyWindowIndex: weeklyWindowIndex, computedAt: computedAt, urgency: urgency, isStale: isStale,
+                staleSince: staleSince
+            ),
+            scopeID: scopeID, scopeLabel: scopeLabel, cachedAt: cachedAt
+        )
+    }
+}
+
+extension ProviderQuotaWidgetSource {
+
     public subscript<Value>(dynamicMember keyPath: KeyPath<ProviderQuotaSource, Value>) -> Value {
         source[keyPath: keyPath]
     }

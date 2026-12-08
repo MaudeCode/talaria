@@ -190,7 +190,7 @@ final class APIClientProvidersTests: APIClientTestCase {
         XCTAssertEqual(source.urgency, ProviderQuotaUrgencyLevels(remaining: .healthy, pace: .warning))
     }
 
-    func testWidgetSnapshotPersistsServerPaceAndReplacesASnapshotFromAnOlderBuild() throws {
+    func testWidgetSnapshotPersistsServerPaceAndStillLoadsAFlatSnapshotFromV1_27() throws {
         let defaults = UserDefaults.ephemeral("ProviderQuotaPaceSnapshot")
         let store = ProviderQuotaWidgetSnapshotStore(defaults: defaults)
 
@@ -211,7 +211,7 @@ final class APIClientProvidersTests: APIClientTestCase {
         XCTAssertEqual(loaded.staleSince, "2026-09-28T08:14:30Z")
         XCTAssertEqual(loaded.windows.map(\.paceNeedsRefresh), [false, false, false])
 
-        // Written by a build that copied every source field into the widget source.
+        // Written by v1.27.0 and earlier, which saved every source field flat beside the scope.
         defaults.set(Data("""
         {
           "updatedAt": 0,
@@ -231,10 +231,14 @@ final class APIClientProvidersTests: APIClientTestCase {
           }]
         }
         """.utf8), forKey: ProviderQuotaWidgetSnapshotStore.storageKey)
-        // It no longer decodes: the widget finds no snapshot, and its next refresh saves one in the current shape.
-        XCTAssertNil(store.load())
-        XCTAssertTrue(store.save(scopeID: try XCTUnwrap(response.scopeID), sources: sources))
-        XCTAssertEqual(store.load()?.sources, sources)
+        let legacy = try XCTUnwrap(store.load()?.sources.first)
+        XCTAssertEqual(legacy.sourceID, "qsrc_legacy")
+        XCTAssertEqual(legacy.scopeID, "qscope_legacy")
+        XCTAssertEqual(legacy.providerID, "anthropic")
+        XCTAssertEqual(legacy.plan, "Max")
+        XCTAssertEqual(legacy.windows.first?.usedPercent, 30)
+        XCTAssertEqual(legacy.fetchedAt, "2026-09-28T07:59:30Z")
+        XCTAssertNil(legacy.urgency)
     }
 
     private func decodedQuotaFixture() throws -> ProviderQuotasResponse {
