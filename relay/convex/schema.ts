@@ -3,15 +3,13 @@ import { v } from "convex/values";
 
 import {
   activityModeValidator,
-  activityToolValidator,
-  agentNotifyValidator,
   aggregateValidator,
   apnsRequestValidator,
   apsEnvironmentValidator,
   deliveryJobKindValidator,
   preferencesValidator,
   sessionPhaseValidator,
-  turnOriginValidator,
+  storedSessionStateValidator,
   aggregateRowValidator,
   feedbackAttachmentRefusalValidator,
   feedbackAttachmentTypeValidator,
@@ -175,49 +173,13 @@ export default defineSchema({
     .index("by_user_id_and_device_id_and_publisher_id", ["userId", "deviceId", "publisherId"])
     .index("by_user_id_and_publisher_id_and_device_id", ["userId", "publisherId", "deviceId"]),
 
-  sessionStates: defineTable({
+  sessionStates: defineTable(storedSessionStateValidator.omit("completionId").extend({
     version: v.optional(v.number()),
     userId: v.string(),
     profileId: v.optional(v.string()),
-    scopeId: v.optional(v.string()),
-    deleted: v.boolean(),
-    publisherId: v.string(),
-    publisherLabel: v.string(),
-    sessionId: v.string(),
-    streamId: v.optional(v.string()),
-    eventId: v.string(),
-    revision: v.number(),
-    title: v.string(),
-    phase: sessionPhaseValidator,
-    activityPhase: v.optional(sessionPhaseValidator),
-    startedAt: v.optional(v.number()),
-    updatedAt: v.number(),
-    toolCount: v.optional(v.number()),
-    activityAt: v.optional(v.number()),
-    // TAL-2336: the call the run's Live Activity names.
-    currentTool: v.optional(activityToolValidator),
-    planCompleted: v.optional(v.number()),
-    planTotal: v.optional(v.number()),
-    workerCount: v.optional(v.number()),
-    deepLink: v.string(),
-    expiresAt: v.number(),
-    terminalExpiresAt: v.optional(v.number()),
-    activityExpiresAt: v.optional(v.number()),
     runKey: v.optional(v.string()),
-    origin: v.optional(turnOriginValidator),
-    alertEligible: v.optional(v.boolean()),
-    // The latest approval queue head this run made visible; it outlives the approval phase within the run.
-    approvalHeadId: v.optional(v.string()),
-    // TAL-1469: the question queue head while the session waits for input, so a notification's Reply answers only it.
-    inputHeadId: v.optional(v.string()),
     lastInputHeadId: v.optional(v.string()),
-    // TAL-1966: the session's newest decision review by creation; a review the state did not hold before alerts once.
-    decisionReviewId: v.optional(v.string()),
-    decisionReviewTitle: v.optional(v.string()),
-    // TAL-1970: the session's recent agent notices; each one the state did not hold before alerts once.
-    agentNotices: v.optional(v.array(agentNotifyValidator)),
-    receivedAt: v.number(),
-  })
+  }))
     .index("by_user_id_and_publisher_id_and_session_id", ["userId", "publisherId", "sessionId"])
     .index("by_version_and_user_id_and_publisher_id_and_session_id", ["version", "userId", "publisherId", "sessionId"])
     .index("by_version_user_publisher_scope_session", ["version", "userId", "publisherId", "scopeId", "sessionId"])
