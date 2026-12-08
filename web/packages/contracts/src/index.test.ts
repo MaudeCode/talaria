@@ -13,7 +13,7 @@ import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { z } from 'zod'
-import { CronBlueprintsSchema, CronBlueprintFillSchema, AgentHealthSchema, SystemHealthSchema, ErrorBodySchema, ChatEventSchema, ClarifyPendingEnvelopeSchema, MemoryWriteRefusalSchema, ModelsSchema, SettingsModelPickerSchema, ProviderQuotasSchema, SkillsSchema, SpeechPrepareSchema, TranscribeResponseSchema, TranscribeStreamEndSchema, TranscribeStreamEventSchema, TranscribeStreamStartSchema, UpdatesCheckSchema, UpdateNotificationsSchema, UpdateNotificationSchema, UpdateApplySchema, SteerSendNowResponseSchema, TALARIA_TOOL_NAMES, WhatsNewAnnouncementSchema, WhatsNewStateSchema } from './index.js'
+import { CronBlueprintsSchema, CronBlueprintFillSchema, AgentHealthSchema, SystemHealthSchema, ErrorBodySchema, ChatEventSchema, InsightsSchema, ClarifyPendingEnvelopeSchema, MemoryWriteRefusalSchema, ModelsSchema, SettingsModelPickerSchema, ProviderQuotasSchema, SkillsSchema, SpeechPrepareSchema, TranscribeResponseSchema, TranscribeStreamEndSchema, TranscribeStreamEventSchema, TranscribeStreamStartSchema, UpdatesCheckSchema, UpdateNotificationsSchema, UpdateNotificationSchema, UpdateApplySchema, SteerSendNowResponseSchema, TALARIA_TOOL_NAMES, WhatsNewAnnouncementSchema, WhatsNewStateSchema } from './index.js'
 
 const shared = (path: string): unknown => JSON.parse(readFileSync(resolve(import.meta.dirname, '../../../../contracts', path), 'utf8'))
 
@@ -257,6 +257,12 @@ describe('contracts package', () => {
       ok: ['ok', 'warning'], partial: ['warning', null], unavailable: ['error', null], critical_disk: ['ok', 'critical'],
     })
     expect(SystemHealthSchema.safeParse({ display_state: 'down' }).success).toBe(false)
+  })
+
+  it('parses the shared custom and fallback Insights ranges the App decodes (TAL-1117)', () => {
+    const fixture = shared('fixtures/insights-range.json') as Record<'custom' | 'fallback', { body: unknown }>
+    expect(InsightsSchema.parse(fixture.custom.body).range).toMatchObject({ mode: 'custom', start_date: '2026-03-01', end_date: '2026-03-03', fallback_reason: null })
+    expect(InsightsSchema.parse(fixture.fallback.body).range).toMatchObject({ mode: 'preset', fallback_reason: 'invalid_start' })
   })
 
   it('preserves shared catalog recovery authority without turning it into an empty deletion', () => {

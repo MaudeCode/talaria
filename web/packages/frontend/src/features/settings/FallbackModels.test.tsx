@@ -35,15 +35,12 @@ describe('Fallback models (TAL-2655)', () => {
     })
   })
 
-  it('says when the profile has no fallback chain', async () => {
-    renderGroup(fixture.none.view)
-    expect(await screen.findByText('No fallback models')).toBeTruthy()
-    expect(screen.queryByRole('listitem')).toBeNull()
-  })
-
-  it('says when the Agent cannot check its fallback chain', async () => {
-    renderGroup(fixture.unavailable.view)
-    expect(await screen.findByText("This Agent can't check fallback models")).toBeTruthy()
+  it.each([
+    ['none', 'No fallback models'],
+    ['unavailable', "This Agent can't check fallback models"],
+  ] as const)('says why the %s view has no chain', async (key, text) => {
+    renderGroup(fixture[key].view)
+    expect(await screen.findByText(text)).toBeTruthy()
     expect(screen.queryByRole('listitem')).toBeNull()
   })
 })
