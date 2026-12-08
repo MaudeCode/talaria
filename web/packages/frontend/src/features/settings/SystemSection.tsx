@@ -251,9 +251,7 @@ function pathStatus(t: Target | null | undefined, name: string, { failed, pendin
 function checkedPathStatus(t: Target, name: string): PathStatus {
   const target = t.target_version ?? undefined
   const detail = typeof t.message === 'string' ? t.message : undefined
-  // Older servers supply only state here. Remove this fallback once availability ships.
-  const availability = t.availability ?? legacyPathAvailability(t.state)
-  switch (availability) {
+  switch (t.availability) {
     case 'off': return { tone: 'quiet', text: m.system_checks_off({ name }) }
     case 'check_failed': return { tone: 'warn', text: m.system_check_failed_named({ name }), detail: t.error }
     case 'on_server': return {
@@ -267,14 +265,6 @@ function checkedPathStatus(t: Target, name: string): PathStatus {
       return { tone: 'update', text: m.system_release_ready({ name }), target, detail: t.installed_unverified ? m.system_installed_unverified() : undefined }
     case 'up_to_date': return { tone: 'ok', text: m.system_up_to_date_named({ name }) }
     default: return { tone: 'quiet', text: m.system_status_unknown_named({ name }) }
-  }
-}
-
-function legacyPathAvailability(state: Target['state']): Target['availability'] {
-  switch (state) {
-    case 'release_ready': case 'commits_behind': case 'finish': return 'available'
-    case 'manual': case 'local_changes': return 'on_server'
-    default: return state
   }
 }
 

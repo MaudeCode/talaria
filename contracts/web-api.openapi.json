@@ -1424,6 +1424,7 @@
                     "bot_name",
                     "assistant_name",
                     "auth",
+                    "login_redirect",
                     "profile",
                     "onboarding",
                     "features"

@@ -32,13 +32,6 @@ export const FeedbackDraftSchema = z.object({ requestId: z.uuid(), kind: z.enum(
 /** The form's draft plus the reports the server has not accepted yet (in flight, or set aside by a rollback). */
 export const FeedbackDraftsSchema = z.object({ draft: FeedbackDraftSchema, held: z.array(FeedbackDraftSchema) })
 
-/** Sidebar collapsed groups (`hermes-webui-collapsed-groups`). */
-export const CollapsedGroupsSchema = z.array(z.string().max(128)).max(200)
-
-
-export const NumberPrefSchema = z.number()
-export const BoolPrefSchema = z.boolean()
-
 /** A message queued behind the running turn (`hermes-queue:<sid>`, TAL-562): its text, upload receipts and the request it was composed against. */
 export const QueuedTurnSchema = z.object({
   id: z.string().min(1).max(64),

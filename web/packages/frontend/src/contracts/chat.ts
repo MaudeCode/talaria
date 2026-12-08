@@ -9,4 +9,3 @@ export {
 } from '@maudecode/talaria-web-contracts'
 /** Composer draft save body (the route takes the flattened fields). */
 export const DraftRequestSchema = z.object({ session_id: SessionIdSchema, draft: z.object({ text: z.string(), files: z.array(z.unknown()).optional() }), draft_version: z.string().nullable().optional() })
-export const TtsRequestSchema = z.object({ text: z.string(), voice: z.string().optional(), engine: z.string().optional() })

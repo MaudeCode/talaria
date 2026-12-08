@@ -72,6 +72,9 @@ export function jobForApi(job: Dict, running = false): Dict {
   const qualified = parseProviderQualifiedModel(job.model)
   if (qualified) [payload.model, payload.provider] = qualified
   if (!('profile' in payload)) payload.profile = null
+  // TAL-2981: clients read only `next_run_at` / `last_run_at`; an older agent's `next_run` / `last_run` fills them.
+  payload.next_run_at = nextRunValue(job)
+  payload.last_run_at = job.last_run_at ?? (typeof job.last_run === 'number' || typeof job.last_run === 'string' ? job.last_run : null)
   payload.toast_notifications = payload.toast_notifications !== false
   payload.monitor = str(payload.monitor_url) || str(payload.monitor_script) || ''
   payload.continuity = (Array.isArray(payload.context_from) ? payload.context_from : []).some((r) => str(r).trim().toLowerCase() === 'self')

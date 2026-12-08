@@ -78,9 +78,9 @@ export const BootstrapSchema = z.object({
   auth: AuthStatusSchema,
   /**
    * TAL-2930: whether the login page sends this browser into the app. False within ten minutes of its Sign Out, even
-   * while `auth.logged_in` reports a session the proxy issued since; older servers omit it.
+   * while `auth.logged_in` reports a session the proxy issued since.
    */
-  login_redirect: z.boolean().optional(),
+  login_redirect: z.boolean(),
   profile: z.object({ name: z.string(), is_default: z.boolean() }).nullable(),
   onboarding: z.object({ completed: z.boolean() }).nullable(),
   features: BootstrapFeaturesSchema,

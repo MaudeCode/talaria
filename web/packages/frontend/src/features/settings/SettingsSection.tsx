@@ -53,10 +53,6 @@ const SECTIONS: Partial<Record<Section, (props: SectionProps) => ReactNode>> = {
   about: () => <AboutSection />,
 }
 
-export function registerSettingsSection(section: Section, render: (props: SectionProps) => ReactNode): void {
-  SECTIONS[section] = render
-}
-
 /** A picker grid or segmented control focuses its chosen option; a Switch's id is on its hidden input, so the switch beside it takes focus. */
 function focusTarget(element: HTMLElement): HTMLElement | null {
   const role = element.getAttribute('role')
