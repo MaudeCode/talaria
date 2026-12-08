@@ -112,7 +112,7 @@ public struct KanbanBoardMutationEnvelope: Decodable, Equatable, Sendable {
 }
 
 public struct KanbanBoardSnapshot: Decodable, Equatable, Sendable {
-    public let columns: [KanbanColumn]?
+    public internal(set) var columns: [KanbanColumn]?
     public let tenants: [String]?
     public let assignees: [String]?
     public let filters: KanbanAppliedFilters?
@@ -124,7 +124,7 @@ public struct KanbanBoardSnapshot: Decodable, Equatable, Sendable {
     /// The saved Board view: true groups the Board into `lanes` by profile (TAL-567).
     public let laneByProfile: Bool?
     /// Present when `laneByProfile`: the columns split into profile lanes in the server's order, unassigned last.
-    public let lanes: [KanbanLane]?
+    public internal(set) var lanes: [KanbanLane]?
 
     enum CodingKeys: String, CodingKey {
         case columns, tenants, assignees, filters, changed, readOnly, bulkMoveTargets, laneByProfile, lanes

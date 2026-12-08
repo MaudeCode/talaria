@@ -404,7 +404,7 @@ public struct SessionSummary: Codable, Equatable, Hashable, Identifiable, Sendab
     }
 
     public let sessionId: String?
-    public let title: String?
+    public internal(set) var title: String?
     /// A confirmed rename's search title, retained until the next authoritative list response.
     var searchTitle: String?
     public let workspace: String?
@@ -417,7 +417,7 @@ public struct SessionSummary: Codable, Equatable, Hashable, Identifiable, Sendab
     public internal(set) var modelOptionID: String?
     public let messageCount: Int?
     public let createdAt: Double?
-    public let updatedAt: Double?
+    public internal(set) var updatedAt: Double?
     public let lastMessageAt: Double?
     /// The server's sort and date-bucket time (`sort_ts`, TAL-306); absent on older servers.
     public let sortTs: Double?
@@ -725,59 +725,12 @@ public struct SessionSummary: Codable, Equatable, Hashable, Identifiable, Sendab
         attention = nil
     }
 
-    /// Mirrors all stored fields so local title patches preserve session-list metadata.
-    /// Update this when `SessionSummary` gains a new stored property.
     public func replacingTitle(with title: String, searchTitle: String? = nil, updatedAt: Double? = nil) -> SessionSummary {
-        SessionSummary(
-            sessionId: sessionId,
-            title: title,
-            searchTitle: searchTitle,
-            workspace: workspace,
-            workspaceName: workspaceName,
-            placeLabel: placeLabel,
-            model: model,
-            modelProvider: modelProvider,
-            modelOptionID: modelOptionID,
-            messageCount: messageCount,
-            createdAt: createdAt,
-            updatedAt: updatedAt ?? self.updatedAt,
-            lastMessageAt: lastMessageAt,
-            sortTs: sortTs,
-            pinned: pinned,
-            archived: archived,
-            sidebarGroup: sidebarGroup,
-            projectId: projectId,
-            projectName: projectName,
-            profile: profile,
-            inputTokens: inputTokens,
-            outputTokens: outputTokens,
-            estimatedCost: estimatedCost,
-            activeStreamId: activeStreamId,
-            isStreaming: isStreaming,
-            isCliSession: isCliSession,
-            userMessageCount: userMessageCount,
-            hasPendingUserMessage: hasPendingUserMessage,
-            pendingStartedAt: pendingStartedAt,
-            worktreePath: worktreePath,
-            sourceTag: sourceTag,
-            rawSource: rawSource,
-            sessionSource: sessionSource,
-            sourceLabel: sourceLabel,
-            sourceKind: sourceKind,
-            parentSessionId: parentSessionId,
-            relationshipType: relationshipType,
-            readOnly: readOnly,
-            canBranch: canBranch,
-            accessProvisional: accessProvisional,
-            canPin: canPin,
-            canArchive: canArchive,
-            canDelete: canDelete,
-            canDuplicate: canDuplicate,
-            matchType: matchType,
-            matchPreview: matchPreview,
-            matchMessageIdx: matchMessageIdx,
-            attention: attention
-        )
+        var copy = self
+        copy.title = title
+        copy.searchTitle = searchTitle
+        copy.updatedAt = updatedAt ?? self.updatedAt
+        return copy
     }
 }
 

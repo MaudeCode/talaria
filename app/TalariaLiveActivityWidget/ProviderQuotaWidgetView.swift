@@ -372,8 +372,7 @@ struct ProviderQuotaWidgetView: View {
         case .openApp:
             TalariaDeepLink.openAppURL
         case .newChatWithProvider:
-            source.providerID.flatMap { TalariaDeepLink.newChatWithProviderURL(providerID: $0) }
-                ?? TalariaDeepLink.newChatURL
+            TalariaDeepLink.newChatWithProviderURL(providerID: source.providerID) ?? TalariaDeepLink.newChatURL
         case .appDefault, .insights:
             TalariaDeepLink.quotaSourceURL(sourceID: source.sourceID)
         }

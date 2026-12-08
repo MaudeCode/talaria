@@ -16,21 +16,16 @@ struct GoalSubmissionSheet: View {
                 .background(Color(.systemGroupedBackground))
                 .navigationTitle("Set Goal")
                 .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("Cancel") {
-                            dismiss()
-                        }
+                .sheetActions(
+                    confirm: "Set",
+                    isEnabled: !goalDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !isSubmitting,
+                    onCancel: { dismiss() },
+                    onConfirm: {
+                        let submittedGoal = goalDraft
+                        dismiss()
+                        onSubmit(submittedGoal)
                     }
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Set") {
-                            let submittedGoal = goalDraft
-                            dismiss()
-                            onSubmit(submittedGoal)
-                        }
-                        .disabled(goalDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isSubmitting)
-                    }
-                }
+                )
         }
         .presentationDetents([.medium, .large])
         .adaptiveFormPresentation()

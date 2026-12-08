@@ -117,7 +117,7 @@ private struct TerminalTranscript: View {
         NavigationStack {
             ScrollView { ToolCallCardView(toolCall: call).padding() }
                 .chatEnvironmentAction(\.chatOpenTerminal) { opened = makeModel($0) }
-                .navigationDestination(isPresented: Binding(get: { opened != nil }, set: { if !$0 { opened = nil } })) {
+                .navigationDestination(isPresented: Binding(isPresent: $opened)) {
                     if let opened { TerminalOutputView(model: opened) }
                 }
         }

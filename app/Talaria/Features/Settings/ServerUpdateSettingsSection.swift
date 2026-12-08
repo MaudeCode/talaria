@@ -190,7 +190,7 @@ struct ServerUpdateSettingsSection: View {
     }
 
     private var isConfirmingBackup: Binding<Bool> {
-        Binding(get: { backupConfirmation != nil }, set: { if !$0 { backupConfirmation = nil } })
+        Binding(isPresent: $backupConfirmation)
     }
 
     private var notifications: UpdateNotificationCenterViewModel { sharedNotifications ?? localNotifications }
@@ -233,11 +233,11 @@ struct ServerUpdateSettingsSection: View {
     }
 
     private var isConfirmingInterrupt: Binding<Bool> {
-        Binding(get: { interruptConfirmation != nil }, set: { if !$0 { interruptConfirmation = nil } })
+        Binding(isPresent: $interruptConfirmation)
     }
 
     private var isConfirmingRestore: Binding<Bool> {
-        Binding(get: { restoreConfirmation != nil }, set: { if !$0 { restoreConfirmation = nil } })
+        Binding(isPresent: $restoreConfirmation)
     }
 }
 

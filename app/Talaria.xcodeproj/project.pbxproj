@@ -397,9 +397,7 @@
 		C107I000000000000000002 /* AppIconChoiceRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = C107I000000000000000012 /* AppIconChoiceRow.swift */; };
 		C107I000000000000000003 /* AppIconChoicePreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = C107I000000000000000013 /* AppIconChoicePreview.swift */; };
 		C107I000000000000000004 /* AppIconPreviewImage.swift in Sources */ = {isa = PBXBuildFile; fileRef = C107I000000000000000014 /* AppIconPreviewImage.swift */; };
-		C107I000000000000000005 /* ArchivedStatusRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = C107I000000000000000015 /* ArchivedStatusRow.swift */; };
 		C107I000000000000000006 /* ProviderRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = C107I000000000000000016 /* ProviderRow.swift */; };
-		C107I000000000000000007 /* ProvidersStatusRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = C107I000000000000000017 /* ProvidersStatusRow.swift */; };
 		1A2B3C4D5E6F70000000110 /* ArchivedSessionsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A2B3C4D5E6F70000000111 /* ArchivedSessionsView.swift */; };
 		1A2B3C4D5E6F70000000114 /* SettingsModelPickerPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A2B3C4D5E6F70000000115 /* SettingsModelPickerPage.swift */; };
 		103200000000000000000002 /* DefaultProfilePickerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 103200000000000000000001 /* DefaultProfilePickerView.swift */; };
@@ -899,9 +897,7 @@
 		C107I000000000000000012 /* AppIconChoiceRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppIconChoiceRow.swift; sourceTree = "<group>"; };
 		C107I000000000000000013 /* AppIconChoicePreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppIconChoicePreview.swift; sourceTree = "<group>"; };
 		C107I000000000000000014 /* AppIconPreviewImage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppIconPreviewImage.swift; sourceTree = "<group>"; };
-		C107I000000000000000015 /* ArchivedStatusRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArchivedStatusRow.swift; sourceTree = "<group>"; };
 		C107I000000000000000016 /* ProviderRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProviderRow.swift; sourceTree = "<group>"; };
-		C107I000000000000000017 /* ProvidersStatusRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProvidersStatusRow.swift; sourceTree = "<group>"; };
 		1A2B3C4D5E6F70000000111 /* ArchivedSessionsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArchivedSessionsView.swift; sourceTree = "<group>"; };
 		1A2B3C4D5E6F70000000115 /* SettingsModelPickerPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsModelPickerPage.swift; sourceTree = "<group>"; };
 		103200000000000000000001 /* DefaultProfilePickerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DefaultProfilePickerView.swift; sourceTree = "<group>"; };
@@ -1525,11 +1521,9 @@
 				C107B000000000000000014 /* CreateProfileSheet.swift */,
 				C107B000000000000000015 /* ProfileStatusBadge.swift */,
 				1A2B3C4D5E6F70000000111 /* ArchivedSessionsView.swift */,
-				C107I000000000000000015 /* ArchivedStatusRow.swift */,
 				C23400000000000000000004 /* StreamingLabView.swift */,
 				26AB000000000000000000F2 /* ProvidersView.swift */,
 				C107I000000000000000016 /* ProviderRow.swift */,
-				C107I000000000000000017 /* ProvidersStatusRow.swift */,
 				26AB000000000000000000F1 /* ProviderQuotaAlerts.swift */,
 				26AB000000000000000388F1 /* AuxiliaryModelsSettingsView.swift */,
 			);
@@ -2019,7 +2013,6 @@
 				C107B000000000000000004 /* CreateProfileSheet.swift in Sources */,
 				C107B000000000000000005 /* ProfileStatusBadge.swift in Sources */,
 				1A2B3C4D5E6F70000000110 /* ArchivedSessionsView.swift in Sources */,
-				C107I000000000000000005 /* ArchivedStatusRow.swift in Sources */,
 				C23400000000000000000003 /* StreamingLabView.swift in Sources */,
 				C107O0000000000000000001 /* ChatScrollObserver.swift in Sources */,
 				C107O0000000000000000002 /* ChatVerticalScrollAxisGuard.swift in Sources */,
@@ -2232,7 +2225,6 @@
 				26AB000000000000000388B1 /* AuxiliaryModelsSettingsView.swift in Sources */,
 				26AB000000000000000000B2 /* ProvidersView.swift in Sources */,
 				C107I000000000000000006 /* ProviderRow.swift in Sources */,
-				C107I000000000000000007 /* ProvidersStatusRow.swift in Sources */,
 				D74A00000000000000000008 /* AgentRunStatusDot.swift in Sources */,
 				D74A00000000000000000010 /* AgentRunTimerPill.swift in Sources */,
 				D74A00000000000000000011 /* AgentRunElapsedTimerText.swift in Sources */,

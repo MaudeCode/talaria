@@ -761,22 +761,24 @@ extension XCTestCase {
         cachedAt: Date = Date()
     ) -> ProviderQuotaWidgetSource {
         ProviderQuotaWidgetSource(
-            sourceID: id,
-            scopeID: scopeID,
-            scopeLabel: "Test server · default",
-            cachedAt: cachedAt,
-            providerID: "openai-codex",
-            providerLabel: "Codex",
-            accountLabel: account,
-            isActiveProvider: true,
-            status: "available",
-            plan: "Pro",
-            windows: [
+            ProviderQuotaSource(
+                id: id,
+                providerID: "openai-codex",
+                providerLabel: "Codex",
+                accountLabel: account,
+                isActiveProvider: true,
+                supported: true,
+                status: "available",
+                plan: "Pro",
+                windows: [
                 ProviderQuotaWindow(label: "Session", usedPercent: 20, remainingPercent: 80),
                 ProviderQuotaWindow(label: "Weekly", usedPercent: 40, remainingPercent: 60),
             ],
-            retryAfter: nil,
-            fetchedAt: "2030-03-17T12:30:00Z"
+                fetchedAt: "2030-03-17T12:30:00Z"
+            ),
+            scopeID: scopeID,
+            scopeLabel: "Test server · default",
+            cachedAt: cachedAt
         )
     }
 

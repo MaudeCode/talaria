@@ -5,6 +5,7 @@ struct SessionListStatusRow: View {
     let description: String?
     let systemImage: String
     var descriptionLineLimit: Int?
+    var weight: Font.Weight = .semibold
 
     var body: some View {
         HStack(alignment: .top, spacing: 14) {
@@ -16,7 +17,7 @@ struct SessionListStatusRow: View {
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(title)
-                    .font(.subheadline.weight(.semibold))
+                    .font(.subheadline.weight(weight))
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
                     .accessibilityAddTraits(.isHeader)

@@ -36,11 +36,7 @@ struct QueuedMessagesSheet: View {
             }
             .navigationTitle(admissions.isEmpty ? String(localized: "Queued (\(previews.count))") : String(localized: "Agent inputs"))
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
-                }
-            }
+            .sheetActions(confirm: "Done") { dismiss() }
         }
         // Initially too: the queue can drain between the chip's tap and the sheet appearing.
         .onChange(of: previews.isEmpty && admissions.isEmpty, initial: true) { _, isEmpty in

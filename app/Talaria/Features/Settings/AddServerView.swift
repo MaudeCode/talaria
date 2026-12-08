@@ -99,15 +99,7 @@ struct AddServerView: View {
             .background(Color(.systemBackground))
             .navigationTitle("Add server")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Add") { Task { await submit() } }
-                        .disabled(!canSubmit)
-                }
-            }
+            .sheetActions(confirm: "Add", isEnabled: canSubmit, onCancel: { dismiss() }) { Task { await submit() } }
         }
         .adaptiveFormPresentation()
         // Signing a listed server in again keeps its identity unless it is edited here.

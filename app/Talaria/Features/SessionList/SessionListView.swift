@@ -788,10 +788,7 @@ struct SessionListView: View {
         }
         let hiddenProviderIDs = ProviderQuotaVisibilitySettings.hiddenProviderIDs(from: hiddenProviderData)
         let byID = Dictionary(uniqueKeysWithValues: sources.map { ($0.sourceID, $0) })
-        let quotaSources = selectedIDs.compactMap { byID[$0] }.filter { source in
-            guard let providerID = source.providerID?.lowercased() else { return true }
-            return !hiddenProviderIDs.contains(providerID)
-        }
+        let quotaSources = selectedIDs.compactMap { byID[$0] }.filter { !hiddenProviderIDs.contains($0.providerID.lowercased()) }
         if appSidebarQuotaSources != quotaSources { appSidebarQuotaSources = quotaSources }
     }
 

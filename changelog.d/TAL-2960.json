@@ -1,0 +1,11 @@
+{
+  "entries": [
+    {
+      "category": "Changed",
+      "summary": "The App shares one copy of repeated screen and model code; what you see and do stays the same.",
+      "highlight": false,
+      "components": ["app"],
+      "announce": false
+    }
+  ]
+}

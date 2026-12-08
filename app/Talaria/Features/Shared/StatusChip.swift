@@ -36,6 +36,8 @@ struct StatusChip: View {
     var elapsed: String?
     /// When set, the action a tap on the chip takes, after the label in the accent colour ("Open", TAL-1965).
     var action: String?
+    /// When set, the chip is a plain button that runs this on a tap, with a 44 pt tall hit area.
+    var onTap: (() -> Void)?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -44,6 +46,19 @@ struct StatusChip: View {
     @ScaledMetric(relativeTo: .caption) private var toolLabelWidth: CGFloat = 126
 
     var body: some View {
+        if let onTap {
+            Button(action: onTap) {
+                chip
+                    .frame(minHeight: 44)
+                    .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+        } else {
+            chip
+        }
+    }
+
+    private var chip: some View {
         HStack(spacing: 8) {
             iconView
                 .foregroundStyle(emphasis == .warning ? AnyShapeStyle(.orange) : textStyle)

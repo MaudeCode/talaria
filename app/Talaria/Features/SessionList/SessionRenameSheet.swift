@@ -32,24 +32,17 @@ struct SessionRenameSheet: View {
             }
             .navigationTitle("Rename Session")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel", action: onCancel)
-                        .disabled(isSaving)
-                }
-
-                ToolbarItem(placement: .confirmationAction) {
-                    Button {
-                        onSave(trimmedSessionTitle)
-                    } label: {
-                        if isSaving {
-                            ProgressView()
-                                .controlSize(.small)
-                        } else {
-                            Text("Save")
-                        }
-                    }
-                    .disabled(trimmedSessionTitle.isEmpty || isSaving)
+            .sheetActions(
+                isEnabled: !trimmedSessionTitle.isEmpty && !isSaving,
+                isCancelEnabled: !isSaving,
+                onCancel: onCancel,
+                onConfirm: { onSave(trimmedSessionTitle) }
+            ) {
+                if isSaving {
+                    ProgressView()
+                        .controlSize(.small)
+                } else {
+                    Text("Save")
                 }
             }
             .interactiveDismissDisabled(isSaving)

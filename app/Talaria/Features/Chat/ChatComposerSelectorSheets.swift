@@ -59,9 +59,7 @@ struct ComposerModelPickerSheet: View {
                     }
                 }
             }
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
-            }
+            .sheetActions(confirm: "Done") { dismiss() }
         }
     }
 

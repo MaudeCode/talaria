@@ -48,24 +48,17 @@ struct ProjectFormSheet: View {
             }
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel", action: onCancel)
-                        .disabled(isSaving)
-                }
-
-                ToolbarItem(placement: .confirmationAction) {
-                    Button {
-                        onSave(trimmedProjectName, selectedColorHex)
-                    } label: {
-                        if isSaving {
-                            ProgressView()
-                                .controlSize(.small)
-                        } else {
-                            Text("Save")
-                        }
-                    }
-                    .disabled(trimmedProjectName.isEmpty || isSaving)
+            .sheetActions(
+                isEnabled: !trimmedProjectName.isEmpty && !isSaving,
+                isCancelEnabled: !isSaving,
+                onCancel: onCancel,
+                onConfirm: { onSave(trimmedProjectName, selectedColorHex) }
+            ) {
+                if isSaving {
+                    ProgressView()
+                        .controlSize(.small)
+                } else {
+                    Text("Save")
                 }
             }
             .onAppear {

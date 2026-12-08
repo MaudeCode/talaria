@@ -301,7 +301,7 @@ public enum ProviderQuotaWidgetRefreshClient {
             let profileID = quotaResponse.profileID ?? "default"
             let previous = snapshotStore.load()
             let sources = quotaResponse.retainingUnconfirmedSources(
-                previous?.serverID == ResponseCache.serverIdentity(for: baseURL) ? previous?.sources.map(\.quotaSource) ?? [] : [],
+                previous?.serverID == ResponseCache.serverIdentity(for: baseURL) ? previous?.sources.map(\.source) ?? [] : [],
                 scopeID: previous?.sources.first?.scopeID, generation: previous?.sourceGeneration
             ).map {
                 ProviderQuotaWidgetSource(

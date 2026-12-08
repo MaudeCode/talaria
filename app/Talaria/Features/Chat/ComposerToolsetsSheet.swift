@@ -26,11 +26,7 @@ struct ComposerToolsetsSheet: View {
             }
             .navigationTitle("Toolsets")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
-                }
-            }
+            .sheetActions(confirm: "Done") { dismiss() }
             .task(id: search) { await load() }
         }
     }

@@ -700,20 +700,21 @@ struct ProviderQuotaWidgetAppearanceView: View {
         ]
         let windowCount = previewSourceCount > 1 ? 3 : previewWindowCount
         return ProviderQuotaWidgetSource(
-            sourceID: "preview-\(provider.0)",
-            cachedAt: previewState == .stale ? now.addingTimeInterval(-30 * 60) : now,
-            providerID: provider.0,
-            providerLabel: provider.1,
-            accountLabel: provider.1,
-            isActiveProvider: index == 0,
-            status: previewState == .unavailable ? "unavailable" : "available",
-            plan: "Pro",
-            windows: previewState == .unavailable ? [] : Array(windows.prefix(windowCount)),
-            retryAfter: nil,
-            fetchedAt: nil,
-            paceWindowIndex: windowCount > 1 ? 1 : 0,
-            sessionWindowIndex: 0,
-            weeklyWindowIndex: windowCount > 1 ? 1 : nil
+            ProviderQuotaSource(
+                id: "preview-\(provider.0)",
+                providerID: provider.0,
+                providerLabel: provider.1,
+                accountLabel: provider.1,
+                isActiveProvider: index == 0,
+                supported: true,
+                status: previewState == .unavailable ? "unavailable" : "available",
+                plan: "Pro",
+                windows: previewState == .unavailable ? [] : Array(windows.prefix(windowCount)),
+                paceWindowIndex: windowCount > 1 ? 1 : 0,
+                sessionWindowIndex: 0,
+                weeklyWindowIndex: windowCount > 1 ? 1 : nil
+            ),
+            cachedAt: previewState == .stale ? now.addingTimeInterval(-30 * 60) : now
         )
     }
 

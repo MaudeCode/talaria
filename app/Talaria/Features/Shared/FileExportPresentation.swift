@@ -10,10 +10,7 @@ extension View {
         errorMessage: Binding<String?>
     ) -> some View {
         fileExporter(
-            isPresented: Binding(
-                get: { payload.wrappedValue != nil },
-                set: { if !$0 { payload.wrappedValue = nil } }
-            ),
+            isPresented: Binding(isPresent: payload),
             document: payload.wrappedValue.map { ExportedFileDocument(data: $0.data) },
             contentType: payload.wrappedValue?.contentType ?? .data,
             defaultFilename: payload.wrappedValue?.filename
@@ -27,18 +24,29 @@ extension View {
 
     /// An OK-only alert shown while `message` is set.
     func messageAlert(_ title: LocalizedStringKey, message: Binding<String?>) -> some View {
-        alert(
-            title,
-            isPresented: Binding(
-                get: { message.wrappedValue != nil },
-                set: { if !$0 { message.wrappedValue = nil } }
-            )
-        ) {
-            Button("OK") {
-                message.wrappedValue = nil
-            }
+        messageAlert(title, message: message.wrappedValue) { message.wrappedValue = nil }
+    }
+
+    /// An OK-only alert shown while `message` is set; OK or any other dismissal calls `dismiss`.
+    func messageAlert(_ title: LocalizedStringKey, message: String?, dismiss: @escaping @MainActor () -> Void) -> some View {
+        alert(title, isPresented: Binding(isPresent: message, dismiss: dismiss)) {
+            Button("OK", action: dismiss)
         } message: {
-            Text(message.wrappedValue ?? "")
+            Text(message ?? "")
         }
+    }
+}
+
+extension Binding where Value == Bool {
+    /// True while `value` is set; dismissing the presentation calls `dismiss`.
+    @MainActor
+    init<Wrapped>(isPresent value: @escaping @autoclosure @MainActor () -> Wrapped?, dismiss: @escaping @MainActor () -> Void) {
+        self.init(get: { value() != nil }, set: { if !$0 { dismiss() } })
+    }
+
+    /// True while `value` is set; dismissing the presentation clears it.
+    @MainActor
+    init<Wrapped>(isPresent value: Binding<Wrapped?>) {
+        self.init(isPresent: value.wrappedValue, dismiss: { value.wrappedValue = nil })
     }
 }

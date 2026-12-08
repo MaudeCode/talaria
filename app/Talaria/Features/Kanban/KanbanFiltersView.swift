@@ -59,17 +59,10 @@ struct KanbanFiltersView: View {
             }
             .navigationTitle("Card Filters")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Apply") {
-                        let draft = draft
-                        Task { await draft.apply(to: model) }
-                        dismiss()
-                    }
-                }
+            .sheetActions(confirm: "Apply", onCancel: { dismiss() }) {
+                let draft = draft
+                Task { await draft.apply(to: model) }
+                dismiss()
             }
         }
     }

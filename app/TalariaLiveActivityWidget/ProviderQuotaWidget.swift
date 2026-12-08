@@ -126,22 +126,24 @@ private extension ProviderQuotaWidgetSnapshot {
             updatedAt: Date(),
             sources: [
                 ProviderQuotaWidgetSource(
-                    sourceID: "preview-codex",
-                    providerLabel: "Codex",
-                    accountLabel: "Work",
-                    isActiveProvider: true,
-                    status: "available",
-                    plan: "Pro",
-                    windows: [
+                    ProviderQuotaSource(
+                        id: "preview-codex",
+                        providerID: "",
+                        providerLabel: "Codex",
+                        accountLabel: "Work",
+                        isActiveProvider: true,
+                        supported: true,
+                        status: "available",
+                        plan: "Pro",
+                        windows: [
                         ProviderQuotaWindow(label: "Session", windowSeconds: 18_000, usedPercent: 24, remainingPercent: 76),
                         ProviderQuotaWindow(label: "Weekly", windowSeconds: 604_800, usedPercent: 51, remainingPercent: 49),
                         ProviderQuotaWindow(label: "Monthly", windowSeconds: 2_592_000, usedPercent: 37, remainingPercent: 63),
                     ],
-                    retryAfter: nil,
-                    fetchedAt: nil,
-                    paceWindowIndex: 1,
-                    sessionWindowIndex: 0,
-                    weeklyWindowIndex: 1
+                        paceWindowIndex: 1,
+                        sessionWindowIndex: 0,
+                        weeklyWindowIndex: 1
+                    )
                 )
             ]
         )

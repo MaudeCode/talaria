@@ -46,10 +46,7 @@ struct KanbanBoardManagementView: View {
         }
         .alert(
             "Archive",
-            isPresented: Binding(
-                get: { pendingArchive != nil },
-                set: { if !$0 { pendingArchive = nil } }
-            ),
+            isPresented: Binding(isPresent: $pendingArchive),
             presenting: pendingArchive
         ) { board in
             Button("Cancel", role: .cancel) { pendingArchive = nil }
@@ -62,10 +59,7 @@ struct KanbanBoardManagementView: View {
         }
         .alert(
             "Make Active Board",
-            isPresented: Binding(
-                get: { pendingActivation != nil },
-                set: { if !$0 { pendingActivation = nil } }
-            ),
+            isPresented: Binding(isPresent: $pendingActivation),
             presenting: pendingActivation
         ) { board in
             Button("Cancel", role: .cancel) { pendingActivation = nil }

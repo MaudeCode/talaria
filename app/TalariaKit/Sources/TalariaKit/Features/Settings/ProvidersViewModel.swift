@@ -77,7 +77,7 @@ public final class ProvidersViewModel {
            !snapshot.sources.isEmpty,
            snapshot.serverID == ResponseCache.serverIdentity(for: server),
            snapshot.profileID == (ActiveServerProfile.name(for: server) ?? "default") {
-            quotaSources = snapshot.sources.map(\.quotaSource)
+            quotaSources = snapshot.sources.map(\.source)
             hasStableQuotaSources = true
             quotaScopeID = snapshot.sources.first?.scopeID
             quotaProfileID = snapshot.profileID

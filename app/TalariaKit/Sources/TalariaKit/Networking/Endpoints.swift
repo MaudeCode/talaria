@@ -227,411 +227,209 @@ public enum Endpoint: Sendable {
 
     var path: String {
         switch self {
-        case .health:
-            return "/health"
-        case .authStatus:
-            return "/api/auth/status"
-        case .login:
-            return "/api/auth/login"
-        case .logout:
-            return "/api/auth/logout"
-        case .nativeOIDCStart:
-            return "/api/auth/oidc/native/start"
-        case .nativeOIDCExchange:
-            return "/api/auth/oidc/native/exchange"
-        case .nativeOIDCCancel:
-            return "/api/auth/oidc/native/cancel"
-        case .sessions:
-            return "/api/sessions"
-        case .sessionsSearch:
-            return "/api/sessions/search"
-        case .sessionFind:
-            return "/api/session/find"
-        case .session:
-            return "/api/session"
-        case .sessionStatus:
-            return "/api/session/status"
-        case .anchorScene:
-            return "/api/session/anchor-scene"
-        case .toolResult:
-            return "/api/session/tool-result"
-        case .newSession:
-            return "/api/session/new"
-        case .executionModes:
-            return "/api/session/execution-modes"
-        case .activitySummary:
-            return "/api/activity/summary"
-        case .renameSession:
-            return "/api/session/rename"
-        case .deleteSession:
-            return "/api/session/delete"
-        case .pinSession:
-            return "/api/session/pin"
-        case .archiveSession:
-            return "/api/session/archive"
-        case .bulkSessions:
-            return "/api/sessions/bulk"
-        case .branchSession:
-            return "/api/session/branch"
-        case .duplicateSession:
-            return "/api/session/duplicate"
-        case .compressSessionStart:
-            return "/api/session/compress/start"
-        case .compressSessionStatus:
-            return "/api/session/compress/status"
-        case .clearSession:
-            return "/api/session/clear"
-        case .undoSession:
-            return "/api/session/undo"
-        case .retrySession:
-            return "/api/session/retry"
-        case .truncateSession:
-            return "/api/session/truncate"
-        case .updateSession:
-            return "/api/session/update"
-        case .moveSession:
-            return "/api/session/move"
-        case .sessionYolo:
-            return "/api/session/yolo"
-        case .toolsetsCatalog:
-            return "/api/toolsets"
-        case .toolsetDefaults:
-            return "/api/toolsets/defaults"
-        case .sessionToolsets:
-            return "/api/session/toolsets"
-        case .exportSession:
-            return "/api/session/export"
-        case .projects:
-            return "/api/projects"
-        case .createProject:
-            return "/api/projects/create"
-        case .renameProject:
-            return "/api/projects/rename"
-        case .deleteProject:
-            return "/api/projects/delete"
-        case .chatStart:
-            return "/api/chat/start"
-        case .renderDiagram:
-            return "/api/render/diagram"
-        case .chatStream:
-            return "/api/chat/stream"
-        case .chatCancel:
-            return "/api/chat/cancel"
-        case .chatStreamStatus:
-            return "/api/chat/stream/status"
-        case .chatSteer:
-            return "/api/chat/steer"
-        case .chatSteerWithdraw:
-            return "/api/chat/steer/withdraw"
-        case .chatSteerSendNow:
-            return "/api/chat/steer/send-now"
-        case .chatOwnerAction:
-            return "/api/chat/owner-action"
-        case .submitGoal:
-            return "/api/goal"
-        case .approvalPending:
-            return "/api/approval/pending"
-        case .approvalStream:
-            return "/api/approval/stream"
-        case .approvalRespond:
-            return "/api/approval/respond"
-        case let .connectorOperation(opID, _):
-            return "/api/connectors/operations/\(opID)"
-        case .clarifyPending:
-            return "/api/clarify/pending"
-        case .clarifyStream:
-            return "/api/clarify/stream"
-        case .clarifyRespond:
-            return "/api/clarify/respond"
-        case .btw:
-            return "/api/btw"
-        case .background:
-            return "/api/background"
-        case .backgroundTasks:
-            return "/api/background/tasks"
-        case .backgroundResult:
-            return "/api/background/result"
-        case .backgroundDismiss:
-            return "/api/background/dismiss"
-        case .backgroundStop:
-            return "/api/background/stop"
-        case .backgroundSteer:
-            return "/api/background/steer"
-        case .workspaces:
-            return "/api/workspaces"
-        case .workspaceSuggestions:
-            return "/api/workspaces/suggest"
-        case .workspaceAdd:
-            return "/api/workspaces/add"
-        case .workspaceRemove:
-            return "/api/workspaces/remove"
-        case .workspaceRename:
-            return "/api/workspaces/rename"
-        case .workspaceReorder:
-            return "/api/workspaces/reorder"
-        case .directoryList:
-            return "/api/list"
-        case .file:
-            return "/api/file"
-        case .rawFile:
-            return "/api/file/raw"
-        case .gitInfo:
-            return "/api/git-info"
-        case .gitStatus:
-            return "/api/git/status"
-        case .gitBranches:
-            return "/api/git/branches"
-        case .gitDiff:
-            return "/api/git/diff"
-        case .gitFetch:
-            return "/api/git/fetch"
-        case .gitPull:
-            return "/api/git/pull"
-        case .gitPush:
-            return "/api/git/push"
-        case .gitCheckout:
-            return "/api/git/checkout"
-        case .gitStashCheckout:
-            return "/api/git/stash-checkout"
-        case .gitStage:
-            return "/api/git/stage"
-        case .gitUnstage:
-            return "/api/git/unstage"
-        case .gitDiscard:
-            return "/api/git/discard"
-        case .gitCommit:
-            return "/api/git/commit"
-        case .gitCommitSelected:
-            return "/api/git/commit-selected"
-        case .gitCommitMessage:
-            return "/api/git/commit-message"
-        case .gitCommitMessageSelected:
-            return "/api/git/commit-message-selected"
-        case .models:
-            return "/api/models"
-        case .settingsModelPicker:
-            return "/api/models/picker"
-        case .modelFavorite:
-            return "/api/models/favorite"
-        case .modelHidden:
-            return "/api/models/hidden"
-        case .importModelFavorites:
-            return "/api/models/favorites/import"
-        case .modelsLive:
-            return "/api/models/live"
-        case .commands:
-            return "/api/commands"
-        case .commandsExec:
-            return "/api/commands/exec"
-        case .defaultModel:
-            return "/api/default-model"
-        case .auxiliaryModels:
-            return "/api/model/auxiliary"
-        case .fallbackCheck:
-            return "/api/model/fallback"
-        case .setModel:
-            return "/api/model/set"
-        case .reasoning:
-            return "/api/reasoning"
-        case .personalities:
-            return "/api/personalities"
-        case .setPersonality:
-            return "/api/personality/set"
-        case .profiles:
-            return "/api/profiles"
-        case .switchProfile:
-            return "/api/profile/switch"
-        case .createProfile:
-            return "/api/profile/create"
-        case .updateProfile:
-            return "/api/profile/update"
-        case .deleteProfile:
-            return "/api/profile/delete"
-        case .providers:
-            return "/api/providers"
-        case .providerQuotas:
-            return "/api/provider/quotas"
-        case .logs:
-            return "/api/logs"
-        case .settings:
-            return "/api/settings"
-        case .settingsOverview:
-            return "/api/settings/overview"
-        case .talariaRelayPair:
-            return "/api/talaria/relay/pair"
-        case .talariaViewed:
-            return "/api/talaria/viewed"
-        case .updatesCheck:
-            return "/api/updates/check"
-        case .updatesApply:
-            return "/api/updates/apply"
-        case .updatesSummary:
-            return "/api/updates/summary"
-        case .agentBackup, .discardAgentBackup:
-            return "/api/agent-backup"
-        case .agentRestore:
-            return "/api/agent-backup/restore"
-        case .stageAgentRestore:
-            return "/api/agent-backup/restore/upload"
-        case .agentRestoreRecovery:
-            return "/api/agent-backup/recovery"
-        case .updateNotifications:
-            return "/api/update-notifications"
-        case .updateNotificationsClear:
-            return "/api/update-notifications/clear"
-        case let .updateNotificationRead(id):
-            return "/api/update-notifications/\(id)/read"
-        case let .updateNotificationDismiss(id):
-            return "/api/update-notifications/\(id)/dismiss"
-        case let .updateNotificationCancel(id):
-            return "/api/update-notifications/\(id)/cancel"
-        case let .updateNotificationAction(id, actionID):
-            return "/api/update-notifications/\(id)/actions/\(actionID)"
-        case .insights:
-            return "/api/insights"
-        case .crons:
-            return "/api/crons"
-        case .cronCreate:
-            return "/api/crons/create"
-        case .cronUpdate:
-            return "/api/crons/update"
-        case .cronDelete:
-            return "/api/crons/delete"
-        case .cronRun:
-            return "/api/crons/run"
-        case .cronPause:
-            return "/api/crons/pause"
-        case .cronResume:
-            return "/api/crons/resume"
-        case .cronStatus:
-            return "/api/crons/status"
-        case .cronOutput:
-            return "/api/crons/output"
-        case .cronHistory:
-            return "/api/crons/history"
-        case .cronRunDetail:
-            // Same path as the POST `cronRun` action; only the GET method reads a run.
-            return "/api/crons/run"
-        case .cronRecent:
-            return "/api/crons/recent"
-        case .cronBlueprints:
-            return "/api/cron/blueprints"
-        case .cronBlueprintFill:
-            return "/api/cron/blueprints/fill"
-        case .cronDeliveryOptions:
-            return "/api/crons/delivery-options"
-        case .kanbanConfig:
-            return "/api/kanban/config"
-        case .kanbanBoards, .kanbanCreateBoard:
-            return "/api/kanban/boards"
-        case let .kanbanEditBoard(request):
-            return "/api/kanban/boards/\(request.slug)"
-        case let .kanbanArchiveBoard(request):
-            return "/api/kanban/boards/\(request.slug)"
-        case let .kanbanMakeBoardActive(request):
-            return "/api/kanban/boards/\(request.slug)/switch"
-        case .kanbanDispatch:
-            return "/api/kanban/dispatch"
-        case .kanbanBoard:
-            return "/api/kanban/board"
-        case .kanbanStats:
-            return "/api/kanban/stats"
-        case .kanbanAssignees:
-            return "/api/kanban/assignees"
-        case .kanbanEvents:
-            return "/api/kanban/events"
-        case .kanbanEventsStream:
-            return "/api/kanban/events/stream"
-        case .sessionEvents:
-            return "/api/sessions/events"
-        case .sessionStream:
-            return "/api/session/stream"
-        case let .kanbanCardDetail(request):
-            return "/api/kanban/tasks/\(request.cardID)"
-        case let .kanbanWorkerLog(request):
-            return "/api/kanban/tasks/\(request.cardID)/log"
-        case let .kanbanAddComment(request):
-            return "/api/kanban/tasks/\(request.cardID)/comments"
-        case .kanbanCreateCard:
-            return "/api/kanban/tasks"
-        case .kanbanBulkAction:
-            return "/api/kanban/tasks/bulk"
-        case let .kanbanEditCard(request):
-            return "/api/kanban/tasks/\(request.cardID)"
-        case let .kanbanCardStatus(request):
-            return "/api/kanban/tasks/\(request.cardID)"
-        case let .kanbanBlockCard(request):
-            return "/api/kanban/tasks/\(request.cardID)/block"
-        case let .kanbanUnblockCard(request):
-            return "/api/kanban/tasks/\(request.cardID)/unblock"
-        case .kanbanAddDependency:
-            return "/api/kanban/links"
-        case .kanbanRemoveDependency:
-            return "/api/kanban/links/delete"
-        case .memory:
-            return "/api/memory"
-        case .memoryWrite:
-            return "/api/memory/write"
-        case .decisionReviews:
-            return "/api/decisions"
-        case let .decisionReview(id):
-            return "/api/decisions/\(id)"
-        case let .decisionAnswer(reviewID, itemID):
-            return "/api/decisions/\(reviewID)/answers/\(itemID)"
-        case let .decisionSubmit(reviewID):
-            return "/api/decisions/\(reviewID)/submit"
-        case let .proposal(id):
-            return "/api/proposals/\(id)"
-        case let .proposalApprove(id):
-            return "/api/proposals/\(id)/approve"
-        case let .proposalReject(id):
-            return "/api/proposals/\(id)/reject"
-        case let .showBlock(id):
-            return "/api/show/\(id)"
-        case .terminalRead:
-            return "/api/terminal/read"
-        case .terminalOutput:
-            return "/api/terminal/output"
-        case .screenStream:
-            return "/api/screen/ws"
-        case .screenView:
-            return "/api/screen/view"
-        case .screenLease:
-            return "/api/screen/lease"
-        case .feedbackDiagnostics:
-            return "/api/feedback/diagnostics"
-        case .feedbackSubmit:
-            return "/api/feedback/submit"
-        case .feedbackOptions:
-            return "/api/feedback/options"
-        case .feedbackAttachments:
-            return "/api/feedback/attachments"
-        case .skills:
-            return "/api/skills"
-        case .skillContent:
-            return "/api/skills/content"
-        case .toggleSkill:
-            return "/api/skills/toggle"
-        case .upload:
-            return "/api/upload"
-        case .transcribe:
-            return "/api/transcribe"
-        case .transcribeCapability:
-            return "/api/transcribe/capability"
-        case .transcribeWarm:
-            return "/api/transcribe/warm"
-        case .tts:
-            return "/api/tts"
-        case .speechPrepare:
-            return "/api/speech/prepare"
-        case .speechVoice:
-            return "/api/speech/voice"
-        case .speechVoiceKey:
-            return "/api/speech/voice/key"
-        case .speechVoices:
-            return "/api/speech/voices"
-        case .sessionSpeech:
-            return "/api/sessions"
+        case .health: "/health"
+        case .authStatus: "/api/auth/status"
+        case .login: "/api/auth/login"
+        case .logout: "/api/auth/logout"
+        case .nativeOIDCStart: "/api/auth/oidc/native/start"
+        case .nativeOIDCExchange: "/api/auth/oidc/native/exchange"
+        case .nativeOIDCCancel: "/api/auth/oidc/native/cancel"
+        case .sessions: "/api/sessions"
+        case .sessionsSearch: "/api/sessions/search"
+        case .sessionFind: "/api/session/find"
+        case .session: "/api/session"
+        case .sessionStatus: "/api/session/status"
+        case .anchorScene: "/api/session/anchor-scene"
+        case .toolResult: "/api/session/tool-result"
+        case .newSession: "/api/session/new"
+        case .executionModes: "/api/session/execution-modes"
+        case .activitySummary: "/api/activity/summary"
+        case .renameSession: "/api/session/rename"
+        case .deleteSession: "/api/session/delete"
+        case .pinSession: "/api/session/pin"
+        case .archiveSession: "/api/session/archive"
+        case .bulkSessions: "/api/sessions/bulk"
+        case .branchSession: "/api/session/branch"
+        case .duplicateSession: "/api/session/duplicate"
+        case .compressSessionStart: "/api/session/compress/start"
+        case .compressSessionStatus: "/api/session/compress/status"
+        case .clearSession: "/api/session/clear"
+        case .undoSession: "/api/session/undo"
+        case .retrySession: "/api/session/retry"
+        case .truncateSession: "/api/session/truncate"
+        case .updateSession: "/api/session/update"
+        case .moveSession: "/api/session/move"
+        case .sessionYolo: "/api/session/yolo"
+        case .toolsetsCatalog: "/api/toolsets"
+        case .toolsetDefaults: "/api/toolsets/defaults"
+        case .sessionToolsets: "/api/session/toolsets"
+        case .exportSession: "/api/session/export"
+        case .projects: "/api/projects"
+        case .createProject: "/api/projects/create"
+        case .renameProject: "/api/projects/rename"
+        case .deleteProject: "/api/projects/delete"
+        case .chatStart: "/api/chat/start"
+        case .renderDiagram: "/api/render/diagram"
+        case .chatStream: "/api/chat/stream"
+        case .chatCancel: "/api/chat/cancel"
+        case .chatStreamStatus: "/api/chat/stream/status"
+        case .chatSteer: "/api/chat/steer"
+        case .chatSteerWithdraw: "/api/chat/steer/withdraw"
+        case .chatSteerSendNow: "/api/chat/steer/send-now"
+        case .chatOwnerAction: "/api/chat/owner-action"
+        case .submitGoal: "/api/goal"
+        case .approvalPending: "/api/approval/pending"
+        case .approvalStream: "/api/approval/stream"
+        case .approvalRespond: "/api/approval/respond"
+        case let .connectorOperation(opID, _): "/api/connectors/operations/\(opID)"
+        case .clarifyPending: "/api/clarify/pending"
+        case .clarifyStream: "/api/clarify/stream"
+        case .clarifyRespond: "/api/clarify/respond"
+        case .btw: "/api/btw"
+        case .background: "/api/background"
+        case .backgroundTasks: "/api/background/tasks"
+        case .backgroundResult: "/api/background/result"
+        case .backgroundDismiss: "/api/background/dismiss"
+        case .backgroundStop: "/api/background/stop"
+        case .backgroundSteer: "/api/background/steer"
+        case .workspaces: "/api/workspaces"
+        case .workspaceSuggestions: "/api/workspaces/suggest"
+        case .workspaceAdd: "/api/workspaces/add"
+        case .workspaceRemove: "/api/workspaces/remove"
+        case .workspaceRename: "/api/workspaces/rename"
+        case .workspaceReorder: "/api/workspaces/reorder"
+        case .directoryList: "/api/list"
+        case .file: "/api/file"
+        case .rawFile: "/api/file/raw"
+        case .gitInfo: "/api/git-info"
+        case .gitStatus: "/api/git/status"
+        case .gitBranches: "/api/git/branches"
+        case .gitDiff: "/api/git/diff"
+        case .gitFetch: "/api/git/fetch"
+        case .gitPull: "/api/git/pull"
+        case .gitPush: "/api/git/push"
+        case .gitCheckout: "/api/git/checkout"
+        case .gitStashCheckout: "/api/git/stash-checkout"
+        case .gitStage: "/api/git/stage"
+        case .gitUnstage: "/api/git/unstage"
+        case .gitDiscard: "/api/git/discard"
+        case .gitCommit: "/api/git/commit"
+        case .gitCommitSelected: "/api/git/commit-selected"
+        case .gitCommitMessage: "/api/git/commit-message"
+        case .gitCommitMessageSelected: "/api/git/commit-message-selected"
+        case .models: "/api/models"
+        case .settingsModelPicker: "/api/models/picker"
+        case .modelFavorite: "/api/models/favorite"
+        case .modelHidden: "/api/models/hidden"
+        case .importModelFavorites: "/api/models/favorites/import"
+        case .modelsLive: "/api/models/live"
+        case .commands: "/api/commands"
+        case .commandsExec: "/api/commands/exec"
+        case .defaultModel: "/api/default-model"
+        case .auxiliaryModels: "/api/model/auxiliary"
+        case .fallbackCheck: "/api/model/fallback"
+        case .setModel: "/api/model/set"
+        case .reasoning: "/api/reasoning"
+        case .personalities: "/api/personalities"
+        case .setPersonality: "/api/personality/set"
+        case .profiles: "/api/profiles"
+        case .switchProfile: "/api/profile/switch"
+        case .createProfile: "/api/profile/create"
+        case .updateProfile: "/api/profile/update"
+        case .deleteProfile: "/api/profile/delete"
+        case .providers: "/api/providers"
+        case .providerQuotas: "/api/provider/quotas"
+        case .logs: "/api/logs"
+        case .settings: "/api/settings"
+        case .settingsOverview: "/api/settings/overview"
+        case .talariaRelayPair: "/api/talaria/relay/pair"
+        case .talariaViewed: "/api/talaria/viewed"
+        case .updatesCheck: "/api/updates/check"
+        case .updatesApply: "/api/updates/apply"
+        case .updatesSummary: "/api/updates/summary"
+        case .agentBackup, .discardAgentBackup: "/api/agent-backup"
+        case .agentRestore: "/api/agent-backup/restore"
+        case .stageAgentRestore: "/api/agent-backup/restore/upload"
+        case .agentRestoreRecovery: "/api/agent-backup/recovery"
+        case .updateNotifications: "/api/update-notifications"
+        case .updateNotificationsClear: "/api/update-notifications/clear"
+        case let .updateNotificationRead(id): "/api/update-notifications/\(id)/read"
+        case let .updateNotificationDismiss(id): "/api/update-notifications/\(id)/dismiss"
+        case let .updateNotificationCancel(id): "/api/update-notifications/\(id)/cancel"
+        case let .updateNotificationAction(id, actionID): "/api/update-notifications/\(id)/actions/\(actionID)"
+        case .insights: "/api/insights"
+        case .crons: "/api/crons"
+        case .cronCreate: "/api/crons/create"
+        case .cronUpdate: "/api/crons/update"
+        case .cronDelete: "/api/crons/delete"
+        case .cronRun: "/api/crons/run"
+        case .cronPause: "/api/crons/pause"
+        case .cronResume: "/api/crons/resume"
+        case .cronStatus: "/api/crons/status"
+        case .cronOutput: "/api/crons/output"
+        case .cronHistory: "/api/crons/history"
+        // Same path as the POST `cronRun` action; only the GET method reads a run.
+        case .cronRunDetail: "/api/crons/run"
+        case .cronRecent: "/api/crons/recent"
+        case .cronBlueprints: "/api/cron/blueprints"
+        case .cronBlueprintFill: "/api/cron/blueprints/fill"
+        case .cronDeliveryOptions: "/api/crons/delivery-options"
+        case .kanbanConfig: "/api/kanban/config"
+        case .kanbanBoards, .kanbanCreateBoard: "/api/kanban/boards"
+        case let .kanbanEditBoard(request): "/api/kanban/boards/\(request.slug)"
+        case let .kanbanArchiveBoard(request): "/api/kanban/boards/\(request.slug)"
+        case let .kanbanMakeBoardActive(request): "/api/kanban/boards/\(request.slug)/switch"
+        case .kanbanDispatch: "/api/kanban/dispatch"
+        case .kanbanBoard: "/api/kanban/board"
+        case .kanbanStats: "/api/kanban/stats"
+        case .kanbanAssignees: "/api/kanban/assignees"
+        case .kanbanEvents: "/api/kanban/events"
+        case .kanbanEventsStream: "/api/kanban/events/stream"
+        case .sessionEvents: "/api/sessions/events"
+        case .sessionStream: "/api/session/stream"
+        case let .kanbanCardDetail(request): "/api/kanban/tasks/\(request.cardID)"
+        case let .kanbanWorkerLog(request): "/api/kanban/tasks/\(request.cardID)/log"
+        case let .kanbanAddComment(request): "/api/kanban/tasks/\(request.cardID)/comments"
+        case .kanbanCreateCard: "/api/kanban/tasks"
+        case .kanbanBulkAction: "/api/kanban/tasks/bulk"
+        case let .kanbanEditCard(request): "/api/kanban/tasks/\(request.cardID)"
+        case let .kanbanCardStatus(request): "/api/kanban/tasks/\(request.cardID)"
+        case let .kanbanBlockCard(request): "/api/kanban/tasks/\(request.cardID)/block"
+        case let .kanbanUnblockCard(request): "/api/kanban/tasks/\(request.cardID)/unblock"
+        case .kanbanAddDependency: "/api/kanban/links"
+        case .kanbanRemoveDependency: "/api/kanban/links/delete"
+        case .memory: "/api/memory"
+        case .memoryWrite: "/api/memory/write"
+        case .decisionReviews: "/api/decisions"
+        case let .decisionReview(id): "/api/decisions/\(id)"
+        case let .decisionAnswer(reviewID, itemID): "/api/decisions/\(reviewID)/answers/\(itemID)"
+        case let .decisionSubmit(reviewID): "/api/decisions/\(reviewID)/submit"
+        case let .proposal(id): "/api/proposals/\(id)"
+        case let .proposalApprove(id): "/api/proposals/\(id)/approve"
+        case let .proposalReject(id): "/api/proposals/\(id)/reject"
+        case let .showBlock(id): "/api/show/\(id)"
+        case .terminalRead: "/api/terminal/read"
+        case .terminalOutput: "/api/terminal/output"
+        case .screenStream: "/api/screen/ws"
+        case .screenView: "/api/screen/view"
+        case .screenLease: "/api/screen/lease"
+        case .feedbackDiagnostics: "/api/feedback/diagnostics"
+        case .feedbackSubmit: "/api/feedback/submit"
+        case .feedbackOptions: "/api/feedback/options"
+        case .feedbackAttachments: "/api/feedback/attachments"
+        case .skills: "/api/skills"
+        case .skillContent: "/api/skills/content"
+        case .toggleSkill: "/api/skills/toggle"
+        case .upload: "/api/upload"
+        case .transcribe: "/api/transcribe"
+        case .transcribeCapability: "/api/transcribe/capability"
+        case .transcribeWarm: "/api/transcribe/warm"
+        case .tts: "/api/tts"
+        case .speechPrepare: "/api/speech/prepare"
+        case .speechVoice: "/api/speech/voice"
+        case .speechVoiceKey: "/api/speech/voice/key"
+        case .speechVoices: "/api/speech/voices"
+        case .sessionSpeech: "/api/sessions"
         }
     }
 

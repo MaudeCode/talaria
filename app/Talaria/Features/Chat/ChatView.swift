@@ -1702,15 +1702,8 @@ struct ChatView: View {
             } message: {
                 Text(profileSwitchWarningMessage)
             }
-            .alert(
-                "Message Action Failed",
-                isPresented: messageActionErrorIsPresented
-            ) {
-                Button("OK") {
-                    viewModel.clearMessageActionError()
-                }
-            } message: {
-                Text(viewModel.messageActionErrorMessage ?? "")
+            .messageAlert("Message Action Failed", message: viewModel.messageActionErrorMessage) {
+                viewModel.clearMessageActionError()
             }
     }
 
@@ -2335,18 +2328,13 @@ struct ChatView: View {
                 decisionReviewChip(review)
             }
             if showsApprovalBypassStatus {
-                Button {
+                StatusChip(
+                    label: String(localized: "Approval bypass active"),
+                    icon: .symbol("bolt.slash.fill"),
+                    emphasis: .warning
+                ) {
                     showApprovalBypassOffConfirmation = true
-                } label: {
-                    StatusChip(
-                        label: String(localized: "Approval bypass active"),
-                        icon: .symbol("bolt.slash.fill"),
-                        emphasis: .warning
-                    )
-                    .frame(minHeight: 44)
-                    .contentShape(.rect)
                 }
-                .buttonStyle(.plain)
                 .disabled(viewModel.isRespondingToApproval)
                 .accessibilityHint(String(localized: "Turn off approval bypass"))
                 .alert(String(localized: "Turn off approval bypass"), isPresented: $showApprovalBypassOffConfirmation) {
@@ -2425,18 +2413,13 @@ struct ChatView: View {
     }
 
     private var approvalChip: some View {
-        Button {
+        StatusChip(
+            label: String(localized: "Approval needed"),
+            icon: .symbol("exclamationmark.triangle"),
+            emphasis: .attention
+        ) {
             collapsedApprovalID = nil
-        } label: {
-            StatusChip(
-                label: String(localized: "Approval needed"),
-                icon: .symbol("exclamationmark.triangle"),
-                emphasis: .attention
-            )
-            .frame(minHeight: 44)
-            .contentShape(.rect)
         }
-        .buttonStyle(.plain)
         .accessibilityHint(String(localized: "Shows the approval"))
     }
 
@@ -2474,18 +2457,13 @@ struct ChatView: View {
 
     /// TAL-1965: the session's open decision review; tapping Open pushes it.
     private func decisionReviewChip(_ review: DecisionReviewRef) -> some View {
-        Button {
+        StatusChip(
+            label: String(localized: "Decision review: \(review.progress.answered) of \(review.progress.total) answered"),
+            icon: .symbol("checklist"),
+            action: String(localized: "Open")
+        ) {
             openedDecisionReviewID = review.reviewId
-        } label: {
-            StatusChip(
-                label: String(localized: "Decision review: \(review.progress.answered) of \(review.progress.total) answered"),
-                icon: .symbol("checklist"),
-                action: String(localized: "Open")
-            )
-            .frame(minHeight: 44)
-            .contentShape(.rect)
         }
-        .buttonStyle(.plain)
         .accessibilityHint(String(localized: "Opens the decision review"))
         .accessibilityIdentifier("decision-review-chip")
     }
@@ -2494,28 +2472,23 @@ struct ChatView: View {
     private var backgroundTasksChip: some View {
         let count = viewModel.pinnedBackgroundTaskCount
         let label = count == 0 ? viewModel.backgroundDelegationSummary.map { BackgroundWorkSheet.deliverySummary($0).joined(separator: " · ") } : nil
-        return Button(action: backgroundTasksAction) {
-            StatusChip(label: label ?? String(localized: "Background tasks · \(count)"), icon: .symbol("square.stack.3d.up"))
-                .frame(minHeight: 44)
-                .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
+        return StatusChip(
+            label: label ?? String(localized: "Background tasks · \(count)"),
+            icon: .symbol("square.stack.3d.up"),
+            onTap: backgroundTasksAction
+        )
         .accessibilityHint(String(localized: "Shows the background tasks"))
     }
 
     /// An owner input with an unknown outcome blocks sending until it is retried or discarded, so it says so (TAL-1043).
     private var queuedMessagesChip: some View {
         let unknown = hasUnknownOwnerAdmission
-        return Button(action: queuedMessagesAction) {
-            StatusChip(
-                label: unknown ? String(localized: "Outcome unknown") : String(localized: "\(queuedMessagesCount) queued"),
-                icon: .symbol(unknown ? "questionmark.circle" : "text.badge.plus"),
-                emphasis: unknown ? .prominent : .standard
-            )
-            .frame(minHeight: 44)
-            .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
+        return StatusChip(
+            label: unknown ? String(localized: "Outcome unknown") : String(localized: "\(queuedMessagesCount) queued"),
+            icon: .symbol(unknown ? "questionmark.circle" : "text.badge.plus"),
+            emphasis: unknown ? .prominent : .standard,
+            onTap: queuedMessagesAction
+        )
         .accessibilityHint(String(localized: "Shows the queued messages"))
     }
 
@@ -3727,39 +3700,21 @@ struct ChatView: View {
     // The body's presentation bindings are properties: inline in its modifier chain, each took the type checker
     // thousands of passes (TAL-2470).
     private var decisionReviewIsPresented: Binding<Bool> {
-        Binding(
-            get: { openedDecisionReviewID != nil },
-            set: { if !$0 { openedDecisionReviewID = nil } }
-        )
+        Binding(isPresent: $openedDecisionReviewID)
     }
 
     private var terminalIsPresented: Binding<Bool> {
-        Binding(
-            get: { openedTerminal != nil },
-            set: { if !$0 { openedTerminal = nil } }
-        )
+        Binding(isPresent: $openedTerminal)
     }
 
     private var deepTruncateConfirmationIsPresented: Binding<Bool> {
-        Binding(
-            get: { viewModel.deepTruncateConfirmation != nil && !isEditSheetOnScreen },
-            set: { if !$0 { viewModel.cancelDeepTruncate() } }
-        )
+        Binding(isPresent: isEditSheetOnScreen ? nil : viewModel.deepTruncateConfirmation) { viewModel.cancelDeepTruncate() }
     }
 
     private var clearConversationIsPresented: Binding<Bool> {
         Binding(
             get: { viewModel.isConfirmingClear },
             set: { if !$0 { viewModel.cancelClearConversation() } }
-        )
-    }
-
-    private var messageActionErrorIsPresented: Binding<Bool> {
-        Binding(
-            get: { viewModel.messageActionErrorMessage != nil },
-            set: { isPresented in
-                if !isPresented { viewModel.clearMessageActionError() }
-            }
         )
     }
 

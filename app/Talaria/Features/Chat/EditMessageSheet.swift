@@ -18,20 +18,15 @@ struct EditMessageSheet: View {
             }
             .navigationTitle("Edit Message")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") {
-                        dismiss()
-                    }
+            .sheetActions(
+                confirm: "Send",
+                isEnabled: !editDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                onCancel: { dismiss() },
+                onConfirm: {
+                    dismiss()
+                    onSubmit()
                 }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Send") {
-                        dismiss()
-                        onSubmit()
-                    }
-                    .disabled(editDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                }
-            }
+            )
         }
         .presentationDetents([.medium, .large])
         .adaptiveFormPresentation()

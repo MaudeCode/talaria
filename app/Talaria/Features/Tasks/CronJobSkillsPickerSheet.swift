@@ -62,13 +62,7 @@ struct CronJobSkillsPickerSheet: View {
             .searchable(text: $searchText)
             .navigationTitle("Skills")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") {
-                        dismiss()
-                    }
-                }
-            }
+            .sheetActions(confirm: "Done") { dismiss() }
         }
         .adaptiveFormPresentation()
     }

@@ -38,10 +38,7 @@ extension View {
     func settingsSectionHelp(_ help: Binding<SettingsSectionHelp?>) -> some View {
         alert(
             help.wrappedValue?.title ?? "",
-            isPresented: Binding(
-                get: { help.wrappedValue != nil },
-                set: { if !$0 { help.wrappedValue = nil } }
-            )
+            isPresented: Binding(isPresent: help)
         ) {
             Button("OK") { help.wrappedValue = nil }
         } message: {

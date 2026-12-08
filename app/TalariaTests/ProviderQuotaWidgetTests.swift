@@ -72,19 +72,20 @@ final class ProviderQuotaWidgetTests: XCTestCase {
         )
         func source(_ windows: [ProviderQuotaWindow]) -> ProviderQuotaWidgetSource {
             ProviderQuotaWidgetSource(
-                sourceID: "qsrc_periods",
+                ProviderQuotaSource(
+                    id: "qsrc_periods",
+                    providerID: "opencode-go",
+                    providerLabel: "OpenCode Go",
+                    accountLabel: "OpenCode Go",
+                    isActiveProvider: true,
+                    supported: true,
+                    status: "available",
+                    plan: "Go",
+                    windows: windows
+                ),
                 scopeID: "qscope_default",
                 scopeLabel: "Test server · default",
-                cachedAt: now,
-                providerID: "opencode-go",
-                providerLabel: "OpenCode Go",
-                accountLabel: "OpenCode Go",
-                isActiveProvider: true,
-                status: "available",
-                plan: "Go",
-                windows: windows,
-                retryAfter: nil,
-                fetchedAt: nil
+                cachedAt: now
             )
         }
 
@@ -208,19 +209,21 @@ final class ProviderQuotaWidgetTests: XCTestCase {
             forecast: ProviderQuotaWindowForecast(outcome: .safe, budgetUnit: .hour, budgetPercent: 22.5, depletionMarginMinutes: 300)
         )
         let source = ProviderQuotaWidgetSource(
-            sourceID: "qsrc_pace",
-            cachedAt: computedAt,
-            providerLabel: "Claude",
-            accountLabel: "Claude",
-            isActiveProvider: true,
-            status: "available",
-            plan: nil,
-            windows: [window],
-            retryAfter: nil,
-            fetchedAt: ISO8601DateFormatter().string(from: computedAt),
-            paceWindowIndex: 0,
-            sessionWindowIndex: 0,
-            computedAt: ISO8601DateFormatter().string(from: computedAt)
+            ProviderQuotaSource(
+                id: "qsrc_pace",
+                providerID: "",
+                providerLabel: "Claude",
+                accountLabel: "Claude",
+                isActiveProvider: true,
+                supported: true,
+                status: "available",
+                windows: [window],
+                fetchedAt: ISO8601DateFormatter().string(from: computedAt),
+                paceWindowIndex: 0,
+                sessionWindowIndex: 0,
+                computedAt: ISO8601DateFormatter().string(from: computedAt)
+            ),
+            cachedAt: computedAt
         )
 
         // An hour later the cached server values render unchanged, marked stale and "as of" their computation.
@@ -247,16 +250,17 @@ final class ProviderQuotaWidgetTests: XCTestCase {
 
         // An old server sends no pace: unavailable, never refresh-needed, and no client math.
         let legacy = ProviderQuotaWidgetSource(
-            sourceID: "qsrc_legacy",
-            cachedAt: computedAt,
-            providerLabel: "Claude",
-            accountLabel: "Claude",
-            isActiveProvider: true,
-            status: "available",
-            plan: nil,
-            windows: [ProviderQuotaWindow(label: "Session", usedPercent: 10, resetAt: resetText)],
-            retryAfter: nil,
-            fetchedAt: nil
+            ProviderQuotaSource(
+                id: "qsrc_legacy",
+                providerID: "",
+                providerLabel: "Claude",
+                accountLabel: "Claude",
+                isActiveProvider: true,
+                supported: true,
+                status: "available",
+                windows: [ProviderQuotaWindow(label: "Session", usedPercent: 10, resetAt: resetText)]
+            ),
+            cachedAt: computedAt
         )
         let legacyState = ProviderQuotaPresentation.state(for: legacy, settings: settings, at: computedAt)
         XCTAssertNil(legacyState.pace)
@@ -483,21 +487,22 @@ final class ProviderQuotaWidgetTests: XCTestCase {
         }
         func source(paceIndex: Int?, sessionIndex: Int?, weeklyIndex: Int?) -> ProviderQuotaWidgetSource {
             ProviderQuotaWidgetSource(
-                sourceID: "qsrc_select",
-                providerLabel: "Claude",
-                accountLabel: "Claude",
-                isActiveProvider: true,
-                status: "available",
-                plan: nil,
-                windows: [
+                ProviderQuotaSource(
+                    id: "qsrc_select",
+                    providerID: "",
+                    providerLabel: "Claude",
+                    accountLabel: "Claude",
+                    isActiveProvider: true,
+                    supported: true,
+                    status: "available",
+                    windows: [
                     ProviderQuotaWindow(label: "Session", usedPercent: 10),
                     weekly(used: 30, delta: -1.4, burn: 1.05, projected: 6720),
                 ],
-                retryAfter: nil,
-                fetchedAt: nil,
-                paceWindowIndex: paceIndex,
-                sessionWindowIndex: sessionIndex,
-                weeklyWindowIndex: weeklyIndex
+                    paceWindowIndex: paceIndex,
+                    sessionWindowIndex: sessionIndex,
+                    weeklyWindowIndex: weeklyIndex
+                )
             )
         }
         let selected = source(paceIndex: 1, sessionIndex: 0, weeklyIndex: 1)

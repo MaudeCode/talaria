@@ -63,13 +63,62 @@ struct SlashCommandAutocompleteView: View {
             filteredAgentCommandSuggestions.count
     }
 
-    @ViewBuilder
     private var commandList: some View {
         let commands = SlashCommandCatalog.matching(parsed.commandName, in: agentCommands)
         let skills = filteredSkillSuggestions
         let agentCommands = filteredAgentCommandSuggestions
-        if commands.isEmpty && skills.isEmpty && agentCommands.isEmpty {
-            Text("No commands or skills match \"\(parsed.commandName)\"")
+        return autocompleteList(
+            isEmpty: commands.isEmpty && skills.isEmpty && agentCommands.isEmpty,
+            empty: Text("No commands or skills match \"\(parsed.commandName)\"")
+        ) {
+            ForEach(Array(commands.enumerated()), id: \.element.id) { index, command in
+                AutocompleteRow(title: "/\(command.name)", monospaced: true, argHint: command.argHint, detail: command.description) {
+                    onSelectCommand(command)
+                }
+
+                if index < commands.count - 1 || !skills.isEmpty || !agentCommands.isEmpty {
+                    rowDivider
+                }
+            }
+
+            ForEach(Array(skills.enumerated()), id: \.element.id) { index, skill in
+                AutocompleteRow(
+                    icon: "bolt.fill",
+                    title: "/\(skill.slashName)",
+                    monospaced: true,
+                    category: skill.category,
+                    detail: skill.description ?? String(localized: "Skill")
+                ) {
+                    onSelectSkillCommand(skill)
+                }
+
+                if index < skills.count - 1 || !agentCommands.isEmpty {
+                    rowDivider
+                }
+            }
+
+            ForEach(Array(agentCommands.enumerated()), id: \.element.id) { index, command in
+                AutocompleteRow(title: "/\(command.name)", monospaced: true, argHint: command.argHint, detail: command.description) {
+                    onSelectAgentCommand(command)
+                }
+
+                if index < agentCommands.count - 1 {
+                    rowDivider
+                }
+            }
+        }
+    }
+
+    private var rowDivider: some View {
+        Divider()
+            .padding(.horizontal, 16)
+    }
+
+    /// The panel's rows in a scroll view, or `empty` when nothing matches.
+    @ViewBuilder
+    private func autocompleteList<Rows: View>(isEmpty: Bool, empty: Text, @ViewBuilder rows: () -> Rows) -> some View {
+        if isEmpty {
+            empty
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .padding(.vertical, 20)
@@ -77,134 +126,10 @@ struct SlashCommandAutocompleteView: View {
         } else {
             ScrollView(showsIndicators: false) {
                 LazyVStack(spacing: 0) {
-                    ForEach(Array(commands.enumerated()), id: \.element.id) { index, command in
-                        commandRow(command)
-
-                        if index < commands.count - 1 || !skills.isEmpty || !agentCommands.isEmpty {
-                            rowDivider
-                        }
-                    }
-
-                    ForEach(Array(skills.enumerated()), id: \.element.id) { index, skill in
-                        skillRow(skill)
-
-                        if index < skills.count - 1 || !agentCommands.isEmpty {
-                            rowDivider
-                        }
-                    }
-
-                    ForEach(Array(agentCommands.enumerated()), id: \.element.id) { index, command in
-                        agentCommandRow(command)
-
-                        if index < agentCommands.count - 1 {
-                            rowDivider
-                        }
-                    }
+                    rows()
                 }
             }
         }
-    }
-
-    private func commandRow(_ command: SlashCommand) -> some View {
-        Button {
-            onSelectCommand(command)
-        } label: {
-            HStack(spacing: 12) {
-                Text("/\(command.name)")
-                    .font(.system(size: 15, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(.primary)
-
-                if let argHint = command.argHint {
-                    Text(argHint)
-                        .font(.system(size: 13, weight: .regular, design: .monospaced))
-                        .foregroundStyle(.secondary)
-                }
-
-                Spacer(minLength: 0)
-
-                Text(command.description)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
-
-    private func agentCommandRow(_ command: AgentSlashCommandSuggestion) -> some View {
-        Button {
-            onSelectAgentCommand(command)
-        } label: {
-            HStack(spacing: 12) {
-                Text("/\(command.name)")
-                    .font(.system(size: 15, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-
-                if let argHint = command.argHint {
-                    Text(argHint)
-                        .font(.system(size: 13, weight: .regular, design: .monospaced))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-
-                Spacer(minLength: 0)
-
-                Text(command.description)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
-
-    private func skillRow(_ skill: SkillSlashSuggestion) -> some View {
-        Button {
-            onSelectSkillCommand(skill)
-        } label: {
-            HStack(spacing: 12) {
-                Image(systemName: "bolt.fill")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(Color.accentColor)
-                    .frame(width: 12)
-                    .accessibilityHidden(true)
-
-                Text("/\(skill.slashName)")
-                    .font(.system(size: 15, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-
-                if let category = skill.category {
-                    Text(category)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-
-                Spacer(minLength: 0)
-
-                Text(skill.description ?? String(localized: "Skill"))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
-
-    private var rowDivider: some View {
-        Divider()
-            .padding(.horizontal, 16)
     }
 
     @ViewBuilder
@@ -216,112 +141,36 @@ struct SlashCommandAutocompleteView: View {
         }
     }
 
-    @ViewBuilder
     private var skillSubArgList: some View {
         let filtered = filteredSkillSubArgSuggestions
+        return autocompleteList(isEmpty: filtered.isEmpty, empty: Text("No matches for \"\(skillSubArgQuery)\"")) {
+            ForEach(Array(filtered.enumerated()), id: \.element.id) { index, skill in
+                AutocompleteRow(title: skill.name, category: skill.category, detail: skill.description ?? String(localized: "Skill")) {
+                    onSelectSkillSubArg(skill)
+                }
 
-        if filtered.isEmpty {
-            Text("No matches for \"\(skillSubArgQuery)\"")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .padding(.vertical, 20)
-                .frame(maxWidth: .infinity)
-        } else {
-            ScrollView(showsIndicators: false) {
-                LazyVStack(spacing: 0) {
-                    ForEach(Array(filtered.enumerated()), id: \.element.id) { index, skill in
-                        skillSubArgRow(skill)
-
-                        if index < filtered.count - 1 {
-                            rowDivider
-                        }
-                    }
+                if index < filtered.count - 1 {
+                    rowDivider
                 }
             }
         }
     }
 
-    private func skillSubArgRow(_ skill: SkillSlashSuggestion) -> some View {
-        Button {
-            onSelectSkillSubArg(skill)
-        } label: {
-            HStack(spacing: 12) {
-                Text(skill.name)
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-
-                if let category = skill.category {
-                    Text(category)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-
-                Spacer(minLength: 0)
-
-                Text(skill.description ?? String(localized: "Skill"))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
-
-    @ViewBuilder
     private func standardSubArgList(for command: SlashCommand) -> some View {
         let filtered = filteredSubArgs(for: command)
+        return autocompleteList(isEmpty: filtered.isEmpty, empty: Text("No matches for \"\(parsed.argQuery)\"")) {
+            ForEach(Array(filtered.enumerated()), id: \.offset) { index, item in
+                AutocompleteRow(
+                    title: subArgDisplayText(item, for: command),
+                    weight: .regular,
+                    isSelected: (command.subArgs == .models && item == selectedModelID)
+                        || (command.subArgs == .reasoningLevels && item == selectedReasoningEffort)
+                ) {
+                    onSelectSubArg(item)
+                }
 
-        if filtered.isEmpty {
-            Text("No matches for \"\(parsed.argQuery)\"")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .padding(.vertical, 20)
-                .frame(maxWidth: .infinity)
-        } else {
-            ScrollView(showsIndicators: false) {
-                LazyVStack(spacing: 0) {
-                    ForEach(Array(filtered.enumerated()), id: \.offset) { index, item in
-                        Button {
-                            onSelectSubArg(item)
-                        } label: {
-                            HStack(spacing: 12) {
-                                Text(subArgDisplayText(item, for: command))
-                                    .font(.system(size: 15, weight: .regular))
-                                    .foregroundStyle(.primary)
-                                    .lineLimit(1)
-
-                                Spacer(minLength: 0)
-
-                                if command.subArgs == .models,
-                                   item == selectedModelID {
-                                    Image(systemName: "checkmark")
-                                        .font(.caption)
-                                        .foregroundStyle(Color.accentColor)
-                                }
-
-                                if command.subArgs == .reasoningLevels,
-                                   item == selectedReasoningEffort {
-                                    Image(systemName: "checkmark")
-                                        .font(.caption)
-                                        .foregroundStyle(Color.accentColor)
-                                }
-                            }
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 12)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-
-                        if index < filtered.count - 1 {
-                            Divider()
-                                .padding(.horizontal, 16)
-                        }
-                    }
+                if index < filtered.count - 1 {
+                    rowDivider
                 }
             }
         }
@@ -385,5 +234,71 @@ struct SlashCommandAutocompleteView: View {
 
     private var filteredSkillSubArgSuggestions: [SkillSlashSuggestion] {
         SlashSkillFormatter.matching(skillSubArgQuery, in: skillSuggestions)
+    }
+}
+
+/// One autocomplete row: an optional leading icon, the title, an argument hint or category, the detail, and a
+/// checkmark on the selected choice.
+private struct AutocompleteRow: View {
+    var icon: String?
+    let title: String
+    var monospaced = false
+    var weight: Font.Weight = .semibold
+    var argHint: String?
+    var category: String?
+    var detail: String?
+    var isSelected = false
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                if let icon {
+                    Image(systemName: icon)
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(Color.accentColor)
+                        .frame(width: 12)
+                        .accessibilityHidden(true)
+                }
+
+                Text(title)
+                    .font(.system(size: 15, weight: weight, design: monospaced ? .monospaced : .default))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+
+                if let argHint {
+                    Text(argHint)
+                        .font(.system(size: 13, weight: .regular, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+
+                if let category {
+                    Text(category)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+
+                Spacer(minLength: 0)
+
+                if let detail {
+                    Text(detail)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+
+                if isSelected {
+                    Image(systemName: "checkmark")
+                        .font(.caption)
+                        .foregroundStyle(Color.accentColor)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }

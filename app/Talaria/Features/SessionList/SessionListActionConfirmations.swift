@@ -13,33 +13,12 @@ struct SessionActionConfirmations: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .alert(
-                "Session Action Failed",
-                isPresented: Binding(
-                    get: { viewModel.actionErrorMessage != nil },
-                    set: { isPresented in
-                        if !isPresented {
-                            viewModel.clearActionError()
-                        }
-                    }
-                )
-            ) {
-                Button("OK") {
-                    viewModel.clearActionError()
-                }
-            } message: {
-                Text(viewModel.actionErrorMessage ?? "")
+            .messageAlert("Session Action Failed", message: viewModel.actionErrorMessage) {
+                viewModel.clearActionError()
             }
             .alert(
                 "Delete Session?",
-                isPresented: Binding(
-                    get: { sessionPendingDeletion != nil },
-                    set: { isPresented in
-                        if !isPresented {
-                            sessionPendingDeletion = nil
-                        }
-                    }
-                )
+                isPresented: Binding(isPresent: $sessionPendingDeletion)
             ) {
                 Button("Cancel", role: .cancel) {
                     sessionPendingDeletion = nil
@@ -70,14 +49,7 @@ struct SessionActionConfirmations: ViewModifier {
             }
             .alert(
                 "Delete Project?",
-                isPresented: Binding(
-                    get: { projectPendingDeletion != nil },
-                    set: { isPresented in
-                        if !isPresented {
-                            projectPendingDeletion = nil
-                        }
-                    }
-                )
+                isPresented: Binding(isPresent: $projectPendingDeletion)
             ) {
                 Button("Cancel", role: .cancel) {
                     projectPendingDeletion = nil

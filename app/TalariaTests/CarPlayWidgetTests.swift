@@ -56,10 +56,17 @@ final class CarPlayWidgetTests: XCTestCase {
         // `widgetFamily` cannot be set outside WidgetKit, so this renders the cell the small quota widget shows.
         let quota = ProviderQuotaWidgetSourceView(
             source: ProviderQuotaWidgetSource(
-                sourceID: "qsrc_work", providerID: "openai-codex", providerLabel: "Codex", accountLabel: "Work",
-                isActiveProvider: true, status: "available", plan: "Pro",
-                windows: [ProviderQuotaWindow(label: "Weekly", usedPercent: 38, remainingPercent: 62)],
-                retryAfter: nil, fetchedAt: nil
+                ProviderQuotaSource(
+                    id: "qsrc_work",
+                    providerID: "openai-codex",
+                    providerLabel: "Codex",
+                    accountLabel: "Work",
+                    isActiveProvider: true,
+                    supported: true,
+                    status: "available",
+                    plan: "Pro",
+                    windows: [ProviderQuotaWindow(label: "Weekly", usedPercent: 38, remainingPercent: 62)]
+                )
             ),
             configuration: ProviderQuotaWidgetConfigurationIntent(), compact: false, referenceDate: now, windowOverride: nil
         )
