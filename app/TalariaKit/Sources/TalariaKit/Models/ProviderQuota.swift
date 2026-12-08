@@ -31,13 +31,13 @@ public struct ProviderQuotasResponse: Codable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         availability = try? container.decodeIfPresent(CatalogAvailability.self, forKey: .availability)
-        version = container.decodeQuotaIntIfPresent(forKey: .version)
-        scopeID = container.decodeQuotaStringIfPresent(forKey: .scopeID)
-        profileID = container.decodeQuotaStringIfPresent(forKey: .profileID)
-        activeProvider = container.decodeQuotaStringIfPresent(forKey: .activeProvider)
-        requestedSourceID = container.decodeQuotaStringIfPresent(forKey: .requestedSourceID)
-        missingSource = container.decodeQuotaBoolIfPresent(forKey: .missingSource) ?? false
-        let computedAt = container.decodeQuotaStringIfPresent(forKey: .computedAt)
+        version = container.decodeLossyIntIfPresent(forKey: .version)
+        scopeID = container.decodeLossyStringIfPresent(forKey: .scopeID)
+        profileID = container.decodeLossyStringIfPresent(forKey: .profileID)
+        activeProvider = container.decodeLossyStringIfPresent(forKey: .activeProvider)
+        requestedSourceID = container.decodeLossyStringIfPresent(forKey: .requestedSourceID)
+        missingSource = container.decodeLossyBoolIfPresent(forKey: .missingSource) ?? false
+        let computedAt = container.decodeLossyStringIfPresent(forKey: .computedAt)
         self.computedAt = computedAt
         sources = ((try? container.decodeIfPresent([ProviderQuotaSource].self, forKey: .sources)) ?? [])
             .filter { !$0.id.isEmpty }
@@ -177,28 +177,28 @@ public struct ProviderQuotaSource: Codable, Equatable, Identifiable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        id = container.decodeQuotaStringIfPresent(forKey: .id) ?? ""
-        providerID = container.decodeQuotaStringIfPresent(forKey: .providerID) ?? ""
-        providerLabel = container.decodeQuotaStringIfPresent(forKey: .providerLabel) ?? providerID
-        accountLabel = container.decodeQuotaStringIfPresent(forKey: .accountLabel) ?? providerLabel
-        isActiveProvider = container.decodeQuotaBoolIfPresent(forKey: .isActiveProvider) ?? false
-        supported = container.decodeQuotaBoolIfPresent(forKey: .supported) ?? false
-        status = container.decodeQuotaStringIfPresent(forKey: .status) ?? "unavailable"
-        plan = container.decodeQuotaStringIfPresent(forKey: .plan)
+        id = container.decodeLossyStringIfPresent(forKey: .id) ?? ""
+        providerID = container.decodeLossyStringIfPresent(forKey: .providerID) ?? ""
+        providerLabel = container.decodeLossyStringIfPresent(forKey: .providerLabel) ?? providerID
+        accountLabel = container.decodeLossyStringIfPresent(forKey: .accountLabel) ?? providerLabel
+        isActiveProvider = container.decodeLossyBoolIfPresent(forKey: .isActiveProvider) ?? false
+        supported = container.decodeLossyBoolIfPresent(forKey: .supported) ?? false
+        status = container.decodeLossyStringIfPresent(forKey: .status) ?? "unavailable"
+        plan = container.decodeLossyStringIfPresent(forKey: .plan)
         windows = (try? container.decodeIfPresent([ProviderQuotaWindow].self, forKey: .windows)) ?? []
         quota = try? container.decodeIfPresent(ProviderQuotaAmount.self, forKey: .quota)
         details = (try? container.decodeIfPresent([String].self, forKey: .details)) ?? []
-        unavailableReason = container.decodeQuotaStringIfPresent(forKey: .unavailableReason)
-        retryAfter = container.decodeQuotaStringIfPresent(forKey: .retryAfter)
-        fetchedAt = container.decodeQuotaStringIfPresent(forKey: .fetchedAt)
-        message = container.decodeQuotaStringIfPresent(forKey: .message)
-        paceWindowIndex = container.decodeQuotaIntIfPresent(forKey: .paceWindowIndex)
-        sessionWindowIndex = container.decodeQuotaIntIfPresent(forKey: .sessionWindowIndex)
-        weeklyWindowIndex = container.decodeQuotaIntIfPresent(forKey: .weeklyWindowIndex)
-        computedAt = container.decodeQuotaStringIfPresent(forKey: .computedAt)
+        unavailableReason = container.decodeLossyStringIfPresent(forKey: .unavailableReason)
+        retryAfter = container.decodeLossyStringIfPresent(forKey: .retryAfter)
+        fetchedAt = container.decodeLossyStringIfPresent(forKey: .fetchedAt)
+        message = container.decodeLossyStringIfPresent(forKey: .message)
+        paceWindowIndex = container.decodeLossyIntIfPresent(forKey: .paceWindowIndex)
+        sessionWindowIndex = container.decodeLossyIntIfPresent(forKey: .sessionWindowIndex)
+        weeklyWindowIndex = container.decodeLossyIntIfPresent(forKey: .weeklyWindowIndex)
+        computedAt = container.decodeLossyStringIfPresent(forKey: .computedAt)
         urgency = try? container.decodeIfPresent(ProviderQuotaUrgencyLevels.self, forKey: .urgency)
-        isStale = container.decodeQuotaBoolIfPresent(forKey: .isStale)
-        staleSince = container.decodeQuotaStringIfPresent(forKey: .staleSince)
+        isStale = container.decodeLossyBoolIfPresent(forKey: .isStale)
+        staleSince = container.decodeLossyStringIfPresent(forKey: .staleSince)
     }
 }
 
@@ -260,17 +260,17 @@ public struct ProviderQuotaWindow: Codable, Equatable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        label = container.decodeQuotaStringIfPresent(forKey: .label) ?? String(localized: "Quota")
-        windowSeconds = container.decodeQuotaIntIfPresent(forKey: .windowSeconds)
-        usedPercent = container.decodeQuotaDoubleIfPresent(forKey: .usedPercent)
-        remainingPercent = container.decodeQuotaDoubleIfPresent(forKey: .remainingPercent)
-        resetAt = container.decodeQuotaStringIfPresent(forKey: .resetAt)
-        detail = container.decodeQuotaStringIfPresent(forKey: .detail)
+        label = container.decodeLossyStringIfPresent(forKey: .label) ?? String(localized: "Quota")
+        windowSeconds = container.decodeLossyIntIfPresent(forKey: .windowSeconds)
+        usedPercent = container.decodeLossyDoubleIfPresent(forKey: .usedPercent)
+        remainingPercent = container.decodeLossyDoubleIfPresent(forKey: .remainingPercent)
+        resetAt = container.decodeLossyStringIfPresent(forKey: .resetAt)
+        detail = container.decodeLossyStringIfPresent(forKey: .detail)
         pace = try? container.decodeIfPresent(ProviderQuotaWindowPace.self, forKey: .pace)
         forecast = try? container.decodeIfPresent(ProviderQuotaWindowForecast.self, forKey: .forecast)
-        projectionEligible = container.decodeQuotaBoolIfPresent(forKey: .projectionEligible)
+        projectionEligible = container.decodeLossyBoolIfPresent(forKey: .projectionEligible)
         urgency = try? container.decodeIfPresent(ProviderQuotaUrgencyLevels.self, forKey: .urgency)
-        paceNeedsRefresh = container.decodeQuotaBoolIfPresent(forKey: .paceNeedsRefresh)
+        paceNeedsRefresh = container.decodeLossyBoolIfPresent(forKey: .paceNeedsRefresh)
     }
 }
 
@@ -409,61 +409,14 @@ public struct ProviderQuotaAmount: Codable, Equatable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        limitRemaining = container.decodeQuotaDoubleIfPresent(forKey: .limitRemaining)
-        usage = container.decodeQuotaDoubleIfPresent(forKey: .usage)
-        limit = container.decodeQuotaDoubleIfPresent(forKey: .limit)
-        currency = container.decodeQuotaStringIfPresent(forKey: .currency)
-        isCapped = container.decodeQuotaBoolIfPresent(forKey: .isCapped)
-        percentUsed = container.decodeQuotaDoubleIfPresent(forKey: .percentUsed)
-        percentRemaining = container.decodeQuotaDoubleIfPresent(forKey: .percentRemaining)
-        overLimit = container.decodeQuotaBoolIfPresent(forKey: .overLimit)
-    }
-}
-
-// Kept local so this model can move into a WidgetKit target without pulling in
-// the app-only decoding helpers currently declared alongside ChatMessage.
-private extension KeyedDecodingContainer {
-    func decodeQuotaStringIfPresent(forKey key: Key) -> String? {
-        if let value = try? decodeIfPresent(String.self, forKey: key) { return value }
-        if let value = try? decodeIfPresent(Int.self, forKey: key) { return "\(value)" }
-        if let value = try? decodeIfPresent(Double.self, forKey: key) { return "\(value)" }
-        if let value = try? decodeIfPresent(Bool.self, forKey: key) { return value ? "true" : "false" }
-        return nil
-    }
-
-    func decodeQuotaDoubleIfPresent(forKey key: Key) -> Double? {
-        if let value = try? decodeIfPresent(Double.self, forKey: key) { return value }
-        guard let value = try? decodeIfPresent(String.self, forKey: key) else { return nil }
-        return Double(value.trimmingCharacters(in: .whitespacesAndNewlines))
-    }
-
-    func decodeQuotaIntIfPresent(forKey key: Key) -> Int? {
-        if let value = try? decodeIfPresent(Int.self, forKey: key) { return value }
-        if let value = try? decodeIfPresent(Double.self, forKey: key), value.isFinite {
-            return Int(exactly: value.rounded(.towardZero))
-        }
-        guard let value = try? decodeIfPresent(String.self, forKey: key) else { return nil }
-        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let value = Int(trimmed) { return value }
-        guard let value = Double(trimmed), value.isFinite else { return nil }
-        return Int(exactly: value.rounded(.towardZero))
-    }
-
-    func decodeQuotaBoolIfPresent(forKey key: Key) -> Bool? {
-        if let value = try? decodeIfPresent(Bool.self, forKey: key) { return value }
-        if let value = try? decodeIfPresent(Int.self, forKey: key) {
-            switch value {
-            case 0: return false
-            case 1: return true
-            default: return nil
-            }
-        }
-        guard let value = try? decodeIfPresent(String.self, forKey: key) else { return nil }
-        switch value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
-        case "true", "1", "yes": return true
-        case "false", "0", "no": return false
-        default: return nil
-        }
+        limitRemaining = container.decodeLossyDoubleIfPresent(forKey: .limitRemaining)
+        usage = container.decodeLossyDoubleIfPresent(forKey: .usage)
+        limit = container.decodeLossyDoubleIfPresent(forKey: .limit)
+        currency = container.decodeLossyStringIfPresent(forKey: .currency)
+        isCapped = container.decodeLossyBoolIfPresent(forKey: .isCapped)
+        percentUsed = container.decodeLossyDoubleIfPresent(forKey: .percentUsed)
+        percentRemaining = container.decodeLossyDoubleIfPresent(forKey: .percentRemaining)
+        overLimit = container.decodeLossyBoolIfPresent(forKey: .overLimit)
     }
 }
 

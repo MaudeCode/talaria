@@ -190,7 +190,7 @@ final class APIClientProvidersTests: APIClientTestCase {
         XCTAssertEqual(source.urgency, ProviderQuotaUrgencyLevels(remaining: .healthy, pace: .warning))
     }
 
-    func testWidgetSnapshotPersistsServerPaceAndStillLoadsALegacyV1Snapshot() throws {
+    func testWidgetSnapshotPersistsServerPaceAndReplacesASnapshotFromAnOlderBuild() throws {
         let defaults = UserDefaults.ephemeral("ProviderQuotaPaceSnapshot")
         let store = ProviderQuotaWidgetSnapshotStore(defaults: defaults)
 
@@ -207,11 +207,11 @@ final class APIClientProvidersTests: APIClientTestCase {
         XCTAssertEqual(loaded.urgency, ProviderQuotaUrgencyLevels(remaining: .healthy, pace: .warning))
         XCTAssertEqual(loaded.windows[1].urgency?.pace, .warning)
         XCTAssertEqual(loaded.windows[1].projectionEligible, true)
-        XCTAssertEqual(loaded.isStale, false)
+        XCTAssertEqual(loaded.source.isStale, false)
         XCTAssertEqual(loaded.staleSince, "2026-09-28T08:14:30Z")
         XCTAssertEqual(loaded.windows.map(\.paceNeedsRefresh), [false, false, false])
 
-        // Written by a build before the server shipped pace: no pace, forecast, indexes, or computedAt.
+        // Written by a build that copied every source field into the widget source.
         defaults.set(Data("""
         {
           "updatedAt": 0,
@@ -231,16 +231,10 @@ final class APIClientProvidersTests: APIClientTestCase {
           }]
         }
         """.utf8), forKey: ProviderQuotaWidgetSnapshotStore.storageKey)
-        let legacy = try XCTUnwrap(store.load()?.sources.first)
-        XCTAssertEqual(legacy.sourceID, "qsrc_legacy")
-        XCTAssertEqual(legacy.windows.first?.usedPercent, 30)
-        XCTAssertNil(legacy.windows.first?.pace)
-        XCTAssertNil(legacy.paceWindowIndex)
-        XCTAssertNil(legacy.computedAt)
-        XCTAssertNil(legacy.urgency)
-        XCTAssertNil(legacy.windows.first?.urgency)
-        XCTAssertNil(legacy.staleSince)
-        XCTAssertNil(legacy.windows.first?.paceNeedsRefresh)
+        // It no longer decodes: the widget finds no snapshot, and its next refresh saves one in the current shape.
+        XCTAssertNil(store.load())
+        XCTAssertTrue(store.save(scopeID: try XCTUnwrap(response.scopeID), sources: sources))
+        XCTAssertEqual(store.load()?.sources, sources)
     }
 
     private func decodedQuotaFixture() throws -> ProviderQuotasResponse {
@@ -426,9 +420,11 @@ extension APIClientProvidersTests {
         let sources = try XCTUnwrap(json["sources"] as? [[String: Any]])
 
         XCTAssertEqual(Set(json.keys), ["updatedAt", "sources"])
+        let first = try XCTUnwrap(sources.first)
+        XCTAssertEqual(Set(first.keys), ["source", "scopeID", "scopeLabel", "cachedAt"])
         XCTAssertEqual(
-            Set(try XCTUnwrap(sources.first).keys),
-            ["sourceID", "scopeID", "scopeLabel", "cachedAt", "providerID", "providerLabel", "accountLabel", "isActiveProvider", "status", "plan", "windows", "fetchedAt"]
+            Set(try XCTUnwrap(first["source"] as? [String: Any]).keys),
+            ["sourceId", "providerId", "providerLabel", "accountLabel", "isActiveProvider", "supported", "status", "plan", "windows", "details", "fetchedAt"]
         )
         XCTAssertEqual(try JSONDecoder().decode(ProviderQuotaWidgetSnapshot.self, from: data), snapshot)
         let encoded = String(decoding: data, as: UTF8.self)
@@ -491,16 +487,17 @@ extension APIClientProvidersTests {
 
     func testQuotaOnlySourcePreservesSanitizedCreditValues() throws {
         let source = ProviderQuotaWidgetSource(
-            sourceID: "qsrc_openrouter",
-            providerLabel: "OpenRouter",
-            accountLabel: "Credits",
-            isActiveProvider: false,
-            status: "available",
-            plan: nil,
-            windows: [],
-            quota: ProviderQuotaAmount(limitRemaining: 12.5, usage: 7.5, limit: 20),
-            retryAfter: nil,
-            fetchedAt: nil
+            ProviderQuotaSource(
+                id: "qsrc_openrouter",
+                providerID: "",
+                providerLabel: "OpenRouter",
+                accountLabel: "Credits",
+                isActiveProvider: false,
+                supported: true,
+                status: "available",
+                windows: [],
+                quota: ProviderQuotaAmount(limitRemaining: 12.5, usage: 7.5, limit: 20)
+            )
         )
 
         let data = try JSONEncoder().encode(source)

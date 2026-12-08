@@ -1797,22 +1797,10 @@ public final class KanbanFeatureState {
     }
 
     private func replaceCardInSnapshot(_ card: KanbanCard) {
-        guard let snapshot, let cardID = normalizedOptional(card.cardID),
-              let destination = normalizedOptional(card.status?.rawValue) else { return }
+        guard let snapshot, normalizedOptional(card.cardID) != nil,
+              normalizedOptional(card.status?.rawValue) != nil else { return }
         markBoardActivity()
-        var destinationFound = false
-        var columns = (snapshot.columns ?? []).map { column in
-            var cards = (column.cards ?? []).filter { normalizedOptional($0.cardID) != cardID }
-            if column.name == destination {
-                cards.append(card)
-                destinationFound = true
-            }
-            return KanbanColumn(name: column.name, cards: cards)
-        }
-        if !destinationFound, destination != "archived" || includeArchived {
-            columns.append(KanbanColumn(name: destination, cards: [card]))
-        }
-        self.snapshot = snapshotReplacingColumns(snapshot, columns: columns)
+        self.snapshot = snapshotReplacing(card, in: snapshot)
     }
 
     private func removeCardFromSnapshot(_ cardID: String) {
@@ -1863,18 +1851,10 @@ public final class KanbanFeatureState {
         _ snapshot: KanbanBoardSnapshot,
         columns: [KanbanColumn]
     ) -> KanbanBoardSnapshot {
-        KanbanBoardSnapshot(
-            columns: columns,
-            tenants: snapshot.tenants,
-            assignees: snapshot.assignees,
-            filters: snapshot.filters,
-            changed: snapshot.changed,
-            latestEventID: snapshot.latestEventID,
-            readOnly: snapshot.readOnly,
-            bulkMoveTargets: snapshot.bulkMoveTargets,
-            laneByProfile: snapshot.laneByProfile,
-            lanes: snapshot.lanes.map { lanesReplacingColumns($0, columns: columns) }
-        )
+        var copy = snapshot
+        copy.columns = columns
+        copy.lanes = snapshot.lanes.map { lanesReplacingColumns($0, columns: columns) }
+        return copy
     }
 
     /// Keeps the server's lanes in step with an optimistic column change: each card stays in the lane the server put

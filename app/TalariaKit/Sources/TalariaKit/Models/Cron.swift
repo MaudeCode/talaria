@@ -79,7 +79,7 @@ public struct CronStatusResponse: Decodable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         jobId = try container.decodeIfPresent(String.self, forKey: .jobId)
-        elapsed = try container.decodeFlexibleDoubleIfPresent(forKey: .elapsed)
+        elapsed = container.decodeLossyDoubleIfPresent(forKey: .elapsed)
         error = try container.decodeIfPresent(String.self, forKey: .error)
 
         running = (try? container.decodeIfPresent(Bool.self, forKey: .running)) ?? nil
@@ -871,24 +871,6 @@ public struct CronDateValue: Decodable, Equatable, Sendable {
         formatter.timeStyle = .short
         return formatter
     }()
-}
-
-extension KeyedDecodingContainer {
-    func decodeFlexibleDoubleIfPresent(forKey key: Key) throws -> Double? {
-        if let value = try? decodeIfPresent(Double.self, forKey: key) {
-            return value
-        }
-
-        if let value = try? decodeIfPresent(Int.self, forKey: key) {
-            return Double(value)
-        }
-
-        if let stringValue = try? decodeIfPresent(String.self, forKey: key) {
-            return Double(stringValue.trimmingCharacters(in: .whitespacesAndNewlines))
-        }
-
-        return nil
-    }
 }
 
 /// The Agent's form schema and provenance. Clients render slots without filling templates.

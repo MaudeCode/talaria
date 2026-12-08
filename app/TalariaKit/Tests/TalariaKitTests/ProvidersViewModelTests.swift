@@ -161,17 +161,17 @@ final class ProvidersViewModelTests: APIClientTestCase {
         let store = ProviderQuotaWidgetSnapshotStore(defaults: defaults)
         let row = { (id: String, status: String) in
             ProviderQuotaWidgetSource(
-                sourceID: id,
-                scopeLabel: "Server · default",
-                providerID: "openai-codex",
-                providerLabel: "Codex",
-                accountLabel: "Codex",
-                isActiveProvider: false,
-                status: status,
-                plan: nil,
-                windows: [],
-                retryAfter: nil,
-                fetchedAt: nil
+                ProviderQuotaSource(
+                    id: id,
+                    providerID: "openai-codex",
+                    providerLabel: "Codex",
+                    accountLabel: "Codex",
+                    isActiveProvider: false,
+                    supported: true,
+                    status: status,
+                    windows: []
+                ),
+                scopeLabel: "Server · default"
             )
         }
         XCTAssertTrue(store.save(

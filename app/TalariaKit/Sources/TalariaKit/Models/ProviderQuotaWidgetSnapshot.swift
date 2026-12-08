@@ -1,169 +1,44 @@
 import Foundation
 import WidgetKit
 
+/// A provider quota source cached for widgets, with the scope it was read in and when this copy was saved.
+@dynamicMemberLookup
 public struct ProviderQuotaWidgetSource: Codable, Equatable, Identifiable, Sendable {
-    public var id: String { sourceID }
-    public var freshnessDate: Date { ProviderQuotaDateParser.date(from: fetchedAt) ?? cachedAt }
-
-    public let sourceID: String
+    public let source: ProviderQuotaSource
     public let scopeID: String
     public let scopeLabel: String
     let cachedAt: Date
-    public let providerID: String?
-    public let providerLabel: String
-    public let accountLabel: String
-    public let isActiveProvider: Bool
-    public let status: String
-    public let unavailableReason: String?
-    public let plan: String?
-    public let windows: [ProviderQuotaWindow]
-    public let quota: ProviderQuotaAmount?
-    public let retryAfter: String?
-    public let fetchedAt: String?
-    // Optional so a v1 snapshot written before TAL-409 still decodes.
-    public let paceWindowIndex: Int?
-    public let sessionWindowIndex: Int?
-    public let weeklyWindowIndex: Int?
-    public let computedAt: String?
-    // Optional so a snapshot written before TAL-411 still decodes; widgets show it while the server is unreachable.
-    public let urgency: ProviderQuotaUrgencyLevels?
-    // Optional so a snapshot written before TAL-1533 still decodes.
-    public let isStale: Bool?
-    public let staleSince: String?
 
     public init(
-        sourceID: String,
+        _ source: ProviderQuotaSource,
         scopeID: String = "qscope_default",
         scopeLabel: String = "Default",
-        cachedAt: Date = Date(),
-        providerID: String? = nil,
-        providerLabel: String,
-        accountLabel: String,
-        isActiveProvider: Bool,
-        status: String,
-        plan: String?,
-        windows: [ProviderQuotaWindow],
-        quota: ProviderQuotaAmount? = nil,
-        retryAfter: String?,
-        fetchedAt: String?,
-        paceWindowIndex: Int? = nil,
-        sessionWindowIndex: Int? = nil,
-        weeklyWindowIndex: Int? = nil,
-        computedAt: String? = nil,
-        urgency: ProviderQuotaUrgencyLevels? = nil,
-        unavailableReason: String? = nil,
-        isStale: Bool? = nil,
-        staleSince: String? = nil
+        cachedAt: Date = Date()
     ) {
-        self.sourceID = sourceID
+        self.source = source
         self.scopeID = scopeID
         self.scopeLabel = scopeLabel
         self.cachedAt = cachedAt
-        self.providerID = providerID
-        self.providerLabel = providerLabel
-        self.accountLabel = accountLabel
-        self.isActiveProvider = isActiveProvider
-        self.status = status
-        self.unavailableReason = unavailableReason
-        self.plan = plan
-        self.windows = windows
-        self.quota = quota
-        self.retryAfter = retryAfter
-        self.fetchedAt = fetchedAt
-        self.paceWindowIndex = paceWindowIndex
-        self.sessionWindowIndex = sessionWindowIndex
-        self.weeklyWindowIndex = weeklyWindowIndex
-        self.computedAt = computedAt
-        self.urgency = urgency
-        self.isStale = isStale
-        self.staleSince = staleSince
     }
 
-    public init(_ source: ProviderQuotaSource, scopeID: String, scopeLabel: String) {
-        self.init(
-            sourceID: source.id,
-            scopeID: scopeID,
-            scopeLabel: scopeLabel,
-            providerID: source.providerID,
-            providerLabel: source.providerLabel,
-            accountLabel: source.accountLabel,
-            isActiveProvider: source.isActiveProvider,
-            status: source.status,
-            plan: source.plan,
-            windows: source.windows,
-            quota: source.quota,
-            retryAfter: source.retryAfter,
-            fetchedAt: source.fetchedAt,
-            paceWindowIndex: source.paceWindowIndex,
-            sessionWindowIndex: source.sessionWindowIndex,
-            weeklyWindowIndex: source.weeklyWindowIndex,
-            computedAt: source.computedAt,
-            urgency: source.urgency,
-            unavailableReason: source.unavailableReason,
-            isStale: source.isStale,
-            staleSince: source.staleSince
-        )
+    public subscript<Value>(dynamicMember keyPath: KeyPath<ProviderQuotaSource, Value>) -> Value {
+        source[keyPath: keyPath]
     }
 
-    public var quotaSource: ProviderQuotaSource {
-        let source = self
-        return ProviderQuotaSource(
-            id: source.sourceID,
-            providerID: source.providerID ?? "",
-            providerLabel: source.providerLabel,
-            accountLabel: source.accountLabel,
-            isActiveProvider: source.isActiveProvider,
-            supported: source.status != "unsupported",
-            status: source.status,
-            plan: source.plan,
-            windows: source.windows,
-            quota: source.quota,
-            unavailableReason: source.unavailableReason,
-            retryAfter: source.retryAfter,
-            fetchedAt: source.fetchedAt,
-            paceWindowIndex: source.paceWindowIndex,
-            sessionWindowIndex: source.sessionWindowIndex,
-            weeklyWindowIndex: source.weeklyWindowIndex,
-            computedAt: source.computedAt,
-            urgency: source.urgency,
-            isStale: source.isStale,
-            staleSince: source.staleSince
-        )
-    }
+    public var id: String { source.id }
+    public var sourceID: String { source.id }
+    public var freshnessDate: Date { ProviderQuotaDateParser.date(from: source.fetchedAt) ?? cachedAt }
 
     func withCachedAt(_ cachedAt: Date) -> ProviderQuotaWidgetSource {
-        ProviderQuotaWidgetSource(
-            sourceID: sourceID,
-            scopeID: scopeID,
-            scopeLabel: scopeLabel,
-            cachedAt: cachedAt,
-            providerID: providerID,
-            providerLabel: providerLabel,
-            accountLabel: accountLabel,
-            isActiveProvider: isActiveProvider,
-            status: status,
-            plan: plan,
-            windows: windows,
-            quota: quota,
-            retryAfter: retryAfter,
-            fetchedAt: fetchedAt,
-            paceWindowIndex: paceWindowIndex,
-            sessionWindowIndex: sessionWindowIndex,
-            weeklyWindowIndex: weeklyWindowIndex,
-            computedAt: computedAt,
-            urgency: urgency,
-            unavailableReason: unavailableReason,
-            isStale: isStale,
-            staleSince: staleSince
-        )
+        ProviderQuotaWidgetSource(source, scopeID: scopeID, scopeLabel: scopeLabel, cachedAt: cachedAt)
     }
 
     /// The server's stale decision, or a copy shown past its `staleSince` (a widget's cached snapshot).
     public func isStale(at date: Date) -> Bool {
         // Old-server fallback (TAL-1533): the stale status, and 15 minutes after the provider read.
-        let since = ProviderQuotaDateParser.date(from: staleSince)
+        let since = ProviderQuotaDateParser.date(from: source.staleSince)
             ?? freshnessDate.addingTimeInterval(ProviderQuotaWidgetSnapshot.staleAfter)
-        return (isStale ?? (status == "stale")) || date > since
+        return (source.isStale ?? (source.status == "stale")) || date > since
     }
 }
 
