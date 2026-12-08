@@ -10,11 +10,19 @@ test('completion sound settings stay local and preview uses browser audio', asyn
     Object.assign(window, { audioAttempts: attempts })
     HTMLMediaElement.prototype.play = function () { attempts.push(this.src); return Promise.resolve() }
   })
+  // The server's Notification sound switch starts on, so every change below is a completion-audio choice: none may reach the server.
+  await page.route('**/api/settings', async (route) => {
+    if (route.request().method() !== 'GET') return route.fallback()
+    const response = await route.fetch()
+    return route.fulfill({ response, json: { ...await response.json(), sound_enabled: true } })
+  })
+  const writes: string[] = []
+  page.on('request', (request) => { if (request.method() !== 'GET' && /\/api\/settings(\/|$)/.test(new URL(request.url()).pathname)) writes.push(`${request.method()} ${request.url()} ${request.postData() ?? ''}`) })
   await page.goto('/settings/notifications')
   const sound = page.getByRole('switch', { name: 'Notification sound', exact: true })
   await sound.scrollIntoViewIfNeeded()
+  await expect(sound).toBeChecked()
   if (!baseline) {
-    if (await sound.getAttribute('aria-checked') !== 'true') await sound.click()
     const choice = page.getByRole('combobox', { name: 'Sound', exact: true })
     await choice.click()
     await page.getByRole('option', { name: 'Bell', exact: true }).click()
@@ -38,6 +46,7 @@ test('completion sound settings stay local and preview uses browser audio', asyn
     await choice.click()
     await page.getByRole('option', { name: 'Bell', exact: true }).click()
   }
+  expect(writes).toEqual([])
   await sound.evaluate((el) => el.scrollIntoView({ block: 'start' }))
   if (process.env.TALARIA_AUDIO_EVIDENCE) {
     await mkdir(process.env.TALARIA_AUDIO_EVIDENCE, { recursive: true })

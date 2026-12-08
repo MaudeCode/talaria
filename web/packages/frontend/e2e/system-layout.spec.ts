@@ -21,32 +21,45 @@ test('failed checks keep both update paths aligned', async ({ page }, testInfo) 
   await page.screenshot({ path: testInfo.outputPath('system-failed-aligned.png') })
 })
 
-for (const width of [1280, 760, 390]) {
-  test(`System page keeps Web and Agent update paths separate at ${width}px`, async ({ page }, testInfo) => {
-    await page.setViewportSize({ width, height: 1500 })
-    await page.route('**/api/settings', (route) => route.fulfill({ json: {
-      update_channel: 'stable', update_channels: ['stable', 'nightly', 'experimental'], agent_update_channel: 'experimental', check_for_updates: true, auto_apply_updates: false,
-      webui_version: 'web-v1.2.3', agent_version: 'v2026.9.21',
-    } }))
-    await page.route('**/api/updates/check', (route) => route.fulfill({ json: updatesCheckView({
-      cached: false,
-      webui: { behind: 1, release_based: true, current_version: 'web-v1.2.3', latest_version: 'web-v1.3.0', install_kind: 'npm', no_git: true, manual_update: false },
-      agent: { behind: 14, release_based: false, current_version: 'v2026.9.21', latest_version: 'main' },
-    }) }))
-    await page.goto('/settings/system')
-    await settle(page)
-    const automatic = page.getByRole('switch', { name: 'Summarize updates with AI', exact: true })
-    await expect(automatic).toBeVisible()
-    await expect(automatic).toBeChecked()
-    await expect(automatic).toHaveCSS('opacity', '1')
-    expect(await automatic.boundingBox()).toMatchObject({ width: 32, height: 18 })
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-    await page.screenshot({ path: testInfo.outputPath(`system-${width}.png`) })
-    await page.getByRole('button', { name: 'About Install Web updates automatically', exact: true }).click()
-    await expect(page.getByText('Hermes Agent is never updated automatically', { exact: false })).toBeVisible()
-    await page.screenshot({ path: testInfo.outputPath(`system-${width}-help.png`) })
-  })
-}
+// The phone stacks the two paths in one column, where they could run together; SystemSection.test.tsx owns their behaviour.
+test('System page keeps Web and Agent update paths separate at 390px', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== 'mobile', 'the stacked phone column is the layout at risk')
+  await page.setViewportSize({ width: 390, height: 1500 })
+  await page.route('**/api/settings', (route) => route.fulfill({ json: {
+    update_channel: 'stable', update_channels: ['stable', 'nightly', 'experimental'], agent_update_channel: 'experimental', check_for_updates: true, auto_apply_updates: false,
+    webui_version: 'web-v1.2.3', agent_version: 'v2026.9.21',
+  } }))
+  await page.route('**/api/updates/check', (route) => route.fulfill({ json: updatesCheckView({
+    cached: false,
+    webui: { behind: 1, release_based: true, current_version: 'web-v1.2.3', latest_version: 'web-v1.3.0', install_kind: 'npm', no_git: true, manual_update: false },
+    agent: { behind: 14, release_based: false, current_version: 'v2026.9.21', latest_version: 'main' },
+  }) }))
+  await page.goto('/settings/system')
+  await settle(page)
+  // Two separate paths, each with its own heading, installed version and channel, the Web path stacked above the Agent's.
+  const web = page.locator('[data-update-path="systemWebPath"]')
+  const agent = page.locator('[data-update-path="systemAgentPath"]')
+  await expect(web).toHaveAccessibleName('Talaria Web')
+  await expect(agent).toHaveAccessibleName('Hermes Agent')
+  await expect(web).toContainText('web-v1.2.3')
+  await expect(agent).toContainText('v2026.9.21')
+  await expect(web.getByRole('combobox', { name: 'Web update channel' })).toBeVisible()
+  await expect(agent.getByRole('combobox', { name: 'Agent update channel' })).toBeVisible()
+  await expect(web.getByRole('combobox')).toHaveCount(1)
+  await expect(agent.getByRole('combobox')).toHaveCount(1)
+  const [webBox, agentBox] = await Promise.all([web.boundingBox(), agent.boundingBox()])
+  expect(webBox!.y + webBox!.height).toBeLessThanOrEqual(agentBox!.y)
+  const automatic = page.getByRole('switch', { name: 'Summarize updates with AI', exact: true })
+  await expect(automatic).toBeVisible()
+  await expect(automatic).toBeChecked()
+  await expect(automatic).toHaveCSS('opacity', '1')
+  expect(await automatic.boundingBox()).toMatchObject({ width: 32, height: 18 })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await page.screenshot({ path: testInfo.outputPath('system.png') })
+  await page.getByRole('button', { name: 'About Install Web updates automatically', exact: true }).click()
+  await expect(page.getByText('Hermes Agent is never updated automatically', { exact: false })).toBeVisible()
+  await page.screenshot({ path: testInfo.outputPath('system-help.png') })
+})
 
 test('help buttons keep a 44px touch target around the small icon', async ({ page }) => {
   await page.goto('/settings/system')

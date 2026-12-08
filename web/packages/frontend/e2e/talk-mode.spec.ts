@@ -259,8 +259,7 @@ test.describe('Talk check-ins', () => {
     } finally { chat.close() }
   })
 
-  for (const viewport of [null, ...DUO_VIEWPORTS]) test(`speaks a waiting check-in and yields to the reply (${viewport?.name ?? 'default'})`, async ({ page }, info) => {
-    if (viewport) await page.setViewportSize(viewport)
+  test('speaks a waiting check-in and yields to the reply', async ({ page }, info) => {
     const devices = await fakeDevices(page)
     const chat = await talkChat(page, { speechSeconds: 2 })
     const view = full(page)
@@ -293,8 +292,7 @@ test.describe('Talk check-ins', () => {
 
 test.describe('spoken background results', () => {
   test.use({ reducedMotion: 'no-preference' })
-  for (const viewport of [null, ...DUO_VIEWPORTS]) test(`plays the announced turn and listens again (${viewport?.name ?? 'default'})`, async ({ page }, info) => {
-    if (viewport) await page.setViewportSize(viewport)
+  test('plays the announced turn and listens again', async ({ page }, info) => {
     const devices = await fakeDevices(page)
     const chat = await talkChat(page, { speechSeconds: 4 })
     const view = full(page)

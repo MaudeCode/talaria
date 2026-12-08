@@ -44,121 +44,111 @@ const taskTable = (page: Page) => page.getByRole('table', { name: 'Task models' 
 /** The expanded task's inline editor: the table row under its row (one editor is open at a time). */
 const taskRow = (page: Page, task: string) => taskTable(page).locator(`tr[data-task-editor="${task}"]`)
 
-for (const width of [1280, 390]) {
-  test(`auxiliary models page, inline picker and reasoning fit at ${width}px`, async ({ page }, testInfo) => {
-    await page.setViewportSize({ width, height: width > 600 ? 900 : 844 })
-    let state = auxiliary
-    await page.route('**/api/model/auxiliary', (route) => route.fulfill({ json: state }))
-    await page.route(MODELS_URL, (route) => route.fulfill({ json: modelsAnswer(models, route.request().url()) }))
-    const writes: unknown[] = []
-    await page.route('**/api/model/set', async (route) => {
-      const body = route.request().postDataJSON() as { task: string; reasoning_effort?: string }
-      writes.push(body)
-      state = { ...state, tasks: state.tasks.map((t) => t.task === body.task ? { ...t, reasoning: reasoning(t.task, body.reasoning_effort ?? null), changed: !t.is_auto || body.reasoning_effort != null } : t) }
-      await route.fulfill({ json: { ok: true, auxiliary: state } })
-    })
-    await page.goto('/settings/models')
-    await settle(page)
-    await expect(page.getByRole('heading', { level: 1, name: 'Models' })).toBeVisible()
-    const list = taskTable(page)
-    await expect(list.getByRole('button')).toHaveCount(15)
-    // TAL-2137: 15 one-line rows, the group well under the 1,300px three-line list it replaced.
-    if (width > 600) expect((await list.boundingBox())!.height).toBeLessThan(720)
-    await expect(list.getByRole('button', { name: /Voice chat/ })).toBeVisible()
-    await expect(list.getByRole('row', { name: /Side model/ })).toContainText('Auto · Claude Opus 4.7')
-    await expect(list.getByRole('row', { name: /Title generation/ })).toContainText('Claude Haiku 4.5')
-    await expect(list.getByRole('row', { name: /Compression/ })).toContainText('Claude Opus 4.7 · Medium')
-    await expect(list.getByRole('row', { name: /Vision/ })).toContainText('Not in catalog')
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-    await page.screenshot({ path: testInfo.outputPath(`auxiliary-list-${String(width)}.png`) })
-
-    await list.getByRole('button', { name: /Title generation/ }).click()
-    const editor = taskRow(page, 'title_generation')
-    await expect(editor.getByRole('region', { name: 'OpenRouter' }).getByRole('button', { name: 'Claude Haiku 4.5' })).toHaveAttribute('aria-pressed', 'true')
-    await expect(editor.getByRole('region', { name: 'Anthropic' }).getByRole('button', { name: 'Claude Haiku 4.5' })).toHaveAttribute('aria-pressed', 'false')
-    await expect(editor.getByRole('button', { name: 'Reasoning effort: Default' })).toBeVisible()
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-    await page.screenshot({ path: testInfo.outputPath(`auxiliary-picker-${String(width)}.png`) })
-    await editor.getByRole('button', { name: 'Reasoning effort: Default' }).click()
-    await expect(page.getByRole('menuitemradio')).toHaveText(['Default', 'Low', 'Medium', 'High', 'None'])
-    await page.screenshot({ path: testInfo.outputPath(`auxiliary-reasoning-${String(width)}.png`) })
-    await page.getByRole('menuitemradio', { name: 'High' }).click()
-    await expect(page.getByRole('menu')).toHaveCount(0)
-    await expect(list.getByRole('row', { name: /Title generation/ })).toContainText('Claude Haiku 4.5 · High')
-    // An effort-only write keeps the route: it names neither model nor provider.
-    expect(writes).toEqual([{ scope: 'auxiliary', task: 'title_generation', reasoning_effort: 'high' }])
-    await editor.getByRole('searchbox').fill('gemini')
-    await expect(editor.getByRole('button', { name: 'Gemini 2.5 Flash' })).toBeVisible()
-    await expect(editor.getByRole('region', { name: 'Anthropic' })).toHaveCount(0)
-    await page.screenshot({ path: testInfo.outputPath(`auxiliary-search-${String(width)}.png`) })
-    // A slot the Agent says ignores an effort offers no control.
-    await list.getByRole('button', { name: /Review/ }).click()
-    await expect(taskRow(page, 'review').getByRole('button', { name: /Reasoning effort/ })).toHaveCount(0)
+test('auxiliary models page, inline picker and reasoning fit', async ({ page }, testInfo) => {
+  let state = auxiliary
+  await page.route('**/api/model/auxiliary', (route) => route.fulfill({ json: state }))
+  await page.route(MODELS_URL, (route) => route.fulfill({ json: modelsAnswer(models, route.request().url()) }))
+  const writes: unknown[] = []
+  await page.route('**/api/model/set', async (route) => {
+    const body = route.request().postDataJSON() as { task: string; reasoning_effort?: string }
+    writes.push(body)
+    state = { ...state, tasks: state.tasks.map((t) => t.task === body.task ? { ...t, reasoning: reasoning(t.task, body.reasoning_effort ?? null), changed: !t.is_auto || body.reasoning_effort != null } : t) }
+    await route.fulfill({ json: { ok: true, auxiliary: state } })
   })
-}
+  await page.goto('/settings/models')
+  await settle(page)
+  await expect(page.getByRole('heading', { level: 1, name: 'Models' })).toBeVisible()
+  const list = taskTable(page)
+  await expect(list.getByRole('button')).toHaveCount(15)
+  // TAL-2137: 15 one-line rows, the group well under the 1,300px three-line list it replaced.
+  if (testInfo.project.name === 'desktop') expect((await list.boundingBox())!.height).toBeLessThan(720)
+  await expect(list.getByRole('button', { name: /Voice chat/ })).toBeVisible()
+  await expect(list.getByRole('row', { name: /Side model/ })).toContainText('Auto · Claude Opus 4.7')
+  await expect(list.getByRole('row', { name: /Title generation/ })).toContainText('Claude Haiku 4.5')
+  await expect(list.getByRole('row', { name: /Compression/ })).toContainText('Claude Opus 4.7 · Medium')
+  await expect(list.getByRole('row', { name: /Vision/ })).toContainText('Not in catalog')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await page.screenshot({ path: testInfo.outputPath(`auxiliary-list-${testInfo.project.name}.png`) })
 
-for (const width of [1280, 390]) {
-  test(`auxiliary models sit on the Models Settings page, at ${width}px`, async ({ page }, testInfo) => {
-    await page.setViewportSize({ width, height: width > 600 ? 900 : 844 })
-    await page.route('**/api/model/auxiliary', (route) => route.fulfill({ json: auxiliary }))
-    await page.route('**/api/models', (route) => route.fulfill({ json: models }))
-    await page.goto('/settings/appearance')
-    await settle(page)
-    const hamburger = page.locator('#btnHamburger')
-    if (await hamburger.isVisible()) await hamburger.click()
-    const entry = page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: 'Models', exact: true })
-    await expect(entry).toBeVisible()
-    await page.screenshot({ path: testInfo.outputPath(`auxiliary-sidebar-${String(width)}.png`) })
-    await entry.click()
-    await expect(page).toHaveURL(/\/settings\/models$/)
-    await expect(taskTable(page)).toBeVisible()
-    if (await hamburger.isVisible()) await hamburger.click()
-    await expect(page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: 'Models', exact: true })).toHaveAttribute('aria-current', 'page')
-    await page.goBack()
-    await expect(page).toHaveURL(/\/settings\/appearance$/)
+  await list.getByRole('button', { name: /Title generation/ }).click()
+  const editor = taskRow(page, 'title_generation')
+  await expect(editor.getByRole('region', { name: 'OpenRouter' }).getByRole('button', { name: 'Claude Haiku 4.5' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(editor.getByRole('region', { name: 'Anthropic' }).getByRole('button', { name: 'Claude Haiku 4.5' })).toHaveAttribute('aria-pressed', 'false')
+  await expect(editor.getByRole('button', { name: 'Reasoning effort: Default' })).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await page.screenshot({ path: testInfo.outputPath(`auxiliary-picker-${testInfo.project.name}.png`) })
+  await editor.getByRole('button', { name: 'Reasoning effort: Default' }).click()
+  await expect(page.getByRole('menuitemradio')).toHaveText(['Default', 'Low', 'Medium', 'High', 'None'])
+  await page.screenshot({ path: testInfo.outputPath(`auxiliary-reasoning-${testInfo.project.name}.png`) })
+  await page.getByRole('menuitemradio', { name: 'High' }).click()
+  await expect(page.getByRole('menu')).toHaveCount(0)
+  await expect(list.getByRole('row', { name: /Title generation/ })).toContainText('Claude Haiku 4.5 · High')
+  // An effort-only write keeps the route: it names neither model nor provider.
+  expect(writes).toEqual([{ scope: 'auxiliary', task: 'title_generation', reasoning_effort: 'high' }])
+  await editor.getByRole('searchbox').fill('gemini')
+  await expect(editor.getByRole('button', { name: 'Gemini 2.5 Flash' })).toBeVisible()
+  await expect(editor.getByRole('region', { name: 'Anthropic' })).toHaveCount(0)
+  await page.screenshot({ path: testInfo.outputPath(`auxiliary-search-${testInfo.project.name}.png`) })
+  // A slot the Agent says ignores an effort offers no control.
+  await list.getByRole('button', { name: /Review/ }).click()
+  await expect(taskRow(page, 'review').getByRole('button', { name: /Reasoning effort/ })).toHaveCount(0)
+})
+
+test('auxiliary models sit on the Models Settings page', async ({ page }, testInfo) => {
+  await page.route('**/api/model/auxiliary', (route) => route.fulfill({ json: auxiliary }))
+  await page.route('**/api/models', (route) => route.fulfill({ json: models }))
+  await page.goto('/settings/appearance')
+  await settle(page)
+  const hamburger = page.locator('#btnHamburger')
+  if (await hamburger.isVisible()) await hamburger.click()
+  const entry = page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: 'Models', exact: true })
+  await expect(entry).toBeVisible()
+  await page.screenshot({ path: testInfo.outputPath(`auxiliary-sidebar-${testInfo.project.name}.png`) })
+  await entry.click()
+  await expect(page).toHaveURL(/\/settings\/models$/)
+  await expect(taskTable(page)).toBeVisible()
+  if (await hamburger.isVisible()) await hamburger.click()
+  await expect(page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: 'Models', exact: true })).toHaveAttribute('aria-current', 'page')
+  await page.goBack()
+  await expect(page).toHaveURL(/\/settings\/appearance$/)
+})
+
+test('the main model headline opens the model picker and saves the pick (TAL-2137)', async ({ page }, testInfo) => {
+  // The server's main model follows the write, so the headline keeps the pick once the reread lands.
+  let state = auxiliary
+  let defaultOption = 'claude-sonnet-4-6'
+  await page.route('**/api/model/auxiliary', (route) => route.fulfill({ json: state }))
+  await page.route('**/api/models', (route) => route.fulfill({ json: { ...models, default_option_id: defaultOption } }))
+  const writes: unknown[] = []
+  await page.route('**/api/default-model', async (route) => {
+    writes.push(route.request().postDataJSON())
+    state = { ...auxiliary, main: { provider: 'anthropic', model: 'claude-opus-4-7' } }
+    defaultOption = 'claude-opus-4-7'
+    await route.fulfill({ json: { ok: true, model: 'claude-opus-4-7', provider: 'anthropic' } })
   })
-}
+  await page.goto('/settings/models')
+  await settle(page)
+  const headline = page.locator('[data-setting-headline]')
+  await expect(headline).toContainText('Claude Sonnet 4.6')
+  await expect(headline).toContainText('Anthropic')
+  await headline.getByRole('button', { name: 'Change model' }).click()
+  const picker = page.getByRole('dialog', { name: 'Default Model' })
+  await expect(picker.getByRole('option', { name: 'Claude Opus 4.7' })).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await page.screenshot({ path: testInfo.outputPath(`main-model-picker-${testInfo.project.name}.png`) })
+  await picker.getByRole('option', { name: 'Claude Opus 4.7' }).click()
+  await expect(picker).toHaveCount(0)
+  await expect(headline).toContainText('Claude Opus 4.7')
+  expect(writes).toEqual([{ model: 'claude-opus-4-7' }])
+})
 
-for (const width of [1280, 390]) {
-  test(`the main model headline opens the model picker and saves the pick, at ${String(width)}px (TAL-2137)`, async ({ page }, testInfo) => {
-    await page.setViewportSize({ width, height: width > 600 ? 900 : 844 })
-    // The server's main model follows the write, so the headline keeps the pick once the reread lands.
-    let state = auxiliary
-    let defaultOption = 'claude-sonnet-4-6'
-    await page.route('**/api/model/auxiliary', (route) => route.fulfill({ json: state }))
-    await page.route('**/api/models', (route) => route.fulfill({ json: { ...models, default_option_id: defaultOption } }))
-    const writes: unknown[] = []
-    await page.route('**/api/default-model', async (route) => {
-      writes.push(route.request().postDataJSON())
-      state = { ...auxiliary, main: { provider: 'anthropic', model: 'claude-opus-4-7' } }
-      defaultOption = 'claude-opus-4-7'
-      await route.fulfill({ json: { ok: true, model: 'claude-opus-4-7', provider: 'anthropic' } })
-    })
-    await page.goto('/settings/models')
-    await settle(page)
-    const headline = page.locator('[data-setting-headline]')
-    await expect(headline).toContainText('Claude Sonnet 4.6')
-    await expect(headline).toContainText('Anthropic')
-    await headline.getByRole('button', { name: 'Change model' }).click()
-    const picker = page.getByRole('dialog', { name: 'Default Model' })
-    await expect(picker.getByRole('option', { name: 'Claude Opus 4.7' })).toBeVisible()
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-    await page.screenshot({ path: testInfo.outputPath(`main-model-picker-${String(width)}.png`) })
-    await picker.getByRole('option', { name: 'Claude Opus 4.7' }).click()
-    await expect(picker).toHaveCount(0)
-    await expect(headline).toContainText('Claude Opus 4.7')
-    expect(writes).toEqual([{ model: 'claude-opus-4-7' }])
-  })
-}
-
-/** The Delegation editor at `width`, over a stand-in server that starts on `fixture` and follows each write. */
-async function openDelegation(page: Page, width: number, fixture: 'missing' | 'default' | 'readonly') {
+/** The Delegation editor, over a stand-in server that starts on `fixture` and follows each write. */
+async function openDelegation(page: Page, fixture: 'missing' | 'default' | 'readonly') {
   const { default: raw } = await import('../../../../contracts/fixtures/delegation-settings.json', { with: { type: 'json' } })
   // JSON imports widen the contract's enums; the fixture file is the contract's own (`delegation.test.ts` parses it).
   const fixtures = raw as unknown as Record<keyof typeof raw, DelegationSettings>
   let delegation: DelegationSettings = structuredClone(fixtures[fixture])
   const tasks = () => [...auxiliary.tasks, { task: 'delegation', label: 'Delegation', description: 'subagent model (delegate_task)', provider: 'auto', model: '', is_auto: true, changed: delegation.configured !== 'default', value_label: '', provider_label: '', selected_option_id: null, in_catalog: true, inherit_from: null, reasoning_effort: '', reasoning: reasoning('delegation') }]
-  await page.setViewportSize({ width, height: width > 600 ? 900 : 844 })
   await page.route('**/api/model/auxiliary', (route) => route.fulfill({ json: { ...auxiliary, tasks: tasks(), delegation } }))
   await page.route('**/api/models', (route) => route.fulfill({ json: models }))
   await page.route('**/api/model/auxiliary/delegation', async (route) => {
@@ -174,55 +164,53 @@ async function openDelegation(page: Page, width: number, fixture: 'missing' | 'd
 }
 const fits = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)
 
-for (const width of [1280, 390]) {
-  test(`a saved delegation mode that is missing says so and Restore Default recovers it, at ${width}px`, async ({ page }, testInfo) => {
-    await openDelegation(page, width, 'missing')
-    await expect(taskRow(page, 'delegation').getByRole('status')).toContainText('Install or enable')
-    await expect(page.getByRole('button', { name: 'Fixed model' })).toHaveCount(0)
-    await page.screenshot({ path: testInfo.outputPath(`delegation-unavailable-${String(width)}.png`) })
-    await page.getByRole('button', { name: 'Restore Default' }).click()
-    await expect(page.getByRole('combobox', { name: 'Mode', exact: true })).toContainText('Default')
-    expect(await fits(page)).toBe(true)
-  })
+test('a saved delegation mode that is missing says so and Restore Default recovers it', async ({ page }, testInfo) => {
+  await openDelegation(page, 'missing')
+  await expect(taskRow(page, 'delegation').getByRole('status')).toContainText('Install or enable')
+  await expect(page.getByRole('button', { name: 'Fixed model' })).toHaveCount(0)
+  await page.screenshot({ path: testInfo.outputPath(`delegation-unavailable-${testInfo.project.name}.png`) })
+  await page.getByRole('button', { name: 'Restore Default' }).click()
+  await expect(page.getByRole('combobox', { name: 'Mode', exact: true })).toContainText('Default')
+  expect(await fits(page)).toBe(true)
+})
 
-  test(`named model routes switch on, rename and delete a route, at ${width}px`, async ({ page }, testInfo) => {
-    await openDelegation(page, width, 'default')
-    await page.getByRole('combobox', { name: 'Mode', exact: true }).click()
-    await page.getByRole('option', { name: 'Named model routes', exact: true }).click()
-    await expect(page.getByRole('button', { name: 'Fixed model' })).toHaveCount(0)
-    await page.getByRole('button', { name: 'Model routes', exact: true }).click()
-    await expect(page.getByRole('button', { name: 'Edit Research' })).toBeVisible()
-    await page.screenshot({ path: testInfo.outputPath(`delegation-routes-${String(width)}.png`) })
-    await page.getByRole('button', { name: 'Edit Research' }).click()
-    await expect(page.getByRole('textbox', { name: 'Name', exact: true })).toHaveValue('Research')
-    await expect(page.getByRole('combobox', { name: 'Service tier' })).toContainText('Normal')
-    await page.screenshot({ path: testInfo.outputPath(`delegation-edit-${String(width)}.png`) })
-    await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Deep research')
-    await page.getByRole('switch', { name: 'Daybreak' }).click()
-    await expect(page.getByRole('switch', { name: 'Daybreak' })).toBeChecked()
-    await page.getByRole('button', { name: 'Save', exact: true }).scrollIntoViewIfNeeded()
-    await page.screenshot({ path: testInfo.outputPath(`delegation-edit-actions-${String(width)}.png`) })
-    await page.getByRole('button', { name: 'Save', exact: true }).click()
-    await expect(page.getByRole('button', { name: 'Edit Deep research' })).toBeVisible()
-    await page.getByRole('button', { name: 'Delete Deep research' }).click()
-    await expect(page.getByRole('button', { name: 'Edit Deep research' })).toHaveCount(0)
-    expect(await fits(page)).toBe(true)
-  })
+test('named model routes switch on, rename and delete a route', async ({ page }, testInfo) => {
+  await openDelegation(page, 'default')
+  await page.getByRole('combobox', { name: 'Mode', exact: true }).click()
+  await page.getByRole('option', { name: 'Named model routes', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Fixed model' })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Model routes', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Edit Research' })).toBeVisible()
+  await page.screenshot({ path: testInfo.outputPath(`delegation-routes-${testInfo.project.name}.png`) })
+  await page.getByRole('button', { name: 'Edit Research' }).click()
+  await expect(page.getByRole('textbox', { name: 'Name', exact: true })).toHaveValue('Research')
+  await expect(page.getByRole('combobox', { name: 'Service tier' })).toContainText('Normal')
+  await page.screenshot({ path: testInfo.outputPath(`delegation-edit-${testInfo.project.name}.png`) })
+  await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Deep research')
+  await page.getByRole('switch', { name: 'Daybreak' }).click()
+  await expect(page.getByRole('switch', { name: 'Daybreak' })).toBeChecked()
+  await page.getByRole('button', { name: 'Save', exact: true }).scrollIntoViewIfNeeded()
+  await page.screenshot({ path: testInfo.outputPath(`delegation-edit-actions-${testInfo.project.name}.png`) })
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Edit Deep research' })).toBeVisible()
+  await page.getByRole('button', { name: 'Delete Deep research' }).click()
+  await expect(page.getByRole('button', { name: 'Edit Deep research' })).toHaveCount(0)
+  expect(await fits(page)).toBe(true)
+})
 
-  test(`a profile route saves only after lending consent, at ${width}px`, async ({ page }, testInfo) => {
-    await openDelegation(page, width, 'default')
-    await page.getByRole('button', { name: 'Profile routes', exact: true }).click()
-    await page.getByRole('button', { name: 'Add route', exact: true }).click()
-    await expect(page.getByText('This profile lends its credentials, SOUL, skills and terminal policy to subagents.')).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
-    await page.screenshot({ path: testInfo.outputPath(`delegation-profile-${String(width)}.png`) })
-    await page.getByRole('combobox', { name: 'Profile' }).click()
-    await page.getByRole('option', { name: 'research', exact: true }).click()
-    await page.getByRole('switch', { name: 'Allow subagents to use this profile' }).click()
-    await page.getByRole('button', { name: 'Save', exact: true }).click()
-    await expect(page.getByRole('combobox', { name: 'Default', exact: true })).toContainText('No default')
-    await expect(page.getByRole('button', { name: 'Edit research' })).toBeVisible()
-    await page.screenshot({ path: testInfo.outputPath(`delegation-created-profile-${String(width)}.png`) })
-    expect(await fits(page)).toBe(true)
-  })
-}
+test('a profile route saves only after lending consent', async ({ page }, testInfo) => {
+  await openDelegation(page, 'default')
+  await page.getByRole('button', { name: 'Profile routes', exact: true }).click()
+  await page.getByRole('button', { name: 'Add route', exact: true }).click()
+  await expect(page.getByText('This profile lends its credentials, SOUL, skills and terminal policy to subagents.')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await page.screenshot({ path: testInfo.outputPath(`delegation-profile-${testInfo.project.name}.png`) })
+  await page.getByRole('combobox', { name: 'Profile' }).click()
+  await page.getByRole('option', { name: 'research', exact: true }).click()
+  await page.getByRole('switch', { name: 'Allow subagents to use this profile' }).click()
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(page.getByRole('combobox', { name: 'Default', exact: true })).toContainText('No default')
+  await expect(page.getByRole('button', { name: 'Edit research' })).toBeVisible()
+  await page.screenshot({ path: testInfo.outputPath(`delegation-created-profile-${testInfo.project.name}.png`) })
+  expect(await fits(page)).toBe(true)
+})
