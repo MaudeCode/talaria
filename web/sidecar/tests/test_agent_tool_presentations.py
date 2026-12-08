@@ -16,7 +16,7 @@ FEISHU_TOOLS = {
     'feishu_doc_read', 'feishu_drive_add_comment', 'feishu_drive_list_comment_replies',
     'feishu_drive_list_comments', 'feishu_drive_reply_comment',
 }
-OLDER_RELEASE_TOOLS = {'v0.23.4': FEISHU_TOOLS, 'v0.23.5': FEISHU_TOOLS}
+OLDER_RELEASE_TOOLS = {'v0.23.5': FEISHU_TOOLS}
 
 PROBE = 'import json, model_tools\nfrom tools.registry import registry\nprint(json.dumps(sorted(registry.get_all_tool_names())))'
 
