@@ -17,6 +17,7 @@ struct MessageComposerView: View {
     @Environment(\.tabletopComposerHeight) private var tabletopHeight
     @AppStorage(HeaderLogoColor.storageKey) private var headerLogoColorHex = HeaderLogoColor.defaultHex
     @AppStorage(PrimaryActionTintSettings.isEnabledKey) private var tintsPrimaryActions = false
+    @AppStorage(AppHaptics.isEnabledKey) private var isHapticsEnabled = true
     @ScaledMetric(relativeTo: .footnote) private var actionIconSize: CGFloat = 13
     @ScaledMetric(relativeTo: .footnote) private var actionButtonSize: CGFloat = 30
     @ScaledMetric(relativeTo: .title3) private var plusIconSize: CGFloat = 24
@@ -35,86 +36,27 @@ struct MessageComposerView: View {
     /// What the chat stacks above the composer in the same pane, such as the run status chip.
     let heightAboveComposer: CGFloat
     @Binding var isFocused: Bool
-    let isSending: Bool
-    let isCompressingSession: Bool
-    let isWaitingForStream: Bool
-    let isCancellingStream: Bool
-    let isOfflineReadOnly: Bool
-    /// The server reports this session as view-only (a delegated subagent
-    /// transcript, or an external source the server imported read-only), so the
-    /// composer stays disabled even while online.
-    let isSessionReadOnly: Bool
-    /// TAL-839: an external chat waits, read-only, for the server to confirm it.
-    var isVerifyingSessionAccess = false
-    /// TAL-1043: the Agent runtime that owns this chat; its capabilities gate sending, stopping, attaching and the
-    /// session settings it freezes. Nil for a chat Talaria runs itself.
-    let ownerAttachment: OwnerAttachment?
     /// The chat's compact-chrome decision with no draft; this view adds its own draft, which the chat never reads.
     let isChromeCompactWithoutDraft: Bool
-    let errorMessage: String?
-    var warningMessage: String? = nil
-    let configurationErrorMessage: String?
-    let ownerModelChangeMessage: String?
-    let contextWindowSnapshot: ContextWindowSnapshot?
+    /// The chat this composer writes in: it reads the chat's state and calls the chat itself (TAL-2955).
+    let viewModel: ChatViewModel
+    /// A draft restore or a staging batch the chat runs counts as an upload in progress: until it finishes, the
+    /// composer does not yet hold the attachments the user expects this message to carry.
+    let isRestoringAttachments: Bool
     let gitViewModel: GitWorkspaceAvailabilityViewModel
-    let modelGroups: [ModelCatalogGroup]
-    let selectedModelID: String?
-    let selectedModelProviderID: String?
-    let selectedModelOptionID: String?
-    let selectedModelTitle: String
-    let workspaceRoots: [WorkspaceRoot]
-    let selectedWorkspacePath: String?
-    /// The server's label for `selectedWorkspacePath` (TAL-303).
-    let selectedWorkspaceName: String?
-    let workspaceSuggestions: [String]
     /// Server base URL for the workspace-registry manager; nil hides the
     /// Manage affordance in the workspace picker.
     let workspaceManagementServer: URL?
-    let personalitySuggestions: [String]
-    let skillSuggestions: [SkillSlashSuggestion]
-    let agentCommands: [AgentCommand]
-    let profileOptions: [ProfileSummary]
-    let isSingleProfileMode: Bool
-    let selectedProfileName: String?
-    let selectedProfileTitle: String
-    let selectedReasoningEffort: String?
-    /// Model-aware effort vocabulary; `nil` → full static list (issue #18).
-    let supportedReasoningEfforts: [String]?
-    /// When false the model has no effort control — hide the reasoning menu.
-    let showsReasoningControl: Bool
-    let isResettingReasoning: Bool
-    let isUpdatingConfiguration: Bool
-    let pendingAttachments: [PendingAttachment]
-    let isUploadingAttachment: Bool
-    let attachmentUploadCount: Int
-    let attachmentUploadGeneration: Int
-    let isSendingVoiceNote: Bool
-    var hasUnsentVoiceNote: Bool = false
     /// When true, dictation auto-starts once this composer appears with the app active —
     /// the "New Chat with Voice" App Intent (#338). Defaults to false for normal composers.
     let autoStartsVoiceInput: Bool
-    let voiceInputRequestID: Int
-    /// The chat's dictation, which outlives this composer (TAL-1477).
-    let voiceInput: ComposerVoiceInputController
-    let apiClient: APIClient?
-    let uploadAttachmentErrorMessage: String?
     /// The behavior override for a send during a reply; nil uses the stored setting.
     let onSend: (StreamingSendBehavior?) -> Void
     let onSendAs: (String) -> Void
     let onSendVoiceNote: (Data, String) -> Void
     let onCancel: () -> Void
-    let onSelectModel: (ModelCatalogOption, String?) -> Void
-    let onModelPickerOpen: () async -> Void
-    let requiresModelSwitchConfirmation: Bool
     let onModelPickerPresentationChange: (Bool) -> Void
-    let onLoadWorkspaceSuggestions: (String) async -> Void
-    let onWorkspaceRegistryChanged: () async -> Void
-    let onLoadPersonalitySuggestions: () async -> Void
-    let onLoadSkillSuggestions: () async -> Void
-    let onSelectWorkspace: (String) async -> Void
     let onSelectProfile: (ProfileSummary) -> Void
-    let onSelectReasoningEffort: (String?) -> Void
-    let onHeightChange: (CGFloat) -> Void
     let onPhotoItemSelected: (PhotosPickerItem) -> Void
     let onFileURLsSelected: ([URL]) -> Void
     let onPasteFileProviders: ([NSItemProvider]) -> Void
@@ -125,12 +67,8 @@ struct MessageComposerView: View {
     let onDropAttachmentProviders: ([NSItemProvider]) -> Void
     let onRemoveAttachment: (UUID) -> Void
     let onPreviewAttachment: (PendingAttachment) -> Void
-    let onDismissUploadAttachmentError: () -> Void
-    let onDismissComposerError: (SettingsModelPickerViewModel?) -> Void
     let onSelectGitBranch: (GitCheckoutTarget) -> Void
     let onCreateGitBranch: (GitCheckoutTarget) -> Void
-    let onRefreshGitBranches: () -> Void
-    let onVoiceInputRequestHandled: () -> Void
     let onExpandedPresentationRequirementChange: (Bool) -> Void
     /// The chat's editor handle, which outlives this view across a layout replacement (TAL-2565).
     let caret: ComposerCaret
@@ -140,29 +78,33 @@ struct MessageComposerView: View {
     /// Starts Talk mode from the Talk button; nil offers no Talk button.
     var onStartTalk: (() -> Void)? = nil
 
-    var clarificationPrompt: ClarificationPromptState? = nil
-    var clarificationErrorMessage: String? = nil
-    var clarificationSelectedChoices: [String] = []
-    var onToggleClarificationChoice: (String) -> Void = { _ in }
-    var onSelectClarificationQuestion: (Int) -> Void = { _ in }
     var onSubmitClarification: (String) -> Void = { _ in }
     /// TAL-2021: an expanded approval takes the question slot after a question and ahead of a connection operation.
     var approval: ApprovalRequestContent? = nil
-    var connectionOperation: ConnectorOperationView? = nil
-    var connectionRunningTargets: Set<String> = []
-    var connectionErrorMessage: String? = nil
-    var onConnectionMove: (ConnectorOperationMove, [String: String]?) -> Void = { _, _ in }
-    var onDismissConnection: () -> Void = {}
     var executionModes: [ExecutionModeOption] = []
     var selectedExecutionMode: ExecutionMode = .normal
     var onSelectExecutionMode: (ExecutionMode) -> Void = { _ in }
     /// While creation is starting or failed, session-dependent controls stay disabled (TAL-636).
     var sessionStart: ComposerSessionStart? = nil
-    var hasSession = true
-    /// The session's toolset override (TAL-631); nil, before a session reports it, hides the control.
-    var sessionToolsets: SessionToolsets? = nil
-    var onLoadToolsets: (String) async throws -> ToolsetsCatalog = { _ in throw URLError(.unsupportedURL) }
-    var onSaveToolsets: ([String]?) async -> SessionToolsets = { SessionToolsets(names: $0) }
+
+    private var clarificationPrompt: ClarificationPromptState? { viewModel.pendingActionCoordinator.clarificationPrompt }
+    private var isSending: Bool {
+        clarificationPrompt != nil ? viewModel.pendingActionCoordinator.isRespondingToClarification : viewModel.isSubmittingMessage
+    }
+    // An open question takes the composer: the run's state and messages give way to its own.
+    private var isCompressingSession: Bool { clarificationPrompt == nil && viewModel.isCompressingSession }
+    private var isWaitingForStream: Bool { clarificationPrompt == nil && viewModel.activeStreamID != nil }
+    private var isCancellingStream: Bool { clarificationPrompt == nil && viewModel.isCancellingStream }
+    private var isUploadingAttachment: Bool {
+        clarificationPrompt == nil && (viewModel.attachmentCoordinator.isUploadingAttachment || isRestoringAttachments)
+    }
+    private var errorMessage: String? { clarificationPrompt == nil ? viewModel.sendErrorMessage : nil }
+    private var warningMessage: String? { clarificationPrompt == nil ? viewModel.streamWarningMessage : nil }
+    private var configurationErrorMessage: String? { clarificationPrompt == nil ? viewModel.composerConfigurationErrorMessage : nil }
+    private var ownerModelChangeMessage: String? { clarificationPrompt == nil ? viewModel.ownerModelChangeMessage : nil }
+    private var uploadAttachmentErrorMessage: String? {
+        clarificationPrompt == nil ? viewModel.attachmentCoordinator.uploadAttachmentErrorMessage : nil
+    }
 
     private var isAnsweringClarification: Bool { clarificationPrompt != nil }
 
@@ -214,29 +156,29 @@ struct MessageComposerView: View {
 
     private var showsSlashAutocomplete: Bool {
         // An owner chat sends slash text to its owner as typed (TAL-1043), so it offers no local commands.
-        guard !isAnsweringClarification, ownerAttachment == nil else { return false }
+        guard !isAnsweringClarification, viewModel.ownerAttachment == nil else { return false }
         let query = draftMessage.drop(while: { $0.isWhitespace })
         guard query.hasPrefix("/") else { return false }
 
-        let parsed = ParsedSlashQuery(query: draftMessage, catalog: agentCommands)
+        let parsed = ParsedSlashQuery(query: draftMessage, catalog: viewModel.agentCommands)
         if let command = parsed.command,
            command.subArgs == .none,
            hasWhitespaceAfterSlashCommand(parsed.commandName, in: String(query)) {
             return false
         }
 
-        if SlashSkillFormatter.skill(named: parsed.commandName, in: skillSuggestions) != nil,
+        if SlashSkillFormatter.skill(named: parsed.commandName, in: viewModel.skillSlashSuggestions) != nil,
            hasWhitespaceAfterSlashCommand(parsed.commandName, in: String(query)) {
             return false
         }
 
-        if AgentSlashCommandSuggestion.command(named: parsed.commandName, in: agentCommands) != nil,
+        if AgentSlashCommandSuggestion.command(named: parsed.commandName, in: viewModel.agentCommands) != nil,
            hasWhitespaceAfterSlashCommand(parsed.commandName, in: String(query)) {
             return false
         }
 
         if parsed.commandName.lowercased() == "skills",
-           SlashSkillFormatter.invocation(from: parsed.argQuery, suggestions: skillSuggestions) != nil {
+           SlashSkillFormatter.invocation(from: parsed.argQuery, suggestions: viewModel.skillSlashSuggestions) != nil {
             return false
         }
 
@@ -260,7 +202,7 @@ struct MessageComposerView: View {
     }
 
     private var parsedSlashQuery: ParsedSlashQuery {
-        ParsedSlashQuery(query: draftMessage, catalog: agentCommands)
+        ParsedSlashQuery(query: draftMessage, catalog: viewModel.agentCommands)
     }
 
     private var slashAutocompleteLoadKey: String {
@@ -326,14 +268,14 @@ struct MessageComposerView: View {
                     if showsSlashAutocomplete {
                         SlashCommandAutocompleteView(
                             query: draftMessage,
-                            selectedModelID: selectedModelID,
-                            modelGroups: modelGroups,
-                            workspaceRoots: workspaceRoots,
-                            workspaceSuggestions: workspaceSuggestions,
-                            personalitySuggestions: personalitySuggestions,
-                            skillSuggestions: skillSuggestions,
-                            agentCommands: agentCommands,
-                            selectedReasoningEffort: selectedReasoningEffort,
+                            selectedModelID: viewModel.selectedModelID,
+                            modelGroups: viewModel.modelCatalogGroups,
+                            workspaceRoots: viewModel.workspaceRoots,
+                            workspaceSuggestions: viewModel.workspaceSuggestions,
+                            personalitySuggestions: viewModel.personalitySuggestions,
+                            skillSuggestions: viewModel.skillSlashSuggestions,
+                            agentCommands: viewModel.agentCommands,
+                            selectedReasoningEffort: viewModel.selectedReasoningEffort,
                             onSelectCommand: { command in
                                 draftMessage = "/\(command.name) "
                             },
@@ -347,7 +289,7 @@ struct MessageComposerView: View {
                                 draftMessage = "/skills \(skill.slashName) "
                             },
                             onSelectSubArg: { subArg in
-                                let parsed = ParsedSlashQuery(query: draftMessage, catalog: agentCommands)
+                                let parsed = ParsedSlashQuery(query: draftMessage, catalog: viewModel.agentCommands)
                                 draftMessage = "/\(parsed.commandName) \(subArg)"
                             },
                             onDismiss: {
@@ -418,11 +360,9 @@ struct MessageComposerView: View {
                 Color.clear
                     .onAppear {
                         recordTwoRowComposerHeight(proxy.size.height, inputHeight: inputHeight)
-                        onHeightChange(proxy.size.height)
                     }
                     .onChange(of: proxy.size.height) { _, newHeight in
                         recordTwoRowComposerHeight(newHeight, inputHeight: inputHeight)
-                        onHeightChange(newHeight)
                     }
                     .onChange(of: inputHeight) { _, newHeight in
                         recordTwoRowComposerHeight(proxy.size.height, inputHeight: newHeight)
@@ -440,9 +380,8 @@ struct MessageComposerView: View {
                 }
             }
         }
-        .task(id: selectedProfileName) {
-            guard let apiClient else { return }
-            let preferences = SettingsModelPickerViewModel(client: apiClient, favorites: .shared, live: true)
+        .task(id: viewModel.selectedProfileName) {
+            let preferences = SettingsModelPickerViewModel(client: viewModel.client, favorites: .shared, live: true)
             modelPreferences = preferences
             await preferences.load()
         }
@@ -453,22 +392,17 @@ struct MessageComposerView: View {
             // Cold path: the composer appears already active (the usual case for the
             // "New Chat with Voice" intent once its session is created) — start here.
             // A composer rebuilt after the app came back also picks up a clip kept while it was away (TAL-970).
-            if scenePhase == .active { voiceInput.resumeAfterInactiveScene() }
+            if scenePhase == .active { viewModel.voiceInput.resumeAfterInactiveScene() }
             autoStartVoiceInputIfNeeded()
-        }
-        .task(id: voiceInputRequestID) {
-            guard voiceInputRequestID > 0 else { return }
-            await performVoiceInputToggle()
-            onVoiceInputRequestHandled()
         }
         .onAppear {
             onExpandedPresentationRequirementChange(requiresExpandedPresentation)
         }
-        .onChange(of: voiceInput.dictatedDraft) {
+        .onChange(of: viewModel.voiceInput.dictatedDraft) {
             // Dictation can outlive the composer that started it (TAL-1477), and never overwrites an edit (TAL-2018).
-            if let dictated = voiceInput.dictatedText(over: draftMessage) { draftMessage = dictated }
+            if let dictated = viewModel.voiceInput.dictatedText(over: draftMessage) { draftMessage = dictated }
         }
-        .onChange(of: draft) { _, draft in voiceInput.draftDidChange(to: draft) }
+        .onChange(of: draft) { _, draft in viewModel.voiceInput.draftDidChange(to: draft) }
         // A closed status shows again once the composer has shown anything else.
         .onChange(of: composerStatusText, resetDismissedStatus)
         .onChange(of: requiresExpandedPresentation) { _, isRequired in
@@ -477,12 +411,12 @@ struct MessageComposerView: View {
         .onChange(of: scenePhase) { _, newPhase in
             if newPhase != .active {
                 // TAL-970: keep the clip and recognized text; the clip transcribes once the app is active again.
-                voiceInput.suspendForInactiveScene()
+                viewModel.voiceInput.suspendForInactiveScene()
                 // Backgrounding stops the recorder's run-loop ticker, so cancel
                 // the in-flight recording rather than leave it silently stalled.
                 cancelVoiceNote()
             } else {
-                voiceInput.resumeAfterInactiveScene()
+                viewModel.voiceInput.resumeAfterInactiveScene()
                 // An intent that opened this composer may have foregrounded the app
                 // a beat after it appeared; auto-start once we're active (#338).
                 autoStartVoiceInputIfNeeded()
@@ -495,8 +429,8 @@ struct MessageComposerView: View {
                 finishVoiceNote(translationHeight: 0)
             }
         }
-        .onChange(of: requiresModelSwitchConfirmation, initial: true) {
-            if requiresModelSwitchConfirmation { showsAllModelsSheet = false }
+        .onChange(of: (viewModel.modelSwitchConfirmation != nil), initial: true) {
+            if (viewModel.modelSwitchConfirmation != nil) { showsAllModelsSheet = false }
         }
         .sheet(isPresented: $showsAllModelsSheet, onDismiss: {
             modelPreferences?.searchText = ""
@@ -506,46 +440,47 @@ struct MessageComposerView: View {
             restoreFocusAfterPresentationIfNeeded()
             onModelPickerPresentationChange(false)
         }) {
-            if let apiClient {
+            do {
                 ComposerModelPickerSheet(
-                    client: apiClient, catalog: modelPreferences,
-                    selectedModelID: selectedModelID, selectedModelProviderID: selectedModelProviderID,
-                    selectedModelOptionID: selectedModelOptionID, recentModelKeys: recentModelKeys,
+                    client: viewModel.client, catalog: modelPreferences,
+                    selectedModelID: viewModel.selectedModelID, selectedModelProviderID: viewModel.selectedModelProviderID,
+                    selectedModelOptionID: viewModel.selectedModelOptionID, recentModelKeys: recentModelKeys,
                     onSelect: { selectModel($0) }, keepsSelectionOpen: true,
-                    showsReasoningControl: showsReasoningControl,
-                    selectedReasoningEffort: selectedReasoningEffort, supportedReasoningEfforts: supportedReasoningEfforts,
-                    isOwnerChat: ownerAttachment != nil, ownerReasoning: ownerAttachment?.reasoningControl,
-                    isResettingReasoning: isResettingReasoning,
+                    showsReasoningControl: viewModel.showsReasoningEffortControl,
+                    selectedReasoningEffort: viewModel.selectedReasoningEffort, supportedReasoningEfforts: viewModel.supportedReasoningEfforts,
+                    isOwnerChat: viewModel.ownerAttachment != nil, ownerReasoning: viewModel.ownerAttachment?.reasoningControl,
+                    isResettingReasoning: viewModel.isResettingOwnerReasoning,
                     isEffortDisabled: isModelAndWorkspaceControlDisabled,
-                    isSelectionDisabled: isUpdatingConfiguration, errorMessage: configurationErrorMessage,
-                    onSelectReasoningEffort: onSelectReasoningEffort,
+                    isSelectionDisabled: viewModel.isUpdatingComposerConfiguration, errorMessage: configurationErrorMessage,
+                    onSelectReasoningEffort: selectReasoningEffort,
                     onSelectModelAndEffort: { selectModel($0, effort: $1) }
                 )
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
-                .task { await onModelPickerOpen() }
+                .task { await viewModel.refreshModelCatalogForPickerOpen() }
             }
         }
         .sheet(isPresented: $showsWorkspaceSheet, onDismiss: restoreFocusAfterPresentationIfNeeded) {
             ComposerWorkspacePickerSheet(
-                workspaceRoots: workspaceRoots,
+                workspaceRoots: viewModel.workspaceRoots,
                 selectedWorkspacePath: displayedWorkspacePath,
-                suggestions: workspaceSuggestions,
+                suggestions: viewModel.workspaceSuggestions,
                 managementServer: isReadOnly ? nil : workspaceManagementServer,
-                onLoadSuggestions: onLoadWorkspaceSuggestions,
+                onLoadSuggestions: { await viewModel.loadWorkspaceSuggestions(prefix: $0) },
                 onSelect: { path in
                     optimisticWorkspacePath = path
                     showsWorkspaceSheet = false
-                    await onSelectWorkspace(path)
+                    await selectWorkspace(path)
                 },
-                onRegistryChanged: onWorkspaceRegistryChanged
+                onRegistryChanged: { await viewModel.refreshWorkspaceRoots() }
             )
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $showsToolsetsSheet, onDismiss: restoreFocusAfterPresentationIfNeeded) {
-            ComposerToolsetsSheet(loadCatalog: onLoadToolsets, errorMessage: configurationErrorMessage) { names in
-                await onSaveToolsets(names)
+            ComposerToolsetsSheet(loadCatalog: { try await viewModel.loadToolsetsCatalog(query: $0) }, errorMessage: configurationErrorMessage) { names in
+                await viewModel.saveSessionToolsets(names)
+                return viewModel.sessionToolsets ?? SessionToolsets(names: nil)
             }
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
@@ -598,12 +533,12 @@ struct MessageComposerView: View {
             }
         }
         .messageAlert("Composer Option", message: $noticeMessage)
-        .onChange(of: selectedWorkspacePath) { _, newValue in
+        .onChange(of: viewModel.selectedWorkspacePath) { _, newValue in
             if optimisticWorkspacePath == newValue {
                 optimisticWorkspacePath = nil
             }
         }
-        .onChange(of: isUpdatingConfiguration) { _, isUpdating in
+        .onChange(of: viewModel.isUpdatingComposerConfiguration) { _, isUpdating in
             if !isUpdating {
                 optimisticWorkspacePath = nil
             }
@@ -623,10 +558,10 @@ struct MessageComposerView: View {
                 restoreFocusAfterPresentationDismissalSettles()
             }
         }
-        .onChange(of: attachmentUploadGeneration) { _, newGeneration in
+        .onChange(of: viewModel.attachmentCoordinator.uploadStartGeneration) { _, newGeneration in
             handleDeferredUploadStart(newGeneration)
         }
-        .onChange(of: attachmentUploadCount) { _, newCount in
+        .onChange(of: viewModel.attachmentCoordinator.uploadInFlightCount) { _, newCount in
             handleDeferredUploadCountChange(newCount)
         }
         .onChange(of: uploadAttachmentErrorMessage) { _, newValue in
@@ -655,11 +590,11 @@ struct MessageComposerView: View {
                 ClarificationRequestContent(
                     prompt: clarificationPrompt,
                     isResponding: isSending || isReadOnly,
-                    errorMessage: clarificationErrorMessage,
+                    errorMessage: viewModel.pendingActionCoordinator.clarificationErrorMessage,
                     onSubmit: onSubmitClarification,
-                    selectedChoices: clarificationSelectedChoices,
-                    onToggleChoice: onToggleClarificationChoice,
-                    onSelectQuestion: onSelectClarificationQuestion
+                    selectedChoices: viewModel.pendingActionCoordinator.clarificationSelectedChoices,
+                    onToggleChoice: { viewModel.pendingActionCoordinator.toggleClarificationChoice($0, promptID: clarificationPrompt.id) },
+                    onSelectQuestion: { viewModel.pendingActionCoordinator.selectClarificationStep($0, promptID: clarificationPrompt.id) }
                 )
                 .modifier(questionPanelFrame)
                 .id(clarificationPrompt.id)
@@ -673,18 +608,20 @@ struct MessageComposerView: View {
                     .id(approval.prompt.id)
                 Divider()
                     .padding(.horizontal, 16)
-            } else if let connectionOperation {
+            } else if let operation = viewModel.pendingActionCoordinator.connectionOperation {
                 clarificationResizeHandle
                 // Keyed by the operation, so a replacement starts with no typed credentials.
                 ConnectionOperationContent(
-                    operation: connectionOperation,
-                    runningTargets: connectionRunningTargets,
-                    errorMessage: connectionErrorMessage,
-                    onMove: onConnectionMove,
-                    onDismiss: onDismissConnection
+                    operation: operation,
+                    runningTargets: viewModel.pendingActionCoordinator.connectionRunningTargets,
+                    errorMessage: viewModel.pendingActionCoordinator.connectionErrorMessage,
+                    onMove: { move, env in
+                        Task { await viewModel.pendingActionCoordinator.respondToConnectionOperation(move, env: env, opID: operation.opId) }
+                    },
+                    onDismiss: { viewModel.pendingActionCoordinator.dismissConnectionOperation(opID: operation.opId) }
                 )
                 .modifier(questionPanelFrame)
-                .id(connectionOperation.opId)
+                .id(operation.opId)
                 Divider()
                     .padding(.horizontal, 16)
             }
@@ -858,7 +795,7 @@ struct MessageComposerView: View {
     /// The Talk button takes Send's place while there is nothing to send (TAL-1474).
     private var showsTalkButton: Bool {
         onStartTalk != nil && showsTalkModeControl && !isAnsweringClarification && !isReadOnly
-            && trimmedDraftMessage.isEmpty && pendingAttachments.isEmpty && !voiceInput.isListening
+            && trimmedDraftMessage.isEmpty && viewModel.attachmentCoordinator.composerAttachments.isEmpty && !viewModel.voiceInput.isListening
             && !isSending && !showsStopButton && !isCompressingSession && !voiceNoteRecorder.isRecording
     }
 
@@ -905,7 +842,7 @@ struct MessageComposerView: View {
 
     private var voiceButton: some View {
         ComposerVoiceControlButton(
-            isListening: voiceInput.isListening,
+            isListening: viewModel.voiceInput.isListening,
             isDisabled: isVoiceInputDisabled,
             color: metaControlColor,
             isRecordingVoiceNote: voiceNoteRecorder.isRecording,
@@ -951,17 +888,17 @@ struct MessageComposerView: View {
         guard parsedSlashQuery.isSubArgMode,
               let command = parsedSlashQuery.command
         else {
-            await onLoadSkillSuggestions()
+            await viewModel.loadSkillSlashSuggestions()
             return
         }
 
         switch command.subArgs {
         case .workspaces:
-            await onLoadWorkspaceSuggestions(parsedSlashQuery.argQuery)
+            await viewModel.loadWorkspaceSuggestions(prefix: parsedSlashQuery.argQuery)
         case .personalities:
-            await onLoadPersonalitySuggestions()
+            await viewModel.loadPersonalitySuggestions()
         case .skills:
-            await onLoadSkillSuggestions()
+            await viewModel.loadSkillSlashSuggestions()
         case .models, .reasoningLevels, .goalActions, .none:
             break
         }
@@ -1041,7 +978,7 @@ struct MessageComposerView: View {
                 onSelectProfile: onSelectProfile,
                 onSelectGitBranch: onSelectGitBranch,
                 onCreateGitBranch: onCreateGitBranch,
-                onRefreshGitBranches: onRefreshGitBranches,
+                onRefreshGitBranches: { Task { await gitViewModel.loadBranches() } },
                 onSelectExecutionMode: onSelectExecutionMode
             ) {
                 modelButton
@@ -1059,11 +996,11 @@ struct MessageComposerView: View {
 
     /// Pending photos go in the strip above the card; every other attachment is a file link in it.
     private var pendingPhotos: [PendingAttachment] {
-        pendingAttachments.filter(\.isImage)
+        viewModel.attachmentCoordinator.composerAttachments.filter(\.isImage)
     }
 
     private var pendingFiles: [PendingAttachment] {
-        pendingAttachments.filter { !$0.isImage }
+        viewModel.attachmentCoordinator.composerAttachments.filter { !$0.isImage }
     }
 
     /// One 44 pt row per file, up to three; more scroll.
@@ -1115,7 +1052,7 @@ struct MessageComposerView: View {
     @ViewBuilder
     private var contextIndicator: some View {
         if showsContextUsageControl {
-            ContextWindowIndicatorView(snapshot: contextWindowSnapshot)
+            ContextWindowIndicatorView(snapshot: viewModel.contextWindowSnapshot)
         }
     }
 
@@ -1134,9 +1071,9 @@ struct MessageComposerView: View {
     private var secondaryControlsState: ComposerSecondaryControlsState {
         ComposerSecondaryControlsState(
             workspaceTitle: showsWorkspaceControl ? workspaceTitle : nil,
-            profileOptions: profileOptions,
-            selectedProfileName: selectedProfileName,
-            selectedProfileTitle: showsProfileControl && !isSingleProfileMode ? selectedProfileTitle : nil,
+            profileOptions: viewModel.profileOptions,
+            selectedProfileName: viewModel.selectedProfileName,
+            selectedProfileTitle: showsProfileControl && !viewModel.isSingleProfileMode ? viewModel.selectedProfileTitle : nil,
             gitBranch: showsGitBranchControl && showsGitControls && gitViewModel.hasRepository
                 ? ComposerSecondaryControlsState.GitBranch(
                     currentName: gitViewModel.currentBranchName,
@@ -1145,8 +1082,8 @@ struct MessageComposerView: View {
                     isSwitching: gitViewModel.isSwitchingBranch
                 )
                 : nil,
-            toolsetsTitle: sessionToolsets?.title,
-            toolsetsAccessibilityValue: sessionToolsets?.accessibilityValue,
+            toolsetsTitle: viewModel.sessionToolsets?.title,
+            toolsetsAccessibilityValue: viewModel.sessionToolsets?.accessibilityValue,
             executionModes: executionModes,
             selectedExecutionMode: selectedExecutionMode,
             isDisabled: isConfigurationControlDisabled,
@@ -1161,36 +1098,54 @@ struct MessageComposerView: View {
             showsAllModelsSheet = true
         }, showsMenu: false) {
             ComposerMetaControlLabel(
-                title: selectedModelTitle, systemImage: nil, maxWidth: nil,
+                title: viewModel.selectedModelTitle, systemImage: nil, maxWidth: nil,
                 color: metaControlColor, controlFont: metaControlFont, chevronFont: metaChevronFont,
-                providerID: selectedModelProviderID, summary: modelSummary
+                providerID: viewModel.selectedModelProviderID, summary: modelSummary
             )
         } menu: { UIMenu() }
         .disabled(isModelAndWorkspaceControlDisabled)
         .accessibilityLabel("Select model")
-        .accessibilityValue([selectedModelTitle, modelSummary].compactMap { $0 }.joined(separator: ", "))
+        .accessibilityValue([viewModel.selectedModelTitle, modelSummary].compactMap { $0 }.joined(separator: ", "))
         .accessibilityIdentifier("composer-model-button")
     }
 
     private var modelSummary: String? {
         guard !usesAccessibilityLayout else { return nil }
-        if isResettingReasoning { return String(localized: "Profile Default") }
-        if ownerAttachment != nil, showsReasoningControl, selectedReasoningEffort == nil {
+        if viewModel.isResettingOwnerReasoning { return String(localized: "Profile Default") }
+        if viewModel.ownerAttachment != nil, viewModel.showsReasoningEffortControl, viewModel.selectedReasoningEffort == nil {
             return String(localized: "Provider Default")
         }
-        return ReasoningEffortOption.summary(selectedEffort: selectedReasoningEffort,
-            supportedEfforts: supportedReasoningEfforts, showsEffort: showsReasoningControl)
+        return ReasoningEffortOption.summary(selectedEffort: viewModel.selectedReasoningEffort,
+            supportedEfforts: viewModel.supportedReasoningEfforts, showsEffort: viewModel.showsReasoningEffortControl)
     }
 
     private func selectModel(_ option: ModelCatalogOption, effort: String? = nil) {
         recentModelKeys = ModelRecentsStore.shared.recordRecent(option)
-        onSelectModel(option, effort)
+        Task {
+            guard viewModel.pendingActionCoordinator.clarificationPrompt == nil,
+                  await viewModel.selectComposerModel(option, reasoningEffort: effort) else { return }
+            ChatHaptics.configurationSelected(isEnabled: isHapticsEnabled)
+        }
+    }
+
+    private func selectWorkspace(_ path: String) async {
+        guard viewModel.pendingActionCoordinator.clarificationPrompt == nil,
+              await viewModel.selectWorkspacePath(path) else { return }
+        ChatHaptics.configurationSelected(isEnabled: isHapticsEnabled)
+    }
+
+    private func selectReasoningEffort(_ effort: String?) {
+        Task {
+            guard viewModel.pendingActionCoordinator.clarificationPrompt == nil,
+                  await viewModel.selectReasoningEffort(effort) else { return }
+            ChatHaptics.configurationSelected(isEnabled: isHapticsEnabled)
+        }
     }
 
     /// Either reason the composer cannot send: offline cache browsing, or a
     /// session the server owns as view-only.
     private var isReadOnly: Bool {
-        isOfflineReadOnly || isSessionReadOnly
+        viewModel.isViewingCachedData || viewModel.isComposerReadOnly
     }
 
     private var composerStatusText: String? { composerStatus?.text }
@@ -1205,20 +1160,20 @@ struct MessageComposerView: View {
     }
 
     private var composerStatus: (text: String, level: SessionNotice.Level, onDismiss: (() -> Void)?)? {
-        let dismissError = { onDismissComposerError(modelPreferences) }
-        if isOfflineReadOnly {
+        let dismissError = { viewModel.clearComposerErrors(modelPreferences: modelPreferences) }
+        if viewModel.isViewingCachedData {
             return (String(localized: "Reconnect to send messages."), .info, nil)
-        } else if isSessionReadOnly {
-            return (isVerifyingSessionAccess ? String(localized: "Checking access...") : readOnlyStatusText, .info, nil)
-        } else if let ownerAttachment, !ownerAttachment.canSubmit {
-            return (ownerAttachment.hasUnknownAdmission
+        } else if viewModel.isComposerReadOnly {
+            return (viewModel.isVerifyingSessionAccess ? String(localized: "Checking access...") : readOnlyStatusText, .info, nil)
+        } else if let owner = viewModel.ownerAttachment, !owner.canSubmit {
+            return (owner.hasUnknownAdmission
                 ? String(localized: "Retry or discard the unknown input first.")
                 : String(localized: "The owning Agent isn't taking input."), .info, nil)
         } else if isWaitingForStream && isCancellingStream {
             return (String(localized: "Stopping response..."), .info, nil)
         } else if let uploadAttachmentErrorMessage {
-            return (uploadAttachmentErrorMessage, .error, onDismissUploadAttachmentError)
-        } else if isSendingVoiceNote {
+            return (uploadAttachmentErrorMessage, .error, { viewModel.attachmentCoordinator.setUploadAttachmentError(nil) })
+        } else if viewModel.isSendingVoiceNote {
             return (String(localized: "Sending voice note..."), .info, nil)
         } else if isUploadingAttachment {
             return (String(localized: "Uploading attachment..."), .info, nil)
@@ -1233,7 +1188,7 @@ struct MessageComposerView: View {
         } else if let warningMessage {
             // The server sends it as a `warning` stream event.
             return (warningMessage, .warn, nil)
-        } else if isUpdatingConfiguration {
+        } else if viewModel.isUpdatingComposerConfiguration {
             return (String(localized: "Updating composer settings..."), .info, nil)
         }
 
@@ -1242,18 +1197,18 @@ struct MessageComposerView: View {
 
     /// The server's reason an owner chat is read-only (TAL-1043), else the generic notice.
     private var readOnlyStatusText: String {
-        switch ownerAttachment?.reason {
+        switch viewModel.ownerAttachment?.reason {
         case "served_profile_sessions_unavailable":
             String(localized: "This gateway's chats are read-only here.")
         default:
-            ownerAttachment.map { !$0.isAttached } == true
+            viewModel.ownerAttachment.map { !$0.isAttached } == true
                 ? String(localized: "The owning Agent is unavailable.")
                 : String(localized: "This session is read-only.")
         }
     }
 
     private var voiceStatus: ComposerVoiceStatus? {
-        switch voiceInput.state {
+        switch viewModel.voiceInput.state {
         case .listening:
             return ComposerVoiceStatus(text: String(localized: "Listening..."), systemImage: "waveform", isError: false)
         case .serverListening:
@@ -1270,7 +1225,7 @@ struct MessageComposerView: View {
             break
         }
 
-        if let errorMessage = voiceInput.errorMessage {
+        if let errorMessage = viewModel.voiceInput.errorMessage {
             return ComposerVoiceStatus(
                 text: errorMessage,
                 systemImage: "exclamationmark.triangle",
@@ -1312,9 +1267,9 @@ struct MessageComposerView: View {
         let name: String?
         if let optimisticWorkspacePath {
             // An unsent pick shows its registry entry's name until the server reports the session's.
-            name = workspaceRoots.first(where: { $0.path == optimisticWorkspacePath })?.name
+            name = viewModel.workspaceRoots.first(where: { $0.path == optimisticWorkspacePath })?.name
         } else {
-            name = selectedWorkspaceName
+            name = viewModel.selectedWorkspaceName
         }
         guard let name, !name.isEmpty else {
             return String(localized: "Workspace")
@@ -1324,26 +1279,26 @@ struct MessageComposerView: View {
     }
 
     private var displayedWorkspacePath: String? {
-        optimisticWorkspacePath ?? selectedWorkspacePath
+        optimisticWorkspacePath ?? viewModel.selectedWorkspacePath
     }
 
     private var isModelAndWorkspaceControlDisabled: Bool {
-        isAnsweringClarification || isReadOnly || isSending || isCompressingSession || (isWaitingForStream && ownerAttachment == nil) || isUpdatingConfiguration
-            || sessionStart != nil || ownerAttachment.map { !$0.isAttached || $0.revision == nil || $0.executionGeneration == nil } == true
+        isAnsweringClarification || isReadOnly || isSending || isCompressingSession || (isWaitingForStream && viewModel.ownerAttachment == nil) || viewModel.isUpdatingComposerConfiguration
+            || sessionStart != nil || viewModel.ownerAttachment.map { !$0.isAttached || $0.revision == nil || $0.executionGeneration == nil } == true
     }
 
     /// Profile, toolsets and files have no composer owner control here.
     private var isConfigurationControlDisabled: Bool {
-        isModelAndWorkspaceControlDisabled || ownerAttachment != nil
+        isModelAndWorkspaceControlDisabled || viewModel.ownerAttachment != nil
     }
 
     private var hasUnreadyAttachments: Bool {
-        pendingAttachments.contains { !$0.isReadyToSend && (hasSession || $0.uploadPhase != .staged) }
+        viewModel.attachmentCoordinator.composerAttachments.contains { !$0.isReadyToSend && (viewModel.hasSession || $0.uploadPhase != .staged) }
     }
 
     private var isVoiceInputDisabled: Bool {
         guard !isAnsweringClarification else { return true }
-        if voiceInput.isListening {
+        if viewModel.voiceInput.isListening {
             return false
         }
 
@@ -1353,21 +1308,21 @@ struct MessageComposerView: View {
             || isWaitingForStream
             || isUploadingAttachment
             || hasUnreadyAttachments
-            || isUpdatingConfiguration
-            || voiceInput.isRequestingPermission
+            || viewModel.isUpdatingComposerConfiguration
+            || viewModel.voiceInput.isRequestingPermission
     }
 
     /// Whether a hold-to-record gesture is allowed to start a new voice note.
     /// Recording mid-stream is fine (it queues like any send), so unlike dictation
     /// this does not block on `isWaitingForStream`.
     private var isVoiceNoteRecordingDisabled: Bool {
-        isAnsweringClarification || isReadOnly || sessionStart != nil || ownerAttachment?.canAttach == false
+        isAnsweringClarification || isReadOnly || sessionStart != nil || viewModel.ownerAttachment?.canAttach == false
             || isSending
-            || isSendingVoiceNote
-            || hasUnsentVoiceNote
+            || viewModel.isSendingVoiceNote
+            || (viewModel.pendingVoiceDraft != nil)
             || isCompressingSession
             || isUploadingAttachment
-            || isUpdatingConfiguration
+            || viewModel.isUpdatingComposerConfiguration
     }
 
     private var actionButtonBackground: Color { actionButtonBackground(isDisabled: isActionButtonDisabled) }
@@ -1418,7 +1373,7 @@ struct MessageComposerView: View {
         tabletopHeight == nil && !isAnsweringClarification && ((isChromeCompactWithoutDraft && draftMessage.isEmpty) || (
             !isFocused
                 && draftMessage.isEmpty
-                && pendingAttachments.isEmpty
+                && viewModel.attachmentCoordinator.composerAttachments.isEmpty
                 && !requiresExpandedPresentation
         ))
     }
@@ -1446,7 +1401,7 @@ struct MessageComposerView: View {
     }
 
     private var showsStopButton: Bool {
-        !isAnsweringClarification && isWaitingForStream && trimmedDraftMessage.isEmpty && pendingAttachments.isEmpty
+        !isAnsweringClarification && isWaitingForStream && trimmedDraftMessage.isEmpty && viewModel.attachmentCoordinator.composerAttachments.isEmpty
     }
 
     private var isActionButtonDisabled: Bool {
@@ -1455,28 +1410,28 @@ struct MessageComposerView: View {
         if sessionStart == .failed(canRetry: false) { return true }
 
         if isAnsweringClarification {
-            return (trimmedDraftMessage.isEmpty && clarificationSelectedChoices.isEmpty) || isSending
+            return (trimmedDraftMessage.isEmpty && viewModel.pendingActionCoordinator.clarificationSelectedChoices.isEmpty) || isSending
         }
 
         if showsStopButton {
-            return isCancellingStream || ownerAttachment?.canInterrupt == false
+            return isCancellingStream || viewModel.ownerAttachment?.canInterrupt == false
         }
-        if ownerAttachment?.canSubmit == false { return true }
+        if viewModel.ownerAttachment?.canSubmit == false { return true }
 
         // While creation runs, only a slash command that sends a message can wait for it; after a refusal,
         // Send retries the start for any command.
         if sessionStart == .starting, trimmedDraftMessage.hasPrefix("/") {
             guard !isWaitingForStream,
-                  let message = SlashCommandExecutor.parse(trimmedDraftMessage, catalog: agentCommands)?.messageForIdleSend,
-                  !message.isEmpty || !pendingAttachments.isEmpty else { return true }
+                  let message = SlashCommandExecutor.parse(trimmedDraftMessage, catalog: viewModel.agentCommands)?.messageForIdleSend,
+                  !message.isEmpty || !viewModel.attachmentCoordinator.composerAttachments.isEmpty else { return true }
         }
 
-        return (trimmedDraftMessage.isEmpty && pendingAttachments.isEmpty)
+        return (trimmedDraftMessage.isEmpty && viewModel.attachmentCoordinator.composerAttachments.isEmpty)
             || isSending
             || isCompressingSession
             || isUploadingAttachment
             || hasUnreadyAttachments
-            || isUpdatingConfiguration
+            || viewModel.isUpdatingComposerConfiguration
     }
 
     private func actionButtonTapped(behavior: StreamingSendBehavior?) {
@@ -1498,8 +1453,8 @@ struct MessageComposerView: View {
     }
 
     private func submitDraft(as command: String?, behavior: StreamingSendBehavior? = nil) {
-        if voiceInput.isListening {
-            voiceInput.stopBeforeSubmittingDraft()
+        if viewModel.voiceInput.isListening {
+            viewModel.voiceInput.stopBeforeSubmittingDraft()
         }
         if let command {
             onSendAs(command)
@@ -1510,10 +1465,10 @@ struct MessageComposerView: View {
 
     private var sendOptions: [ComposerSendButton.Option] {
         // An owner orders input during a run itself, so there is no steer, queue or interrupt to choose (TAL-1043).
-        guard sessionStart == nil, !isAnsweringClarification, !showsStopButton, !isActionButtonDisabled, ownerAttachment == nil else { return [] }
+        guard sessionStart == nil, !isAnsweringClarification, !showsStopButton, !isActionButtonDisabled, viewModel.ownerAttachment == nil else { return [] }
         return ComposerSendButton.options(
             isWaitingForStream: isWaitingForStream,
-            carriesFiles: !pendingAttachments.isEmpty,
+            carriesFiles: !viewModel.attachmentCoordinator.composerAttachments.isEmpty,
             defaultBehavior: StreamingSendBehavior.storedValue(streamingSendBehaviorRawValue)
         )
     }
@@ -1527,7 +1482,7 @@ struct MessageComposerView: View {
         guard autoStartsVoiceInput, !didAutoStartVoiceInput else { return }
         guard scenePhase == .active else { return }
         didAutoStartVoiceInput = true
-        guard !voiceInput.isListening, !isVoiceInputDisabled else { return }
+        guard !viewModel.voiceInput.isListening, !isVoiceInputDisabled else { return }
         toggleVoiceInput()
     }
 
@@ -1539,9 +1494,9 @@ struct MessageComposerView: View {
     @MainActor
     private func performVoiceInputToggle() async {
         guard !isVoiceInputDisabled else { return }
-        voiceInput.apiClient = apiClient
-        voiceInput.providerPreference = ComposerSTTProviderPreference.storedValue(sttProviderPreferenceRawValue)
-        await voiceInput.toggle(currentDraft: draftMessage, selection: caret.selection(forDictatingInto: draftMessage))
+        viewModel.voiceInput.apiClient = viewModel.client
+        viewModel.voiceInput.providerPreference = ComposerSTTProviderPreference.storedValue(sttProviderPreferenceRawValue)
+        await viewModel.voiceInput.toggle(currentDraft: draftMessage, selection: caret.selection(forDictatingInto: draftMessage))
     }
 
     /// Hold recognized → start recording a voice note. Gated by the recording
@@ -1550,8 +1505,8 @@ struct MessageComposerView: View {
     private func startVoiceNoteRecording() {
         guard !isVoiceNoteRecordingDisabled, !voiceNoteRecorder.isRecording else { return }
 
-        if voiceInput.isListening {
-            voiceInput.stopKeepingTranscript()
+        if viewModel.voiceInput.isListening {
+            viewModel.voiceInput.stopKeepingTranscript()
         }
         voiceNoteCancelArmed = false
         Task { await voiceNoteRecorder.begin() }
@@ -1589,7 +1544,7 @@ struct MessageComposerView: View {
     /// takes no attachments still takes dropped text.
     private func droppableItems(_ providers: [NSItemProvider]) -> [(NSItemProvider, ComposerDropItem)] {
         guard acceptsDrops else { return [] }
-        let canAttach = ownerAttachment?.canAttach != false
+        let canAttach = viewModel.ownerAttachment?.canAttach != false
         return providers.compactMap { provider in ComposerDropItem(provider).map { (provider, $0) } }
             .filter { canAttach || $0.1 != .attachment }
     }
@@ -1599,7 +1554,7 @@ struct MessageComposerView: View {
     private func acceptDrop(_ items: [(NSItemProvider, ComposerDropItem)]) {
         let attachments = items.filter { $0.1 == .attachment }.map(\.0)
         if !attachments.isEmpty {
-            deferredUploadFocusPhase = .waitingForUploadStart(afterGeneration: attachmentUploadGeneration)
+            deferredUploadFocusPhase = .waitingForUploadStart(afterGeneration: viewModel.attachmentCoordinator.uploadStartGeneration)
             onDropAttachmentProviders(attachments)
         }
         Task { @MainActor in
@@ -1641,7 +1596,7 @@ struct MessageComposerView: View {
     private func deferFocusRestoreUntilUploadCompletes() {
         guard shouldRestoreFocusAfterPresentation else { return }
         shouldRestoreFocusAfterPresentation = false
-        deferredUploadFocusPhase = .waitingForUploadStart(afterGeneration: attachmentUploadGeneration)
+        deferredUploadFocusPhase = .waitingForUploadStart(afterGeneration: viewModel.attachmentCoordinator.uploadStartGeneration)
     }
 
     private func handleDeferredUploadStart(_ newGeneration: Int) {
@@ -1649,7 +1604,7 @@ struct MessageComposerView: View {
               newGeneration > afterGeneration
         else { return }
 
-        if attachmentUploadCount == 0 {
+        if viewModel.attachmentCoordinator.uploadInFlightCount == 0 {
             restoreFocusAfterDeferredUploadIfNeeded()
         } else {
             deferredUploadFocusPhase = .waitingForUploadsToFinish

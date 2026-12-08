@@ -455,57 +455,13 @@ struct ChatView: View {
             availableHeight: availableHeight,
             heightAboveComposer: composerAccessoryVisibleItemCount > 0 ? (composerAccessoriesHeight ?? 0) + 8 : 0,
             isFocused: $composerIsFocused,
-            isSending: prompt != nil ? viewModel.pendingActionCoordinator.isRespondingToClarification : viewModel.isSubmittingMessage,
-            isCompressingSession: prompt == nil && viewModel.isCompressingSession,
-            isWaitingForStream: prompt == nil && viewModel.activeStreamID != nil,
-            isCancellingStream: prompt == nil && viewModel.isCancellingStream,
-            isOfflineReadOnly: viewModel.isViewingCachedData,
-            isSessionReadOnly: viewModel.isComposerReadOnly,
-            isVerifyingSessionAccess: viewModel.isVerifyingSessionAccess,
-            ownerAttachment: viewModel.ownerAttachment,
             isChromeCompactWithoutDraft: isComposerChromeCompactWithoutDraft,
-            errorMessage: prompt == nil ? viewModel.sendErrorMessage : nil,
-            warningMessage: prompt == nil ? viewModel.streamWarningMessage : nil,
-            configurationErrorMessage: prompt == nil ? viewModel.composerConfigurationErrorMessage : nil,
-            ownerModelChangeMessage: prompt == nil ? viewModel.ownerModelChangeMessage : nil,
-            contextWindowSnapshot: viewModel.contextWindowSnapshot,
+            viewModel: viewModel,
+            // An in-flight draft restore counts as an upload in progress.
+            isRestoringAttachments: isRestoringDraftAttachments || stagingAttachmentBatches > 0,
             gitViewModel: gitAvailabilityViewModel,
-            modelGroups: viewModel.modelCatalogGroups,
-            selectedModelID: viewModel.selectedModelID,
-            selectedModelProviderID: viewModel.selectedModelProviderID,
-            selectedModelOptionID: viewModel.selectedModelOptionID,
-            selectedModelTitle: viewModel.selectedModelTitle,
-            workspaceRoots: viewModel.workspaceRoots,
-            selectedWorkspacePath: viewModel.selectedWorkspacePath,
-            selectedWorkspaceName: viewModel.selectedWorkspaceName,
-            workspaceSuggestions: viewModel.workspaceSuggestions,
             workspaceManagementServer: server,
-            personalitySuggestions: viewModel.personalitySuggestions,
-            skillSuggestions: viewModel.skillSlashSuggestions,
-            agentCommands: viewModel.agentCommands,
-            profileOptions: viewModel.profileOptions,
-            isSingleProfileMode: viewModel.isSingleProfileMode,
-            selectedProfileName: viewModel.selectedProfileName,
-            selectedProfileTitle: viewModel.selectedProfileTitle,
-            selectedReasoningEffort: viewModel.selectedReasoningEffort,
-            supportedReasoningEfforts: viewModel.supportedReasoningEfforts,
-            showsReasoningControl: viewModel.showsReasoningEffortControl,
-            isResettingReasoning: viewModel.isResettingOwnerReasoning,
-            isUpdatingConfiguration: viewModel.isUpdatingComposerConfiguration,
-            pendingAttachments: viewModel.attachmentCoordinator.composerAttachments,
-            // An in-flight draft restore counts as an upload in progress: until
-            // it finishes, the composer does not yet hold the attachments the
-            // user expects this message to carry.
-            isUploadingAttachment: prompt == nil && (viewModel.attachmentCoordinator.isUploadingAttachment || isRestoringDraftAttachments || stagingAttachmentBatches > 0),
-            attachmentUploadCount: viewModel.attachmentCoordinator.uploadInFlightCount,
-            attachmentUploadGeneration: viewModel.attachmentCoordinator.uploadStartGeneration,
-            isSendingVoiceNote: viewModel.isSendingVoiceNote,
-            hasUnsentVoiceNote: viewModel.pendingVoiceDraft != nil,
             autoStartsVoiceInput: prompt == nil && voiceStart == .dictation,
-            voiceInputRequestID: 0,
-            voiceInput: viewModel.voiceInput,
-            apiClient: viewModel.client,
-            uploadAttachmentErrorMessage: prompt == nil ? viewModel.attachmentCoordinator.uploadAttachmentErrorMessage : nil,
             onSend: { behavior in
                 Task {
                     guard prompt?.id == viewModel.pendingActionCoordinator.clarificationPrompt?.id else { return }
@@ -525,55 +481,13 @@ struct ChatView: View {
             onCancel: {
                 Task { await cancelStream() }
             },
-            onSelectModel: { option, effort in
-                Task {
-                    guard viewModel.pendingActionCoordinator.clarificationPrompt == nil else { return }
-                    let didSelect = await viewModel.selectComposerModel(option, reasoningEffort: effort)
-                    if didSelect {
-                        ChatHaptics.configurationSelected(isEnabled: isHapticsEnabled)
-                    }
-                }
-            },
-            onModelPickerOpen: {
-                await viewModel.refreshModelCatalogForPickerOpen()
-            },
-            requiresModelSwitchConfirmation: viewModel.modelSwitchConfirmation != nil,
             onModelPickerPresentationChange: { isOnScreen in
                 isModelPickerOnScreen = isOnScreen
                 modelSwitchAlert = isOnScreen ? nil : viewModel.modelSwitchConfirmation
             },
-            onLoadWorkspaceSuggestions: { prefix in
-                await viewModel.loadWorkspaceSuggestions(prefix: prefix)
-            },
-            onWorkspaceRegistryChanged: {
-                await viewModel.refreshWorkspaceRoots()
-            },
-            onLoadPersonalitySuggestions: {
-                await viewModel.loadPersonalitySuggestions()
-            },
-            onLoadSkillSuggestions: {
-                await viewModel.loadSkillSlashSuggestions()
-            },
-            onSelectWorkspace: { path in
-                guard viewModel.pendingActionCoordinator.clarificationPrompt == nil else { return }
-                let didSelect = await viewModel.selectWorkspacePath(path)
-                if didSelect {
-                    ChatHaptics.configurationSelected(isEnabled: isHapticsEnabled)
-                }
-            },
             onSelectProfile: { profile in
                 handleProfileSelection(profile)
             },
-            onSelectReasoningEffort: { effort in
-                Task {
-                    guard viewModel.pendingActionCoordinator.clarificationPrompt == nil else { return }
-                    let didSelect = await viewModel.selectReasoningEffort(effort)
-                    if didSelect {
-                        ChatHaptics.configurationSelected(isEnabled: isHapticsEnabled)
-                    }
-                }
-            },
-            onHeightChange: { _ in },
             onPhotoItemSelected: { item in
                 Task { await handlePhotoSelection(item) }
             },
@@ -608,64 +522,27 @@ struct ChatView: View {
                     attachmentPreviewItem = ChatAttachmentPreviewItem(pending: attachment)
                 }
             },
-            onDismissUploadAttachmentError: {
-                viewModel.attachmentCoordinator.setUploadAttachmentError(nil)
-            },
-            onDismissComposerError: { viewModel.clearComposerErrors(modelPreferences: $0) },
             onSelectGitBranch: { target in
                 Task { await performGitCheckout(target) }
             },
             onCreateGitBranch: { target in
                 Task { await performGitCheckout(target) }
             },
-            onRefreshGitBranches: {
-                Task { await gitAvailabilityViewModel.loadBranches() }
-            },
-            onVoiceInputRequestHandled: {},
             onExpandedPresentationRequirementChange: { isRequired in
                 composerRequiresExpandedPresentation = isRequired
             },
             caret: composerCaret,
             talkStrip: talkShowsStrip ? talk : nil,
             onStartTalk: talkEntry,
-            clarificationPrompt: prompt,
-            clarificationErrorMessage: viewModel.pendingActionCoordinator.clarificationErrorMessage,
-            clarificationSelectedChoices: viewModel.pendingActionCoordinator.clarificationSelectedChoices,
-            onToggleClarificationChoice: { choice in
-                guard let prompt else { return }
-                viewModel.pendingActionCoordinator.toggleClarificationChoice(choice, promptID: prompt.id)
-            },
-            onSelectClarificationQuestion: { index in
-                guard let prompt else { return }
-                viewModel.pendingActionCoordinator.selectClarificationStep(index, promptID: prompt.id)
-            },
             onSubmitClarification: { response in
                 guard let prompt else { return }
                 Task { await submitClarification(response, promptID: prompt.id) }
             },
             approval: prompt == nil ? approvalContent : nil,
-            connectionOperation: viewModel.pendingActionCoordinator.connectionOperation,
-            connectionRunningTargets: viewModel.pendingActionCoordinator.connectionRunningTargets,
-            connectionErrorMessage: viewModel.pendingActionCoordinator.connectionErrorMessage,
-            onConnectionMove: { move, env in
-                guard let opID = viewModel.pendingActionCoordinator.connectionOperation?.opId else { return }
-                Task { await viewModel.pendingActionCoordinator.respondToConnectionOperation(move, env: env, opID: opID) }
-            },
-            onDismissConnection: {
-                guard let opID = viewModel.pendingActionCoordinator.connectionOperation?.opId else { return }
-                viewModel.pendingActionCoordinator.dismissConnectionOperation(opID: opID)
-            },
             executionModes: viewModel.hasSession || sessionStart == .starting || viewModel.selectedProfileName != newChatModeOwner?.activeProfileName ? [] : (newChatModeOwner?.newChatComposerExecutionModes ?? []),
             selectedExecutionMode: retained?.creationExecutionMode ?? newChatModeOwner?.selectedNewChatExecutionMode ?? .normal,
             onSelectExecutionMode: { newChatModeOwner?.selectNewChatExecutionMode($0) },
-            sessionStart: isOpeningFiles && !viewModel.isSubmittingMessage ? nil : sessionStart,
-            hasSession: viewModel.hasSession,
-            sessionToolsets: viewModel.sessionToolsets,
-            onLoadToolsets: { try await viewModel.loadToolsetsCatalog(query: $0) },
-            onSaveToolsets: { names in
-                await viewModel.saveSessionToolsets(names)
-                return viewModel.sessionToolsets ?? SessionToolsets(names: nil)
-            }
+            sessionStart: isOpeningFiles && !viewModel.isSubmittingMessage ? nil : sessionStart
         )
     }
 
