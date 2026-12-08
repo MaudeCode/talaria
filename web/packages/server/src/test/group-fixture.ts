@@ -60,6 +60,13 @@ export function groupFixture(sidecar: FakeSidecar) {
     return gateway('room.activity', { status, reason_code: reason, thread_id: threadId, discussion_event_id: discussionId }, `dactivity:${discussionId}:${reason}:${state.events.length}`)
   }
   const continued = (discussionId: string, threadId: string) => gateway('room.continued', { discussion_event_id: discussionId, thread_id: threadId, grant: 1 })
+  /** Agent v1.0.0 `replace_members`: a native client swaps the roster and logs both rosters in one write. */
+  function roster(next: typeof members) {
+    const seq = state.events.length + 1
+    state.events.push({ room_id: room.room_id, seq, event_id: `roster:${seq}`, kind: 'room.members_changed', authority_epoch: 1, actor: { kind: 'system', id: 'room-control' },
+      payload: { previous_members: room.members, members: next, expected_revision: room.revision }, created_at: 1000 + seq })
+    Object.assign(room, { members: next, revision: room.revision + 1, latest_seq: seq })
+  }
   sidecar.respond('gateway.groups', ({ operation }: SidecarParams<'gateway.groups'>) => {
     if (!state.available) return { state: 'unavailable', reason: 'unsupported', value: null }
     // The sidecar checks the driver before every operation, not only `capabilities`.
@@ -122,5 +129,5 @@ export function groupFixture(sidecar: FakeSidecar) {
     }
     return { state: 'available', reason: null, value }
   })
-  return { state, members, append, stall, scheduled, assignment, gateway, discussion, activity, continued }
+  return { state, members, append, stall, scheduled, assignment, gateway, discussion, activity, continued, roster }
 }
