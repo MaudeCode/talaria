@@ -536,13 +536,8 @@ public final class ChatViewModel {
     /// stream's `notices`.
     public private(set) var sessionNotices: [SessionNotice] = []
 
-
     /// The local bypass bit belongs to chats Talaria runs; an owner chat's owner decides its approvals (TAL-1043).
     public var isSessionApprovalBypassEnabled: Bool { ownerAttachment == nil && pendingActionCoordinator.isSessionApprovalBypassEnabled }
-
-
-
-
 
     /// True once the chat has a server session to load from and send to.
     public var hasSession: Bool { sessionID != nil }
@@ -584,12 +579,6 @@ public final class ChatViewModel {
                 uncertainStart: note.uncertainStart, uploadedAttachment: note.uploadedAttachment)
         }
     }
-
-
-
-
-
-
 
     public private(set) var currentGoal: SubmittedGoal?
     public private(set) var isSubmittingGoal = false
@@ -1302,7 +1291,6 @@ extension ChatViewModel {
 
     /// Nil once the background card's polling has stopped, so a test sees that nothing polls again.
     var backgroundPollTaskForTesting: Task<Void, Never>? { backgroundPollTask }
-
 
     var initialTranscriptPrefetchForTesting: Task<SessionResponse, Error>? { initialTranscriptPrefetch?.task }
 #endif
@@ -2146,15 +2134,7 @@ extension ChatViewModel {
             && composerConfigurationInteractionGeneration == expectedInteractionGeneration
     }
 
-
     public var attachmentStagingContext: String { "\(mediaGeneration)|\(attachmentContextID)" }
-
-
-
-
-
-
-
 
     public func attachmentRawData(path: String) async -> Data? {
         if let note = pendingVoiceDraft, path == note.id || path == note.uploadedAttachment?.path {
@@ -2162,8 +2142,6 @@ extension ChatViewModel {
         }
         return await attachmentCoordinator.attachmentRawData(path: path)
     }
-
-
 
     public func loadMessages(
         modelContext: ModelContext? = nil,
@@ -6364,9 +6342,6 @@ extension ChatViewModel {
         )
     }
 
-
-
-
     public func loadToolsetsCatalog(query: String = "") async throws -> ToolsetsCatalog {
         try await client.fetchToolsetsCatalog(sessionID: sessionID, toolsets: sessionToolsets?.names, query: query)
     }
@@ -6422,9 +6397,6 @@ extension ChatViewModel {
         toolsetsWriteTask = task
         return await task.value.saved
     }
-
-
-
 
     private func startBtwStream(streamID: String, question: String) {
         streamCoordinatorSetWarningMessage(nil)
@@ -7225,7 +7197,6 @@ extension ChatViewModel {
         return (queuedSlashMessages.remove(at: index), index)
     }
 
-
     /// TAL-441: the server reported a steer whose request failed, so it owns the message; the queued copy goes.
     @discardableResult
     private func dropQueuedCopy(ofSteer id: String) -> Bool {
@@ -7653,11 +7624,9 @@ extension ChatViewModel: ChatStreamCoordinatorDelegate {
         restoreActiveStreamSnapshotIfAvailable(streamID: streamID)
     }
 
-
     public func streamCoordinatorDrainQueuedSlashMessageIfIdle() {
         drainQueuedSlashMessageIfIdle()
     }
-
 
     public func streamCoordinatorDidCompleteCurrentResponse(needsTranscriptRefresh: Bool, outcome: ResponseCompletionOutcome) {
         clearLiveToolProgress()
@@ -7700,12 +7669,6 @@ extension ChatViewModel: ChatStreamCoordinatorDelegate {
     public func streamCoordinatorAppendToken(_ text: String) -> Bool {
         appendAssistantToken(text)
     }
-
-
-
-
-
-
 
     public func streamCoordinatorApplySettledSession(_ session: SessionDetail) {
         applyCompletedStreamSession(session)

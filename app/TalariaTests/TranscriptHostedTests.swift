@@ -620,9 +620,6 @@ final class TranscriptHostedTests: XCTestCase {
         attachHistoryImage(window, name: "Expanded disclosure after history insertion")
     }
 
-
-
-
     /// A server wakeup renders as completion lines above its reply; a silent reply stays hidden and a typed marker
     /// stays the user's message (TAL-371).
     func testWakeupsRenderAsCompletionLinesWithTheirReplies() async throws {
@@ -1359,7 +1356,6 @@ final class TranscriptHostedTests: XCTestCase {
     }
 }
 
-
 @MainActor
 private func historyTranscript(messages supplied: [ChatMessage]? = nil, messageCount: Int = 50, messageOffset: Int? = nil, hasOlderMessages: Bool = true, onMetrics: @escaping (ChatScrollMetrics) -> Void = { _ in }, shouldRender: @escaping (ChatMessage) -> Bool = { _ in true }, scrollRequest: Int = 0, onScrollRequest: @escaping (ChatTranscriptScrollProxy) -> Void = { _ in }, turnChangesSummary: TurnFileChangeSummary? = nil, streamingAssistantMessageID: String? = nil, actionContext: @escaping (ChatMessage, Int) -> MessageActionContext? = { _, _ in nil }, onCopy: @escaping (MessageActionContext) -> Void = { _ in }, load: @escaping (@MainActor () -> Void) async -> Bool) -> some View {
     let messages = supplied ?? (0..<messageCount).map { index in
@@ -1583,7 +1579,6 @@ extension TranscriptHostedTests {
             window.isHidden = true
         }
     }
-
 
     private func silentWave() -> Data {
         var data = Data()

@@ -73,7 +73,6 @@ extension ChatViewModelSendTests {
         XCTAssertFalse(viewModel.isSessionApprovalBypassEnabled)
     }
 
-
     func testSelectWorkspaceUpdatesSelectionAndRollsBackOnFailure() async throws {
         var updateCount = 0
         let viewModel = try makeViewModel { request in

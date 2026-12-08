@@ -101,11 +101,7 @@ struct TranscriptLinkPreviewView: View {
         }
 
         if itemProvider.hasItemConformingToTypeIdentifier("public.image") {
-            let imageData = await withCheckedContinuation { continuation in
-                itemProvider.loadDataRepresentation(forTypeIdentifier: "public.image") { data, _ in
-                    continuation.resume(returning: data)
-                }
-            }
+            let imageData = try? await ItemProviderLoader.dataRepresentation(from: itemProvider, typeIdentifier: "public.image")
 
             if let image = imageData.flatMap(UIImage.init(data:)) {
                 return await thumbnailData(from: image)

@@ -3968,7 +3968,6 @@ struct ChatView: View {
         await handlePastedFileURLs(urls)
     }
 
-
     private func handlePastedFileProviders(_ providers: [NSItemProvider]) async {
         guard viewModel.pendingActionCoordinator.clarificationPrompt == nil else { return }
         let fileProviders = providers.filter {
@@ -4080,7 +4079,7 @@ struct ChatView: View {
         }
     }
 
-    private nonisolated static func loadPastedFile(from url: URL) throws -> PastedFile {
+    nonisolated static func loadPastedFile(from url: URL) throws -> PastedFile {
         do {
             let data = try ItemProviderLoader.readFile(at: url, maximumBytes: PendingAttachment.maximumUploadBytes, mode: .copied)
             return PastedFile(data: data, filename: url.lastPathComponent.isEmpty ? "pasted-file" : url.lastPathComponent)
@@ -4100,7 +4099,6 @@ struct ChatView: View {
             error
         }
     }
-
 
     private func loadPastedImage(from provider: NSItemProvider) async throws -> PastedFile {
         let suggestedName = provider.suggestedName
@@ -4126,7 +4124,6 @@ struct ChatView: View {
 
         return "image_\(Int(Date().timeIntervalSince1970))_\(UUID().uuidString.prefix(4)).jpg"
     }
-
 
     /// The chat is on screen now: its completions through this instant count as seen.
     private func acknowledgeViewedCompletions() {
@@ -4635,7 +4632,7 @@ struct ChatView: View {
     }
 }
 
-private struct PastedFile {
+struct PastedFile {
     let data: Data
     let filename: String
 }

@@ -3528,7 +3528,6 @@ private struct RecycledBodyView: View {
     }
 }
 
-
 @MainActor
 final class ApprovalRequestContentTests: XCTestCase {
     /// TAL-2333: an approval heads its card with the held call's icon and label as its tool row reads them; a write shows

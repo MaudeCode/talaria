@@ -4,7 +4,6 @@ import PhotosUI
 import TalariaKit
 import UniformTypeIdentifiers
 
-
 struct MessageComposerView: View {
 #if DEBUG
     @Environment(\.chatBodyEvaluation) private var recordBodyEvaluation
@@ -429,8 +428,8 @@ struct MessageComposerView: View {
                 finishVoiceNote(translationHeight: 0)
             }
         }
-        .onChange(of: (viewModel.modelSwitchConfirmation != nil), initial: true) {
-            if (viewModel.modelSwitchConfirmation != nil) { showsAllModelsSheet = false }
+        .onChange(of: viewModel.modelSwitchConfirmation != nil, initial: true) {
+            if viewModel.modelSwitchConfirmation != nil { showsAllModelsSheet = false }
         }
         .sheet(isPresented: $showsAllModelsSheet, onDismiss: {
             modelPreferences?.searchText = ""
@@ -440,25 +439,23 @@ struct MessageComposerView: View {
             restoreFocusAfterPresentationIfNeeded()
             onModelPickerPresentationChange(false)
         }) {
-            do {
-                ComposerModelPickerSheet(
-                    client: viewModel.client, catalog: modelPreferences,
-                    selectedModelID: viewModel.selectedModelID, selectedModelProviderID: viewModel.selectedModelProviderID,
-                    selectedModelOptionID: viewModel.selectedModelOptionID, recentModelKeys: recentModelKeys,
-                    onSelect: { selectModel($0) }, keepsSelectionOpen: true,
-                    showsReasoningControl: viewModel.showsReasoningEffortControl,
-                    selectedReasoningEffort: viewModel.selectedReasoningEffort, supportedReasoningEfforts: viewModel.supportedReasoningEfforts,
-                    isOwnerChat: viewModel.ownerAttachment != nil, ownerReasoning: viewModel.ownerAttachment?.reasoningControl,
-                    isResettingReasoning: viewModel.isResettingOwnerReasoning,
-                    isEffortDisabled: isModelAndWorkspaceControlDisabled,
-                    isSelectionDisabled: viewModel.isUpdatingComposerConfiguration, errorMessage: configurationErrorMessage,
-                    onSelectReasoningEffort: selectReasoningEffort,
-                    onSelectModelAndEffort: { selectModel($0, effort: $1) }
-                )
-                .presentationDetents([.large])
-                .presentationDragIndicator(.visible)
-                .task { await viewModel.refreshModelCatalogForPickerOpen() }
-            }
+            ComposerModelPickerSheet(
+                client: viewModel.client, catalog: modelPreferences,
+                selectedModelID: viewModel.selectedModelID, selectedModelProviderID: viewModel.selectedModelProviderID,
+                selectedModelOptionID: viewModel.selectedModelOptionID, recentModelKeys: recentModelKeys,
+                onSelect: { selectModel($0) }, keepsSelectionOpen: true,
+                showsReasoningControl: viewModel.showsReasoningEffortControl,
+                selectedReasoningEffort: viewModel.selectedReasoningEffort, supportedReasoningEfforts: viewModel.supportedReasoningEfforts,
+                isOwnerChat: viewModel.ownerAttachment != nil, ownerReasoning: viewModel.ownerAttachment?.reasoningControl,
+                isResettingReasoning: viewModel.isResettingOwnerReasoning,
+                isEffortDisabled: isModelAndWorkspaceControlDisabled,
+                isSelectionDisabled: viewModel.isUpdatingComposerConfiguration, errorMessage: configurationErrorMessage,
+                onSelectReasoningEffort: selectReasoningEffort,
+                onSelectModelAndEffort: { selectModel($0, effort: $1) }
+            )
+            .presentationDetents([.large])
+            .presentationDragIndicator(.visible)
+            .task { await viewModel.refreshModelCatalogForPickerOpen() }
         }
         .sheet(isPresented: $showsWorkspaceSheet, onDismiss: restoreFocusAfterPresentationIfNeeded) {
             ComposerWorkspacePickerSheet(

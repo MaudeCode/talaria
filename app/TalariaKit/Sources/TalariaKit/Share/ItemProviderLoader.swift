@@ -18,8 +18,8 @@ public enum ItemProviderLoader {
         case tooLarge(URL)
     }
 
-    /// The async reads run on the caller's actor, so a caller keeps its non-Sendable provider.
-    /// The file a provider's file-URL item names, read in place.
+    /// The file a provider's file-URL item names, read in place. Like every async read here, it runs on the caller's
+    /// actor, so a caller keeps its non-Sendable provider.
     public nonisolated(nonsending) static func fileAtURL(from provider: NSItemProvider, maximumBytes: Int, mode: ReadMode) async throws -> (data: Data, url: URL) {
         try await withCheckedThrowingContinuation { continuation in
             provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, error in
