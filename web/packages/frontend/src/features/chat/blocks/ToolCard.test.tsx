@@ -46,6 +46,19 @@ it.each(TOOL_TEXT_LOCALES)('names every tool kind and verb in %s apart from an u
   for (const verb of [...KANBAN_VERBS, ...BROWSER_VERBS]) expect(text.actionLabel(verb, 'done', '', 'x'), verb).not.toBe(unknownLabel)
 })
 
+// 1, 3, 5 and 21 reach every plural category (one, few, many, other) these locales have; each reads as one or as several.
+it.each([
+  ['en', 'Read a file', 'Read files'],
+  ['ru', 'Прочитан файл', 'Прочитаны файлы'],
+  ['zh', '已读取文件', '已读取文件'],
+  ['zh-Hant', '已讀取檔案', '已讀取檔案'],
+  ['vi', 'Đã đọc tệp', 'Đã đọc tệp'],
+  ['pl', 'Odczytano plik', 'Odczytano pliki'],
+  ['cs', 'Přečten soubor', 'Přečteny soubory'],
+])('summarizes one and several reads in %s', (locale, one, several) => {
+  expect([1, 3, 5, 21].map((count) => toolText(locale).worklogSummary('read', 'done', count))).toEqual([one, several, several, several])
+})
+
 describe('ToolCard unlocked by an approval (TAL-1783)', () => {
   afterEach(() => { vi.unstubAllGlobals() })
   const running = { ...call, done: false }
