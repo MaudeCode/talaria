@@ -21,6 +21,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+from .. import antigravity_usage
 from ..errors import InvalidParams, RpcError
 from ..home import profile_home_param, scoped_home
 from ..rpc import CallContext
@@ -256,13 +257,23 @@ def supports_device_login(profile: Any) -> bool:
     return all(callable(getattr(profile, hook, None)) for hook in ("start_device_login", "poll_device_login", "save_device_login"))
 
 
-def supports_account_usage(profile: Any) -> bool:
+def _overrides_account_usage(profile: Any) -> bool:
     """Whether the provider overrides the Agent's no-op ``fetch_account_usage``, checked as the Agent's own dispatch does,
     without calling it. A hosted proxy's class carries only the hooks its plugin overrides."""
     from providers.base import ProviderProfile
 
     base = getattr(ProviderProfile, "fetch_account_usage", None)
     return base is not None and getattr(type(profile), "fetch_account_usage", base) is not base
+
+
+def reads_antigravity_usage(profile: Any) -> bool:
+    """TAL-3047: the third-party ``antigravity-acp`` plugin has no usage hook, so the sidecar reads agy's quota for it.
+    A plugin release that adds the hook answers through it instead."""
+    return str(getattr(profile, "name", "")).strip().lower() == antigravity_usage.PROVIDER and not _overrides_account_usage(profile)
+
+
+def supports_account_usage(profile: Any) -> bool:
+    return _overrides_account_usage(profile) or reads_antigravity_usage(profile)
 
 
 def plugin_providers() -> list[dict]:

@@ -3263,6 +3263,14 @@
         "[host]"
       ]
     },
+    "tests/test_plugin_providers.py::test_the_antigravity_plugin_reads_agys_quota_until_it_ships_a_usage_hook": {
+      "layer": "compatibility",
+      "reason": "Supported-Agent provider usage hook detection (TAL-3047): a disposable installed antigravity-acp plugin without the real ProviderProfile.fetch_account_usage override is routed to the sidecar's `agy usage` reader, and one with the override keeps the Agent dispatch, under both isolation modes. No agy CLI is reachable from the disposable home or the filtered PATH, so nothing launches and no network or real credential is touched.",
+      "cases": [
+        "[in_process]",
+        "[host]"
+      ]
+    },
     "tests/test_plugin_providers.py::test_provider_device_login_hooks_save_only_in_the_starting_profile": {
       "layer": "compatibility",
       "reason": "Supported-Agent provider hooks and profile ownership: a disposable installed plugin runs the real device-login hook API and saves only in the profile that started it, under both isolation modes; the test polls the saved record under one 10 s ceiling. No network or real credential.",
