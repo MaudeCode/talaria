@@ -129,27 +129,34 @@ function json(status: number, body: unknown, headers: Record<string, string> = {
   return new Response(JSON.stringify(body), { status, headers: { ...jsonHeaders, ...headers } });
 }
 
+function errorResponse(status: number, code: string, headers: Record<string, string> = {}): Response {
+  return json(status, { error: code }, headers);
+}
+
 function mutationResponse(
   result: { ok: boolean; reason?: string },
   failureStatus: number,
   fallbackError: string,
 ): Response {
-  return result.ok ? json(200, result) : json(failureStatus, { error: result.reason ?? fallbackError });
+  return result.ok ? json(200, result) : errorResponse(failureStatus, result.reason ?? fallbackError);
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-async function readJson(request: Request): Promise<Record<string, unknown> | null> {
+function parseJsonRecord(text: string): Record<string, unknown> | null {
   try {
-    const text = await request.text();
-    if (text.length > maximumBodyCharacters) return null;
     const value = JSON.parse(text) as unknown;
     return isRecord(value) ? value : null;
   } catch {
     return null;
   }
+}
+
+async function readJson(request: Request): Promise<Record<string, unknown> | null> {
+  const text = await request.text().catch(() => "");
+  return text.length > maximumBodyCharacters ? null : parseJsonRecord(text);
 }
 
 function stringField(
@@ -246,7 +253,7 @@ function parsePreferences(value: unknown): NotificationPreferences | null {
 }
 
 async function authenticateUser(
-  ctx: Parameters<Parameters<typeof httpAction>[0]>[0],
+  ctx: HttpActionCtx,
   request: Request,
 ): Promise<{ userId: string; sessionId: string; expiresAt: number } | null> {
   const credential = bearer(request);
@@ -257,8 +264,15 @@ async function authenticateUser(
   });
 }
 
+/** The signed-in user and the device it names in `x-talaria-device-id`; the session is always checked first. */
+async function authenticateDevice(ctx: HttpActionCtx, request: Request) {
+  const auth = await authenticateUser(ctx, request);
+  const deviceId = request.headers.get("x-talaria-device-id")?.trim();
+  return auth && deviceId ? { ...auth, deviceId } : null;
+}
+
 async function authenticatePublisher(
-  ctx: Parameters<Parameters<typeof httpAction>[0]>[0],
+  ctx: HttpActionCtx,
   request: Request,
   rawBody: string,
   publisherId: string | null,
@@ -477,21 +491,21 @@ http.route({
   method: "POST",
   handler: httpAction(async (ctx, request) => {
     const body = await readJson(request);
-    if (!body) return json(400, { error: "invalid_json" });
+    if (!body) return errorResponse(400, "invalid_json");
     const identityToken = stringField(body, "identityToken", 16_384);
     const nonce = stringField(body, "nonce", 256);
     const subjectSecret = process.env.APPLE_SUBJECT_HASH_KEY?.trim();
-    if (!identityToken || !nonce) return json(400, { error: "invalid_apple_credential" });
-    if (!subjectSecret) return json(503, { error: "apple_auth_not_configured" });
+    if (!identityToken || !nonce) return errorResponse(400, "invalid_apple_credential");
+    if (!subjectSecret) return errorResponse(503, "apple_auth_not_configured");
     const keyId = appleIdentityKeyId(identityToken);
-    if (!keyId) return json(401, { error: "invalid_apple_credential" });
+    if (!keyId) return errorResponse(401, "invalid_apple_credential");
     // Every attempt is unverified here, so it charges its client's budget; `acceptAppleSignIn`
     // charges the relay-wide budget only once the token verified.
     const attempt = await ctx.runMutation(internal.auth.consumeAppleAuthAttemptBudget, {
       key: await appleAuthClientKey(request),
       now: Date.now(),
     });
-    if (!attempt.ok) return json(429, { error: "rate_limited" });
+    if (!attempt.ok) return errorResponse(429, "rate_limited");
 
     try {
       const audiences = (process.env.APPLE_CLIENT_IDS ?? "dev.kil.talaria,dev.kil.talaria.branch")
@@ -500,8 +514,8 @@ http.route({
         .filter(Boolean);
       const now = Date.now();
       const keys = await appleKeys(ctx, now);
-      if (!keys) return json(503, { error: "apple_keys_unavailable" });
-      if (!appleSigningKey(keys, keyId)) return json(401, { error: "invalid_apple_credential" });
+      if (!keys) return errorResponse(503, "apple_keys_unavailable");
+      if (!appleSigningKey(keys, keyId)) return errorResponse(401, "invalid_apple_credential");
       const claims = await verifyAppleIdentityToken({
         token: identityToken,
         nonce,
@@ -509,7 +523,7 @@ http.route({
         nowSeconds: Math.floor(now / 1_000),
         keys,
       });
-      if (!claims) return json(401, { error: "invalid_apple_credential" });
+      if (!claims) return errorResponse(401, "invalid_apple_credential");
 
       const sessionToken = randomToken(32);
       const sessionExpiresAt = now + 30 * 24 * 60 * 60 * 1_000;
@@ -524,9 +538,9 @@ http.route({
         now,
       });
       if (result.ok) return json(201, { userId: result.userId, sessionToken, expiresAt: sessionExpiresAt });
-      return json(result.reason === "rate_limited" ? 429 : 409, { error: result.reason });
+      return errorResponse(result.reason === "rate_limited" ? 429 : 409, result.reason);
     } catch {
-      return json(503, { error: "apple_auth_unavailable" });
+      return errorResponse(503, "apple_auth_unavailable");
     }
   }),
 });
@@ -536,10 +550,10 @@ http.route({
   method: "POST",
   handler: httpAction(async (ctx, request) => {
     const auth = await authenticateUser(ctx, request);
-    if (!auth) return json(401, { error: "unauthorized" });
+    if (!auth) return errorResponse(401, "unauthorized");
     const body = await readJson(request);
     const publisherId = canonicalHttpOrigin(body ? stringField(body, "publisherId", 191) ?? "" : "");
-    if (!publisherId) return json(400, { error: "invalid_pairing" });
+    if (!publisherId) return errorResponse(400, "invalid_pairing");
     const token = randomToken(32);
     const now = Date.now();
     const expiresAt = now + 10 * 60 * 1_000;
@@ -552,7 +566,7 @@ http.route({
       now,
     });
     if (result.ok) return json(201, { invitation: token, expiresAt });
-    return result.reason === "too_many_invitations" ? json(429, { error: result.reason }) : json(401, { error: "unauthorized" });
+    return result.reason === "too_many_invitations" ? errorResponse(429, result.reason) : errorResponse(401, "unauthorized");
   }),
 });
 
@@ -570,31 +584,25 @@ const redeemPublisher = {
   method: "POST" as const,
   handler: httpAction(async (ctx, request) => {
     const rawBody = await request.text();
-    if (rawBody.length > maximumBodyCharacters) return json(413, { error: "body_too_large" });
-    let body: Record<string, unknown>;
-    try {
-      const parsed = JSON.parse(rawBody) as unknown;
-      if (!isRecord(parsed)) throw new Error("invalid");
-      body = parsed;
-    } catch {
-      return json(400, { error: "invalid_json" });
-    }
+    if (rawBody.length > maximumBodyCharacters) return errorResponse(413, "body_too_large");
+    const body = parseJsonRecord(rawBody);
+    if (!body) return errorResponse(400, "invalid_json");
     const invitation = stringField(body, "invitation", 256);
     const publisherId = canonicalHttpOrigin(stringField(body, "publisherId", 191) ?? "");
     const profileId = stringField(body, "profileId", 128);
     const label = stringField(body, "label", 80);
     const publicKey = stringField(body, "publicKey", 128);
     if (!invitation || !publisherId || !profileId || !label || !publicKey) {
-      return json(400, { error: "invalid_pairing" });
+      return errorResponse(400, "invalid_pairing");
     }
     const scopes = pairingScopes(request, body, profileId);
-    if (!scopes) return json(400, { error: "invalid_pairing" });
+    if (!scopes) return errorResponse(400, "invalid_pairing");
     try {
       if (base64UrlToBytes(publicKey).byteLength !== 32) {
-        return json(400, { error: "invalid_public_key" });
+        return errorResponse(400, "invalid_public_key");
       }
     } catch {
-      return json(400, { error: "invalid_public_key" });
+      return errorResponse(400, "invalid_public_key");
     }
     const auth = await authenticatePublisher(ctx, request, rawBody, publisherId);
     const authorization = auth ? {
@@ -615,7 +623,7 @@ const redeemPublisher = {
       authorization,
       now: Date.now(),
     });
-    return result.ok ? json(201, result) : json(400, { error: result.reason });
+    return result.ok ? json(201, result) : errorResponse(400, result.reason);
   }),
 };
 http.route({ path: "/v1/pairings/publisher/redeem", ...redeemPublisher });
@@ -625,23 +633,17 @@ const redeemProfile = {
   method: "POST" as const,
   handler: httpAction(async (ctx, request) => {
     const rawBody = await request.text();
-    if (rawBody.length > maximumBodyCharacters) return json(413, { error: "body_too_large" });
-    let body: Record<string, unknown>;
-    try {
-      const parsed = JSON.parse(rawBody) as unknown;
-      if (!isRecord(parsed)) throw new Error("invalid");
-      body = parsed;
-    } catch {
-      return json(400, { error: "invalid_json" });
-    }
+    if (rawBody.length > maximumBodyCharacters) return errorResponse(413, "body_too_large");
+    const body = parseJsonRecord(rawBody);
+    if (!body) return errorResponse(400, "invalid_json");
     const invitation = stringField(body, "invitation", 256);
     const publisherId = canonicalHttpOrigin(stringField(body, "publisherId", 191) ?? "");
     const profileId = stringField(body, "profileId", 128);
-    if (!invitation || !publisherId || !profileId) return json(400, { error: "invalid_pairing" });
+    if (!invitation || !publisherId || !profileId) return errorResponse(400, "invalid_pairing");
     const scopes = pairingScopes(request, body, profileId);
-    if (!scopes) return json(400, { error: "invalid_pairing" });
+    if (!scopes) return errorResponse(400, "invalid_pairing");
     const auth = await authenticatePublisher(ctx, request, rawBody, publisherId);
-    if (!auth) return json(401, { error: "unauthorized" });
+    if (!auth) return errorResponse(401, "unauthorized");
     const result = await ctx.runMutation(internal.pairing.redeemProfileInvitation, {
       ...scopes,
       tokenHash: await sha256(invitation),
@@ -651,7 +653,7 @@ const redeemProfile = {
       profileId,
       now: Date.now(),
     });
-    return result.ok ? json(201, result) : json(400, { error: result.reason });
+    return result.ok ? json(201, result) : errorResponse(400, result.reason);
   }),
 };
 http.route({ path: "/v1/pairings/profile/redeem", ...redeemProfile });
@@ -678,22 +680,16 @@ http.route({
   handler: httpAction(async (ctx, request) => {
     const parts = pathParts(request);
     const publisherId = canonicalHttpOrigin(parts[2] ?? "");
-    if (!publisherId) return json(404, { error: "not_found" });
+    if (!publisherId) return errorResponse(404, "not_found");
     const rawBody = await request.text();
-    if (rawBody.length > maximumBodyCharacters) return json(413, { error: "body_too_large" });
+    if (rawBody.length > maximumBodyCharacters) return errorResponse(413, "body_too_large");
     const auth = await authenticatePublisher(ctx, request, rawBody, publisherId);
-    if (!auth) return json(401, { error: "unauthorized" });
-    let body: Record<string, unknown>;
-    try {
-      const parsed = JSON.parse(rawBody) as unknown;
-      if (!isRecord(parsed)) throw new Error("invalid");
-      body = parsed;
-    } catch {
-      return json(400, { error: "invalid_json" });
-    }
+    if (!auth) return errorResponse(401, "unauthorized");
+    const body = parseJsonRecord(rawBody);
+    if (!body) return errorResponse(400, "invalid_json");
 
     const profileId = parts[3] === "profiles" ? parts[4] : null;
-    if (!profileId) return json(404, { error: "not_found" });
+    if (!profileId) return errorResponse(404, "not_found");
 
     if (parts.length === 8 && parts[5] === "sessions" && parts[7] === "activity") {
       const sessionId = parts[6];
@@ -704,9 +700,9 @@ http.route({
           ? null
           : parseState(body.state, { eventId, revision });
       if (!sessionId || !eventId || revision === null || !Number.isSafeInteger(revision) || state === null && body.state !== null) {
-        return json(400, { error: "invalid_state" });
+        return errorResponse(400, "invalid_state");
       }
-      if (state && state.sessionId !== sessionId) return json(400, { error: "session_mismatch" });
+      if (state && state.sessionId !== sessionId) return errorResponse(400, "session_mismatch");
       const result = await ctx.runMutation(internal.publishers.acceptState, {
         profileId,
         ...auth,
@@ -721,8 +717,8 @@ http.route({
 
     if (parts.length === 8 && parts[5] === "sessions" && parts[7] === "started") {
       const event = parseSessionStarted(body);
-      if (!event || event.sessionId !== parts[6]) return json(400, { error: "invalid_session_started" });
-      if (event.publisherId !== publisherId || event.profileId !== profileId) return json(403, { error: "profile_mismatch" });
+      if (!event || event.sessionId !== parts[6]) return errorResponse(400, "invalid_session_started");
+      if (event.publisherId !== publisherId || event.profileId !== profileId) return errorResponse(403, "profile_mismatch");
       const result = await ctx.runMutation(internal.publishers.acceptSessionStarted, {
         profileId,
         ...auth,
@@ -735,8 +731,8 @@ http.route({
 
     if (parts.length === 7 && parts[5] === "notices") {
       const notice = parseServerNotice(body);
-      if (!notice || notice.noticeId !== parts[6]) return json(400, { error: "invalid_server_notice" });
-      if (notice.publisherId !== publisherId || notice.profileId !== profileId) return json(403, { error: "profile_mismatch" });
+      if (!notice || notice.noticeId !== parts[6]) return errorResponse(400, "invalid_server_notice");
+      if (notice.publisherId !== publisherId || notice.profileId !== profileId) return errorResponse(403, "profile_mismatch");
       const result = await ctx.runMutation(internal.publishers.acceptServerNotice, {
         profileId,
         ...auth,
@@ -750,7 +746,7 @@ http.route({
 
     if (parts.length === 8 && parts[5] === "sessions" && parts[7] === "viewed") {
       const through = numberField(body, "through");
-      if (!parts[6] || through === null || !Number.isSafeInteger(through)) return json(400, { error: "invalid_viewed" });
+      if (!parts[6] || through === null || !Number.isSafeInteger(through)) return errorResponse(400, "invalid_viewed");
       const result = await ctx.runMutation(internal.publishers.acknowledgeViewedSession, {
         profileId,
         ...auth,
@@ -764,10 +760,10 @@ http.route({
       const snapshotId = stringField(body, "snapshotId", 191);
       const rawStates = body.states;
       if (!snapshotId || !Array.isArray(rawStates) || rawStates.length > 500) {
-        return json(400, { error: "invalid_snapshot" });
+        return errorResponse(400, "invalid_snapshot");
       }
       const states = rawStates.map((state) => parseState(state));
-      if (states.some((state) => state === null)) return json(400, { error: "invalid_snapshot" });
+      if (states.some((state) => state === null)) return errorResponse(400, "invalid_snapshot");
       const result = await ctx.runMutation(internal.publishers.acceptSnapshot, {
         profileId,
         ...auth,
@@ -778,7 +774,7 @@ http.route({
       return json(status, result);
     }
 
-    return json(404, { error: "not_found" });
+    return errorResponse(404, "not_found");
   }),
 });
 
@@ -787,7 +783,7 @@ http.route({
   method: "DELETE",
   handler: httpAction(async (ctx, request) => {
     const credential = bearer(request);
-    if (!credential) return json(401, { error: "unauthorized" });
+    if (!credential) return errorResponse(401, "unauthorized");
     const result = await ctx.runMutation(internal.auth.revokeSession, {
       tokenHash: await sha256(credential),
       now: Date.now(),
@@ -803,16 +799,16 @@ http.route({
     const parts = pathParts(request);
     const deviceId = parts[2];
     if (!deviceId || parts.length !== 4 || parts[3] !== "publisher-subscriptions") {
-      return json(404, { error: "not_found" });
+      return errorResponse(404, "not_found");
     }
     const auth = await authenticateUser(ctx, request);
-    if (!auth) return json(401, { error: "unauthorized" });
+    if (!auth) return errorResponse(401, "unauthorized");
     const publishers = await ctx.runQuery(internal.subscriptions.listForDevice, {
       userId: auth.userId,
       deviceId,
       relaySessionId: auth.sessionId,
     });
-    return publishers ? json(200, { publishers }) : json(404, { error: "not_found" });
+    return publishers ? json(200, { publishers }) : errorResponse(404, "not_found");
   }),
 });
 
@@ -822,17 +818,17 @@ http.route({
   handler: httpAction(async (ctx, request) => {
     const parts = pathParts(request);
     const deviceId = parts[2];
-    if (!deviceId) return json(404, { error: "not_found" });
+    if (!deviceId) return errorResponse(404, "not_found");
     const auth = await authenticateUser(ctx, request);
-    if (!auth) return json(401, { error: "unauthorized" });
+    if (!auth) return errorResponse(401, "unauthorized");
     const body = await readJson(request);
-    if (!body) return json(400, { error: "invalid_json" });
+    if (!body) return errorResponse(400, "invalid_json");
 
     if (parts.length === 4 && parts[3] === "publisher-subscriptions") {
       const publisherId = canonicalHttpOrigin(stringField(body, "publisherId", 191) ?? "");
       const subscribed = body.subscribed;
       if (!publisherId || typeof subscribed !== "boolean") {
-        return json(400, { error: "invalid_subscription" });
+        return errorResponse(400, "invalid_subscription");
       }
       const result = await ctx.runMutation(internal.subscriptions.setForDevice, {
         userId: auth.userId,
@@ -862,7 +858,7 @@ http.route({
         pushToStartToken === null ||
         !preferences
       ) {
-        return json(400, { error: "invalid_device" });
+        return errorResponse(400, "invalid_device");
       }
       const registration = {
         userId: auth.userId,
@@ -881,10 +877,10 @@ http.route({
       };
       let result = await ctx.runMutation(internal.devices.upsertDevice, registration);
       while (result.activityCleanupPending) {
-        if (!await authenticateUser(ctx, request)) return json(401, { error: "unauthorized" });
+        if (!await authenticateUser(ctx, request)) return errorResponse(401, "unauthorized");
         result = await ctx.runMutation(internal.devices.upsertDevice, { ...registration, now: Date.now() });
       }
-      return result.ok ? json(200, result) : json(401, { error: "unauthorized" });
+      return result.ok ? json(200, result) : errorResponse(401, "unauthorized");
     }
 
     if (parts.length === 5 && parts[3] === "live-activities") {
@@ -897,7 +893,7 @@ http.route({
       const attributesType = stringField(body, "attributesType", 120);
       const schemaVersion = numberField(body, "schemaVersion");
       const activityPushToken = optionalApnsTokenField(body, "activityPushToken");
-      if (activityPushToken === null) return json(400, { error: "invalid_device" });
+      if (activityPushToken === null) return errorResponse(400, "invalid_device");
       const seededLocally = body.seededLocally ?? false;
       if (
         !activityId ||
@@ -911,7 +907,7 @@ http.route({
         !activityPushToken ||
         typeof seededLocally !== "boolean"
       ) {
-        return json(400, { error: "invalid_activity" });
+        return errorResponse(400, "invalid_activity");
       }
       const result = await ctx.runMutation(internal.devices.registerActivity, {
         userId: auth.userId,
@@ -931,7 +927,7 @@ http.route({
       return mutationResponse(result, 400, "invalid_activity");
     }
 
-    return json(404, { error: "not_found" });
+    return errorResponse(404, "not_found");
   }),
 });
 
@@ -942,17 +938,17 @@ http.route({
     const parts = pathParts(request);
     const deviceId = parts[2];
     if (!deviceId || parts.length !== 4 || parts[3] !== "test-notification") {
-      return json(404, { error: "not_found" });
+      return errorResponse(404, "not_found");
     }
     const auth = await authenticateUser(ctx, request);
-    if (!auth) return json(401, { error: "unauthorized" });
+    if (!auth) return errorResponse(401, "unauthorized");
     const result = await ctx.runMutation(internal.devices.sendTestNotification, { userId: auth.userId, deviceId });
     switch (result.status) {
       case "queued": return json(202, result);
-      case "not_found": return json(404, { error: result.status });
-      case "no_push_token": return json(409, { error: result.status });
+      case "not_found": return errorResponse(404, result.status);
+      case "no_push_token": return errorResponse(409, result.status);
       case "rate_limited":
-        return json(429, { error: result.status }, { "retry-after": String(Math.ceil(result.retryAfterMs / 1_000)) });
+        return errorResponse(429, result.status, { "retry-after": String(Math.ceil(result.retryAfterMs / 1_000)) });
     }
   }),
 });
@@ -963,9 +959,9 @@ http.route({
   handler: httpAction(async (ctx, request) => {
     const parts = pathParts(request);
     const deviceId = parts[2];
-    if (!deviceId) return json(404, { error: "not_found" });
+    if (!deviceId) return errorResponse(404, "not_found");
     const auth = await authenticateUser(ctx, request);
-    if (!auth) return json(401, { error: "unauthorized" });
+    if (!auth) return errorResponse(401, "unauthorized");
     if (parts.length === 3) {
       const result = await ctx.runMutation(internal.devices.revokeDevice, {
         userId: auth.userId,
@@ -983,7 +979,7 @@ http.route({
       });
       return mutationResponse(result, 404, "activity_not_found");
     }
-    return json(404, { error: "not_found" });
+    return errorResponse(404, "not_found");
   }),
 });
 
@@ -992,9 +988,9 @@ http.route({
   method: "DELETE",
   handler: httpAction(async (ctx, request) => {
     const auth = await authenticateUser(ctx, request);
-    if (!auth) return json(401, { error: "unauthorized" });
+    if (!auth) return errorResponse(401, "unauthorized");
     const publisherId = canonicalHttpOrigin(new URL(request.url).searchParams.get("publisherId") ?? "");
-    if (!publisherId) return json(400, { error: "publisher_required" });
+    if (!publisherId) return errorResponse(400, "publisher_required");
     const result = await ctx.runMutation(internal.subscriptions.revokePublisher, {
       userId: auth.userId,
       publisherId,
@@ -1010,9 +1006,9 @@ http.route({
   method: "DELETE",
   handler: httpAction(async (ctx, request) => {
     const auth = await authenticateUser(ctx, request);
-    if (!auth) return json(401, { error: "unauthorized" });
+    if (!auth) return errorResponse(401, "unauthorized");
     const publisherId = canonicalHttpOrigin(new URL(request.url).searchParams.get("publisherId") ?? "");
-    if (!publisherId) return json(400, { error: "publisher_required" });
+    if (!publisherId) return errorResponse(400, "publisher_required");
     const result = await ctx.runMutation(internal.subscriptions.revokePublisherKeys, {
       userId: auth.userId,
       publisherId,
@@ -1026,14 +1022,14 @@ http.route({
   path: "/v1/activity-completions",
   method: "GET",
   handler: httpAction(async (ctx, request) => {
-    const auth = await authenticateUser(ctx, request);
-    const deviceId = request.headers.get("x-talaria-device-id")?.trim();
-    if (!auth || !deviceId) return json(401, { error: "unauthorized" });
+    const auth = await authenticateDevice(ctx, request);
+    if (!auth) return errorResponse(401, "unauthorized");
+    const { deviceId } = auth;
     const result = await ctx.runQuery(internal.completions.list, {
       userId: auth.userId, deviceId, relaySessionId: auth.sessionId,
       paginationOpts: { numItems: 100, cursor: new URL(request.url).searchParams.get("cursor") },
     });
-    return result ? json(200, result) : json(403, { error: "unauthorized" });
+    return result ? json(200, result) : errorResponse(403, "unauthorized");
   }),
 });
 
@@ -1041,14 +1037,14 @@ http.route({
   path: "/v1/activity-completions/acknowledge",
   method: "POST",
   handler: httpAction(async (ctx, request) => {
-    const auth = await authenticateUser(ctx, request);
-    const deviceId = request.headers.get("x-talaria-device-id")?.trim();
-    if (!auth || !deviceId) return json(401, { error: "unauthorized" });
+    const auth = await authenticateDevice(ctx, request);
+    if (!auth) return errorResponse(401, "unauthorized");
+    const { deviceId } = auth;
     let body: unknown;
-    try { body = await request.json(); } catch { return json(400, { error: "invalid_json" }); }
+    try { body = await request.json(); } catch { return errorResponse(400, "invalid_json"); }
     if (!isRecord(body) || !Array.isArray(body.ids) || body.ids.length > 100
       || body.ids.some((id) => typeof id !== "string" || id.length > 64 || !/^[a-z0-9]+$/.test(id))) {
-      return json(400, { error: "invalid_completion_ids" });
+      return errorResponse(400, "invalid_completion_ids");
     }
     const result = await ctx.runMutation(internal.completions.acknowledge, {
       userId: auth.userId, deviceId, relaySessionId: auth.sessionId, ids: body.ids as string[],
@@ -1062,18 +1058,16 @@ http.route({
   method: "GET",
   handler: httpAction(async (ctx, request) => {
     const url = new URL(request.url);
-    const deviceId = request.headers.get("x-talaria-device-id")?.trim();
-    const auth = await authenticateUser(ctx, request);
-    if (!deviceId || !auth) {
-      return json(401, { error: "unauthorized" });
-    }
+    const auth = await authenticateDevice(ctx, request);
+    if (!auth) return errorResponse(401, "unauthorized");
+    const { deviceId } = auth;
     const mode = url.searchParams.get("mode");
     const now = Date.now();
     const excludedPublisherIds = await ctx.runQuery(internal.subscriptions.excludedPublisherIds, {
       userId: auth.userId,
       deviceId,
     });
-    if (!excludedPublisherIds) return json(404, { error: "not_found" });
+    if (!excludedPublisherIds) return errorResponse(404, "not_found");
     const excluded = new Set(excludedPublisherIds);
     if (mode === "all_running") {
       const states = await ctx.runQuery(internal.publishers.listCurrentStates, {
@@ -1091,13 +1085,13 @@ http.route({
     if (mode === "per_session") {
       const publisherId = canonicalHttpOrigin(url.searchParams.get("publisherId") ?? "");
       const sessionId = url.searchParams.get("sessionId");
-      if (!publisherId || !sessionId) return json(400, { error: "session_required" });
+      if (!publisherId || !sessionId) return errorResponse(400, "session_required");
       if (excluded.has(publisherId)) return json(200, { aggregate: null });
       const states = await ctx.runQuery(internal.publishers.listCurrentStates, { userId: auth.userId, relaySessionId: auth.sessionId, deviceId, now });
       return json(200, { aggregate: makeAggregate(states.filter((state) =>
         state.publisherId === publisherId && state.sessionId === sessionId), now, true) });
     }
-    return json(400, { error: "invalid_mode" });
+    return errorResponse(400, "invalid_mode");
   }),
 });
 
@@ -1107,8 +1101,8 @@ const ticketKeyPattern = /^[A-Z][A-Z0-9]{0,15}-[1-9][0-9]{0,9}$/u;
 /** Feedback is off until the operator token is provisioned; then only that bearer may read the queue. */
 async function feedbackGate(request: Request, operator: boolean): Promise<Response | null> {
   const access = await operatorAccess(operator ? bearer(request) : null);
-  if (access === "disabled") return json(404, { error: "not_found" });
-  return !operator || access === "granted" ? null : json(401, { error: "unauthorized" });
+  if (access === "disabled") return errorResponse(404, "not_found");
+  return !operator || access === "granted" ? null : errorResponse(401, "unauthorized");
 }
 
 http.route({
@@ -1118,25 +1112,25 @@ http.route({
     const closed = await feedbackGate(request, false);
     if (closed) return closed;
     const body = await readBounded(request, maximumFeedbackBytes + maximumDiagnosticReportBytes + 32);
-    if (!body) return json(400, { error: "body_too_large" });
+    if (!body) return errorResponse(400, "body_too_large");
     const rawBody = new TextDecoder().decode(body);
     const rawBytes = body.byteLength;
     let parsed: unknown;
     try {
       parsed = JSON.parse(rawBody);
     } catch {
-      return json(400, { error: "invalid_json" });
+      return errorResponse(400, "invalid_json");
     }
     const split = splitFeedbackDiagnostics(parsed);
     if (split && (split.diagnostics ? new TextEncoder().encode(JSON.stringify(split.report)).byteLength : rawBytes) > maximumFeedbackBytes) {
-      return json(400, { error: "body_too_large" });
+      return errorResponse(400, "body_too_large");
     }
     const payload = split && parseFeedbackReport(split.report);
-    if (!split || !payload) return json(400, { error: "invalid_feedback" });
+    if (!split || !payload) return errorResponse(400, "invalid_feedback");
     // Any signature header makes this a verified attempt: a bad one is refused, never downgraded.
     const signed = publisherSignatureHeaders.some((header) => request.headers.has(header));
     const publisher = signed ? await authenticatePublisher(ctx, request, rawBody, null) : undefined;
-    if (publisher === null || (split.diagnostics && !publisher)) return json(401, { error: "unauthorized" });
+    if (publisher === null || (split.diagnostics && !publisher)) return errorResponse(401, "unauthorized");
     const now = Date.now();
     const uploadTokens = (payload.attachments ?? []).map(() => randomToken());
     const result = await ctx.runMutation(internal.feedback.submit, {
@@ -1162,13 +1156,13 @@ http.route({
             : {}),
         });
       case "diagnostics_disabled":
-        return json(400, { error: "attachments_disabled" });
+        return errorResponse(400, "attachments_disabled");
       case "idempotency_conflict":
-        return json(409, { error: "idempotency_conflict" });
+        return errorResponse(409, "idempotency_conflict");
       case "rate_limited":
-        return json(429, { error: "rate_limited" }, { "retry-after": String(Math.ceil(result.retryAfterMs / 1_000)) });
+        return errorResponse(429, "rate_limited", { "retry-after": String(Math.ceil(result.retryAfterMs / 1_000)) });
       case "unauthorized":
-        return json(401, { error: "unauthorized" });
+        return errorResponse(401, "unauthorized");
     }
   }),
 });
@@ -1206,7 +1200,7 @@ async function readBounded(request: Request, bytes: number): Promise<Uint8Array<
 }
 
 function uploadRefusal(status: "unauthorized" | "expired"): Response {
-  return status === "expired" ? json(410, { error: "upload_expired" }) : json(401, { error: "unauthorized" });
+  return status === "expired" ? errorResponse(410, "upload_expired") : errorResponse(401, "unauthorized");
 }
 
 http.route({
@@ -1216,18 +1210,18 @@ http.route({
     const closed = await feedbackGate(request, false);
     if (closed) return closed;
     const target = attachmentPath(request);
-    if (!target) return json(404, { error: "not_found" });
-    if (attachmentsDisabled()) return json(503, { error: "attachments_disabled" });
+    if (!target) return errorResponse(404, "not_found");
+    if (attachmentsDisabled()) return errorResponse(503, "attachments_disabled");
     const token = bearer(request);
-    if (!token) return json(401, { error: "unauthorized" });
+    if (!token) return errorResponse(401, "unauthorized");
     const tokenHash = await sha256Hex(token);
     const slot = await ctx.runQuery(internal.feedback.uploadSlot, { ...target, tokenHash, now: Date.now() });
     if (slot.status !== "ok") return uploadRefusal(slot.status);
     // Checked before reading, so an oversize or unframed body is refused without buffering it.
-    if (request.headers.get("content-length")?.trim() !== String(slot.bytes)) return json(400, { error: "invalid_attachment" });
+    if (request.headers.get("content-length")?.trim() !== String(slot.bytes)) return errorResponse(400, "invalid_attachment");
     const body = await readBounded(request, slot.bytes);
     if (!body || body.byteLength !== slot.bytes || await sha256Hex(body) !== slot.sha256 || !matchesAttachmentType(body, slot.contentType)) {
-      return json(400, { error: "invalid_attachment" });
+      return errorResponse(400, "invalid_attachment");
     }
     const storageId = await ctx.storage.store(new Blob([body], { type: "application/octet-stream" }));
     const recorded = await ctx.runMutation(internal.feedback.recordUpload, { ...target, tokenHash, storageId, now: Date.now() })
@@ -1257,12 +1251,12 @@ http.route({
       const chunks = await ctx.runQuery(internal.feedback.getDiagnosticReports, { reportId });
       return chunks.length ? new Response(new Blob(chunks), {
         headers: { "content-type": "application/json", "x-content-type-options": "nosniff" },
-      }) : json(404, { error: "not_found" });
+      }) : errorResponse(404, "not_found");
     }
     const target = attachmentPath(request);
     const storageId = target && await ctx.runQuery(internal.feedback.storedAttachment, target);
     const blob = storageId && await ctx.storage.get(storageId);
-    if (!blob) return json(404, { error: "not_found" });
+    if (!blob) return errorResponse(404, "not_found");
     return new Response(blob, {
       status: 200,
       headers: { "content-type": "application/octet-stream", "x-content-type-options": "nosniff" },
@@ -1288,7 +1282,7 @@ http.route({
     if (closed) return closed;
     const rawLimit = new URL(request.url).searchParams.get("limit");
     const limit = rawLimit === null ? 50 : Number(rawLimit);
-    if (!/^\d+$/u.test(rawLimit ?? "50") || limit < 1 || limit > 50) return json(400, { error: "invalid_limit" });
+    if (!/^\d+$/u.test(rawLimit ?? "50") || limit < 1 || limit > 50) return errorResponse(400, "invalid_limit");
     return json(200, { reports: await ctx.runQuery(internal.feedback.listPending, { limit }) });
   }),
 });
@@ -1300,29 +1294,29 @@ http.route({
     const closed = await feedbackGate(request, true);
     if (closed) return closed;
     const [, , reportId, operation, ...extra] = pathParts(request);
-    if (!reportId || extra.length) return json(404, { error: "not_found" });
+    if (!reportId || extra.length) return errorResponse(404, "not_found");
     if (operation === "defer") {
       const failureStage = (await readJson(request))?.failureStage;
       if (failureStage !== undefined && !isReportFailureStage(failureStage)) {
-        return json(400, { error: "invalid_failure_stage" });
+        return errorResponse(400, "invalid_failure_stage");
       }
       const found = await ctx.runMutation(internal.feedback.deferDelivery, { reportId, failureStage });
-      return found ? new Response(null, { status: 204 }) : json(404, { error: "not_found" });
+      return found ? new Response(null, { status: 204 }) : errorResponse(404, "not_found");
     }
-    if (operation !== "ack") return json(404, { error: "not_found" });
+    if (operation !== "ack") return errorResponse(404, "not_found");
     const body = await readJson(request);
     const ticketKey = body?.ticketKey;
     if (!body || Object.keys(body).length !== 1 || typeof ticketKey !== "string" || !ticketKeyPattern.test(ticketKey)) {
-      return json(400, { error: "invalid_ticket_key" });
+      return errorResponse(400, "invalid_ticket_key");
     }
     const result = await ctx.runMutation(internal.feedback.acknowledge, { reportId, ticketKey, now: Date.now() });
     switch (result.status) {
       case "delivered":
         return json(200, { reportId, ticketKey, status: "delivered" });
       case "not_found":
-        return json(404, { error: "not_found" });
+        return errorResponse(404, "not_found");
       case "ticket_key_conflict":
-        return json(409, { error: "ticket_key_conflict" });
+        return errorResponse(409, "ticket_key_conflict");
     }
   }),
 });

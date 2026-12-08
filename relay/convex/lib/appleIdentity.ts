@@ -1,4 +1,4 @@
-import { bytesToBase64Url, timingSafeEqual } from "./crypto";
+import { base64UrlToBytes, bytesToBase64Url, timingSafeEqual } from "./crypto";
 
 interface AppleJwk extends JsonWebKey {
   kid?: string;
@@ -7,23 +7,16 @@ interface AppleJwk extends JsonWebKey {
 
 interface AppleIdentityClaims {
   iss: string;
-  aud: string | string[];
+  aud: string[];
   sub: string;
   exp: number;
   iat?: number;
   nonce: string;
 }
 
-function decodeSegment(segment: string): Uint8Array {
-  const normalized = segment.replace(/-/gu, "+").replace(/_/gu, "/");
-  const padded = normalized + "=".repeat((4 - normalized.length % 4) % 4);
-  const binary = atob(padded);
-  return Uint8Array.from(binary, (character) => character.charCodeAt(0));
-}
-
 function parseJsonSegment(value: string): Record<string, unknown> | null {
   try {
-    const parsed = JSON.parse(new TextDecoder().decode(decodeSegment(value))) as unknown;
+    const parsed = JSON.parse(new TextDecoder().decode(base64UrlToBytes(value))) as unknown;
     return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)
       ? parsed as Record<string, unknown>
       : null;
@@ -74,8 +67,7 @@ export async function verifyAppleIdentityToken(input: {
   }
   const claims = parseClaims(rawClaims);
   if (!claims) return null;
-  const audiences = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
-  if (!audiences.some((audience) => input.audiences.includes(audience))) return null;
+  if (!claims.aud.some((audience) => input.audiences.includes(audience))) return null;
   if (claims.exp <= input.nowSeconds) return null;
   if (claims.iat !== undefined && claims.iat > input.nowSeconds + 5 * 60) return null;
   if (!timingSafeEqual(claims.nonce, input.nonce)) return null;
@@ -93,7 +85,7 @@ export async function verifyAppleIdentityToken(input: {
     const valid = await crypto.subtle.verify(
       "RSASSA-PKCS1-v1_5",
       key,
-      decodeSegment(encodedSignature).buffer as ArrayBuffer,
+      base64UrlToBytes(encodedSignature).buffer as ArrayBuffer,
       new TextEncoder().encode(`${encodedHeader}.${encodedClaims}`),
     );
     return valid ? claims : null;

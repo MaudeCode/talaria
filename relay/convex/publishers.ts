@@ -4,7 +4,7 @@ import { recordCompletion, retainedStates } from "./completions";
 import { internal } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
 import { internalMutation, internalQuery, type MutationCtx } from "./_generated/server";
-import { visiblePublisherStates } from "./lib/publisherVisibility";
+import { findPublisher, visiblePublisherStates } from "./lib/publisherVisibility";
 import { deviceRelaySession, scopedState, scopedStates, sessionScopes } from "./lib/publisherScopes";
 import { activityPhase, isCurrentActivityState, isTerminalPhase, type SessionPhase } from "./lib/model";
 import {
@@ -158,10 +158,7 @@ export async function authorizePublisherMutation(
   },
 ): Promise<{ label: string } | null | "replay"> {
   const [publisher, key, nonce] = await Promise.all([
-    ctx.db.query("publishers")
-      .withIndex("by_version_and_owner_user_id_and_publisher_id", (query) =>
-        query.eq("version", 2).eq("ownerUserId", args.publisherOwnerUserId).eq("publisherId", args.publisherId),
-      ).unique(),
+    findPublisher(ctx, args.publisherOwnerUserId, args.publisherId),
     ctx.db.query("publisherKeys")
       .withIndex("by_version_and_key_id", (query) =>
         query.eq("version", 2).eq("keyId", args.keyId),

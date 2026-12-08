@@ -2,8 +2,9 @@ import { v } from "convex/values";
 
 import { internal } from "./_generated/api";
 import { internalMutation, internalQuery } from "./_generated/server";
+import { activeDevice, findDevice } from "./lib/lookups";
 import { grantAllowsSession, removeGrantSession, scopedStates } from "./lib/publisherScopes";
-import { publisherForGrant } from "./lib/publisherVisibility";
+import { findPublisher, publisherForGrant } from "./lib/publisherVisibility";
 
 const MAX_PUBLISHERS = 500;
 
@@ -21,13 +22,8 @@ export const listForDevice = internalQuery({
     v.array(subscriptionValidator),
   ),
   handler: async (ctx, args) => {
-    const device = await ctx.db
-      .query("devices")
-      .withIndex("by_user_id_and_device_id", (query) =>
-        query.eq("userId", args.userId).eq("deviceId", args.deviceId),
-      )
-      .unique();
-    if (!device || device.revokedAt !== undefined) return null;
+    const device = await activeDevice(ctx, args.userId, args.deviceId);
+    if (!device) return null;
     const [grants, exclusions, ownedPublishers] = await Promise.all([
       ctx.db
         .query("publisherGrants")
@@ -72,13 +68,7 @@ export const excludedPublisherIds = internalQuery({
   args: { userId: v.string(), deviceId: v.string() },
   returns: v.union(v.null(), v.array(v.string())),
   handler: async (ctx, args) => {
-    const device = await ctx.db
-      .query("devices")
-      .withIndex("by_user_id_and_device_id", (query) =>
-        query.eq("userId", args.userId).eq("deviceId", args.deviceId),
-      )
-      .unique();
-    if (!device || device.revokedAt !== undefined) return null;
+    if (!await activeDevice(ctx, args.userId, args.deviceId)) return null;
     const exclusions = await ctx.db
       .query("devicePublisherExclusions")
       .withIndex("by_user_id_and_device_id_and_publisher_id", (query) =>
@@ -101,12 +91,7 @@ export const setForDevice = internalMutation({
   returns: v.object({ ok: v.boolean(), reason: v.optional(v.string()) }),
   handler: async (ctx, args) => {
     const [device, grants, exclusion] = await Promise.all([
-      ctx.db
-        .query("devices")
-        .withIndex("by_user_id_and_device_id", (query) =>
-          query.eq("userId", args.userId).eq("deviceId", args.deviceId),
-        )
-        .unique(),
+      findDevice(ctx, args.userId, args.deviceId),
       ctx.db.query("publisherGrants").withIndex("by_user_id_and_publisher_id", (q) =>
         q.eq("userId", args.userId).eq("publisherId", args.publisherId)).take(MAX_PUBLISHERS),
       ctx.db
@@ -200,10 +185,7 @@ export const revokePublisherKeys = internalMutation({
   args: { userId: v.string(), publisherId: v.string(), now: v.number() },
   returns: v.object({ ok: v.boolean() }),
   handler: async (ctx, args) => {
-    const publisher = await ctx.db.query("publishers")
-      .withIndex("by_version_and_owner_user_id_and_publisher_id", (query) =>
-        query.eq("version", 2).eq("ownerUserId", args.userId).eq("publisherId", args.publisherId),
-      ).unique();
+    const publisher = await findPublisher(ctx, args.userId, args.publisherId);
     if (!publisher) return { ok: false };
     if (publisher.enabled) {
       await ctx.db.patch(publisher._id, { enabled: false, keysRevokedAt: args.now, updatedAt: args.now });

@@ -1,5 +1,6 @@
 import type { Doc } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
+import { findDevice } from "./lookups";
 
 type ReadCtx = QueryCtx | MutationCtx;
 type Grant = Doc<"publisherGrants">;
@@ -51,8 +52,7 @@ export function scopedState(ctx: ReadCtx, userId: string, { publisherId, scopeId
 
 export async function deviceRelaySession(ctx: ReadCtx, userId: string, deviceId?: string, sessionId?: string) {
   if (!deviceId || !sessionId) return undefined;
-  const device = await ctx.db.query("devices")
-    .withIndex("by_user_id_and_device_id", (q) => q.eq("userId", userId).eq("deviceId", deviceId)).unique();
+  const device = await findDevice(ctx, userId, deviceId);
   return device?.sessionId === sessionId && device.revokedAt === undefined && (device.sessionExpiresAt ?? 0) > Date.now()
     ? sessionId : undefined;
 }

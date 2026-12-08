@@ -2,6 +2,7 @@ import { v } from "convex/values";
 
 import { internalMutation, internalQuery, type MutationCtx } from "./_generated/server";
 import { revokeDeviceRegistration } from "./devices";
+import { activeUser } from "./lib/lookups";
 
 export async function revokeDevicesForSession(
   ctx: MutationCtx,
@@ -191,11 +192,7 @@ export const getSession = internalQuery({
       .withIndex("by_token_hash", (query) => query.eq("tokenHash", args.tokenHash))
       .unique();
     if (!session || session.revokedAt !== undefined || session.expiresAt <= args.now) return null;
-    const user = await ctx.db
-      .query("relayUsers")
-      .withIndex("by_user_id", (query) => query.eq("userId", session.userId))
-      .unique();
-    if (!user || user.disabledAt !== undefined) return null;
+    if (!await activeUser(ctx, session.userId)) return null;
     return { userId: session.userId, sessionId: session.sessionId, expiresAt: session.expiresAt };
   },
 });
