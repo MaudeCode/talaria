@@ -315,6 +315,8 @@ public struct KanbanBoardRequest: Equatable, Sendable {
     public var includeArchived: Bool
     public var onlyMine: Bool
     public var since: Int?
+    /// The server matches cards' id, title, body, assignee and tenant (TAL-567).
+    public var search: String?
 
     public init(
         board: String,
@@ -322,7 +324,8 @@ public struct KanbanBoardRequest: Equatable, Sendable {
         assignee: String? = nil,
         includeArchived: Bool = false,
         onlyMine: Bool = false,
-        since: Int? = nil
+        since: Int? = nil,
+        search: String? = nil
     ) {
         self.board = board
         self.tenant = tenant
@@ -330,6 +333,7 @@ public struct KanbanBoardRequest: Equatable, Sendable {
         self.includeArchived = includeArchived
         self.onlyMine = onlyMine
         self.since = since
+        self.search = search
     }
 
     var queryItems: [URLQueryItem] {
@@ -348,6 +352,9 @@ public struct KanbanBoardRequest: Equatable, Sendable {
         }
         if let since {
             items.append(URLQueryItem(name: "since", value: String(since)))
+        }
+        if let search, !search.isEmpty {
+            items.append(URLQueryItem(name: "search", value: search))
         }
         return items
     }

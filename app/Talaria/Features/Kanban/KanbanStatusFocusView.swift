@@ -70,6 +70,11 @@ struct KanbanStatusFocusView: View {
         .navigationTitle(String(localized: "Kanban"))
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $model.searchText, prompt: Text("Search Cards"))
+        .task(id: model.searchText) {
+            // The server matches the search; wait for a pause in typing before rereading the Board.
+            do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
+            await model.applySearch()
+        }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { barWidth = $0 }
         .onToolbarVerticalEdgeChange { hasVerticalBar = $0 }
         .toolbar { toolbarContent }

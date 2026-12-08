@@ -42,6 +42,8 @@ public final class KanbanFeatureState {
     public private(set) var selectedBoardSlug: String?
     public var selectedStatus = "triage"
     public var searchText = ""
+    /// The search the Board was last read with; the server matches it (TAL-2996).
+    private var appliedSearch: String?
     var selectedProfile: String?
     var selectedTenant: String?
     var includeArchived = false
@@ -299,7 +301,7 @@ public final class KanbanFeatureState {
     }
 
     public var visibleCards: [KanbanCard] {
-        searchMatchedCards.filter { $0.status?.rawValue == selectedStatus }
+        allCards.filter { $0.status?.rawValue == selectedStatus }
     }
 
     /// The Board is grouped into profile lanes when the server's saved view says so (TAL-2996).
@@ -340,7 +342,7 @@ public final class KanbanFeatureState {
     }
 
     public func statusCount(_ status: String) -> Int {
-        searchMatchedCards.count { $0.status?.rawValue == status }
+        allCards.count { $0.status?.rawValue == status }
     }
 
     /// A card is writable only when the server sent its card policy (TAL-557).
@@ -1188,8 +1190,17 @@ public final class KanbanFeatureState {
         await refreshBoard(usingCursor: false)
     }
 
+    /// Rereads the Board with the typed search; the cards shown stay until the server answers.
+    public func applySearch() async {
+        let query = normalizedOptional(searchText)
+        guard query != appliedSearch else { return }
+        appliedSearch = query
+        await refreshBoard(usingCursor: false)
+    }
+
     public func clearFilters() async {
         searchText = ""
+        appliedSearch = nil
         selectedProfile = nil
         selectedTenant = nil
         includeArchived = false
@@ -2107,16 +2118,6 @@ public final class KanbanFeatureState {
         return value?.isEmpty == false ? value : nil
     }
 
-    private var searchMatchedCards: [KanbanCard] {
-        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !query.isEmpty else { return allCards }
-        return allCards.filter { card in
-            [card.cardID, card.title, card.body, card.assignee, card.tenant]
-                .compactMap { $0?.lowercased() }
-                .contains { $0.contains(query) }
-        }
-    }
-
     @discardableResult
     private func refreshBoard(
         usingCursor: Bool,
@@ -2181,7 +2182,8 @@ public final class KanbanFeatureState {
             tenant: selectedTenant,
             assignee: selectedProfile,
             includeArchived: includeArchived,
-            onlyMine: onlyMine
+            onlyMine: onlyMine,
+            search: appliedSearch
         )
     }
 

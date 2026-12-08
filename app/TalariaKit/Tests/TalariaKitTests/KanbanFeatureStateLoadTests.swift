@@ -119,7 +119,7 @@ extension KanbanFeatureStateTests {
         XCTAssertFalse(state.isLoading)
     }
 
-    func testStatusSearchUnknownStatusAndClearFiltersUseLoadedBoardData() async {
+    func testStatusUnknownStatusAndClearFiltersUseLoadedBoardData() async {
         let state = KanbanFeatureState(
             server: URL(string: "https://example.test")!,
             defaults: defaults,
@@ -130,13 +130,9 @@ extension KanbanFeatureStateTests {
         XCTAssertEqual(Array(state.availableStatuses.prefix(6)), KanbanFeatureState.liveStatuses)
         XCTAssertTrue(state.availableStatuses.contains("future"))
         state.selectedStatus = "ready"
-        for query in ["CARD-1", "Status Focus", "markdown", "builder", "mobile"] {
-            state.searchText = query
-            XCTAssertEqual(state.visibleCards.map(\.cardID), ["CARD-1"], query)
-        }
+        XCTAssertEqual(state.visibleCards.map(\.cardID), ["CARD-1"])
 
         state.searchText = "missing"
-        XCTAssertTrue(state.visibleCards.isEmpty)
         await state.applyFilters(profile: "builder", tenant: "mobile", includeArchived: true, onlyMine: false)
         XCTAssertTrue(state.hasActiveFilters)
         await state.clearFilters()

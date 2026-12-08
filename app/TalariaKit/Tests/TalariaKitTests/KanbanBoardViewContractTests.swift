@@ -67,6 +67,26 @@ extension KanbanFeatureStateTests {
         XCTAssertEqual(writes, [false, true])
     }
 
+    func testSearchAsksTheServerAndKeepsTheCardsUntilItAnswers() async throws {
+        continueAfterFailure = false
+        let (state, client) = try await loadedBoardViewState()
+        state.selectedStatus = "todo"
+
+        state.searchText = " t_1 "
+        XCTAssertEqual(state.visibleCards.map(\.cardID), ["t_1", "t_2"], "Typing alone never filters on the device")
+
+        await client.holdNextWrite()
+        let search = Task { await state.applySearch() }
+        await client.waitForHeldWrite()
+        let request = await client.boardRequests.last
+        XCTAssertEqual(request?.search, "t_1")
+        XCTAssertEqual(state.visibleCards.map(\.cardID), ["t_1", "t_2"], "The cards stay until the server answers")
+        await client.releaseHeldWrite()
+        await search.value
+        XCTAssertEqual(state.visibleCards.map(\.cardID), ["t_1"])
+        XCTAssertEqual(state.statusCount("ready"), 0, "Counts follow the server's matches")
+    }
+
     private func loadedBoardViewState() async throws -> (KanbanFeatureState, BoardViewClient) {
         let fixture = try XCTUnwrap(JSONSerialization.jsonObject(with: sharedContractFixture("kanban-board-view")) as? [String: [String: Any]])
         let client = BoardViewClient(
@@ -85,6 +105,7 @@ private actor BoardViewClient: KanbanDataClient {
     private let board: Data
     private var laneByProfile = true
     private(set) var laneWrites: [Bool] = []
+    private(set) var boardRequests: [KanbanBoardRequest] = []
     private var holdsWrite = false
     private var refusesWrite = false
     private var heldWrite: CheckedContinuation<Void, Never>?
@@ -100,10 +121,21 @@ private actor BoardViewClient: KanbanDataClient {
     func kanbanStats(board: String) -> KanbanStats { KanbanFixtures.stats }
     func kanbanAssignees(board: String) -> KanbanAssigneeHistory { KanbanFixtures.history }
 
-    func kanbanBoard(_ request: KanbanBoardRequest) throws -> KanbanBoardSnapshot {
+    func kanbanBoard(_ request: KanbanBoardRequest) async throws -> KanbanBoardSnapshot {
+        boardRequests.append(request)
+        await holdIfAsked()
         var view = try XCTUnwrap(JSONSerialization.jsonObject(with: board) as? [String: Any])
         view["lane_by_profile"] = laneByProfile
         if !laneByProfile { view["lanes"] = nil }
+        if let search = request.search {
+            // The server's own matching is pinned by its TAL-567 test; this stand-in matches card ids only.
+            let columns = try XCTUnwrap(view["columns"] as? [[String: Any]])
+            view["columns"] = columns.map { column in
+                var column = column
+                column["tasks"] = (column["tasks"] as? [[String: Any]] ?? []).filter { ($0["id"] as? String) == search }
+                return column
+            }
+        }
         return try decode(JSONSerialization.data(withJSONObject: view))
     }
 

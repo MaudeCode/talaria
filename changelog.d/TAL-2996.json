@@ -1,0 +1,20 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Kanban offers Archive only for boards that can be archived, and the Group by Profile switch now saves and shows the same lanes as the web app.",
+      "highlight": false,
+      "components": [
+        "app"
+      ]
+    },
+    {
+      "category": "Fixed",
+      "summary": "Kanban search finds the same cards as the web app and keeps the board visible while it searches.",
+      "highlight": false,
+      "components": [
+        "app"
+      ]
+    }
+  ]
+}
