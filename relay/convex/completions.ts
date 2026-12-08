@@ -1,5 +1,6 @@
 import { v } from "convex/values";
 import { isPublisherStateVisible, publisherForGrant } from "./lib/publisherVisibility";
+import { findDevice, isSignedIn } from "./lib/lookups";
 import { grantAllowsSession } from "./lib/publisherScopes";
 import { paginationOptsValidator } from "convex/server";
 import { internal } from "./_generated/api";
@@ -80,9 +81,8 @@ export async function retainedStates(ctx: QueryCtx | MutationCtx, userId: string
 }
 
 async function deviceExclusions(ctx: QueryCtx | MutationCtx, userId: string, deviceId: string, relaySessionId?: string) {
-  const device = await ctx.db.query("devices")
-    .withIndex("by_user_id_and_device_id", (q) => q.eq("userId", userId).eq("deviceId", deviceId)).unique();
-  if (!device || device.revokedAt !== undefined || (device.sessionExpiresAt ?? Infinity) <= Date.now()) return null;
+  const device = await findDevice(ctx, userId, deviceId);
+  if (!device || !isSignedIn(device, Date.now())) return null;
   const excluded = await ctx.db.query("devicePublisherExclusions")
     .withIndex("by_user_id_and_device_id_and_publisher_id", (q) => q.eq("userId", userId).eq("deviceId", deviceId))
     .take(1_001);

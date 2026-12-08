@@ -1,0 +1,1 @@
+{"skip": "Relay refactor only: shared device, publisher, user and activity lookups, one request parser and error response, and one table of prune categories; HTTP statuses, error codes and stored data are unchanged."}

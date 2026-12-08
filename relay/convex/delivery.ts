@@ -3,6 +3,7 @@ import { v, type Infer } from "convex/values";
 import { retainedStates } from "./completions";
 import { grantsForProfile } from "./publishers";
 import { sha256 } from "./lib/crypto";
+import { findActivity, findDevice, isSignedIn } from "./lib/lookups";
 import { isPublisherStateVisible, publisherForGrant, visiblePublisherStates } from "./lib/publisherVisibility";
 import { grantAllowsSession, grantForScope, scopedState, sessionScopes } from "./lib/publisherScopes";
 import { activityPhase, isCurrentActivityState, isTerminalPhase } from "./lib/model";
@@ -128,6 +129,29 @@ async function excludedPublisherIds(
   return new Set(exclusions.map((item) => item.publisherId));
 }
 
+/** The states an activity shows: every one for the aggregate card, else its own session (and run, when known). */
+function statesForActivity(activity: Doc<"liveActivities">, states: SessionState[]) {
+  return activity.mode === "all_running" ? states : states.filter((state) =>
+    state.publisherId === activity.publisherId && state.sessionId === activity.sessionId
+      && (activity.streamId === undefined || state.streamId === activity.streamId));
+}
+
+/** The 100 most recently updated registrations of a user. */
+function recentDevices(ctx: MutationCtx, userId: string) {
+  return ctx.db.query("devices")
+    .withIndex("by_user_id_and_updated_at", (query) => query.eq("userId", userId))
+    .order("desc")
+    .take(100);
+}
+
+/** Whether a job with this fingerprint was ever queued for the device, whatever its status. */
+async function hasJob(ctx: MutationCtx, userId: string, deviceId: string, stateFingerprint: string) {
+  return await ctx.db.query("deliveryJobs")
+    .withIndex("by_user_id_and_device_id_and_state_fingerprint_and_status", (query) =>
+      query.eq("userId", userId).eq("deviceId", deviceId).eq("stateFingerprint", stateFingerprint))
+    .first() !== null;
+}
+
 function pendingJobs(
   ctx: MutationCtx,
   { userId, deviceId, activityId, stateFingerprint }: Pick<Doc<"deliveryJobs">, "userId" | "deviceId" | "activityId" | "stateFingerprint">,
@@ -145,9 +169,7 @@ type PushableDevice = Doc<"devices"> & Required<Pick<Doc<"devices">, "pushToken"
 
 // A signed-in device APNs can reach through its push token.
 function receivesPushes(device: Doc<"devices">, now: number): device is PushableDevice {
-  return device.revokedAt === undefined
-    && (device.sessionExpiresAt === undefined || device.sessionExpiresAt > now)
-    && !!device.pushToken && !!device.bundleId && !!device.apsEnvironment;
+  return isSignedIn(device, now) && !!device.pushToken && !!device.bundleId && !!device.apsEnvironment;
 }
 
 function receivesNotifications(device: Doc<"devices">, now: number): device is PushableDevice {
@@ -322,22 +344,11 @@ export const enqueueSessionStarted = internalMutation({
     const grants = await grantsForProfile(ctx, args.publisherOwnerUserId, args.publisherId, args.profileId);
     for (const grant of grants) {
       const { userId } = grant;
-      const devices = await ctx.db
-        .query("devices")
-        .withIndex("by_user_id_and_updated_at", (query) => query.eq("userId", userId))
-        .order("desc")
-        .take(100);
-      for (const device of devices) {
+      for (const device of await recentDevices(ctx, userId)) {
         if (!receivesPushes(device, now) || !grantAllowsSession(grant, device.sessionId)
           || (await excludedPublisherIds(ctx, userId, device.deviceId)).has(args.publisherId)) continue;
         const stateFingerprint = `background:started:${JSON.stringify([args.publisherId, args.profileId, args.eventId])}:${device.deviceId}`;
-        const existing = await ctx.db
-          .query("deliveryJobs")
-          .withIndex("by_user_id_and_device_id_and_state_fingerprint_and_status", (query) =>
-            query.eq("userId", userId).eq("deviceId", device.deviceId).eq("stateFingerprint", stateFingerprint),
-          )
-          .first();
-        if (existing) continue;
+        if (await hasJob(ctx, userId, device.deviceId, stateFingerprint)) continue;
         await enqueueJob(ctx, {
           userId,
           deviceId: device.deviceId,
@@ -382,12 +393,7 @@ export const enqueueServerNotice = internalMutation({
     const target = args.noticeId.startsWith("update_available:webui:") ? "webui"
       : args.noticeId.startsWith("update_available:agent:") ? "agent" : null;
     const receivedAt = args.receivedAt ?? now;
-    const devices = await ctx.db
-      .query("devices")
-      .withIndex("by_user_id_and_updated_at", (query) => query.eq("userId", userId))
-      .order("desc")
-      .take(100);
-    for (const device of devices) {
+    for (const device of await recentDevices(ctx, userId)) {
       if (!receivesNotifications(device, now) || !grantAllowsSession(grant, device.sessionId) || !serverNoticeAllowed(device.preferences, true)) continue;
       if ((await excludedPublisherIds(ctx, userId, device.deviceId)).has(args.publisherId)) continue;
       const receipt = target === null ? null : await ctx.db.query("serverNoticeReceipts")
@@ -396,13 +402,7 @@ export const enqueueServerNotice = internalMutation({
         ).unique();
       if (receipt && (receipt.noticeId === args.noticeId || receipt.receivedAt > receivedAt)) continue;
       const stateFingerprint = `notification:server:${JSON.stringify([args.publisherId, args.noticeId])}:${device.deviceId}`;
-      const existing = await ctx.db
-        .query("deliveryJobs")
-        .withIndex("by_user_id_and_device_id_and_state_fingerprint_and_status", (query) =>
-          query.eq("userId", userId).eq("deviceId", device.deviceId).eq("stateFingerprint", stateFingerprint),
-        )
-        .first();
-      if (existing) continue;
+      if (await hasJob(ctx, userId, device.deviceId, stateFingerprint)) continue;
       await enqueueJob(ctx, {
         userId,
         deviceId: device.deviceId,
@@ -459,11 +459,7 @@ export const recompute = internalMutation({
           query.eq("userId", args.userId).eq("mode", "all_running").eq("endedAt", undefined),
         )
         .take(100),
-      ctx.db
-        .query("devices")
-        .withIndex("by_user_id_and_updated_at", (query) => query.eq("userId", args.userId))
-        .order("desc")
-        .take(100),
+      recentDevices(ctx, args.userId),
       ctx.db
         .query("devicePublisherExclusions")
         .withIndex("by_user_id_and_device_id_and_publisher_id", (query) =>
@@ -568,8 +564,7 @@ export const recompute = internalMutation({
         await ctx.db.patch(device._id, { pushToStartDeferredAt: undefined, updatedAt: now });
       }
       if (
-        device.revokedAt !== undefined ||
-        (device.sessionExpiresAt !== undefined && device.sessionExpiresAt <= now) ||
+        !isSignedIn(device, now) ||
         !device.bundleId ||
         !device.apsEnvironment ||
         !device.preferences.liveActivitiesEnabled ||
@@ -609,8 +604,7 @@ export const recompute = internalMutation({
       const device = devicesById.get(activity.deviceId);
       if (
         !device ||
-        device.revokedAt !== undefined ||
-        (device.sessionExpiresAt !== undefined && device.sessionExpiresAt <= now) ||
+        !isSignedIn(device, now) ||
         !device.bundleId ||
         !device.apsEnvironment ||
         !device.preferences.liveActivitiesEnabled
@@ -620,13 +614,7 @@ export const recompute = internalMutation({
       const allowsActivityState = (state: SessionState) =>
         allowsState(device, state) && (state.scopeId === undefined || activity.relaySessionId === device.sessionId);
       const deviceStates = states.filter(allowsActivityState);
-      const activityStates = activity.mode === "all_running"
-        ? deviceStates
-        : deviceStates.filter(
-            (state) =>
-              state.publisherId === activity.publisherId && state.sessionId === activity.sessionId
-                && (activity.streamId === undefined || state.streamId === activity.streamId),
-          );
+      const activityStates = statesForActivity(activity, deviceStates);
       const nextAggregate = makeAggregate(activityStates, now, true);
       const activityChanged = changed.filter(
         ({ state }) => allowsActivityState(state),
@@ -848,18 +836,8 @@ export const claimJob = internalMutation({
     let request = job.request;
     const activityId = job.activityId;
     const [device, activity] = await Promise.all([
-      ctx.db
-        .query("devices")
-        .withIndex("by_user_id_and_device_id", (query) =>
-          query.eq("userId", job.userId).eq("deviceId", job.deviceId),
-        )
-        .unique(),
-      activityId ? ctx.db
-        .query("liveActivities")
-        .withIndex("by_user_id_and_device_id_and_activity_id", (query) =>
-          query.eq("userId", job.userId).eq("deviceId", job.deviceId).eq("activityId", activityId),
-        )
-        .unique() : null,
+      findDevice(ctx, job.userId, job.deviceId),
+      activityId ? findActivity(ctx, job.userId, job.deviceId, activityId) : null,
     ]);
     if (activityId) {
       const isDisplacementEnd = job.kind === "live_activity_end"
@@ -869,8 +847,7 @@ export const claimJob = internalMutation({
         (isDisplacementEnd ? activity.endedAt === undefined : activity.endedAt !== undefined) ||
         activity.activityPushToken !== job.expectedToken ||
         !device ||
-        device.revokedAt !== undefined ||
-        (device.sessionExpiresAt !== undefined && device.sessionExpiresAt <= args.now) ||
+        !isSignedIn(device, args.now) ||
         (job.kind === "live_activity_update" && !device.preferences.liveActivitiesEnabled)
       ) {
         await ctx.db.patch(job._id, { status: "stale", updatedAt: args.now });
@@ -879,13 +856,7 @@ export const claimJob = internalMutation({
       const states = await currentStates(ctx, job.userId, args.now);
       const excluded = await excludedPublisherIds(ctx, job.userId, job.deviceId);
       const deviceStates = await visibleToDevice(ctx, device, states, excluded, activity);
-      const activityStates = activity.mode === "all_running"
-        ? deviceStates
-        : deviceStates.filter(
-            (state) =>
-              state.publisherId === activity.publisherId && state.sessionId === activity.sessionId
-                && (activity.streamId === undefined || state.streamId === activity.streamId),
-          );
+      const activityStates = statesForActivity(activity, deviceStates);
       const currentAggregate = makeAggregate(activityStates, args.now, true);
       const stateIsCurrent =
         isDisplacementEnd
@@ -924,8 +895,7 @@ export const claimJob = internalMutation({
         && device?.preferences.liveActivitiesEnabled !== true;
       if (
         !device ||
-        device.revokedAt !== undefined ||
-        (device.sessionExpiresAt !== undefined && device.sessionExpiresAt <= args.now) ||
+        !isSignedIn(device, args.now) ||
         expectedDeviceToken !== job.expectedToken ||
         liveActivitiesDisabled ||
         ((job.kind === "notification" || job.kind === "badge") && !device.preferences.notificationsEnabled)
@@ -1062,13 +1032,7 @@ export const markDelivered = internalMutation({
       updatedAt: args.now,
     });
     if (job.activityId) {
-      const activityId = job.activityId;
-      const activity = await ctx.db
-        .query("liveActivities")
-        .withIndex("by_user_id_and_device_id_and_activity_id", (query) =>
-          query.eq("userId", job.userId).eq("deviceId", job.deviceId).eq("activityId", activityId),
-        )
-        .unique();
+      const activity = await findActivity(ctx, job.userId, job.deviceId, job.activityId);
       if (activity && activity.activityPushToken === job.expectedToken) {
         await ctx.db.patch(activity._id, {
           lastAggregate: job.aggregate,
@@ -1105,23 +1069,12 @@ export const markPermanentFailure = internalMutation({
     });
     if (!args.invalidateToken) return null;
     if (job.activityId) {
-      const activityId = job.activityId;
-      const activity = await ctx.db
-        .query("liveActivities")
-        .withIndex("by_user_id_and_device_id_and_activity_id", (query) =>
-          query.eq("userId", job.userId).eq("deviceId", job.deviceId).eq("activityId", activityId),
-        )
-        .unique();
+      const activity = await findActivity(ctx, job.userId, job.deviceId, job.activityId);
       if (activity?.activityPushToken === job.expectedToken) {
         await ctx.db.patch(activity._id, { endedAt: args.now, updatedAt: args.now });
       }
     } else {
-      const device = await ctx.db
-        .query("devices")
-        .withIndex("by_user_id_and_device_id", (query) =>
-          query.eq("userId", job.userId).eq("deviceId", job.deviceId),
-        )
-        .unique();
+      const device = await findDevice(ctx, job.userId, job.deviceId);
       if (job.kind === "live_activity_start" && device?.pushToStartToken === job.expectedToken) {
         await ctx.db.patch(device._id, {
           pushToStartToken: undefined,

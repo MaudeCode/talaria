@@ -32,116 +32,60 @@ async function orphanedCompletionsPage(ctx: MutationCtx): Promise<Doc<"completio
   return orphans;
 }
 
+/** Each expiration category's eligible rows, oldest first by its index. */
+function pruneCategories(ctx: MutationCtx, now: number) {
+  const oldJobCutoff = now - 7 * 24 * 60 * 60 * 1_000;
+  const retiredCutoff = now - 30 * 24 * 60 * 60 * 1_000;
+  const jobs = (status: "done" | "dead" | "stale") => ctx.db.query("deliveryJobs")
+    .withIndex("by_status_and_updated_at", (query) => query.eq("status", status).lt("updatedAt", oldJobCutoff));
+  return {
+    nonces: ctx.db.query("publisherNonces").withIndex("by_expires_at", (query) => query.lt("expiresAt", now)),
+    userSessions: ctx.db.query("userSessions").withIndex("by_expires_at", (query) => query.lt("expiresAt", now)),
+    appleTokens: ctx.db.query("appleIdentityTokens").withIndex("by_expires_at", (query) => query.lt("expiresAt", now)),
+    invitations: ctx.db.query("publisherInvitations").withIndex("by_expires_at", (query) => query.lt("expiresAt", now)),
+    sessions: ctx.db.query("sessionStates").withIndex("by_expires_at", (query) => query.lt("expiresAt", now)),
+    expiredActivities: ctx.db.query("sessionStates")
+      .withIndex("by_activity_expires_at", (query) => query.gt("activityExpiresAt", 0).lt("activityExpiresAt", now)),
+    doneJobs: jobs("done"),
+    deadJobs: jobs("dead"),
+    staleJobs: jobs("stale"),
+    keys: ctx.db.query("publisherKeys")
+      .withIndex("by_revoked_at", (query) => query.gt("revokedAt", 0).lt("revokedAt", retiredCutoff)),
+    pendingKeys: ctx.db.query("publisherKeys")
+      .withIndex("by_activated_at_and_created_at", (query) => query.eq("activatedAt", undefined).lt("createdAt", retiredCutoff)),
+    devices: ctx.db.query("devices")
+      .withIndex("by_revoked_at", (query) => query.gt("revokedAt", 0).lt("revokedAt", retiredCutoff)),
+    activities: ctx.db.query("liveActivities")
+      .withIndex("by_ended_at", (query) => query.gt("endedAt", 0).lt("endedAt", oldJobCutoff)),
+    acknowledgedCompletions: ctx.db.query("completions")
+      .withIndex("by_acknowledged", (query) => query.eq("acknowledged", true).lt("_creationTime", oldJobCutoff)),
+    // A completion no device acknowledged still holds its session title; it expires after 30 days.
+    unacknowledgedCompletions: ctx.db.query("completions")
+      .withIndex("by_acknowledged", (query) => query.eq("acknowledged", false).lt("_creationTime", retiredCutoff)),
+    deliveredFeedback: ctx.db.query("feedbackReports")
+      .withIndex("by_status_and_delivered_at", (query) => query.eq("status", "delivered").lt("deliveredAt", oldJobCutoff)),
+    pendingFeedback: ctx.db.query("feedbackReports")
+      .withIndex("by_status_and_created_at", (query) => query.eq("status", "pending").lt("createdAt", retiredCutoff)),
+    staleAttachments: ctx.db.query("feedbackAttachments")
+      .withIndex("by_status_and_created_at", (query) => query.eq("status", "stored").lt("createdAt", oldJobCutoff)),
+    rateLimits: ctx.db.query("authRateLimits")
+      .withIndex("by_window_started_at", (query) => query.lt("windowStartedAt", now - longestBudgetWindowMs)),
+  };
+}
+
+type Batches<T> = { [K in keyof T]: T[K] extends { take(count: number): Promise<infer Rows> } ? Rows : never };
+
+async function takeBatches<T extends Record<string, { take(count: number): Promise<unknown> }>>(queries: T): Promise<Batches<T>> {
+  return Object.fromEntries(await Promise.all(Object.entries(queries)
+    .map(async ([name, query]) => [name, await query.take(batchSize)] as const))) as Batches<T>;
+}
+
 /** Deletes one bounded batch per expiration category; `full` means some category may still hold eligible rows. */
 async function prunePass(ctx: MutationCtx) {
   const now = Date.now();
-  const oldJobCutoff = now - 7 * 24 * 60 * 60 * 1_000;
-  const retiredCutoff = now - 30 * 24 * 60 * 60 * 1_000;
-  const [nonces, userSessions, appleTokens, invitations, sessions, expiredActivities, doneJobs, keys, pendingKeys, devices, activities, deadJobs, staleJobs, acknowledgedCompletions, unacknowledgedCompletions, deliveredFeedback, pendingFeedback, staleAttachments, rateLimits] = await Promise.all([
-    ctx.db
-      .query("publisherNonces")
-      .withIndex("by_expires_at", (query) => query.lt("expiresAt", now))
-      .take(batchSize),
-    ctx.db
-      .query("userSessions")
-      .withIndex("by_expires_at", (query) => query.lt("expiresAt", now))
-      .take(batchSize),
-    ctx.db
-      .query("appleIdentityTokens")
-      .withIndex("by_expires_at", (query) => query.lt("expiresAt", now))
-      .take(batchSize),
-    ctx.db
-      .query("publisherInvitations")
-      .withIndex("by_expires_at", (query) => query.lt("expiresAt", now))
-      .take(batchSize),
-    ctx.db
-      .query("sessionStates")
-      .withIndex("by_expires_at", (query) => query.lt("expiresAt", now))
-      .take(batchSize),
-    ctx.db
-      .query("sessionStates")
-      .withIndex("by_activity_expires_at", (query) => query.gt("activityExpiresAt", 0).lt("activityExpiresAt", now))
-      .take(batchSize),
-    ctx.db
-      .query("deliveryJobs")
-      .withIndex("by_status_and_updated_at", (query) =>
-        query.eq("status", "done").lt("updatedAt", oldJobCutoff),
-      )
-      .take(batchSize),
-    ctx.db
-      .query("publisherKeys")
-      .withIndex("by_revoked_at", (query) =>
-        query.gt("revokedAt", 0).lt("revokedAt", retiredCutoff),
-      )
-      .take(batchSize),
-    ctx.db
-      .query("publisherKeys")
-      .withIndex("by_activated_at_and_created_at", (query) =>
-        query.eq("activatedAt", undefined).lt("createdAt", retiredCutoff),
-      )
-      .take(batchSize),
-    ctx.db
-      .query("devices")
-      .withIndex("by_revoked_at", (query) =>
-        query.gt("revokedAt", 0).lt("revokedAt", retiredCutoff),
-      )
-      .take(batchSize),
-    ctx.db
-      .query("liveActivities")
-      .withIndex("by_ended_at", (query) =>
-        query.gt("endedAt", 0).lt("endedAt", oldJobCutoff),
-      )
-      .take(batchSize),
-    ctx.db
-      .query("deliveryJobs")
-      .withIndex("by_status_and_updated_at", (query) =>
-        query.eq("status", "dead").lt("updatedAt", oldJobCutoff),
-      )
-      .take(batchSize),
-    ctx.db
-      .query("deliveryJobs")
-      .withIndex("by_status_and_updated_at", (query) =>
-        query.eq("status", "stale").lt("updatedAt", oldJobCutoff),
-      )
-      .take(batchSize),
-    ctx.db
-      .query("completions")
-      .withIndex("by_acknowledged", (query) =>
-        query.eq("acknowledged", true).lt("_creationTime", oldJobCutoff),
-      )
-      .take(batchSize),
-    // A completion no device acknowledged still holds its session title; it expires after 30 days.
-    ctx.db
-      .query("completions")
-      .withIndex("by_acknowledged", (query) =>
-        query.eq("acknowledged", false).lt("_creationTime", retiredCutoff),
-      )
-      .take(batchSize),
-    ctx.db
-      .query("feedbackReports")
-      .withIndex("by_status_and_delivered_at", (query) =>
-        query.eq("status", "delivered").lt("deliveredAt", oldJobCutoff),
-      )
-      .take(batchSize),
-    ctx.db
-      .query("feedbackReports")
-      .withIndex("by_status_and_created_at", (query) =>
-        query.eq("status", "pending").lt("createdAt", retiredCutoff),
-      )
-      .take(batchSize),
-    ctx.db
-      .query("feedbackAttachments")
-      .withIndex("by_status_and_created_at", (query) =>
-        query.eq("status", "stored").lt("createdAt", oldJobCutoff),
-      )
-      .take(batchSize),
-    ctx.db
-      .query("authRateLimits")
-      .withIndex("by_window_started_at", (query) => query.lt("windowStartedAt", now - longestBudgetWindowMs))
-      .take(batchSize),
-  ]);
-  const full = [nonces, userSessions, appleTokens, invitations, sessions, expiredActivities, doneJobs, keys, pendingKeys, devices, activities, deadJobs, staleJobs, acknowledgedCompletions, unacknowledgedCompletions, deliveredFeedback, pendingFeedback, staleAttachments, rateLimits]
-    .some((rows) => rows.length === batchSize);
+  const batches = await takeBatches(pruneCategories(ctx, now));
+  const full = Object.values(batches).some((rows) => rows.length === batchSize);
+  const { expiredActivities, staleAttachments, userSessions, sessions, deliveredFeedback, pendingFeedback } = batches;
   let revokedDevices = 0;
   for (const state of expiredActivities) {
     await ctx.db.patch(state._id, { activityExpiresAt: undefined,
@@ -164,26 +108,9 @@ async function prunePass(ctx: MutationCtx) {
   for (const session of userSessions) {
     revokedDevices += await revokeDevicesForSession(ctx, session.userId, session.sessionId, now);
   }
-  const documents = [
-    ...nonces,
-    ...userSessions,
-    ...appleTokens,
-    ...invitations,
-    ...sessions,
-    ...doneJobs,
-    ...deadJobs,
-    ...staleJobs,
-    ...keys,
-    ...pendingKeys,
-    ...devices,
-    ...activities,
-    ...acknowledgedCompletions,
-    ...unacknowledgedCompletions,
-    ...deliveredFeedback,
-    ...pendingFeedback,
-    ...rateLimits,
-    ...(await orphanedCompletionsPage(ctx)),
-  ];
+  // Expired activities and stale attachments are rewritten above, not deleted.
+  const { expiredActivities: _patched, staleAttachments: _missing, ...deleted } = batches;
+  const documents = [...Object.values(deleted).flat(), ...(await orphanedCompletionsPage(ctx))];
   const uniqueDocuments = [...new Map(documents.map((document) => [document._id, document])).values()];
   for (const document of uniqueDocuments) await ctx.db.delete(document._id);
   const affectedUsers = new Set(

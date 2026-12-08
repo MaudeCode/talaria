@@ -4,7 +4,9 @@ import { internal } from "./_generated/api";
 import { internalMutation, internalQuery } from "./_generated/server";
 import type { MutationCtx } from "./_generated/server";
 import type { Doc } from "./_generated/dataModel";
+import { activeUser } from "./lib/lookups";
 import { grantForScope, removeGrantSession, scopedStates } from "./lib/publisherScopes";
+import { findPublisher } from "./lib/publisherVisibility";
 import { authorizePublisherMutation, publisherKeyRevokedAt } from "./publishers";
 
 /** Per Relay user, so one account cannot mint unbounded feedback budgets or registrations. */
@@ -16,6 +18,15 @@ async function liveSession(ctx: MutationCtx, userId: string, sessionId: string, 
   const session = await ctx.db.query("userSessions")
     .withIndex("by_user_id_and_session_id", (q) => q.eq("userId", userId).eq("sessionId", sessionId)).unique();
   return session !== null && session.revokedAt === undefined && session.expiresAt > now;
+}
+
+/** The unconsumed, unexpired invitation for this publisher, or the reason redemption is refused. */
+async function openInvitation(ctx: MutationCtx, tokenHash: string, publisherId: string, now: number) {
+  const invitation = await ctx.db.query("publisherInvitations")
+    .withIndex("by_token_hash", (query) => query.eq("tokenHash", tokenHash)).unique();
+  if (invitation?.publisherId !== publisherId) return { ok: false as const, reason: "invalid_invitation" };
+  if (invitation.consumedAt !== undefined || invitation.expiresAt <= now) return { ok: false as const, reason: "expired_invitation" };
+  return { ok: true as const, invitation };
 }
 
 async function prepareDeviceEnrollment(
@@ -78,11 +89,7 @@ export const createPublisherInvitation = internalMutation({
     v.object({ ok: v.literal(false), reason: v.union(v.literal("unauthorized"), v.literal("too_many_invitations")) }),
   ),
   handler: async (ctx, args) => {
-    const user = await ctx.db
-      .query("relayUsers")
-      .withIndex("by_user_id", (query) => query.eq("userId", args.userId))
-      .unique();
-    if (!user || user.disabledAt !== undefined) return { ok: false as const, reason: "unauthorized" as const };
+    if (!await activeUser(ctx, args.userId)) return { ok: false as const, reason: "unauthorized" as const };
     // ponytail: reads the user's invitations still inside their 10-minute window; the cap keeps that set small.
     const open = (await ctx.db.query("publisherInvitations")
       .withIndex("by_user_id_and_expires_at", (query) => query.eq("userId", args.userId).gt("expiresAt", args.now))
@@ -132,29 +139,13 @@ export const redeemPublisherInvitation = internalMutation({
     }),
   ),
   handler: async (ctx, args) => {
-    const invitation = await ctx.db
-      .query("publisherInvitations")
-      .withIndex("by_token_hash", (query) => query.eq("tokenHash", args.tokenHash))
-      .unique();
-    if (invitation?.publisherId !== args.publisherId) {
-      return { ok: false as const, reason: "invalid_invitation" };
-    }
-    if (invitation.consumedAt !== undefined || invitation.expiresAt <= args.now) {
-      return { ok: false as const, reason: "expired_invitation" };
-    }
-    const user = await ctx.db
-      .query("relayUsers")
-      .withIndex("by_user_id", (query) => query.eq("userId", invitation.userId))
-      .unique();
-    if (!user || user.disabledAt !== undefined) {
-      return { ok: false as const, reason: "unauthorized" };
-    }
+    const open = await openInvitation(ctx, args.tokenHash, args.publisherId, args.now);
+    if (!open.ok) return open;
+    const { invitation } = open;
+    if (!await activeUser(ctx, invitation.userId)) return { ok: false as const, reason: "unauthorized" };
 
     const [publisher, ownerGrant] = await Promise.all([
-      ctx.db.query("publishers")
-        .withIndex("by_version_and_owner_user_id_and_publisher_id", (query) =>
-          query.eq("version", 2).eq("ownerUserId", invitation.userId).eq("publisherId", args.publisherId),
-        ).unique(),
+      findPublisher(ctx, invitation.userId, args.publisherId),
       grantForScope(ctx, invitation.userId, args),
     ]);
     if (publisher?.keysRevokedAt !== undefined && invitation.createdAt <= publisher.keysRevokedAt) {
@@ -271,30 +262,15 @@ export const redeemProfileInvitation = internalMutation({
     }),
   ),
   handler: async (ctx, args) => {
-    const invitation = await ctx.db
-      .query("publisherInvitations")
-      .withIndex("by_token_hash", (query) => query.eq("tokenHash", args.tokenHash))
-      .unique();
-    if (invitation?.publisherId !== args.publisherId) {
-      return { ok: false as const, reason: "invalid_invitation" };
-    }
-    if (invitation.consumedAt !== undefined || invitation.expiresAt <= args.now) {
-      return { ok: false as const, reason: "expired_invitation" };
-    }
+    const open = await openInvitation(ctx, args.tokenHash, args.publisherId, args.now);
+    if (!open.ok) return open;
+    const { invitation } = open;
     const [user, publisher, grant] = await Promise.all([
-      ctx.db
-        .query("relayUsers")
-        .withIndex("by_user_id", (query) => query.eq("userId", invitation.userId))
-        .unique(),
-      ctx.db
-        .query("publishers")
-        .withIndex("by_version_and_owner_user_id_and_publisher_id", (query) =>
-          query.eq("version", 2).eq("ownerUserId", args.publisherOwnerUserId).eq("publisherId", args.publisherId),
-        )
-        .unique(),
+      activeUser(ctx, invitation.userId),
+      findPublisher(ctx, args.publisherOwnerUserId, args.publisherId),
       grantForScope(ctx, invitation.userId, args),
     ]);
-    if (!user || user.disabledAt !== undefined) return { ok: false as const, reason: "unauthorized" };
+    if (!user) return { ok: false as const, reason: "unauthorized" };
     if (!publisher?.enabled) return { ok: false as const, reason: "publisher_not_registered" };
     const { publisherKeyId } = args;
     if (publisherKeyId !== undefined) {
@@ -373,12 +349,7 @@ export const getPublisherKey = internalQuery({
       .withIndex("by_version_and_key_id", (query) => query.eq("version", 2).eq("keyId", args.keyId))
       .unique();
     if (!key?.ownerUserId || (args.publisherId !== undefined && key.publisherId !== args.publisherId)) return null;
-    const publisher = await ctx.db
-      .query("publishers")
-      .withIndex("by_version_and_owner_user_id_and_publisher_id", (query) =>
-        query.eq("version", 2).eq("ownerUserId", key.ownerUserId).eq("publisherId", key.publisherId),
-      )
-      .unique();
+    const publisher = await findPublisher(ctx, key.ownerUserId, key.publisherId);
     if (!publisher?.ownerUserId) return null;
     return {
       ownerUserId: publisher.ownerUserId,

@@ -2,12 +2,16 @@ import type { Doc } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
 import { grantForScope } from "./publisherScopes";
 
-export async function publisherForGrant(ctx: QueryCtx, grant: Doc<"publisherGrants">) {
-  if (grant.retiredAt !== undefined) return null;
+export function findPublisher(ctx: QueryCtx, ownerUserId: string, publisherId: string) {
   return ctx.db.query("publishers")
     .withIndex("by_version_and_owner_user_id_and_publisher_id", (query) =>
-      query.eq("version", 2).eq("ownerUserId", grant.publisherOwnerUserId).eq("publisherId", grant.publisherId),
+      query.eq("version", 2).eq("ownerUserId", ownerUserId).eq("publisherId", publisherId),
     ).unique();
+}
+
+export async function publisherForGrant(ctx: QueryCtx, grant: Doc<"publisherGrants">) {
+  if (grant.retiredAt !== undefined) return null;
+  return findPublisher(ctx, grant.publisherOwnerUserId, grant.publisherId);
 }
 
 export function isPublisherStateVisible(publisher: Doc<"publishers"> | null, receivedAt: number): boolean {

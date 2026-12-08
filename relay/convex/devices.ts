@@ -4,6 +4,7 @@ import { internal } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
 import { internalMutation, type MutationCtx } from "./_generated/server";
 import { enqueueDisplacedActivityEnd, enqueueTestNotification } from "./delivery";
+import { activeDevice, findActivity, findDevice } from "./lib/lookups";
 import { grantAllowsSession } from "./lib/publisherScopes";
 import type { ActivityMode } from "./lib/model";
 import {
@@ -15,12 +16,6 @@ import {
 const revocationBatchSize = 128;
 const activityReplacementLimit = 10;
 const testNotificationCooldownMs = 30_000;
-
-function findDevice(ctx: MutationCtx, userId: string, deviceId: string) {
-  return ctx.db.query("devices")
-    .withIndex("by_user_id_and_device_id", (query) => query.eq("userId", userId).eq("deviceId", deviceId))
-    .unique();
-}
 
 function openDeviceActivities(ctx: MutationCtx, userId: string, deviceId: string, mode: ActivityMode) {
   return ctx.db.query("liveActivities")
@@ -204,10 +199,8 @@ export const registerActivity = internalMutation({
   },
   returns: v.object({ ok: v.boolean(), reason: v.optional(v.string()) }),
   handler: async (ctx, args) => {
-    const device = await findDevice(ctx, args.userId, args.deviceId);
-    if (!device || device.revokedAt !== undefined) {
-      return { ok: false, reason: "unauthorized" };
-    }
+    const device = await activeDevice(ctx, args.userId, args.deviceId);
+    if (!device) return { ok: false, reason: "unauthorized" };
     if (args.mode === "per_session" && (!args.publisherId || !args.sessionId)) {
       return { ok: false, reason: "session_required" };
     }
@@ -227,12 +220,7 @@ export const registerActivity = internalMutation({
       if (exclusion) return { ok: false, reason: "publisher_unsubscribed" };
     }
 
-    const existing = await ctx.db
-      .query("liveActivities")
-      .withIndex("by_user_id_and_device_id_and_activity_id", (query) =>
-        query.eq("userId", args.userId).eq("deviceId", args.deviceId).eq("activityId", args.activityId),
-      )
-      .unique();
+    const existing = await findActivity(ctx, args.userId, args.deviceId, args.activityId);
     if (existing?.endedAt !== undefined) {
       return { ok: false, reason: "ended" };
     }
@@ -326,12 +314,7 @@ export const endActivity = internalMutation({
   handler: async (ctx, args) => {
     const [device, activity] = await Promise.all([
       findDevice(ctx, args.userId, args.deviceId),
-      ctx.db
-        .query("liveActivities")
-        .withIndex("by_user_id_and_device_id_and_activity_id", (query) =>
-          query.eq("userId", args.userId).eq("deviceId", args.deviceId).eq("activityId", args.activityId),
-        )
-        .unique(),
+      findActivity(ctx, args.userId, args.deviceId, args.activityId),
     ]);
     if (!device || !activity) return { ok: false };
     await ctx.db.patch(activity._id, { endedAt: args.now, updatedAt: args.now });
