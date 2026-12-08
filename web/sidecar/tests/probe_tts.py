@@ -22,7 +22,7 @@ commands = {'mycmd': {'type': 'command', 'command': 'never-run {output_path}', '
 
 methods = {}
 class Registry:
-    def method(self, name):
+    def method(self, name, **_):
         return lambda fn: methods.setdefault(name, fn)
 tts.register(Registry())
 engines, outputs = [], []

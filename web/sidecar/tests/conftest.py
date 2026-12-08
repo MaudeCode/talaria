@@ -21,7 +21,7 @@ import threading
 import time
 import types
 from collections import OrderedDict
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
@@ -250,6 +250,34 @@ class SidecarProcess:
             return self.proc.wait(timeout=timeout)
 
 
+def answer_completion(handler: BaseHTTPRequestHandler, deltas: list[dict], finish: str, *, stream: bool = True,
+                      usage: dict | None = None, model: str = "stub") -> None:
+    """Answer an OpenAI-compatible chat request with ``deltas``: one SSE chunk each, a ``finish`` chunk and ``[DONE]``
+    when ``stream``, else one JSON message merging them. A client that hung up gets nothing more."""
+    extra = {"usage": usage} if usage else {}
+    if stream:
+        chunks = [{"index": 0, "delta": delta, "finish_reason": None} for delta in deltas] + [{"index": 0, "delta": {}, "finish_reason": finish}]
+        frames = [{"id": model, "object": "chat.completion.chunk", "created": 0, "model": model, "choices": [choice],
+                   **(extra if choice["finish_reason"] else {})} for choice in chunks]
+        body = "".join(f"data: {json.dumps(frame)}\n\n" for frame in frames) + "data: [DONE]\n\n"
+    else:
+        message = {"role": "assistant", "content": None}
+        for delta in deltas:
+            message.update(delta)
+        if "tool_calls" in message:
+            message["tool_calls"] = [{k: v for k, v in call.items() if k != "index"} for call in message["tool_calls"]]
+        body = json.dumps({"id": model, "object": "chat.completion", "created": 0, "model": model,
+                           "choices": [{"index": 0, "message": message, "finish_reason": finish}], **extra})
+    data = body.encode()
+    handler.send_response(200)
+    handler.send_header("Content-Type", "text/event-stream" if stream else "application/json")
+    handler.send_header("Content-Length", str(len(data)))
+    handler.end_headers()
+    with suppress(BrokenPipeError, ConnectionResetError):
+        handler.wfile.write(data)
+        handler.wfile.flush()
+
+
 class OneToolCallModel(BaseHTTPRequestHandler):
     """An OpenAI-compatible model that answers the first request with ``first_call(body)``, then with text."""
 
@@ -268,25 +296,8 @@ class OneToolCallModel(BaseHTTPRequestHandler):
         answered = any(m.get("role") == "tool" for m in body.get("messages", []))
         delta, finish = ({"role": "assistant", "content": "done"}, "stop") if answered else (
             {"role": "assistant", "content": None, "tool_calls": [{"index": 0, "id": "call_1", "type": "function", "function": self.first_call(body)}]}, "tool_calls")
-        if body.get("stream"):
-            self.send_response(200)
-            self.send_header("Content-Type", "text/event-stream")
-            self.end_headers()
-            for chunk_delta, chunk_finish in ((delta, None), ({}, finish)):
-                chunk = {"id": "c1", "object": "chat.completion.chunk", "created": 0, "model": "stub", "choices": [{"index": 0, "delta": chunk_delta, "finish_reason": chunk_finish}]}
-                self.wfile.write(f"data: {json.dumps(chunk)}\n\n".encode())
-            self.wfile.write(b"data: [DONE]\n\n")
-            return
-        message = {k: v for k, v in delta.items()}
-        if "tool_calls" in message:
-            message["tool_calls"] = [{k: v for k, v in c.items() if k != "index"} for c in message["tool_calls"]]
-        payload = {"id": "c1", "object": "chat.completion", "created": 0, "model": "stub", "choices": [{"index": 0, "message": message, "finish_reason": finish}], "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2}}
-        data = json.dumps(payload).encode()
-        self.send_response(200)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(data)))
-        self.end_headers()
-        self.wfile.write(data)
+        answer_completion(self, [delta], finish, stream=bool(body.get("stream")),
+                          usage={"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2})
 
 
 @contextmanager

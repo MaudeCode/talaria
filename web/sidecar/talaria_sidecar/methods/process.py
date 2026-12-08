@@ -11,11 +11,10 @@ import re
 import sqlite3
 import threading
 import time
-from contextlib import closing
 from pathlib import Path
 
 from ..errors import InvalidParams, RpcError
-from ..home import _PROCESS_HOME, _is_named_profile, profile_home_param, scoped_home
+from ..home import _PROCESS_HOME, _is_named_profile, open_state_db_readonly, profile_home_param, required_text, scoped_home
 from ..rpc import CallContext
 from ..runtime import agent_module
 
@@ -197,12 +196,11 @@ def _restore_and_sweep_completions(registry) -> None:
 
 
 def _open_ledger(home: Path):
-    """A read-only connection to the profile's ``state.db``, or None when it does not exist: a read never creates it.
-    ``as_uri`` percent-encodes the path, so a ``%`` or ``#`` in a profile home cannot re-address the read."""
+    """A read-only connection to the profile's ``state.db``, or None when it does not exist."""
     db_path = home / "state.db"
     if not db_path.exists():
         return None
-    return closing(sqlite3.connect(f"{db_path.resolve().as_uri()}?mode=ro", uri=True, timeout=5))
+    return open_state_db_readonly(db_path)
 
 
 _DELIVERY_RECONCILE_INTERVAL_S = 30
@@ -779,10 +777,9 @@ def stop(home: Path, session_id: str, process_id: str) -> str:
 
 
 def register(registry_) -> None:
-    @registry_.method("process.drain")
+    @registry_.method("process.drain", scoped=True)
     def drain_(ctx: CallContext, params: dict) -> dict:
-        with scoped_home(profile_home_param(params)):
-            return {"events": drain(int(params.get("max_events") or 256))}
+        return {"events": drain(int(params.get("max_events") or 256))}
 
     @registry_.method("process.recover")
     def recover_(ctx: CallContext, params: dict) -> dict:
@@ -797,9 +794,7 @@ def register(registry_) -> None:
 
     @registry_.method("process.mark_consumed")
     def consumed(ctx: CallContext, params: dict) -> dict:
-        process_id = str(params.get("process_id") or "").strip()
-        if not process_id:
-            raise InvalidParams("process_id is required")
+        process_id = required_text(params, "process_id")
         return {"ok": mark_consumed(process_id)}
 
     @registry_.method("process.consumed")
@@ -818,9 +813,7 @@ def register(registry_) -> None:
     @registry_.method("process.claim_delivery")
     def claim_(ctx: CallContext, params: dict) -> dict:
         evt = _delivery_params(params)
-        consumer = str(params.get("consumer") or "").strip()
-        if not consumer:
-            raise InvalidParams("consumer is required")
+        consumer = required_text(params, "consumer")
         with scoped_home(profile_home_param(params)):
             claim = claim_delivery(evt, consumer)
             result = {"claim_id": claim}

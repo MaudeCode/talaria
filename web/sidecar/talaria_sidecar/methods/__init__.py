@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Callable
 
+from .. import home
 from ..rpc import CallContext, Handler
 from ..runtime import AgentRuntime
 
@@ -13,13 +14,18 @@ class Registry:
         self.runtime = runtime
         self.methods: dict[str, Handler] = {}
 
-    def method(self, name: str, *, requires_agent: bool = True) -> Callable[[Callable], Callable]:
+    def method(self, name: str, *, requires_agent: bool = True, scoped: bool = False) -> Callable[[Callable], Callable]:
+        """``scoped`` runs the whole handler under ``scoped_home(profile_home_param(params))``. A handler that checks its
+        params first, or leaves the scope before it returns, enters the scope itself."""
         def register(func: Callable) -> Callable:
             def handler(ctx: CallContext, params: dict):
                 if requires_agent:
                     self.runtime.load()
                     self.runtime.ensure_current()
-                return func(ctx, params)
+                if not scoped:
+                    return func(ctx, params)
+                with home.scoped_home(home.profile_home_param(params)):
+                    return func(ctx, params)
 
             self.methods[name] = handler
             return func

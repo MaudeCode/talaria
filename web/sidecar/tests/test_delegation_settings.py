@@ -101,7 +101,7 @@ with patch.object(socket.socket, 'connect', side_effect=AssertionError('No netwo
 
     class Methods:
         def __init__(self): self.handlers = {}
-        def method(self, name):
+        def method(self, name, **_):
             def register(fn): self.handlers[name] = fn; return fn
             return register
     methods = Methods()

@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 
 from talaria_sidecar.methods import usage
+from talaria_sidecar.rpc import plain
 
 
 @dataclass(frozen=True)
@@ -81,7 +82,7 @@ def test_account_serialises_datetimes_as_iso_8601(monkeypatch):
 
 
 def test_plain_serialises_naive_datetimes_and_dates_without_inventing_a_zone():
-    assert usage._plain({"at": datetime(2026, 9, 28, 12, 0), "day": date(2026, 9, 28)}) == {"at": "2026-09-28T12:00:00", "day": "2026-09-28"}
+    assert plain({"at": datetime(2026, 9, 28, 12, 0), "day": date(2026, 9, 28)}) == {"at": "2026-09-28T12:00:00", "day": "2026-09-28"}
 
 
 @dataclass(frozen=True)

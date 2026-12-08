@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from ..errors import InvalidParams, RpcError
-from ..home import profile_home_param, scoped_home
+from ..home import profile_home_param, required_text, scoped_home
 from ..rpc import CallContext
 from . import plugin_oauth, nous_account, providers as provider_methods
 
@@ -554,9 +554,7 @@ def submit_redirect(home: Path, flow_id: str, url: str) -> dict:
 
 
 def _flow_id(params: dict) -> str:
-    flow_id = str(params.get("flow_id") or "").strip()
-    if not flow_id:
-        raise InvalidParams("flow_id is required")
+    flow_id = required_text(params, "flow_id")
     return flow_id
 
 
@@ -583,7 +581,5 @@ def register(reg) -> None:
 
     @reg.method("oauth.submit_redirect", requires_agent=False)
     def submit_(ctx: CallContext, params: dict) -> dict:
-        url = str(params.get("url") or "").strip()
-        if not url:
-            raise InvalidParams("url is required")
+        url = required_text(params, "url")
         return submit_redirect(profile_home_param(params), _flow_id(params), url)

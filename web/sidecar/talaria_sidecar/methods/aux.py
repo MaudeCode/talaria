@@ -9,7 +9,7 @@ import threading
 import uuid
 
 from ..errors import InvalidParams, RpcError
-from ..home import profile_home_param, scoped_home
+from ..home import profile_home_param
 from ..rpc import CallContext
 
 log = logging.getLogger("talaria_sidecar.aux")
@@ -357,7 +357,6 @@ def register(registry) -> None:
             return complete(task, messages, main_runtime=main_runtime, max_tokens=params.get("max_tokens"), temperature=params.get("temperature"), ctx=ctx, main_fallback=bool(params.get("main_fallback")),
                             model=str(model).strip() if isinstance(model, str) else None, provider=str(params.get("provider") or "").strip() or None)
 
-    @registry.method("aux.tasks")
+    @registry.method("aux.tasks", scoped=True)
     def tasks(ctx: CallContext, params: dict) -> dict:
-        with scoped_home(profile_home_param(params)):
-            return aux_tasks()
+        return aux_tasks()

@@ -7,7 +7,8 @@ import sys
 import types
 
 from conftest import SidecarProcess, requires_agent
-from talaria_sidecar.methods import stt
+from talaria_sidecar import home as home_module
+from talaria_sidecar.methods import Registry, stt
 
 
 def _methods(monkeypatch, homes: list) -> dict:
@@ -17,15 +18,10 @@ def _methods(monkeypatch, homes: list) -> dict:
         homes.append(str(home))
         yield home
 
-    monkeypatch.setattr(stt, "scoped_home", scoped)
-    methods: dict = {}
-
-    class Registry:
-        def method(self, name, **kwargs):
-            return lambda fn: methods.setdefault(name, fn)
-
-    stt.register(Registry())
-    return methods
+    monkeypatch.setattr(home_module, "scoped_home", scoped)
+    registry = Registry(types.SimpleNamespace(load=lambda: None, ensure_current=lambda: None))
+    stt.register(registry)
+    return registry.methods
 
 
 def _call(methods: dict, name: str, home) -> dict | None:

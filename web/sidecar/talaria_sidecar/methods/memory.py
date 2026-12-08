@@ -95,10 +95,9 @@ def write(home: Path, section: str, base: str, content: str) -> dict:
 
 
 def register(registry) -> None:
-    @registry.method("memory.check")
+    @registry.method("memory.check", scoped=True)
     def check_(ctx: CallContext, params: dict) -> dict:
-        with scoped_home(profile_home_param(params)):
-            return check(str(params["target"]), str(params["content"]))
+        return check(str(params["target"]), str(params["content"]))
 
     @registry.method("memory.write")
     def write_(ctx: CallContext, params: dict) -> dict:

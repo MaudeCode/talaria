@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-from contextlib import asynccontextmanager, closing
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from functools import cache
 import json
@@ -158,7 +158,7 @@ def _bound_store(home: Path, endpoint) -> bool:
     (and, for an owner serving its own home, its epoch). The row is the store's, so a socket that reaches another
     deployment or profile cannot match it. Read-only: opening SessionDB here would run its schema writer."""
     try:
-        with closing(sqlite3.connect((home / "state.db").as_uri() + "?mode=ro", uri=True, timeout=5)) as db:
+        with open_state_db_readonly(home / "state.db") as db:
             row = db.execute("SELECT epoch, instance_id FROM runtime_epoch WHERE singleton=1").fetchone()
     except (sqlite3.Error, OSError):
         return False

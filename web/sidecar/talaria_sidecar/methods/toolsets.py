@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from ..errors import InvalidParams
-from ..home import profile_home_param, scoped_home
+from ..home import scoped_home
 from .. import harness_toolset, talaria_toolset
 
 # Registry-only toolsets the Agent would describe as "Plugin toolset: <name>".
@@ -122,17 +122,14 @@ def _save_defaults(names: list[str]) -> None:
 
 
 def register(registry) -> None:
-    @registry.method('toolsets.catalog')
+    @registry.method('toolsets.catalog', scoped=True)
     def catalog_(ctx, params):
-        with scoped_home(profile_home_param(params)):
-            return catalog(params.get('enabled_toolsets'))
+        return catalog(params.get('enabled_toolsets'))
 
-    @registry.method('toolsets.defaults')
+    @registry.method('toolsets.defaults', scoped=True)
     def defaults_(ctx, params):
-        with scoped_home(profile_home_param(params)):
-            return defaults()
+        return defaults()
 
-    @registry.method('toolsets.set_default')
+    @registry.method('toolsets.set_default', scoped=True)
     def set_default_(ctx, params):
-        with scoped_home(profile_home_param(params)):
-            return set_default(params.get('name'), params.get('enabled'))
+        return set_default(params.get('name'), params.get('enabled'))

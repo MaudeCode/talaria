@@ -77,7 +77,7 @@ from agent.context_compressor import SUMMARY_PREFIX
 from local_recovery_probe import Model, child_env, daemon as owner_daemon, rpc, websocket as owner_websocket
 from authority_clarify_peer import ModelPeer as ClarifyPeer
 from authority_controls_peer import ModelPeer as ApprovalPeer
-from conftest import SidecarProcess
+from conftest import SidecarProcess, answer_completion
 
 PHASES = Phases(STARTED)
 
@@ -1601,31 +1601,12 @@ class DetailModel(Model):
         has_tool_result = any(m['role'] == 'tool' for m in messages)
         delegate = prompt == 'NATIVE_DETAIL' and not has_tool_result
         final = self.FOLLOWUP_COMPLETE if has_tool_result and prompt != 'NATIVE_DETAIL' else 'Owner detail complete.'
-        message = {'role': 'assistant', 'content': None if delegate else final,
-                   'reasoning_content': '**Inspecting the task**\nCheck the supplied facts.'}
-        if delegate:
-            message['tool_calls'] = [{'id': 'detail-delegate', 'type': 'function', 'function': {
-                'name': 'delegate_task', 'arguments': json.dumps({'goal': 'Inspect the supplied facts', 'toolsets': []})}}]
-        self.send_response(200)
-        self.send_header('Content-Type', 'text/event-stream' if body.get('stream') else 'application/json')
-        self.end_headers()
-        if body.get('stream'):
-            deltas = [{'role': 'assistant', 'reasoning_content': message['reasoning_content']}]
-            if delegate:
-                call = message['tool_calls'][0]
-                deltas.append({'tool_calls': [{'index': 0, **call}]})
-            else:
-                deltas.append({'content': message['content']})
-            for delta in deltas:
-                self.wfile.write(('data: ' + json.dumps({'id': 'detail', 'choices': [{'index': 0, 'delta': delta, 'finish_reason': None}]}) + '\n\n').encode())
-                self.wfile.flush()
-            payload = 'data: ' + json.dumps({'id': 'detail', 'choices': [{'index': 0, 'delta': {}, 'finish_reason': 'tool_calls' if delegate else 'stop'}],
-                'usage': {'prompt_tokens': 20, 'completion_tokens': 10, 'total_tokens': 30}}) + '\n\ndata: [DONE]\n\n'
-        else:
-            payload = json.dumps({'id': 'detail', 'choices': [{'index': 0, 'message': message, 'finish_reason': 'tool_calls' if delegate else 'stop'}],
-                'usage': {'prompt_tokens': 20, 'completion_tokens': 10, 'total_tokens': 30}})
-        self.wfile.write(payload.encode())
-        self.wfile.flush()
+        answer = ({'tool_calls': [{'index': 0, 'id': 'detail-delegate', 'type': 'function', 'function': {
+            'name': 'delegate_task', 'arguments': json.dumps({'goal': 'Inspect the supplied facts', 'toolsets': []})}}]}
+                  if delegate else {'content': final})
+        answer_completion(self, [{'role': 'assistant', 'reasoning_content': '**Inspecting the task**\nCheck the supplied facts.'}, answer],
+                          'tool_calls' if delegate else 'stop', stream=bool(body.get('stream')), model='detail',
+                          usage={'prompt_tokens': 20, 'completion_tokens': 10, 'total_tokens': 30})
 
 
 async def probe_detail(home, peer, desc):
@@ -1710,15 +1691,7 @@ class BatchPeer(BaseHTTPRequestHandler):
             message = {"role": "assistant", "content": None, "tool_calls": [{"index": 0, "id": "owned-batch", "type": "function",
                 "function": {"name": "clarify", "arguments": json.dumps({"questions": [
                     {"question": "Pick a color", "choices": ["blue", "green"]}, {"question": "Pick a size"}]})}}]}
-        self.send_response(200)
-        self.send_header("Content-Type", "text/event-stream")
-        self.end_headers()
-        for delta, finish in [(message, None), ({}, "tool_calls" if asking else "stop")]:
-            frame = {"id": "batch", "object": "chat.completion.chunk", "created": 1, "model": "batch",
-                     "choices": [{"index": 0, "delta": delta, "finish_reason": finish}]}
-            self.wfile.write(("data: " + json.dumps(frame) + "\n\n").encode())
-        self.wfile.write(b"data: [DONE]\n\n")
-        self.wfile.flush()
+        answer_completion(self, [message], "tool_calls" if asking else "stop", model="batch")
 
 
 class ProfileModel(Model):
@@ -1754,15 +1727,7 @@ class ConnectionModel(BatchPeer):
         if asking:
             message = {"role": "assistant", "content": None, "tool_calls": [{"index": 0, "id": "owned-connection", "type": "function",
                 "function": {"name": "manage_connections", "arguments": json.dumps({"action": "enable", "connectors": [{"name": OWNED_MCP, "mcp": True}]})}}]}
-        self.send_response(200)
-        self.send_header("Content-Type", "text/event-stream")
-        self.end_headers()
-        for delta, finish in [(message, None), ({}, "tool_calls" if asking else "stop")]:
-            frame = {"id": "connection", "object": "chat.completion.chunk", "created": 1, "model": "connection",
-                     "choices": [{"index": 0, "delta": delta, "finish_reason": finish}]}
-            self.wfile.write(("data: " + json.dumps(frame) + "\n\n").encode())
-        self.wfile.write(b"data: [DONE]\n\n")
-        self.wfile.flush()
+        answer_completion(self, [message], "tool_calls" if asking else "stop", model="connection")
 
 
 def arm(peer, home, mode):

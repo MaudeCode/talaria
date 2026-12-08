@@ -13,8 +13,8 @@ import re
 from pathlib import Path
 from typing import Any
 
-from ..errors import InvalidParams, RpcError
-from ..home import profile_home_param, scoped_home, session_workspace
+from ..errors import RpcError
+from ..home import profile_home_param, required_text, scoped_home, session_workspace
 from ..rpc import CallContext
 
 log = logging.getLogger("talaria_sidecar.goals")
@@ -145,9 +145,7 @@ def _inactive(reason: str, status=None) -> dict:
 
 
 def _manager_from(params: dict) -> _Manager:
-    session_id = str(params.get("session_id") or "").strip()
-    if not session_id:
-        raise InvalidParams("session_id is required")
+    session_id = required_text(params, "session_id")
     max_turns = params.get("default_max_turns") or 20
     return _Manager(session_id, profile_home_param(params), int(max_turns), str(params.get("workspace") or "") or None)
 
