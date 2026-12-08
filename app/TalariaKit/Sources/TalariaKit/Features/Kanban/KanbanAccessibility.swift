@@ -112,7 +112,7 @@ public struct KanbanBoardRowPresentation: Equatable, Sendable {
         if slug != sharedActiveBoardSlug {
             applicableActions.append(.makeActive)
         }
-        if slug != "default" {
+        if board.removable {
             applicableActions.append(.archive)
         }
         actions = applicableActions

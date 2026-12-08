@@ -403,13 +403,13 @@ extension KanbanFeatureStateTests {
     func testEditActivateAndArchiveReconcileTheBoardCollection() async {
         let client = BoardManagementClient(boardsResponses: [
             .success(mutationDecode(
-                #"{"boards":[{"slug":"default","name":"Default"},{"slug":"release","name":"Old"}],"current":"default","read_only":false}"#
+                #"{"boards":[{"slug":"default","name":"Default"},{"slug":"release","name":"Old","removable":true}],"current":"default","read_only":false}"#
             )),
             .success(mutationDecode(
-                ##"{"boards":[{"slug":"default","name":"Default"},{"slug":"release","name":"Release","description":"","icon":"🚀","color":"#00AAFF"}],"current":"default","read_only":false}"##
+                ##"{"boards":[{"slug":"default","name":"Default"},{"slug":"release","name":"Release","description":"","icon":"🚀","color":"#00AAFF","removable":true}],"current":"default","read_only":false}"##
             )),
             .success(mutationDecode(
-                ##"{"boards":[{"slug":"default","name":"Default"},{"slug":"release","name":"Release","description":"","icon":"🚀","color":"#00AAFF"}],"current":"release","read_only":false}"##
+                ##"{"boards":[{"slug":"default","name":"Default"},{"slug":"release","name":"Release","description":"","icon":"🚀","color":"#00AAFF","removable":true}],"current":"release","read_only":false}"##
             )),
             .success(mutationDecode(
                 #"{"boards":[{"slug":"default","name":"Default"}],"current":"default","read_only":false}"#

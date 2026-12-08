@@ -46,7 +46,10 @@ public final class KanbanFeatureState {
     var selectedTenant: String?
     var includeArchived = false
     var onlyMine = false
-    public var groupByProfile = false
+    /// The lane switch's choice while its write and the reread that brings the server's lanes are pending.
+    private var laneViewChoice: Bool?
+    private var laneViewWrites = 0
+    public private(set) var laneViewSaveFailed = false
 
     private var activeLoadID: UUID?
     private var activeBoardLoadID: UUID?
@@ -205,6 +208,10 @@ public final class KanbanFeatureState {
         selectedBoardSlug == nil && !boards.isEmpty
     }
 
+    func canArchiveBoard(_ board: KanbanBoard) -> Bool {
+        canManageBoards && board.removable
+    }
+
     public var selectedCardCount: Int { selectedCardIDs.count }
 
     public var bulkActionsAvailability: KanbanBulkActionsAvailability {
@@ -295,18 +302,41 @@ public final class KanbanFeatureState {
         searchMatchedCards.filter { $0.status?.rawValue == selectedStatus }
     }
 
-    public var groupedVisibleCards: [(profile: String?, cards: [KanbanCard])] {
-        let groups = Dictionary(grouping: visibleCards, by: { normalized($0.assignee) })
-        return groups
-            .map { (profile: $0.key, cards: $0.value) }
-            .sorted {
-                switch ($0.profile, $1.profile) {
-                case (nil, nil): false
-                case (nil, _): true
-                case (_, nil): false
-                case let (left?, right?): left.localizedCaseInsensitiveCompare(right) == .orderedAscending
-                }
-            }
+    /// The Board is grouped into profile lanes when the server's saved view says so (TAL-2996).
+    public var groupByProfile: Bool {
+        laneViewChoice ?? (snapshot?.laneByProfile == true)
+    }
+
+    /// The server's profile lanes holding cards in the selected status, in its order, with each lane's total.
+    public var visibleLanes: [(profile: String?, count: Int, cards: [KanbanCard])] {
+        (snapshot?.lanes ?? []).compactMap { lane in
+            let cards = lane.columns.first { normalized($0.name) == selectedStatus }?.cards ?? []
+            return cards.isEmpty ? nil : (profile: lane.assignee, count: lane.count, cards: cards)
+        }
+    }
+
+    /// Saves the Board view on the server. The switch shows the choice at once; the reread brings the server's lanes
+    /// and settles the choice, and a refused write rolls it back.
+    public func setGroupByProfile(_ enabled: Bool) async {
+        laneViewChoice = enabled
+        laneViewSaveFailed = false
+        laneViewWrites += 1
+        var failure: Error?
+        do {
+            _ = try await client.updateKanbanConfiguration(laneByProfile: enabled)
+        } catch {
+            failure = error
+        }
+        laneViewWrites -= 1
+        if let failure, !isCancellation(failure) {
+            forwardAuthentication(failure)
+            laneViewSaveFailed = true
+            if isDefinitiveWriteFailure(failure), laneViewWrites == 0 { laneViewChoice = nil }
+        }
+        let reread = await refreshBoard(usingCursor: false)
+        if failure != nil, reread, laneViewChoice == nil, snapshot?.laneByProfile == enabled {
+            laneViewSaveFailed = false
+        }
     }
 
     public func statusCount(_ status: String) -> Int {
@@ -591,6 +621,7 @@ public final class KanbanFeatureState {
         activeBoardLoadID = nil
         isLoading = true
         refreshFailed = false
+        laneViewSaveFailed = false
         state = .checking
         configuration = nil
         boards = []
@@ -661,6 +692,7 @@ public final class KanbanFeatureState {
             selectedBoardSlug = boardToLoad
             boardSelectionNotice = nil
             self.snapshot = snapshot
+            if laneViewWrites == 0 { laneViewChoice = nil }
             snapshotRequest = KanbanBoardRequest(board: boardToLoad)
             markBoardActivity()
             detailRefreshRevision &+= 1
@@ -927,9 +959,8 @@ public final class KanbanFeatureState {
 
     public func archiveBoard(slug: String) async {
         guard let slug = normalizedOptional(slug),
-              slug != "default",
-              boards.contains(where: { normalized($0.slug) == slug }),
-              canManageBoards else { return }
+              let board = boards.first(where: { normalized($0.slug) == slug }),
+              canArchiveBoard(board) else { return }
         await performBoardMutation(kind: .archive(slug: slug)) {
             try await self.client.archiveKanbanBoard(KanbanBoardMutationRequest(slug: slug))
         } intendedResult: { response in
@@ -1828,8 +1859,30 @@ public final class KanbanFeatureState {
             changed: snapshot.changed,
             latestEventID: snapshot.latestEventID,
             readOnly: snapshot.readOnly,
-            bulkMoveTargets: snapshot.bulkMoveTargets
+            bulkMoveTargets: snapshot.bulkMoveTargets,
+            laneByProfile: snapshot.laneByProfile,
+            lanes: snapshot.lanes.map { lanesReplacingColumns($0, columns: columns) }
         )
+    }
+
+    /// Keeps the server's lanes in step with an optimistic column change: each card stays in the lane the server put
+    /// it in, and a card the server has not placed yet joins the unassigned lane, as on Web.
+    private func lanesReplacingColumns(_ lanes: [KanbanLane], columns: [KanbanColumn]) -> [KanbanLane] {
+        guard !lanes.isEmpty else { return lanes }
+        var laneOfCard: [String: Int] = [:]
+        for (index, lane) in lanes.enumerated() {
+            for card in lane.columns.flatMap({ $0.cards ?? [] }) {
+                if let id = normalizedOptional(card.cardID) { laneOfCard[id] = index }
+            }
+        }
+        let newCardLane = lanes.firstIndex { $0.assignee == nil } ?? 0
+        return lanes.enumerated().map { index, lane in
+            KanbanLane(assignee: lane.assignee, count: lane.count, columns: columns.map { column in
+                KanbanColumn(name: column.name, cards: (column.cards ?? []).filter { card in
+                    (normalizedOptional(card.cardID).flatMap { laneOfCard[$0] } ?? newCardLane) == index
+                })
+            })
+        }
     }
 
     private func isDefinitiveWriteFailure(_ error: Error) -> Bool {
@@ -2092,6 +2145,7 @@ public final class KanbanFeatureState {
             if !unchanged {
                 try validateBrowsingSnapshot(response, board: board)
                 snapshot = applyingPendingOptimism(to: response)
+                if laneViewWrites == 0 { laneViewChoice = nil }
                 snapshotRequest = filteredRequest
                 markBoardActivity()
                 detailRefreshRevision &+= 1

@@ -1,0 +1,409 @@
+{
+  "boards": {
+    "agent": {
+      "boards": [
+        {
+          "slug": "default",
+          "name": "Default",
+          "is_current": true,
+          "counts": {},
+          "total": 0
+        },
+        {
+          "slug": "ops",
+          "name": "Ops",
+          "is_current": false,
+          "counts": {},
+          "total": 0
+        },
+        {
+          "slug": "old",
+          "name": "Old",
+          "archived": true,
+          "is_current": false,
+          "counts": {},
+          "total": 0
+        }
+      ],
+      "current": "default",
+      "read_only": false
+    },
+    "view": {
+      "boards": [
+        {
+          "slug": "default",
+          "name": "Default",
+          "is_current": true,
+          "total": 0,
+          "removable": false,
+          "counts": {}
+        },
+        {
+          "slug": "ops",
+          "name": "Ops",
+          "is_current": false,
+          "total": 0,
+          "removable": true,
+          "counts": {}
+        },
+        {
+          "slug": "old",
+          "name": "Old",
+          "is_current": false,
+          "total": 0,
+          "archived": true,
+          "removable": false,
+          "counts": {}
+        }
+      ],
+      "current": "default",
+      "read_only": false,
+      "pinned": []
+    }
+  },
+  "laned_board": {
+    "agent": {
+      "changed": true,
+      "columns": [
+        {
+          "name": "todo",
+          "label": "Todo",
+          "tasks": [
+            {
+              "id": "t_1",
+              "title": "Task t_1",
+              "status": "todo",
+              "priority": 0,
+              "assignee": "builder",
+              "claim_live": false,
+              "has_completion_evidence": false,
+              "agent_move_targets": null
+            },
+            {
+              "id": "t_2",
+              "title": "Task t_2",
+              "status": "todo",
+              "priority": 0,
+              "claim_live": false,
+              "has_completion_evidence": false,
+              "agent_move_targets": null
+            }
+          ]
+        },
+        {
+          "name": "ready",
+          "label": "Ready",
+          "tasks": [
+            {
+              "id": "t_3",
+              "title": "Task t_3",
+              "status": "ready",
+              "priority": 0,
+              "assignee": "reviewer",
+              "claim_live": false,
+              "has_completion_evidence": false,
+              "agent_move_targets": null
+            },
+            {
+              "id": "t_4",
+              "title": "Task t_4",
+              "status": "ready",
+              "priority": 0,
+              "assignee": "builder",
+              "claim_live": false,
+              "has_completion_evidence": false,
+              "agent_move_targets": null
+            }
+          ]
+        }
+      ],
+      "tenants": [],
+      "assignees": [
+        "builder",
+        "reviewer"
+      ],
+      "latest_event_id": 4,
+      "read_only": false,
+      "filters": {
+        "tenant": null,
+        "assignee": null,
+        "include_archived": false,
+        "only_mine": false,
+        "profile": null
+      }
+    },
+    "view": {
+      "columns": [
+        {
+          "name": "todo",
+          "label": "Todo",
+          "tasks": [
+            {
+              "id": "t_1",
+              "title": "Task t_1",
+              "status": "todo",
+              "assignee": "builder",
+              "priority": 0,
+              "available_actions": {
+                "block": false,
+                "unblock": false,
+                "complete": false,
+                "archive": true,
+                "move_to": [
+                  "triage",
+                  "ready"
+                ]
+              },
+              "requires_running_exit_confirmation": false,
+              "selected_age_seconds": null,
+              "staleness": "none",
+              "claim_live": false,
+              "has_completion_evidence": false
+            },
+            {
+              "id": "t_2",
+              "title": "Task t_2",
+              "status": "todo",
+              "priority": 0,
+              "available_actions": {
+                "block": false,
+                "unblock": false,
+                "complete": false,
+                "archive": true,
+                "move_to": [
+                  "triage",
+                  "ready"
+                ]
+              },
+              "requires_running_exit_confirmation": false,
+              "selected_age_seconds": null,
+              "staleness": "none",
+              "claim_live": false,
+              "has_completion_evidence": false
+            }
+          ]
+        },
+        {
+          "name": "ready",
+          "label": "Ready",
+          "tasks": [
+            {
+              "id": "t_3",
+              "title": "Task t_3",
+              "status": "ready",
+              "assignee": "reviewer",
+              "priority": 0,
+              "available_actions": {
+                "block": true,
+                "unblock": false,
+                "complete": false,
+                "archive": true,
+                "move_to": [
+                  "triage",
+                  "todo"
+                ]
+              },
+              "requires_running_exit_confirmation": false,
+              "selected_age_seconds": null,
+              "staleness": "none",
+              "claim_live": false,
+              "has_completion_evidence": false
+            },
+            {
+              "id": "t_4",
+              "title": "Task t_4",
+              "status": "ready",
+              "assignee": "builder",
+              "priority": 0,
+              "available_actions": {
+                "block": true,
+                "unblock": false,
+                "complete": false,
+                "archive": true,
+                "move_to": [
+                  "triage",
+                  "todo"
+                ]
+              },
+              "requires_running_exit_confirmation": false,
+              "selected_age_seconds": null,
+              "staleness": "none",
+              "claim_live": false,
+              "has_completion_evidence": false
+            }
+          ]
+        }
+      ],
+      "assignees": [
+        "builder",
+        "reviewer"
+      ],
+      "filters": {
+        "tenant": null,
+        "assignee": null,
+        "include_archived": false,
+        "only_mine": false,
+        "profile": null
+      },
+      "latest_event_id": 4,
+      "read_only": false,
+      "tenants": [],
+      "changed": true,
+      "bulk_move_targets": [
+        "triage",
+        "todo",
+        "ready",
+        "blocked",
+        "done"
+      ],
+      "create_statuses": [
+        "triage",
+        "todo",
+        "ready",
+        "blocked"
+      ],
+      "lane_by_profile": true,
+      "lanes": [
+        {
+          "assignee": "builder",
+          "count": 2,
+          "columns": [
+            {
+              "name": "todo",
+              "label": "Todo",
+              "tasks": [
+                {
+                  "id": "t_1",
+                  "title": "Task t_1",
+                  "status": "todo",
+                  "assignee": "builder",
+                  "priority": 0,
+                  "available_actions": {
+                    "block": false,
+                    "unblock": false,
+                    "complete": false,
+                    "archive": true,
+                    "move_to": [
+                      "triage",
+                      "ready"
+                    ]
+                  },
+                  "requires_running_exit_confirmation": false,
+                  "selected_age_seconds": null,
+                  "staleness": "none",
+                  "claim_live": false,
+                  "has_completion_evidence": false
+                }
+              ]
+            },
+            {
+              "name": "ready",
+              "label": "Ready",
+              "tasks": [
+                {
+                  "id": "t_4",
+                  "title": "Task t_4",
+                  "status": "ready",
+                  "assignee": "builder",
+                  "priority": 0,
+                  "available_actions": {
+                    "block": true,
+                    "unblock": false,
+                    "complete": false,
+                    "archive": true,
+                    "move_to": [
+                      "triage",
+                      "todo"
+                    ]
+                  },
+                  "requires_running_exit_confirmation": false,
+                  "selected_age_seconds": null,
+                  "staleness": "none",
+                  "claim_live": false,
+                  "has_completion_evidence": false
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "assignee": "reviewer",
+          "count": 1,
+          "columns": [
+            {
+              "name": "todo",
+              "label": "Todo",
+              "tasks": []
+            },
+            {
+              "name": "ready",
+              "label": "Ready",
+              "tasks": [
+                {
+                  "id": "t_3",
+                  "title": "Task t_3",
+                  "status": "ready",
+                  "assignee": "reviewer",
+                  "priority": 0,
+                  "available_actions": {
+                    "block": true,
+                    "unblock": false,
+                    "complete": false,
+                    "archive": true,
+                    "move_to": [
+                      "triage",
+                      "todo"
+                    ]
+                  },
+                  "requires_running_exit_confirmation": false,
+                  "selected_age_seconds": null,
+                  "staleness": "none",
+                  "claim_live": false,
+                  "has_completion_evidence": false
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "assignee": null,
+          "count": 1,
+          "columns": [
+            {
+              "name": "todo",
+              "label": "Todo",
+              "tasks": [
+                {
+                  "id": "t_2",
+                  "title": "Task t_2",
+                  "status": "todo",
+                  "priority": 0,
+                  "available_actions": {
+                    "block": false,
+                    "unblock": false,
+                    "complete": false,
+                    "archive": true,
+                    "move_to": [
+                      "triage",
+                      "ready"
+                    ]
+                  },
+                  "requires_running_exit_confirmation": false,
+                  "selected_age_seconds": null,
+                  "staleness": "none",
+                  "claim_live": false,
+                  "has_completion_evidence": false
+                }
+              ]
+            },
+            {
+              "name": "ready",
+              "label": "Ready",
+              "tasks": []
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

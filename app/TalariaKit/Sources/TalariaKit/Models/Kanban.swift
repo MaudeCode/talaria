@@ -72,9 +72,11 @@ public struct KanbanBoard: Decodable, Equatable, Sendable {
     public let total: Int?
     let counts: [String: Int]?
     public let readOnly: Bool?
+    /// Whether the server lets this Board be archived; never the default or an archived Board (TAL-567).
+    public let removable: Bool
 
     enum CodingKeys: String, CodingKey {
-        case slug, name, description, icon, color, isCurrent, total, counts, readOnly
+        case slug, name, description, icon, color, isCurrent, total, counts, readOnly, removable
     }
 
     public init(from decoder: Decoder) throws {
@@ -88,6 +90,7 @@ public struct KanbanBoard: Decodable, Equatable, Sendable {
         total = container.decodeLossyIntIfPresent(forKey: .total)
         counts = try? container.decodeIfPresent([String: Int].self, forKey: .counts)
         readOnly = container.decodeLossyBoolIfPresent(forKey: .readOnly)
+        removable = container.decodeLossyBoolIfPresent(forKey: .removable) ?? false
     }
 }
 
@@ -118,9 +121,13 @@ public struct KanbanBoardSnapshot: Decodable, Equatable, Sendable {
     public let readOnly: Bool?
     /// Statuses the server lets a bulk status change target (TAL-557).
     public let bulkMoveTargets: [String]?
+    /// The saved Board view: true groups the Board into `lanes` by profile (TAL-567).
+    public let laneByProfile: Bool?
+    /// Present when `laneByProfile`: the columns split into profile lanes in the server's order, unassigned last.
+    public let lanes: [KanbanLane]?
 
     enum CodingKeys: String, CodingKey {
-        case columns, tenants, assignees, filters, changed, readOnly, bulkMoveTargets
+        case columns, tenants, assignees, filters, changed, readOnly, bulkMoveTargets, laneByProfile, lanes
         case latestEventID = "latestEventId"
     }
 
@@ -132,7 +139,9 @@ public struct KanbanBoardSnapshot: Decodable, Equatable, Sendable {
         changed: Bool?,
         latestEventID: Int?,
         readOnly: Bool?,
-        bulkMoveTargets: [String]?
+        bulkMoveTargets: [String]?,
+        laneByProfile: Bool? = nil,
+        lanes: [KanbanLane]? = nil
     ) {
         self.columns = columns
         self.tenants = tenants
@@ -142,6 +151,8 @@ public struct KanbanBoardSnapshot: Decodable, Equatable, Sendable {
         self.latestEventID = latestEventID
         self.readOnly = readOnly
         self.bulkMoveTargets = bulkMoveTargets
+        self.laneByProfile = laneByProfile
+        self.lanes = lanes
     }
 
     public init(from decoder: Decoder) throws {
@@ -154,6 +165,21 @@ public struct KanbanBoardSnapshot: Decodable, Equatable, Sendable {
         latestEventID = container.decodeLossyIntIfPresent(forKey: .latestEventID)
         readOnly = container.decodeLossyBoolIfPresent(forKey: .readOnly)
         bulkMoveTargets = try? container.decodeIfPresent([String].self, forKey: .bulkMoveTargets)
+        laneByProfile = container.decodeLossyBoolIfPresent(forKey: .laneByProfile)
+        lanes = try? container.decodeIfPresent([KanbanLane].self, forKey: .lanes)
+    }
+}
+
+/// One profile lane (TAL-567): an assignee's cards (`nil` = unassigned) across every Board column, with their count.
+public struct KanbanLane: Decodable, Equatable, Sendable {
+    public let assignee: String?
+    public let count: Int
+    public let columns: [KanbanColumn]
+
+    public init(assignee: String?, count: Int, columns: [KanbanColumn]) {
+        self.assignee = assignee
+        self.count = count
+        self.columns = columns
     }
 }
 

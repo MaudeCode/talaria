@@ -150,7 +150,6 @@ extension KanbanFeatureStateTests {
         await state.load()
         state.selectedStatus = "running"
         state.searchText = "worker"
-        state.groupByProfile = true
 
         await state.applyFilters(profile: "review", tenant: "ops", includeArchived: true, onlyMine: true)
         XCTAssertNil(state.selectedProfile)
@@ -169,30 +168,9 @@ extension KanbanFeatureStateTests {
         XCTAssertEqual(state.selectedBoardSlug, "release")
         XCTAssertEqual(state.selectedStatus, "running")
         XCTAssertEqual(state.searchText, "worker")
-        XCTAssertTrue(state.groupByProfile)
         XCTAssertEqual(state.selectedTenant, "ops")
         XCTAssertTrue(state.includeArchived)
         XCTAssertTrue(state.onlyMine)
-    }
-
-    func testGroupByProfileDraftCancelsOrAppliesLocallyWithoutRefetchingBoard() async {
-        let client = BrowsingClient()
-        let state = KanbanFeatureState(server: URL(string: "https://example.test")!, defaults: defaults, client: client)
-        await state.load()
-        let requestsBeforeToggle = await client.boardRequests()
-        var draft = KanbanFiltersDraft(model: state)
-
-        draft.groupsByProfile = true
-
-        XCTAssertFalse(state.groupByProfile, "A cancelled draft must not mutate presentation state.")
-        var requestsAfterDraftChange = await client.boardRequests()
-        XCTAssertEqual(requestsAfterDraftChange, requestsBeforeToggle)
-
-        await draft.apply(to: state)
-
-        XCTAssertTrue(state.groupByProfile)
-        requestsAfterDraftChange = await client.boardRequests()
-        XCTAssertEqual(requestsAfterDraftChange, requestsBeforeToggle)
     }
 
     func testBoardSwitchClearsBoardScopedDataAndShowsUnknownStatuses() async {
@@ -262,7 +240,7 @@ extension KanbanFeatureStateTests {
 
     func testBoardRowPresentationSeparatesLocalBrowsingFromApplicableMenuActions() {
         let ordinary: KanbanBoard = mutationDecode(
-            #"{"slug":"release","name":"Release"}"#
+            #"{"slug":"release","name":"Release","removable":true}"#
         )
         let ordinaryPresentation = KanbanBoardRowPresentation(
             board: ordinary,
@@ -295,24 +273,11 @@ extension KanbanFeatureStateTests {
         XCTAssertEqual(activePresentation.browseSlug, "release")
         XCTAssertEqual(activePresentation.actions, [.edit, .archive])
         XCTAssertTrue(activePresentation.isActive)
-
-        let defaultBoard: KanbanBoard = mutationDecode(
-            #"{"slug":"default","name":"Default"}"#
-        )
-        let defaultPresentation = KanbanBoardRowPresentation(
-            board: defaultBoard,
-            selectedBoardSlug: "release",
-            sharedActiveBoardSlug: "release",
-            canManageBoards: true
-        )
-        XCTAssertEqual(defaultPresentation.browseSlug, "default")
-        XCTAssertEqual(defaultPresentation.actions, [.edit, .makeActive])
-        XCTAssertFalse(defaultPresentation.actions.contains(.archive))
     }
 
     func testBoardRowPresentationDisablesAllMutationsWhenManagementIsUnavailable() {
         let board: KanbanBoard = mutationDecode(
-            #"{"slug":"release","name":"Release"}"#
+            #"{"slug":"release","name":"Release","removable":true}"#
         )
         let presentation = KanbanBoardRowPresentation(
             board: board,

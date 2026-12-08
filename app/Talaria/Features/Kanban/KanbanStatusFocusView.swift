@@ -211,6 +211,9 @@ struct KanbanStatusFocusView: View {
             if model.refreshFailed {
                 refreshErrorBanner
             }
+            if model.laneViewSaveFailed {
+                errorBanner("Could not save the lane view.")
+            }
             if model.hasAvailableArchiveUndo, let undo = model.archiveUndo {
                 archiveUndoBanner(undo)
             }
@@ -680,12 +683,21 @@ struct KanbanStatusFocusView: View {
     }
 
     private var refreshErrorBanner: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Label("Could not refresh this Board. Previously loaded Cards remain visible.", systemImage: "exclamationmark.triangle")
-                .font(.footnote)
-            Spacer(minLength: 4)
+        errorBanner("Could not refresh this Board. Previously loaded Cards remain visible.") {
             Button("Try Again") { Task { await model.refresh() } }
                 .font(.footnote.weight(.semibold))
+        }
+    }
+
+    private func errorBanner(
+        _ message: LocalizedStringKey,
+        @ViewBuilder action: () -> some View = { EmptyView() }
+    ) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Label(message, systemImage: "exclamationmark.triangle")
+                .font(.footnote)
+            Spacer(minLength: 4)
+            action()
         }
         .padding(.horizontal)
         .padding(.vertical, 8)
@@ -939,14 +951,19 @@ struct KanbanStatusFocusView: View {
             } else if model.visibleCards.isEmpty {
                 emptyContent
                     .listRowSeparator(.hidden)
-            } else if model.groupByProfile {
-                ForEach(Array(model.groupedVisibleCards.enumerated()), id: \.offset) { _, group in
+            } else if model.groupByProfile, !model.visibleLanes.isEmpty {
+                ForEach(Array(model.visibleLanes.enumerated()), id: \.offset) { _, lane in
                     Section {
-                        ForEach(group.cards, id: \.cardID) { card in
+                        ForEach(lane.cards, id: \.cardID) { card in
                             cardNavigationLink(card)
                         }
                     } header: {
-                        Text(group.profile ?? String(localized: "Unassigned"))
+                        HStack(spacing: 6) {
+                            Text(lane.profile ?? String(localized: "Unassigned"))
+                            Text(lane.count, format: .number)
+                                .foregroundStyle(.secondary)
+                        }
+                        .accessibilityElement(children: .combine)
                     }
                 }
             } else {

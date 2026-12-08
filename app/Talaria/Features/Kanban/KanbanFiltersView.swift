@@ -65,10 +65,9 @@ struct KanbanFiltersView: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Apply") {
-                        Task {
-                            await draft.apply(to: model)
-                            dismiss()
-                        }
+                        let draft = draft
+                        Task { await draft.apply(to: model) }
+                        dismiss()
                     }
                 }
             }
