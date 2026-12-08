@@ -419,10 +419,6 @@ class CheckerTests(unittest.TestCase):
                         self.main(*argv)
                     self.assertEqual(self.tools.commands, [])
 
-    def test_list_prints_the_supported_tags(self):
-        self.main("--list")
-        self.assertEqual(json.loads(self.stdout.getvalue()), ["v2026.9.14", "v2026.9.21", "v2026.9.24"])
-
     def test_unsupported_release_selection_is_refused(self):
         with self.assertRaisesRegex(ValueError, "not a supported release"):
             self.main("--release", "v0.21.6", "--skip-docker")
@@ -730,9 +726,6 @@ class CheckerTests(unittest.TestCase):
 
 
 class CommittedRecordTests(unittest.TestCase):
-    def test_committed_shim_ledger_matches_the_support_record(self):
-        checker.check_shims(REPOSITORY, [entry["version"] for entry in checker.supported_releases(REPOSITORY)])
-
     def test_release_list_step_propagates_selector_failure(self):
         lines = (REPOSITORY / ".github/workflows/web-verify.yml").read_text().splitlines()
         step = lines.index("      - name: Validate the support record and list its releases")

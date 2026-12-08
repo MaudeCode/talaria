@@ -84,6 +84,7 @@ destination=""
 result_bundle=""
 result_stream=""
 parallel=""
+diagnostics=""
 receipt=""
 exit_status=0
 selectors=()
@@ -113,6 +114,10 @@ for (( index = 0; index < ${#args[@]}; index++ )); do
             index=$(( index + 1 ))
             parallel="${args[index]}"
             ;;
+        -collect-test-diagnostics)
+            index=$(( index + 1 ))
+            diagnostics="${args[index]}"
+            ;;
         -only-testing:*)
             selectors+=("${args[index]}")
             [[ "${args[index]}" != *Failure* ]] || exit_status=42
@@ -122,6 +127,11 @@ for (( index = 0; index < ${#args[@]}; index++ )); do
 done
 [[ -f "$receipt" && "$(<"$receipt")" == 'build-produced fixture receipt' ]] || {
     echo 'Test launch did not consume the receipt produced by build-for-testing.' >&2
+    exit 96
+}
+# Collecting a simulator's failure diagnostics waits 600 s and returns none (TAL-669).
+[[ "$diagnostics" == never ]] || {
+    echo "Test launch collects failure diagnostics (-collect-test-diagnostics '$diagnostics'); pass never." >&2
     exit 96
 }
 
@@ -515,7 +525,7 @@ hung_status=0
     destination="platform=iOS Simulator,id=$simulator_id"
     xctest_recover() { return 99; }
     xctest_launch "$state/hung.xcresult" "$state/hung.log" -xctestrun "$state/hung.xctestrun" \
-        -test-timeouts-enabled YES -default-test-execution-time-allowance 1 \
+        -collect-test-diagnostics never -test-timeouts-enabled YES -default-test-execution-time-allowance 1 \
         "-only-testing:TalariaTests/HungTest"
 ) > "$state/hung.console.log" 2>&1 || hung_status=$?
 grep -Fq "Test Case '-[TalariaTests.HungTest testNeverFinishes]' failed" "$state/hung.log" || {
@@ -541,7 +551,7 @@ for case in ReadyFaultOnce:0:1:1 ReadyFaultRecoveryFails:70:0:1 ReadyFaultLaunch
             [[ "$selector" != *RecoveryFails* ]]
         }
         xctest_launch "$state/$selector.xcresult" "$state/$selector.output" \
-            -xctestrun "$state/ready.xctestrun" "-only-testing:TalariaTests/$selector"
+            -xctestrun "$state/ready.xctestrun" -collect-test-diagnostics never "-only-testing:TalariaTests/$selector"
     ) > "$state/$selector.log" 2>&1 || observed_status=$?
     observed_recoveries=$(wc -l < "$state/$selector.recoveries" | tr -d ' ')
     [[ "$observed_status:$(runs_for "TalariaTests/$selector|"):$observed_recoveries" == \

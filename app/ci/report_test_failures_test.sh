@@ -2,6 +2,7 @@
 # ci/report-test-failures against a fake gh that records each status it is asked to post; never calls GitHub.
 set -euo pipefail
 # macOS bash 3.2 ignores a failed [[ ]] under set -e, so every check exits itself.
+source "$(dirname "$0")/test_assertions.sh"
 
 script="$(cd "$(dirname "$0")" && pwd)/report-test-failures"
 work="$(mktemp -d)"
@@ -16,25 +17,31 @@ export PATH="$work/bin:$PATH" REPORT_TEST_DIR="$work" GITHUB_REPOSITORY=MaudeCod
   GITHUB_SERVER_URL=https://github.com GITHUB_RUN_ID=42
 sha=$(printf 'a%.0s' {1..40})
 
-# report LOG-LINES...: follows a log that gains these lines after it starts, then stops it the way the step does.
+posts_reach() { [[ $(wc -l < "$work/posts" | tr -d ' ') -ge $1 ]]; }
+
+# report POSTS LOG-LINES...: follows a log that gains these lines after it starts, waits for POSTS statuses, then stops
+# it the way the step does.
 report() {
+  local expected=$1
+  shift
   : > "$work/posts"; : > "$work/log"
   "$script" "$work/log" "$sha" "App test failures (shard 2)" &
   local reporter=$!
-  sleep 0.5
   printf '%s\n' "$@" >> "$work/log"
-  sleep 1
+  wait_until "$expected status post(s)" posts_reach "$expected"
   kill "$reporter"
   wait "$reporter" || { echo "report-test-failures did not stop cleanly" >&2; exit 1; }
 }
 
-# A passing log posts nothing.
-report "Test Case '-[TalariaTests.ChatViewModelSendTests testSend]' started." \
-       "Test Case '-[TalariaTests.ChatViewModelSendTests testSend]' passed (3.2 seconds)."
-[[ ! -s "$work/posts" ]] || { echo "Expected no status for a passing log" >&2; exit 1; }
+# A passing log posts nothing: the reporter reads in order, so the one post is the failure appended after it.
+report 1 "Test Case '-[TalariaTests.ChatViewModelSendTests testSend]' started." \
+       "Test Case '-[TalariaTests.ChatViewModelSendTests testSend]' passed (3.2 seconds)." \
+       "Test Case '-[TalariaTests.SentinelTests testAfterThePass]' failed (0.1 seconds)."
+[[ $(wc -l < "$work/posts" | tr -d ' ') == 1 && "$(cat "$work/posts")" == *"description=1 failed, latest SentinelTests.testAfterThePass"* ]] ||
+  { echo "Expected no status for a passing log, got: $(cat "$work/posts")" >&2; exit 1; }
 
 # Each failing test posts one failure status on the tested commit, numbered and naming the latest.
-report "Test Case '-[TalariaTests.SessionListHostedTests testChangesSheetAndFileBrowserLoadThenNavigate]' failed (113.6 seconds)." \
+report 2 "Test Case '-[TalariaTests.SessionListHostedTests testChangesSheetAndFileBrowserLoadThenNavigate]' failed (113.6 seconds)." \
        "Test Case '-[TalariaTests.ChatViewModelSendTests testSend]' passed (3.2 seconds)." \
        "Test Case '-[TalariaTests.ComposerChipLayoutTests testSheet]' failed (40.1 seconds)."
 [[ $(wc -l < "$work/posts" | tr -d ' ') == 2 ]] || { echo "Expected two statuses, got: $(cat "$work/posts")" >&2; exit 1; }

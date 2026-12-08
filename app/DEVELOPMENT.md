@@ -345,9 +345,7 @@ An explicitly requested file must exist.
 
 Precedence is: exported process environment, `TALARIA_ENV_FILE`, `.env.local`,
 `.env`, then each script's built-in default. This keeps values supplied by CI or
-the invoking shell authoritative. `scripts/webui-json` also accepts
-`TALARIA_WEB_ENV_FILE` as a compatibility alias when `TALARIA_ENV_FILE` is not
-set.
+the invoking shell authoritative.
 
 Environment files support blank lines, comments, `KEY=value`,
 `export KEY=value`, CRLF line endings, and single- or double-quoted values. They

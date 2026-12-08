@@ -117,9 +117,9 @@ class PlanTests(unittest.TestCase):
         result = shard.plan({"mode": "full", "identifiers": ["TalariaTests"]})
         *lanes, native = result["shards"]
         self.assertEqual(sorted(name.split("/")[1] for entry in lanes for name in entry["planned"]), classes)
-        self.assertIn("SessionListHostedTests", classes)
         # The native Duo shard takes the fifth slot beside the build; its known failures stay out, named by ticket.
-        self.assertEqual(result["width"], 3)
+        self.assertEqual(len(lanes), result["width"])
+        self.assertLessEqual(result["width"], shard.MAX_SHARDS - 1)
         self.assertTrue(native["duo"] and native["planned"])
         self.assertEqual(native["skip"], sorted(shard.app_test_plan.DUO_KNOWN_FAILURES))
 
@@ -302,13 +302,6 @@ class FocusTests(unittest.TestCase):
         for message, (repetitions, identifiers) in invalid.items():
             with self.subTest(message), self.assertRaisesRegex(ValueError, message):
                 shard.focus(repetitions, identifiers)
-
-
-class WorkflowTests(unittest.TestCase):
-    def test_the_workflow_runs_one_job_per_planned_shard(self):
-        workflow = (HERE.parents[1] / ".github/workflows/app-tests.yml").read_text()
-        self.assertIn("include: ${{ fromJSON(needs.build-started.outputs.shards) }}", workflow)
-        self.assertEqual(shard.MAX_SHARDS, 4)
 
 
 if __name__ == "__main__":

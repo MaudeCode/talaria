@@ -18,3 +18,15 @@ expect_glob() {
 expect_regex() {
   [[ "$1" =~ $2 ]] || { printf "Expected '%s' to match /%s/\n" "$1" "$2" >&2; exit 1; }
 }
+
+# Usage: wait_until DESCRIPTION COMMAND [ARGUMENT...]: polls COMMAND until it succeeds. Every wait of a suite shares one
+# ceiling, TEST_DEADLINE seconds after the suite started (30 by default), so a stalled runner fails with what it awaited
+# instead of reading a record before it is written.
+wait_until() {
+  local what=$1
+  shift
+  until "$@"; do
+    (( SECONDS < ${TEST_DEADLINE:-30} )) || { printf 'Timed out waiting for %s\n' "$what" >&2; exit 1; }
+    sleep 0.05
+  done
+}
