@@ -1648,7 +1648,7 @@ function readStateDbSession(dbPath: string, sid: string, opts: { stitch?: boolea
     const display = opts.display && opts.afterId === undefined ? displayRows(db, available, selected, chain) : null
     const originals = display ? restatedOriginals(db, available, selected, display) : new Map<unknown, Dict>()
     const read = display ? [...rows, ...display, ...originals.values()] : rows
-    const twinOf = new Map<unknown, unknown>()
+    const twinOf = new Map<unknown, Dict>()
     // TAL-709: an in-place compaction archives the live rows and re-inserts each as a copy that keeps its role and timestamp
     // (content may be pruned). A copy takes the id of the oldest archived row it copies, so the merge sees a row it has
     // already read instead of a new one. Only a compaction archive (`compacted = 1`) vouches for a changed copy: a rewound
@@ -1657,14 +1657,16 @@ function readStateDbSession(dbPath: string, sid: string, opts: { stitch?: boolea
     // server's own decorations are stripped (a prompt carried forward in its model form), or when it is empty (a consumed
     // steer carried forward without its text); an empty user row is never authored text. TAL-2950: a cold-cache prune that
     // cannot name the history rows it was sent copies them without archiving the originals, so the original may be live.
+    // TAL-3042: a copy takes its original's message uid too, so it matches the transcript row that kept the original's uid.
     if (hasId && available.has('active')) {
       // One indexed lookup per live row ((session_id, timestamp)): the archive is never loaded, however many
       // compactions it holds. User candidates come back with both texts and are compared here.
       const sameCall = available.has('tool_call_id') ? " AND COALESCE(a.tool_call_id, '') = COALESCE(m.tool_call_id, '')" : ''
       const vouched = [available.has('compacted') ? 'a.compacted = 1' : '', available.has('tool_call_id') ? 'm.tool_call_id IS NOT NULL' : '', 'a.content = m.content'].filter(Boolean).join(' OR ')
-      const pairs = db.prepare(`SELECT m.id AS id, a.id AS twin, CASE WHEN ${vouched} THEN 1 ELSE 0 END AS vouched, CASE WHEN m.role = 'user' THEN m.content END AS copy, CASE WHEN m.role = 'user' THEN a.content END AS original FROM messages m JOIN messages a ON a.session_id = m.session_id AND a.role = m.role AND a.timestamp = m.timestamp AND a.id < m.id${sameCall} WHERE m.session_id IN (${chain.map(() => '?').join(', ')}) AND (m.active IS NULL OR m.active != 0) AND (${vouched} OR m.role = 'user')${opts.afterId === undefined ? '' : ' AND m.id > ?'} ORDER BY a.id`).all(...chain, ...rangeArgs) as Dict[]
+      const twinUid = available.has('message_uid') ? 'a.message_uid' : 'NULL'
+      const pairs = db.prepare(`SELECT m.id AS id, a.id AS twin, ${twinUid} AS twin_uid, CASE WHEN ${vouched} THEN 1 ELSE 0 END AS vouched, CASE WHEN m.role = 'user' THEN m.content END AS copy, CASE WHEN m.role = 'user' THEN a.content END AS original FROM messages m JOIN messages a ON a.session_id = m.session_id AND a.role = m.role AND a.timestamp = m.timestamp AND a.id < m.id${sameCall} WHERE m.session_id IN (${chain.map(() => '?').join(', ')}) AND (m.active IS NULL OR m.active != 0) AND (${vouched} OR m.role = 'user')${opts.afterId === undefined ? '' : ' AND m.id > ?'} ORDER BY a.id`).all(...chain, ...rangeArgs) as Dict[]
       const carriedPrompt = (pair: Dict): boolean => str(pair.copy).trim() === '' || userPromptText(str(pair.copy)) === userPromptText(str(pair.original))
-      for (const pair of pairs) if (!twinOf.has(pair.id) && (pair.vouched === 1 || carriedPrompt(pair))) twinOf.set(pair.id, pair.twin)
+      for (const pair of pairs) if (!twinOf.has(pair.id) && (pair.vouched === 1 || carriedPrompt(pair))) twinOf.set(pair.id, pair)
     }
     let identities: ReturnType<typeof replayIdentities> | undefined
     if (hasId && ['message_uid', 'active', 'compacted'].every((c) => available.has(c))) identities = replayIdentities(db, local?.context ?? chain, read, available)
@@ -1672,8 +1674,9 @@ function readStateDbSession(dbPath: string, sid: string, opts: { stitch?: boolea
     const generation = stateDbGeneration(dbPath)
     const project = (row: Dict): Dict[] => {
       const message = projectStateDbMessage(row, hasId)
-      const twin = twinOf.get(row.id)
-      if (typeof twin === 'number') message._state_db_row_id = twin
+      const pair = twinOf.get(row.id)
+      if (typeof pair?.twin === 'number') message._state_db_row_id = pair.twin
+      if (typeof pair?.twin_uid === 'string' && pair.twin_uid) message._state_db_message_uid = pair.twin_uid
       const identity = identities?.get(Number(row.id))
       // A known changed generation overrides even a coincidental legacy timestamp twin.
       if (identity !== undefined) {

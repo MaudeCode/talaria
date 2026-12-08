@@ -1857,6 +1857,44 @@ describe('state.db rows past the last read merge by row id (TAL-493)', () => {
     expect((await served(sid)).slice(-2)).toEqual(['CLI meanwhile', 'late CLI'])
   })
 
+  it("an in-place compaction adds no rows when the transcript's rows carry the Agent's message uids (TAL-3042)", async () => {
+    const sid = String((await newSession(s)).session_id)
+    // The Agent returns each turn's rows with their state.db message uid; the Web keeps it on its own rows.
+    await writeMessages(s, sid, [
+      { role: 'user', content: 'u1', timestamp: 100, message_uid: 'uid-u1', _turn_id: 't1' },
+      { role: 'assistant', content: 'a1', timestamp: 101, message_uid: 'uid-a1', _turn_id: 't1' },
+    ])
+    commit(sid, [['user', 'u1', 100], ['assistant', 'a1', 101]])
+    const db = openStateDb(join(s.state, 'state.db'))
+    try {
+      ensureAgentColumns(db)
+      db.exec("ALTER TABLE messages ADD COLUMN message_uid TEXT; UPDATE messages SET message_uid = 'uid-' || content")
+    } finally { db.close() }
+    await turn(sid, 'status')
+    const before = await served(sid)
+    sidecar.respond('chat.start', () => {
+      // The compaction carries the live rows forward unchanged, each as a copy with a new uid.
+      compactInPlace(sid, (content) => content, () => true)
+      commit(sid, [['user', 'again', 300], ['assistant', 'again answered', 301]])
+      const copies = openStateDb(join(s.state, 'state.db'))
+      try {
+        copies.exec("UPDATE messages SET message_uid = 'copy-' || id WHERE message_uid IS NULL")
+        // The Agent's result is its compacted history: the copies and this turn's rows, each with its uid.
+        return completedTurn(copies.prepare('SELECT role, content, timestamp, message_uid FROM messages WHERE session_id = ? AND active = 1 ORDER BY id').all(sid))
+      } finally { copies.close() }
+    })
+    const start = await json(await post(s, '/api/chat/start', { session_id: sid, message: 'again' }))
+    await s.sse(`/api/chat/stream?stream_id=${String(start.stream_id)}`, (f) => f.event === 'stream_end')
+    // The next turn starts from the compacted context, which holds the copies.
+    sidecar.respond('chat.start', (params) => {
+      commit(sid, [['user', 'next', 400], ['assistant', 'next answered', 401]])
+      return completedTurn([...params.conversation_history, { role: 'user', content: str(params.user_message) }, { role: 'assistant', content: 'next answered' }])
+    })
+    const next = await json(await post(s, '/api/chat/start', { session_id: sid, message: 'next' }))
+    await s.sse(`/api/chat/stream?stream_id=${String(next.stream_id)}`, (f) => f.event === 'stream_end')
+    expect(await served(sid)).toEqual([...before, 'again', 'again answered', 'next', 'next answered'])
+  })
+
   it('a cold-cache prune that copies the history and leaves the originals active adds no rows to the transcript (TAL-2950)', async () => {
     const sid = await seeded([['user', 'u1', 100], ['assistant', '', 101], ['user', 'u2', 102], ['assistant', 'a2', 103]])
     const db = openStateDb(join(s.state, 'state.db'))
