@@ -9,7 +9,7 @@ import type { Id } from "../convex/_generated/dataModel";
 import { bytesToBase64Url, sha256 } from "../convex/lib/crypto";
 import { defaultNotificationPreferences } from "../convex/lib/model";
 import schema from "../convex/schema";
-import { readState, storedState } from "./relayFixture";
+import { readState, rows, storedState } from "./relayFixture";
 
 const pairingFixture = JSON.parse(readFileSync(new URL("../../contracts/fixtures/relay-pairing.json", import.meta.url), "utf8")) as {
   createInvitation: { publisherId: string };
@@ -191,20 +191,10 @@ describe("Convex relay state", () => {
   it("canonicalizes publisher origins and rejects untrusted APNs topics at the HTTP boundary", async () => {
     const backend = testBackend();
     const now = Date.now();
+    const insert = rows(now);
     await backend.run(async (ctx) => {
-      await ctx.db.insert("relayUsers", {
-        userId: "user-1",
-        appleSubjectHash: "apple-user-1",
-        createdAt: now,
-        updatedAt: now,
-      });
-      await ctx.db.insert("userSessions", {
-        userId: "user-1",
-        sessionId: "session-1",
-        tokenHash: await sha256("session-token"),
-        expiresAt: now + 60_000,
-        createdAt: now,
-      });
+      await insert.user(ctx);
+      await insert.userSession(ctx, { tokenHash: await sha256("session-token") });
     });
     const issueInvitation = (body: object) => backend.fetch("/v1/pairings/publisher", {
       method: "POST",
@@ -288,24 +278,24 @@ describe("Convex relay state", () => {
 
   it("leaves every device untouched when a device upsert is refused", async () => {
     const now = 1_800_000_000_000;
+    const insert = rows(now);
     const seed = (backend: ReturnType<typeof testBackend>, destination: "new" | "existing" | "revoked") =>
       backend.run(async (ctx) => {
-        const device = (userId: string, deviceId: string, tokens: object) => ({
+        const device = (userId: string, deviceId: string, tokens: object) => insert.device(ctx, {
           userId, sessionId: `${userId}-session`, sessionExpiresAt: now + 600_000, deviceId,
-          label: "iPhone", bundleId: "dev.kil.talaria", apsEnvironment: "production" as const,
-          preferences: defaultNotificationPreferences, createdAt: now, updatedAt: now, ...tokens,
+          bundleId: "dev.kil.talaria", apsEnvironment: "production", ...tokens,
         });
-        await ctx.db.insert("devices", device("viewer", "old-device", {
+        await device("viewer", "old-device", {
           pushToken: "ordinary-token", pushToStartToken: "own-start-token", pushToStartIssuedAt: now,
-        }));
-        await ctx.db.insert("devices", device("other-user", "foreign-device", {
+        });
+        await device("other-user", "foreign-device", {
           pushToken: "foreign-token", pushToStartToken: "foreign-start-token", pushToStartIssuedAt: now,
-        }));
+        });
         if (destination !== "new") {
-          await ctx.db.insert("devices", device("viewer", "new-device", {
+          await device("viewer", "new-device", {
             pushToken: "destination-token",
             ...(destination === "revoked" ? { revokedAt: now } : {}),
-          }));
+          });
         }
       });
     const devices = (backend: ReturnType<typeof testBackend>) =>
@@ -372,6 +362,7 @@ describe("Convex relay state", () => {
 
   describe("Apple sign-in and publisher invitations", () => {
     const now = 1_800_000_000_000;
+    const insert = rows(now);
     const publisherId = "https://hermes.example";
     const redemption = {
       tokenHash: "invitation-hash", publisherId, profileId: "profile-1", keyId: "key-1", label: "Home", publicKey: "public-key", now,
@@ -438,10 +429,7 @@ describe("Convex relay state", () => {
       const origins = Array.from({ length: 10 }, (_, index) => `https://p${index}.example`);
       await backend.run(async (ctx) => {
         for (const origin of [...origins, publisherId]) {
-          await ctx.db.insert("publishers", {
-            version: 2, ownerUserId: "user-1", publisherId: origin, label: origin,
-            enabled: origin !== publisherId, createdAt: now, updatedAt: now,
-          });
+          await insert.publisher(ctx, { publisherId: origin, label: origin, enabled: origin !== publisherId });
         }
       });
       await invite(backend, "invitation-hash");
@@ -457,9 +445,7 @@ describe("Convex relay state", () => {
     it("rejects unbound invitations and leaves an origin-bound invitation usable after a mismatch", async () => {
       const backend = await signedIn();
       await backend.run(async (ctx) => {
-        await ctx.db.insert("publisherInvitations", {
-          userId: "user-1", tokenHash: "legacy", expiresAt: now + 60_000, createdAt: now,
-        });
+        await insert.invitation(ctx, { tokenHash: "legacy" });
       });
       await invite(backend, "invitation-hash");
       const mismatch = { ...redemption, publisherId: "https://other.example" };
@@ -507,17 +493,12 @@ describe("Convex relay state", () => {
         const session = await ctx.db.query("userSessions").first();
         if (!session) throw new Error("owner session missing");
         await ctx.db.patch(session._id, { tokenHash: await sha256("recovery-session") });
-        await ctx.db.insert("relayUsers", {
-          userId: "viewer", appleSubjectHash: "viewer-apple", createdAt: now, updatedAt: now,
-        });
-        await ctx.db.insert("userSessions", {
+        await insert.user(ctx, { userId: "viewer" });
+        await insert.userSession(ctx, {
           userId: "viewer", sessionId: "viewer-session", tokenHash: await sha256("viewer-session"),
-          expiresAt: now + 60_000, createdAt: now,
         });
-        await ctx.db.insert("devices", {
-          userId: "user-1", deviceId: "recovery-device", label: "iPhone",
-          bundleId: "dev.kil.talaria", apsEnvironment: "sandbox",
-          preferences: defaultNotificationPreferences, createdAt: now, updatedAt: now,
+        await insert.device(ctx, {
+          deviceId: "recovery-device", bundleId: "dev.kil.talaria", apsEnvironment: "sandbox",
         });
       });
       const subscriptions = () => backend.fetch("/v1/devices/recovery-device/publisher-subscriptions", {
@@ -551,14 +532,10 @@ describe("Convex relay state", () => {
   it("keeps one server publisher while isolating enrolled profile state that shares a session id", async () => {
     const backend = testBackend();
     const now = 1_800_000_000_000;
+    const insert = rows(now);
     await backend.run(async (ctx) => {
       for (const userId of ["user-a", "user-b"]) {
-        await ctx.db.insert("relayUsers", {
-          userId,
-          appleSubjectHash: `apple-${userId}`,
-          createdAt: now,
-          updatedAt: now,
-        });
+        await insert.user(ctx, { userId, appleSubjectHash: `apple-${userId}` });
       }
     });
     await backend.mutation(internal.pairing.createPublisherInvitation, {
@@ -636,50 +613,17 @@ describe("Convex relay state", () => {
   it("ignores v1 relay rows and requires a fresh v2 registration", async () => {
     const backend = testBackend();
     const now = 1_800_000_000_000;
+    const insert = rows(now);
     await backend.run(async (ctx) => {
-      await ctx.db.insert("relayUsers", {
-        userId: "user-1",
-        appleSubjectHash: "apple-1",
-        createdAt: now,
-        updatedAt: now,
+      await insert.user(ctx);
+      await insert.publisher(ctx, { userId: "user-1", label: "Legacy", version: undefined });
+      await insert.publisherKey(ctx, {
+        userId: "user-1", keyId: "legacy-key", publicKey: "legacy-public-key", version: undefined,
       });
-      await ctx.db.insert("publishers", {
-        userId: "user-1",
-        publisherId: "https://hermes.example",
-        label: "Legacy",
-        enabled: true,
-        createdAt: now,
-        updatedAt: now,
+      await insert.state(ctx, {
+        publisherLabel: "Legacy", title: "Legacy state", version: undefined, profileId: undefined,
       });
-      await ctx.db.insert("publisherKeys", {
-        userId: "user-1",
-        publisherId: "https://hermes.example",
-        keyId: "legacy-key",
-        publicKey: "legacy-public-key",
-        createdAt: now,
-      });
-      await ctx.db.insert("sessionStates", {
-        userId: "user-1",
-        deleted: false,
-        publisherId: "https://hermes.example",
-        publisherLabel: "Legacy",
-        sessionId: "legacy-session",
-        eventId: "legacy-event",
-        revision: 1,
-        title: "Legacy state",
-        phase: "running",
-        updatedAt: now,
-        deepLink: "/sessions/legacy-session",
-        expiresAt: now + 60_000,
-        receivedAt: now,
-      });
-      await ctx.db.insert("publisherInvitations", {
-        publisherId: "https://hermes.example",
-        userId: "user-1",
-        tokenHash: "fresh-invitation",
-        expiresAt: now + 60_000,
-        createdAt: now,
-      });
+      await insert.invitation(ctx, { publisherId: "https://hermes.example", tokenHash: "fresh-invitation" });
     });
 
     await expect(backend.query(internal.pairing.getPublisherKey, {
@@ -704,14 +648,10 @@ describe("Convex relay state", () => {
   it("does not let another relay user reserve a Hermes origin", async () => {
     const backend = testBackend();
     const now = 1_800_000_000_000;
+    const insert = rows(now);
     for (const userId of ["attacker", "owner"]) {
       await backend.run(async (ctx) => {
-        await ctx.db.insert("relayUsers", {
-          userId,
-          appleSubjectHash: `apple-${userId}`,
-          createdAt: now,
-          updatedAt: now,
-        });
+        await insert.user(ctx, { userId, appleSubjectHash: `apple-${userId}` });
       });
       await backend.mutation(internal.pairing.createPublisherInvitation, {
         userId,
@@ -741,52 +681,22 @@ describe("Convex relay state", () => {
     for (const existingPublisher of [false, true]) {
       const backend = testBackend();
       const now = 1_800_000_000_000;
+      const insert = rows(now);
       const publisherId = "https://hermes.example";
       await backend.run(async (ctx) => {
         for (const userId of ["owner", "viewer"]) {
-          await ctx.db.insert("relayUsers", {
-            userId,
-            appleSubjectHash: `apple-${userId}`,
-            createdAt: now,
-            updatedAt: now,
-          });
+          await insert.user(ctx, { userId, appleSubjectHash: `apple-${userId}` });
         }
-        await ctx.db.insert("publisherGrants", {
-          userId: "viewer",
-          publisherOwnerUserId: "owner",
-          publisherId,
-          profileId: "owner-profile",
-          createdAt: now,
-          updatedAt: now,
+        await insert.grant(ctx, {
+          userId: "viewer", publisherOwnerUserId: "owner", publisherId, profileId: "owner-profile",
         });
         if (existingPublisher) {
-          await ctx.db.insert("publishers", {
-            version: 2,
-            ownerUserId: "viewer",
-            publisherId,
-            label: "Old label",
-            enabled: false,
-            createdAt: now,
-            updatedAt: now,
-          });
+          await insert.publisher(ctx, { ownerUserId: "viewer", publisherId, label: "Old label", enabled: false });
         }
         for (let index = 0; index < 501; index += 1) {
-          await ctx.db.insert("sessionStates", {
-            version: 2,
-            userId: "viewer",
-            profileId: "owner-profile",
-            deleted: false,
-            publisherId,
-            publisherLabel: "Owner",
-            sessionId: `session-${index}`,
-            eventId: `event-${index}`,
-            revision: 1,
-            title: "State",
-            phase: "running",
-            updatedAt: now,
-            deepLink: `/sessions/session-${index}`,
-            expiresAt: now + 60_000,
-            receivedAt: now,
+          await insert.state(ctx, {
+            userId: "viewer", profileId: "owner-profile", publisherId, publisherLabel: "Owner",
+            sessionId: `session-${index}`, eventId: `event-${index}`, title: "State",
           });
         }
       });
@@ -845,41 +755,17 @@ describe("Convex relay state", () => {
   it("requires the registered publisher signature for profile enrollment", async () => {
     const backend = testBackend();
     const now = Date.now();
+    const insert = rows(now);
     const keys = await webcrypto.subtle.generateKey("Ed25519", true, ["sign", "verify"]) as CryptoKeyPair;
     const publicKey = bytesToBase64Url(
       new Uint8Array(await webcrypto.subtle.exportKey("raw", keys.publicKey)),
     );
     await backend.run(async (ctx) => {
-      await ctx.db.insert("relayUsers", {
-        userId: "user-b",
-        appleSubjectHash: "apple-b",
-        createdAt: now,
-        updatedAt: now,
-      });
-      await ctx.db.insert("publishers", {
-        version: 2,
-        ownerUserId: "user-a",
-        publisherId: "https://hermes.example",
-        label: "Home",
-        enabled: true,
-        createdAt: now,
-        updatedAt: now,
-      });
-      await ctx.db.insert("publisherKeys", {
-        version: 2,
-        ownerUserId: "user-a",
-        publisherId: "https://hermes.example",
-        keyId: "key-1",
-        publicKey,
-        activatedAt: now,
-        createdAt: now,
-      });
-      await ctx.db.insert("publisherInvitations", {
-        publisherId: "https://hermes.example",
-        userId: "user-b",
-        tokenHash: await sha256("invite-b"),
-        expiresAt: now + 60_000,
-        createdAt: now,
+      await insert.user(ctx, { userId: "user-b" });
+      await insert.publisher(ctx, { ownerUserId: "user-a", label: "Home" });
+      await insert.publisherKey(ctx, { ownerUserId: "user-a", keyId: "key-1", publicKey, activatedAt: now });
+      await insert.invitation(ctx, {
+        publisherId: "https://hermes.example", userId: "user-b", tokenHash: await sha256("invite-b"),
       });
     });
     const path = "/v1/pairings/profile/redeem";
@@ -959,13 +845,8 @@ describe("Convex relay state", () => {
     })).resolves.toEqual([]);
 
     await backend.run(async (ctx) => {
-      await ctx.db.insert("relayUsers", {
-        userId: "user-a", appleSubjectHash: "apple-a", createdAt: now, updatedAt: now,
-      });
-      await ctx.db.insert("publisherGrants", {
-        userId: "user-a", publisherOwnerUserId: "user-a", publisherId: "https://hermes.example",
-        profileId: "owner-profile", createdAt: now, updatedAt: now,
-      });
+      await insert.user(ctx, { userId: "user-a" });
+      await insert.grant(ctx, { userId: "user-a", publisherOwnerUserId: "user-a", profileId: "owner-profile" });
     });
     await backend.mutation(internal.pairing.createPublisherInvitation, {
       userId: "user-a",
@@ -996,50 +877,12 @@ describe("Convex relay state", () => {
   it("renews a non-terminal session's expiry on an equal-revision heartbeat", async () => {
     const backend = testBackend();
     const now = 1_800_000_000_000;
+    const insert = rows(now);
     await backend.run(async (ctx) => {
-      await ctx.db.insert("publishers", {
-        version: 2,
-        ownerUserId: "user-1",
-        publisherId: "https://hermes.example",
-        label: "Home",
-        enabled: true,
-        createdAt: now,
-        updatedAt: now,
-      });
-      await ctx.db.insert("publisherKeys", {
-        version: 2,
-        ownerUserId: "user-1",
-        publisherId: "https://hermes.example",
-        keyId: "key-1",
-        publicKey: "public-key",
-        activatedAt: now,
-        createdAt: now,
-      });
-      await ctx.db.insert("publisherGrants", {
-        publisherOwnerUserId: "user-1",
-        userId: "user-1",
-        publisherId: "https://hermes.example",
-        profileId: "profile-1",
-        createdAt: now,
-        updatedAt: now,
-      });
-      await ctx.db.insert("sessionStates", {
-        version: 2,
-        userId: "user-1",
-        profileId: "profile-1",
-        deleted: false,
-        publisherId: "https://hermes.example",
-        publisherLabel: "Home",
-        sessionId: "session-1",
-        eventId: "event-1",
-        revision: 1,
-        title: "Needs approval",
-        phase: "running",
-        updatedAt: now,
-        deepLink: "/sessions/session-1",
-        expiresAt: now + 60_000,
-        receivedAt: now,
-      });
+      await insert.publisher(ctx, { label: "Home" });
+      await insert.publisherKey(ctx, { keyId: "key-1", activatedAt: now });
+      await insert.grant(ctx);
+      await insert.state(ctx, { publisherLabel: "Home", sessionId: "session-1", title: "Needs approval" });
     });
     await backend.mutation(internal.publishers.acceptSnapshot, {
       publisherOwnerUserId: "user-1",
@@ -1090,79 +933,22 @@ describe("Convex relay state", () => {
   it("supports device-only subscriptions and account-wide publisher revocation", async () => {
     const backend = testBackend();
     const now = Date.now();
+    const insert = rows(now);
     await backend.run(async (ctx) => {
-      await ctx.db.insert("relayUsers", {
-        userId: "user-1",
-        appleSubjectHash: "apple-user-1",
-        createdAt: now,
-        updatedAt: now,
-      });
-      await ctx.db.insert("userSessions", {
-        userId: "user-1",
-        sessionId: "session-1",
-        tokenHash: await sha256("session-token"),
-        expiresAt: now + 60_000,
-        createdAt: now,
-      });
+      await insert.user(ctx);
+      await insert.userSession(ctx, { sessionId: "session-1", tokenHash: await sha256("session-token") });
       for (const deviceId of ["device-1", "device-2"]) {
-        await ctx.db.insert("devices", {
-          userId: "user-1",
-          sessionId: "session-1",
-          sessionExpiresAt: now + 60_000,
-          deviceId,
-          label: deviceId,
-          bundleId: "dev.kil.talaria",
-          apsEnvironment: "sandbox",
-          preferences: defaultNotificationPreferences,
-          createdAt: now,
-          updatedAt: now,
+        await insert.device(ctx, {
+          sessionId: "session-1", sessionExpiresAt: now + 60_000, deviceId, label: deviceId,
+          bundleId: "dev.kil.talaria", apsEnvironment: "sandbox",
         });
       }
       for (const publisherId of ["https://hermes.example", "https://other.example"]) {
-        await ctx.db.insert("publishers", {
-          version: 2,
-          ownerUserId: "user-1",
-          publisherId,
-          label: publisherId,
-          enabled: true,
-          createdAt: now,
-          updatedAt: now,
-        });
-        await ctx.db.insert("publisherGrants", {
-          publisherOwnerUserId: "user-1",
-          userId: "user-1",
-          publisherId,
-          profileId: "profile-1",
-          createdAt: now,
-          updatedAt: now,
-        });
+        await insert.publisher(ctx, { publisherId, label: publisherId });
+        await insert.grant(ctx, { publisherId });
       }
-      await ctx.db.insert("publisherKeys", {
-        version: 2,
-        ownerUserId: "user-1",
-        publisherId: "https://hermes.example",
-        keyId: "key-1",
-        publicKey: "public-key",
-        activatedAt: now,
-        createdAt: now,
-      });
-      await ctx.db.insert("sessionStates", {
-        version: 2,
-        userId: "user-1",
-        profileId: "profile-1",
-        deleted: false,
-        publisherId: "https://hermes.example",
-        publisherLabel: "Home",
-        sessionId: "session-1",
-        eventId: "event-1",
-        revision: 1,
-        title: "Working",
-        phase: "running",
-        updatedAt: now,
-        deepLink: "/sessions/session-1",
-        expiresAt: now + 60_000,
-        receivedAt: now,
-      });
+      await insert.publisherKey(ctx, { keyId: "key-1", activatedAt: now });
+      await insert.state(ctx, { sessionId: "session-1", eventId: "event-1", title: "Working" });
     });
     const headers = {
       authorization: "Bearer session-token",
@@ -1307,33 +1093,11 @@ describe("Convex relay state", () => {
   it("keeps the grant when bounded revocation cannot retire every state", async () => {
     const backend = testBackend();
     const now = 1_800_000_000_000;
+    const insert = rows(now);
     await backend.run(async (ctx) => {
-      await ctx.db.insert("publisherGrants", {
-        publisherOwnerUserId: "user-1",
-        userId: "user-1",
-        publisherId: "https://hermes.example",
-        profileId: "profile-1",
-        createdAt: now,
-        updatedAt: now,
-      });
+      await insert.grant(ctx);
       for (let index = 0; index < 501; index += 1) {
-        await ctx.db.insert("sessionStates", {
-          version: 2,
-          userId: "user-1",
-          profileId: "profile-1",
-          deleted: false,
-          publisherId: "https://hermes.example",
-          publisherLabel: "Home",
-          sessionId: `session-${index}`,
-          eventId: `event-${index}`,
-          revision: 1,
-          title: "State",
-          phase: "running",
-          updatedAt: now,
-          deepLink: `/sessions/session-${index}`,
-          expiresAt: now + 60_000,
-          receivedAt: now,
-        });
+        await insert.state(ctx, { sessionId: `session-${index}`, eventId: `event-${index}`, title: "State" });
       }
     });
 
@@ -1352,22 +1116,11 @@ describe("Convex relay state", () => {
   it("keeps the grant when bounded revocation cannot clear every exclusion", async () => {
     const backend = testBackend();
     const now = 1_800_000_000_000;
+    const insert = rows(now);
     await backend.run(async (ctx) => {
-      await ctx.db.insert("publisherGrants", {
-        publisherOwnerUserId: "user-1",
-        userId: "user-1",
-        publisherId: "https://hermes.example",
-        profileId: "profile-1",
-        createdAt: now,
-        updatedAt: now,
-      });
+      await insert.grant(ctx);
       for (let index = 0; index < 501; index += 1) {
-        await ctx.db.insert("devicePublisherExclusions", {
-          userId: "user-1",
-          publisherId: "https://hermes.example",
-          deviceId: `device-${index}`,
-          createdAt: now,
-        });
+        await insert.exclusion(ctx, { deviceId: `device-${index}` });
       }
     });
 
@@ -1386,51 +1139,15 @@ describe("Convex relay state", () => {
   it("does not renew terminal retention on equal-revision heartbeats", async () => {
     const backend = testBackend();
     const now = 1_800_000_000_000;
+    const insert = rows(now);
     const terminalExpiresAt = now + 15 * 60_000;
     await backend.run(async (ctx) => {
-      await ctx.db.insert("publishers", {
-        version: 2,
-        ownerUserId: "user-1",
-        publisherId: "https://hermes.example",
-        label: "Home",
-        enabled: true,
-        createdAt: now,
-        updatedAt: now,
-      });
-      await ctx.db.insert("publisherKeys", {
-        version: 2,
-        ownerUserId: "user-1",
-        publisherId: "https://hermes.example",
-        keyId: "key-1",
-        publicKey: "public-key",
-        activatedAt: now,
-        createdAt: now,
-      });
-      await ctx.db.insert("publisherGrants", {
-        publisherOwnerUserId: "user-1",
-        userId: "user-1",
-        publisherId: "https://hermes.example",
-        profileId: "profile-1",
-        createdAt: now,
-        updatedAt: now,
-      });
-      await ctx.db.insert("sessionStates", {
-        version: 2,
-        userId: "user-1",
-        profileId: "profile-1",
-        deleted: false,
-        publisherId: "https://hermes.example",
-        publisherLabel: "Home",
-        sessionId: "session-1",
-        eventId: "event-2",
-        revision: 2,
-        title: "Finished",
-        phase: "completed",
-        updatedAt: now,
-        deepLink: "/sessions/session-1",
-        expiresAt: terminalExpiresAt,
-        terminalExpiresAt,
-        receivedAt: now,
+      await insert.publisher(ctx, { label: "Home" });
+      await insert.publisherKey(ctx, { keyId: "key-1", activatedAt: now });
+      await insert.grant(ctx);
+      await insert.state(ctx, {
+        publisherLabel: "Home", sessionId: "session-1", eventId: "event-2", revision: 2, title: "Finished",
+        phase: "completed", expiresAt: terminalExpiresAt, terminalExpiresAt,
       });
     });
 
@@ -1466,52 +1183,15 @@ describe("Convex relay state", () => {
   it("does not renew terminal retention on producer heartbeat revisions", async () => {
     const backend = testBackend();
     const now = 1_800_000_000_000;
+    const insert = rows(now);
     const terminalExpiresAt = now + 15 * 60_000;
     await backend.run(async (ctx) => {
-      await ctx.db.insert("publishers", {
-        version: 2,
-        ownerUserId: "user-1",
-        publisherId: "https://hermes.example",
-        label: "Home",
-        enabled: true,
-        createdAt: now,
-        updatedAt: now,
-      });
-      await ctx.db.insert("publisherKeys", {
-        version: 2,
-        ownerUserId: "user-1",
-        publisherId: "https://hermes.example",
-        keyId: "key-1",
-        publicKey: "public-key",
-        activatedAt: now,
-        createdAt: now,
-      });
-      await ctx.db.insert("publisherGrants", {
-        publisherOwnerUserId: "user-1",
-        userId: "user-1",
-        publisherId: "https://hermes.example",
-        profileId: "profile-1",
-        createdAt: now,
-        updatedAt: now,
-      });
-      await ctx.db.insert("sessionStates", {
-        version: 2,
-        userId: "user-1",
-        profileId: "profile-1",
-        deleted: false,
-        publisherId: "https://hermes.example",
-        publisherLabel: "Home",
-        sessionId: "session-1",
-        streamId: "stream-1",
-        eventId: "event-2",
-        revision: 2,
-        title: "Finished",
-        phase: "completed",
-        updatedAt: now,
-        deepLink: "/sessions/session-1",
-        expiresAt: terminalExpiresAt,
-        terminalExpiresAt,
-        receivedAt: now,
+      await insert.publisher(ctx, { label: "Home" });
+      await insert.publisherKey(ctx, { keyId: "key-1", activatedAt: now });
+      await insert.grant(ctx);
+      await insert.state(ctx, {
+        publisherLabel: "Home", sessionId: "session-1", streamId: "stream-1", revision: 2, title: "Finished",
+        phase: "completed", expiresAt: terminalExpiresAt, terminalExpiresAt,
       });
     });
 
@@ -1600,55 +1280,18 @@ describe("Convex relay state", () => {
   it("keeps terminal session state visible until acknowledgement", async () => {
     const backend = testBackend();
     const now = Date.now();
+    const insert = rows(now);
     let stateId: Id<"sessionStates">;
     await backend.run(async (ctx) => {
-      await ctx.db.insert("devices", {
-        userId: "user-1",
-        deviceId: "device-1",
-        label: "iPhone",
-        bundleId: "dev.kil.talaria",
-        apsEnvironment: "sandbox",
-        preferences: defaultNotificationPreferences,
-        createdAt: now,
-        updatedAt: now,
-      });
-      stateId = await ctx.db.insert("sessionStates", {
-        version: 2,
-        userId: "user-1",
-        profileId: "profile-1",
-        deleted: false,
-        publisherId: "https://hermes.example",
-        publisherLabel: "Home",
-        sessionId: "session-1",
-        eventId: "event-2",
-        revision: 2,
-        title: "Finished",
-        phase: "completed",
-        updatedAt: now,
-        deepLink: "/sessions/session-1",
-        expiresAt: now + 15 * 60_000,
+      await insert.device(ctx, { deviceId: "device-1", bundleId: "dev.kil.talaria", apsEnvironment: "sandbox" });
+      stateId = await insert.state(ctx, {
+        sessionId: "session-1", revision: 2, title: "Finished", phase: "completed", expiresAt: now + 15 * 60_000,
         terminalExpiresAt: now + 15 * 60_000,
-        receivedAt: now,
       });
-      await ctx.db.insert("liveActivities", {
-        userId: "user-1",
+      await insert.activity(ctx, {
         deviceId: "device-1",
-        activityId: "activity-1",
-        mode: "all_running",
-        attributesType: "TalariaAggregateActivityAttributes",
-        schemaVersion: 1,
-        activityPushToken: "activity-token",
-        lastAggregate: {
-          schemaVersion: 1,
-          activeCount: 1,
-          title: "Talaria",
-          subtitle: "1 active session",
-          updatedAt: now - 1,
-          rows: [],
-        },
+        lastAggregate: { schemaVersion: 1, activeCount: 1, title: "Talaria", subtitle: "1 active session", updatedAt: now - 1, rows: [] },
         lastDeliveryAt: now - 1,
-        createdAt: now,
-        updatedAt: now,
       });
     });
 
@@ -1693,14 +1336,14 @@ describe("Convex relay state", () => {
   it("ends every open activity when a device is revoked, including across cleanup batches", async () => {
     const backend = testBackend();
     const now = Date.now();
+    const insert = rows(now);
     const userId = "user-1";
     const deviceId = "device-1";
     const otherDeviceId = "device-2";
     const { deviceRow, activities } = await backend.run(async (ctx) => {
-      const insertDevice = (id: string) => ctx.db.insert("devices", {
-        userId, deviceId: id, label: "iPhone", pushToken: `push-${id}`,
-        pushToStartToken: `start-${id}`, pushToStartIssuedAt: now - 1,
-        preferences: defaultNotificationPreferences, createdAt: now - 2, updatedAt: now - 1,
+      const insertDevice = (id: string) => insert.device(ctx, {
+        userId, deviceId: id, pushToken: `push-${id}`, pushToStartToken: `start-${id}`, pushToStartIssuedAt: now - 1,
+        createdAt: now - 2, updatedAt: now - 1,
       });
       const deviceRow = await insertDevice(deviceId);
       await insertDevice(otherDeviceId);
@@ -1714,13 +1357,10 @@ describe("Convex relay state", () => {
       ] as const) {
         for (let index = 0; index < count; index += 1) {
           const activityId = `${id}-${mode}-${endedAt ?? "open"}-${index}`;
-          const rowId = await ctx.db.insert("liveActivities", {
-            userId, deviceId: id, activityId, mode, attributesType: "TalariaAggregateActivityAttributes",
-            ...(mode === "per_session"
-              ? { publisherId: "https://hermes.example", sessionId: "session-1", streamId: activityId }
-              : {}),
-            schemaVersion: 1, activityPushToken: activityId,
-            endedAt, createdAt: now - 2, updatedAt: endedAt ?? now - 2,
+          const rowId = await insert.activity(ctx, {
+            userId, deviceId: id, activityId, mode,
+            ...(mode === "per_session" ? { publisherId: "https://hermes.example", sessionId: "session-1", streamId: activityId } : {}),
+            activityPushToken: activityId, endedAt, createdAt: now - 2, updatedAt: endedAt ?? now - 2,
           });
           activities.push({ rowId, endedAt: endedAt ?? (id === deviceId ? now : undefined) });
         }
@@ -1754,27 +1394,19 @@ describe("Convex relay state", () => {
   it("finishes revoking old activities before reenrolling a device", async () => {
     const backend = testBackend();
     const now = Date.now();
+    const insert = rows(now);
     const userId = "user-1";
     const deviceId = "device-1";
     const token = "replacement-session-token";
     const tokenHash = await sha256(token);
     await backend.run(async (ctx) => {
-      await ctx.db.insert("relayUsers", {
-        userId, appleSubjectHash: "apple-user-1", createdAt: now, updatedAt: now,
-      });
-      await ctx.db.insert("userSessions", {
-        userId, sessionId: "replacement-session", tokenHash, expiresAt: now + 60_000, createdAt: now,
-      });
-      await ctx.db.insert("devices", {
-        userId, deviceId, sessionId: "original-session", label: "iPhone",
-        preferences: defaultNotificationPreferences, createdAt: now, updatedAt: now,
-      });
+      await insert.user(ctx, { userId });
+      await insert.userSession(ctx, { userId, tokenHash });
+      await insert.device(ctx, { userId, deviceId, sessionId: "original-session", label: "iPhone" });
       for (let index = 0; index < 257; index += 1) {
-        await ctx.db.insert("liveActivities", {
-          userId, deviceId, activityId: `old-${index}`, mode: "per_session",
-          publisherId: "https://hermes.example", sessionId: "session-1", streamId: `stream-${index}`,
-          attributesType: "TalariaAggregateActivityAttributes", schemaVersion: 1,
-          activityPushToken: `old-token-${index}`, createdAt: now, updatedAt: now,
+        await insert.activity(ctx, {
+          userId, deviceId, activityId: `old-${index}`, mode: "per_session", publisherId: "https://hermes.example",
+          sessionId: "session-1", streamId: `stream-${index}`, activityPushToken: `old-token-${index}`,
         });
       }
     });
@@ -1813,10 +1445,10 @@ describe("Convex relay state", () => {
   it.each(["sign-out", "expiry"] as const)("%s queries only open activities before revoking session devices", async (trigger) => {
     const backend = testBackend();
     const now = Date.now();
+    const insert = rows(now);
     await backend.run(async (ctx) => {
-      await ctx.db.insert("userSessions", {
-        userId: "user-1", sessionId: "session-1", tokenHash: "session-token",
-        expiresAt: trigger === "expiry" ? now - 1 : now + 60_000,
+      await insert.userSession(ctx, {
+        sessionId: "session-1", tokenHash: "session-token", expiresAt: trigger === "expiry" ? now - 1 : now + 60_000,
         createdAt: now - 2_000,
       });
       for (const [userId, deviceId, sessionId] of [
@@ -1825,22 +1457,18 @@ describe("Convex relay state", () => {
         ["user-1", "device-3", "other-session"],
         ["user-2", "device-1", "session-1"],
       ] as const) {
-        await ctx.db.insert("devices", {
-          userId, deviceId, sessionId, label: "iPhone",
-          pushToken: "push-token", pushToStartToken: "start-token",
-          pushToStartIssuedAt: now - 2_000,
-          preferences: defaultNotificationPreferences,
-          createdAt: now - 2_000, updatedAt: now - 2_000,
+        await insert.device(ctx, {
+          userId, deviceId, sessionId, pushToken: "push-token", pushToStartToken: "start-token",
+          pushToStartIssuedAt: now - 2_000, createdAt: now - 2_000, updatedAt: now - 2_000,
         });
         for (const mode of ["per_session", "all_running"] as const) {
           // More than 100 open rows per mode catches silent revocation caps.
           for (let index = 0; index < 181; index += 1) {
             const endedAt = index < 80 ? now - 1_000 : undefined;
-            await ctx.db.insert("liveActivities", {
+            await insert.activity(ctx, {
               userId, deviceId, mode, activityId: `${mode}-${index}`,
-              attributesType: "TalariaAggregateActivityAttributes", schemaVersion: 1,
-              activityPushToken: `${userId}-${deviceId}-${mode}-${index}`,
-              endedAt, createdAt: now - 2_000, updatedAt: endedAt ?? now - 2_000,
+              activityPushToken: `${userId}-${deviceId}-${mode}-${index}`, endedAt, createdAt: now - 2_000,
+              updatedAt: endedAt ?? now - 2_000,
             });
           }
         }
@@ -1918,17 +1546,15 @@ describe("Convex relay state", () => {
   it("revokes every device of each expired session, including sessions with none", async () => {
     const backend = testBackend();
     const now = Date.now();
+    const insert = rows(now);
     await backend.run(async (ctx) => {
       for (const [sessionId, deviceCount] of [["empty", 0], ["one", 1], ["two", 2]] as const) {
-        await ctx.db.insert("userSessions", {
-          userId: "user-1", sessionId, tokenHash: sessionId,
-          expiresAt: now - 1, createdAt: now - 100,
+        await insert.userSession(ctx, {
+          sessionId, tokenHash: sessionId, expiresAt: now - 1, createdAt: now - 100,
         });
         for (let index = 0; index < deviceCount; index += 1) {
-          await ctx.db.insert("devices", {
-            userId: "user-1", sessionId, deviceId: `${sessionId}-${index}`,
-            label: "iPhone", preferences: defaultNotificationPreferences,
-            createdAt: now - 100, updatedAt: now - 100,
+          await insert.device(ctx, {
+            sessionId, deviceId: `${sessionId}-${index}`, createdAt: now - 100, updatedAt: now - 100,
           });
         }
       }
@@ -1944,38 +1570,12 @@ describe("Convex relay state", () => {
   it("rejects stale publisher revisions and duplicate nonces", async () => {
     const backend = testBackend();
     const now = 1_800_000_000_000;
+    const insert = rows(now);
     await backend.run(async (ctx) => {
-      await ctx.db.insert("relayUsers", {
-        userId: "user-1",
-        appleSubjectHash: "apple-user-1",
-        createdAt: now,
-        updatedAt: now,
-      });
-      await ctx.db.insert("publishers", {
-        version: 2,
-        ownerUserId: "user-1",
-        publisherId: "publisher-1",
-        label: "Home",
-        enabled: true,
-        createdAt: now,
-        updatedAt: now,
-      });
-      await ctx.db.insert("publisherKeys", {
-        version: 2,
-        ownerUserId: "user-1",
-        publisherId: "publisher-1",
-        keyId: "key-1",
-        publicKey: "public-key",
-        createdAt: now,
-      });
-      await ctx.db.insert("publisherGrants", {
-        publisherOwnerUserId: "user-1",
-        userId: "user-1",
-        publisherId: "publisher-1",
-        profileId: "profile-1",
-        createdAt: now,
-        updatedAt: now,
-      });
+      await insert.user(ctx);
+      await insert.publisher(ctx, { publisherId: "publisher-1" });
+      await insert.publisherKey(ctx, { publisherId: "publisher-1", keyId: "key-1" });
+      await insert.grant(ctx, { publisherId: "publisher-1" });
     });
     const state = {
       sessionId: "session-1",
@@ -2037,16 +1637,10 @@ describe("Convex relay state", () => {
   it("moves an activity token only between devices owned by the same user", async () => {
     const backend = testBackend();
     const now = 1_800_000_000_000;
+    const insert = rows(now);
     await backend.run(async (ctx) => {
       for (const deviceId of ["device-1", "device-2"]) {
-        await ctx.db.insert("devices", {
-          userId: "user-1",
-          deviceId,
-          label: deviceId,
-          preferences: defaultNotificationPreferences,
-          createdAt: now,
-          updatedAt: now,
-        });
+        await insert.device(ctx, { deviceId, label: deviceId });
       }
     });
     const registration = {
@@ -2084,6 +1678,7 @@ describe("Convex relay state", () => {
   it("displaces only the matching run on a crowded device, including on registration retry", async () => {
     const backend = testBackend();
     const now = 1_800_000_000_000;
+    const insert = rows(now);
     const registration = {
       userId: "user-1", deviceId: "device-1", mode: "per_session" as const,
       publisherId: "https://hermes.example", sessionId: "session-1", streamId: "stream-1",
@@ -2092,17 +1687,11 @@ describe("Convex relay state", () => {
     };
     const { userId, deviceId, mode, publisherId, sessionId, streamId, attributesType, schemaVersion } = registration;
     await backend.run(async (ctx) => {
-      await ctx.db.insert("devices", {
-        userId, deviceId, label: "iPhone", bundleId: "dev.kil.talaria", apsEnvironment: "sandbox",
-        preferences: defaultNotificationPreferences, createdAt: now, updatedAt: now,
-      });
-      await ctx.db.insert("publisherGrants", {
-        userId, publisherId, publisherOwnerUserId: userId, profileId: "profile-1",
-        createdAt: now, updatedAt: now,
-      });
+      await insert.device(ctx, { userId, deviceId, bundleId: "dev.kil.talaria", apsEnvironment: "sandbox" });
+      await insert.grant(ctx, { userId, publisherId, publisherOwnerUserId: userId });
       const previous = {
         userId, deviceId, mode, publisherId, sessionId, streamId, attributesType, schemaVersion,
-        activityId: "superseded", activityPushToken: "superseded-token", createdAt: now, updatedAt: now,
+        activityId: "superseded", activityPushToken: "superseded-token",
       };
       const otherRuns = [
         { publisherId: "https://other.example" },
@@ -2110,11 +1699,11 @@ describe("Convex relay state", () => {
         ...Array.from({ length: 8 }, (_, index) => ({ streamId: `retained-stream-${index}` })),
       ];
       for (const [index, identity] of otherRuns.entries()) {
-        await ctx.db.insert("liveActivities", {
+        await insert.activity(ctx, {
           ...previous, ...identity, activityId: `retained-${index}`, activityPushToken: `retained-token-${index}`,
         });
       }
-      await ctx.db.insert("liveActivities", previous);
+      await insert.activity(ctx, previous);
     });
 
     const displacement = () => backend.run(async (ctx) => ({
@@ -2140,16 +1729,10 @@ describe("Convex relay state", () => {
   it("ends a displaced activity after Live Activities are turned off", async () => {
     const backend = testBackend();
     const now = 1_800_000_000_000;
+    const insert = rows(now);
     await backend.run(async (ctx) => {
-      await ctx.db.insert("devices", {
-        userId: "user-1",
-        deviceId: "device-1",
-        label: "iPhone",
-        bundleId: "dev.kil.talaria",
-        apsEnvironment: "production",
-        preferences: defaultNotificationPreferences,
-        createdAt: now,
-        updatedAt: now,
+      await insert.device(ctx, {
+        deviceId: "device-1", label: "iPhone", bundleId: "dev.kil.talaria", apsEnvironment: "production",
       });
     });
     const registration = {
@@ -2239,27 +1822,10 @@ describe("Convex relay state", () => {
     );
     expect(tombstone?.endedAt).toBe(now + 1);
     await backend.run(async (ctx) => {
-      await ctx.db.insert("devices", {
-        userId: "user-1",
-        deviceId: "device-2",
-        label: "Other iPhone",
-        bundleId: "dev.kil.talaria",
-        apsEnvironment: "production",
-        preferences: defaultNotificationPreferences,
-        createdAt: now,
-        updatedAt: now,
+      await insert.device(ctx, {
+        deviceId: "device-2", label: "Other iPhone", bundleId: "dev.kil.talaria", apsEnvironment: "production",
       });
-      await ctx.db.insert("liveActivities", {
-        userId: "user-1",
-        deviceId: "device-2",
-        activityId: "old-activity",
-        mode: "all_running",
-        attributesType: "TalariaAggregateActivityAttributes",
-        schemaVersion: 1,
-        activityPushToken: "other-old-token",
-        createdAt: now,
-        updatedAt: now,
-      });
+      await insert.activity(ctx, { deviceId: "device-2", activityId: "old-activity" });
     });
     await backend.mutation(internal.devices.registerActivity, {
       ...registration,
@@ -2289,22 +1855,11 @@ describe("Convex relay state", () => {
   it("refuses an activity push token another user already registered", async () => {
     const backend = testBackend();
     const now = 1_800_000_000_000;
+    const insert = rows(now);
     await backend.run(async (ctx) => {
       for (const userId of ["user-1", "user-2"]) {
-        await ctx.db.insert("relayUsers", {
-          userId,
-          appleSubjectHash: `apple-${userId}`,
-          createdAt: now,
-          updatedAt: now,
-        });
-        await ctx.db.insert("devices", {
-          userId,
-          deviceId: `device-${userId}`,
-          label: userId,
-          preferences: defaultNotificationPreferences,
-          createdAt: now,
-          updatedAt: now,
-        });
+        await insert.user(ctx, { userId, appleSubjectHash: `apple-${userId}` });
+        await insert.device(ctx, { userId, deviceId: `device-${userId}`, label: userId });
       }
     });
 
@@ -2337,46 +1892,21 @@ describe("Convex relay state", () => {
   it("isolates delivery lifecycles and does not deliver or reopen revoked activities", async () => {
     const backend = testBackend();
     const now = Date.now();
+    const insert = rows(now);
     await backend.run(async (ctx) => {
       for (const userId of ["user-1", "user-2"]) {
-        await ctx.db.insert("devices", {
-          userId,
-          deviceId: `device-${userId}`,
-          label: userId,
-          bundleId: "dev.kil.talaria",
-          apsEnvironment: "production",
-          pushToken: `push-${userId}`,
+        await insert.device(ctx, {
+          userId, deviceId: `device-${userId}`, label: userId, bundleId: "dev.kil.talaria",
+          apsEnvironment: "production", pushToken: `push-${userId}`,
           preferences: { ...defaultNotificationPreferences, notificationsEnabled: false },
-          createdAt: now,
-          updatedAt: now,
         });
-        await ctx.db.insert("sessionStates", {
-          version: 2,
-          userId,
-          profileId: `profile-${userId}`,
-          deleted: false,
-          publisherId: "https://hermes.example",
-          publisherLabel: userId,
-          sessionId: "session-1",
-          eventId: `event-${userId}-1`,
-          revision: 1,
-          title: userId,
-          phase: "running",
-          updatedAt: now,
-          deepLink: "/sessions/session-1",
-          expiresAt: now + 60_000,
-          receivedAt: now,
+        await insert.state(ctx, {
+          userId, profileId: `profile-${userId}`, publisherLabel: userId, sessionId: "session-1",
+          eventId: `event-${userId}-1`, title: userId,
         });
-        await ctx.db.insert("liveActivities", {
-          userId,
-          deviceId: `device-${userId}`,
-          activityId: `activity-${userId}`,
-          mode: "all_running",
-          attributesType: "TalariaAggregateActivityAttributes",
-          schemaVersion: 1,
+        await insert.activity(ctx, {
+          userId, deviceId: `device-${userId}`, activityId: `activity-${userId}`,
           activityPushToken: `activity-token-${userId}`,
-          createdAt: now,
-          updatedAt: now,
         });
       }
     });
@@ -2495,13 +2025,14 @@ describe("Convex relay state", () => {
     async function idleDeviceWithWork() {
       const backend = testBackend();
       const now = Date.now();
+      const insert = rows(now);
       const deviceId = await backend.run(async (ctx) => {
-        const id = await ctx.db.insert("devices", {
-          userId: "user-1", deviceId: "device-1", label: "iPhone", bundleId: "dev.kil.talaria", apsEnvironment: "production",
+        const id = await insert.device(ctx, {
+          deviceId: "device-1", bundleId: "dev.kil.talaria", apsEnvironment: "production",
           pushToStartToken: "push-to-start-token",
-          preferences: { ...defaultNotificationPreferences, liveActivitiesEnabled: true }, createdAt: now, updatedAt: now,
+          preferences: { ...defaultNotificationPreferences, liveActivitiesEnabled: true },
         });
-        await ctx.db.insert("sessionStates", session("session-1", now));
+        await insert.state(ctx, session("session-1"));
         return id;
       });
       const device = () => backend.run(async (ctx) => (await ctx.db.get(deviceId))!);
@@ -2521,11 +2052,7 @@ describe("Convex relay state", () => {
       };
       return { backend, now, deviceId, device, queued, recompute, claim, endWork, deliveredStart };
     }
-    const session = (sessionId: string, at: number) => ({
-      version: 2 as const, userId: "user-1", profileId: "profile-1", deleted: false, publisherId: "https://hermes.example",
-      publisherLabel: "Home", sessionId, eventId: `event-${sessionId}`, revision: 1, title: "Build relay", phase: "running" as const,
-      updatedAt: at, deepLink: `/sessions/${sessionId}`, expiresAt: at + 60_000, receivedAt: at,
-    });
+    const session = (sessionId: string) => ({ sessionId, eventId: `event-${sessionId}`, title: "Build relay" });
 
     it("queues one push-to-start when work begins, however often it recomputes", async () => {
       const { device, recompute, backend } = await idleDeviceWithWork();
@@ -2592,7 +2119,7 @@ describe("Convex relay state", () => {
       await endWork();
       await recompute();
       expect((await device()).pushToStartIssuedAt).toBeDefined();
-      await backend.run((ctx) => ctx.db.insert("sessionStates", session("session-2", now + 7)));
+      await backend.run((ctx) => rows(now + 7).state(ctx, session("session-2")));
       await recompute();
       expect(await backend.run((ctx) => ctx.db.query("deliveryJobs").collect())).toHaveLength(startsBeforeGap.length);
     });
@@ -2623,63 +2150,21 @@ describe("Convex relay state", () => {
   it("keeps an exact locally seeded re-registration from repainting delivered state", async () => {
     const backend = testBackend();
     const now = Date.now();
+    const insert = rows(now);
     await backend.run(async (ctx) => {
-      await ctx.db.insert("devices", {
-        userId: "user-1",
-        deviceId: "device-1",
-        label: "iPhone",
-        bundleId: "dev.kil.talaria",
-        apsEnvironment: "sandbox",
+      await insert.device(ctx, {
+        deviceId: "device-1", bundleId: "dev.kil.talaria", apsEnvironment: "sandbox",
         preferences: { ...defaultNotificationPreferences, liveActivitiesEnabled: true },
-        createdAt: now,
-        updatedAt: now,
       });
-      await ctx.db.insert("sessionStates", {
-        version: 2,
-        userId: "user-1",
-        profileId: "profile-1",
-        deleted: false,
-        publisherId: "https://hermes.example",
-        publisherLabel: "Home",
-        sessionId: "session-1",
-        streamId: "stream-1",
-        eventId: "event-1",
-        revision: 1,
-        title: "Old publisher state",
-        phase: "running",
-        updatedAt: now,
-        deepLink: "/sessions/session-1",
-        expiresAt: now + 60_000,
-        receivedAt: now,
+      await insert.state(ctx, {
+        publisherLabel: "Home", sessionId: "session-1", streamId: "stream-1", title: "Old publisher state",
       });
-      await ctx.db.insert("sessionStates", {
-        version: 2,
-        userId: "user-1",
-        profileId: "profile-1",
-        deleted: false,
-        publisherId: "https://hermes.example",
-        publisherLabel: "Home",
-        sessionId: "session-2",
-        streamId: "stream-2",
-        eventId: "event-session-2",
-        revision: 1,
-        title: "Other publisher state",
-        phase: "running",
+      await insert.state(ctx, {
+        publisherLabel: "Home", sessionId: "session-2", streamId: "stream-2", title: "Other publisher state",
         updatedAt: now - 1,
-        deepLink: "/sessions/session-2",
-        expiresAt: now + 60_000,
-        receivedAt: now,
       });
-      await ctx.db.insert("liveActivities", {
-        userId: "user-1",
-        deviceId: "device-1",
-        activityId: "activity-1",
-        mode: "all_running",
-        attributesType: "TalariaAggregateActivityAttributes",
-        schemaVersion: 1,
-        activityPushToken: "activity-token",
-        createdAt: now,
-        updatedAt: now,
+      await insert.activity(ctx, {
+        deviceId: "device-1", activityId: "activity-1", activityPushToken: "activity-token",
       });
     });
     await backend.mutation(internal.delivery.recompute, { userId: "user-1" });
@@ -2793,60 +2278,23 @@ describe("Convex relay state", () => {
   it("does not re-alert a transition when a throttled activity recompute reruns", async () => {
     const backend = testBackend();
     const now = Date.now();
+    const insert = rows(now);
     const sessionState = (sessionId: string, eventId: string, title: string, phase: "running" | "completed") => ({
-      version: 2 as const,
-      userId: "user-1",
-      profileId: "profile-1",
-      deleted: false,
-      publisherId: "https://hermes.example",
-      publisherLabel: "Home",
-      sessionId,
-      eventId,
-      revision: 2,
-      title,
-      phase,
-      updatedAt: now,
-      deepLink: `/sessions/${sessionId}`,
-      expiresAt: now + 15 * 60_000,
+      sessionId, eventId, revision: 2, title, phase, expiresAt: now + 15 * 60_000,
       terminalExpiresAt: phase === "completed" ? now + 15 * 60_000 : undefined,
-      receivedAt: now,
     });
     await backend.run(async (ctx) => {
-      await ctx.db.insert("devices", {
-        userId: "user-1",
-        deviceId: "device-1",
-        label: "iPhone",
-        bundleId: "dev.kil.talaria",
-        apsEnvironment: "sandbox",
-        pushToken: "push-token",
+      await insert.device(ctx, {
+        deviceId: "device-1", bundleId: "dev.kil.talaria", apsEnvironment: "sandbox", pushToken: "push-token",
         preferences: { ...defaultNotificationPreferences, notificationsEnabled: true },
-        createdAt: now,
-        updatedAt: now,
       });
-      await ctx.db.insert("sessionStates", sessionState("session-x", "event-x-2", "Heartbeat title", "running"));
-      await ctx.db.insert("sessionStates", sessionState("session-y", "event-y-2", "Finished", "completed"));
+      await insert.state(ctx, sessionState("session-x", "event-x-2", "Heartbeat title", "running"));
+      await insert.state(ctx, sessionState("session-y", "event-y-2", "Finished", "completed"));
       // Session X's activity was delivered 5 s ago, so X's heartbeat is throttled and reschedules a recompute.
-      await ctx.db.insert("liveActivities", {
-        userId: "user-1",
-        deviceId: "device-1",
-        activityId: "activity-x",
-        mode: "per_session",
-        publisherId: "https://hermes.example",
-        sessionId: "session-x",
-        attributesType: "TalariaAggregateActivityAttributes",
-        schemaVersion: 1,
-        activityPushToken: "activity-token",
-        lastAggregate: {
-          schemaVersion: 1,
-          activeCount: 1,
-          title: "Talaria",
-          subtitle: "Earlier title",
-          updatedAt: now - 5_000,
-          rows: [],
-        },
+      await insert.activity(ctx, {
+        deviceId: "device-1", mode: "per_session", publisherId: "https://hermes.example", sessionId: "session-x",
+        lastAggregate: { schemaVersion: 1, activeCount: 1, title: "Talaria", subtitle: "Earlier title", updatedAt: now - 5_000, rows: [] },
         lastDeliveryAt: now - 5_000,
-        createdAt: now,
-        updatedAt: now,
       });
     });
 
@@ -2880,48 +2328,21 @@ describe("Convex relay state", () => {
     ) {
       const backend = testBackend();
       const now = Date.now();
+      const insert = rows(now);
       await backend.run(async (ctx) => {
-        await ctx.db.insert("devices", {
-          userId: "user-1",
-          deviceId: "device-1",
-          label: "iPhone",
-          bundleId: "dev.kil.talaria",
-          apsEnvironment: "sandbox",
-          pushToken: "push-token",
+        await insert.device(ctx, {
+          deviceId: "device-1", bundleId: "dev.kil.talaria", apsEnvironment: "sandbox", pushToken: "push-token",
           pushToStartToken: options.activity ? undefined : "start-token",
           preferences: { ...defaultNotificationPreferences, notificationsEnabled: true, ...options.preferences },
-          createdAt: now,
-          updatedAt: now,
         });
-        await ctx.db.insert("sessionStates", {
-          version: 2,
-          userId: "user-1",
-          profileId: "profile-1",
-          deleted: false,
-          publisherId: "https://hermes.example",
-          publisherLabel: "Home",
-          sessionId: "session-1",
-          eventId: "event-2",
-          revision: 2,
-          title: "Build relay",
-          phase,
-          updatedAt: now,
-          deepLink: "/sessions/session-1",
+        await insert.state(ctx, {
+          sessionId: "session-1", eventId: "event-2", revision: 2, title: "Build relay", phase,
           expiresAt: now + 15 * 60_000,
           terminalExpiresAt: phase === "completed" || phase === "failed" ? now + 15 * 60_000 : undefined,
-          receivedAt: now,
         });
         if (options.activity) {
-          await ctx.db.insert("liveActivities", {
-            userId: "user-1",
-            deviceId: "device-1",
-            activityId: "activity-1",
-            mode: "all_running",
-            attributesType: "TalariaAggregateActivityAttributes",
-            schemaVersion: 1,
-            activityPushToken: "activity-token",
-            createdAt: now,
-            updatedAt: now,
+          await insert.activity(ctx, {
+            deviceId: "device-1", activityId: "activity-1", activityPushToken: "activity-token",
           });
         }
       });
@@ -3075,6 +2496,7 @@ describe("Convex relay state", () => {
   it("rebinds a current-session activity to the next run of its session", async () => {
     const backend = testBackend();
     const now = Date.now();
+    const insert = rows(now);
     const sessionState = (streamId: string, phase: "completed" | "running", revision: number) => ({
       version: 2 as const,
       userId: "user-1",
@@ -3098,25 +2520,12 @@ describe("Convex relay state", () => {
     });
     let stateId!: Id<"sessionStates">;
     await backend.run(async (ctx) => {
-      await ctx.db.insert("devices", {
-        userId: "user-1",
-        deviceId: "device-1",
-        label: "iPhone",
-        bundleId: "dev.kil.talaria",
-        apsEnvironment: "sandbox",
+      await insert.device(ctx, {
+        deviceId: "device-1", bundleId: "dev.kil.talaria", apsEnvironment: "sandbox",
         preferences: { ...defaultNotificationPreferences, liveActivitiesEnabled: true },
-        createdAt: now,
-        updatedAt: now,
       });
-      await ctx.db.insert("publisherGrants", {
-        publisherOwnerUserId: "user-1",
-        userId: "user-1",
-        publisherId: "https://hermes.example",
-        profileId: "profile-1",
-        createdAt: now,
-        updatedAt: now,
-      });
-      stateId = await ctx.db.insert("sessionStates", sessionState("stream-1", "completed", 1));
+      await insert.grant(ctx);
+      stateId = await insert.state(ctx, sessionState("stream-1", "completed", 1));
     });
     const register = (streamId: string, at: number) => backend.mutation(internal.devices.registerActivity, {
       userId: "user-1",
@@ -3168,16 +2577,11 @@ describe("Convex relay state", () => {
   it("leases a locally seeded activity for publisher reconciliation", async () => {
     const backend = testBackend();
     const now = Date.now();
+    const insert = rows(now);
     await backend.run(async (ctx) => {
-      await ctx.db.insert("devices", {
-        userId: "user-1",
-        deviceId: "device-1",
-        label: "iPhone",
-        bundleId: "dev.kil.talaria",
-        apsEnvironment: "sandbox",
+      await insert.device(ctx, {
+        deviceId: "device-1", bundleId: "dev.kil.talaria", apsEnvironment: "sandbox",
         preferences: { ...defaultNotificationPreferences, liveActivitiesEnabled: true },
-        createdAt: now,
-        updatedAt: now,
       });
     });
     await backend.mutation(internal.devices.registerActivity, {
@@ -3208,23 +2612,7 @@ describe("Convex relay state", () => {
     expect(state.scheduled.some((job) => job.name === "delivery:recompute")).toBe(true);
 
     await backend.run(async (ctx) => {
-      await ctx.db.insert("sessionStates", {
-        version: 2,
-        userId: "user-1",
-        profileId: "profile-1",
-        deleted: false,
-        publisherId: "https://hermes.example",
-        publisherLabel: "Home",
-        sessionId: "session-1",
-        eventId: "event-1",
-        revision: 1,
-        title: "Local work",
-        phase: "starting",
-        updatedAt: now + 1,
-        deepLink: "/sessions/session-1",
-        expiresAt: now + 60_000,
-        receivedAt: now + 1,
-      });
+      await insert.state(ctx, { title: "Local work", phase: "starting", updatedAt: now + 1, receivedAt: now + 1 });
     });
     await backend.mutation(internal.delivery.recompute, { userId: "user-1" });
     state = await backend.run(async (ctx) => ({
@@ -3247,15 +2635,14 @@ describe("Convex relay state", () => {
   it("stores APNs tokens as lower-case hex and refuses every other spelling", async () => {
     const backend = testBackend();
     const now = Date.now();
+    const insert = rows(now);
     const token = (digit: string) => `${digit}0`.repeat(32);
     await backend.run(async (ctx) => {
-      await ctx.db.insert("relayUsers", { userId: "user-1", appleSubjectHash: "apple-user-1", createdAt: now, updatedAt: now });
-      await ctx.db.insert("userSessions", {
-        userId: "user-1", sessionId: "session-1", tokenHash: await sha256("session-token"), expiresAt: now + 60_000, createdAt: now,
-      });
-      await ctx.db.insert("devices", {
-        userId: "other-user", deviceId: "foreign-device", label: "iPhone", bundleId: "dev.kil.talaria", apsEnvironment: "sandbox",
-        pushToken: token("f"), preferences: defaultNotificationPreferences, createdAt: now, updatedAt: now,
+      await insert.user(ctx);
+      await insert.userSession(ctx, { tokenHash: await sha256("session-token") });
+      await insert.device(ctx, {
+        userId: "other-user", label: "iPhone", bundleId: "dev.kil.talaria", apsEnvironment: "sandbox",
+        pushToken: token("f"),
       });
     });
     const headers = { authorization: "Bearer session-token", "content-type": "application/json" };
