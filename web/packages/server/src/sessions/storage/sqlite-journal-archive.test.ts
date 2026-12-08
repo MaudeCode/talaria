@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { PruneOptions } from '../journal.js'
 import { keepRecent } from '../../test/storage.js'
 import { SqliteStorage } from './sqlite.js'
-import type { SqliteJournal } from './sqlite-journal.js'
+import type { SqlJournal } from './sql-journal.js'
 
 const DAY = 86400
 const old = Date.now() / 1000 - 30 * DAY
@@ -16,7 +16,7 @@ afterEach(async () => {
   for (const store of stores.splice(0)) await store.close()
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true })
 })
-function open(dir = mkdtempSync(join(tmpdir(), 'talaria-sqlite-archive-'))): { dir: string; storage: SqliteStorage; journal: SqliteJournal } {
+function open(dir = mkdtempSync(join(tmpdir(), 'talaria-sqlite-archive-'))): { dir: string; storage: SqliteStorage; journal: SqlJournal } {
   if (!dirs.includes(dir)) dirs.push(dir)
   const storage = new SqliteStorage({ path: join(dir, 'talaria.db'), sessionDir: join(dir, 'sessions'), env: keepRecent(0), stampingSince: () => 0 })
   stores.push(storage)
@@ -37,7 +37,7 @@ const liveRows = (storage: SqliteStorage, sid: string, rid: string): number => (
 const archived = (storage: SqliteStorage, sid: string, rid: string): boolean => Boolean(sql(storage).prepare('SELECT 1 AS present FROM journal_archives WHERE session_id = ? AND stream_id = ?').get(sid, rid))
 
 /** Everything a reader observes about a run and its session. */
-async function observe(journal: SqliteJournal, sid: string, rid: string) {
+async function observe(journal: SqlJournal, sid: string, rid: string) {
   const replay = await journal.readSessionRunEvents(sid, `${rid}:1`)
   return {
     rows: await journal.readRunEvents(sid, rid),
@@ -51,7 +51,7 @@ async function observe(journal: SqliteJournal, sid: string, rid: string) {
   }
 }
 
-const sweep = (journal: SqliteJournal, opts: PruneOptions = {}) => journal.pruneSettled({ now: Date.now() / 1000, retentionSeconds: 14 * DAY, maxRuns: 0, maxBytes: 0, ...opts })
+const sweep = (journal: SqlJournal, opts: PruneOptions = {}) => journal.pruneSettled({ now: Date.now() / 1000, retentionSeconds: 14 * DAY, maxRuns: 0, maxBytes: 0, ...opts })
 
 describe('SQLite run-journal archival', () => {
   it('keeps a reader that is part way through a run reading it while retention archives it', async () => {

@@ -467,6 +467,23 @@ export function runJournalBackendConformance(name: string, make: (env?: Record<s
       expect((await late.backend.readRunEvents('late', 'run0')).length).toBe(3)
     })
 
+    it('keeps a row another server appends to a run while retention compacts it', async () => {
+      await writeRun(fixture, 'session', 'run')
+      const other = await fixture.reopen()
+      let lookups = 0
+      // The second lookup is the recheck after compaction: another server's writer appends to the run before it.
+      const protectedRuns = async (): Promise<Set<string>> => {
+        if (++lookups === 2) {
+          const writer = await other.writer('session', 'run')
+          await writer.appendSseEvent('token', { text: 'late' })
+          await writer.close()
+        }
+        return new Set()
+      }
+      expect(await sweep(fixture.backend, { protectedRuns })).toMatchObject({ pruned: 0 })
+      expect((await fixture.backend.readRunEvents('session', 'run')).map((e) => e.seq)).toEqual([1, 2, 3, 4])
+    })
+
     it('removes the oldest archives past the instance archive budget, keeping their summaries', async () => {
       const { backend, store } = fixture
       const sessions = ['a', 'b', 'c', 'd', 'e']

@@ -1,5 +1,6 @@
 import pg from 'pg'
 import { redactSensitive } from '../../redact.js'
+import type { Param } from './sql.js'
 
 /** `TALARIA_STORAGE=postgres` settings, from `TALARIA_STORAGE_URL`, `TALARIA_STORAGE_SCHEMA` and `TALARIA_STORAGE_POOL_MAX`. */
 export interface PostgresOptions { url: string; schema: string; poolMax: number }
@@ -46,7 +47,6 @@ const quote = (identifier: string): string => `"${identifier.replaceAll('"', '""
 /** A new revision, past the previous one and the clock in milliseconds, so a deleted and recreated item never reuses one. */
 export const NEXT_REVISION = (previous: string): string => `GREATEST(${previous} + 1, (extract(epoch FROM clock_timestamp()) * 1000)::bigint)`
 
-export type Param = string | number | boolean | null | Buffer | readonly (string | number | boolean)[]
 /** Queries on one connection: the pool, or a transaction's client. */
 export interface Queries {
   rows<T>(sql: string, ...params: Param[]): Promise<T[]>
