@@ -2950,5 +2950,3 @@ export function redactSessionData(session: Record<string, unknown>, enabled: boo
   }
   return result
 }
-
-export const publicSessionProjection = redactSessionData

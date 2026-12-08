@@ -7,10 +7,10 @@ import { updateNotificationOwner } from '../tools/update-notifications.js'
 import { truthy } from '../config.js'
 import { formatSetCookie } from './cookies.js'
 import { COOKIE_NAME_RE } from './cookies.js'
-import { AuthStore, CSRF_HEADER_NAME, SIGNED_OUT_MARKER_TTL, type SessionInfo } from './store.js'
+import { CSRF_HEADER_NAME, SIGNED_OUT_MARKER_TTL, type SessionInfo } from './store.js'
 import { PERSON_ISOLATION_VERSION, personIdentity, personIsolationEnabled } from './person.js'
 import { validProfileName, type AppDeps, type RequestContext } from '../http/context.js'
-import { checkSameOriginBrowserRequest, csrfRejectionError, isBrowserUnsafeRequest, rawPeerIsTrustedProxy, type CsrfFailure } from '../http/origin.js'
+import { checkSameOriginBrowserRequest, isBrowserUnsafeRequest, rawPeerIsTrustedProxy } from '../http/origin.js'
 import type { AuthStatus } from '@maudecode/talaria-web-contracts'
 import { PREVIEW_PREFIX } from '../workspace/preview.js'
 import { SHOW_FRAME_PREFIX } from '../sessions/show.js'
@@ -465,10 +465,6 @@ export async function checkCsrf(ctx: RequestContext): Promise<boolean> {
   return false
 }
 
-export function csrfError(reason: CsrfFailure): string {
-  return csrfRejectionError(reason)
-}
-
 /** `/api/auth/status` and the `auth` block of `/api/bootstrap`. */
 export async function authStatusPayload(ctx: RequestContext): Promise<AuthStatus> {
   const auth = ctx.deps.auth
@@ -518,5 +514,3 @@ export async function authStatusPayload(ctx: RequestContext): Promise<AuthStatus
   }
   return payload
 }
-
-export { AuthStore }

@@ -1057,7 +1057,7 @@ describe('Web source updates (test_tal203_source_update.py)', () => {
         blockers: () => ({ active_streams: 0, active_runs: 0, blocking_stream_ids: [], blocking_run_ids: [], restart_blocked: false }), ...(onAgentReconnect ? { onAgentReconnect } : {}),
       })
     }
-    const record = (stateDir: string): { target_revision: string; target_version: string; runs: { session_id: string; stream_id: string }[] } | null => {
+    const record = (stateDir: string): { target_revision: string; runs: { session_id: string; stream_id: string }[] } | null => {
       try { return JSON.parse(readFileSync(join(stateDir, 'update-continuation.json'), 'utf8')) as never } catch { return null }
     }
     const continuing = (into: string[]): NonNullable<UpdateServiceDeps['continueChat']> => (run, entry) => { entry.claim(); into.push(run.session_id); return Promise.resolve('done') }
@@ -1067,7 +1067,7 @@ describe('Web source updates (test_tal203_source_update.py)', () => {
       await t.svc.check(true, false, 'stable')
       expect(await t.svc.apply('webui', null, undefined, { operator: 'operator-a', interruptToken: (await t.offer()).token })).toMatchObject({ ok: true, restart_scheduled: true })
       const saved = record(t.stateDir)!
-      expect(saved).toMatchObject({ target_version: '2.0.0', runs: [{ session_id: 'chat-r1', profile: 'default', stream_id: 'r1' }, { session_id: 'chat-r2', profile: 'default', stream_id: 'r2' }] })
+      expect(saved).toMatchObject({ runs: [{ session_id: 'chat-r1', profile: 'default', stream_id: 'r1' }, { session_id: 'chat-r2', profile: 'default', stream_id: 'r2' }] })
       // The old server, about to restart, continues nothing itself.
       expect(t.continued).toEqual([])
       const continued: string[] = []
@@ -1080,7 +1080,7 @@ describe('Web source updates (test_tal203_source_update.py)', () => {
 
     it('keeps a restart\'s waiting entries when Update anyway records its own, and continues both after it (TAL-2270)', async () => {
       const t = blockedByChats(['r1'])
-      writeContinuation(t.stateDir, { update_id: 'restart', target_revision: '', target_version: '', runs: [{ session_id: 'chat-waiting', profile: null, stream_id: 'waiting', restart: true }] })
+      writeContinuation(t.stateDir, { update_id: 'restart', target_revision: '', runs: [{ session_id: 'chat-waiting', profile: null, stream_id: 'waiting', restart: true }] })
       await t.svc.check(true, false, 'stable')
       expect(await t.svc.apply('webui', null, undefined, { operator: 'operator-a', interruptToken: (await t.offer()).token })).toMatchObject({ ok: true, restart_scheduled: true })
       const saved = record(t.stateDir)!
@@ -1103,7 +1103,8 @@ describe('Web source updates (test_tal203_source_update.py)', () => {
 
     it('never continues an entry twice when the server restarts again mid-resume (TAL-1990)', async () => {
       const stateDir = tmp()
-      writeContinuation(stateDir, { update_id: 'u', target_revision: 'a'.repeat(40), target_version: '2.0.0', runs: [{ session_id: 'chat-r1', profile: null, stream_id: 'r1' }, { session_id: 'chat-r2', profile: null, stream_id: 'r2' }] })
+      // A record written before TAL-2972 still carries `target_version`; it loads and resumes.
+      writeFileSync(join(stateDir, 'update-continuation.json'), JSON.stringify({ update_id: 'u', target_revision: 'a'.repeat(40), target_version: '2.0.0', runs: [{ session_id: 'chat-r1', profile: null, stream_id: 'r1' }, { session_id: 'chat-r2', profile: null, stream_id: 'r2' }] }))
       // The first boot claims chat-r1 and dies before its turn starts.
       void booted(stateDir, 'a'.repeat(40), (_run, entry) => { entry.claim(); return new Promise<never>(() => undefined) }).resumeContinuations()
       await vi.waitFor(() => { expect(record(stateDir)?.runs.map((run) => run.stream_id)).toEqual(['r2']) })
@@ -1126,7 +1127,7 @@ describe('Web source updates (test_tal203_source_update.py)', () => {
 
     it('keeps the recorded chats until the Agent runtime is ready, then continues them on its next handshake (TAL-1990)', async () => {
       const stateDir = tmp()
-      writeContinuation(stateDir, { update_id: 'u', target_revision: 'a'.repeat(40), target_version: '2.0.0', runs: [{ session_id: 'chat-r1', profile: null, stream_id: 'r1' }] })
+      writeContinuation(stateDir, { update_id: 'u', target_revision: 'a'.repeat(40), runs: [{ session_id: 'chat-r1', profile: null, stream_id: 'r1' }] })
       const runtime = { ready: false, handshake: null as ((describe: RuntimeDescribe) => void) | null }
       const continued: string[] = []
       const svc = booted(stateDir, 'a'.repeat(40), (run, entry) => runtime.ready ? continuing(continued)(run, entry) : Promise.resolve('not_ready' as const), (listener) => { runtime.handshake = listener; return () => { runtime.handshake = null } })
@@ -1140,7 +1141,7 @@ describe('Web source updates (test_tal203_source_update.py)', () => {
 
     it('continues the recorded chats once another update releases admission, when the runtime became ready during it (TAL-1990)', async () => {
       const stateDir = tmp()
-      writeContinuation(stateDir, { update_id: 'u', target_revision: 'a'.repeat(40), target_version: '2.0.0', runs: [{ session_id: 'chat-r1', profile: null, stream_id: 'r1' }] })
+      writeContinuation(stateDir, { update_id: 'u', target_revision: 'a'.repeat(40), runs: [{ session_id: 'chat-r1', profile: null, stream_id: 'r1' }] })
       const runtime = { ready: false, handshake: null as ((describe: RuntimeDescribe) => void) | null }
       const continued: string[] = []
       let finishInstall!: () => void
@@ -1165,7 +1166,7 @@ describe('Web source updates (test_tal203_source_update.py)', () => {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
       try {
         const stateDir = tmp()
-        writeContinuation(stateDir, { update_id: 'u', target_revision: 'a'.repeat(40), target_version: '2.0.0', runs: [{ session_id: 'chat-r1', profile: null, stream_id: 'r1' }] })
+        writeContinuation(stateDir, { update_id: 'u', target_revision: 'a'.repeat(40), runs: [{ session_id: 'chat-r1', profile: null, stream_id: 'r1' }] })
         const outcomes: string[] = []
         const svc = booted(stateDir, 'a'.repeat(40), (run, entry) => {
           entry.claim()

@@ -1648,8 +1648,3 @@ export function cleanGeneratedCommitMessage(message: unknown): string {
   if ((text.startsWith('"') && text.endsWith('"')) || (text.startsWith("'") && text.endsWith("'"))) text = text.slice(1, -1).trim()
   return text
 }
-
-/** Ensure a git repository exists at `dir` (tests and the worktree helper). */
-export function ensureDir(dir: string): void {
-  mkdirSync(dir, { recursive: true })
-}

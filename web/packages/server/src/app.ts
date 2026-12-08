@@ -28,9 +28,9 @@ import { handleDashboardPlugin, handleExtensionSidecarProxy, handleExtensionStat
 import { handleApprovalStream, handleChatStream, handleClarifyStream, handleGatewayStream, handleSessionEvents, handleSessionJournalStream, handleSessionStream, sessionPathSessionId } from './api/sse-routes.js'
 import { handleSessionSpeech } from './api/speech-stream.js'
 import { BodyError, RequestContext, acceptsEncoding, encodeJsonResponse, loggedUrl, type AppDeps, type HeaderMap } from './http/context.js'
-import { activeProfileName, checkAuth, checkCsrf, clearProfileCookieHeader, csrfError, getProfileCookie, isCsrfExemptPath, isPublicPath } from './auth/gate.js'
+import { activeProfileName, checkAuth, checkCsrf, clearProfileCookieHeader, getProfileCookie, isCsrfExemptPath, isPublicPath } from './auth/gate.js'
 import { guardQuerySessionId } from './api/session-visibility.js'
-import { checkSameOriginBrowserRequest, unexpectedRequestHost } from './http/origin.js'
+import { checkSameOriginBrowserRequest, csrfRejectionError, unexpectedRequestHost } from './http/origin.js'
 import { STORAGE_FULL, storageFull } from './util.js'
 import { coreRouter, HttpError, httpError, errorResponseBody, errorResponseHeaders, shellLanguage, startupUnavailable, type ApiContext } from './api/router.js'
 import { isSpaPath, type Asset } from './spa.js'
@@ -451,7 +451,7 @@ export function createApp(deps: AppDeps, opts: CreateAppOptions = {}): App {
       // even when it names a foreign session id.
       const unsafe = ctx.method !== 'GET' && ctx.method !== 'HEAD'
       if (unsafe && path.startsWith('/api/') && !isCspReport && !isCsrfExemptPath(path) && !(await checkCsrf(ctx))) {
-        await ctx.json({ error: csrfError(ctx.csrfFailure) }, { status: 403 })
+        await ctx.json({ error: csrfRejectionError(ctx.csrfFailure) }, { status: 403 })
         return
       }
       if (path.startsWith('/api/') && !(await guardQuerySessionId(ctx))) return

@@ -11,7 +11,7 @@
 import type { DocumentBackend } from '../sessions/storage/backend.js'
 import { updateDocument } from '../sessions/storage/document.js'
 import { homeDotenvKeys } from '../cli/dotenv.js'
-import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs'
+import { mkdirSync, readFileSync, statSync } from 'node:fs'
 import { createHash, randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { atomicWriteText } from '../fs/atomic.js'
@@ -2327,5 +2327,3 @@ export class ProviderCatalog {
     }
   }
 }
-
-export const envFileExists = (profileHome: string): boolean => existsSync(join(profileHome, '.env'))

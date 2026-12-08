@@ -2303,7 +2303,7 @@ export class UpdateService {
           const updateId = randomUUID()
           // TAL-2270: a restart's entries still waiting keep their place; they continue on any revision.
           const waiting = readContinuation(this.deps.stateDir)?.runs.filter((run) => run.restart) ?? []
-          writeContinuation(this.deps.stateDir, { update_id: updateId, target_revision: target.sourceRevision, target_version: target.version, runs: [...waiting, ...continued] })
+          writeContinuation(this.deps.stateDir, { update_id: updateId, target_revision: target.sourceRevision, runs: [...waiting, ...continued] })
           this.recordedUpdate = updateId
           recorded.continuation = true
         } catch (error) {

@@ -23,7 +23,7 @@ const RECORD_FILE = 'update-continuation.json'
  * Web shutdown or restart interrupted; it continues on whatever revision starts next, unlike an update's entries.
  */
 export interface ContinuationRun { session_id: string; profile: string | null; stream_id: string; restart?: true }
-export interface ContinuationRecord { update_id: string; target_revision: string; target_version: string; runs: ContinuationRun[] }
+export interface ContinuationRecord { update_id: string; target_revision: string; runs: ContinuationRun[] }
 
 const recordPath = (stateDir: string): string => join(stateDir, RECORD_FILE)
 
@@ -41,13 +41,13 @@ export function readContinuation(stateDir: string): ContinuationRecord | null {
   const r = raw as Partial<ContinuationRecord> | null
   if (!r || !Array.isArray(r.runs)) { clearContinuation(stateDir); return null }
   const runs = r.runs.filter((run): run is ContinuationRun => Boolean(run) && typeof run.session_id === 'string' && typeof run.stream_id === 'string')
-  return { update_id: str(r.update_id), target_revision: str(r.target_revision), target_version: str(r.target_version), runs: runs.map(({ restart, ...run }) => ({ ...run, profile: typeof run.profile === 'string' ? run.profile : null, ...(restart === true ? { restart } : {}) })) }
+  return { update_id: str(r.update_id), target_revision: str(r.target_revision), runs: runs.map(({ restart, ...run }) => ({ ...run, profile: typeof run.profile === 'string' ? run.profile : null, ...(restart === true ? { restart } : {}) })) }
 }
 
 /** TAL-2270: adds a shutdown's interrupted chats to the pending record, keeping the entries (and update binding) it holds. */
 export function appendContinuation(stateDir: string, runs: readonly ContinuationRun[]): void {
   if (!runs.length) return
-  const record = readContinuation(stateDir) ?? { update_id: randomUUID(), target_revision: '', target_version: '', runs: [] }
+  const record = readContinuation(stateDir) ?? { update_id: randomUUID(), target_revision: '', runs: [] }
   const known = new Set(record.runs.map((run) => run.stream_id))
   writeContinuation(stateDir, { ...record, runs: [...record.runs, ...runs.filter((run) => !known.has(run.stream_id))] })
 }

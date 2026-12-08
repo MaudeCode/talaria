@@ -7,7 +7,7 @@
 import { closeSync, existsSync, fstatSync, lstatSync, readdirSync, readSync, realpathSync, statSync } from 'node:fs'
 import type { DocumentBackend } from '../sessions/storage/backend.js'
 import { updateDocument } from '../sessions/storage/document.js'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 import { SidecarError, type SidecarLike } from '../sidecar/client.js'
 import { PROFILE_CREATE_WARNING_CHARS, PROFILE_CREATE_WARNINGS_MAX, PROFILE_DESCRIPTION_MAX, PROFILE_DISPLAY_NAME_MAX, PROFILE_ID_RE, ProfileInheritedSchema, RPC_ERROR_CODES, type ProfileInherited } from '@maudecode/talaria-web-contracts'
 import { redactSensitive } from '../redact.js'
@@ -630,6 +630,5 @@ export function selectionExists(catalog: ModelsCatalog, model: string | null, pr
   }))
 }
 
-export const resolveHome = (base: string, name: string): string => (name === 'default' ? base : resolve(base, 'profiles', name))
 export type { Dict }
 export { dict }

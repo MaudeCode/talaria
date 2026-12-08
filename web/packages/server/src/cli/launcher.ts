@@ -9,16 +9,9 @@ import { join, resolve } from 'node:path'
 import { request as httpRequest } from 'node:http'
 import { request as httpsRequest } from 'node:https'
 import { discoverAgentDirForLaunch, discoverAgentPython, which } from '../sidecar/discover.js'
-export { agentDirFromHermesCli, discoverAgentDirForLaunch } from '../sidecar/discover.js'
 
 export const SUPERVISOR_ENV_VARS = ['INVOCATION_ID', 'JOURNAL_STREAM', 'NOTIFY_SOCKET', 'XPC_SERVICE_NAME', 'SUPERVISOR_ENABLED'] as const
 const truthy = (v: string | undefined): boolean => ['1', 'true', 'yes', 'on'].includes((v ?? '').trim().toLowerCase())
-
-export function isWsl(env: Record<string, string | undefined>, release = ''): boolean {
-  if (process.platform !== 'linux') return false
-  const r = release.toLowerCase()
-  return r.includes('microsoft') || r.includes('wsl') || Boolean(env.WSL_DISTRO_NAME)
-}
 
 /** Python `install_hermes_agent`: the official installer pinned to the compatible revision (POSIX only). */
 export function installHermesAgent(sourceRevision: string, log: (line: string) => void): void {
