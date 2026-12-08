@@ -38,6 +38,12 @@ describe('live activity text processing', () => {
     }
   })
 
+  it('streams tool-call tags written as Markdown code as the settled reply shows them (TAL-2979)', () => {
+    const run = liveRun()
+    const activity = liveActivity(run.emit({ event: 'token', data: { text: 'Use `<tool_call>` tags.' } }))
+    expect(activity.items).toEqual([{ key: 'text:0', kind: 'text', text: 'Use `<tool_call>` tags.' }])
+  })
+
   it('keeps cached content current and rekeys it when a consumed steer shifts segment positions', () => {
     const run = liveRun()
     run.emit({ event: 'token', data: { text: '<think>Plan</think>Answer<tool_call>hidden</tool_call>' } })

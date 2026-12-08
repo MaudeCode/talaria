@@ -6,13 +6,14 @@
  * consumes anything. The Agent stays authoritative for its own work: a receipt only fills in what it no longer reports.
  */
 import { createHash, randomUUID } from 'node:crypto'
+import { stripToolCallXml } from '@maudecode/talaria-web-contracts'
 import type { BackgroundLink, BackgroundTask, BackgroundTaskResult, DelegationStatus, OwnerWork, SessionActivityPhase, SidecarResult, SideLaunch } from '@maudecode/talaria-web-contracts'
 import type { DocumentBackend } from './storage/backend.js'
 import { updateDocument } from './storage/document.js'
 import { SidecarError, type SidecarLike } from '../sidecar/client.js'
 import { str } from '../util.js'
 import { redactString } from '../redact.js'
-import { isDict, stripToolCallXml } from './merge.js'
+import { isDict } from './merge.js'
 import { resultProcessId, toolKind } from './tool-display.js'
 import { isSafeSessionId, type Session } from './session.js'
 import { backgroundEventKind } from './background-events.js'

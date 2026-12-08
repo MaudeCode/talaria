@@ -1,20 +1,8 @@
-/** Text normalisation ported from the legacy renderer: tool-call XML removal and inline thinking split. */
+/** Live-stream text normalisation: tool-call XML removal and inline thinking split. */
 import type { Message } from '../../../contracts'
 
-const DSML = '(?:\\s*｜\\s*DSML\\s*[｜|]\\s*)?'
-
-/** Remove provider tool-call XML (`<function_calls>…`, DSML variants) that leaks into assistant prose. */
-export function stripToolCallXml(text: string): string {
-  if (!text) return text
-  const lo = text.toLowerCase()
-  if (!lo.includes('function_calls') && !lo.includes('dsml') && !lo.includes('<tool_call')) return text
-  let s = text.replace(new RegExp(`<${DSML}function_calls>[\\s\\S]*?<\\/${DSML}function_calls>`, 'gi'), '')
-  s = s.replace(new RegExp(`<${DSML}function_calls(?:>|$)[\\s\\S]*$`, 'i'), '')
-  s = s.replace(/<tool_call>[\s\S]*?<\/tool_call>/gi, '')
-  s = s.replace(/<tool_call>[\s\S]*$/i, '')
-  s = s.replace(/<\s*｜\s*DSML\s*[｜|]\s*/gi, '')
-  return s.replace(/^\s+/, '')
-}
+/** Live-streamed text runs the server's stripper (TAL-2979), so it reads the same once the turn settles. */
+export { stripToolCallXml } from '@maudecode/talaria-web-contracts'
 
 const THINK_PAIRS: { open: string; close: string }[] = [
   { open: '<think>', close: '</think>' },

@@ -1,6 +1,6 @@
 import { reasoningProjection } from './reasoning-display.js'
 import { groupsOf, withActivityGroups } from './activity-groups.js'
-import { TalariaActivitySchema, type ActivityGroup, type TalariaActivity } from '@maudecode/talaria-web-contracts'
+import { stripToolCallXml, TalariaActivitySchema, type ActivityGroup, type TalariaActivity } from '@maudecode/talaria-web-contracts'
 import { reasoningDisclosureKey } from './reasoning-titles.js'
 /**
  * Anchor activity scenes: the compacted worklog the browser settles onto an
@@ -10,7 +10,7 @@ import { reasoningDisclosureKey } from './reasoning-titles.js'
  */
 import { str } from '../util.js'
 import { createHash } from 'node:crypto'
-import { codexCommentary, withoutReasoningParts, hasToolUseBlocks, finalAnswerOf, agentRowKind, agentSteerText, isCompactionRow, isReasoningBlock, joinReasoning, markerKind, messageText, normalizeAssistantDisplay, normalizeUserDisplay, reasoningBlockText, reasoningFieldsText, splitDisplayText, stripToolCallXml, decidedResultView, toolResultView, toolOutcome, approvalAnsweredBy, projectedOutcome, withToolCallOutcomes, withoutImageData, type ProjectedOutcome, type ToolResultView } from './merge.js'
+import { codexCommentary, withoutReasoningParts, hasToolUseBlocks, finalAnswerOf, agentRowKind, agentSteerText, isCompactionRow, isReasoningBlock, joinReasoning, markerKind, messageText, normalizeAssistantDisplay, normalizeUserDisplay, reasoningBlockText, reasoningFieldsText, splitDisplayText, decidedResultView, toolResultView, toolOutcome, approvalAnsweredBy, projectedOutcome, withToolCallOutcomes, withoutImageData, type ProjectedOutcome, type ToolResultView } from './merge.js'
 import type { Session } from './session.js'
 import { toolMessageForLimitedPayload } from './window.js'
 import { decidedEditDiff, toolArgs, toolEditDiff, toolGrouping, toolName } from './tool-display.js'
