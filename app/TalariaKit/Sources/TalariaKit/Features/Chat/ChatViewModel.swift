@@ -1368,6 +1368,10 @@ extension ChatViewModel {
     }
 
     public func loadComposerConfiguration() async {
+        await loadComposerConfiguration(preservesExistingErrors: false)
+    }
+
+    private func loadComposerConfiguration(preservesExistingErrors: Bool) async {
         guard !isUpdatingComposerConfiguration else { return }
         if isLoadingComposerConfiguration {
             needsComposerConfigurationReload = true
@@ -1375,8 +1379,10 @@ extension ChatViewModel {
         }
 
         isLoadingComposerConfiguration = true
-        composerConfigurationErrorMessage = nil
-        lastError = nil
+        if !preservesExistingErrors {
+            composerConfigurationErrorMessage = nil
+            lastError = nil
+        }
         defer { isLoadingComposerConfiguration = false }
 
         repeat {
@@ -1410,8 +1416,10 @@ extension ChatViewModel {
 
             guard let error = result.configurationError, !APIError.isCancellation(error) else { continue }
             if case APIError.network = error { continue }
-            lastError = error
-            composerConfigurationErrorMessage = error.localizedDescription
+            if !preservesExistingErrors || (lastError == nil && composerConfigurationErrorMessage == nil) {
+                lastError = error
+                composerConfigurationErrorMessage = error.localizedDescription
+            }
         } while needsComposerConfigurationReload
     }
 
@@ -1422,7 +1430,7 @@ extension ChatViewModel {
         composerConfigurationReloadTask = Task { @MainActor [weak self] in
             guard let self, !Task.isCancelled, self.needsComposerConfigurationReload,
                   !self.isUpdatingComposerConfiguration, !self.isLoadingComposerConfiguration else { return }
-            await self.loadComposerConfiguration()
+            await self.loadComposerConfiguration(preservesExistingErrors: true)
         }
     }
 

@@ -289,9 +289,12 @@ extension ChatViewModelSendTests {
     }
 
     @MainActor
-    func testComposerConfigurationReloadDoesNotOverwriteConcurrentWorkspaceSelection() async throws {
-        let initialWorkspace = "/tmp/workspace"
-        let selectedWorkspace = "/tmp/selected-workspace"
+    private func runConcurrentWorkspaceSelectionDuringConfigurationLoad(
+        initialWorkspace: String = "/tmp/workspace",
+        selectedWorkspace: String = "/tmp/selected-workspace",
+        workspaceUpdateStatusCode: Int = 200,
+        workspaceUpdateJSON: String
+    ) async throws -> (viewModel: ChatViewModel, didSelectWorkspace: Bool, profileRequestCount: Int) {
         let host = "composer-config-concurrent-workspace-\(UUID().uuidString.lowercased()).test"
         let heldFirstProfiles = DeferredRequests()
         let heldWorkspaceUpdates = DeferredRequests()
@@ -302,17 +305,6 @@ extension ChatViewModelSendTests {
           "profiles": [
             {"name": "work", "model": "gpt-5.4", "provider": "openai", "is_active": true}
           ]
-        }
-        """
-        let sessionUpdateJSON = """
-        {
-          "session": {
-            "session_id": "session-abc",
-            "workspace": "\(selectedWorkspace)",
-            "model": "gpt-5.4",
-            "model_provider": "openai",
-            "profile": "work"
-          }
         }
         """
 
@@ -387,14 +379,14 @@ extension ChatViewModelSendTests {
         }
         defer { loadTask.cancel() }
         try await waitUntil { heldFirstProfiles.count == 1 }
-        guard heldFirstProfiles.count == 1 else { return }
+        guard heldFirstProfiles.count == 1 else { return (viewModel, false, profileRequests.count) }
 
         let selectWorkspaceTask = Task { @MainActor in
             await viewModel.selectWorkspacePath(selectedWorkspace)
         }
         defer { selectWorkspaceTask.cancel() }
         try await waitUntil { heldWorkspaceUpdates.count == 1 }
-        guard heldWorkspaceUpdates.count == 1 else { return }
+        guard heldWorkspaceUpdates.count == 1 else { return (viewModel, false, profileRequests.count) }
         XCTAssertEqual(viewModel.selectedWorkspacePath, selectedWorkspace)
         XCTAssertTrue(viewModel.isUpdatingComposerConfiguration)
 
@@ -406,7 +398,7 @@ extension ChatViewModelSendTests {
         XCTAssertTrue(viewModel.modelCatalogGroups.isEmpty, "The load that finished during the write must not apply")
         XCTAssertEqual(viewModel.selectedWorkspacePath, selectedWorkspace)
 
-        heldWorkspaceUpdates.request(at: 0).complete(withJSON: sessionUpdateJSON)
+        heldWorkspaceUpdates.request(at: 0).complete(withJSON: workspaceUpdateJSON, statusCode: workspaceUpdateStatusCode)
         let didSelectWorkspace = await selectWorkspaceTask.value
 
         try await waitUntil {
@@ -416,14 +408,53 @@ extension ChatViewModelSendTests {
                 && !viewModel.modelCatalogGroups.isEmpty
         }
 
-        XCTAssertTrue(didSelectWorkspace)
-        XCTAssertEqual(viewModel.selectedWorkspacePath, selectedWorkspace)
-        XCTAssertEqual(viewModel.selectedModelID, "gpt-5.4")
-        XCTAssertEqual(viewModel.selectedModelProviderID, "openai")
-        XCTAssertEqual(viewModel.profileOptions.map(\.name), ["work"])
-        XCTAssertEqual(viewModel.modelCatalogGroups.flatMap(\.models).map(\.id), ["gpt-5.4"])
-        XCTAssertEqual(profileRequests.count, 2)
-        XCTAssertNil(viewModel.composerConfigurationErrorMessage)
+        return (viewModel, didSelectWorkspace, profileRequests.count)
+    }
+
+    @MainActor
+    func testComposerConfigurationReloadDoesNotOverwriteConcurrentWorkspaceSelection() async throws {
+        let selectedWorkspace = "/tmp/selected-workspace"
+        let result = try await runConcurrentWorkspaceSelectionDuringConfigurationLoad(
+            selectedWorkspace: selectedWorkspace,
+            workspaceUpdateJSON: """
+            {
+              "session": {
+                "session_id": "session-abc",
+                "workspace": "\(selectedWorkspace)",
+                "model": "gpt-5.4",
+                "model_provider": "openai",
+                "profile": "work"
+              }
+            }
+            """
+        )
+
+        XCTAssertTrue(result.didSelectWorkspace)
+        XCTAssertEqual(result.viewModel.selectedWorkspacePath, selectedWorkspace)
+        XCTAssertEqual(result.viewModel.selectedModelID, "gpt-5.4")
+        XCTAssertEqual(result.viewModel.selectedModelProviderID, "openai")
+        XCTAssertEqual(result.viewModel.profileOptions.map(\.name), ["work"])
+        XCTAssertEqual(result.viewModel.modelCatalogGroups.flatMap(\.models).map(\.id), ["gpt-5.4"])
+        XCTAssertEqual(result.profileRequestCount, 2)
+        XCTAssertNil(result.viewModel.composerConfigurationErrorMessage)
+    }
+
+    @MainActor
+    func testDeferredComposerConfigurationReloadPreservesFailedWorkspaceWriteError() async throws {
+        let body = #"{"error":"Workspace does not exist."}"#
+        let expectedError = APIError.http(statusCode: 400, body: body).localizedDescription
+        let result = try await runConcurrentWorkspaceSelectionDuringConfigurationLoad(
+            workspaceUpdateStatusCode: 400,
+            workspaceUpdateJSON: body
+        )
+
+        XCTAssertFalse(result.didSelectWorkspace)
+        XCTAssertEqual(result.viewModel.selectedWorkspacePath, "/tmp/workspace")
+        XCTAssertEqual(result.viewModel.profileOptions.map(\.name), ["work"])
+        XCTAssertEqual(result.viewModel.modelCatalogGroups.flatMap(\.models).map(\.id), ["gpt-5.4"])
+        XCTAssertEqual(result.profileRequestCount, 2)
+        XCTAssertEqual(result.viewModel.composerConfigurationErrorMessage, expectedError)
+        XCTAssertEqual(result.viewModel.lastError?.localizedDescription, expectedError)
     }
 
     @MainActor
