@@ -20,8 +20,6 @@ def image_mode(*, provider: str, model: str, cfg: dict | None, requested_provide
         return {"mode": "text", "reason": "image routing unavailable", "supports_vision": None}
     try:
         decision = decide_image_input_mode(provider, model, cfg, requested_provider=requested_provider)
-    except TypeError:
-        decision = decide_image_input_mode(provider, model, cfg)
     except Exception as exc:  # noqa: BLE001
         return {"mode": "text", "reason": f"{type(exc).__name__}: {exc}", "supports_vision": None}
     supports_vision = None

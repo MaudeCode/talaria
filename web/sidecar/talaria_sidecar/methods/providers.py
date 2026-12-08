@@ -535,18 +535,16 @@ def context_window_source(marker: str, *args: Any, **kwargs: Any) -> str | None:
 
 def context_probe_key(provider: str, base_url: str) -> str:
     """The key a context-window probe of ``base_url`` sends: the Agent's metadata-only selection for the profile's
-    configured main endpoint (``main_endpoint_key_for``, new in 0.23.3), else "" (keyless).
+    configured main endpoint (``main_endpoint_key_for``), else "" (keyless).
 
     Never ``resolve_runtime_provider``: that selects for inference, so a metadata read would count or rotate a pool
     row, build a ``key_cmd`` source and deliver a left-core plugin. The selector picks the row a pool would use
     without recording it and yields "" for a credential source or any URL other than ``model.base_url``. A route
-    other than the main one, an older Agent, or a failed read stays keyless rather than guessing ownership.
+    other than the main one or a failed read stays keyless rather than guessing ownership.
     """
-    try:
-        from hermes_cli.config import load_config
-        from hermes_cli.runtime_provider_custom import main_endpoint_key_for
-    except ImportError:
-        return ""
+    from hermes_cli.config import load_config
+    from hermes_cli.runtime_provider_custom import main_endpoint_key_for
+
     try:
         model_cfg = load_config().get("model")
         if not isinstance(model_cfg, dict) or provider.strip().lower() not in ("", str(model_cfg.get("provider") or "").strip().lower()):
@@ -565,8 +563,6 @@ def context_length(model: str, *, base_url: str, api_key: str, provider: str, co
         raise RpcError(f"model metadata unavailable: {exc}", condition="providers_unavailable") from exc
     try:
         value = get_model_context_length(model, base_url=base_url or "", api_key=api_key or "", config_context_length=config_context_length, provider=provider or "")
-    except TypeError:
-        value = get_model_context_length(model, base_url=base_url or "", api_key=api_key or "")
     except Exception:  # noqa: BLE001
         log.debug("get_model_context_length(%r) failed", model, exc_info=True)
         return None
@@ -677,14 +673,12 @@ def _read_only_pool_picks() -> bool:
 def fallback_check() -> dict:
     """TAL-2655: the profile's effective fallback chain (``fallback_providers``, then legacy ``fallback_model``) through
     the Agent's static ``hermes fallback check``, in chain order. ``run_checks`` holds plugin installs and sends no
-    request; ``_read_only_pool_picks`` keeps it off the pool's counters. An Agent without either is
+    request; ``_read_only_pool_picks`` keeps it off the pool's counters. A pool without ``choose`` is
     ``available: false``, never a guess. Runs under the call's ``scoped_home``."""
-    try:
-        from hermes_cli.config import load_config_readonly
-        from hermes_cli.fallback_check import run_checks
-        from hermes_cli.fallback_config import get_fallback_chain
-    except ImportError:
-        return {"available": False, "entries": []}
+    from hermes_cli.config import load_config_readonly
+    from hermes_cli.fallback_check import run_checks
+    from hermes_cli.fallback_config import get_fallback_chain
+
     if not _read_only_pool_picks():
         return {"available": False, "entries": []}
     token = _POOL_READ_ONLY.set(True)

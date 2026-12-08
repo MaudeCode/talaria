@@ -69,6 +69,7 @@ def _exited(pid: int) -> bool:
 
 def _stub_jobs(monkeypatch, *, owns: bool = True, heartbeat=lambda job_id, *, expected_owner: True, claim=None, record=None) -> dict:
     calls: dict = {"saved": [], "marked": []}
+    monkeypatch.setattr(cron, "_runs_elsewhere", lambda *homes: None)
 
     @contextlib.contextmanager
     def fence(job_id, *, expected_owner):

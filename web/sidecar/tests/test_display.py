@@ -61,11 +61,6 @@ def test_status_carries_the_owner_screen_without_its_viewer_ids(owner, tmp_path)
         "lease": {"holder": "human", "viewer_hash": "abc"}}}
 
 
-def test_an_owner_without_display_methods_has_no_screen(owner, tmp_path):
-    owner.status = OwnerRefused("unknown_method", -32601)
-    assert display.status({"profile_home": str(tmp_path)}) == {"state": "unavailable", "reason": "display_unsupported", "status": None}
-
-
 def test_a_view_keeps_its_ticket_to_the_server_and_controls_through_its_own_connection(owner, tmp_path):
     frames, ready = [], threading.Event()
 

@@ -11,14 +11,8 @@ from ..home import profile_home_param, scoped_home
 def registry(config: dict) -> dict:
     section = config.get("delegation")
     section = section if isinstance(section, dict) else {}
-    try:
-        from agent.delegation_backends import list_backends
-        from agent.delegation_registry import backend_status, configured_backend
-    except ImportError:
-        configured = section.get("backend") or "default"
-        return {"supported": False, "configured": configured, "effective": None, "available": False,
-                "blocked_reason": "Update Hermes Agent to configure delegation modes.", "fixed_model_active": configured == "default",
-                "backends": [{"name": configured, "label": configured, "description": "", "available": False, "reason": "Update Hermes Agent."}], "profiles": []}
+    from agent.delegation_backends import list_backends
+    from agent.delegation_registry import backend_status, configured_backend
     from hermes_cli.plugins import discover_plugins
     from hermes_cli.profiles import list_profile_names
 

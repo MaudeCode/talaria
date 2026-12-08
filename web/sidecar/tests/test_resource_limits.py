@@ -2,7 +2,7 @@
 
 The sidecar is a long-lived multi-threaded server like ``hermes gateway`` / ``hermes serve``: glibc hands
 contending threads new malloc arenas that are never unmapped, so ``apply_malloc_arena_max`` must run before
-the first worker thread exists, and ``apply_nofile_soft_limit`` sits beside it. Older Agents lack the module;
+the first worker thread exists, and ``apply_nofile_soft_limit`` sits beside it. A sidecar without an Agent skips them;
 non-Linux hosts make the helpers no-ops; neither may stop startup.
 """
 from __future__ import annotations
@@ -66,18 +66,16 @@ def startup(monkeypatch, tmp_path):
 
 
 def test_resource_limits_apply_once_before_the_server_starts(startup):
-    startup.install(apply_malloc_arena_max=True, apply_nofile_soft_limit=True)
+    startup.install(apply_malloc_arena_max=True, apply_nofile_soft_limit=True, glibc_malloc=None)
     assert main.main() == 7
-    assert startup.events == ["apply_malloc_arena_max", "apply_nofile_soft_limit", "server-constructed", "serve_forever"]
+    assert startup.events == ["apply_malloc_arena_max", "apply_nofile_soft_limit", "glibc_malloc", "server-constructed", "serve_forever"]
 
 
-@pytest.mark.parametrize("degraded", ["module-missing", "helpers-missing", "helpers-raise"])
-def test_startup_survives_an_agent_without_working_resource_limits(startup, monkeypatch, degraded):
-    if degraded == "module-missing":
+@pytest.mark.parametrize("degraded", ["no-agent", "helpers-raise"])
+def test_startup_survives_resource_limits_it_cannot_apply(startup, monkeypatch, degraded):
+    if degraded == "no-agent":
         for name in ("hermes_cli", "hermes_cli.resource_limits"):
             monkeypatch.setitem(sys.modules, name, None)
-    elif degraded == "helpers-missing":
-        startup.install()
     else:
         startup.install(apply_malloc_arena_max=RuntimeError("no glibc"), apply_nofile_soft_limit=OSError("rlimit denied"))
     assert main.main() == 7
@@ -110,14 +108,10 @@ def test_startup_warns_once_by_name_about_an_arena_setting_glibc_may_not_apply(s
     pytest.param({}, object(), id="unset"),
     pytest.param({"MALLOC_ARENA_MAX": "4", "GLIBC_TUNABLES": "glibc.malloc.tcache_count=0:glibc.malloc.arena_max=3"}, object(), id="valid"),
     pytest.param({"MALLOC_ARENA_MAX": "abc"}, None, id="not-glibc"),
-    pytest.param({"MALLOC_ARENA_MAX": "abc"}, "no-detection", id="agent-without-glibc-detection"),
 ])
 def test_startup_stays_quiet_without_a_suspicious_arena_setting_on_glibc(startup, monkeypatch, caplog, env, glibc):
     for name, value in env.items():
         monkeypatch.setenv(name, value)
-    helpers = {"apply_malloc_arena_max": True, "apply_nofile_soft_limit": True}
-    if glibc != "no-detection":
-        helpers["glibc_malloc"] = glibc
-    startup.install(**helpers)
+    startup.install(apply_malloc_arena_max=True, apply_nofile_soft_limit=True, glibc_malloc=glibc)
     assert main.main() == 7
     assert _arena_warnings(caplog) == []

@@ -7,19 +7,19 @@ the Agent's.
 
 from __future__ import annotations
 
+import importlib
+
 from ..errors import InvalidParams, RpcError
 from ..home import profile_home_param, scoped_home
 from ..rpc import CallContext
-from ..runtime import agent_module
 
 # The Agent's own ``/undo`` line names at most this many files (``checkpoint_undo_hint._MAX_NAMED_FILES``).
 UNDO_NAMED_FILES = 8
 
 
 def agent_checkpoints(module: str):
-    """The Agent's checkpoint ``module`` (``manager`` or ``undo_hint``): ``agent.checkpoints.<module>`` from 0.23.3, which
-    moved ``tools.checkpoint_<module>`` there with the same names."""
-    return agent_module(f"agent.checkpoints.{module}", f"tools.checkpoint_{module}")
+    """The Agent's checkpoint ``module``: ``manager`` or ``undo_hint``."""
+    return importlib.import_module(f"agent.checkpoints.{module}")
 
 
 def checkpoint_kwargs(cfg: dict | None = None) -> dict:

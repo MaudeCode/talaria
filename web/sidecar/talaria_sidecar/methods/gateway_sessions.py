@@ -51,7 +51,9 @@ _REACTION_EMOJIS = {"👍", "👎", "❤️", "😂", "😮", "🎉"}
 # RESTART_WAIT_WS_METHODS); new work waits for the next owner.
 _RESTART_ACTIONS = {"snapshot", "watch", "receipt", "approval", "clarify", "clarify_lock", "interrupt"}
 _CAPABILITIES = {"durable-admission-v1", "event-replay-v1"}
-# TAL-2072: the owner serves ``session.transcript``, a stored read that neither resumes nor subscribes.
+# TAL-2072: the owner serves ``session.transcript``, a stored read that neither resumes nor subscribes. A v0.23.0 owner
+# does not, and refuses as ``owner_transcript_unsupported``.
+# agent-shim: owner-session-transcript
 _TRANSCRIPT = "session-transcript-v1"
 # TAL-2817: the actions whose reply shows transcript rows. Every other attach resumes without them (``omit_messages``),
 # since a chat's live rows can exceed one native frame. A snapshot read with ``rows: false`` reads fences only.
@@ -289,18 +291,11 @@ _NO_RPC = object()
 async def _reload(client, sid: str, mode: str, now: bool):
     """TAL-2820: a chat's /reload mcp|skills on its owner's own reload RPC, which v0.23.6's ``command.dispatch`` no longer
     runs for a chat. An MCP reload asks first, as the owner does, until the user types ``now``. The reply as
-    ``command.dispatch`` would give it; ``_NO_RPC`` only when the owner has no such RPC, so nothing ran."""
-    from hermes_cli.gateway_client import GatewayRPCError
-
-    try:
-        if mode == "skills":
-            value = await client.rpc("skills.reload", session_id=sid, _timeout=115)
-            return {"type": "exec", "output": value.get("output")} if isinstance(value, dict) else value
-        value = await client.rpc("reload.mcp", session_id=sid, **({"confirm": True} if now else {}), _timeout=115)
-    except GatewayRPCError as exc:
-        if _rpc_missing(exc):
-            return _NO_RPC
-        raise
+    ``command.dispatch`` would give it."""
+    if mode == "skills":
+        value = await client.rpc("skills.reload", session_id=sid, _timeout=115)
+        return {"type": "exec", "output": value.get("output")} if isinstance(value, dict) else value
+    value = await client.rpc("reload.mcp", session_id=sid, **({"confirm": True} if now else {}), _timeout=115)
     if isinstance(value, dict) and value.get("status") == "confirm_required" and isinstance(value.get("message"), str):
         return {"type": "exec", "output": f"{value['message']}\nSend /reload mcp now to reload."}
     return {"type": "exec", "output": value.get("message")} if isinstance(value, dict) and value.get("status") == "reloaded" else value

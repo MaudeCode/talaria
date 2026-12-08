@@ -28,6 +28,32 @@
         "web/sidecar/tests/test_chat_toolsets.py",
         "web/sidecar/tests/test_route_credentials.py"
       ]
+    },
+    {
+      "id": "owner-bot-delivery-list",
+      "lastRequired": "0.23.2",
+      "path": "update",
+      "summary": "A gateway owner on Agent v0.23.2 or older has no bot_delivery.list; Bot Chat deliveries read as unsupported until that owner updates.",
+      "tests": [
+        "web/sidecar/tests/test_bot_deliveries.py"
+      ]
+    },
+    {
+      "id": "owner-session-transcript",
+      "lastRequired": "0.23.0",
+      "path": "update",
+      "summary": "A gateway owner on Agent v0.23.0 has no session-transcript-v1; its stored reads are refused as owner_transcript_unsupported until that owner updates.",
+      "tests": [
+        "web/sidecar/tests/test_gateway_sessions.py"
+      ]
+    },
+    {
+      "id": "prompt-cache-warm-until",
+      "lastRequired": "0.23.5",
+      "summary": "Agent v0.23.4 and v0.23.5 have no prompt_cache_warm_until or stored_prompt_cache_warm_until, so a chat has no prompt-cache deadline there.",
+      "tests": [
+        "web/sidecar/tests/test_context_detail.py"
+      ]
     }
   ]
 }

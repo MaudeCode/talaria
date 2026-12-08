@@ -14,7 +14,6 @@ import contextlib
 import contextvars
 import copy
 import hashlib
-import inspect
 import json
 import logging
 import math
@@ -25,7 +24,6 @@ import threading
 import time
 import uuid
 from collections import OrderedDict
-from functools import lru_cache
 from pathlib import Path
 from typing import Any, Callable
 
@@ -1015,52 +1013,10 @@ def _drop_home_callbacks(*modules) -> None:
             manager._hooks[event] = [cb for cb in callbacks if not getattr(cb, "__name__", "").startswith(prefixes)]
 
 
-def _hook_state_trusted(shell_hooks, cfg: dict) -> bool:
-    """``sync_from_config``'s removal guard for Agents without it: an empty (failed-open) config, an unreadable
-    allowlist or a ``hooks:`` entry the Agent could not parse must never disarm a registered guard."""
-    if not cfg:
-        return False
-    try:
-        allowlist = json.loads(shell_hooks.allowlist_path().read_text(encoding="utf-8-sig"))
-    except FileNotFoundError:
-        allowlist = {"approvals": []}
-    except (OSError, ValueError):
-        return False
-    if not isinstance(allowlist, dict) or not isinstance(allowlist.get("approvals"), list):
-        return False
-    hooks = cfg.get("hooks")
-    if hooks is None:
-        return True
-    if not isinstance(hooks, dict):
-        return False
-    events = [entries for event, entries in hooks.items() if event not in ("output_spill", "outbound") and entries is not None]
-    if not all(isinstance(entries, list) for entries in events):
-        return False
-    return len(shell_hooks.iter_configured_hooks(cfg)) == sum(len(entries) for entries in events)
-
-
-def _replace_shell_hooks(shell_hooks, cfg: dict) -> None:
-    """Agents without ``sync_from_config``: wire the home's consented hooks from ``cfg`` and drop the rest, so a hook
-    removed from config or revoked stops, as it does on v0.22.3. The stale callbacks go only after the current set is
-    wired, so a concurrent turn's tool call always meets its guard. Add-only when the hook state is not trusted."""
-    if not _hook_state_trusted(shell_hooks, cfg):
-        shell_hooks.register_from_config(cfg, accept_hooks=False)
-        return
-    from hermes_cli.plugins import get_plugin_manager
-
-    manager = get_plugin_manager()
-    stale = [cb for callbacks in manager._hooks.values() for cb in callbacks if getattr(cb, "__name__", "").startswith("shell_hook[")]
-    shell_hooks._forget_home_registrations(shell_hooks._registered, shell_hooks._registered_lock)
-    shell_hooks.register_from_config(cfg, accept_hooks=False)
-    with shell_hooks._registered_lock:
-        for event, callbacks in list(manager._hooks.items()):
-            manager._hooks[event] = [cb for cb in callbacks if not any(cb is old for old in stale)]
-
-
 def _register_profile_hooks(home: Path) -> None:
     """Wire the profile's consented shell hooks and current outbound webhooks before the turn's tools run, like the
     gateway on every session open (TAL-1258). Hooks added or approved since the last call join this one; hooks removed
-    from config or revoked stop, through ``sync_from_config`` or its sidecar twin for older Agents. Outbound webhooks
+    from config or revoked stop, through the Agent's ``sync_from_config``. Outbound webhooks
     are add-only on every Agent, so each call replaces the home's set with the configured one (a concurrent turn's
     notification can miss that instant; webhooks only observe). Consent comes from the allowlist or an opt-in in
     force: stdin is the RPC pipe, so nothing prompts. A failure is logged and never blocks the turn."""
@@ -1069,11 +1025,7 @@ def _register_profile_hooks(home: Path) -> None:
         from hermes_cli.config import load_config
 
         with _HOOKS_LOCK:
-            sync = getattr(shell_hooks, "sync_from_config", None)
-            if sync is not None:
-                sync(load_config)
-            else:
-                _replace_shell_hooks(shell_hooks, load_config())
+            shell_hooks.sync_from_config(load_config)
             _drop_home_callbacks(outbound_webhooks)
             outbound_webhooks.register_from_config(load_config())
     except Exception:  # noqa: BLE001
@@ -1380,40 +1332,36 @@ def _agent_kwargs(AIAgent, params: dict, session_id: str, model: str, provider, 
         # server says it is a host path; a remote terminal backend's target-side path must never be read on the host.
         ("cwd", params.get("workspace") if params.get("workspace_local") is True else None),
     ):
-        if _supported(AIAgent, name) and value is not None:
+        if value is not None:
             kwargs[name] = value
-    if isinstance(params.get("max_iterations"), int) and params["max_iterations"] > 0 and _supported(AIAgent, "max_iterations"):
+    if isinstance(params.get("max_iterations"), int) and params["max_iterations"] > 0:
         kwargs["max_iterations"] = params["max_iterations"]
-    if isinstance(params.get("max_tokens"), int) and params["max_tokens"] > 0 and _supported(AIAgent, "max_tokens"):
+    if isinstance(params.get("max_tokens"), int) and params["max_tokens"] > 0:
         kwargs["max_tokens"] = params["max_tokens"]
     # Predecessor: `agent.reasoning_effort` (already coerced for the model) → AIAgent ``reasoning_config``.
     reasoning_config = params.get("reasoning_config")
-    if isinstance(reasoning_config, dict) and _supported(AIAgent, "reasoning_config"):
+    if isinstance(reasoning_config, dict):
         kwargs["reasoning_config"] = reasoning_config
     fallback_chain = _profile_fallback_chain(cfg)
-    if fallback_chain and _supported(AIAgent, "fallback_model"):
+    if fallback_chain:
         kwargs["fallback_model"] = fallback_chain
     tier = params.get("service_tier")
     request_overrides = _request_overrides(model, provider, runtime, cfg, tier if tier in ("default", "priority", "ultrafast") else None)
-    if request_overrides and _supported(AIAgent, "request_overrides"):
+    if request_overrides:
         kwargs["request_overrides"] = request_overrides
     prefill_messages = _profile_prefill_messages(cfg)
-    if prefill_messages and _supported(AIAgent, "prefill_messages"):
+    if prefill_messages:
         kwargs["prefill_messages"] = prefill_messages
     # TAL-976: the profile's OpenRouter provider routing, as the Agent's own CLI and gateway turns read it.
-    for name, value in _provider_routing_kwargs(cfg).items():
-        if _supported(AIAgent, name):
-            kwargs[name] = value
+    kwargs.update(_provider_routing_kwargs(cfg))
     # TAL-913: the profile's ``checkpoints`` section, as the Agent's own CLI and gateway turns read it.
-    for name, value in checkpoint_kwargs(cfg).items():
-        if _supported(AIAgent, name):
-            kwargs[name] = value
+    kwargs.update(checkpoint_kwargs(cfg))
     return kwargs
 
 
 def _build_agent(AIAgent, kwargs: dict, home, session_id: str, state_db: bool = True):
     """A new session agent on the profile's ``state.db`` (unless ``state_db`` is false), which it releases with it."""
-    session_db = _acquire_session_db(home) if state_db and _supported(AIAgent, "session_db") else None
+    session_db = _acquire_session_db(home) if state_db else None
     if session_db is not None:
         kwargs["session_db"] = session_db
         kwargs["persistence"] = session_db  # the storage interface handle is the agent's store as well
@@ -1751,11 +1699,9 @@ _STORED_CONTEXT_READS = threading.BoundedSemaphore(4)
 
 def _stored_prompt_cache(db, tip: str, row: dict):
     """TAL-2647: the row's saved prompt-cache window, checked by the Agent against the session's durable context generation
-    and persisted route, as its own agentless read does. None before Agent v0.23.2; a failed check is unknown, never warm."""
-    try:
-        from agent.prompt_cache_clock import current_generation, stored_cache_window
-    except ImportError:
-        return None
+    and persisted route, as its own agentless read does. A failed check is unknown, never warm."""
+    from agent.prompt_cache_clock import current_generation, stored_cache_window
+
     try:
         return stored_cache_window(row.get("prompt_cache_clock"), session_id=tip, generation=current_generation(agent_store.usage_store(db), tip),
                                    saved_route=_stored_cache_route(row))
@@ -1771,10 +1717,11 @@ def _stored_cache_route(row: dict) -> tuple:
 
 
 def _prompt_cache_for_session(home: Path, sid: str, model, provider, base_url) -> float | None:
+    from hermes_cli.route_identity import normalize_route_base_url
+
     try:
         from agent.prompt_cache_clock import current_generation, stored_prompt_cache_warm_until
-        from hermes_cli.route_identity import normalize_route_base_url
-    except ImportError:
+    except ImportError:  # agent-shim: prompt-cache-warm-until
         return None
 
     def route_changed(route) -> bool:
@@ -1807,8 +1754,8 @@ def _prompt_cache_for_session(home: Path, sid: str, model, provider, base_url) -
 
 def _bind_prompt_cache(ctx: CallContext, home: Path, sid: str, agent: Any) -> None:
     try:
-        from agent.prompt_cache_clock import prompt_cache_warm_until  # noqa: F401 - older Agents have no callback contract
-    except ImportError:
+        from agent.prompt_cache_clock import prompt_cache_warm_until  # noqa: F401 - v0.23.5 and older have no callback contract
+    except ImportError:  # agent-shim: prompt-cache-warm-until
         return
     notify = getattr(getattr(ctx, "server", None), "notify", None)
     if not callable(notify):
@@ -1885,23 +1832,6 @@ def _max_iterations_summary_request() -> str:
     return str(MAX_ITERATIONS_SUMMARY_REQUEST)
 
 
-def _supported(cls, name: str) -> bool:
-    """Whether ``cls.__init__`` accepts ``name`` (named, or through ``**kwargs``)."""
-    names, var_keyword = _init_parameters(cls)
-    return var_keyword or name in names
-
-
-@lru_cache(maxsize=32)
-def _init_parameters(cls) -> tuple[frozenset[str], bool]:
-    """``cls.__init__``'s parameter names and whether it takes ``**kwargs``, probed once per class: a turn asks about
-    dozens of names (TAL-1746)."""
-    try:
-        parameters = inspect.signature(cls.__init__).parameters
-    except (TypeError, ValueError):
-        return frozenset(), False
-    return frozenset(parameters), any(p.kind is inspect.Parameter.VAR_KEYWORD for p in parameters.values())
-
-
 def _with_voice_prefix(message):
     """A spoken turn's sent message with the voice instruction: before the text, or folded into the first text part of an
     image turn's content list (else a leading text part), as the Agent's ``_prepend_note_to_message`` folds notes."""
@@ -1913,15 +1843,6 @@ def _with_voice_prefix(message):
             parts[i] = {**part, "text": _VOICE_TURN_PREFIX + str(part.get("text") or "")}
             return parts
     return [{"type": "text", "text": _VOICE_TURN_PREFIX.strip()}, *parts]
-
-
-@lru_cache(maxsize=32)
-def _run_conversation_parameters(cls) -> frozenset[str]:
-    """Probe explicit turn capabilities once per Agent class; unknown signatures keep legacy arguments."""
-    try:
-        return frozenset(inspect.signature(cls.run_conversation).parameters)
-    except (TypeError, ValueError):
-        return frozenset()
 
 
 def _offer_allowed_scopes(payload: dict) -> None:
@@ -2411,7 +2332,7 @@ def start(ctx: CallContext, params: dict) -> dict:  # noqa: PLR0915 - one turn, 
             ("notice_clear_callback", on_notice_clear),
             ("connection_callback", on_connection if connect_card else None),
         ):
-            if _supported(AIAgent, name) and value is not None:
+            if value is not None:
                 kwargs[name] = value
         signature = _agent_signature(resolved_model, resolved_provider, runtime, toolsets, str(params.get("profile_home")), kwargs, cfg)
         agent = None
@@ -2514,18 +2435,15 @@ def start(ctx: CallContext, params: dict) -> dict:  # noqa: PLR0915 - one turn, 
         watcher = threading.Thread(target=_watch_cancel, daemon=True, name=f"chat-cancel-{stream_id[:8]}")
         watcher.start()
         sent_rows = [_row_bytes(row) for row in history]
-        run_kwargs: dict = {"user_message": user_message, "conversation_history": history, "task_id": session_id}
-        run_params = _run_conversation_parameters(type(agent))
-        if system_message and ("system_message" in run_params or not run_params):
-            run_kwargs["system_message"] = system_message
         # Talaria generates and syncs the title; suppress the Agent's duplicate auxiliary request.
-        if "title_user_message" in run_params:
-            run_kwargs["title_user_message"] = ""
+        run_kwargs: dict = {"user_message": user_message, "conversation_history": history, "task_id": session_id, "title_user_message": ""}
+        if system_message:
+            run_kwargs["system_message"] = system_message
         # The server's clean user text (no workspace prefix) is what state.db stores; the Agent keeps the sent bytes beside it.
         persist = params.get("persist_user_message")
         if not (isinstance(persist, str) and persist.strip()):
             persist = user_message if isinstance(user_message, str) else None
-        if "persist_user_message" in run_params and persist is not None:
+        if persist is not None:
             run_kwargs["persist_user_message"] = persist
             # TAL-2852: a spoken turn asks for a short, speakable reply. Only the sent text carries the instruction; the
             # Agent stores ``persist``, so the instruction is added only where the Agent can keep it out of state.db.
@@ -2761,7 +2679,7 @@ def compress(ctx: CallContext, params: dict) -> dict:
         ("request_overrides", _request_overrides(kwargs["model"], kwargs["provider"], runtime)),
         ("prefill_messages", _profile_prefill_messages()),
     ):
-        if _supported(AIAgent, name) and value is not None:
+        if value is not None:
             kwargs[name] = value
     agent = AIAgent(**kwargs)
     held = False
@@ -3003,8 +2921,7 @@ def register(registry) -> None:
                 with agent_scope(home):
                     from hermes_cli import lifecycle
 
-                    has_hook = getattr(lifecycle, "has_hook", None)
-                    if has_hook is not None and has_hook("on_session_open"):
+                    if lifecycle.has_hook("on_session_open"):
                         lifecycle.invoke_hook("on_session_open", session_id=session_id, platform="webui", reason=reason)
             except ImportError:
                 pass  # An Agent is not required for this RPC.

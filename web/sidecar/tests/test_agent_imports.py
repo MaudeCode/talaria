@@ -300,6 +300,8 @@ def test_import_preview_catalog_cache_limit(imports, importer_admission, monkeyp
     monkeypatch.setitem(sys.modules, package, ModuleType(package))
     monkeypatch.setitem(sys.modules, package + '.importer', SimpleNamespace(AgentImporter=importer))
     monkeypatch.setitem(sys.modules, package + '.sync', sync)
+    for bot in ('grok_bot', 'openbot'):
+        monkeypatch.setitem(sys.modules, f'{package}.{bot}', ModuleType(f'{package}.{bot}'))
 
     result = imports.call('preview', agent='cursor')
 

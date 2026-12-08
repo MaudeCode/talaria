@@ -91,20 +91,15 @@ for provider, url in [("lab", lab)] * 3 + [("keyed", keyed)] * 2 + [("lab", "htt
     reply = lookup(None, {"profile_home": str(home), "model": "synthetic-model", "provider": provider,
                           "base_url": url, "config_context_length": 64000})
     assert reply["context_length"] == 123456, reply
-try:
-    from hermes_cli.runtime_provider_custom import main_endpoint_key_for
-    selector = True
-except ImportError:
-    selector = False
 print(json.dumps({"sent": [[kw["base_url"], kw["api_key"], kw["config_context_length"]] for kw in sent],
-                  "pool_unchanged": pool() == before, "delivered": delivered, "selector": selector}))
+                  "pool_unchanged": pool() == before, "delivered": delivered}))
 """
 
 
 @requires_agent
 def test_repeated_lookups_leave_inference_credentials_untouched(tmp_path) -> None:
     """TAL-2595: a context-window read selects no pool row, mints no key_cmd token and delivers no plugin; it sends
-    only the Agent's metadata selection for the configured main endpoint (0.23.3+), else nothing."""
+    only the Agent's metadata selection for the configured main endpoint, else nothing."""
     root, lab, keyed = tmp_path / ".hermes", "https://lab.invalid/v1", "https://keyed.invalid/v1"
     root.mkdir()
     minted = tmp_path / "minted"
@@ -120,8 +115,7 @@ def test_repeated_lookups_leave_inference_credentials_untouched(tmp_path) -> Non
                          env=isolated_env(root), capture_output=True, text=True, timeout=120)
     assert run.returncode == 0, run.stderr[-4000:]
     out = json.loads(run.stdout.strip().splitlines()[-1])
-    matched = "sk-synthetic-pool-1" if out["selector"] else ""
-    assert out["sent"] == [[lab, matched, 64000]] * 3 + [[keyed, "", 64000]] * 2 + [["https://elsewhere.invalid/v1", "", 64000]]
+    assert out["sent"] == [[lab, "sk-synthetic-pool-1", 64000]] * 3 + [[keyed, "", 64000]] * 2 + [["https://elsewhere.invalid/v1", "", 64000]]
     assert out["pool_unchanged"]
     assert not minted.exists()
     assert out["delivered"] == []
@@ -140,12 +134,10 @@ def _fail(exc):
     (lambda cfg, url: lambda: "sk-synthetic-minted", "lab", ""),
     (_fail(RuntimeError("synthetic selector failure")), "lab", ""),
     (_fail(SystemExit("synthetic config backend outage")), "lab", ""),
-    (None, "lab", ""),
-], ids=["main-route", "same-provider", "other-route", "credential-source", "raises", "backend-exit", "older-agent"])
+], ids=["main-route", "same-provider", "other-route", "credential-source", "raises", "backend-exit"])
 def test_lookup_sends_only_the_agents_main_endpoint_selection(monkeypatch, selector, provider, expected) -> None:
     custom = ModuleType("hermes_cli.runtime_provider_custom")
-    if selector is not None:
-        custom.main_endpoint_key_for = selector
+    custom.main_endpoint_key_for = selector
     config = ModuleType("hermes_cli.config")
     config.load_config = lambda: {"model": {"provider": "lab", "base_url": "https://lab.invalid/v1"}}
     recorded = []

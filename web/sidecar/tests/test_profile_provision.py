@@ -11,9 +11,9 @@ from dataclasses import dataclass, field
 
 import pytest
 
-from conftest import AGENT_DIR, requires_agent
+from conftest import requires_agent
 from talaria_sidecar import home as sidecar_home
-from talaria_sidecar.errors import InvalidParams, RpcError
+from talaria_sidecar.errors import RpcError
 from talaria_sidecar.methods import profiles
 
 
@@ -62,22 +62,17 @@ def base(tmp_path: pathlib.Path) -> pathlib.Path:
     return home
 
 
-def _install(monkeypatch: pytest.MonkeyPatch, *, native: _Native | None, core=None) -> None:
+def _install(monkeypatch: pytest.MonkeyPatch, *, native: _Native) -> None:
     package = types.ModuleType("hermes_cli")
     package.__path__ = []
     monkeypatch.setitem(sys.modules, "hermes_cli", package)
     agent_profiles = types.ModuleType("hermes_cli.profiles")
-    agent_profiles.create_profile = core or (lambda *a, **k: pytest.fail("the core create ran"))
-    agent_profiles.seed_profile_skills = lambda *a, **k: None
-    if native is not None:
-        agent_profiles._seed_model_config = native.seeded.append
-        provision = types.ModuleType("hermes_cli.profile_provision")
-        provision.ProfileCreateRequest = _Request
-        provision.provision_profile = native.provision
-        provision.redact_create_text = lambda text: str(text).replace("sk-secret", "***")
-        monkeypatch.setitem(sys.modules, "hermes_cli.profile_provision", provision)
-    else:
-        monkeypatch.setitem(sys.modules, "hermes_cli.profile_provision", None)  # import raises ImportError
+    agent_profiles._seed_model_config = native.seeded.append
+    provision = types.ModuleType("hermes_cli.profile_provision")
+    provision.ProfileCreateRequest = _Request
+    provision.provision_profile = native.provision
+    provision.redact_create_text = lambda text: str(text).replace("sk-secret", "***")
+    monkeypatch.setitem(sys.modules, "hermes_cli.profile_provision", provision)
     monkeypatch.setitem(sys.modules, "hermes_cli.profiles", agent_profiles)
     monkeypatch.setattr(sidecar_home, "scoped_home", lambda home, **_: nullcontext(home))
 
@@ -85,7 +80,6 @@ def _install(monkeypatch: pytest.MonkeyPatch, *, native: _Native | None, core=No
 def test_native_create_shares_keys_only_when_asked_and_keeps_partial_warnings(monkeypatch: pytest.MonkeyPatch, base: pathlib.Path) -> None:
     native = _Native(base)
     _install(monkeypatch, native=native)
-    assert profiles.native_provision() is not None
 
     path, provisioning = profiles.create_profile(base, "plain", clone_from=None, clone_config=False)
     assert path.is_dir() and native.requests[-1].mirror_credentials is False and native.requests[-1].alias is False
@@ -109,48 +103,26 @@ def test_native_create_shares_keys_only_when_asked_and_keeps_partial_warnings(mo
     assert refused.value.data == {"condition": "conflict"}
 
 
-def test_older_agent_keeps_the_core_create_and_refuses_to_share_keys(monkeypatch: pytest.MonkeyPatch, base: pathlib.Path) -> None:
-    created = []
-
-    def core(name, **kwargs):
-        created.append((name, kwargs))
-        (base / "profiles" / name).mkdir(parents=True)
-
-    _install(monkeypatch, native=None, core=core)
-    assert profiles.native_provision() is None
-    with pytest.raises(InvalidParams):
-        profiles.create_profile(base, "heir", clone_from=None, clone_config=False, inherit_credentials=True)
-    assert created == [] and not (base / "profiles" / "heir").exists()
-    path, provisioning = profiles.create_profile(base, "plain", clone_from=None, clone_config=False)
-    assert provisioning is None and path.is_dir()
-    assert created == [("plain", {"clone_from": None, "clone_config": False, "clone_all": False, "no_alias": True})]
-
-
 @requires_agent
 def test_real_agent_shares_keys_only_when_asked(handshaken, hermes_home: pathlib.Path) -> None:
     """The supported Agent's real create in a disposable home: what each profile holds, per release."""
-    native = AGENT_DIR is not None and (AGENT_DIR / "hermes_cli" / "profile_provision.py").is_file()
     (hermes_home / ".env").write_text("OPENROUTER_API_KEY=sk-or-root-key\nTELEGRAM_BOT_TOKEN=123:root-bot\n", encoding="utf-8")
     (hermes_home / "config.yaml").write_text("model:\n  provider: openrouter\n  default: openai/gpt-5\n", encoding="utf-8")
     home = str(hermes_home)
-    assert handshaken.result("profiles.list", {"base_home": home})["inherit_credentials"] is native
+    assert handshaken.result("profiles.list", {"base_home": home})["inherit_credentials"] is True
 
     plain = handshaken.result("profiles.create", {"base_home": home, "name": "plain"})
     plain_home = hermes_home / "profiles" / "plain"
     assert "sk-or-root-key" not in ((plain_home / ".env").read_text(encoding="utf-8") if (plain_home / ".env").exists() else "")
     assert not (plain_home / "auth.json").exists()
     assert "openai/gpt-5" in (plain_home / "config.yaml").read_text(encoding="utf-8"), "the unshared profile keeps the launch model"
-    assert plain["provisioning"] == ({"warnings": [], "inherited": []} if native else None)
+    assert plain["provisioning"] == {"warnings": [], "inherited": []}
 
     copy = handshaken.result("profiles.create", {"base_home": home, "name": "copy", "clone_from": "default", "clone_config": True})
     copy_env = (hermes_home / "profiles" / "copy" / ".env").read_text(encoding="utf-8")
     assert "sk-or-root-key" in copy_env and "root-bot" not in copy_env, "a clone keeps the source's keys and leaves its bot behind"
     assert copy["profile"]["name"] == "copy"
 
-    if not native:
-        message, _ = handshaken.call("profiles.create", {"base_home": home, "name": "heir", "inherit_credentials": True})
-        assert "cannot share keys" in message["error"]["message"] and not (hermes_home / "profiles" / "heir").exists()
-        return
     heir = handshaken.result("profiles.create", {"base_home": home, "name": "heir", "inherit_credentials": True})
     heir_env = (hermes_home / "profiles" / "heir" / ".env").read_text(encoding="utf-8")
     assert "sk-or-root-key" in heir_env and "root-bot" not in heir_env, "shared keys leave the launch bot's token behind"

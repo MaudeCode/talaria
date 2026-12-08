@@ -191,19 +191,14 @@ with patch("agent.models_dev.get_model_info", return_value=None), patch("agent.u
         reply = guard(None, {"profile_home": str(home), "session_id": "guard", "model": "synthetic-model", "provider": provider,
                              "base_url": url, "current_model": None, "current_provider": None, "context_tokens": None, "messages": []})
         replied.append([reply["provider"], reply["base_url"]])
-try:
-    from hermes_cli.runtime_provider_custom import main_endpoint_key_for
-    selector = True
-except ImportError:
-    selector = False
-print(json.dumps({"sent": sent, "replied": replied, "pool_unchanged": pool() == before, "delivered": delivered, "selector": selector}, default=lambda o: type(o).__name__))
+print(json.dumps({"sent": sent, "replied": replied, "pool_unchanged": pool() == before, "delivered": delivered}, default=lambda o: type(o).__name__))
 """
 
 
 @requires_agent
 def test_repeated_guard_checks_leave_inference_credentials_untouched(tmp_path):
     """TAL-2616: a model-switch guard check selects no pool row, mints no key_cmd token and delivers no plugin; the
-    key it hands the guards is the Agent's metadata selection for the configured main endpoint (0.23.3+), else none."""
+    key it hands the guards is the Agent's metadata selection for the configured main endpoint, else none."""
     root, lab, keyed = tmp_path / ".hermes", "https://lab.invalid/v1", "https://keyed.invalid/v1"
     root.mkdir()
     minted = tmp_path / "minted"
@@ -222,6 +217,5 @@ def test_repeated_guard_checks_leave_inference_credentials_untouched(tmp_path):
     assert out["pool_unchanged"]
     assert not minted.exists()
     assert out["delivered"] == []
-    matched = "sk-synthetic-pool-1" if out["selector"] else ""
-    assert out["sent"] == [["lab", lab, matched]] * 3 + [["keyed", keyed, ""]] * 2 + [["lab", "https://elsewhere.invalid/v1", ""]]
+    assert out["sent"] == [["lab", lab, "sk-synthetic-pool-1"]] * 3 + [["keyed", keyed, ""]] * 2 + [["lab", "https://elsewhere.invalid/v1", ""]]
     assert out["replied"] == [row[:2] for row in out["sent"]]

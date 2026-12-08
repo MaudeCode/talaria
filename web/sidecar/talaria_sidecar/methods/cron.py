@@ -466,15 +466,10 @@ def _snippet(text: str, limit: int = 600) -> str:
 # ── manual runs ───────────────────────────────────────────────────────────
 
 def _runs_elsewhere(*homes) -> str | None:
-    """The Agent's own refusal (``run_elsewhere_for_home``, 0.23.4+) when a plugin runs any of ``homes``' profiles
-    elsewhere, else ``None``. The Agent's tick and claim refuse such a store, and its agents and scripts refuse such an
-    execution home; an Agent without the module has no such policy."""
-    try:
-        from hermes_cli.profiles_run_elsewhere import run_elsewhere_for_home
-    except ModuleNotFoundError as exc:
-        if exc.name in ("hermes_cli", "hermes_cli.profiles_run_elsewhere"):
-            return None
-        raise
+    """The Agent's own refusal (``run_elsewhere_for_home``) when a plugin runs any of ``homes``' profiles elsewhere, else
+    ``None``. The Agent's tick and claim refuse such a store, and its agents and scripts refuse such an execution home."""
+    from hermes_cli.profiles_run_elsewhere import run_elsewhere_for_home
+
     for home in dict.fromkeys(str(home) for home in homes if home):
         if (entry := run_elsewhere_for_home(home)) is not None:
             return entry.message()

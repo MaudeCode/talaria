@@ -3,9 +3,7 @@
 The Python backend pinned Hermes Agent's process-global HERMES_HOME per request
 with a shared lock. Inside the sidecar every method receives the explicit
 ``profile_home`` the server resolved, and runs under Hermes Agent's own
-context-local override when the installed Agent exposes it
-(``hermes_constants.set_hermes_home_override``), falling back to a locked
-process-wide swap of ``HERMES_HOME`` for older Agents.
+context-local override (``hermes_constants.set_hermes_home_override``).
 
 Credentials use the Agent's own multi-profile hosting policy: a named profile
 activates fail-closed multiplexing and installs its file-backed secret scope;
@@ -36,7 +34,6 @@ from .errors import InvalidParams, RpcError
 
 log = logging.getLogger("talaria_sidecar.home")
 
-_ENV_LOCK = threading.RLock()
 _RECOVERY_LOCK = threading.Lock()
 _RECOVERED_HOMES: set[str] = set()
 _RECOVERY_WARNED: set[str] = set()
@@ -276,36 +273,19 @@ def scoped_home(home: Path, *, load_plugins: bool = True, recover_processes: boo
     stamp = _scope_stamp(home)
     try:
         from hermes_constants import reset_hermes_home_override, set_hermes_home_override
-    except Exception:  # noqa: BLE001 - older Agent without context-local homes
-        set_hermes_home_override = reset_hermes_home_override = None
-    if set_hermes_home_override is not None:
-        token = set_hermes_home_override(home)
-        try:
-            if read_only:
-                yield home
-            else:
-                with _secret_scope(home, stamp, load_plugins=load_plugins), _terminal_scope(home, stamp):
-                    if recover_processes:
-                        _recover_processes(home)
-                    yield home
-        finally:
-            reset_hermes_home_override(token)
-        return
-    if read_only:
-        raise RpcError("Read-only profile binding is unavailable", condition="agent_incompatible")
-    with _ENV_LOCK:
-        previous = os.environ.get("HERMES_HOME")
-        os.environ["HERMES_HOME"] = str(home)
-        try:
+    except ImportError:  # no Agent: nothing reads the home binding
+        set_hermes_home_override = reset_hermes_home_override = lambda _value: None
+    token = set_hermes_home_override(home)
+    try:
+        if read_only:
+            yield home
+        else:
             with _secret_scope(home, stamp, load_plugins=load_plugins), _terminal_scope(home, stamp):
                 if recover_processes:
                     _recover_processes(home)
                 yield home
-        finally:
-            if previous is None:
-                os.environ.pop("HERMES_HOME", None)
-            else:
-                os.environ["HERMES_HOME"] = previous
+    finally:
+        reset_hermes_home_override(token)
 
 
 @contextlib.contextmanager

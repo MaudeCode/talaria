@@ -64,7 +64,7 @@ async def _read_status(home: Path, endpoint) -> dict:
         try:
             return {"state": "ready", "reason": None, "status": _status(await client.rpc("display.status"))}
         except GatewayRPCError as exc:
-            return _unavailable("display_unsupported" if exc.unknown_method else str(exc))
+            return _unavailable(str(exc))
 
 
 def status(params: dict) -> dict:

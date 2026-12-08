@@ -26,8 +26,6 @@ from .config import yaml_parser
 
 log = logging.getLogger("talaria_sidecar.profiles")
 _PROFILE_ID_RE = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
-_PROFILE_DIRS = ("skills", "memories", "sessions", "logs", "cron")
-_CLONE_CONFIG_FILES = ("config.yaml", ".env", "SOUL.md")
 _AVATAR_EXTS = ("png", "jpg", "webp")
 # The Agent's ``INTERNAL_LISTING_SOURCES``: worker sessions are never a profile's conversation.
 _INTERNAL_SOURCES = ("kanban", "tool", "oneshot")
@@ -293,20 +291,9 @@ _PROVISION_WARNINGS_MAX = 20
 _PROVISION_WARNING_CHARS = 500
 
 
-def native_provision():
-    """TAL-2656: the Agent's ``(ProfileCreateRequest, provision_profile)``, or None on an Agent without it."""
-    try:
-        from hermes_cli.profile_provision import ProfileCreateRequest, provision_profile
-    except ImportError:
-        return None
-    return ProfileCreateRequest, provision_profile
-
-
 def _redacted(text) -> str:
-    try:
-        from hermes_cli.profile_provision import redact_create_text
-    except ImportError:
-        return str(text)
+    from hermes_cli.profile_provision import redact_create_text
+
     return redact_create_text(text)
 
 
@@ -316,16 +303,17 @@ def _inherited(mirrored: dict) -> list[str]:
     return [label for key, label in named if mirrored.get(key) in (True, "shared")]
 
 
-def _provision(name: str, *, clone_from: str | None, clone_config: bool, inherit_credentials: bool, native) -> dict:
+def _provision(name: str, *, clone_from: str | None, clone_config: bool, inherit_credentials: bool) -> dict:
     """One create through the Agent's ``provision_profile``. Talaria never writes the ``~/.local/bin`` alias, and shares the
     launch profile's keys, logins and model only when asked (the Agent's default shares them). A post-create step that
     fails is a warning: the profile exists. Without inheritance a fresh profile still gets the launch model block, as the
     core create gave it before."""
-    request_type, provision = native
-    request = request_type(name=name, clone_from=clone_from, clone_config=clone_config, alias=False, quiet=True,
+    from hermes_cli.profile_provision import ProfileCreateRequest, provision_profile
+
+    request = ProfileCreateRequest(name=name, clone_from=clone_from, clone_config=clone_config, alias=False, quiet=True,
                            mirror_credentials=inherit_credentials)
     try:
-        result = provision(request)
+        result = provision_profile(request)
     except FileExistsError as exc:
         raise RpcError(_redacted(exc), condition="conflict") from exc
     except (ValueError, FileNotFoundError) as exc:
@@ -347,55 +335,17 @@ def _provision(name: str, *, clone_from: str | None, clone_config: bool, inherit
     }
 
 
-def create_profile(base_home: Path, name: str, *, clone_from: str | None, clone_config: bool, inherit_credentials: bool = False) -> tuple[Path, dict | None]:
-    """The new profile's home and, on an Agent with ``provision_profile``, its ``provisioning`` (warnings and what it
-    inherited). An older Agent keeps the core create and cannot inherit credentials."""
+def create_profile(base_home: Path, name: str, *, clone_from: str | None, clone_config: bool, inherit_credentials: bool = False) -> tuple[Path, dict]:
+    """The new profile's home and its ``provisioning`` (warnings and what it inherited), through the Agent's
+    ``provision_profile``."""
     validate_name(name)
     if clone_from is not None and clone_from != "default":
         validate_name(clone_from)
     from .. import home as _home
 
     with _home.scoped_home(base_home):
-        native = native_provision()
-        if native is not None:
-            provisioning = _provision(name, clone_from=clone_from, clone_config=clone_config,
-                                      inherit_credentials=inherit_credentials, native=native)
-            return Path(provisioning.pop("path")), provisioning
-        if inherit_credentials:
-            raise InvalidParams("This Hermes Agent cannot share keys and accounts with a new profile.")
-        try:
-            from hermes_cli.profiles import create_profile as upstream_create
-
-            upstream_create(name, clone_from=clone_from, clone_config=clone_config, clone_all=False, no_alias=True)
-        except ImportError:
-            profile_dir = base_home / "profiles" / name
-            if profile_dir.exists():
-                raise RpcError(f"Profile '{name}' already exists.", condition="conflict")
-            profile_dir.mkdir(parents=True, exist_ok=False)
-            for sub in _PROFILE_DIRS:
-                (profile_dir / sub).mkdir(parents=True, exist_ok=True)
-            if clone_config and clone_from:
-                source = base_home if clone_from == "default" else base_home / "profiles" / clone_from
-                if source.is_dir():
-                    for filename in _CLONE_CONFIG_FILES:
-                        if (source / filename).exists():
-                            shutil.copy2(source / filename, profile_dir / filename)
-        except FileExistsError as exc:
-            raise RpcError(str(exc), condition="conflict") from exc
-        except ValueError as exc:
-            raise InvalidParams(str(exc)) from exc
-        profile_dir = base_home / "profiles" / name
-        profile_dir.mkdir(parents=True, exist_ok=True)
-        if clone_from is None:
-            try:
-                from hermes_cli.profiles import seed_profile_skills
-
-                seed_profile_skills(profile_dir, quiet=True)
-            except ImportError:
-                log.debug("seed_profile_skills unavailable")
-            except Exception:  # noqa: BLE001
-                log.warning("Bundled skills could not be seeded for profile %s", name, exc_info=True)
-    return profile_dir, None
+        provisioning = _provision(name, clone_from=clone_from, clone_config=clone_config, inherit_credentials=inherit_credentials)
+    return Path(provisioning.pop("path")), provisioning
 
 
 def delete_profile(base_home: Path, name: str) -> None:
@@ -469,7 +419,7 @@ def runtime_env(home: Path, protected_keys: set[str]) -> dict[str, str]:
 def register(registry) -> None:
     @registry.method("profiles.list")
     def list_(ctx: CallContext, params: dict) -> dict:
-        return {"profiles": list_profiles(profile_home_param(params, "base_home")), "inherit_credentials": native_provision() is not None}
+        return {"profiles": list_profiles(profile_home_param(params, "base_home")), "inherit_credentials": True}
 
     @registry.method("profiles.create")
     def create(ctx: CallContext, params: dict) -> dict:

@@ -11,8 +11,7 @@ export const DisplayStatusSchema = z.object({
   supported: z.boolean(), installed: z.boolean(), running: z.boolean(), install_command: z.string().nullable(), lease: DisplayLeaseSchema,
 })
 /**
- * `ready` carries the owner's `display.status`. `unavailable`: no owner runs or it cannot be reached (`reason` names why),
- * or it has no `display.*` (`display_unsupported`, a JSON-RPC -32601 from an older owner).
+ * `ready` carries the owner's `display.status`. `unavailable`: no owner runs or it cannot be reached (`reason` names why).
  */
 export const DisplayStatusResultSchema = z.object({ state: z.enum(['ready', 'unavailable']), reason: z.string().nullable(), status: DisplayStatusSchema.nullable() })
 export const DisplayLeaseResultSchema = z.object({ lease: DisplayLeaseSchema })

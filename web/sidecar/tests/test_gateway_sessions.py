@@ -262,6 +262,7 @@ def test_a_rows_resume_past_the_frame_shows_the_newest_stored_rows(native_owner_
     assert [(params["order"], params.get("cursor")) for params in reads] == [("latest", None), ("latest", "older")]
 
 
+# agent-shim: owner-session-transcript
 def test_an_owner_without_the_stored_read_reports_the_lost_resume(native_owner_stub):
     native_owner_stub.resume = lambda params: (_ for _ in ()).throw(ConnectionError("disconnected"))
     result = native_owner_stub.run(None, {"session_id": "native", "action": "snapshot"})
@@ -676,16 +677,6 @@ def test_native_reload_without_a_supported_mode_runs_nothing(native_owner_stub, 
     result = native_owner_stub.run(None, {**DISPATCH, "name": name, "arg": arg})
     assert result["command_result"] == {"kind": "output", "output": "Usage: /reload mcp [now] or /reload skills"}, result
     assert not any(method in {"reload.mcp", "skills.reload", "command.dispatch"} for method, _ in native_owner_stub.calls)
-
-
-def test_native_reload_on_an_owner_without_the_rpc_dispatches_the_typed_command(native_owner_stub):
-    owner = native_owner_stub
-    owner.failures = {"reload.mcp": RuntimeError("method_not_found")}
-    owner.command = {"type": "exec", "output": "Reloaded"}
-    result = owner.run(None, {**DISPATCH, "name": "reload-mcp", "arg": "now"})
-    assert result["command_result"] == {"kind": "output", "output": "Reloaded"}
-    assert [method for method, _ in owner.calls if method in {"reload.mcp", "command.dispatch"}] == ["reload.mcp", "command.dispatch"]
-    assert ("command.dispatch", {"session_id": "native", "name": "reload-mcp", "arg": "now", "_timeout": 115}) in owner.calls
 
 
 @pytest.mark.parametrize("failure,reply,outcome", [
@@ -1688,6 +1679,7 @@ def test_transcript_reads_a_stored_page_without_attaching(native_owner_stub, cur
         "session_id": "native", "order": "oldest", "limit": 50, **({"cursor": cursor} if cursor else {})})]
 
 
+# agent-shim: owner-session-transcript
 @pytest.mark.parametrize("serves", [True, False])
 def test_a_snapshot_says_whether_its_owner_serves_stored_reads(native_owner_stub, serves):
     """A v0.23.0 owner has no session.transcript: its snapshot says so and the read is refused unsent."""
@@ -1732,6 +1724,7 @@ def test_work_transcript_reads_a_finished_child_under_its_parent(work_owner):
     assert gone["work_transcript"] == {"available": False, "running": False, "rows": []}
 
 
+# agent-shim: owner-session-transcript
 def test_work_transcript_needs_the_stored_read(work_owner):
     result = work_owner.run(None, {"session_id": "native", "action": "work_transcript", "work_kind": "subagent", "work_id": "sa-done", "authority_epoch": 1})
     assert result == {"state": "incompatible", "reason": "owner_transcript_unsupported", "snapshot": None, "receipt": None}

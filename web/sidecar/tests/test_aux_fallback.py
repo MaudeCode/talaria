@@ -241,24 +241,15 @@ def test_a_whole_response_to_a_stream_request_is_read_once(monkeypatch) -> None:
 def test_explicit_title_auxiliary_wins_over_main_fallback(monkeypatch) -> None:
     seen = []
 
-    class TitleClient:
-        class chat:
-            class completions:
-                @staticmethod
-                def create(**kwargs):
-                    seen.append(kwargs)
-                    return _response("Dedicated title model answer")
+    def call_llm(task, *, main_runtime=None, messages, stream=False, **kwargs):
+        seen.append((task, main_runtime["model"]))
+        return _response("Dedicated title model answer")
 
-    def factory(task, *, main_runtime=None):
-        assert task == "title_generation"
-        assert main_runtime["model"] == "session-model"
-        return TitleClient(), "title-model"
-
-    _patch(monkeypatch, factory)
+    _install_call_llm(monkeypatch, SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=None))), call_llm)
     result = aux.complete("title_generation", MESSAGES, main_runtime={"model": "session-model", "provider": "session-provider"},
                           max_tokens=64, temperature=None, ctx=Ctx(), main_fallback=True)
-    assert result["model"] == "title-model" and result["text"] == "Dedicated title model answer"
-    assert len(seen) == 1 and seen[0]["model"] == "title-model"
+    assert result["model"] == "aux-model" and result["text"] == "Dedicated title model answer"
+    assert seen == [("title_generation", "session-model")]
     assert FakeAgent.calls == []
 
 

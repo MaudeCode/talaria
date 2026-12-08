@@ -34,14 +34,12 @@ def timestamp(value):
 
 def prompt_cache(window):
     """The native window with its warm/cold state at the read, decided by the Agent's own helpers in the order its
-    ``/context`` line uses. None is no window: an Agent before v0.23.2, or a session that never touched a cache. A
+    ``/context`` line uses. None is no window: a session that never touched a cache. A
     malformed window is unknown, never guessed; a known one with no estimated end is warm only before its guarantee."""
     if window is None:
         return None
-    try:
-        from agent.prompt_cache_clock import cache_certainly_cold, cache_certainly_warm
-    except ImportError:
-        return None
+    from agent.prompt_cache_clock import cache_certainly_cold, cache_certainly_warm
+
     unknown = {'state': 'unknown', 'confidence': 'unknown', 'reason': 'invalid', 'tier': None, 'guaranteed_until': None,
                'estimated_until': None, 'remaining_seconds': None, 'coverage': []}
     if not isinstance(window, dict):
