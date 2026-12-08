@@ -2627,7 +2627,7 @@ struct SessionListView: View {
     }
 
     private var settingsNavigationStack: some View {
-        ServerSettingsScope(server: server) { _ in
+        ServerSettingsScope(server: server, loadsOnAppear: false) { _ in
             SettingsNavigation(path: $settingsPath, close: { isPresentingSettings = false }) { selection, search in
                 SettingsView(server: server, profileName: viewModel.activeProfileDisplayName,
                     serverName: authManager.servers.first { $0.id == authManager.activeServerID }?.displayName,

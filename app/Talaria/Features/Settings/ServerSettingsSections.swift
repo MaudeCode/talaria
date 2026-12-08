@@ -5,17 +5,43 @@ import TalariaKit
 struct ServerSettingsScope<Content: View>: View {
     @Environment(ServerSettingsStore.self) private var inherited: ServerSettingsStore?
     @State private var local: ServerSettingsStore
+    private let loadsOnAppear: Bool
     private let content: (ServerSettingsStore) -> Content
 
-    init(server: URL, @ViewBuilder content: @escaping (ServerSettingsStore) -> Content) {
+    init(server: URL, loadsOnAppear: Bool = true, @ViewBuilder content: @escaping (ServerSettingsStore) -> Content) {
         _local = State(initialValue: ServerSettingsStore(client: APIClient(baseURL: server)))
+        self.loadsOnAppear = loadsOnAppear
         self.content = content
     }
 
     var body: some View {
         let store = inherited ?? local
         content(store).environment(store)
-            .task { await store.loadIfNeeded() }
+            .task(id: loadsOnAppear) {
+                if loadsOnAppear { await store.loadIfNeeded() }
+            }
+    }
+}
+
+extension SettingsCategory {
+    /// Whether this page displays fields owned by `ServerSettingsStore` and should trigger its initial load.
+    var loadsServerSettings: Bool {
+        switch self {
+        case .tools, .models, .system, .speech, .chats, .liveActivitiesAndWidgets, .providers: true
+        case .appearance, .notificationsAndHaptics, .navigation, .profiles, .workspaces, .logs,
+             .siriAndShortcuts, .servers, .dataAndStorage, .about, .developer: false
+        }
+    }
+}
+
+extension SettingsPane {
+    var loadsServerSettings: Bool {
+        switch self {
+        case .indexed(let anchor): anchor.entry?.page.loadsServerSettings ?? anchor.category.loadsServerSettings
+        case .toolCalls: true
+        case .category(let category): category.loadsServerSettings
+        case .userProfile, .appleAccount, .providerQuotaWidget, .sidebarQuotas, .widgetProfiles: false
+        }
     }
 }
 

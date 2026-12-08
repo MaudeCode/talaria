@@ -65,8 +65,11 @@ public final class ServerSettingsStore {
     public private(set) var speechVoicePhase = SpeechVoicePhase.loading
     public enum SpeechVoicePhase: Equatable, Sendable { case loading, loaded, unsupported, failed(String) }
 
+    /// TAL-3050 moves Tools-row visibility into `GET /api/settings/overview` (`shows_tools`); until then, keep Tools
+    /// visible on the Settings root before a server-settings page loads either snapshot.
     public var showsTools: Bool {
-        settings?.agentApprovals != nil || toolsetCatalog?.toolsets.contains {
+        guard confirmedSettings != nil || toolsetCatalog != nil else { return true }
+        return settings?.agentApprovals != nil || toolsetCatalog?.toolsets.contains {
             $0.group == "available" || $0.group == "not_available"
         } == true
     }
