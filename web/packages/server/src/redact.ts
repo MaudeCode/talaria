@@ -2391,65 +2391,27 @@ export function copyJson<T>(value: T): T {
   return value
 }
 
-function scrubAliasRecord(record: unknown): unknown {
-  if (!record || typeof record !== 'object' || Array.isArray(record)) return copyJson(record)
-  const out: Record<string, unknown> = {}
-  for (const [k, v] of Object.entries(record as Record<string, unknown>)) if (!PUBLIC_MESSAGE_INTERNAL_FIELDS.has(k)) out[k] = copyJson(v)
-  return out
-}
+/** Where private replay aliases sit: `strip` drops them from this object, `fields` scrubs named children, `items` each list entry. */
+interface ScrubShape { strip?: boolean; fields?: Record<string, ScrubShape>; items?: ScrubShape }
 
-function scrubToolCallRecord(call: unknown): unknown {
-  const result = scrubAliasRecord(call)
-  if (!call || typeof call !== 'object' || Array.isArray(call)) return result
-  const fn = (call as Record<string, unknown>).function
-  if (fn && typeof fn === 'object' && !Array.isArray(fn)) (result as Record<string, unknown>).function = scrubAliasRecord(fn)
-  return result
-}
+const ALIAS_RECORD: ScrubShape = { strip: true }
+const TOOL_CALLS: ScrubShape = { items: { strip: true, fields: { function: ALIAS_RECORD } } }
+const MESSAGES: ScrubShape = { items: { strip: true, fields: { content: { items: ALIAS_RECORD }, tool_calls: TOOL_CALLS } } }
+const SESSION: ScrubShape = { fields: { messages: MESSAGES, context_messages: MESSAGES, tool_calls: TOOL_CALLS, runtime_journal_snapshot: { fields: { messages: MESSAGES, tool_calls: TOOL_CALLS } } } }
 
-function scrubMessageRecord(message: unknown, preserveApiContent: boolean): unknown {
-  if (!message || typeof message !== 'object' || Array.isArray(message)) return copyJson(message)
-  const m = message as Record<string, unknown>
-  const result = scrubAliasRecord(m) as Record<string, unknown>
-  if (preserveApiContent && typeof m.api_content === 'string' && m.api_content) result.api_content = m.api_content
-  if (Array.isArray(m.content)) result.content = m.content.map((part) => scrubAliasRecord(part))
-  if (Array.isArray(m.tool_calls)) result.tool_calls = m.tool_calls.map((call) => scrubToolCallRecord(call))
-  return result
-}
-
-function scrubMessageRecords(messages: unknown, preserveApiContent = false): unknown {
-  if (!Array.isArray(messages)) return copyJson(messages)
-  return messages.map((m) => scrubMessageRecord(m, preserveApiContent))
-}
-
-function scrubToolCallRecords(toolCalls: unknown): unknown {
-  if (!Array.isArray(toolCalls)) return copyJson(toolCalls)
-  return toolCalls.map((c) => scrubToolCallRecord(c))
-}
-
-function scrubRuntimeJournalSnapshot(snapshot: unknown): unknown {
-  if (!snapshot || typeof snapshot !== 'object' || Array.isArray(snapshot)) return copyJson(snapshot)
-  const s = snapshot as Record<string, unknown>
-  const result = copyJson(s)
-  if (Array.isArray(s.messages)) result.messages = scrubMessageRecords(s.messages)
-  if (Array.isArray(s.tool_calls)) result.tool_calls = scrubToolCallRecords(s.tool_calls)
-  return result
+/** Copy `value`, scrubbing it as `shape` describes; a value of the wrong kind for its shape is copied whole. */
+function scrubAt(value: unknown, shape: ScrubShape): unknown {
+  if (shape.items) return Array.isArray(value) ? value.map((item) => scrubAt(item, shape.items!)) : copyJson(value)
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return copyJson(value)
+  const fields = shape.fields ?? {}
+  return Object.fromEntries(Object.entries(value as Record<string, unknown>)
+    .filter(([k]) => !shape.strip || !PUBLIC_MESSAGE_INTERNAL_FIELDS.has(k))
+    .map(([k, v]) => [k, Object.hasOwn(fields, k) ? scrubAt(v, fields[k]!) : copyJson(v)]))
 }
 
 /** Copy runtime data and strip private replay aliases at their schema positions (Python `scrub_internal_replay_fields`). */
-export function scrubInternalReplayFields(value: unknown, opts: { preserveMessageApiContent?: boolean; messageRecords?: boolean } = {}): unknown {
-  if (Array.isArray(value)) {
-    if (opts.messageRecords === false) return scrubToolCallRecords(value)
-    return scrubMessageRecords(value, opts.preserveMessageApiContent ?? false)
-  }
-  if (!value || typeof value !== 'object') return copyJson(value)
-  const v = value as Record<string, unknown>
-  const result = copyJson(v)
-  for (const [key, child] of Object.entries(v)) {
-    if ((key === 'messages' || key === 'context_messages') && Array.isArray(child)) result[key] = scrubMessageRecords(child, opts.preserveMessageApiContent ?? false)
-    else if (key === 'tool_calls' && Array.isArray(child)) result[key] = scrubToolCallRecords(child)
-    else if (key === 'runtime_journal_snapshot' && child && typeof child === 'object') result[key] = scrubRuntimeJournalSnapshot(child)
-  }
-  return result
+export function scrubInternalReplayFields(value: unknown, opts: { messageRecords?: boolean } = {}): unknown {
+  return scrubAt(value, !Array.isArray(value) ? SESSION : opts.messageRecords === false ? TOOL_CALLS : MESSAGES)
 }
 
 export function stripPublicInternalFields(value: unknown, opts: { messageRecords?: boolean } = {}): unknown {

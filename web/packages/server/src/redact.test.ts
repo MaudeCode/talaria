@@ -1974,6 +1974,33 @@ describe('public projections strip internal replay fields', () => {
     expect(((((out.messages as Json[])[0]!.tool_calls as Json[])[0]!.function as Json).arguments)).toBe(args)
   })
 
+  // TAL-2977: each scrub position with a nested object, a nested array and a stripped key, pinned whole. `kept` sits
+  // where no scrub reaches, so its alias-named keys stay.
+  const kept = { api_content: 'kept', list: [{ _row_id: 'kept' }] }
+  const call = { id: 'c', _row_id: 1, extra: kept, function: { name: 'f', api_content: 'gone', nested: kept, args: [kept] } }
+  const scrubbedCall = { id: 'c', extra: kept, function: { name: 'f', nested: kept, args: [kept] } }
+  const record = { role: 'assistant', api_content: 'gone', _db_row_id: 3, meta: kept, content: [{ type: 'text', _state_db_row_id: 2, meta: kept, tags: ['a', kept] }, 'bare'], tool_calls: [call, null] }
+  const scrubbedRecord = { role: 'assistant', meta: kept, content: [{ type: 'text', meta: kept, tags: ['a', kept] }, 'bare'], tool_calls: [scrubbedCall, null] }
+  const unscrubbed = [{ role: 'user', content: kept, tool_calls: kept }, 'bare', null, [kept]]
+  const snapshot = { api_content: 'kept', other: { messages: [kept] }, messages: [record], tool_calls: [call] }
+  const scrubbedSnapshot = { api_content: 'kept', other: { messages: [kept] }, messages: [scrubbedRecord], tool_calls: [scrubbedCall] }
+  it.each<[string, unknown, boolean, unknown]>([
+    ['message record', [record, ...unscrubbed], true, [scrubbedRecord, ...unscrubbed]],
+    ['tool call record', [call, ...unscrubbed], false, [scrubbedCall, ...unscrubbed]],
+    ['session', { api_content: 'kept', messages: [record], context_messages: [record], tool_calls: [call], runtime_journal_snapshot: snapshot }, false, { api_content: 'kept', messages: [scrubbedRecord], context_messages: [scrubbedRecord], tool_calls: [scrubbedCall], runtime_journal_snapshot: scrubbedSnapshot }],
+    ['session without lists', { messages: kept, tool_calls: 'x', runtime_journal_snapshot: [kept] }, false, { messages: kept, tool_calls: 'x', runtime_journal_snapshot: [kept] }],
+    ['leaf', 'x', true, 'x'],
+  ])('the %s position strips its aliases and copies everything else', (_, input, messageRecords, expected) => {
+    expect(stripPublicInternalFields(input, { messageRecords })).toStrictEqual(expected)
+  })
+
+  it('a literal __proto__ key in a record stays an own key and never becomes the copy prototype', () => {
+    const json = '[{"role":"user","__proto__":{"api_content":"x"}}]'
+    const out = stripPublicInternalFields(JSON.parse(json), { messageRecords: true }) as Json[]
+    expect(Object.getPrototypeOf(out[0])).toBe(Object.prototype)
+    expect(JSON.stringify(out)).toBe(json)
+  })
+
   it('workspace paths stay verbatim while api_content is stripped', () => {
     const out = redactSessionData({ session_id: 'x', workspace: '/home/u/sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyz0123-project', messages: [message] }, true)
     expect(out.workspace).toContain('sk-ant-api03-')
