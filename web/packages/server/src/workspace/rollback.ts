@@ -228,10 +228,11 @@ function gitPath(raw: string): string {
 function formatLocalMinute(iso: string): string {
   const d = new Date(iso)
   if (!iso || Number.isNaN(d.getTime())) return iso
-  const offset = /([+-]\d{2}):?(\d{2})$/.exec(iso)
+  const offset = /([+-])(\d{2}):?(\d{2})$/.exec(iso)
   let shifted = d
   if (offset) {
-    const minutes = Number.parseInt(offset[1] ?? '0', 10) * 60 + Math.sign(Number.parseInt(offset[1] ?? '0', 10) || 1) * Number.parseInt(offset[2] ?? '0', 10)
+    // The sign comes from the offset's own character: `-00:30` has hours `-0`, which carries no sign.
+    const minutes = (offset[1] === '-' ? -1 : 1) * (Number(offset[2]) * 60 + Number(offset[3]))
     shifted = new Date(d.getTime() + minutes * 60_000)
   } else if (iso.endsWith('Z')) shifted = d
   else return `${String(d.getFullYear())}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`

@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Workspace checkpoints taken in a time zone thirty minutes behind UTC now show the time they were taken, not an hour later.",
+      "highlight": false,
+      "components": [
+        "web"
+      ]
+    }
+  ]
+}

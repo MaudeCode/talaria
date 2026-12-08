@@ -445,10 +445,8 @@ function printCoordinates(ctx: CtlContext, host: string, port: number): void {
 }
 
 async function warnIfUnmanaged(ctx: CtlContext, p: CtlPaths): Promise<void> {
-  const state = readState(p)
-  const host = state.HOST ?? (ctx.env.TALARIA_WEB_HOST ?? '').trim() ?? '127.0.0.1'
-  const port = Number.parseInt(state.PORT ?? (ctx.env.TALARIA_WEB_PORT ?? '').trim() ?? '8787', 10) || 8787
-  const probeHost = probeTargetHost(host || '127.0.0.1')
+  const { host, port } = boundAddress(ctx, p)
+  const probeHost = probeTargetHost(host)
   if (await portAnswersHttp(probeHost, port)) {
     ctx.warn(`[ctl] Warning: an instance NOT managed by talaria-web ctl is still serving ${probeHost}:${String(port)}; not touching it.`)
     const diag = listenerDiag(ctx.env, port)
