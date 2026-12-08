@@ -13,6 +13,7 @@ import { resolvePathLikePython } from '../workspace/paths.js'
 import { turnOrigin } from './background-updates.js'
 import { withLegacyCompactionRow } from './compress.js'
 import { attachedFilesNamed, escapeWorkspacePrefixPath, stripAttachedFilesMarker, stripWorkspacePrefix, userPromptText } from './prompt-text.js'
+import { stateDbIdentityKeys } from './state-db-identity.js'
 export { stripAttachedFilesMarker, stripWorkspacePrefix, WORKSPACE_PREFIX_RE } from './prompt-text.js'
 
 export type Message = Record<string, unknown>
@@ -29,10 +30,11 @@ export type ToolCall = Record<string, unknown>
  * TAL-709: rows an earlier release appended from the Agent's in-place compaction copies. A row read from state.db that is
  * no turn's own repeats an earlier row's role, timestamp, and tool call: the same message, with pruned or tagged content.
  * TAL-2619: the copy of a prompt with attachments carries the Agent's own timestamp and the server's attached-files line,
-* and the copy of a consumed steer is empty, so neither pairs by timestamp.
- * TAL-2990: the Agent's own write of a turn's prompt carries its own timestamp too, so it pairs with the nearest prompt before
- * or after it by text. It was appended after rows newer than itself; another surface's later message with the same text is
- * stamped after the row it follows and stays. Only the display transcript drops it: the model context keeps its bytes.
+ * and the copy of a consumed steer is empty, so neither pairs by timestamp.
+ * TAL-2990: the Agent's own write of a turn's prompt carries its own timestamp too. It is that turn's when the turn names its
+ * row as absorbed, or when it carries the workspace tag only the Web's prompt builder wrote and a turn's prompt has its text;
+ * a same-text message from another surface carries neither and stays. Only the display transcript drops it: the model
+ * context keeps its bytes.
  */
 function withoutCompactionCopies(messages: Message[], { display = false } = {}): Message[] {
   const seen = new Map<string, string>()
@@ -47,33 +49,25 @@ function withoutCompactionCopies(messages: Message[], { display = false } = {}):
     const named = attachedFilesNamed(text)
     return named !== null && (attached.get(userPromptText(text))?.has(named) ?? false)
   }
-  // Each turn's prompt (its first user row) by index, the nearest one before and after the row being read, and the timestamp
-  // of the last row kept: comparing with a kept row, not a dropped one, makes a second load drop nothing more.
-  const prompts = new Map<number, string>()
-  const promptedTurns = new Set<unknown>()
-  if (display) {
-    messages.forEach((m, i) => {
-      if (isDict(m) && m.role === 'user' && m._turn_id !== undefined && !promptedTurns.has(m._turn_id)) {
-        promptedTurns.add(m._turn_id)
-        prompts.set(i, sameAs(m))
-      }
-    })
+  // The durable identities the turns absorbed (TAL-1019 keys, scoped to their database generation) and the text of every
+  // turn's typed prompt.
+  const absorbed = new Set<string>()
+  const prompts = new Set<string>()
+  for (const m of display ? messages : []) {
+    if (!isDict(m) || m._turn_id === undefined) continue
+    const own = stateDbIdentityKeys(m, true, null, false)
+    for (const key of stateDbIdentityKeys(m)) if (!own.includes(key)) absorbed.add(key)
+    if (m.role === 'user' && typeof m.content === 'string') prompts.add(stripWorkspacePrefix(m.content))
   }
-  const nextPrompt: (string | undefined)[] = []
-  for (let i = messages.length - 1, next: string | undefined; i >= 0; i--) {
-    nextPrompt[i] = next
-    next = prompts.get(i) ?? next
-  }
-  let previousPrompt: string | undefined
-  let keptStamp: unknown
-  const keeps = (m: Message, i: number): boolean => {
-    if (!isDict(m)) return true
+  const isPromptCopy = (m: Message): boolean =>
+    stateDbIdentityKeys(m, true, null, false).some((key) => absorbed.has(key)) ||
+    (typeof m.content === 'string' && stripWorkspacePrefix(m.content) !== m.content && prompts.has(stripWorkspacePrefix(m.content)))
+  return messages.filter((m) => {
+    if (!m || typeof m !== 'object') return true
     const agentCopy = m._state_db_row_id !== undefined && m._turn_id === undefined
     if (agentCopy && m.role === 'user' && !attachmentPaths(m).length) {
       // An empty user row is never authored text; an attached-files line is written only by the Web's own prompt builder.
-      if ((typeof m.content === 'string' ? m.content.trim() : m.content ?? '') === '' || isAttachedCopy(m)) return false
-      const neighbourPrompt = sameAs(m) === previousPrompt || sameAs(m) === nextPrompt[i]
-      if (neighbourPrompt && typeof m.timestamp === 'number' && typeof keptStamp === 'number' && m.timestamp < keptStamp) return false
+      if ((typeof m.content === 'string' ? m.content.trim() : m.content ?? '') === '' || isAttachedCopy(m) || isPromptCopy(m)) return false
     }
     if (m.role === 'user' && attachmentPaths(m).length) {
       const typed = userPromptText(typeof m.content === 'string' ? m.content : '')
@@ -87,12 +81,6 @@ function withoutCompactionCopies(messages: Message[], { display = false } = {}):
       return true
     }
     return !agentCopy || first !== sameAs(m)
-  }
-  return messages.filter((m, i) => {
-    previousPrompt = prompts.get(i) ?? previousPrompt
-    const kept = keeps(m, i)
-    if (kept && isDict(m)) keptStamp = m.timestamp
-    return kept
   })
 }
 
