@@ -211,16 +211,21 @@ struct MarkerMessageCardView: View {
 /// The transcript's flat disclosure line (TAL-1962): `label` leads, a turning chevron trails, and the whole row is one
 /// plain button at least 44pt tall. Markers, branded activity and background results share it, so their chrome,
 /// motion and VoiceOver hint stay one. `tap` replaces the toggle (a decision review opens instead); a row with nothing
-/// to open is one static element with the same layout.
-struct TranscriptDisclosureRow<Label: View>: View {
+/// to open is one static element with the same layout. Every transcript disclosure is one, so each reports its toggle
+/// through `chatDisclosureToggled` and the reader's row stays put (TAL-2955).
+struct TranscriptDisclosureRow<Label: View, Trailing: View>: View {
     @Binding var isExpanded: Bool
     var isInteractive = true
     var showsChevron = true
     let accessibilityLabel: String
     var hintsExpansion = true
+    /// Replaces the expansion hint, as for a row whose tap shows its details beside the chat.
+    var hint: String?
     let identifier: String
     var tap: (() -> Void)?
     @ViewBuilder let label: Label
+    /// Status ahead of the chevron, such as a running call's time so far.
+    @ViewBuilder let trailing: Trailing
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.chatDisclosureToggled) private var chatDisclosureToggled
@@ -234,7 +239,7 @@ struct TranscriptDisclosureRow<Label: View>: View {
             } label: { row }
             .buttonStyle(.plain)
             .accessibilityLabel(accessibilityLabel)
-            .accessibilityHint(!hintsExpansion ? "" : isExpanded ? String(localized: "Double tap to collapse details.") : String(localized: "Double tap to expand details."))
+            .accessibilityHint(hint ?? (!hintsExpansion ? "" : isExpanded ? String(localized: "Double tap to collapse details.") : String(localized: "Double tap to expand details.")))
             .accessibilityIdentifier(identifier)
         } else {
             row.accessibilityElement(children: .ignore).accessibilityLabel(accessibilityLabel)
@@ -245,12 +250,22 @@ struct TranscriptDisclosureRow<Label: View>: View {
         HStack(spacing: 8) {
             label
             Spacer(minLength: 4)
+            trailing
             if showsChevron {
                 Image(systemName: "chevron.right").font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary).rotationEffect(.degrees(isExpanded ? 90 : 0))
             }
         }
         .frame(minHeight: 44).contentShape(Rectangle())
+    }
+}
+
+extension TranscriptDisclosureRow where Trailing == EmptyView {
+    init(isExpanded: Binding<Bool>, isInteractive: Bool = true, showsChevron: Bool = true, accessibilityLabel: String,
+         hintsExpansion: Bool = true, identifier: String, tap: (() -> Void)? = nil, @ViewBuilder label: () -> Label) {
+        self.init(isExpanded: isExpanded, isInteractive: isInteractive, showsChevron: showsChevron,
+                  accessibilityLabel: accessibilityLabel, hintsExpansion: hintsExpansion, identifier: identifier, tap: tap,
+                  label: label, trailing: { EmptyView() })
     }
 }
 

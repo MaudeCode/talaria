@@ -104,16 +104,19 @@ public enum ShareInputReader: Sendable {
     }
 
     private static func loadFileAttachment(from provider: NSItemProvider) async -> SharedAttachmentImport? {
-        guard provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) else {
+        guard provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier),
+              let file = try? await ItemProviderLoader.fileAtURL(
+                from: provider, maximumBytes: TalariaShareDraft.maximumSharedAttachmentBytes, mode: .mapped
+              ) else {
             return nil
         }
 
-        let item = await loadItem(from: provider, typeIdentifier: UTType.fileURL.identifier)
-        guard let url = fileURL(from: item), url.isFileURL else {
-            return nil
-        }
+        let typeIdentifier = attachmentTypeIdentifier(from: provider, fallbackURL: file.url)
+        let filename = file.url.lastPathComponent.isEmpty
+            ? fallbackFilename(for: provider, typeIdentifier: typeIdentifier)
+            : file.url.lastPathComponent
 
-        return attachment(from: url, provider: provider)
+        return SharedAttachmentImport(filename: filename, typeIdentifier: typeIdentifier, data: file.data)
     }
 
     private static func loadDataAttachment(from provider: NSItemProvider) async -> SharedAttachmentImport? {
@@ -124,15 +127,17 @@ public enum ShareInputReader: Sendable {
         // A file representation is size-checked before it is read and then mapped, so an
         // over-cap item never enters the extension's memory. Only a provider that cannot
         // supply a readable file falls back to its in-memory data representation.
+        let maximumBytes = TalariaShareDraft.maximumSharedAttachmentBytes
         let data: Data
-        switch await loadFileData(from: provider, typeIdentifier: typeIdentifier) {
-        case .read(let fileData):
-            data = fileData
-        case .oversized:
+        do {
+            data = try await ItemProviderLoader.fileRepresentation(
+                from: provider, typeIdentifier: typeIdentifier, maximumBytes: maximumBytes, mode: .mapped
+            ).data
+        } catch ItemProviderLoader.LoadError.tooLarge {
             return nil
-        case .unreadable:
-            guard let fallback = await loadData(from: provider, typeIdentifier: typeIdentifier),
-                  fallback.count <= TalariaShareDraft.maximumSharedAttachmentBytes else {
+        } catch {
+            guard let fallback = try? await ItemProviderLoader.dataRepresentation(from: provider, typeIdentifier: typeIdentifier),
+                  fallback.count <= maximumBytes else {
                 return nil
             }
             data = fallback
@@ -143,60 +148,6 @@ public enum ShareInputReader: Sendable {
             typeIdentifier: typeIdentifier,
             data: data
         )
-    }
-
-    /// The outcome of reading a shared file: `oversized` is final, `unreadable` lets a caller fall back.
-    private enum FileRead: Sendable {
-        case read(Data)
-        case oversized
-        case unreadable
-    }
-
-    /// Checks the file's size against the per-file cap before reading, then maps it rather than
-    /// copying it onto the heap. Mapped bytes stay readable after the provider unlinks its copy.
-    private static func readAttachmentFile(at url: URL) -> FileRead {
-        let didStartAccessing = url.startAccessingSecurityScopedResource()
-        defer {
-            if didStartAccessing {
-                url.stopAccessingSecurityScopedResource()
-            }
-        }
-
-        if let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
-           size > TalariaShareDraft.maximumSharedAttachmentBytes {
-            return .oversized
-        }
-
-        guard let data = try? Data(contentsOf: url, options: .alwaysMapped) else {
-            return .unreadable
-        }
-        return data.count <= TalariaShareDraft.maximumSharedAttachmentBytes ? .read(data) : .oversized
-    }
-
-    private static func attachment(from url: URL, provider: NSItemProvider) -> SharedAttachmentImport? {
-        guard case .read(let data) = readAttachmentFile(at: url) else {
-            return nil
-        }
-
-        let typeIdentifier = attachmentTypeIdentifier(from: provider, fallbackURL: url)
-        let filename = url.lastPathComponent.isEmpty
-            ? fallbackFilename(for: provider, typeIdentifier: typeIdentifier)
-            : url.lastPathComponent
-
-        return SharedAttachmentImport(filename: filename, typeIdentifier: typeIdentifier, data: data)
-    }
-
-    private static func fileURL(from item: LoadedItem?) -> URL? {
-        switch item {
-        case .url(let url):
-            return url
-        case .data(let data):
-            return URL(dataRepresentation: data, relativeTo: nil)
-        case .string(let string):
-            return URL(string: string) ?? URL(fileURLWithPath: string)
-        case .attributedText, nil:
-            return nil
-        }
     }
 
     private static func attachmentDataTypeIdentifier(from provider: NSItemProvider) -> String? {
@@ -267,24 +218,6 @@ public enum ShareInputReader: Sendable {
         await withCheckedContinuation { continuation in
             provider.loadItem(forTypeIdentifier: typeIdentifier, options: nil) { item, _ in
                 continuation.resume(returning: LoadedItem(item))
-            }
-        }
-    }
-
-    /// Reads the provider's file representation inside its completion handler, before the
-    /// provider deletes the temporary copy.
-    private static func loadFileData(from provider: NSItemProvider, typeIdentifier: String) async -> FileRead {
-        await withCheckedContinuation { continuation in
-            provider.loadFileRepresentation(forTypeIdentifier: typeIdentifier) { url, _ in
-                continuation.resume(returning: url.map(readAttachmentFile) ?? .unreadable)
-            }
-        }
-    }
-
-    private static func loadData(from provider: NSItemProvider, typeIdentifier: String) async -> Data? {
-        await withCheckedContinuation { continuation in
-            provider.loadDataRepresentation(forTypeIdentifier: typeIdentifier) { data, _ in
-                continuation.resume(returning: data)
             }
         }
     }

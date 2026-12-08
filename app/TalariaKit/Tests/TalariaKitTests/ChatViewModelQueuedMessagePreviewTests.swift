@@ -15,7 +15,7 @@ extension ChatViewModelSendTests {
         XCTAssertTrue(viewModel.queuedMessagePreviews.isEmpty)
 
         try await queue("second message", on: viewModel)
-        await viewModel.uploadAttachment(data: Data("notes".utf8), filename: "notes.txt")
+        await viewModel.attachmentCoordinator.uploadAttachment(data: Data("notes".utf8), filename: "notes.txt")
         try await queue("third message", on: viewModel)
         XCTAssertEqual(queueSummary(viewModel), ["second message|0", "third message|1"])
 
@@ -32,14 +32,14 @@ extension ChatViewModelSendTests {
         let attachmentStore = RecordingSendDraftAttachmentStore()
         let viewModel = try makeQueueViewModel(draftAttachmentStore: attachmentStore) { 1 }
         _ = await viewModel.sendMessage("first message")
-        await viewModel.uploadAttachment(data: Data("notes".utf8), filename: "notes.txt")
+        await viewModel.attachmentCoordinator.uploadAttachment(data: Data("notes".utf8), filename: "notes.txt")
         try await queue("with a file", on: viewModel)
         try await queue("keep me", on: viewModel)
 
         await viewModel.removeQueuedMessage(id: try XCTUnwrap(viewModel.queuedMessagePreviews.first).id)
 
         XCTAssertEqual(queueSummary(viewModel), ["keep me|0"])
-        XCTAssertTrue(viewModel.pendingAttachments.isEmpty, "A removed message's files do not come back")
+        XCTAssertTrue(viewModel.attachmentCoordinator.composerAttachments.isEmpty, "A removed message's files do not come back")
         let deletedNames = await attachmentStore.deletedNames()
         XCTAssertEqual(deletedNames, ["saved-1-notes.txt"])
     }
@@ -47,14 +47,14 @@ extension ChatViewModelSendTests {
     func testEditingAQueuedMessagePutsItBackInTheComposerWithItsFiles() async throws {
         let viewModel = try makeQueueViewModel { 1 }
         _ = await viewModel.sendMessage("first message")
-        await viewModel.uploadAttachment(data: Data("notes".utf8), filename: "notes.txt")
+        await viewModel.attachmentCoordinator.uploadAttachment(data: Data("notes".utf8), filename: "notes.txt")
         try await queue("fix the typo", on: viewModel)
 
         viewModel.editQueuedMessage(id: try XCTUnwrap(viewModel.queuedMessagePreviews.first).id)
 
         XCTAssertTrue(viewModel.queuedMessagePreviews.isEmpty)
         XCTAssertEqual(viewModel.takeReturnedComposerTexts(), ["fix the typo"])
-        XCTAssertEqual(viewModel.pendingAttachments.map(\.name), ["notes.txt"])
+        XCTAssertEqual(viewModel.attachmentCoordinator.composerAttachments.map(\.name), ["notes.txt"])
     }
 
     func testSendingAQueuedMessageNowSteersItIntoTheRunningReply() async throws {
@@ -76,12 +76,12 @@ extension ChatViewModelSendTests {
         let viewModel = try makeQueueViewModel(steerStatus: { 503 }) { 1 }
         _ = await viewModel.sendMessage("first message")
         try await queue("use the focused test", on: viewModel)
-        await viewModel.uploadAttachment(data: Data("notes".utf8), filename: "notes.txt")
+        await viewModel.attachmentCoordinator.uploadAttachment(data: Data("notes".utf8), filename: "notes.txt")
 
         await viewModel.sendQueuedMessageNow(id: try XCTUnwrap(viewModel.queuedMessagePreviews.first).id)
 
         XCTAssertEqual(queueSummary(viewModel), ["use the focused test|0"], "The refused steer queues again without the composer's files")
-        XCTAssertEqual(viewModel.pendingAttachments.map(\.name), ["notes.txt"])
+        XCTAssertEqual(viewModel.attachmentCoordinator.composerAttachments.map(\.name), ["notes.txt"])
     }
 
     func testASecondSendNowWaitsForTheFirstSoTheComposersFilesSurvive() async throws {
@@ -97,7 +97,7 @@ extension ChatViewModelSendTests {
         _ = await viewModel.sendMessage("first message")
         try await queue("first", on: viewModel)
         try await queue("second", on: viewModel)
-        await viewModel.uploadAttachment(data: Data("notes".utf8), filename: "notes.txt")
+        await viewModel.attachmentCoordinator.uploadAttachment(data: Data("notes".utf8), filename: "notes.txt")
         let ids = viewModel.queuedMessagePreviews.map(\.id)
 
         let first = Task { await viewModel.sendQueuedMessageNow(id: ids[0]) }
@@ -108,7 +108,7 @@ extension ChatViewModelSendTests {
 
         XCTAssertEqual(steeredTexts, ["first"], "The second Send now waits for the first")
         XCTAssertEqual(queueSummary(viewModel), ["second|0"])
-        XCTAssertEqual(viewModel.pendingAttachments.map(\.name), ["notes.txt"])
+        XCTAssertEqual(viewModel.attachmentCoordinator.composerAttachments.map(\.name), ["notes.txt"])
     }
 
     /// TAL-441: a queued copy of a steer whose request failed may be on the server, which cannot say whether it never
@@ -164,7 +164,7 @@ extension ChatViewModelSendTests {
         let drafts = ChatDraftStore(persistence: RecordingChatDraftPersistence())
         _ = await viewModel.sendMessage("first message")
         try await queue("first queued", on: viewModel)
-        await viewModel.uploadAttachment(data: Data("notes".utf8), filename: "notes.txt")
+        await viewModel.attachmentCoordinator.uploadAttachment(data: Data("notes".utf8), filename: "notes.txt")
         try await queue("second queued", on: viewModel)
 
         await viewModel.moveQueuedMessagesToDraft(in: drafts, for: Self.draftKey)
@@ -184,8 +184,8 @@ extension ChatViewModelSendTests {
         let viewModel = try makeQueueViewModel { 1 }
         let drafts = ChatDraftStore(persistence: RecordingChatDraftPersistence())
         _ = await viewModel.sendMessage("first message")
-        await viewModel.uploadAttachment(data: Data("notes".utf8), filename: "notes.txt")
-        let queuedFile = try XCTUnwrap(viewModel.pendingAttachments.first?.draftFileName)
+        await viewModel.attachmentCoordinator.uploadAttachment(data: Data("notes".utf8), filename: "notes.txt")
+        let queuedFile = try XCTUnwrap(viewModel.attachmentCoordinator.composerAttachments.first?.draftFileName)
         try await queue("queued", on: viewModel)
         drafts.setDraft("still typing", for: Self.draftKey)
         drafts.setAttachments([

@@ -36,7 +36,7 @@ struct ChatCompanionPage: View {
                     server: server,
                     onAPIError: onAPIError,
                     initialPath: browserPath,
-                    onPathChange: { viewModel.showCompanionBrowser(at: $0) },
+                    onPathChange: { viewModel.companionFocus.browserPath = $0 },
                     inspectorSearch: preview.browserSearch,
                     onOpenFile: { entry in
                         guard let path = entry.path else { return }
@@ -68,7 +68,7 @@ struct ChatCompanionPage: View {
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     if focus.shown != nil {
                         Button {
-                            viewModel.companionPageBack()
+                            viewModel.companionFocus.back()
                         } label: {
                             Label("Back", systemImage: "chevron.backward")
                         }
@@ -78,7 +78,7 @@ struct ChatCompanionPage: View {
                         .toggleStyle(.button)
                     } else if focus.browserPath != nil {
                         Button {
-                            viewModel.showCompanionBrowser(at: nil)
+                            viewModel.companionFocus.browserPath = nil
                         } label: {
                             Label("Back", systemImage: "chevron.backward")
                         }
@@ -88,7 +88,7 @@ struct ChatCompanionPage: View {
                         }
                         .toggleStyle(.button)
                         Button {
-                            viewModel.showCompanionBrowser(at: ".")
+                            viewModel.companionFocus.browserPath = "."
                         } label: {
                             Label("Files", systemImage: "folder")
                         }
@@ -141,7 +141,7 @@ struct ChatCompanionPage: View {
             get: { focus.isFollowing },
             set: { follows in
                 if follows {
-                    viewModel.followCompanionFocus()
+                    viewModel.companionFocus.resumeFollowing()
                 } else if let path = focus.path {
                     viewModel.pinCompanionFile(path)
                 }

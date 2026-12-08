@@ -166,12 +166,9 @@ struct FeedbackSheet: View {
         guard model.checkAttachmentCapacity(providers.count) else { return }
         var images: [Data] = []
         for provider in providers {
-            let data: Data? = await withCheckedContinuation { continuation in
-                provider.loadDataRepresentation(forTypeIdentifier: UTType.image.identifier) { data, _ in
-                    continuation.resume(returning: data)
-                }
+            if let data = try? await ItemProviderLoader.dataRepresentation(from: provider, typeIdentifier: UTType.image.identifier) {
+                images.append(data)
             }
-            if let data { images.append(data) }
         }
         // The user may have picked another photo while the providers were loading.
         guard model.checkAttachmentCapacity(providers.count) else { return }

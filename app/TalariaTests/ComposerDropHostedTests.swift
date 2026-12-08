@@ -2,11 +2,28 @@ import UIKit
 import UniformTypeIdentifiers
 import XCTest
 @testable import Talaria
+import TalariaKit
 
 /// Drops onto the composer from the app beside it (TAL-1461): text, links, images and files, delivered the way UIKit
 /// delivers a drop session, to the drop interaction on the view under the drop point or its nearest ancestor.
 @MainActor
 final class ComposerDropHostedTests: XCTestCase {
+    /// TAL-2955: a pasted file over the upload cap is refused by its name from its size, with the upload's own message.
+    func testAPastedFileOverTheUploadCapIsRefusedByName() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("big.bin")
+        XCTAssertTrue(FileManager.default.createFile(atPath: url.path, contents: nil))
+        let handle = try FileHandle(forWritingTo: url)
+        try handle.truncate(atOffset: UInt64(PendingAttachment.maximumUploadBytes + 1))
+        try handle.close()
+
+        XCTAssertThrowsError(try ChatView.loadPastedFile(from: url)) { error in
+            XCTAssertEqual(error.localizedDescription, PendingAttachment.uploadTooLargeMessage(filename: "big.bin"))
+        }
+    }
+
     func testSidebarChatDragsAreNotComposerAttachments() async throws {
         let window = try await hostFixtureChat(size: HostedSize.padLandscape)
         try await typeIntoComposer("Keep this draft", in: window)

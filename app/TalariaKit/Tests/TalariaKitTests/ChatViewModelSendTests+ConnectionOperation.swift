@@ -89,16 +89,16 @@ extension ChatViewModelSendTests {
         let view = try Self.viewJSON()
         let viewModel = try connectionViewModel(log, streamClient: streamClient, connection: { view }, pollingIntervals: pollingIntervals, respond: respond)
         await viewModel.loadMessages()
-        XCTAssertEqual(viewModel.connectionOperation?.opId, "op-native")
+        XCTAssertEqual(viewModel.pendingActionCoordinator.connectionOperation?.opId, "op-native")
         return viewModel
     }
 
     private func actions(_ viewModel: ChatViewModel, _ name: String) -> [ConnectorOperationView.Action]? {
-        viewModel.connectionOperation?.targets.first { $0.name == name }?.actions
+        viewModel.pendingActionCoordinator.connectionOperation?.targets.first { $0.name == name }?.actions
     }
 
     private func state(_ viewModel: ChatViewModel, _ name: String) -> String? {
-        viewModel.connectionOperation?.targets.first { $0.name == name }?.state
+        viewModel.pendingActionCoordinator.connectionOperation?.targets.first { $0.name == name }?.state
     }
 
     func testTheSharedFixtureDecodesTheServersExactOperation() throws {
@@ -141,10 +141,10 @@ extension ChatViewModelSendTests {
         let view = try Self.viewJSON()
         let viewModel = try connectionViewModel(log, connection: { view })
         await viewModel.loadMessages()
-        XCTAssertEqual(viewModel.connectionOperation?.opId, "op-native", "Attach restores the owner's operation")
+        XCTAssertEqual(viewModel.pendingActionCoordinator.connectionOperation?.opId, "op-native", "Attach restores the owner's operation")
 
         await viewModel.loadMessages()
-        XCTAssertEqual(viewModel.connectionOperation?.targets.count, 5, "A reconnect restores the same one operation")
+        XCTAssertEqual(viewModel.pendingActionCoordinator.connectionOperation?.targets.count, 5, "A reconnect restores the same one operation")
         XCTAssertEqual(state(viewModel, "gmail"), "initiated")
 
         viewModel.streamCoordinatorApplyConnectionOperation(try XCTUnwrap(Self.decodedFrame(Self.viewJSON(row: "gmail", state: "connected"))))
@@ -152,8 +152,8 @@ extension ChatViewModelSendTests {
 
         let replacement = try Self.viewJSON { $0["op_id"] = "op-next"; $0["targets"] = [] }
         viewModel.streamCoordinatorApplyConnectionOperation(try XCTUnwrap(Self.decodedFrame(replacement)))
-        XCTAssertEqual(viewModel.connectionOperation?.opId, "op-next", "A new operation replaces the old one")
-        XCTAssertEqual(viewModel.connectionOperation?.targets.count, 0)
+        XCTAssertEqual(viewModel.pendingActionCoordinator.connectionOperation?.opId, "op-next", "A new operation replaces the old one")
+        XCTAssertEqual(viewModel.pendingActionCoordinator.connectionOperation?.targets.count, 0)
     }
 
     func testAConnectCardFrameReachesTheChatFromItsStream() async throws {
@@ -165,7 +165,7 @@ extension ChatViewModelSendTests {
         await viewModel.loadMessages()
         await viewModel.reconnectStreamIfNeeded()
         stream.emit(Self.frame(view))
-        XCTAssertEqual(viewModel.connectionOperation?.opId, "op-native")
+        XCTAssertEqual(viewModel.pendingActionCoordinator.connectionOperation?.opId, "op-native")
         XCTAssertTrue(viewModel.streamCoordinatorHasPendingPrompt, "A waiting card holds off the stall recovery, as a prompt does")
     }
 
@@ -176,10 +176,10 @@ extension ChatViewModelSendTests {
             path == Self.operationPath ? apiTestJSONResponse(view, for: request) : nil
         }
 
-        await viewModel.respondToConnectionOperation(.row(.skip, target: "gmail"), opID: "op-native")
-        await viewModel.respondToConnectionOperation(.row(.retry, target: "notion"), opID: "op-native")
-        await viewModel.respondToConnectionOperation(.row(.approve, target: "linear"), env: ["LINEAR_API_KEY": "synthetic-secret"], opID: "op-native")
-        await viewModel.respondToConnectionOperation(.continueWithoutTheRest, opID: "op-native")
+        await viewModel.pendingActionCoordinator.respondToConnectionOperation(.row(.skip, target: "gmail"), opID: "op-native")
+        await viewModel.pendingActionCoordinator.respondToConnectionOperation(.row(.retry, target: "notion"), opID: "op-native")
+        await viewModel.pendingActionCoordinator.respondToConnectionOperation(.row(.approve, target: "linear"), env: ["LINEAR_API_KEY": "synthetic-secret"], opID: "op-native")
+        await viewModel.pendingActionCoordinator.respondToConnectionOperation(.continueWithoutTheRest, opID: "op-native")
 
         let bodies = try XCTUnwrap(log.bodies[Self.operationPath])
         let owner: [String: Any] = ["session_id": "local-24fa9f4bfead2fe04a0da5932e866e42cbba68160044a1cbbb9285cfcccc3cea", "authority_epoch": 1]
@@ -202,10 +202,10 @@ extension ChatViewModelSendTests {
         await viewModel.loadMessages()
         viewModel.streamCoordinatorApplyConnectionOperation(try XCTUnwrap(Self.decodedFrame(direct)))
 
-        await viewModel.wakeConnectionOperation()
+        await viewModel.pendingActionCoordinator.wakeConnectionOperation()
         XCTAssertNil(log.bodies["/api/connectors/operations/op-chat"], "No owner to wake on a direct operation")
 
-        await viewModel.respondToConnectionOperation(.row(.skip, target: "gmail"), opID: "op-chat")
+        await viewModel.pendingActionCoordinator.respondToConnectionOperation(.row(.skip, target: "gmail"), opID: "op-chat")
         XCTAssertEqual(log.bodies["/api/connectors/operations/op-chat"]?.map { $0 as NSDictionary }, [["action": "skip", "target": "gmail"] as NSDictionary])
     }
 
@@ -215,7 +215,7 @@ extension ChatViewModelSendTests {
         let viewModel = try await loadedOperation(log) { path, request in
             path == Self.operationPath ? apiTestJSONResponse(found, for: request) : nil
         }
-        await viewModel.wakeConnectionOperation()
+        await viewModel.pendingActionCoordinator.wakeConnectionOperation()
         let bodies = try XCTUnwrap(log.bodies[Self.operationPath])
         XCTAssertEqual(bodies.compactMap { $0["action"] as? String }, ["wake"])
         XCTAssertNil(bodies.first?["target"])
@@ -235,17 +235,17 @@ extension ChatViewModelSendTests {
             return apiTestJSONResponse(view, for: request)
         }
 
-        let answer = Task { await viewModel.respondToConnectionOperation(.row(.skip, target: "gmail"), opID: "op-native") }
+        let answer = Task { await viewModel.pendingActionCoordinator.respondToConnectionOperation(.row(.skip, target: "gmail"), opID: "op-native") }
         try await waitUntil { self.state(viewModel, "gmail") == "skipped" }
-        XCTAssertNil(viewModel.connectionOperation?.targets.first?.connectUrl, "The skipped row drops its link at once")
+        XCTAssertNil(viewModel.pendingActionCoordinator.connectionOperation?.targets.first?.connectUrl, "The skipped row drops its link at once")
         XCTAssertEqual(actions(viewModel, "gmail"), [], "The skipped row offers nothing")
-        XCTAssertEqual(viewModel.connectionOperation?.canContinue, false, "Continue waits for the row's answer")
+        XCTAssertEqual(viewModel.pendingActionCoordinator.connectionOperation?.canContinue, false, "Continue waits for the row's answer")
         release.signal()
         await answer.value
 
         XCTAssertEqual(state(viewModel, "gmail"), "initiated", "The refusal restores the last confirmed value")
         XCTAssertEqual(actions(viewModel, "gmail"), [.skip])
-        XCTAssertEqual(viewModel.connectionErrorMessage, "That move is not open on this connection.")
+        XCTAssertEqual(viewModel.pendingActionCoordinator.connectionErrorMessage, "That move is not open on this connection.")
     }
 
     func testApproveKeepsItsBusyStateOnItsOwnRowAndLeavesTheOthersAnswerable() async throws {
@@ -258,14 +258,14 @@ extension ChatViewModelSendTests {
             return apiTestJSONResponse(connected, for: request)
         }
 
-        let answer = Task { await viewModel.respondToConnectionOperation(.row(.approve, target: "linear"), env: ["LINEAR_API_KEY": "synthetic-secret"], opID: "op-native") }
-        try await waitUntil { viewModel.connectionRunningTargets == ["linear"] }
+        let answer = Task { await viewModel.pendingActionCoordinator.respondToConnectionOperation(.row(.approve, target: "linear"), env: ["LINEAR_API_KEY": "synthetic-secret"], opID: "op-native") }
+        try await waitUntil { viewModel.pendingActionCoordinator.connectionRunningTargets == ["linear"] }
         XCTAssertEqual(state(viewModel, "linear"), "pending", "An install's result comes from the server, never assumed")
         XCTAssertEqual(actions(viewModel, "gmail"), [.skip])
         release.signal()
         await answer.value
 
-        XCTAssertEqual(viewModel.connectionRunningTargets, [])
+        XCTAssertEqual(viewModel.pendingActionCoordinator.connectionRunningTargets, [])
         XCTAssertEqual(state(viewModel, "linear"), "connected")
     }
 
@@ -280,15 +280,15 @@ extension ChatViewModelSendTests {
             return apiTestJSONResponse(view, for: request)
         }
 
-        await viewModel.respondToConnectionOperation(.row(.approve, target: "gmail"), opID: "op-native")
-        await viewModel.respondToConnectionOperation(.row(.skip, target: "slack"), opID: "op-native")
-        await viewModel.respondToConnectionOperation(.row(.skip, target: "gmail"), opID: "op-other")
+        await viewModel.pendingActionCoordinator.respondToConnectionOperation(.row(.approve, target: "gmail"), opID: "op-native")
+        await viewModel.pendingActionCoordinator.respondToConnectionOperation(.row(.skip, target: "slack"), opID: "op-native")
+        await viewModel.pendingActionCoordinator.respondToConnectionOperation(.row(.skip, target: "gmail"), opID: "op-other")
         XCTAssertNil(log.bodies[Self.operationPath], "None of those moves is on offer")
 
-        let row = Task { await viewModel.respondToConnectionOperation(.row(.skip, target: "gmail"), opID: "op-native") }
+        let row = Task { await viewModel.pendingActionCoordinator.respondToConnectionOperation(.row(.skip, target: "gmail"), opID: "op-native") }
         try await waitUntil { self.state(viewModel, "gmail") == "skipped" }
-        await viewModel.respondToConnectionOperation(.continueWithoutTheRest, opID: "op-native")
-        XCTAssertEqual(viewModel.connectionOperation?.opId, "op-native", "Continue is closed while a row's answer is out")
+        await viewModel.pendingActionCoordinator.respondToConnectionOperation(.continueWithoutTheRest, opID: "op-native")
+        XCTAssertEqual(viewModel.pendingActionCoordinator.connectionOperation?.opId, "op-native", "Continue is closed while a row's answer is out")
         release.signal()
         await row.value
         XCTAssertEqual(log.bodies[Self.operationPath]?.compactMap { $0["action"] as? String }, ["skip"])
@@ -307,15 +307,15 @@ extension ChatViewModelSendTests {
             return apiTestJSONResponse(view, for: request)
         }
 
-        let answer = Task { await viewModel.respondToConnectionOperation(.continueWithoutTheRest, opID: "op-native") }
-        try await waitUntil { viewModel.connectionOperation == nil }
-        await viewModel.respondToConnectionOperation(.row(.skip, target: "gmail"), opID: "op-native")
+        let answer = Task { await viewModel.pendingActionCoordinator.respondToConnectionOperation(.continueWithoutTheRest, opID: "op-native") }
+        try await waitUntil { viewModel.pendingActionCoordinator.connectionOperation == nil }
+        await viewModel.pendingActionCoordinator.respondToConnectionOperation(.row(.skip, target: "gmail"), opID: "op-native")
         release.signal()
         await answer.value
 
-        XCTAssertEqual(viewModel.connectionOperation?.opId, "op-native")
-        XCTAssertEqual(viewModel.connectionOperation?.canContinue, true)
-        XCTAssertEqual(viewModel.connectionErrorMessage, "That move is not open on this connection.")
+        XCTAssertEqual(viewModel.pendingActionCoordinator.connectionOperation?.opId, "op-native")
+        XCTAssertEqual(viewModel.pendingActionCoordinator.connectionOperation?.canContinue, true)
+        XCTAssertEqual(viewModel.pendingActionCoordinator.connectionErrorMessage, "That move is not open on this connection.")
         XCTAssertEqual(log.bodies[Self.operationPath]?.count, 1, "A row's move never joins a Continue on its way")
     }
 
@@ -325,11 +325,11 @@ extension ChatViewModelSendTests {
         let viewModel = try await loadedOperation(log) { path, request in
             path == Self.operationPath ? apiTestJSONResponse(settled, for: request) : nil
         }
-        await viewModel.respondToConnectionOperation(.continueWithoutTheRest, opID: "op-native")
-        XCTAssertNil(viewModel.connectionOperation, "The user already moved on")
+        await viewModel.pendingActionCoordinator.respondToConnectionOperation(.continueWithoutTheRest, opID: "op-native")
+        XCTAssertNil(viewModel.pendingActionCoordinator.connectionOperation, "The user already moved on")
 
         viewModel.streamCoordinatorApplyConnectionOperation(try XCTUnwrap(Self.decodedFrame(settled)))
-        XCTAssertNil(viewModel.connectionOperation, "A later frame of it stays closed")
+        XCTAssertNil(viewModel.pendingActionCoordinator.connectionOperation, "A later frame of it stays closed")
     }
 
     /// An unknown outcome reads the same operation: it never sends the answer again, and nothing can be answered until it knows.
@@ -348,19 +348,19 @@ extension ChatViewModelSendTests {
             return apiTestJSONResponse(view, for: request)
         }
 
-        await viewModel.respondToConnectionOperation(.row(.skip, target: "gmail"), opID: "op-native")
+        await viewModel.pendingActionCoordinator.respondToConnectionOperation(.row(.skip, target: "gmail"), opID: "op-native")
         XCTAssertGreaterThanOrEqual(reads.count, 1, "A lost answer reads the operation at once")
         XCTAssertEqual(state(viewModel, "gmail"), "skipped", "Still unknown: the choice stays shown")
         XCTAssertEqual(actions(viewModel, "notion"), [], "Nothing else is sent before the server says what landed")
-        XCTAssertEqual(viewModel.connectionOperation?.canContinue, false)
-        await viewModel.respondToConnectionOperation(.continueWithoutTheRest, opID: "op-native")
-        await viewModel.respondToConnectionOperation(.row(.retry, target: "notion"), opID: "op-native")
+        XCTAssertEqual(viewModel.pendingActionCoordinator.connectionOperation?.canContinue, false)
+        await viewModel.pendingActionCoordinator.respondToConnectionOperation(.continueWithoutTheRest, opID: "op-native")
+        await viewModel.pendingActionCoordinator.respondToConnectionOperation(.row(.retry, target: "notion"), opID: "op-native")
 
         reads.allowed = true
         try await waitUntil { self.actions(viewModel, "notion")?.isEmpty == false }
         XCTAssertEqual(state(viewModel, "gmail"), "skipped")
         XCTAssertEqual(actions(viewModel, "notion"), [.retry, .skip], "The read reopens the rest")
-        XCTAssertNil(viewModel.connectionErrorMessage, "The answer landed")
+        XCTAssertNil(viewModel.pendingActionCoordinator.connectionErrorMessage, "The answer landed")
         XCTAssertEqual(log.bodies[Self.operationPath]?.count, 1, "The answer was sent once")
     }
 
@@ -375,11 +375,11 @@ extension ChatViewModelSendTests {
             return apiTestJSONResponse(view, for: request)
         }
 
-        await viewModel.respondToConnectionOperation(.row(.approve, target: "linear"), env: ["LINEAR_API_KEY": "synthetic-secret"], opID: "op-native")
+        await viewModel.pendingActionCoordinator.respondToConnectionOperation(.row(.approve, target: "linear"), env: ["LINEAR_API_KEY": "synthetic-secret"], opID: "op-native")
 
         XCTAssertEqual(actions(viewModel, "linear"), [.approve, .skip], "The server still offers it, so the user decides")
-        XCTAssertEqual(viewModel.connectionRunningTargets, [])
-        XCTAssertEqual(viewModel.connectionErrorMessage, "Connector request failed. Try again explicitly.")
+        XCTAssertEqual(viewModel.pendingActionCoordinator.connectionRunningTargets, [])
+        XCTAssertEqual(viewModel.pendingActionCoordinator.connectionErrorMessage, "Connector request failed. Try again explicitly.")
         XCTAssertEqual(log.bodies[Self.operationPath]?.count, 1, "The credentials went once")
     }
 
@@ -388,8 +388,8 @@ extension ChatViewModelSendTests {
         let viewModel = try await loadedOperation(log) { path, request in
             path == Self.operationPath ? Self.refusal(404, code: "operation_not_found", message: "No connection operation with that id.", for: request) : nil
         }
-        await viewModel.respondToConnectionOperation(.row(.skip, target: "gmail"), opID: "op-native")
-        XCTAssertNil(viewModel.connectionOperation)
+        await viewModel.pendingActionCoordinator.respondToConnectionOperation(.row(.skip, target: "gmail"), opID: "op-native")
+        XCTAssertNil(viewModel.pendingActionCoordinator.connectionOperation)
         XCTAssertEqual(viewModel.sendErrorMessage, PendingPromptExpiredError(prompt: .connection).errorDescription)
     }
 
@@ -407,12 +407,12 @@ extension ChatViewModelSendTests {
             return apiTestJSONResponse(view, for: request)
         }
 
-        await viewModel.respondToConnectionOperation(.row(.skip, target: "gmail"), opID: "op-native")
-        XCTAssertEqual(viewModel.connectionErrorMessage, message)
+        await viewModel.pendingActionCoordinator.respondToConnectionOperation(.row(.skip, target: "gmail"), opID: "op-native")
+        XCTAssertEqual(viewModel.pendingActionCoordinator.connectionErrorMessage, message)
         XCTAssertEqual(state(viewModel, "gmail"), "initiated")
 
         reads.refused = true
-        try await waitUntil { viewModel.connectionOperation == nil }
+        try await waitUntil { viewModel.pendingActionCoordinator.connectionOperation == nil }
         XCTAssertEqual(viewModel.sendErrorMessage, "The server refused the request: \(message)")
     }
 
@@ -426,15 +426,15 @@ extension ChatViewModelSendTests {
             return apiTestJSONResponse(old, for: request)
         }
 
-        let answer = Task { await viewModel.respondToConnectionOperation(.row(.approve, target: "linear"), opID: "op-native") }
-        try await waitUntil { viewModel.connectionRunningTargets == ["linear"] }
+        let answer = Task { await viewModel.pendingActionCoordinator.respondToConnectionOperation(.row(.approve, target: "linear"), opID: "op-native") }
+        try await waitUntil { viewModel.pendingActionCoordinator.connectionRunningTargets == ["linear"] }
         let next = try Self.viewJSON { $0["op_id"] = "op-next" }
         viewModel.streamCoordinatorApplyConnectionOperation(try XCTUnwrap(Self.decodedFrame(next)))
-        XCTAssertEqual(viewModel.connectionRunningTargets, [], "A new operation starts with nothing on its way")
+        XCTAssertEqual(viewModel.pendingActionCoordinator.connectionRunningTargets, [], "A new operation starts with nothing on its way")
         release.signal()
         await answer.value
 
-        XCTAssertEqual(viewModel.connectionOperation?.opId, "op-next")
+        XCTAssertEqual(viewModel.pendingActionCoordinator.connectionOperation?.opId, "op-next")
         XCTAssertEqual(state(viewModel, "gmail"), "initiated")
     }
 
@@ -445,7 +445,7 @@ extension ChatViewModelSendTests {
         }
         let work = try APIClient.responseDecoder().decode(ProfileSummary.self, from: Data(#"{"name":"work"}"#.utf8))
         _ = await viewModel.switchProfile(work, startNewSession: false)
-        XCTAssertNil(viewModel.connectionOperation)
+        XCTAssertNil(viewModel.pendingActionCoordinator.connectionOperation)
     }
 
     func testAnOperationStaysWithTheSessionThatOpenedIt() throws {
@@ -575,7 +575,7 @@ extension ChatViewModelSendTests {
         viewModel.streamCoordinatorApplyConnectionOperation(try XCTUnwrap(Self.decodedFrame(Self.viewJSON())))
         release.signal()
         await load.value
-        XCTAssertEqual(viewModel.connectionOperation?.opId, "op-native")
+        XCTAssertEqual(viewModel.pendingActionCoordinator.connectionOperation?.opId, "op-native")
     }
 
     func testAnOwnerSnapshotDecidesTheCardOnlyWhenItStatesTheConnection() async throws {
@@ -585,15 +585,15 @@ extension ChatViewModelSendTests {
         held.connection = try Self.viewJSON()
         let viewModel = try connectionViewModel(log, connection: { held.connection })
         await viewModel.loadMessages()
-        XCTAssertNotNil(viewModel.connectionOperation)
+        XCTAssertNotNil(viewModel.pendingActionCoordinator.connectionOperation)
 
         held.connection = nil
         await viewModel.loadMessages()
-        XCTAssertNotNil(viewModel.connectionOperation, "An older server or a missing snapshot says nothing about the operation")
+        XCTAssertNotNil(viewModel.pendingActionCoordinator.connectionOperation, "An older server or a missing snapshot says nothing about the operation")
 
         held.connection = "null"
         await viewModel.loadMessages()
-        XCTAssertNil(viewModel.connectionOperation, "The server says the owner holds none")
+        XCTAssertNil(viewModel.pendingActionCoordinator.connectionOperation, "The server says the owner holds none")
     }
 
     func testASettledOperationShowsItsResultUntilClosed() async throws {
@@ -606,18 +606,18 @@ extension ChatViewModelSendTests {
         await viewModel.loadMessages()
 
         viewModel.streamCoordinatorApplyConnectionOperation(try XCTUnwrap(Self.decodedFrame(settled)))
-        XCTAssertEqual(viewModel.connectionOperation?.outcome, .notConnected)
-        XCTAssertEqual(viewModel.connectionOperation?.settled, true)
+        XCTAssertEqual(viewModel.pendingActionCoordinator.connectionOperation?.outcome, .notConnected)
+        XCTAssertEqual(viewModel.pendingActionCoordinator.connectionOperation?.settled, true)
         XCTAssertFalse(viewModel.streamCoordinatorHasPendingPrompt, "Nothing waits on a settled operation")
 
         held.connection = "null"
         await viewModel.loadMessages()
-        XCTAssertEqual(viewModel.connectionOperation?.outcome, .notConnected, "The owner closes what it settled; the result stays to read")
+        XCTAssertEqual(viewModel.pendingActionCoordinator.connectionOperation?.outcome, .notConnected, "The owner closes what it settled; the result stays to read")
 
-        viewModel.dismissConnectionOperation(opID: "op-native")
-        XCTAssertNil(viewModel.connectionOperation)
+        viewModel.pendingActionCoordinator.dismissConnectionOperation(opID: "op-native")
+        XCTAssertNil(viewModel.pendingActionCoordinator.connectionOperation)
         viewModel.streamCoordinatorApplyConnectionOperation(try XCTUnwrap(Self.decodedFrame(settled)))
-        XCTAssertNil(viewModel.connectionOperation, "A replayed frame stays closed")
+        XCTAssertNil(viewModel.pendingActionCoordinator.connectionOperation, "A replayed frame stays closed")
     }
 
     func testAnOpenOperationIsReadUntilItSettlesAndAReadStartsNothing() async throws {
@@ -634,8 +634,8 @@ extension ChatViewModelSendTests {
             return apiTestJSONResponse(reads.count < 3 ? view : settled, for: request)
         }
 
-        try await waitUntil { viewModel.connectionOperation?.settled == true }
-        XCTAssertFalse(viewModel.isPollingConnectionOperationForTesting, "A settled operation is not read again")
+        try await waitUntil { viewModel.pendingActionCoordinator.connectionOperation?.settled == true }
+        XCTAssertNil(viewModel.pendingActionCoordinator.connectionPollingTaskForTesting, "A settled operation is not read again")
         XCTAssertNil(log.bodies[Self.operationPath], "A read never answers the operation")
     }
 
@@ -648,11 +648,11 @@ extension ChatViewModelSendTests {
 
         viewModel.streamCoordinatorApplyConnectionOperation(try XCTUnwrap(Self.decodedFrame(direct)))
         viewModel.streamCoordinatorStopAuxiliaryMonitoring(clearPrompt: true)
-        XCTAssertNil(viewModel.connectionOperation, "The Agent no longer waits on a direct card once its turn ended")
+        XCTAssertNil(viewModel.pendingActionCoordinator.connectionOperation, "The Agent no longer waits on a direct card once its turn ended")
 
         viewModel.streamCoordinatorApplyConnectionOperation(try XCTUnwrap(Self.decodedFrame(native)))
         viewModel.streamCoordinatorStopAuxiliaryMonitoring(clearPrompt: true)
-        XCTAssertEqual(viewModel.connectionOperation?.opId, "op-native", "An owner's operation outlives one watch")
+        XCTAssertEqual(viewModel.pendingActionCoordinator.connectionOperation?.opId, "op-native", "An owner's operation outlives one watch")
     }
 
     func testEveryTurnDeclaresConnectCardSupport() async throws {

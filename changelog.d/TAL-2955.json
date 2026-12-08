@@ -1,0 +1,11 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Opening a merged run of tool calls in a chat keeps the row you tapped where it was, like every other row that opens, and VoiceOver reads the same hint on all of them.",
+      "highlight": false,
+      "components": ["app"],
+      "announce": false
+    }
+  ]
+}

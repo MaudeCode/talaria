@@ -27,11 +27,11 @@ extension ChatAttachmentCoordinatorDelegate {
 
 @MainActor
 @Observable
-final class ChatAttachmentCoordinator {
+public final class ChatAttachmentCoordinator {
     private(set) var pendingAttachments: [PendingAttachment] = []
-    private(set) var uploadAttachmentErrorMessage: String?
+    public private(set) var uploadAttachmentErrorMessage: String?
     private var uploadErrorAttachmentID: UUID?
-    private(set) var localAttachmentPreviews: [String: [String: Data]] = [:]
+    public private(set) var localAttachmentPreviews: [String: [String: Data]] = [:]
     private var activeUploadCount = 0
     /// Files carried by the first pending row during session startup.
     var startupAttachmentCount = 0
@@ -44,20 +44,20 @@ final class ChatAttachmentCoordinator {
     private(set) var serverPreviewTask: Task<Void, Never>?
     private var stagedContexts: [UUID: String] = [:]
     private var startupAttachmentIDs = Set<UUID>()
-    var composerAttachments: [PendingAttachment] { pendingAttachments.filter { !startupAttachmentIDs.contains($0.id) } }
-    var sessionStartupAttachments: [PendingAttachment] { pendingAttachments.filter { startupAttachmentIDs.contains($0.id) } }
+    public var composerAttachments: [PendingAttachment] { pendingAttachments.filter { !startupAttachmentIDs.contains($0.id) } }
+    public var sessionStartupAttachments: [PendingAttachment] { pendingAttachments.filter { startupAttachmentIDs.contains($0.id) } }
     private var uploadingIDs = Set<UUID>()
     private var isDraining = false
-    private(set) var uploadStartGeneration = 0
+    public private(set) var uploadStartGeneration = 0
     /// The server's per-message attachment cap, learned from its upload responses (TAL-635).
     private(set) var maxAttachmentsPerMessage: Int?
 
-    var isUploadingAttachment: Bool {
+    public var isUploadingAttachment: Bool {
         stagingCount > 0
             || pendingAttachments.contains { $0.uploadPhase == .uploading || ($0.uploadPhase == .staged && delegate?.attachmentSessionID != nil) }
     }
 
-    var uploadInFlightCount: Int {
+    public var uploadInFlightCount: Int {
         activeUploadCount
     }
 
@@ -122,7 +122,7 @@ final class ChatAttachmentCoordinator {
 
     /// Every input saves and publishes its local intent before the batch starts network work.
     @discardableResult
-    func stageAttachment(data: Data, filename: String, previewData: Data? = nil) async -> PendingAttachment? {
+    public func stageAttachment(data: Data, filename: String, previewData: Data? = nil) async -> PendingAttachment? {
         guard !Task.isCancelled else { return nil }
         guard data.count <= PendingAttachment.maximumUploadBytes else {
             setUploadAttachmentError(PendingAttachment.uploadTooLargeMessage(filename: filename))
@@ -177,13 +177,13 @@ final class ChatAttachmentCoordinator {
     }
 
     @discardableResult
-    func uploadAttachment(data: Data, filename: String, previewData: Data? = nil) async -> PendingAttachment? {
+    public func uploadAttachment(data: Data, filename: String, previewData: Data? = nil) async -> PendingAttachment? {
         guard let staged = await stageAttachment(data: data, filename: filename, previewData: previewData) else { return nil }
         return await retryAttachment(id: staged.id)
     }
 
     /// Called once after a selection is staged, preserving the existing sequential upload policy.
-    func uploadStagedAttachments(ids: [UUID]? = nil) async {
+    public func uploadStagedAttachments(ids: [UUID]? = nil) async {
         guard delegate?.attachmentSessionID != nil else { return }
         let selected = Set(ids ?? pendingAttachments.map(\.id))
         for index in pendingAttachments.indices where selected.contains(pendingAttachments[index].id) && pendingAttachments[index].uploadPhase == .staged {
@@ -204,7 +204,7 @@ final class ChatAttachmentCoordinator {
         }
     }
 
-    func retryPendingAttachment(id: UUID) async {
+    public func retryPendingAttachment(id: UUID) async {
         guard let index = pendingAttachments.firstIndex(where: { $0.id == id }),
               case .failed = pendingAttachments[index].uploadPhase, !uploadingIDs.contains(id) else { return }
         if uploadErrorAttachmentID == id { setUploadAttachmentError(nil) }
@@ -278,7 +278,7 @@ final class ChatAttachmentCoordinator {
 
     /// Restored drafts keep their durable identity even when their upload fails.
     @discardableResult
-    func reuploadDraftAttachment(data: Data, draftAttachment: ChatDraftAttachment) async -> PendingAttachment? {
+    public func reuploadDraftAttachment(data: Data, draftAttachment: ChatDraftAttachment) async -> PendingAttachment? {
         guard reachedAttachmentCap == nil, let file = draftAttachment.file else { return nil }
         guard !pendingAttachments.contains(where: { $0.id == draftAttachment.id }) else { return nil }
         let thumbnail = draftAttachment.isImage ? await ImagePreviewDownsampler.previewDataAsync(
@@ -420,7 +420,7 @@ final class ChatAttachmentCoordinator {
         setUploadAttachmentError(nil)
     }
 
-    func removePendingAttachment(id: UUID) {
+    public func removePendingAttachment(id: UUID) {
         startupAttachmentIDs.remove(id)
         let file = pendingAttachments.first(where: { $0.id == id })?.draftFileName
         stagedContexts[id] = nil
@@ -429,7 +429,7 @@ final class ChatAttachmentCoordinator {
         if let file { Task { await draftAttachmentStore.delete(named: file) } }
     }
 
-    func setUploadAttachmentError(_ message: String?) {
+    public func setUploadAttachmentError(_ message: String?) {
         uploadErrorAttachmentID = nil
         uploadAttachmentErrorMessage = message
     }
@@ -438,7 +438,7 @@ final class ChatAttachmentCoordinator {
         await draftAttachmentStore.delete(named: fileName)
     }
 
-    func attachmentImageData(path: String) async -> Data? {
+    public func attachmentImageData(path: String) async -> Data? {
         if let file = pendingAttachments.first(where: { $0.path == path })?.draftFileName {
             guard let data = try? await draftAttachmentStore.data(named: file) else { return nil }
             return await ImagePreviewDownsampler.previewDataAsync(from: data, maxPixelSize: ImagePreviewDownsampler.attachmentMaxPixelSize)
@@ -471,7 +471,7 @@ final class ChatAttachmentCoordinator {
         }
     }
 
-    func transcriptMediaThumbnailData(for reference: TranscriptMediaReference) async -> Data? {
+    public func transcriptMediaThumbnailData(for reference: TranscriptMediaReference) async -> Data? {
         guard reference.isRasterImageCandidate else { return nil }
 
         do {
@@ -486,7 +486,7 @@ final class ChatAttachmentCoordinator {
     }
 
     /// Raw transcript media bytes for inline audio/video playback; the server's URL names its session.
-    func transcriptMediaData(for reference: TranscriptMediaReference) async -> Data? {
+    public func transcriptMediaData(for reference: TranscriptMediaReference) async -> Data? {
         do {
             return try await client.transcriptMediaData(for: reference)
         } catch {

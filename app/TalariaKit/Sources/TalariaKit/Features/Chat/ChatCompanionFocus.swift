@@ -31,7 +31,7 @@ public struct ChatCompanionFocus: Equatable, Sendable {
     /// TAL-1478: a tool result or a turn's changes over the file; nil shows the file.
     public private(set) var shown: Shown?
     /// TAL-1539: the reader hid the page. New files and runs leave it hidden until the reader shows it again.
-    public internal(set) var isHidden = false
+    public var isHidden = false
 
     public init(isHidden: Bool = false) {
         self.isHidden = isHidden

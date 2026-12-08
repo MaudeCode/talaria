@@ -30,12 +30,12 @@ extension ChatViewModelSendTests {
         approvals.emit(.approvalPending(ApprovalPendingResponse(
             pending: PendingApproval(approvalId: "synthetic-deny", command: "synthetic-command"), pendingCount: 1
         )))
-        XCTAssertNotNil(viewModel.approvalPrompt)
-        let denied = await viewModel.respondToApproval(.deny)
+        XCTAssertNotNil(viewModel.pendingActionCoordinator.approvalPrompt)
+        let denied = await viewModel.pendingActionCoordinator.respondToApproval(.deny)
         XCTAssertTrue(denied)
         XCTAssertEqual(submittedChoice, "deny")
-        XCTAssertNil(viewModel.approvalPrompt)
-        XCTAssertNil(viewModel.approvalErrorMessage)
+        XCTAssertNil(viewModel.pendingActionCoordinator.approvalPrompt)
+        XCTAssertNil(viewModel.pendingActionCoordinator.approvalErrorMessage)
     }
 
     func testDisableApprovalBypassFailurePreservesTheServerFlagAndReportsError() async throws {
@@ -44,8 +44,8 @@ extension ChatViewModelSendTests {
                 let body = request.httpMethod == "POST" ? response : #"{"yolo_enabled":true}"#
                 return apiTestJSONResponse(body, for: request)
             }
-            await viewModel.refreshApprovalBypassState()
-            let disabled = await viewModel.disableApprovalBypassForCurrentSession()
+            await viewModel.pendingActionCoordinator.refreshApprovalBypassState()
+            let disabled = await viewModel.pendingActionCoordinator.disableApprovalBypassForCurrentSession()
             XCTAssertFalse(disabled)
             XCTAssertTrue(viewModel.isSessionApprovalBypassEnabled)
             XCTAssertNotNil(viewModel.sendErrorMessage)
@@ -65,14 +65,13 @@ extension ChatViewModelSendTests {
             }
             return apiTestJSONResponse(#"{"yolo_enabled":true}"#, for: request)
         }
-        await viewModel.refreshApprovalBypassState()
+        await viewModel.pendingActionCoordinator.refreshApprovalBypassState()
         XCTAssertTrue(viewModel.isSessionApprovalBypassEnabled)
-        let disabled = await viewModel.disableApprovalBypassForCurrentSession()
+        let disabled = await viewModel.pendingActionCoordinator.disableApprovalBypassForCurrentSession()
         XCTAssertTrue(disabled)
         XCTAssertEqual(submitted, 1)
         XCTAssertFalse(viewModel.isSessionApprovalBypassEnabled)
     }
-
 
     func testSelectWorkspaceUpdatesSelectionAndRollsBackOnFailure() async throws {
         var updateCount = 0
@@ -152,21 +151,21 @@ extension ChatViewModelSendTests {
             }
         }
 
-        await viewModel.uploadAttachment(
+        await viewModel.attachmentCoordinator.uploadAttachment(
             data: Data([0x00, 0x01, 0x02, 0x03]),
             filename: "photo.png",
             previewData: Data([0x99])
         )
 
-        XCTAssertEqual(viewModel.pendingAttachments.count, 1)
+        XCTAssertEqual(viewModel.attachmentCoordinator.composerAttachments.count, 1)
 
         let didStart = await viewModel.sendMessage("Summarize it")
 
         XCTAssertFalse(didStart)
         XCTAssertTrue(viewModel.messages.isEmpty)
-        XCTAssertTrue(viewModel.localAttachmentPreviews.isEmpty)
-        XCTAssertEqual(viewModel.pendingAttachments.count, 1)
-        XCTAssertEqual(viewModel.pendingAttachments.first?.name, "photo.png")
+        XCTAssertTrue(viewModel.attachmentCoordinator.localAttachmentPreviews.isEmpty)
+        XCTAssertEqual(viewModel.attachmentCoordinator.composerAttachments.count, 1)
+        XCTAssertEqual(viewModel.attachmentCoordinator.composerAttachments.first?.name, "photo.png")
         XCTAssertEqual(viewModel.sendErrorMessage, "Could not start chat")
     }
 
@@ -664,17 +663,17 @@ extension ChatViewModelSendTests {
         """.utf8))
         approvalStreamClient.emit(.approvalPending(gatewayApproval))
 
-        XCTAssertEqual(viewModel.approvalPrompt?.sessionID, "session-abc")
-        XCTAssertEqual(viewModel.approvalPrompt?.pending.approvalId, "approval-1")
-        XCTAssertEqual(viewModel.approvalPrompt?.pendingCount, 2)
+        XCTAssertEqual(viewModel.pendingActionCoordinator.approvalPrompt?.sessionID, "session-abc")
+        XCTAssertEqual(viewModel.pendingActionCoordinator.approvalPrompt?.pending.approvalId, "approval-1")
+        XCTAssertEqual(viewModel.pendingActionCoordinator.approvalPrompt?.pendingCount, 2)
 
-        await viewModel.respondToApproval(.once)
+        await viewModel.pendingActionCoordinator.respondToApproval(.once)
 
         XCTAssertEqual(respondBody?["session_id"] as? String, "session-abc")
         XCTAssertEqual(respondBody?["choice"] as? String, "once")
         XCTAssertEqual(respondBody?["approval_id"] as? String, "approval-1")
         XCTAssertTrue(didFetchPendingAfterResponse)
-        XCTAssertNil(viewModel.approvalPrompt)
+        XCTAssertNil(viewModel.pendingActionCoordinator.approvalPrompt)
         XCTAssertEqual(streamClient.stopCount, 0)
         XCTAssertEqual(viewModel.activeStreamID, "stream-123")
     }
@@ -713,9 +712,9 @@ extension ChatViewModelSendTests {
             pendingCount: 1
         )))
 
-        XCTAssertEqual(viewModel.approvalPrompt?.pending.id, "make install-Install command-install")
+        XCTAssertEqual(viewModel.pendingActionCoordinator.approvalPrompt?.pending.id, "make install-Install command-install")
 
-        await viewModel.respondToApproval(.once)
+        await viewModel.pendingActionCoordinator.respondToApproval(.once)
 
         XCTAssertEqual(respondBody?["session_id"] as? String, "session-abc")
         XCTAssertEqual(respondBody?["choice"] as? String, "once")
@@ -755,12 +754,12 @@ extension ChatViewModelSendTests {
             pendingCount: 1
         )))
 
-        let didRespond = await viewModel.respondToApproval(.deny)
+        let didRespond = await viewModel.pendingActionCoordinator.respondToApproval(.deny)
 
         XCTAssertFalse(didRespond)
-        XCTAssertEqual(viewModel.approvalPrompt?.pending.approvalId, "approval-1")
+        XCTAssertEqual(viewModel.pendingActionCoordinator.approvalPrompt?.pending.approvalId, "approval-1")
         XCTAssertNotNil(viewModel.lastError)
-        XCTAssertEqual(viewModel.approvalErrorMessage, viewModel.sendErrorMessage)
+        XCTAssertEqual(viewModel.pendingActionCoordinator.approvalErrorMessage, viewModel.sendErrorMessage)
         XCTAssertEqual(viewModel.activeStreamID, "stream-123")
     }
 
@@ -807,13 +806,13 @@ extension ChatViewModelSendTests {
             pendingCount: 1
         )))
 
-        let didRespond = await viewModel.respondToApproval(.once)
+        let didRespond = await viewModel.pendingActionCoordinator.respondToApproval(.once)
 
         // Expired prompt: the stale card dismisses with a friendly explanation
         // instead of sticking around behind a generic failure (issue #25).
         XCTAssertFalse(didRespond)
-        XCTAssertNil(viewModel.approvalPrompt)
-        XCTAssertNil(viewModel.approvalErrorMessage)
+        XCTAssertNil(viewModel.pendingActionCoordinator.approvalPrompt)
+        XCTAssertNil(viewModel.pendingActionCoordinator.approvalErrorMessage)
         XCTAssertEqual(
             viewModel.sendErrorMessage,
             PendingPromptExpiredError(prompt: .approval).localizedDescription
@@ -866,11 +865,11 @@ extension ChatViewModelSendTests {
             pendingCount: 1
         )))
 
-        let didRespond = await viewModel.respondToApproval(.once)
+        let didRespond = await viewModel.pendingActionCoordinator.respondToApproval(.once)
 
         XCTAssertFalse(didRespond, "A refusal is not a success.")
-        XCTAssertNotNil(viewModel.approvalPrompt, "The agent is still waiting, so the card stays.")
-        XCTAssertNotNil(viewModel.approvalErrorMessage, "Silence here is what made this untraceable.")
+        XCTAssertNotNil(viewModel.pendingActionCoordinator.approvalPrompt, "The agent is still waiting, so the card stays.")
+        XCTAssertNotNil(viewModel.pendingActionCoordinator.approvalErrorMessage, "Silence here is what made this untraceable.")
     }
 
     /// A response without `ok: true` is not proof the server accepted the
@@ -914,11 +913,11 @@ extension ChatViewModelSendTests {
             pendingCount: 1
         )))
 
-        let didRespond = await viewModel.respondToApproval(.once)
+        let didRespond = await viewModel.pendingActionCoordinator.respondToApproval(.once)
 
         XCTAssertFalse(didRespond)
-        XCTAssertNotNil(viewModel.approvalPrompt)
-        XCTAssertNotNil(viewModel.approvalErrorMessage)
+        XCTAssertNotNil(viewModel.pendingActionCoordinator.approvalPrompt)
+        XCTAssertNotNil(viewModel.pendingActionCoordinator.approvalErrorMessage)
     }
 
     @MainActor
@@ -959,7 +958,7 @@ extension ChatViewModelSendTests {
         XCTAssertEqual(viewModel.activeStreamID, "stream-123")
         XCTAssertNil(viewModel.lastError)
         XCTAssertNil(viewModel.sendErrorMessage)
-        XCTAssertNil(viewModel.approvalErrorMessage)
+        XCTAssertNil(viewModel.pendingActionCoordinator.approvalErrorMessage)
 
         viewModel.cleanupPollingTasks()
     }
@@ -1050,7 +1049,7 @@ extension ChatViewModelSendTests {
         let didStart = await viewModel.sendMessage("Keep working")
         XCTAssertTrue(didStart)
 
-        viewModel.applyApprovalUpdate(
+        viewModel.pendingActionCoordinator.applyApprovalUpdate(
             ApprovalPendingResponse(
                 pending: PendingApproval(
                     approvalId: "other-approval",
@@ -1063,9 +1062,9 @@ extension ChatViewModelSendTests {
             sessionID: "other-session"
         )
 
-        XCTAssertNil(viewModel.approvalPrompt)
+        XCTAssertNil(viewModel.pendingActionCoordinator.approvalPrompt)
 
-        viewModel.applyApprovalUpdate(
+        viewModel.pendingActionCoordinator.applyApprovalUpdate(
             ApprovalPendingResponse(
                 pending: PendingApproval(
                     approvalId: "current-approval",
@@ -1078,7 +1077,7 @@ extension ChatViewModelSendTests {
             sessionID: "session-abc"
         )
 
-        XCTAssertEqual(viewModel.approvalPrompt?.pending.approvalId, "current-approval")
+        XCTAssertEqual(viewModel.pendingActionCoordinator.approvalPrompt?.pending.approvalId, "current-approval")
     }
 
     @MainActor
@@ -1113,14 +1112,14 @@ extension ChatViewModelSendTests {
             ),
             pendingCount: 1
         )))
-        XCTAssertNotNil(viewModel.approvalPrompt)
+        XCTAssertNotNil(viewModel.pendingActionCoordinator.approvalPrompt)
 
-        await viewModel.skipApprovalsForCurrentSession()
+        await viewModel.pendingActionCoordinator.skipApprovalsForCurrentSession()
 
         XCTAssertEqual(yoloBody?["session_id"] as? String, "session-abc")
         XCTAssertEqual(yoloBody?["enabled"] as? Bool, true)
         XCTAssertEqual(viewModel.isSessionApprovalBypassEnabled, true)
-        XCTAssertNil(viewModel.approvalPrompt)
+        XCTAssertNil(viewModel.pendingActionCoordinator.approvalPrompt)
         XCTAssertEqual(viewModel.activeStreamID, "stream-123")
     }
     // MARK: - Overlapping sends (TAL-118)
@@ -1329,14 +1328,14 @@ extension ChatViewModelSendTests {
         }
         let began = await viewModel.sendMessage("First")
         XCTAssertTrue(began)
-        let staged = await viewModel.stageAttachment(data: Data("local".utf8), filename: "local.txt")
+        let staged = await viewModel.attachmentCoordinator.stageAttachment(data: Data("local".utf8), filename: "local.txt")
         let attachment = try XCTUnwrap(staged)
         let direct = await viewModel.sendMessage("Later")
         XCTAssertFalse(direct)
         XCTAssertEqual(viewModel.sendErrorMessage, "Finish uploading or remove failed attachments before sending.")
         let queued = await viewModel.submitStreamingMessage("Later", behavior: .queue)
         guard case .unsupported = queued else { return XCTFail("An unfinished attachment cannot enter the send queue") }
-        XCTAssertEqual(viewModel.pendingAttachments.map(\.id), [attachment.id])
+        XCTAssertEqual(viewModel.attachmentCoordinator.composerAttachments.map(\.id), [attachment.id])
         XCTAssertTrue(viewModel.queuedMessagePreviews.isEmpty)
         XCTAssertEqual(starts, 1)
     }
@@ -1427,12 +1426,12 @@ extension ChatViewModelSendTests {
             }
         }
 
-        await viewModel.uploadAttachment(
+        await viewModel.attachmentCoordinator.uploadAttachment(
             data: Data([0x00, 0x01, 0x02, 0x03]),
             filename: "photo.png",
             previewData: Data([0x99])
         )
-        XCTAssertEqual(viewModel.pendingAttachments.map(\.name), ["photo.png"])
+        XCTAssertEqual(viewModel.attachmentCoordinator.composerAttachments.map(\.name), ["photo.png"])
 
         let voiceSend = Task { @MainActor in
             await viewModel.sendVoiceNote(audioData: Data("fake-m4a-bytes".utf8), filename: "voice-note.m4a")
@@ -1444,7 +1443,7 @@ extension ChatViewModelSendTests {
         XCTAssertFalse(didStart)
         XCTAssertEqual(viewModel.messages.count, 1)
         XCTAssertEqual(viewModel.messages.first?.localVoicePhase, .preparing)
-        XCTAssertEqual(viewModel.pendingAttachments.map(\.name), ["photo.png"])
+        XCTAssertEqual(viewModel.attachmentCoordinator.composerAttachments.map(\.name), ["photo.png"])
         XCTAssertTrue(viewModel.isSendingVoiceNote)
 
         transcribeGate.signal()
@@ -1454,7 +1453,7 @@ extension ChatViewModelSendTests {
         XCTAssertEqual(startCount, 1)
         XCTAssertEqual(viewModel.messages.map(\.content), ["Hello there"])
         // The rejected text send never consumed the composer's attachment.
-        XCTAssertEqual(viewModel.pendingAttachments.map(\.name), ["photo.png"])
+        XCTAssertEqual(viewModel.attachmentCoordinator.composerAttachments.map(\.name), ["photo.png"])
     }
 
     @MainActor
@@ -1491,18 +1490,18 @@ extension ChatViewModelSendTests {
             }
         }
 
-        await viewModel.uploadAttachment(
+        await viewModel.attachmentCoordinator.uploadAttachment(
             data: Data([0x00, 0x01, 0x02, 0x03]),
             filename: "photo.png",
             previewData: Data([0x99])
         )
-        XCTAssertEqual(viewModel.pendingAttachments.map(\.name), ["photo.png"])
+        XCTAssertEqual(viewModel.attachmentCoordinator.composerAttachments.map(\.name), ["photo.png"])
 
         let textSend = Task { @MainActor in await viewModel.sendMessage("Summarize it") }
         try await waitUntil { viewModel.isStartingChat }
 
         // The in-flight send owns the attachment, so the composer is empty for now.
-        XCTAssertTrue(viewModel.pendingAttachments.isEmpty)
+        XCTAssertTrue(viewModel.attachmentCoordinator.composerAttachments.isEmpty)
 
         let didSendVoice = await viewModel.sendVoiceNote(
             audioData: Data("fake-m4a-bytes".utf8),
@@ -1520,9 +1519,9 @@ extension ChatViewModelSendTests {
         XCTAssertFalse(viewModel.isStartingChat)
         // The accepted send failed, so its attachment comes back to the composer
         // and the optimistic row is rolled back.
-        XCTAssertEqual(viewModel.pendingAttachments.map(\.name), ["photo.png"])
+        XCTAssertEqual(viewModel.attachmentCoordinator.composerAttachments.map(\.name), ["photo.png"])
         XCTAssertTrue(viewModel.messages.isEmpty)
-        XCTAssertTrue(viewModel.localAttachmentPreviews.isEmpty)
+        XCTAssertTrue(viewModel.attachmentCoordinator.localAttachmentPreviews.isEmpty)
         XCTAssertEqual(viewModel.sendErrorMessage, "Could not start chat")
         // The rejected voice note never reached transcription or upload.
         XCTAssertEqual(requestedPaths, ["/api/upload", "/api/chat/start"])

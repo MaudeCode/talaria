@@ -4,7 +4,6 @@ import TalariaKit
 struct ChatTranscriptMessageBlock: View, Equatable {
     @Environment(\.chatShowsReasoning) private var showsReasoning
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.chatDisclosureToggled) private var chatDisclosureToggled
     @ChatRetainedState("completed-activity") private var expandedCompletedActivityIDs = Set<String>()
 
     let transcriptMessage: TranscriptMessage
@@ -265,40 +264,29 @@ struct ChatTranscriptMessageBlock: View, Equatable {
         title: String,
         isExpanded: Bool
     ) -> some View {
-        Button {
-            chatDisclosureToggled()
-            withAnimation(ChatMotion.disclosure(reduceMotion: reduceMotion)) {
-                // Membership records a flip from the default, so toggling always flips it.
-                if expandedCompletedActivityIDs.contains(disclosureID) {
-                    expandedCompletedActivityIDs.remove(disclosureID)
-                } else {
-                    expandedCompletedActivityIDs.insert(disclosureID)
-                }
-            }
-        } label: {
-            HStack(spacing: 8) {
-                Text(title)
-                    .font(AppFont.body())
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-
-                Spacer(minLength: 4)
-
-                Image(systemName: "chevron.right")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .rotationEffect(.degrees(isExpanded ? 90 : 0))
-            }
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
+        TranscriptDisclosureRow(
+            isExpanded: Binding(get: { isExpanded }, set: { _ in toggleCompletedActivity(disclosureID) }),
+            accessibilityLabel: title,
+            identifier: "worked-disclosure"
+        ) {
+            Text(title)
+                .font(AppFont.body())
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .truncationMode(.tail)
         }
-        .buttonStyle(.plain)
         .overlay(alignment: .bottom) {
             Divider().opacity(0.35)
         }
-        .accessibilityLabel(title)
-        .accessibilityHint(isExpanded ? "Double tap to collapse work." : "Double tap to expand work.")
+    }
+
+    /// Membership records a flip from the default, so toggling always flips it.
+    private func toggleCompletedActivity(_ disclosureID: String) {
+        if expandedCompletedActivityIDs.contains(disclosureID) {
+            expandedCompletedActivityIDs.remove(disclosureID)
+        } else {
+            expandedCompletedActivityIDs.insert(disclosureID)
+        }
     }
 
     @ViewBuilder
@@ -320,44 +308,25 @@ struct ChatTranscriptMessageBlock: View, Equatable {
                             let title = AssistantActivityHeaderSummary.title(for: visibleRows, isActive: isActive)
                             let titles = AssistantActivityHeaderSummary.titles(for: visibleRows, isActive: isActive)
                             VStack(alignment: .leading, spacing: 0) {
-                                Button {
-                                    chatDisclosureToggled()
-                                    withAnimation(ChatMotion.disclosure(reduceMotion: reduceMotion)) {
-                                        if isExpanded {
-                                            expandedCompletedActivityIDs.remove(disclosureID)
-                                        } else {
-                                            expandedCompletedActivityIDs.insert(disclosureID)
-                                        }
-                                    }
-                                } label: {
-                                    HStack(spacing: 8) {
-                                        ToolActivityIcon(name: activityIcon(for: visibleRows))
-                                            .foregroundStyle(.secondary)
-                                            .frame(width: 16, height: 16)
+                                TranscriptDisclosureRow(
+                                    isExpanded: Binding(get: { isExpanded }, set: { _ in toggleCompletedActivity(disclosureID) }),
+                                    accessibilityLabel: String(localized: "\(isActive ? "Active" : "Completed") activity, \(titles.last ?? title)"),
+                                    identifier: "activity-group"
+                                ) {
+                                    ToolActivityIcon(name: activityIcon(for: visibleRows))
+                                        .foregroundStyle(.secondary)
+                                        .frame(width: 16, height: 16)
 
-                                        RotatingActivityTitle(
-                                            fallback: title,
-                                            titles: titles,
-                                            isActive: isActive
-                                        )
-                                        .font(AppFont.callout())
-                                        .lineLimit(1)
-                                        .truncationMode(.tail)
-                                        .multilineTextAlignment(.leading)
-
-                                        Spacer(minLength: 4)
-
-                                        Image(systemName: "chevron.right")
-                                            .font(.caption.weight(.semibold))
-                                            .foregroundStyle(.secondary)
-                                            .rotationEffect(.degrees(isExpanded ? 90 : 0))
-                                    }
-                                    .frame(minHeight: 44)
-                                    .contentShape(Rectangle())
+                                    RotatingActivityTitle(
+                                        fallback: title,
+                                        titles: titles,
+                                        isActive: isActive
+                                    )
+                                    .font(AppFont.callout())
+                                    .lineLimit(1)
+                                    .truncationMode(.tail)
+                                    .multilineTextAlignment(.leading)
                                 }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel(String(localized: "\(isActive ? "Active" : "Completed") activity, \(titles.last ?? title)"))
-                                .accessibilityHint(isExpanded ? "Double tap to collapse work." : "Double tap to expand work.")
 
                                 if isExpanded {
                                     ForEach(Array(visibleRows.enumerated()), id: \.element.id) { index, row in

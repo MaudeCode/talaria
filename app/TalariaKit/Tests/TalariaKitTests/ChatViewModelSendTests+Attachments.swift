@@ -24,18 +24,18 @@ extension ChatViewModelSendTests {
         }
         defer { DeferredUploadMockURLProtocol.requestHandler = nil }
         let viewModel = try makeViewModel(protocolClasses: [DeferredUploadMockURLProtocol.self]) { _ in throw URLError(.badURL) }
-        let staged = await viewModel.stageAttachment(data: Data("one".utf8), filename: "one.txt")
+        let staged = await viewModel.attachmentCoordinator.stageAttachment(data: Data("one".utf8), filename: "one.txt")
         let first = try XCTUnwrap(staged)
-        _ = await viewModel.stageAttachment(data: Data("two".utf8), filename: "two.txt")
-        let batch = Task { await viewModel.uploadStagedAttachments() }
+        _ = await viewModel.attachmentCoordinator.stageAttachment(data: Data("two".utf8), filename: "two.txt")
+        let batch = Task { await viewModel.attachmentCoordinator.uploadStagedAttachments() }
         await fulfillment(of: [held], timeout: 10)
-        await viewModel.retryAttachment(id: first.id)
+        await viewModel.attachmentCoordinator.retryPendingAttachment(id: first.id)
         XCTAssertEqual(state.observedUploadCount(), 2, "The retry cannot start a parallel request")
-        XCTAssertEqual(viewModel.pendingAttachments.first?.uploadPhase, .uploading, "Manual retry must wait behind the held request")
+        XCTAssertEqual(viewModel.attachmentCoordinator.composerAttachments.first?.uploadPhase, .uploading, "Manual retry must wait behind the held request")
         try XCTUnwrap(state.firstUploadCompletion())()
         await batch.value
         XCTAssertEqual(state.observedUploadCount(), 3)
-        XCTAssertTrue(viewModel.pendingAttachments.allSatisfy(\.isReadyToSend))
+        XCTAssertTrue(viewModel.attachmentCoordinator.composerAttachments.allSatisfy(\.isReadyToSend))
     }
 
     func testRetryCannotClearANewerRejectedSelectionError() async throws {
@@ -44,12 +44,12 @@ extension ChatViewModelSendTests {
             uploads += 1
             return apiTestJSONResponse(uploads == 1 ? #"{"error":"Upload failed"}"# : #"{"path":"/tmp/retried.txt"}"#, for: request)
         }
-        _ = await viewModel.uploadAttachment(data: Data("retry".utf8), filename: "retry.txt")
-        let id = try XCTUnwrap(viewModel.pendingAttachments.first?.id)
-        _ = await viewModel.stageAttachment(data: Data(count: PendingAttachment.maximumUploadBytes + 1), filename: "newer-oversized.bin")
-        await viewModel.retryAttachment(id: id)
-        XCTAssertTrue(viewModel.pendingAttachments[0].isReadyToSend)
-        XCTAssertEqual(viewModel.uploadAttachmentErrorMessage, PendingAttachment.uploadTooLargeMessage(filename: "newer-oversized.bin"))
+        _ = await viewModel.attachmentCoordinator.uploadAttachment(data: Data("retry".utf8), filename: "retry.txt")
+        let id = try XCTUnwrap(viewModel.attachmentCoordinator.composerAttachments.first?.id)
+        _ = await viewModel.attachmentCoordinator.stageAttachment(data: Data(count: PendingAttachment.maximumUploadBytes + 1), filename: "newer-oversized.bin")
+        await viewModel.attachmentCoordinator.retryPendingAttachment(id: id)
+        XCTAssertTrue(viewModel.attachmentCoordinator.composerAttachments[0].isReadyToSend)
+        XCTAssertEqual(viewModel.attachmentCoordinator.uploadAttachmentErrorMessage, PendingAttachment.uploadTooLargeMessage(filename: "newer-oversized.bin"))
     }
 
     func testUploadAttachmentRejectsOversizedFileBeforeRequest() async throws {
@@ -60,15 +60,15 @@ extension ChatViewModelSendTests {
             throw URLError(.badURL)
         }
 
-        await viewModel.uploadAttachment(
+        await viewModel.attachmentCoordinator.uploadAttachment(
             data: Data(count: PendingAttachment.maximumUploadBytes + 1),
             filename: "too-large.mov"
         )
 
         XCTAssertFalse(didRequestUpload)
-        XCTAssertTrue(viewModel.pendingAttachments.isEmpty)
+        XCTAssertTrue(viewModel.attachmentCoordinator.composerAttachments.isEmpty)
         XCTAssertEqual(
-            viewModel.uploadAttachmentErrorMessage,
+            viewModel.attachmentCoordinator.uploadAttachmentErrorMessage,
             "too-large.mov is too large. Attachments must be 20 MB or smaller."
         )
     }
@@ -96,9 +96,9 @@ extension ChatViewModelSendTests {
             """, for: request)
         }
 
-        await viewModel.uploadAttachment(data: originalData, filename: "large.jpg", previewData: originalData)
+        await viewModel.attachmentCoordinator.uploadAttachment(data: originalData, filename: "large.jpg", previewData: originalData)
 
-        let attachment = try XCTUnwrap(viewModel.pendingAttachments.first)
+        let attachment = try XCTUnwrap(viewModel.attachmentCoordinator.composerAttachments.first)
         let thumbnailData = try XCTUnwrap(attachment.thumbnailData)
         XCTAssertNotNil(uploadedBody)
         XCTAssertNotEqual(thumbnailData, originalData)
@@ -158,15 +158,15 @@ extension ChatViewModelSendTests {
             return (try XCTUnwrap(response), Data("too large".utf8))
         }
 
-        await viewModel.uploadAttachment(data: Data("hello".utf8), filename: "notes.txt")
-        XCTAssertEqual(viewModel.pendingAttachments.count, 1)
+        await viewModel.attachmentCoordinator.uploadAttachment(data: Data("hello".utf8), filename: "notes.txt")
+        XCTAssertEqual(viewModel.attachmentCoordinator.composerAttachments.count, 1)
 
-        await viewModel.uploadAttachment(data: Data("large".utf8), filename: "large.bin")
+        await viewModel.attachmentCoordinator.uploadAttachment(data: Data("large".utf8), filename: "large.bin")
 
-        XCTAssertEqual(viewModel.pendingAttachments.count, 2)
-        XCTAssertFalse(viewModel.pendingAttachments[1].isReadyToSend)
-        XCTAssertEqual(viewModel.pendingAttachments.first?.name, "notes.txt")
-        XCTAssertNotNil(viewModel.uploadAttachmentErrorMessage)
+        XCTAssertEqual(viewModel.attachmentCoordinator.composerAttachments.count, 2)
+        XCTAssertFalse(viewModel.attachmentCoordinator.composerAttachments[1].isReadyToSend)
+        XCTAssertEqual(viewModel.attachmentCoordinator.composerAttachments.first?.name, "notes.txt")
+        XCTAssertNotNil(viewModel.attachmentCoordinator.uploadAttachmentErrorMessage)
         XCTAssertNotNil(viewModel.lastError)
     }
 
@@ -219,16 +219,16 @@ extension ChatViewModelSendTests {
             }
         }
 
-        await viewModel.uploadAttachment(data: Data("image-a".utf8), filename: "shared-image.jpg", previewData: imageA)
-        await viewModel.uploadAttachment(data: Data("image-b".utf8), filename: "shared-image.jpg", previewData: imageB)
+        await viewModel.attachmentCoordinator.uploadAttachment(data: Data("image-a".utf8), filename: "shared-image.jpg", previewData: imageA)
+        await viewModel.attachmentCoordinator.uploadAttachment(data: Data("image-b".utf8), filename: "shared-image.jpg", previewData: imageB)
 
         XCTAssertEqual(uploadedFilenames.count, 2)
         XCTAssertEqual(uploadedFilenames[0], "shared-image.jpg")
         XCTAssertTrue(uploadedFilenames[1].hasPrefix("shared-image-"))
         XCTAssertTrue(uploadedFilenames[1].hasSuffix(".jpg"))
         XCTAssertNotEqual(uploadedFilenames[0], uploadedFilenames[1])
-        XCTAssertEqual(viewModel.pendingAttachments.map(\.name), ["shared-image.jpg", "shared-image.jpg"])
-        XCTAssertEqual(Set(viewModel.pendingAttachments.map(\.path)).count, 2)
+        XCTAssertEqual(viewModel.attachmentCoordinator.composerAttachments.map(\.name), ["shared-image.jpg", "shared-image.jpg"])
+        XCTAssertEqual(Set(viewModel.attachmentCoordinator.composerAttachments.map(\.path)).count, 2)
 
         let didStart = await viewModel.sendMessage("Compare these")
 
@@ -236,7 +236,7 @@ extension ChatViewModelSendTests {
         let message = try XCTUnwrap(viewModel.messages.first)
         let messageID = try XCTUnwrap(message.messageId)
         let paths = try XCTUnwrap(message.attachments?.compactMap(\.path))
-        let previews = try XCTUnwrap(viewModel.localAttachmentPreviews[messageID])
+        let previews = try XCTUnwrap(viewModel.attachmentCoordinator.localAttachmentPreviews[messageID])
         XCTAssertEqual(Set(previews.keys), Set(paths))
         XCTAssertEqual(previews[paths[0]], imageA)
         XCTAssertEqual(previews[paths[1]], imageB)
@@ -280,8 +280,8 @@ extension ChatViewModelSendTests {
             }
         }
 
-        await viewModel.uploadAttachment(data: Data("hello".utf8), filename: "notes.txt")
-        XCTAssertEqual(viewModel.pendingAttachments.count, 1)
+        await viewModel.attachmentCoordinator.uploadAttachment(data: Data("hello".utf8), filename: "notes.txt")
+        XCTAssertEqual(viewModel.attachmentCoordinator.composerAttachments.count, 1)
 
         let didStart = await viewModel.sendMessage("   ")
 
@@ -289,7 +289,7 @@ extension ChatViewModelSendTests {
         // An attachment-only send has no text; the server names the file (TAL-276, TAL-635).
         XCTAssertEqual(startedMessage, "")
         XCTAssertEqual(startedAttachmentPaths, ["/tmp/workspace/notes.txt"])
-        XCTAssertTrue(viewModel.pendingAttachments.isEmpty)
+        XCTAssertTrue(viewModel.attachmentCoordinator.composerAttachments.isEmpty)
         // The optimistic row carries exactly what the server will store, so the
         // bubble looks the same before and after a reload.
         XCTAssertEqual(viewModel.messages.first?.content, startedMessage)
@@ -324,7 +324,7 @@ extension ChatViewModelSendTests {
             }
         }
 
-        await viewModel.uploadAttachment(data: Data("hello".utf8), filename: "notes.txt")
+        await viewModel.attachmentCoordinator.uploadAttachment(data: Data("hello".utf8), filename: "notes.txt")
         let didStart = await viewModel.sendMessage("Summarize this")
 
         XCTAssertTrue(didStart)
@@ -357,14 +357,14 @@ extension ChatViewModelSendTests {
             }
         }
 
-        await viewModel.uploadAttachment(data: Data("a".utf8), filename: "notes-a.txt")
-        await viewModel.uploadAttachment(data: Data("b".utf8), filename: "notes-b.txt")
-        let third = await viewModel.uploadAttachment(data: Data("c".utf8), filename: "notes-c.txt")
+        await viewModel.attachmentCoordinator.uploadAttachment(data: Data("a".utf8), filename: "notes-a.txt")
+        await viewModel.attachmentCoordinator.uploadAttachment(data: Data("b".utf8), filename: "notes-b.txt")
+        let third = await viewModel.attachmentCoordinator.uploadAttachment(data: Data("c".utf8), filename: "notes-c.txt")
 
         XCTAssertNil(third)
         XCTAssertEqual(uploads, 2, "The third file must not be uploaded")
-        XCTAssertEqual(viewModel.pendingAttachments.count, 2)
-        XCTAssertEqual(viewModel.uploadAttachmentErrorMessage, "A message can carry up to 2 attachments.")
+        XCTAssertEqual(viewModel.attachmentCoordinator.composerAttachments.count, 2)
+        XCTAssertEqual(viewModel.attachmentCoordinator.uploadAttachmentErrorMessage, "A message can carry up to 2 attachments.")
     }
 
     func testTextlessSendWithoutAttachmentsIsRejectedBeforeAnyRequest() async throws {
@@ -404,12 +404,12 @@ extension ChatViewModelSendTests {
             }
         }
 
-        await viewModel.uploadAttachment(data: Data("hello".utf8), filename: "notes.txt")
+        await viewModel.attachmentCoordinator.uploadAttachment(data: Data("hello".utf8), filename: "notes.txt")
 
         let didStart = await viewModel.sendMessage("")
 
         XCTAssertFalse(didStart)
-        XCTAssertEqual(viewModel.pendingAttachments.map(\.path), ["/tmp/workspace/notes.txt"])
+        XCTAssertEqual(viewModel.attachmentCoordinator.composerAttachments.map(\.path), ["/tmp/workspace/notes.txt"])
     }
 
     /// Steering carries no files, so a steer with text and staged files queues them together rather than
@@ -444,12 +444,12 @@ extension ChatViewModelSendTests {
 
         let didStartRun = await viewModel.sendMessage("Initial request")
         XCTAssertTrue(didStartRun)
-        await viewModel.uploadAttachment(data: Data("hello".utf8), filename: "notes.txt")
+        await viewModel.attachmentCoordinator.uploadAttachment(data: Data("hello".utf8), filename: "notes.txt")
 
         let result = await viewModel.submitStreamingMessage("Read the notes", behavior: .steer)
 
         XCTAssertEqual(result, .executed(message: nil))
-        XCTAssertTrue(viewModel.pendingAttachments.isEmpty, "The steer left the staged files behind")
+        XCTAssertTrue(viewModel.attachmentCoordinator.composerAttachments.isEmpty, "The steer left the staged files behind")
         XCTAssertEqual(viewModel.queuedMessagePreviews.map(\.text), ["Read the notes"])
         XCTAssertEqual(viewModel.queuedMessagePreviews.first?.attachmentNames.count, 1)
     }
@@ -491,11 +491,11 @@ extension ChatViewModelSendTests {
         XCTAssertTrue(didStartRun)
         XCTAssertNotNil(viewModel.activeStreamID)
 
-        await viewModel.uploadAttachment(data: Data("hello".utf8), filename: "notes.txt")
+        await viewModel.attachmentCoordinator.uploadAttachment(data: Data("hello".utf8), filename: "notes.txt")
         let result = await viewModel.submitStreamingMessage("", behavior: .steer)
 
         XCTAssertEqual(result, .executed(message: nil))
-        XCTAssertTrue(viewModel.pendingAttachments.isEmpty)
+        XCTAssertTrue(viewModel.attachmentCoordinator.composerAttachments.isEmpty)
 
         streamClient.emit(.streamEnd)
         // The drain appends its optimistic row before its start request goes out, so wait for the request itself.

@@ -409,7 +409,7 @@ public final class ChatViewModel {
     }
     /// TAL-1458: the file the companion page shows. Kept per session in memory, so the chat a size-class change
     /// rebuilds (closing and opening the iPhone Duo) shows the same page.
-    public private(set) var companionFocus = ChatCompanionFocus() {
+    public var companionFocus = ChatCompanionFocus() {
         didSet { if let key = companionMemoryKey { Self.companionMemory[key] = companionFocus } }
     }
     private static var companionMemory: [String: ChatCompanionFocus] = [:]
@@ -423,12 +423,8 @@ public final class ChatViewModel {
         sessionID.map { "\(server.absoluteString)|\($0)" }
     }
     public func pinCompanionFile(_ path: String) { companionFocus.pin(path, runID: activeStreamID) }
-    public func followCompanionFocus() { companionFocus.resumeFollowing() }
-    public func showCompanionBrowser(at path: String?) { companionFocus.browserPath = path }
     /// TAL-1478: a tool card's result or the turn's changes on the page, pinning it until Follow or the next run.
     public func showOnCompanionPage(_ shown: ChatCompanionFocus.Shown) { companionFocus.show(shown, runID: activeStreamID) }
-    public func companionPageBack() { companionFocus.back() }
-    public func setCompanionPageHidden(_ isHidden: Bool) { companionFocus.isHidden = isHidden }
     /// The cached link paints with the cached transcript; a failed read shows none.
     private func restoreCachedBranchedFrom(sessionID: String, modelContext: ModelContext) {
         branchedFrom = try? CacheStore.cachedBranchedFrom(serverURL: server, sessionID: sessionID, in: modelContext)
@@ -530,13 +526,6 @@ public final class ChatViewModel {
     public private(set) var isLoadingComposerConfiguration = false
     public private(set) var isUpdatingComposerConfiguration = false
     public private(set) var composerConfigurationErrorMessage: String?
-    public var pendingAttachments: [PendingAttachment] { attachmentCoordinator.composerAttachments }
-    public var sessionStartupAttachments: [PendingAttachment] { attachmentCoordinator.sessionStartupAttachments }
-    public var isUploadingAttachment: Bool { attachmentCoordinator.isUploadingAttachment }
-    public var attachmentUploadCount: Int { attachmentCoordinator.uploadInFlightCount }
-    public var attachmentUploadGeneration: Int { attachmentCoordinator.uploadStartGeneration }
-    public var uploadAttachmentErrorMessage: String? { attachmentCoordinator.uploadAttachmentErrorMessage }
-    public var localAttachmentPreviews: [String: [String: Data]] { attachmentCoordinator.localAttachmentPreviews }
     /// The one notice above the composer (TAL-1001); a new one replaces it.
     public private(set) var currentNotice: ChatNotice?
     /// Times each notice's level lifetime; tests drive it by hand.
@@ -546,36 +535,9 @@ public final class ChatViewModel {
     /// The Agent's active notices for the session, oldest first (TAL-831): the server's list, from the session and the
     /// stream's `notices`.
     public private(set) var sessionNotices: [SessionNotice] = []
-    public var promptWithdrawal: PromptWithdrawal? { pendingActionCoordinator.withdrawal }
 
-    public func refreshPromptWithdrawal() async {
-        await pendingActionCoordinator.refreshWithdrawal()
-    }
-
-    public var approvalPrompt: ApprovalPromptState? { pendingActionCoordinator.approvalPrompt }
-    public var isRespondingToApproval: Bool { pendingActionCoordinator.isRespondingToApproval }
-    public var approvalErrorMessage: String? { pendingActionCoordinator.approvalErrorMessage }
     /// The local bypass bit belongs to chats Talaria runs; an owner chat's owner decides its approvals (TAL-1043).
     public var isSessionApprovalBypassEnabled: Bool { ownerAttachment == nil && pendingActionCoordinator.isSessionApprovalBypassEnabled }
-    public var clarificationPrompt: ClarificationPromptState? { pendingActionCoordinator.clarificationPrompt }
-    public var clarificationDraftResponse: String { pendingActionCoordinator.clarificationDraftResponse }
-    public var clarificationSelectedChoices: [String] { pendingActionCoordinator.clarificationSelectedChoices }
-
-    public func selectClarificationStep(_ index: Int, promptID: String) {
-        pendingActionCoordinator.selectClarificationStep(index, promptID: promptID)
-    }
-
-    public func toggleClarificationChoice(_ choice: String, promptID: String) {
-        pendingActionCoordinator.toggleClarificationChoice(choice, promptID: promptID)
-    }
-
-    public func setClarificationDraftResponse(_ text: String, promptID: String) {
-        pendingActionCoordinator.setClarificationDraftResponse(text, promptID: promptID)
-    }
-
-    public func submitClarificationDraft(promptID: String) async -> Bool {
-        await pendingActionCoordinator.submitClarificationDraft(promptID: promptID)
-    }
 
     /// True once the chat has a server session to load from and send to.
     public var hasSession: Bool { sessionID != nil }
@@ -618,40 +580,6 @@ public final class ChatViewModel {
         }
     }
 
-    public var isRespondingToClarification: Bool { pendingActionCoordinator.isRespondingToClarification }
-    public var vaultPrompt: ClarificationPromptState? { pendingActionCoordinator.vaultPrompt }
-
-    /// Answers the Agent's password-manager prompt with values keyed by field, or declines it with `nil` (TAL-887).
-    @discardableResult
-    public func respondToVaultPrompt(_ values: [String: String]?, promptID: String) async -> Bool {
-        await pendingActionCoordinator.respondToVaultPrompt(values, promptID: promptID)
-    }
-    public var clarificationErrorMessage: String? { pendingActionCoordinator.clarificationErrorMessage }
-
-    /// TAL-1321: the chat's connection operation as the server states it, with this user's own answers shown on top.
-    public var connectionOperation: ConnectorOperationView? { pendingActionCoordinator.connectionOperation }
-    public var connectionRunningTargets: Set<String> { pendingActionCoordinator.connectionRunningTargets }
-    public var connectionErrorMessage: String? { pendingActionCoordinator.connectionErrorMessage }
-
-    /// One answer to the operation `opID` names; `env` goes to the server and is kept nowhere.
-    public func respondToConnectionOperation(_ move: ConnectorOperationMove, env: [String: String]? = nil, opID: String) async {
-        await pendingActionCoordinator.respondToConnectionOperation(move, env: env, opID: opID)
-    }
-
-    /// TAL-1469: the chat's approval and question as the server holds them now, after one was answered elsewhere.
-    public func refreshPendingPrompts() async {
-        await pendingActionCoordinator.refreshPendingPrompts()
-    }
-
-    /// Back from an authorization link: the owner looks now, when the server offers that.
-    public func wakeConnectionOperation() async {
-        await pendingActionCoordinator.wakeConnectionOperation()
-    }
-
-    /// Closes a settled operation's result.
-    public func dismissConnectionOperation(opID: String) {
-        pendingActionCoordinator.dismissConnectionOperation(opID: opID)
-    }
     public private(set) var currentGoal: SubmittedGoal?
     public private(set) var isSubmittingGoal = false
     private(set) var goalErrorMessage: String?
@@ -881,8 +809,8 @@ public final class ChatViewModel {
     private let cacheGeneration: Int
     public let client: APIClient
     private let streamCoordinator: ChatStreamCoordinator
-    private let pendingActionCoordinator: ChatPendingActionCoordinator
-    private let attachmentCoordinator: ChatAttachmentCoordinator
+    public let pendingActionCoordinator: ChatPendingActionCoordinator
+    public let attachmentCoordinator: ChatAttachmentCoordinator
     private let btwStreamClient: SSEStreamingClient
     private let liveActivityManager: any AgentLiveActivityManaging
     // A reply spoken by the on-device voice, as playable audio (TAL-1619). Injectable so tests
@@ -1364,8 +1292,6 @@ extension ChatViewModel {
     /// Nil once the background card's polling has stopped, so a test sees that nothing polls again.
     var backgroundPollTaskForTesting: Task<Void, Never>? { backgroundPollTask }
 
-    var isPollingConnectionOperationForTesting: Bool { pendingActionCoordinator.connectionPollingTaskForTesting != nil }
-
     var initialTranscriptPrefetchForTesting: Task<SessionResponse, Error>? { initialTranscriptPrefetch?.task }
 #endif
 
@@ -1546,14 +1472,10 @@ extension ChatViewModel {
         isSingleProfileMode = state.isSingleProfileMode
     }
 
-    public func refreshApprovalBypassState() async {
-        await pendingActionCoordinator.refreshApprovalBypassState()
-    }
-
     /// A chat open's composer controls (TAL-839): the configuration, then `afterConfiguration` (restored draft
     /// settings, which need it), alongside the approval bypass state, which needs neither.
     public func loadComposerStartup(afterConfiguration: () async -> Void = {}) async {
-        async let approvalBypassState: Void = refreshApprovalBypassState()
+        async let approvalBypassState: Void = pendingActionCoordinator.refreshApprovalBypassState()
         await loadComposerConfiguration()
         await afterConfiguration()
         await approvalBypassState
@@ -2212,66 +2134,13 @@ extension ChatViewModel {
             && composerConfigurationInteractionGeneration == expectedInteractionGeneration
     }
 
-    /// Saves and uploads a freshly staged file into the pending strip. Returns
-    /// nil unless both the durable draft copy and server upload succeed.
-    @discardableResult
-    public func uploadAttachment(data: Data, filename: String, previewData: Data? = nil) async -> PendingAttachment? {
-        await attachmentCoordinator.uploadAttachment(
-            data: data,
-            filename: filename,
-            previewData: previewData
-        )
-    }
-
     public var attachmentStagingContext: String { "\(mediaGeneration)|\(attachmentContextID)" }
-
-    @discardableResult
-    public func stageAttachment(data: Data, filename: String, previewData: Data? = nil) async -> PendingAttachment? {
-        await attachmentCoordinator.stageAttachment(data: data, filename: filename, previewData: previewData)
-    }
-
-    public func uploadStagedAttachments(ids: [UUID]? = nil) async { await attachmentCoordinator.uploadStagedAttachments(ids: ids) }
-    public func retryAttachment(id: UUID) async {
-        await attachmentCoordinator.retryPendingAttachment(id: id)
-    }
-
-    /// Re-uploads a restored draft attachment from its durable local copy,
-    /// preserving the draft record's identity. Failure returns nil; a staged
-    /// failed row owns its retry, while an unstaged record stays in the restore ledger.
-    @discardableResult
-    public func reuploadDraftAttachment(_ draftAttachment: ChatDraftAttachment, data: Data) async -> PendingAttachment? {
-        await attachmentCoordinator.reuploadDraftAttachment(data: data, draftAttachment: draftAttachment)
-    }
-
-    func clearPendingAttachments() {
-        attachmentCoordinator.clearPendingAttachments()
-    }
-
-    public func removePendingAttachment(id: UUID) {
-        attachmentCoordinator.removePendingAttachment(id: id)
-    }
-
-    public func setUploadAttachmentError(_ message: String?) {
-        attachmentCoordinator.setUploadAttachmentError(message)
-    }
-
-    public func attachmentImageData(path: String) async -> Data? {
-        await attachmentCoordinator.attachmentImageData(path: path)
-    }
 
     public func attachmentRawData(path: String) async -> Data? {
         if let note = pendingVoiceDraft, path == note.id || path == note.uploadedAttachment?.path {
             return try? await attachmentCoordinator.localData(named: note.file)
         }
         return await attachmentCoordinator.attachmentRawData(path: path)
-    }
-
-    public func transcriptMediaThumbnailData(for reference: TranscriptMediaReference) async -> Data? {
-        await attachmentCoordinator.transcriptMediaThumbnailData(for: reference)
-    }
-
-    public func transcriptMediaData(for reference: TranscriptMediaReference) async -> Data? {
-        await attachmentCoordinator.transcriptMediaData(for: reference)
     }
 
     public func loadMessages(
@@ -3622,12 +3491,12 @@ extension ChatViewModel {
         guard !isSubmittingMessage else { return ChatSendOutcome(didStart: false) }
         guard pendingVoiceDraft == nil else {
             let error = VoiceNotePreparationError(String(localized: "Retry or remove the unsent voice note before recording another."))
-            setUploadAttachmentError(error.localizedDescription)
+            attachmentCoordinator.setUploadAttachmentError(error.localizedDescription)
             return ChatSendOutcome(didStart: false, error: error)
         }
         guard !isViewingCachedData, sessionID != nil || waitForSession != nil, !audioData.isEmpty else { return ChatSendOutcome(didStart: false) }
         guard audioData.count <= PendingAttachment.maximumUploadBytes else {
-            setUploadAttachmentError(PendingAttachment.uploadTooLargeMessage(filename: filename))
+            attachmentCoordinator.setUploadAttachmentError(PendingAttachment.uploadTooLargeMessage(filename: filename))
             return ChatSendOutcome(didStart: false)
         }
         isSendingVoiceNote = true
@@ -3655,7 +3524,7 @@ extension ChatViewModel {
             }
             return await prepareAndSendVoiceNote(modelContext: modelContext, onRunStarted: onRunStarted)
         } catch {
-            setUploadAttachmentError(error.localizedDescription)
+            attachmentCoordinator.setUploadAttachmentError(error.localizedDescription)
             return ChatSendOutcome(didStart: false, error: error)
         }
     }
@@ -3699,7 +3568,7 @@ extension ChatViewModel {
         }
         let generation = mediaGeneration
         let isCurrent = { self.pendingVoiceDraft?.id == note.id && self.attachmentContextID == note.context && self.mediaGeneration == generation && !Task.isCancelled }
-        setUploadAttachmentError(nil)
+        attachmentCoordinator.setUploadAttachmentError(nil)
         sendErrorMessage = nil
         lastError = nil
         setVoicePhase(.preparing, id: note.id)
@@ -3726,7 +3595,7 @@ extension ChatViewModel {
             }
             if note.uploadedAttachment == nil {
                 guard let attachment = await attachmentCoordinator.uploadStandaloneAttachment(data: data, filename: note.filename) else {
-                    throw VoiceNotePreparationError(uploadAttachmentErrorMessage ?? String(localized: "Upload failed."))
+                    throw VoiceNotePreparationError(attachmentCoordinator.uploadAttachmentErrorMessage ?? String(localized: "Upload failed."))
                 }
                 guard isCurrent() else { return ChatSendOutcome(didStart: false) }
                 note.uploadedAttachment = MessageAttachment(name: attachment.name, path: attachment.path, mime: attachment.mime, size: attachment.size, isImage: attachment.isImage)
@@ -3766,7 +3635,7 @@ extension ChatViewModel {
         } catch {
             guard isCurrent() else { return ChatSendOutcome(didStart: false) }
             lastError = error
-            setUploadAttachmentError(error.localizedDescription)
+            attachmentCoordinator.setUploadAttachmentError(error.localizedDescription)
             setVoicePhase(.failed(error.localizedDescription), id: note.id)
             return ChatSendOutcome(didStart: false, error: error)
         }
@@ -6461,7 +6330,7 @@ extension ChatViewModel {
         return snapshot.activeStreamLastEventID
     }
 
-    private func removeActiveStreamSnapshot(streamID: String?) {
+    public func streamCoordinatorRemoveSnapshot(streamID: String?) {
         guard let sessionID,
               let streamID
         else { return }
@@ -6471,21 +6340,6 @@ extension ChatViewModel {
             sessionID: sessionID,
             streamID: streamID
         )
-    }
-
-    @discardableResult
-    public func respondToApproval(_ choice: ApprovalChoice) async -> Bool {
-        await pendingActionCoordinator.respondToApproval(choice)
-    }
-
-    @discardableResult
-    public func skipApprovalsForCurrentSession() async -> Bool {
-        await pendingActionCoordinator.skipApprovalsForCurrentSession()
-    }
-
-    @discardableResult
-    public func disableApprovalBypassForCurrentSession() async -> Bool {
-        await pendingActionCoordinator.disableApprovalBypassForCurrentSession()
     }
 
     public func loadToolsetsCatalog(query: String = "") async throws -> ToolsetsCatalog {
@@ -6542,19 +6396,6 @@ extension ChatViewModel {
         }
         toolsetsWriteTask = task
         return await task.value.saved
-    }
-
-    func applyApprovalUpdate(_ update: ApprovalPendingResponse, sessionID: String) {
-        pendingActionCoordinator.applyApprovalUpdate(update, sessionID: sessionID)
-    }
-
-    @discardableResult
-    public func respondToClarification(_ responseText: String) async -> Bool {
-        await pendingActionCoordinator.respondToClarification(responseText)
-    }
-
-    func applyClarificationUpdate(_ update: ClarificationPendingResponse, sessionID: String) {
-        pendingActionCoordinator.applyClarificationUpdate(update, sessionID: sessionID)
     }
 
     private func startBtwStream(streamID: String, question: String) {
@@ -6763,7 +6604,7 @@ extension ChatViewModel {
     }
 
     @discardableResult
-    private func appendInterimAssistant(_ payload: InterimAssistantStreamEvent) -> Bool {
+    public func streamCoordinatorAppendInterimAssistant(_ payload: InterimAssistantStreamEvent) -> Bool {
         guard payload.alreadyStreamed != true else { return false }
 
         let text = payload.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -6987,7 +6828,7 @@ extension ChatViewModel {
     }
 
     @discardableResult
-    private func appendReasoning(_ payload: ReasoningStreamEvent) -> Bool {
+    public func streamCoordinatorAppendReasoning(_ payload: ReasoningStreamEvent) -> Bool {
         let titlesChanged = !payload.titles.isEmpty && payload.titles != pendingReasoningTitles
         if !payload.titles.isEmpty {
             pendingReasoningTitles = payload.titles
@@ -7033,7 +6874,7 @@ extension ChatViewModel {
     }
 
     @discardableResult
-    private func appendToolCall(_ payload: ToolStreamEvent) -> Bool {
+    public func streamCoordinatorAppendToolCall(_ payload: ToolStreamEvent) -> Bool {
         flushPendingStreamingContent()
         pendingReasoningTitles = []
 
@@ -7070,7 +6911,7 @@ extension ChatViewModel {
     }
 
     @discardableResult
-    private func updateToolProgress(_ payload: ToolStreamEvent) -> Bool {
+    public func streamCoordinatorUpdateToolProgress(_ payload: ToolStreamEvent) -> Bool {
         guard let stableID = payload.stableID else { return false }
         if let index = liveToolCallCompletionIndex(for: payload) {
             return liveAssistantActivity.updateTool(at: index) { call in
@@ -7113,7 +6954,7 @@ extension ChatViewModel {
     }
 
     @discardableResult
-    private func completeToolCall(_ payload: ToolStreamEvent) -> Bool {
+    public func streamCoordinatorCompleteToolCall(_ payload: ToolStreamEvent) -> Bool {
         companionFocus.complete(payload.focusPath, callID: payload.stableID, editDiff: payload.editDiff)
         let messageID = ensureStreamingAssistantMessage()
         if toolCallAnchorMessageID == nil {
@@ -7356,7 +7197,6 @@ extension ChatViewModel {
         return (queuedSlashMessages.remove(at: index), index)
     }
 
-
     /// TAL-441: the server reported a steer whose request failed, so it owns the message; the queued copy goes.
     @discardableResult
     private func dropQueuedCopy(ofSteer id: String) -> Bool {
@@ -7404,7 +7244,7 @@ extension ChatViewModel {
     }
 
     @discardableResult
-    private func updateTitle(_ payload: TitleStreamEvent) -> Bool {
+    public func streamCoordinatorUpdateTitle(_ payload: TitleStreamEvent) -> Bool {
         if let payloadSessionID = payload.sessionId, payloadSessionID != sessionID {
             return false
         }
@@ -7414,7 +7254,7 @@ extension ChatViewModel {
         return true
     }
 
-    private func refreshCompletedResponseTitleIfNeeded() {
+    public func streamCoordinatorRefreshCompletedResponseTitleIfNeeded() {
         guard !isRefreshingCompletedResponseTitle else { return }
         guard let sessionID else { return }
 
@@ -7784,16 +7624,8 @@ extension ChatViewModel: ChatStreamCoordinatorDelegate {
         restoreActiveStreamSnapshotIfAvailable(streamID: streamID)
     }
 
-    public func streamCoordinatorRemoveSnapshot(streamID: String?) {
-        removeActiveStreamSnapshot(streamID: streamID)
-    }
-
     public func streamCoordinatorDrainQueuedSlashMessageIfIdle() {
         drainQueuedSlashMessageIfIdle()
-    }
-
-    public func streamCoordinatorRefreshCompletedResponseTitleIfNeeded() {
-        refreshCompletedResponseTitleIfNeeded()
     }
 
     public func streamCoordinatorDidCompleteCurrentResponse(needsTranscriptRefresh: Bool, outcome: ResponseCompletionOutcome) {
@@ -7836,36 +7668,6 @@ extension ChatViewModel: ChatStreamCoordinatorDelegate {
     @discardableResult
     public func streamCoordinatorAppendToken(_ text: String) -> Bool {
         appendAssistantToken(text)
-    }
-
-    @discardableResult
-    public func streamCoordinatorAppendInterimAssistant(_ payload: InterimAssistantStreamEvent) -> Bool {
-        appendInterimAssistant(payload)
-    }
-
-    @discardableResult
-    public func streamCoordinatorAppendReasoning(_ payload: ReasoningStreamEvent) -> Bool {
-        appendReasoning(payload)
-    }
-
-    @discardableResult
-    public func streamCoordinatorAppendToolCall(_ payload: ToolStreamEvent) -> Bool {
-        appendToolCall(payload)
-    }
-
-    @discardableResult
-    public func streamCoordinatorUpdateToolProgress(_ payload: ToolStreamEvent) -> Bool {
-        updateToolProgress(payload)
-    }
-
-    @discardableResult
-    public func streamCoordinatorCompleteToolCall(_ payload: ToolStreamEvent) -> Bool {
-        completeToolCall(payload)
-    }
-
-    @discardableResult
-    public func streamCoordinatorUpdateTitle(_ payload: TitleStreamEvent) -> Bool {
-        updateTitle(payload)
     }
 
     public func streamCoordinatorApplySettledSession(_ session: SessionDetail) {
@@ -7953,12 +7755,12 @@ extension ChatViewModel: ChatStreamCoordinatorDelegate {
 
     public func streamCoordinatorApplyApprovalUpdate(_ update: ApprovalPendingResponse) {
         guard let sessionID else { return }
-        applyApprovalUpdate(update, sessionID: sessionID)
+        pendingActionCoordinator.applyApprovalUpdate(update, sessionID: sessionID)
     }
 
     public func streamCoordinatorApplyClarificationUpdate(_ update: ClarificationPendingResponse) {
         guard let sessionID else { return }
-        applyClarificationUpdate(update, sessionID: sessionID)
+        pendingActionCoordinator.applyClarificationUpdate(update, sessionID: sessionID)
     }
 
     public func streamCoordinatorApplyConnectionOperation(_ view: ConnectorOperationView) {
@@ -8092,7 +7894,7 @@ extension ChatViewModel: TalkConversation {
         return sendErrorMessage
     }
 
-    public var talkNeedsAttention: Bool { approvalPrompt != nil || clarificationPrompt != nil }
+    public var talkNeedsAttention: Bool { pendingActionCoordinator.approvalPrompt != nil || pendingActionCoordinator.clarificationPrompt != nil }
 
     public func playTalkAudio(_ player: any ListenAudioPlaying, onFinish: @escaping @MainActor () -> Void) -> Bool {
         stopListening()

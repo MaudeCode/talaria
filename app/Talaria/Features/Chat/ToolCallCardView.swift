@@ -50,29 +50,23 @@ struct ToolCallCardView: View {
 
         VStack(alignment: .leading, spacing: isExpanded ? 8 : 0) {
             if isOnPage {
-                header
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(Self.accessibilityText(for: toolCall, detail: statusDisplay.accessibilityDetailText))
+                TranscriptDisclosureRow(
+                    isExpanded: .constant(true), isInteractive: false, showsChevron: false,
+                    accessibilityLabel: Self.accessibilityText(for: toolCall, detail: statusDisplay.accessibilityDetailText),
+                    identifier: "tool-call"
+                ) { headerLabel } trailing: { headerStatus }
                     .accessibilityAddTraits(.isHeader)
             } else {
                 HStack(spacing: 4) {
-                    Button {
-                        if let companionPresentation {
-                            companionPresentation.show(toolCall)
-                            return
-                        }
-                        chatDisclosureToggled()
-                        withAnimation(ChatMotion.disclosure(reduceMotion: reduceMotion)) {
-                            userToggledExpansion = !isExpanded
-                        }
-                    } label: {
-                        header
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(Self.accessibilityText(for: toolCall, detail: statusDisplay.accessibilityDetailText))
+                    TranscriptDisclosureRow(
+                        isExpanded: Binding(get: { isExpanded }, set: { userToggledExpansion = $0 }),
+                        showsChevron: hasExpandableContent && !isShownBeside,
+                        accessibilityLabel: Self.accessibilityText(for: toolCall, detail: statusDisplay.accessibilityDetailText),
+                        hint: opensBeside ? String(localized: "Double tap to show details beside the chat.") : nil,
+                        identifier: "tool-call",
+                        tap: companionPresentation.map { presentation in { presentation.show(toolCall) } }
+                    ) { headerLabel } trailing: { headerStatus }
                     .accessibilityValue(isShownBeside ? String(localized: "Shown beside") : "")
-                    .accessibilityHint(opensBeside ? "Double tap to show details beside the chat."
-                                       : isExpanded ? "Double tap to collapse details." : "Double tap to expand details.")
 
                     if toolCall.screenAction, let openScreen {
                         Button {
@@ -239,66 +233,60 @@ struct ToolCallCardView: View {
         }
     }
 
-    private var header: some View {
-        HStack(alignment: .center, spacing: 8) {
-            ToolActivityIcon(name: statusIcon, logoURL: toolCall.isError == true ? nil : toolCall.app?.logoURL)
-                .foregroundStyle(statusColor)
-                .frame(width: 16, height: 16)
+    /// The call's icon, title and edit counts; the disclosure row lays them out with `headerStatus` and its chevron.
+    @ViewBuilder
+    private var headerLabel: some View {
+        ToolActivityIcon(name: statusIcon, logoURL: toolCall.isError == true ? nil : toolCall.app?.logoURL)
+            .foregroundStyle(statusColor)
+            .frame(width: 16, height: 16)
 
-            VStack(alignment: .leading, spacing: 2) {
-                titleLine
-                if let progress = ToolCallStatusDisplay(toolCall: toolCall).progressText {
-                    Text(progress)
-                        .font(AppFont.caption())
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            // TAL-2335: the title line measures against the whole row, so an outcome's 55% is of the row, not a split share.
-            .layoutPriority(1)
-
-            // TAL-448: a file edit's added and removed line counts, beside its label.
-            if let editDiff = toolCall.editDiff {
-                DiffCountsLabel(additions: editDiff.added, deletions: editDiff.removed)
-                    .fixedSize()
-            }
-
-            Spacer(minLength: 6)
-
-            // TAL-372: a delegation row shows its subagents' progress, updated in place as they finish.
-            if let background = toolCall.background {
-                Text(Self.backgroundSummary(background))
-                    .font(.caption)
+        VStack(alignment: .leading, spacing: 2) {
+            titleLine
+            if let progress = ToolCallStatusDisplay(toolCall: toolCall).progressText {
+                Text(progress)
+                    .font(AppFont.caption())
                     .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-
-            // TAL-2340: a running call's time so far, from the server's start; it leaves when the call ends.
-            if ToolCallStatusDisplay.runningElapsed(for: toolCall, now: .now) != nil {
-                TimelineView(.periodic(from: .now, by: 1)) { context in
-                    Text(ToolCallStatusDisplay.runningElapsed(for: toolCall, now: context.date) ?? "")
-                        .font(.caption)
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .fixedSize()
-                        .accessibilityHidden(true)
-                }
-            }
-
-            if isShownBeside {
-                Image(systemName: "sidebar.trailing")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.tint)
-            } else if hasExpandableContent, !isOnPage {
-                Image(systemName: "chevron.right")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .frame(minHeight: 44)
-        .contentShape(Rectangle())
+        // TAL-2335: the title line measures against the whole row, so an outcome's 55% is of the row, not a split share.
+        .layoutPriority(1)
+
+        // TAL-448: a file edit's added and removed line counts, beside its label.
+        if let editDiff = toolCall.editDiff {
+            DiffCountsLabel(additions: editDiff.added, deletions: editDiff.removed)
+                .fixedSize()
+        }
+    }
+
+    @ViewBuilder
+    private var headerStatus: some View {
+        // TAL-372: a delegation row shows its subagents' progress, updated in place as they finish.
+        if let background = toolCall.background {
+            Text(Self.backgroundSummary(background))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+        }
+
+        // TAL-2340: a running call's time so far, from the server's start; it leaves when the call ends.
+        if ToolCallStatusDisplay.runningElapsed(for: toolCall, now: .now) != nil {
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                Text(ToolCallStatusDisplay.runningElapsed(for: toolCall, now: context.date) ?? "")
+                    .font(.caption)
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .fixedSize()
+                    .accessibilityHidden(true)
+            }
+        }
+
+        if isShownBeside {
+            Image(systemName: "sidebar.trailing")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.tint)
+        }
     }
 
     /// The row's spoken label: what the call did, its status, a file edit's counts, and a delegation's progress.

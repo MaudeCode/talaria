@@ -13,7 +13,6 @@ struct ReasoningBlockView: View {
 
     @Environment(\.chatShowsReasoning) private var showsReasoning
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.chatDisclosureToggled) private var chatDisclosureToggled
     @AppStorage(ChatTranscriptDisplaySettings.thinkingCardsStartExpandedKey) private var startsExpanded = false
     @ChatRetainedState("reasoning-expansion") private var userToggledExpansion: Bool? = nil
 
@@ -36,41 +35,26 @@ struct ReasoningBlockView: View {
     var body: some View {
         if showsReasoning, let trimmedText {
             VStack(alignment: .leading, spacing: isExpanded ? 6 : 0) {
-                Button {
-                    chatDisclosureToggled()
-                    withAnimation(ChatMotion.disclosure(reduceMotion: reduceMotion)) {
-                        userToggledExpansion = !isExpanded
-                    }
-                } label: {
-                    HStack(spacing: 8) {
-                        Image("LucideBrain")
-                            .resizable()
-                            .scaledToFit()
-                            .foregroundStyle(.secondary)
-                            .frame(width: 16, height: 16)
+                TranscriptDisclosureRow(
+                    isExpanded: Binding(get: { isExpanded }, set: { userToggledExpansion = $0 }),
+                    accessibilityLabel: ReasoningTitleRotation.accessibilityLabel(titles: normalizedTitles, isActive: isActive),
+                    identifier: "reasoning-block"
+                ) {
+                    Image("LucideBrain")
+                        .resizable()
+                        .scaledToFit()
+                        .foregroundStyle(.secondary)
+                        .frame(width: 16, height: 16)
 
-                        RotatingActivityTitle(
-                            fallback: ReasoningTitleRotation.fallbackTitle(isActive: isActive),
-                            titles: normalizedTitles,
-                            isActive: isActive
-                        )
-                            .font(AppFont.callout())
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-
-                        Spacer(minLength: 4)
-
-                        Image(systemName: "chevron.right")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                            .rotationEffect(.degrees(isExpanded ? 90 : 0))
-                    }
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
+                    RotatingActivityTitle(
+                        fallback: ReasoningTitleRotation.fallbackTitle(isActive: isActive),
+                        titles: normalizedTitles,
+                        isActive: isActive
+                    )
+                        .font(AppFont.callout())
+                        .lineLimit(1)
+                        .truncationMode(.tail)
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(ReasoningTitleRotation.accessibilityLabel(titles: normalizedTitles, isActive: isActive))
-                .accessibilityHint(isExpanded ? "Double tap to collapse details." : "Double tap to expand details.")
 
                 if isExpanded {
                     MarkdownRenderer(content: trimmedText)
