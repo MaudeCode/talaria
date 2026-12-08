@@ -345,6 +345,7 @@ describe('sign-in destination at a subpath mount', () => {
     ['nested partial', '/a/tasks', '/a/b/', '/a/b/a/tasks'],
     ['root mount', '/tasks', '/', '/tasks'],
     ['no mount', '/tasks', undefined, '/tasks'],
+    ['off-origin at root', 'https://evil.example/', undefined, '/'],
     ['own next key', '/x?next=/y', undefined, '/x?next=/y'],
     ['own next key after a query', '/admin?action=foo&next=/real/path', undefined, '/admin?action=foo&next=/real/path'],
   ])('%s: %s at %s → %s', async (_case, next, mount, expected) => {

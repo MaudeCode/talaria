@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ReactElement } from 'react'
-import { act, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 
@@ -283,6 +283,12 @@ it('renders and saves only the server-provided speed tiers (TAL-788)', async () 
   expect((await screen.findAllByRole('option')).map((o) => o.textContent)).toEqual(['Standard', 'Fast', 'Ultrafast'])
   await userEvent.click(screen.getByRole('option', { name: 'Ultrafast' }))
   expect(setDefaultModel).toHaveBeenCalledWith('gpt-6-astra', 'openai-codex', { service_tier: 'ultrafast' })
+  // A model the server offers no tiers for has no Speed control.
+  cleanup()
+  vi.mocked(fetchAuxiliaryModels).mockResolvedValue({ main: { model: 'gpt-6-astra', provider: 'openai-codex', service_tier: 'priority', supported_speed_tiers: [] }, tasks: [] })
+  await renderSection(<ModelsSection />)
+  expect(await screen.findByRole('button', { name: 'Change model' })).toBeVisible()
+  expect(screen.queryByRole('combobox', { name: 'Speed' })).toBeNull()
 })
 
 it('shows a chosen speed and default model at once, sending the shown model with the speed (TAL-1179)', async () => {

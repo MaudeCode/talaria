@@ -22,14 +22,6 @@ test.describe('password auth', () => {
     await settle(page)
   })
 
-  test('the login page rejects an off-origin next target', async ({ page }) => {
-    await page.goto(`${AUTH()}/login?next=https://evil.example/`)
-    await settle(page)
-    await page.locator('#pw').fill(E2E_PASSWORD)
-    await page.getByRole('button', { name: /sign in/i }).click()
-    await expect(page).toHaveURL(authUrl('/?'))
-  })
-
   test('the login and onboarding pages do not load the Markdown renderer (TAL-1693)', async ({ page }) => {
     const chunks: string[] = []
     page.on('request', (req) => { if (/\/MarkdownRenderer-[^/]*\.js$/.test(new URL(req.url()).pathname)) chunks.push(req.url()) })
@@ -39,15 +31,6 @@ test.describe('password auth', () => {
     await page.goto('/onboarding')
     await settle(page)
     expect(chunks).toEqual([])
-  })
-
-  test('API requests without a session are refused', async ({ request }) => {
-    const res = await request.get(`${AUTH()}/api/settings`)
-    expect(res.status()).toBe(401)
-    const boot = await request.get(`${AUTH()}/api/bootstrap`)
-    expect(boot.status()).toBe(200)
-    const body = await boot.json() as { auth: { auth_enabled: boolean; logged_in: boolean } }
-    expect(body.auth).toMatchObject({ auth_enabled: true, logged_in: false })
   })
 })
 

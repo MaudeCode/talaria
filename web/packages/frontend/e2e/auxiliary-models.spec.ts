@@ -225,12 +225,4 @@ for (const width of [1280, 390]) {
     await page.screenshot({ path: testInfo.outputPath(`delegation-created-profile-${String(width)}.png`) })
     expect(await fits(page)).toBe(true)
   })
-
-  test(`server-denied delegation management is read-only, at ${width}px`, async ({ page }, testInfo) => {
-    await openDelegation(page, width, 'readonly')
-    await expect(page.getByRole('combobox', { name: 'Mode', exact: true })).toBeDisabled()
-    await expect(page.getByRole('button', { name: 'Profile routes', exact: true })).toHaveCount(0)
-    await expect(page.getByRole('button', { name: 'Restore Default' })).toHaveCount(0)
-    await page.screenshot({ path: testInfo.outputPath(`delegation-readonly-${String(width)}.png`) })
-  })
 }

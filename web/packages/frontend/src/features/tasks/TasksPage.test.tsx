@@ -98,7 +98,7 @@ describe('TasksPage', () => {
     vi.mocked(api.fetchCronBlueprints).mockResolvedValue({ blueprints: [] })
     vi.mocked(api.fetchCronStatus).mockResolvedValue({ running: {} })
     vi.mocked(api.fetchCronHistory).mockResolvedValue({ job_id: 'x', runs, total: 73, offset: 0 })
-    vi.mocked(api.fetchCronRun).mockReset().mockResolvedValue({ content: '# Not markdown\n| literal |', snippet: 'literal', response: '# Not markdown\n| literal |', usage: { input_tokens: 1000, output_tokens: 50 } })
+    vi.mocked(api.fetchCronRun).mockReset().mockResolvedValue({ content: '# Cron run\n**Model:** front-matter-model\n\n## Response\n# Not markdown\n| literal |', snippet: 'literal', response: '# Not markdown\n| literal |', usage: { input_tokens: 1000, output_tokens: 50 } })
     vi.mocked(api.cronAction).mockReset().mockResolvedValue({ ok: true, job: full })
     vi.mocked(api.fetchCronDeliveryOptions).mockResolvedValue({ platforms: [{ value: 'local', label: 'Local' }, { value: 'telegram', label: 'Telegram' }] })
     vi.mocked(api.fetchSkills).mockResolvedValue({ skills: [{ name: 'inbox' }], total: 1, categories: [], profile: 'default' })
@@ -617,6 +617,8 @@ describe('TasksPage', () => {
     await waitFor(() => expect(api.fetchCronRun).toHaveBeenCalledWith('ab12cd34ef56', runs[1]!.filename))
     // Agent output renders as markdown: the heading becomes an element, not literal text.
     expect(await within(panel).findByRole('heading', { name: 'Not markdown' })).toBeVisible()
+    // The panel shows the server-extracted `response`, never the raw `content` front matter (TAL-599).
+    expect(panel).not.toHaveTextContent('front-matter-model')
     // Clicking the open row again collapses the panel; the edge tab reopens it.
     await userEvent.click(within(history).getAllByRole('cell')[4]!)
     expect(document.documentElement.dataset.workspacePanel).toBe('closed')
