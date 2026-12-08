@@ -49,7 +49,7 @@ describe('request-scoped session gate reads', () => {
       expect(preliminary.filter((r) => key(r) === kind), kind).toHaveLength(1)
     }
     // Fresh checks at the lock, delete dispatch and each of the three Agent evictions stay outside the memo.
-    expect(requests().filter((r) => r.op === 'sources')).toHaveLength(6)
+    expect(requests().filter((r) => r.op === 'session' && r.read === 'stateDbSessionSources')).toHaveLength(6)
     expect(sidecar.calls.filter((c) => c.method === 'state_db.delete_cli_session')).toHaveLength(1)
   })
 
@@ -64,7 +64,7 @@ describe('request-scoped session gate reads', () => {
     })
     if (action === 'rename') await service.rename('cli-2', 'Renamed CLI')
     else await service[action]('cli-2', true)
-    expect(preliminary.filter((r) => r.op === 'sources')).toHaveLength(1)
+    expect(preliminary.filter((r) => r.op === 'session' && r.read === 'stateDbSessionSources')).toHaveLength(1)
     expect(preliminary.filter((r) => r.op === 'rowBatches')).toHaveLength(1)
     const db = openStateDb(join(server!.state, 'state.db'))
     try { db.exec("UPDATE sessions SET source = 'subagent' WHERE id = 'cli-2'") } finally { db.close() }
@@ -76,8 +76,8 @@ describe('request-scoped session gate reads', () => {
     const calls = vi.spyOn(Worker.prototype, 'postMessage')
     await expect(server!.deps.sessions.delete('cli-2')).rejects.toMatchObject({ status: 400 })
     const requests = calls.mock.calls.map(([r]) => r as StateDbWorkerRequest)
-    expect(requests.filter((r) => r.op === 'sources')).toHaveLength(1)
-    expect(requests.filter((r) => r.op === 'existing')).toHaveLength(1)
+    expect(requests.filter((r) => r.op === 'session' && r.read === 'stateDbSessionSources')).toHaveLength(1)
+    expect(requests.filter((r) => r.op === 'session' && r.read === 'agentSessionRowsExisting')).toHaveLength(1)
   })
 })
 

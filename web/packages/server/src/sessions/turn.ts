@@ -58,7 +58,6 @@ import { displayName } from '../providers/catalog.js'
 import { grantLiveMedia } from '../workspace/media.js'
 import { AudioTagStream } from './audio-tags.js'
 
-export const CHAT_LOCK_WAIT_SECONDS = 2
 const IMAGE_MODE_TIMEOUT_MS = 15_000
 /** TAL-397: streamed text reports the live meter at most this often (seconds); a counter change reports at once. */
 const METERING_INTERVAL_S = 1

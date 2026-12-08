@@ -212,7 +212,7 @@ describe('admission authority queue isolation (TAL-1437)', () => {
       await s.deps.turns.finished(String(body.stream_id))
       const records = s.logs.filter((line) => line.includes('\"event\":\"chat_start_timing\"')).map((line) => JSON.parse(line.slice(line.indexOf('{'))) as Json)
       const terminal = records.find((record) => record.stage === 'terminal' && record.session_key === timingKey('authority-web'))!
-      expect((terminal.state_db_reads as Record<string, { count: number }>)['authority.sources']!.count).toBeGreaterThan(0)
+      expect((terminal.state_db_reads as Record<string, { count: number }>)['authority.stateDbSessionSources']!.count).toBeGreaterThan(0)
       expect(JSON.stringify(terminal)).not.toMatch(/authority-web|hello/)
     } finally { hold.release(); try { await Promise.all([listing, response]) } finally { hold.restore() } }
   })
@@ -282,7 +282,7 @@ describe('admission authority queue isolation (TAL-1437)', () => {
       expect(reads['session.stateDbSessionRead']).toMatchObject({ count: 1, queue_wait_ms: expect.any(Number) as unknown, execution_ms: expect.any(Number) as unknown })
       expect(reads['session.stateDbSessionMessages']!.queue_wait_ms).toBeGreaterThan(0)
       expect(reads['session.stateDbSessionRead']!.execution_ms).toBeGreaterThan(0)
-      expect(other.snapshot().state_db_reads).toEqual({ 'authority.sources': { count: 1, queue_wait_ms: expect.any(Number) as unknown, execution_ms: expect.any(Number) as unknown } })
+      expect(other.snapshot().state_db_reads).toEqual({ 'authority.stateDbSessionSources': { count: 1, queue_wait_ms: expect.any(Number) as unknown, execution_ms: expect.any(Number) as unknown } })
       expect(JSON.stringify(reads)).not.toMatch(/authority-web|state\.db|hello/)
     } finally { hold.release(); try { await Promise.all([transcript, queued, independent]) } finally { hold.restore() } }
   })
@@ -337,7 +337,7 @@ describe('sidebar probe lane isolation (TAL-1189)', () => {
     let cleanup = (): void => undefined
     calls.mockImplementation(function (this: Worker, value, transferList) {
       const request = value as StateDbWorkerRequest
-      const matches = phase === 'cron admissions' ? request.op === 'session' && request.read === 'stateDbCronJobIds' : request.op === phase
+      const matches = request.op === 'session' && request.read === { sources: 'stateDbSessionSources', existing: 'agentSessionRowsExisting', 'cron admissions': 'stateDbCronJobIds' }[phase]
       if (!heldRequest && matches) {
         heldRequest = true
         const onReply = (reply: StateDbWorkerReply): void => { if (reply.id === request.id) completed() }

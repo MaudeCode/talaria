@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { agentSessionRowsExisting, cheapChangeFingerprint, countConversationRounds, insightsSessionRows, latestCronSessionInfo, readImportableAgentSessionRows, stateDbCompressionLineage, stateDbCronJobIds, stateDbHasSession, stateDbSessionHasMessages, stateDbLineageReport, stateDbLocalTarget, stateDbSessionRow, stateDbSessionSources, stateDbSessionRead, stateDbStorage, stateDbTailToolContent, stateDbWebDiagnosticIds, stopStateDbWorker } from './state-db.js'
+import { agentSessionRowsExisting, cheapChangeFingerprint, countConversationRounds, insightsSessionRows, latestCronSessionInfo, readImportableAgentSessionRows, stateDbCompressionLineage, stateDbCronJobIds, stateDbHasSession, stateDbSessionHasMessages, stateDbLineageReport, stateDbLocalTarget, stateDbSessionRow, stateDbSessionSources, stateDbSessionRead, stateDbTailToolContent, stateDbWebDiagnosticIds, stopStateDbWorker } from './state-db.js'
 
 const observed = vi.hoisted(() => ({ handles: [] as import('node:sqlite').DatabaseSync[], probes: [] as string[], executions: [] as string[], rowCounts: new Map<string, number>() }))
 vi.mock('node:sqlite', async (importOriginal) => {
@@ -123,7 +123,7 @@ describe('state.db handle and schema reuse', () => {
       () => readImportableAgentSessionRows(path), () => stateDbLocalTarget(path, 'cli-a'),
       () => stateDbSessionSources(path, ['cli-a']), () => stateDbSessionRead(path, 'cli-a'),
       () => stateDbCompressionLineage(path, 'cli-a'), () => stateDbLineageReport(path, 'cli-a'),
-      () => stateDbSessionRow(path, 'cli-a'), () => stateDbStorage(path),
+      () => stateDbSessionRow(path, 'cli-a'),
       () => stateDbHasSession(path, 'cli-a'), () => agentSessionRowsExisting(path, ['cli-a']),
       () => stateDbWebDiagnosticIds(path), () => countConversationRounds(path, 'cli-a'),
       () => stateDbTailToolContent(path, 'cli-a'), () => cheapChangeFingerprint(path),

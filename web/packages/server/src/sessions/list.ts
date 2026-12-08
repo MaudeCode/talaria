@@ -11,8 +11,8 @@ import { redactText } from '../redact.js'
 import { CONTEXT_USAGE_FIELDS, Session, contextUsage, sharePath, stripSidebarHeavyMetadata } from './session.js'
 import type { SessionStore } from './store.js'
 import { existsSync, readFileSync, statSync } from 'node:fs'
-import { AGENT_STORAGE_OK, CANONICAL_READ_ONLY_REASON, OWNERSHIP_UNAVAILABLE_REASON, isCliSessionRow as isStateDbCliRow, isCliSessionRowVisible, normalizeAgentSessionSource, type StateDbSessionSource } from './state-db.js'
-import { INTERACTIVE_SOURCES, MESSAGING_SOURCES, sourceKind, type SourceKind } from './source-kind.js'
+import { AGENT_STORAGE_OK, CANONICAL_READ_ONLY_REASON, OWNERSHIP_UNAVAILABLE_REASON, isCliSessionRow, isCliSessionRowVisible, LIST_CLI_ROW_RULES, normalizeAgentSessionSource, type StateDbSessionSource } from './state-db.js'
+import { MESSAGING_SOURCES, sourceKind, type SourceKind } from './source-kind.js'
 import { OUTSIDE_SOURCE_SETTING_KEYS, type AgentStorage, type SidebarGroup, type SidebarGroupKind } from '@maudecode/talaria-web-contracts'
 import { labelForModel } from '../providers/catalog.js'
 
@@ -331,27 +331,11 @@ export function withSidebarChildren(rows: Row[]): Row[] {
   return pruned.map((r) => ({ ...r, sidebar_children: children.get(str(r.session_id)) ?? [] }))
 }
 
-export function isCliSessionRow(row: Row): boolean {
-  const lower = (v: unknown) => str(v).trim().toLowerCase()
-  const source = lower(row.session_source)
-  const sourceTag = lower(row.source_tag)
-  const rawSource = lower(row.raw_source)
-  const sourceName = lower(row.source)
-  const sourceLabel = lower(row.source_label)
-  const all = new Set([source, sourceTag, rawSource, sourceName, sourceLabel])
-  if (all.has('webui')) return false
-  const nonCli = new Set([...MESSAGING_SOURCES, 'messaging', 'cron', 'webhook', 'kanban', 'tool', 'api', 'api_server', 'subagent'])
-  for (const v of all) if (v && nonCli.has(v)) return false
-  if (source === 'cli') return true
-  if (source === 'external_agent' || source === 'external-agent') return true
-  return [sourceTag, rawSource, sourceName, sourceLabel].some((v) => INTERACTIVE_SOURCES.has(v))
-}
-
 function isCliSessionForSettings(row: Row): boolean {
   // TAL-310: never count or filter as CLI a row the wire files under another kind.
   const kind = sourceKind(row)
   if (kind !== 'cli' && kind !== 'claude_code') return false
-  if (isCliSessionRow(row)) return true
+  if (isCliSessionRow(row, LIST_CLI_ROW_RULES)) return true
   if (!row.is_cli_session) return false
   const source = str(row.source).trim().toLowerCase()
   if (MESSAGING_SOURCES.has(source) || source === 'messaging') return false
@@ -638,7 +622,7 @@ export const CLI_IDENTITY_FIELDS = ['user_id', 'chat_id', 'chat_type', 'thread_i
 
 /** Python `_merge_cli_sidebar_metadata`: state.db truth for drifting metadata, UI-owned archived/pinned kept. */
 export function mergeCliSidebarMetadata(ui: Row, meta: Row): Row {
-  const merged: Row = { ...ui, is_cli_session: isStateDbCliRow(meta) }
+  const merged: Row = { ...ui, is_cli_session: isCliSessionRow(meta) }
   for (const key of ['source_tag', 'raw_source', 'session_source', 'source_label', ...CLI_IDENTITY_FIELDS, 'parent_session_id', 'end_reason', 'actual_message_count', '_lineage_root_id', '_lineage_tip_id', '_compression_segment_count']) {
     const value = first(meta[key])
     if (value) merged[key] = value
@@ -833,7 +817,7 @@ export interface ListPayload {
 
 /** Python `_build_session_list_cache_payload`; of its orphaned-sidecar prunes only the imported one (#3238) applies. */
 export async function buildSessionListPayload(store: SessionStore, params: ListParams): Promise<ListPayload> {
-  let webuiSessions: Row[] = (params.webuiRows ?? (await allSessions(store, { sidebarMetadataOnly: true }))).map((r) => ({ ...r, is_cli_session: isCliSessionRow(r) }))
+  let webuiSessions: Row[] = (params.webuiRows ?? (await allSessions(store, { sidebarMetadataOnly: true }))).map((r) => ({ ...r, is_cli_session: isCliSessionRow(r, LIST_CLI_ROW_RULES) }))
   const orphans = await params.pruneOrphanedImports?.(webuiSessions)
   if (orphans?.size) webuiSessions = webuiSessions.filter((r) => !orphans.has(str(r.session_id)))
   // Before the state.db overlay below replaces the sidecar's own source fields, which the WebUI-born exception reads.
@@ -851,7 +835,7 @@ export async function buildSessionListPayload(store: SessionStore, params: ListP
       for (const key of ['source_tag', 'raw_source', 'session_source', 'source_label']) if (meta[key]) s[key] = meta[key]
       return s
     })
-    webuiSessions = webuiSessions.map((r) => ({ ...r, is_cli_session: isCliSessionRow(r) }))
+    webuiSessions = webuiSessions.map((r) => ({ ...r, is_cli_session: isCliSessionRow(r, LIST_CLI_ROW_RULES) }))
     // A copy with messages is never judged stricter than its own state.db row: dropping a legacy Desktop history's copy,
     // which counts no user turns, would let the bare row stand in without its project.
     const ownRowVisible = (s: Row): boolean => {
