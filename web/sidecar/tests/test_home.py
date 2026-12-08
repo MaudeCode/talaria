@@ -70,6 +70,10 @@ def scope_calls(monkeypatch):
     terminal.reset_terminal_scope = lambda token: calls.append(("reset-terminal", token))
     terminal.TerminalPolicyUnavailable = Unavailable
     terminal.TerminalPolicyRefusal = Refusal
+    constants = types.ModuleType("hermes_constants")
+    constants.set_hermes_home_override = lambda home: calls.append(("home", Path(home))) or "home-token"
+    constants.reset_hermes_home_override = lambda token: calls.append(("reset-home", token))
+    monkeypatch.setitem(sys.modules, "hermes_constants", constants)
     monkeypatch.setattr(home_module, "_recover_processes", lambda home: None)
     monkeypatch.setattr(home_module, "_SCOPE_CACHE", {})
     monkeypatch.setitem(sys.modules, "agent", agent)
@@ -89,13 +93,13 @@ def test_named_profile_runs_under_its_own_secrets_with_multiplex_semantics(tmp_p
     monkeypatch.setenv("OPENAI_API_KEY", "sk-root-from-startup-dotenv")
     monkeypatch.setenv("TERMINAL_ENV", "local")
     with home_module.scoped_home(named):
-        assert os.environ["HERMES_HOME"] == str(named)
+        assert ("home", named) in scope_calls
         assert ("scope", {"OPENAI_API_KEY": "sk-work"}) in scope_calls
         assert ("activate", True) in scope_calls
         assert ("hydrate", named) in scope_calls
         # Its terminal policy comes from its own files only, never the launch env.
         assert scope_calls[-1] == ("terminal", named, None)
-    assert scope_calls[-2:] == [("reset-terminal", "terminal-token"), ("reset-scope", "scope-token")]
+    assert scope_calls[-3:] == [("reset-terminal", "terminal-token"), ("reset-scope", "scope-token"), ("reset-home", "home-token")]
 
 
 def test_root_profile_keeps_single_profile_semantics(tmp_path, monkeypatch, scope_calls) -> None:
@@ -147,7 +151,7 @@ def test_named_profile_fails_closed_without_a_secret_scope(tmp_path, monkeypatch
     assert excinfo.value.data["condition"] == "agent_incompatible"
     # The root profile still runs (its credentials are the process's own).
     with home_module.scoped_home(root):
-        assert os.environ["HERMES_HOME"] == str(root)
+        assert ("home", root) in scope_calls
 
 
 def test_named_profile_fails_closed_without_a_terminal_scope(tmp_path, monkeypatch, scope_calls) -> None:
@@ -160,10 +164,10 @@ def test_named_profile_fails_closed_without_a_terminal_scope(tmp_path, monkeypat
         with home_module.scoped_home(named):
             pytest.fail("a named profile must not run on the launch terminal backend")
     assert excinfo.value.data["condition"] == "agent_incompatible"
-    assert scope_calls[-1] == ("reset-scope", "scope-token")
+    assert scope_calls[-2:] == [("reset-scope", "scope-token"), ("reset-home", "home-token")]
     # The root profile still runs (its terminal policy is the process's own).
     with home_module.scoped_home(root):
-        assert os.environ["HERMES_HOME"] == str(root)
+        assert ("home", root) in scope_calls
 
 
 @pytest.fixture

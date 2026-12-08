@@ -29,26 +29,26 @@ def _claim_stdout():
 
 
 def _apply_resource_limits() -> None:
-    """Cap glibc malloc arenas and raise the open-file soft limit, as the Agent's own servers do (Agent 0.22.6+).
+    """Cap glibc malloc arenas and raise the open-file soft limit, as the Agent's own servers do.
 
     glibc never unmaps an arena, so this must run before the first worker thread exists. The helpers
-    read the profile config themselves, are no-ops off Linux/glibc, and must never stop startup;
-    older Agents have no ``hermes_cli.resource_limits`` at all. On glibc it then warns once about an
-    operator arena setting glibc may not have applied (see ``_suspicious_arena_settings``).
+    read the profile config themselves, are no-ops off Linux/glibc, and must never stop startup; a
+    sidecar started without an Agent skips them. On glibc it then warns once about an operator arena
+    setting glibc may not have applied (see ``_suspicious_arena_settings``).
     """
     try:
         from hermes_cli import resource_limits
     except Exception:
         return
     log = logging.getLogger("talaria_sidecar")
-    for name in ("apply_malloc_arena_max", "apply_nofile_soft_limit"):
+    for apply in (resource_limits.apply_malloc_arena_max, resource_limits.apply_nofile_soft_limit):
         try:
-            getattr(resource_limits, name)()
+            apply()
         except Exception:
-            log.debug("%s failed", name, exc_info=True)
+            log.debug("%s failed", apply.__name__, exc_info=True)
     try:
         suspicious = _suspicious_arena_settings(os.environ) if resource_limits.glibc_malloc() is not None else []
-    except Exception:  # older Agents have no glibc_malloc: keep their startup unchanged
+    except Exception:  # a failed detection keeps startup unchanged
         suspicious = []
     if suspicious:
         log.warning("malloc arena setting needs review: %s; glibc may have left this process without an arena cap", ", ".join(suspicious))

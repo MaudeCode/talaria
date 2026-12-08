@@ -178,17 +178,6 @@ def elevenlabs_key(tts_tool) -> str:
                  if (value := tts_tool._resolve_provider_key(name, 'elevenlabs'))), '')
 
 
-def _voices_module():
-    """The Agent's ElevenLabs voice search (v0.23.4+), or ``None`` when this Agent has none."""
-    try:
-        from tools import tts_elevenlabs_voices
-    except ModuleNotFoundError as error:
-        if error.name not in ('tools', 'tools.tts_elevenlabs_voices'):
-            raise
-        return None
-    return tts_elevenlabs_voices if callable(getattr(tts_elevenlabs_voices, 'search_voices', None)) else None
-
-
 def _provider_labels(tts_tool, config: dict) -> dict:
     """Every engine this profile can speak with, labelled by the Agent: Edge, the built-ins, then configured commands."""
     try:
@@ -222,7 +211,7 @@ def voice() -> dict:
             'key_env': key_env, 'key_set': key_set,
             'voice_id': str(eleven.get('voice_id') or '').strip() or None,
             'model_id': str(eleven.get('model_id') or '').strip() or None,
-            'voice_search_available': provider == 'elevenlabs' and key_set and _voices_module() is not None}
+            'voice_search_available': provider == 'elevenlabs' and key_set}
 
 
 def _voice_row(row: dict) -> dict | None:
@@ -247,11 +236,10 @@ def voices(find: dict) -> dict:
     key = elevenlabs_key(tts_tool)
     if not key:
         raise RpcError('Set the ElevenLabs API key to search voices', condition='voice_search_unconfigured')
-    module = _voices_module()
-    if module is None:
-        raise RpcError('This Agent cannot search ElevenLabs voices', condition='voice_search_unavailable')
+    from tools import tts_elevenlabs_voices
+
     try:
-        result = json.loads(module.search_voices(find, config, key))
+        result = json.loads(tts_elevenlabs_voices.search_voices(find, config, key))
     except (TypeError, ValueError) as error:
         raise RpcError('ElevenLabs voice search returned an unreadable page', condition='voice_search_failed') from error
     if not isinstance(result, dict) or result.get('success') is not True:

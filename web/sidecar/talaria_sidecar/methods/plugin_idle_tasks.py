@@ -20,10 +20,8 @@ _TEXT_LIMIT = 300
 
 
 def _agent():
-    try:
-        from hermes_cli import plugins_idle_tasks
-    except ImportError:
-        return None
+    from hermes_cli import plugins_idle_tasks
+
     return plugins_idle_tasks
 
 
@@ -81,8 +79,6 @@ def _registered(native) -> list | None:
 
 def idle_tasks() -> dict:
     native = _agent()
-    if native is None:
-        return {"supported": False, "tasks": []}
     registered = _registered(native)  # first: a plugin's own redaction patterns mask its task results
     masked = registered is not None
     rows = [row for _path, state in native.iter_state_files() if (row := _row(native, state, seeded=True, masked=masked))["plugin"] and row["task"]]
@@ -99,8 +95,6 @@ def set_paused(key: str, task: str, paused) -> dict:
     if not key or not task or not isinstance(paused, bool):
         raise InvalidParams("plugins.idle_task_set_paused requires key, task and boolean paused")
     native = _agent()
-    if native is None:
-        raise RpcError("This Hermes Agent has no plugin idle tasks", condition="idle_tasks_unsupported")
     masked = _registered(native) is not None
     path = next((path for path, state in native.iter_state_files(key) if state.get("task") == task), None)
     if path is None:

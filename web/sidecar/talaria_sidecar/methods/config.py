@@ -24,7 +24,6 @@ from pathlib import Path
 from ..errors import InvalidParams, RpcError
 from ..home import profile_home_param, scoped_home
 from ..rpc import CallContext
-from ..runtime import moved_agent_module
 
 log = logging.getLogger("talaria_sidecar.config")
 
@@ -426,18 +425,16 @@ def env_write(home: Path, updates, *, dry_run: bool = False) -> dict:
         changes[key] = value
     from hermes_cli import config as agent_config
 
-    # Agent v0.23.6 stopped re-exporting its mask guard from config.
-    mask_module = moved_agent_module("hermes_cli.config_credential_values", "hermes_cli.config")
-    refuse_mask = getattr(importlib.import_module(mask_module), "refuse_redacted_env_value", None)
+    from hermes_cli.config_credential_values import refuse_redacted_env_value
     with scoped_home(home):
         for key, value in changes.items():
             # The Agent's .env write lock: a package-managed install or an administrator-managed key.
             refusal = agent_config.env_write_refusal(key, "remove" if value is None else "set")
             if refusal:
                 raise RpcError(refusal, condition="env_write_refused")
-            if value is not None and refuse_mask is not None:
+            if value is not None:
                 try:
-                    refuse_mask(key, value)
+                    refuse_redacted_env_value(key, value)
                 except ValueError as exc:
                     raise RpcError(str(exc), condition="env_write_refused") from exc
         if dry_run:  # a caller that must refuse before its own first write

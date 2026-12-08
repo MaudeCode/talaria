@@ -198,10 +198,7 @@ _CACHE_WINDOWS = r"""
 import json, sqlite3, sys
 from dataclasses import asdict, replace
 from types import SimpleNamespace
-try:
-    import agent.prompt_cache_clock as clock
-except ImportError:  # an Agent before v0.23.2 has no window
-    clock = None
+import agent.prompt_cache_clock as clock
 from talaria_sidecar.context_detail import project
 from talaria_sidecar.methods.chat import _usage
 
@@ -229,48 +226,47 @@ def read(window, now):
     clock.time.time = lambda: now  # the Agent's helpers read the shared time module
     return project({'categories': [{'id': 'conversation', 'tokens': 1}], 'prompt_cache': window}).get('prompt_cache')
 
-out = {'older': project({'categories': [{'id': 'conversation', 'tokens': 1}]}).get('prompt_cache'), 'native': clock is not None}
-if clock is not None:
-    anthropic = lambda: agent('anthropic', 'https://api.anthropic.com', 'claude-sonnet-4-6', 'anthropic_messages')
-    window = lambda a: asdict(clock.cache_window(a))
-    live = turn(anthropic(), marked('1h'), write(t1h=4096), 1000.0)
-    proven = window(live)
-    out['proven'] = [read(proven, now) for now in (1000.0, 4600.0)]
-    declared = turn(anthropic(), marked('5m'), {'input_tokens': 5, 'output_tokens': 1, 'cache_creation_input_tokens': 4096}, 1000.0)
-    out['declared'] = read(window(declared), 1100.0)
-    # A session saved before the clock existed: restored from its newest assistant row with no response evidence.
-    restored = anthropic()
-    restored._session_db = SimpleNamespace(get_prompt_cache_clock=lambda sid: {'clock': None, 'last_assistant_at': 1000.0, 'generation': 0},
-                                           prompt_cache_generation=lambda sid: 0)
-    out['assumed'] = [read(window(restored), now) for now in (1000.0, 4601.0)]
-    out['mixed'] = read(window(turn(anthropic(), marked('1h'), write(t5=2000, t1h=4000), 1000.0)), 1400.0)
-    unobserved = anthropic()
-    clock.time.time = lambda: 1000.0
-    clock.record_unobserved_cache_response(unobserved, SimpleNamespace(cache_read_tokens=4096, cache_write_tokens=0), reason='codex_app_server')
-    out['unobserved'] = read(window(unobserved), 1000.0)
-    moved = turn(anthropic(), marked('1h'), write(t1h=4096), 1000.0)
-    moved.model = 'claude-opus-4-6'
-    out['route_changed'] = read(window(moved), 1000.0)
-    compressed = turn(anthropic(), marked('1h'), write(t1h=4096), 1000.0)
-    compressed.context_compressor.compression_count = 1
-    out['compacted'] = read(window(compressed), 1000.0)
-    out['has_live_cache'] = hasattr(clock, 'prompt_cache_warm_until')
-    # A native warmer can renew a populated prefix between turns. Use the Agent's clock to fold that touch.
-    turn(live, marked('1h'), write(t1h=4096), 1050.0)
-    out['live_cache'] = [_usage(a).get('prompt_cache_warm_until') for a in (live, moved, compressed, unobserved)]
-    class Broken:
-        def prompt_cache_generation(self, session_id):
-            raise sqlite3.OperationalError('synthetic storage failure')
-    saved = clock.event_to_json(replace(turn(anthropic(), marked('1h'), write(t1h=4096), 1000.0)._prompt_cache_clock, generation=0))
-    out['storage'] = read(clock.stored_cache_window(saved, session_id='s1', generation=clock.current_generation(Broken(), 's1')), 1000.0)
-    out['invalid'] = [read(raw, 1000.0) for raw in ('warm', {'confidence': 'proven', 'estimated_until': 'later'},
-                      {'confidence': 'proven', 'guaranteed_until': float('inf'), 'estimated_until': 4600.0}, {'confidence': 'certain', 'estimated_until': 4600.0}, {'confidence': ['proven'], 'estimated_until': 4600.0})]
-    out['missing'] = read({'confidence': 'declared'}, 1000.0)
-    out['odd_reason'] = read({'confidence': 'unknown', 'reason': ['compacted']}, 1000.0)
-    out['odd_tier'] = read({**proven, 'tier': ['1h'], 'coverage': {'1h': 4600.0, '7d': 9e9, '5m': 'soon'}}, 1000.0)
-    # A known window with only a guarantee (a local endpoint on Agent v0.23.3+): warm before it, unknown after.
-    out['guarantee_only'] = [read({'confidence': 'declared', 'guaranteed_until': 2800.0, 'tier': '30m'}, now) for now in (1000.0, 2800.0)]
-    out['saved'] = saved
+out = {'older': project({'categories': [{'id': 'conversation', 'tokens': 1}]}).get('prompt_cache')}
+anthropic = lambda: agent('anthropic', 'https://api.anthropic.com', 'claude-sonnet-4-6', 'anthropic_messages')
+window = lambda a: asdict(clock.cache_window(a))
+live = turn(anthropic(), marked('1h'), write(t1h=4096), 1000.0)
+proven = window(live)
+out['proven'] = [read(proven, now) for now in (1000.0, 4600.0)]
+declared = turn(anthropic(), marked('5m'), {'input_tokens': 5, 'output_tokens': 1, 'cache_creation_input_tokens': 4096}, 1000.0)
+out['declared'] = read(window(declared), 1100.0)
+# A session saved before the clock existed: restored from its newest assistant row with no response evidence.
+restored = anthropic()
+restored._session_db = SimpleNamespace(get_prompt_cache_clock=lambda sid: {'clock': None, 'last_assistant_at': 1000.0, 'generation': 0},
+                                       prompt_cache_generation=lambda sid: 0)
+out['assumed'] = [read(window(restored), now) for now in (1000.0, 4601.0)]
+out['mixed'] = read(window(turn(anthropic(), marked('1h'), write(t5=2000, t1h=4000), 1000.0)), 1400.0)
+unobserved = anthropic()
+clock.time.time = lambda: 1000.0
+clock.record_unobserved_cache_response(unobserved, SimpleNamespace(cache_read_tokens=4096, cache_write_tokens=0), reason='codex_app_server')
+out['unobserved'] = read(window(unobserved), 1000.0)
+moved = turn(anthropic(), marked('1h'), write(t1h=4096), 1000.0)
+moved.model = 'claude-opus-4-6'
+out['route_changed'] = read(window(moved), 1000.0)
+compressed = turn(anthropic(), marked('1h'), write(t1h=4096), 1000.0)
+compressed.context_compressor.compression_count = 1
+out['compacted'] = read(window(compressed), 1000.0)
+out['has_live_cache'] = hasattr(clock, 'prompt_cache_warm_until')  # agent-shim: prompt-cache-warm-until (v0.23.6+)
+# A native warmer can renew a populated prefix between turns. Use the Agent's clock to fold that touch.
+turn(live, marked('1h'), write(t1h=4096), 1050.0)
+out['live_cache'] = [_usage(a).get('prompt_cache_warm_until') for a in (live, moved, compressed, unobserved)]
+class Broken:
+    def prompt_cache_generation(self, session_id):
+        raise sqlite3.OperationalError('synthetic storage failure')
+saved = clock.event_to_json(replace(turn(anthropic(), marked('1h'), write(t1h=4096), 1000.0)._prompt_cache_clock, generation=0))
+out['storage'] = read(clock.stored_cache_window(saved, session_id='s1', generation=clock.current_generation(Broken(), 's1')), 1000.0)
+out['invalid'] = [read(raw, 1000.0) for raw in ('warm', {'confidence': 'proven', 'estimated_until': 'later'},
+                  {'confidence': 'proven', 'guaranteed_until': float('inf'), 'estimated_until': 4600.0}, {'confidence': 'certain', 'estimated_until': 4600.0}, {'confidence': ['proven'], 'estimated_until': 4600.0})]
+out['missing'] = read({'confidence': 'declared'}, 1000.0)
+out['odd_reason'] = read({'confidence': 'unknown', 'reason': ['compacted']}, 1000.0)
+out['odd_tier'] = read({**proven, 'tier': ['1h'], 'coverage': {'1h': 4600.0, '7d': 9e9, '5m': 'soon'}}, 1000.0)
+# A known window with only a guarantee (a local endpoint on Agent v0.23.3+): warm before it, unknown after.
+out['guarantee_only'] = [read({'confidence': 'declared', 'guaranteed_until': 2800.0, 'tier': '30m'}, now) for now in (1000.0, 2800.0)]
+out['saved'] = saved
 print(json.dumps(out))
 """
 
@@ -287,8 +283,6 @@ def _native_cache_windows(hermes_home) -> dict:
 def test_context_detail_projects_the_agents_prompt_cache_window(hermes_home):
     windows = _native_cache_windows(hermes_home)
     assert windows['older'] is None, 'no window from the Agent is absence, never a guess'
-    if not windows['native']:
-        return  # an Agent before v0.23.2: absence above is the whole contract
     warm, cold = windows['proven']
     assert warm == {'state': 'warm', 'confidence': 'proven', 'reason': None, 'tier': '1h', 'guaranteed_until': 4600.0, 'estimated_until': 4600.0,
                     'remaining_seconds': 3600.0, 'coverage': [{'tier': '1h', 'until': 4600.0}]}

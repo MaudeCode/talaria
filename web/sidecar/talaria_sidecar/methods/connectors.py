@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import contextvars
 import hashlib
-import inspect
 import json
 import logging
 import threading
@@ -122,10 +121,8 @@ def catalog() -> dict:
     client = _portal()
     if _authenticated(client):
         rows = client.catalog().connectors
-    elif callable(public_catalog := getattr(client, "public_catalog", None)):
-        rows = public_catalog().connectors
     else:
-        raise RpcError("Sign in to Nous Portal to use connectors.", condition="connectors_sign_in")
+        rows = client.public_catalog().connectors
     return {"connectors": [row.model_dump(mode="json") for row in rows]}
 
 
@@ -347,16 +344,15 @@ def connect(home: Path, connector: str, *, account_id: str | None = None) -> dic
     from tools.connectors.contract import TargetState
     from tools.connectors.run import reissue
 
-    # The gateway attributes each link to who asked; the Agent names its Connectors page ``desktop_page`` (v0.22.0).
-    page = {"initiator": "desktop_page"} if "initiator" in inspect.signature(account.find_or_start_operation).parameters else {}
-    start = account.find_or_start_operation([connector], action="connect", profile_home=str(home), **page)
+    # The gateway attributes each link to who asked; the Agent names its Connectors page ``desktop_page``.
+    start = account.find_or_start_operation([connector], action="connect", profile_home=str(home), initiator="desktop_page")
     _remember(home, start.operation)
     _operation(home, start.operation.op_id)
     if not start.started:
         target = start.operation.target(connector)
         if target is not None and target.state in (TargetState.failed, TargetState.expired) and getattr(start.operation, "_talaria_nous_client", None) is not None:
             return respond(home, start.operation.op_id, "retry", connector, {})
-        if target is not None and target.state in (TargetState.failed, TargetState.expired) and reissue(start.operation, [connector], **page):
+        if target is not None and target.state in (TargetState.failed, TargetState.expired) and reissue(start.operation, [connector], initiator="desktop_page"):
             raise RpcError("This connection cannot be started again.", condition="operation_refused")
         return operation_view(start.operation)
     if account.wait_for_prepare(start) and start.failed:

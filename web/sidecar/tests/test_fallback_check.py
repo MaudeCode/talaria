@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import pathlib
 
-from conftest import AGENT_DIR, SidecarProcess, load_schema, requires_agent, validate
+from conftest import SidecarProcess, load_schema, requires_agent, validate
 
 ROOT_CONFIG = {
     "providers": {"lab": {"base_url": "https://lab.invalid/v1", "api_key": "sk-synthetic-lab-key-0123456789"}},
@@ -61,9 +61,6 @@ def test_static_verdicts_follow_each_profile_chain_and_leave_the_pool_untouched(
     (plain / "config.yaml").write_text(json.dumps({"model": {"provider": "openrouter", "default": "vendor/main"}}))
     sidecar = SidecarProcess(root)
     try:
-        if not (AGENT_DIR / "hermes_cli" / "fallback_check.py").exists():
-            assert _check(sidecar, root) == {"available": False, "entries": []}
-            return
         for _ in range(2):  # a second read would see any rotation or count the first one saved
             assert _verdicts(sidecar, root) == [
                 ("openrouter", "vendor/pooled-model", True, True, True, ""),

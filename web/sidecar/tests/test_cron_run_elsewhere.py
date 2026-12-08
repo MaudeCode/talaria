@@ -1,7 +1,4 @@
-"""TAL-2735: a profile a plugin runs elsewhere (the Agent's host-only marker, 0.23.4+) is never run by Web's Run now.
-
-An Agent without the marker module has no such policy and runs the task as before; each test takes its expectation from
-the Agent it loaded."""
+"""TAL-2735: a profile a plugin runs elsewhere (the Agent's host-only marker) is never run by Web's Run now."""
 
 from __future__ import annotations
 
@@ -11,8 +8,6 @@ import sqlite3
 import subprocess
 
 from conftest import AGENT_DIR, AGENT_PYTHON, SIDECAR_ROOT, SidecarProcess, isolated_env, requires_agent
-
-NATIVE_POLICY = AGENT_DIR is not None and (AGENT_DIR / "hermes_cli" / "profiles_run_elsewhere.py").is_file()
 
 
 def _marked_profile(tmp_path: pathlib.Path) -> pathlib.Path:
@@ -45,9 +40,6 @@ def test_run_now_refuses_a_profile_run_elsewhere_before_claiming_admitting_or_la
     reply, _ = handshaken.call("cron.run", {**params, "job_id": job["id"]})
 
     stored = handshaken.result("cron.get", {**params, "job_id": job["id"]})["job"]
-    if not NATIVE_POLICY:
-        assert "error" not in reply and launched.exists(), reply
-        return
     assert reply.get("error", {}).get("data", {}).get("condition") == "cron_not_runnable", reply
     assert "fixture-sandbox" in reply["error"]["message"], reply
     # Refused before the claim, the attempt row or the worker: nothing ran and the record is untouched.
@@ -80,9 +72,6 @@ def test_a_worker_for_a_profile_marked_after_admission_launches_nothing(tmp_path
                              env=isolated_env(tmp_path / "host", PYTHONPATH=f"{SIDECAR_ROOT}:{AGENT_DIR}"))
         assert run.returncode == 0, run.stdout + run.stderr
         outcomes[mode] = json.loads(run.stdout.splitlines()[-1])
-    if not NATIVE_POLICY:
-        assert outcomes == {mode: {"result": ["ok", [True, "", "ran", None]], "launched": ["job-1"]} for mode in outcomes}, outcomes
-        return
     fresh, recovering = outcomes["fresh"], outcomes["recovering"]
     # A fresh fire definitely did not run: it settles as a failed run carrying the Agent's refusal.
     assert fresh["launched"] == [] and fresh["result"][0] == "ok" and fresh["result"][1][0] is False, fresh

@@ -210,27 +210,6 @@ with patch.object(catalog, 'fetch_live_catalog', side_effect=AssertionError('Imp
     config = (home / 'config.yaml').read_text()
     assert 'openbot_tools' in config and 'DECOY' not in config
     assert 'DECOY' not in json.dumps({k: v.decode(errors='replace') for k, v in snapshot(home).items()}), 'A decoy reached the profile'
-    # A reviewed importer without the Bot modules reports both sources unavailable.
-    older = next(sha for sha, files in reviewed.items() if 'grok_bot.py' not in files)
-    current = (plugin.parent / '.install-metadata.json').read_text()
-    shutil.move(plugin, home / 'reviewed-plugin')
-    shutil.copytree(Path(sys.argv[2]) / older, plugin)
-    (plugin.parent / '.install-metadata.json').write_text(current.replace(pin, older))
-    for name in [name for name in sys.modules if name.startswith('_talaria_reviewed_agent_importers')]:
-        del sys.modules[name]
-    before = snapshot(home)
-    with patch.object(catalog, 'load_catalog', return_value=[dataclasses.replace(entry, sha=older)]):
-        rows = {row['agent']: row for row in call('discover')['sources']}
-        assert not rows['grok-bot']['available'] and not rows['openbot']['available'], rows
-        assert rows['grok-bot']['detail'] and rows['cursor']['available']
-        assert call('preview', agent='grok-bot', export_text='{}')['status'] == 'unavailable'
-        assert call('preview', agent='openbot')['status'] == 'unavailable'
-    unchanged(before, 'An unavailable source changed the profile')
-    shutil.rmtree(plugin)
-    shutil.move(home / 'reviewed-plugin', plugin)
-    (plugin.parent / '.install-metadata.json').write_text(current)
-    for name in [name for name in sys.modules if name.startswith('_talaria_reviewed_agent_importers')]:
-        del sys.modules[name]
     (source / 'mcp.json').write_text('{"mcpServers":{"managed_probe":{"command":"never-run"}}}')
     managed_preview = call('preview', agent='cursor')
     assert managed_preview['can_apply'], managed_preview

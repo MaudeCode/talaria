@@ -55,6 +55,7 @@ async def _list(home, discovery) -> dict:
                 return _result("unsupported", "owner_capabilities")
             value = await client.rpc("bot_delivery.list")
     except GatewayRPCError as exc:
+        # agent-shim: owner-bot-delivery-list
         # An owner older than v0.23.3 has no such method; any other refusal (storage busy, restarting) is transient.
         if getattr(exc, "code", None) == _UNKNOWN_METHOD or str(exc) == "unknown_method":
             return _result("unsupported", "agent_unsupported")

@@ -1,4 +1,4 @@
-"""Talaria owns titles; modern Agents skip their auxiliary title call on every turn."""
+"""Talaria owns titles; the Agent skips its auxiliary title call on every turn."""
 
 from __future__ import annotations
 
@@ -34,59 +34,3 @@ def test_modern_agent_skips_title_calls_on_new_and_cached_turns(monkeypatch):
     assert title_calls == []
     assert turns == [("[Workspace::v1: /w]\nhello", "hello", "system")] * 2
     assert len(FakeAgent.instances) == 1
-
-
-def test_an_uninspectable_agent_keeps_existing_arguments(monkeypatch):
-    _patch(monkeypatch)
-    calls = []
-
-    class UninspectableAgent(FakeAgent):
-        def run_conversation(self, user_message, conversation_history, task_id, system_message=None):
-            calls.append((user_message, conversation_history, task_id, system_message))
-            return super().run_conversation()
-
-    UninspectableAgent.run_conversation.__signature__ = "unavailable"
-    monkeypatch.setattr(chat, "_agent_class", lambda: UninspectableAgent)
-    result = chat.start(Ctx(), {**_params("st-legacy"), "system_message": "system"})
-    assert result["status"] == "completed", result
-    assert calls == [("hi", [], "s1", "system")]
-
-
-def test_kwargs_only_agent_is_not_assumed_to_support_title_override(monkeypatch):
-    _patch(monkeypatch)
-    calls = []
-
-    class WrapperAgent(FakeAgent):
-        def run_conversation(self, **kwargs):
-            calls.append(kwargs)
-            return super().run_conversation(**kwargs)
-
-    monkeypatch.setattr(chat, "_agent_class", lambda: WrapperAgent)
-    assert chat.start(Ctx(), _params("st-wrapper"))["status"] == "completed"
-    assert calls == [{"user_message": "hi", "conversation_history": [], "task_id": "s1"}]
-
-
-def test_turn_signature_is_inspected_once_per_agent_class(monkeypatch):
-    _patch(monkeypatch)
-
-    class FirstAgent(FakeAgent):
-        pass
-
-    class SecondAgent(FakeAgent):
-        def run_conversation(self, **kwargs):
-            return super().run_conversation(**kwargs)
-
-    signature = chat.inspect.signature
-    inspected = []
-
-    def count_signature(target):
-        function = getattr(target, "__func__", target)
-        if function in (FirstAgent.run_conversation, SecondAgent.run_conversation):
-            inspected.append(function)
-        return signature(target)
-
-    monkeypatch.setattr(chat.inspect, "signature", count_signature)
-    for index, cls in enumerate((FirstAgent, FirstAgent, SecondAgent, SecondAgent)):
-        monkeypatch.setattr(chat, "_agent_class", lambda: cls)
-        assert chat.start(Ctx(), _params(f"st-inspect-{index}", f"s{index}"))["status"] == "completed"
-    assert inspected == [FirstAgent.run_conversation, SecondAgent.run_conversation]

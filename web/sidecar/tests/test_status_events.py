@@ -117,17 +117,13 @@ def test_pinned_stream_diagnostics_reach_warning_frames(pinned_stream_diag, monk
     agent = SimpleNamespace(
         provider="custom", base_url="https://provider.invalid/v1",
         _buffer_diagnostic_status=lines.append,
-        _buffer_status=lines.append,  # Supported Agents before diagnostic buffering.
         _touch_activity=lambda message: None,
     )
     for attempt in (1, 2):
         diagnostics.emit_stream_drop(agent, error=ConnectionError("stream closed"), attempt=attempt,
                                      max_attempts=3, mid_tool_call=mid_tool_call)
     assert len(lines) == 2
-    if hasattr(diagnostics, "connect_exhausted_notice"):
-        lines.append(diagnostics.connect_exhausted_notice(ConnectionError("stream closed"), attempts=3, base_url=agent.base_url))
-    else:
-        lines.append("❌ API failed after 1 retries: endpoint unavailable")
+    lines.append(diagnostics.connect_exhausted_notice(ConnectionError("stream closed"), attempts=3, base_url=agent.base_url))
 
     _stand_in_compaction_classifier(monkeypatch)
     _patch(monkeypatch)

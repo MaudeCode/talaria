@@ -119,10 +119,7 @@ def page(monkeypatch, tmp_path):
 
 
 @pytest.mark.parametrize("identity", ["absent", "opted_out", "expired", "signed_in", "portal_failure"])
-@pytest.mark.parametrize("public_catalog", [False, True])
-def test_page_reads_never_provision_or_write_auth(page, identity, public_catalog, caplog):
-    if not public_catalog:
-        delattr(page.client, "public_catalog")
+def test_page_reads_never_provision_or_write_auth(page, identity, caplog):
     if identity in {"expired", "signed_in", "portal_failure"}:
         page.tokens[page.home] = "synthetic-held-token"
     if identity == "expired":
@@ -146,7 +143,7 @@ def test_page_reads_never_provision_or_write_auth(page, identity, public_catalog
     assert "synthetic-secret" not in caplog.text
     assert list(page.home.iterdir()) == before
     if identity in {"absent", "opted_out"}:
-        assert page.calls == (["public_catalog"] * 3 if public_catalog else [])
+        assert page.calls == ["public_catalog"] * 3
 
 
 def test_refresh_adopts_external_identity_and_does_not_borrow_another_profile(page, tmp_path):

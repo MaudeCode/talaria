@@ -16,12 +16,8 @@ from unittest.mock import patch
 from talaria_sidecar.methods import delegation
 from talaria_sidecar.methods.config import read_config, write_config
 from talaria_sidecar.errors import InvalidParams, RpcError
-try:
-    from agent.delegation_provider import DelegationProvider
-    from agent.delegation_registry import register_provider
-except ImportError:
-    assert not delegation.registry({})['supported']
-    sys.exit(0)
+from agent.delegation_provider import DelegationProvider
+from agent.delegation_registry import register_provider
 
 home = Path(os.environ['HERMES_HOME'])
 home.mkdir(parents=True, exist_ok=True)
@@ -43,14 +39,6 @@ with patch.object(socket.socket, 'connect', side_effect=AssertionError('No netwo
     for name in ('missing_backend', 'unavailable_backend'):
         state = delegation.registry({'delegation': {'backend': name}})
         assert state['configured'] == name and state['effective'] is None and state['blocked_reason'], state
-    original_import = __import__
-    def old_import(name, *args, **kwargs):
-        if name == 'agent.delegation_backends':
-            raise ImportError('older Agent')
-        return original_import(name, *args, **kwargs)
-    with patch('builtins.__import__', side_effect=old_import):
-        assert not delegation.registry({})['supported']
-
     stored = {'options': [{'name': 'old', 'description': 'research', 'provider': 'openai', 'model': 'synthetic', 'api_key': 'private-synthetic', 'request_overrides': {'headers': {'Authorization': 'private-header'}}, 'label': 'old label', 'service_tier': 'normal'}, {'name': 'deleted', 'model': 'other'}], 'default': 'old'}
     block = delegation.clean_routes('model_map', {'options': [{'name': 'renamed', 'original_name': 'old', 'description': 'research', 'provider': 'openai', 'model': 'synthetic'}], 'default': 'renamed'}, stored)
     row = block['options'][0]
@@ -76,12 +64,10 @@ with patch.object(socket.socket, 'connect', side_effect=AssertionError('No netwo
         assert delegation.clean_routes('model_map', {'options': [{**form, **change, 'request_overrides': sent}]}, block)['options'][0]['request_overrides'] == sent
     # TAL-2059: a stored backend opt-in and a hand-written key survive a rename and a model edit; a key that is
     # neither core nor declared by the backend is refused.
-    declares = hasattr(DelegationProvider, 'route_keys')
-    if declares:
-        class Daybreak(Synthetic):
-            name = 'model_map'
-            route_keys = ('daybreak', 'note')
-        register_provider(Daybreak())
+    class Daybreak(Synthetic):
+        name = 'model_map'
+        route_keys = ('daybreak', 'note')
+    register_provider(Daybreak())
     extras = {'options': [{**stored['options'][0], 'daybreak': True, 'hand_written': {'kept': 1}}]}
     edited = {key: value for key, value in row.items() if key != 'api_key'}
     for change in ({'name': 'renamed', 'original_name': 'old'}, {'name': 'old', 'model': 'synthetic-2'}):
@@ -90,10 +76,9 @@ with patch.object(socket.socket, 'connect', side_effect=AssertionError('No netwo
         assert 'bogus' not in kept and 'flags' not in kept and 'original_name' not in kept, kept
     off = delegation.clean_routes('model_map', {'options': [{**edited, 'original_name': 'old', 'flags': {'daybreak': False}}]}, extras)['options'][0]
     on = delegation.clean_routes('model_map', {'options': [{**edited, 'flags': {'daybreak': True}}]}, {})['options'][0]
-    assert ('daybreak' in off, on.get('daybreak')) == ((False, True) if declares else (True, None)), (off, on)
-    if declares:
-        backend = next(b for b in delegation.registry({})['backends'] if b['name'] == 'model_map')
-        assert backend['route_keys'] == [{'name': 'daybreak', 'type': 'boolean'}, {'name': 'note', 'type': 'value'}], backend
+    assert ('daybreak' in off, on.get('daybreak')) == (False, True), (off, on)
+    backend = next(b for b in delegation.registry({})['backends'] if b['name'] == 'model_map')
+    assert backend['route_keys'] == [{'name': 'daybreak', 'type': 'boolean'}, {'name': 'note', 'type': 'value'}], backend
     created = delegation.clean_routes('model_map', {'options': [{**row, 'name': 'new'}, row], 'default': 'new'}, block)
     assert [item['name'] for item in created['options']] == ['new', 'renamed'] and created['default'] == 'new'
     assert delegation.clean_routes('model_map', {'options': [], 'default': None}, block) == {'options': []}
@@ -142,9 +127,8 @@ with patch.object(socket.socket, 'connect', side_effect=AssertionError('No netwo
         state = sidecar.result("aux.delegation", {"profile_home": str(hermes_home), "config": {"delegation": {"backend": "missing_backend"}}})
         assert state["configured"] == "missing_backend" and state["effective"] is None
         assert state["blocked_reason"]
-        if state["supported"]:
-            result = sidecar.result("aux.delegation_routes", {"profile_home": str(hermes_home), "backend": "model_map", "block": {"options": [], "default": None}, "current": {"options": [{"name": "removed"}]}})
-            assert result == {"block": {"options": []}}
-            assert sidecar.result("aux.delegation_backend", {"profile_home": str(hermes_home), "config_path": str(hermes_home / "config.yaml"), "backend": "default"}) == {"ok": True}
+        result = sidecar.result("aux.delegation_routes", {"profile_home": str(hermes_home), "backend": "model_map", "block": {"options": [], "default": None}, "current": {"options": [{"name": "removed"}]}})
+        assert result == {"block": {"options": []}}
+        assert sidecar.result("aux.delegation_backend", {"profile_home": str(hermes_home), "config_path": str(hermes_home / "config.yaml"), "backend": "default"}) == {"ok": True}
     finally:
         sidecar.close()

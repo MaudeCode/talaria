@@ -8,8 +8,6 @@ import json
 import pathlib
 
 from conftest import OneToolCallModel, SidecarProcess, requires_agent, serve_model
-from talaria_sidecar.methods import chat
-from test_chat_turn import Ctx, FakeAgent, _params, _patch
 
 
 class _ReadFile(OneToolCallModel):
@@ -65,20 +63,3 @@ def test_a_turn_loads_the_local_workspace_subdirectory_hint_and_a_workspace_chan
                 assert (marker in results[0]) is local, (turn, results[0])
         finally:
             proc.close()
-
-
-def test_an_agent_without_the_cwd_kwarg_is_built_as_before(monkeypatch, tmp_path: pathlib.Path) -> None:
-    """``_supported`` passes a constructor only the kwargs it declares: ``cwd`` would raise TypeError here."""
-    _patch(monkeypatch)
-
-    class NamedParameterAgent(FakeAgent):
-        def __init__(self, model=None, provider=None, base_url=None, api_key=None, platform=None, quiet_mode=None, enabled_toolsets=None,
-                     disabled_toolsets=None, session_id=None, stream_delta_callback=None, reasoning_callback=None, tool_progress_callback=None,
-                     clarify_callback=None):
-            super().__init__(model=model, session_id=session_id)
-
-    monkeypatch.setattr(chat, "_agent_class", lambda: NamedParameterAgent)
-    workspace = _project(tmp_path, "alpha", "ALPHA-AREA-RULE")
-    params = {**_params("st-no-cwd"), "profile_home": str(tmp_path), "workspace": str(workspace), "workspace_local": True}
-    assert chat.start(Ctx(), params)["status"] == "completed"
-    assert FakeAgent.instances[0].kwargs == {"model": "m", "session_id": "s1"}

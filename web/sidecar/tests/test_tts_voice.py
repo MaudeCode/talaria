@@ -60,14 +60,6 @@ def test_voice_view_reports_the_profile_voice_and_whether_its_key_resolves(agent
         'key_env': None, 'voice_id': None, 'model_id': None, 'voice_search_available': False}
 
 
-def test_an_agent_without_voice_search_reports_it_unavailable(agent, monkeypatch):
-    monkeypatch.setitem(sys.modules, 'tools.tts_elevenlabs_voices', None)
-    assert agent['call']('tts.voice')['voice_search_available'] is False
-    with pytest.raises(RpcError) as refused:
-        agent['call']('tts.voices', source='account')
-    assert refused.value.data['condition'] == 'voice_search_unavailable'
-
-
 def test_voice_search_passes_the_request_to_the_agent_and_returns_its_rows(agent):
     agent['page'] = {'success': True, 'next_page': '2', 'voices': [
         {'voice_id': 'v1', 'name': 'Rachel', 'description': 'Calm narrator', 'preview_url': 'https://cdn.example/v1.mp3'},

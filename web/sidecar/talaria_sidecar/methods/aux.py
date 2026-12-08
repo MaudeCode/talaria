@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import contextlib
 import contextvars
-import inspect
 import logging
 import threading
 import uuid
@@ -45,7 +44,7 @@ def _main_model_completion(messages: list, runtime: dict, *, task: str, ctx: Cal
     """Predecessor fallback: run the main model through ``AIAgent`` with no tools when no auxiliary client answers.
 
     The throwaway agent never touches long-term memory (the prompt is a raw git diff) and is always closed."""
-    from .chat import _agent_class, _supported, _require_data_use_support
+    from .chat import _agent_class, _require_data_use_support
 
     if _require_data_use_support(messages):
         # The string-only AIAgent fallback would discard the derived prompt's routing metadata.
@@ -60,10 +59,7 @@ def _main_model_completion(messages: list, runtime: dict, *, task: str, ctx: Cal
     for name in ("api_mode", "acp_command", "acp_args", "credential_pool"):
         if runtime.get(name) is not None:
             kwargs[name] = runtime[name]
-    for name in ("skip_memory", "skip_background_review"):
-        if _supported(AIAgent, name):
-            kwargs[name] = True
-    agent = AIAgent(**kwargs)
+    agent = AIAgent(**kwargs, skip_memory=True, skip_background_review=True)
     try:
         result = agent.run_conversation(user_message=user, system_message=system, conversation_history=[], task_id=kwargs["session_id"])
     finally:
@@ -138,10 +134,7 @@ def complete(task: str, messages: list, *, main_runtime: dict | None, max_tokens
         selected_provider, selected_model, base_url, api_key, api_mode = selected
         client, model = resolve_provider_client(selected_provider, model=selected_model, explicit_base_url=base_url, explicit_api_key=api_key, api_mode=api_mode, main_runtime=main_runtime)
     else:
-        try:
-            client, model = get_text_auxiliary_client(task, main_runtime=main_runtime)
-        except TypeError:
-            client, model = get_text_auxiliary_client(task)
+        client, model = get_text_auxiliary_client(task, main_runtime=main_runtime)
     if client is None or not model:
         if main_fallback and main_runtime and main_runtime.get("model"):
             return _main_model_completion(messages, main_runtime, task=task, ctx=ctx)
@@ -195,15 +188,6 @@ def _call_llm(task: str, ctx: CallContext, **kwargs):
     return outcome["response"]
 
 
-def _call_llm_streams() -> bool:
-    """Whether the Agent's ``call_llm`` streams with a caller's main runtime (older Agents cannot)."""
-    try:
-        from agent.auxiliary_client import call_llm
-    except ImportError:
-        return False
-    return {"stream", "main_runtime"} <= inspect.signature(call_llm).parameters.keys()
-
-
 def _privacy_request_kwargs(messages: list, *, provider, model, base_url, api_key) -> dict:
     """Pin a verifiable Agent-owned privacy route; streamed call_llm never takes its implicit provider fallback ladder."""
     from .chat import _require_data_use_support
@@ -217,16 +201,16 @@ def _privacy_request_kwargs(messages: list, *, provider, model, base_url, api_ke
         safe = not requires.difference({"no_training", "zero_retention"}) and policy.get("data_collection") == "deny" and ("zero_retention" not in requires or policy.get("zdr") is True)
     except Exception as exc:  # noqa: BLE001 - unknown policy fails before any provider dispatch
         raise RpcError("Cannot verify the auxiliary provider's connector privacy policy.", condition="data_policy_denied") from exc
-    if not safe or not provider or not base_url or not api_key or not _call_llm_streams():
+    if not safe or not provider or not base_url or not api_key:
         raise RpcError("The auxiliary provider cannot enforce connector privacy requirements.", condition="data_policy_denied")
     return {"provider": provider, "model": model, "base_url": str(base_url), "api_key": api_key, "extra_body": {"provider": policy}}
 
 
 def _aux_request(task: str, client, model: str, messages: list, *, main_runtime: dict | None, max_tokens: int | None, temperature: float | None, ctx: CallContext, selected_provider: str | None = None):
     """``(create(**stream), stream)`` for one auxiliary request. TAL-823: through the Agent's ``call_llm`` funnel (plugin
-    hooks, a custom provider's ``extra_body``, watchdogs, response unwrap, fallbacks) when it streams; else the raw
-    client. ``stream`` is False for a permit-limited task (its call must stay cancellable, see ``_call_llm``) and for
-    the Agent's Codex, Anthropic and Bedrock shims, which answer ``stream=True`` whole."""
+    hooks, a custom provider's ``extra_body``, watchdogs, response unwrap, fallbacks). ``stream`` is False for a
+    permit-limited task (its call must stay cancellable, see ``_call_llm``) and for the Agent's Codex, Anthropic and
+    Bedrock shims, which answer ``stream=True`` whole."""
     kwargs: dict = {"messages": messages}
     if max_tokens:
         kwargs["max_tokens"] = int(max_tokens)
@@ -239,9 +223,7 @@ def _aux_request(task: str, client, model: str, messages: list, *, main_runtime:
         route = _privacy_request_kwargs(messages, provider=getattr(client, "_hermes_aux_effective_provider", None) or selected_provider, model=model, base_url=getattr(client, "base_url", None), api_key=getattr(client, "api_key", None))
         return (lambda **_: _call_llm(task, ctx, **route, **kwargs, stream=True)), True
     stream = hasattr(client.chat.completions, "with_streaming_response")
-    if _call_llm_streams():
-        return (lambda **stream: _call_llm(task, ctx, main_runtime=main_runtime, **kwargs, **stream)), stream and not _permit_limited(task)
-    return (lambda **stream: client.chat.completions.create(model=model, **kwargs, **stream)), stream
+    return (lambda **stream: _call_llm(task, ctx, main_runtime=main_runtime, **kwargs, **stream)), stream and not _permit_limited(task)
 
 
 def _stream_completion(create, model: str, *, stream: bool, ctx: CallContext, retry_nonstream: bool = True) -> dict:
@@ -391,10 +373,7 @@ def register(registry) -> None:
             try:
                 from agent.auxiliary_client import get_text_auxiliary_client
 
-                try:
-                    client, model = get_text_auxiliary_client(task, main_runtime=resolve_main_runtime(main_runtime))
-                except TypeError:
-                    client, model = get_text_auxiliary_client(task)
+                client, model = get_text_auxiliary_client(task, main_runtime=resolve_main_runtime(main_runtime))
             except Exception as exc:  # noqa: BLE001
                 return {"configured": False, "model": None, "error": f"{type(exc).__name__}: {exc}"}
         return {"configured": bool(client is not None and model), "model": str(model) if model else None}

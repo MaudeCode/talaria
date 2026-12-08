@@ -162,6 +162,7 @@ def test_a_settlement_deadline_is_unverified_and_retains_the_execution(monkeypat
 
 def _tail(monkeypatch, tmp_path, *, owns=True, booked=False, interrupt=False):
     calls = []
+    monkeypatch.setattr(cron, "_runs_elsewhere", lambda *homes: None)
     current = {"id": "job-original", "canonical_completions": ["execution-original"] if booked else []}
     @contextlib.contextmanager
     def fence(job_id, *, expected_owner):
@@ -278,6 +279,7 @@ def test_recovery_remains_reachable_after_the_job_was_removed(monkeypatch, tmp_p
     record = cron_execution.path(tmp_path, "job-original")
     record.parent.mkdir(parents=True)
     record.write_text("{}")
+    monkeypatch.setattr(cron, "_runs_elsewhere", lambda *homes: None)
     methods, recovered = {}, []
     class Registry:
         def method(self, name, **kwargs):

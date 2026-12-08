@@ -10,7 +10,7 @@ from types import ModuleType
 
 import pytest
 
-from conftest import AGENT_DIR, SidecarProcess, load_schema, requires_agent, share_pm_store, validate
+from conftest import SidecarProcess, load_schema, requires_agent, share_pm_store, validate
 from talaria_sidecar.errors import RpcError
 from talaria_sidecar.methods import plugin_idle_tasks
 
@@ -61,18 +61,8 @@ def test_pausing_reads_the_state_back_and_refuses_a_write_the_agent_lost(native)
     assert native["writes"] == [True, False]
 
 
-def test_an_agent_without_idle_tasks_lists_none_and_refuses_a_pause(monkeypatch):
-    monkeypatch.setitem(sys.modules, "hermes_cli.plugins_idle_tasks", None)
-    assert plugin_idle_tasks.idle_tasks() == {"supported": False, "tasks": []}
-    with pytest.raises(RpcError) as refused:
-        plugin_idle_tasks.set_paused("team-notes", "compact-notes", True)
-    assert refused.value.data == {"condition": "idle_tasks_unsupported"}
-
-
-SUPPORTED = AGENT_DIR is not None and (AGENT_DIR / "hermes_cli" / "plugins_idle_tasks.py").exists()
 PLUGIN = """def register(ctx):
-    if hasattr(ctx, "register_idle_task"):
-        ctx.register_idle_task("fresh-index", lambda run: "ran", interval_hours=6)
+    ctx.register_idle_task("fresh-index", lambda run: "ran", interval_hours=6)
 """
 
 
@@ -105,10 +95,6 @@ def test_each_profile_lists_and_pauses_only_its_own_tasks(tmp_path: pathlib.Path
             message, _ = sidecar.call("plugins.idle_task_set_paused", {"profile_home": str(home), "key": "team-notes", "task": task, "paused": paused})
             return message
 
-        if not SUPPORTED:
-            assert listed(root) == {"supported": False, "tasks": []}
-            assert pause(root, "compact-notes", True)["error"]["data"]["condition"] == "idle_tasks_unsupported"
-            return
         seeded = {"plugin": "team-notes", "task": "compact-notes", "seeded": True, "paused": False, "run_count": 3, "last_run_at": "2026-11-20T08:00:00+00:00",
                   "next_due_at": "2026-11-21T08:00:00+00:00", "interval_hours": 24.0}
         default = listed(root)["tasks"]

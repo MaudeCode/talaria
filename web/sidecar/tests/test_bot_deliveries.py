@@ -81,6 +81,7 @@ def test_any_other_chat_including_another_profiles_bot_chat_never_reaches_an_own
     assert calls == []
 
 
+# agent-shim: owner-bot-delivery-list
 @pytest.mark.parametrize("answer,expected", [
     (RPCError("unknown_method", -32601), ("unsupported", "agent_unsupported")),
     (RPCError("unknown_method"), ("unsupported", "agent_unsupported")),

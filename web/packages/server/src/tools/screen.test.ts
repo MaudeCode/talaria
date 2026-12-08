@@ -43,7 +43,6 @@ describe('session detail screen (TAL-2380)', () => {
     ['a stopped screen', () => ready({ supported: true, installed: true, running: false }), { available: true, state: 'stopped', control: 'agent', install_command: null }],
     ['a host without the desktop packages', () => ready({ supported: true, installed: false, running: false, install_command: views.not_installed.install_command }), views.not_installed],
     ['an unsupported host', () => ready({ supported: false, installed: false, running: false }), unavailable],
-    ['an owner without display.* (-32601)', () => ({ state: 'unavailable', reason: 'display_unsupported', status: null }), unavailable],
     ['a sidecar without display.status (-32601)', () => { throw new SidecarError('Method not found', { code: RPC_ERROR_CODES.methodNotFound, condition: 'method_not_found' }) }, unavailable],
   ])('%s', async (_name, answer, expected) => {
     expect(await screenOf(answer)).toEqual(expected)
