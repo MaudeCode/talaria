@@ -216,7 +216,6 @@ public final class AuxiliaryModelsViewModel {
         if saved { cancelEditing() }
         return saved
     }
-    public func clearSaveError() { saveErrorMessage = nil }
 
     private func accepts(_ scope: Int) -> Bool {
         checkScope()

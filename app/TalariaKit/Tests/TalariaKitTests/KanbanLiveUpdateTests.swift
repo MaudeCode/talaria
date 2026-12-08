@@ -254,7 +254,7 @@ final class KanbanLiveUpdateTests: KanbanDefaultsTestCase {
         let state = makeState(client: client, stream: stream)
         await state.load()
         state.setVisible(true)
-        await state.setTenantFilter("acme")
+        await state.applyFilters(profile: nil, tenant: "acme", includeArchived: false, onlyMine: false)
         await state.load() // A cold load reads the Board without filters and keeps the chosen ones.
 
         await state.setScenePhase(.background)

@@ -173,7 +173,6 @@ public final class SettingsModelPickerViewModel {
 
     public func toggleFavorite(_ option: ModelCatalogOption) async { await write(option, isFavorite: true) }
     public func toggleHidden(_ option: ModelCatalogOption) async { await write(option, isFavorite: false) }
-    public func removeFavorite(_ option: ModelCatalogOption) async { await write(option, isFavorite: true, desiredValue: false) }
 
     private var query: [String] { [searchText, providerID, String(favoritesOnly), String(showHidden)] }
 
@@ -221,7 +220,7 @@ public final class SettingsModelPickerViewModel {
         return ModelPreference(providerID: provider, model: option.bareID ?? option.id)
     }
 
-    private func write(_ option: ModelCatalogOption, isFavorite: Bool, desiredValue: Bool? = nil) async {
+    private func write(_ option: ModelCatalogOption, isFavorite: Bool) async {
         guard let identity = isFavorite ? favoriteIdentity(option) : preferenceIdentity(option), let profile = response?.profile else { return }
         let previousIntent = isFavorite ? favoriteOverrides[identity] : hiddenOverrides[identity]
         let confirmedFavorite = response?.favoriteModels == nil ? option.isFavorite
@@ -229,7 +228,7 @@ public final class SettingsModelPickerViewModel {
         let current = previousIntent.flatMap { $0.profile == profile ? $0.value : nil }
             ?? (isFavorite ? confirmedFavorite : option.isHidden)
         nextIntentOrder += 1
-        let intent = Intent(id: UUID(), value: desiredValue ?? !current, profile: profile, option: option, order: nextIntentOrder)
+        let intent = Intent(id: UUID(), value: !current, profile: profile, option: option, order: nextIntentOrder)
         if isFavorite { favoriteOverrides[identity] = intent } else { hiddenOverrides[identity] = intent }
         preferenceError = nil
         let previous = writeTask

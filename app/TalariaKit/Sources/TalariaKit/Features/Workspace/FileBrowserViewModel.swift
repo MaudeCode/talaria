@@ -22,15 +22,6 @@ public final class FileBrowserViewModel {
         isAtRoot ? String(localized: "Root") : currentPath
     }
 
-    public var parentPath: String? {
-        guard !isAtRoot else { return nil }
-
-        let parts = currentPath.split(separator: "/").map(String.init)
-        guard parts.count > 1 else { return "." }
-
-        return parts.dropLast().joined(separator: "/")
-    }
-
     public var breadcrumbs: [FileBreadcrumb] {
         guard currentPath != "." else {
             return [FileBreadcrumb(title: String(localized: "Root"), path: ".")]
@@ -58,11 +49,6 @@ public final class FileBrowserViewModel {
         guard !hasLoadedInitialPath else { return }
         hasLoadedInitialPath = true
         await load(path: path)
-    }
-
-    @MainActor
-    public func loadRoot() async {
-        await load(path: ".")
     }
 
     @MainActor

@@ -219,10 +219,6 @@ public final class KanbanFeatureState {
         selectedBoardSlug == nil && !boards.isEmpty
     }
 
-    func canArchiveBoard(_ board: KanbanBoard) -> Bool {
-        canManageBoards && normalizedOptional(board.slug) != "default"
-    }
-
     public var selectedCardCount: Int { selectedCardIDs.count }
 
     public var bulkActionsAvailability: KanbanBulkActionsAvailability {
@@ -1182,29 +1178,6 @@ public final class KanbanFeatureState {
             }
         }
         retryLiveStream()
-    }
-
-    func setProfileFilter(_ profile: String?) async {
-        selectedProfile = normalized(profile)
-        if selectedProfile != nil { onlyMine = false }
-        await refreshBoard(usingCursor: false)
-    }
-
-    func setTenantFilter(_ tenant: String?) async {
-        selectedTenant = normalized(tenant)
-        await refreshBoard(usingCursor: false)
-    }
-
-    func setIncludeArchived(_ included: Bool) async {
-        includeArchived = included
-        if !included, selectedStatus == "archived" { selectedStatus = "triage" }
-        await refreshBoard(usingCursor: false)
-    }
-
-    func setOnlyMine(_ enabled: Bool) async {
-        onlyMine = enabled
-        if enabled { selectedProfile = nil }
-        await refreshBoard(usingCursor: false)
     }
 
     func applyFilters(profile: String?, tenant: String?, includeArchived: Bool, onlyMine: Bool) async {
