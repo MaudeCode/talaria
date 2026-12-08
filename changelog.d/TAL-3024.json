@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Numbered lists in chats no longer cut off the first digit of 10 and above on phones.",
+      "highlight": false,
+      "components": [
+        "web"
+      ]
+    }
+  ]
+}

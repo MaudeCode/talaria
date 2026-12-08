@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { crc32, deflateSync, gzipSync } from 'node:zlib'
 import type { Page } from '@playwright/test'
-import { expect, expectNoOverflow, test } from './fixtures'
+import { DUO_VIEWPORTS, expect, expectNoOverflow, painted, test } from './fixtures'
 import { hydrateAnchorActivityScenes, withTurnIds } from '../../server/dist/sessions/anchor.js'
 import { redactSessionData } from '../../server/dist/redact.js'
 
@@ -173,20 +173,37 @@ test('Markdown renders diagrams and math after lazy loading', async ({ page }, t
   await page.screenshot({ path: testInfo.outputPath(`markdown-plugins-${testInfo.project.name}.png`), fullPage: true })
 })
 
-test('Markdown lists keep their numbers and bullets', async ({ page }, testInfo) => {
+test('Markdown lists keep their numbers and bullets, every number inside the message at each Duo width (TAL-3024)', async ({ page }, testInfo) => {
+  const steps = Array.from({ length: 12 }, (_, i) => `${i + 1}. Step ${i + 1}`).join('\n')
   const messages = [
     { role: 'user', id: 1, content: 'List the steps' },
-    { role: 'assistant', id: 2, content: 'Steps:\n\n1. First step\n2. Second step\n\nNotes:\n\n- One note' },
+    { role: 'assistant', id: 2, content: `Steps:\n\n${steps}\n\nNotes:\n\n- One note` },
   ]
   await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: {
     session_id: 'markdown-lists', title: 'List the steps', messages: redactSessionData({ messages: hydrateAnchorActivityScenes(withTurnIds(messages), {}) }, true).messages,
   } } }))
   await page.goto('/session/markdown-lists')
   const ol = page.locator('.msg-body ol').first()
-  await expect(ol.getByText('Second step')).toBeVisible()
+  await expect(ol.getByText('Step 2', { exact: true })).toBeVisible()
   await page.screenshot({ path: testInfo.outputPath('markdown-lists.png'), fullPage: true })
   await expect(ol).toHaveCSS('list-style-type', 'decimal')
   await expect(page.locator('.msg-body ul').first()).toHaveCSS('list-style-type', 'disc')
+  // An outside marker ("12. " with the tabular digits browsers draw markers in) ends where its item starts; it must not reach
+  // past the body's left edge.
+  for (const { name, width, height } of DUO_VIEWPORTS) {
+    await page.setViewportSize({ width, height })
+    await painted(page)
+    await expect.poll(() => ol.evaluate((list) => {
+      const body = list.closest('.msg-body')!.getBoundingClientRect().left
+      return Math.max(...[...list.children].map((item, i) => {
+        const marker = item.appendChild(Object.assign(document.createElement('span'), { textContent: `${i + 1}. ` }))
+        marker.style.cssText = 'position:absolute;visibility:hidden;white-space:pre;font-variant-numeric:tabular-nums'
+        const overhang = body - (item.getBoundingClientRect().left - marker.getBoundingClientRect().width)
+        marker.remove()
+        return overhang
+      }))
+    }), `px of list number past the message's left edge at ${name}`).toBeLessThanOrEqual(0)
+  }
 })
 
 test('table and diagram fullscreen views are opaque and centre the table (TAL-1641)', async ({ page }, testInfo) => {

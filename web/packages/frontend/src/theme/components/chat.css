@@ -55,7 +55,10 @@
 .msg-body > :first-child{margin-top:0}
 .msg-body > :last-child,.msg-body li > :last-child{margin-bottom:0}
 .msg-body td p,.msg-body th p{margin:0}
-.msg-body ul,.msg-body ol,.hermes-prose ul,.hermes-prose ol{margin-left:20px}
+.msg-body ul,.hermes-prose ul{margin-left:20px}
+/* An outside number hangs before its item, and the body has no rail to hang into: "10. " needs more than a bullet (TAL-3024).
+   ponytail: fits two digits; a list past 99 items would need a wider indent. */
+.msg-body ol,.hermes-prose ol{margin-inline-start:2em}
 /* Keep Markdown list markers explicit alongside Tailwind's native-style reset (TAL-423). */
 .hermes-prose ol{list-style:decimal}
 .hermes-prose ul{list-style:disc}
