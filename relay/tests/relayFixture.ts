@@ -4,9 +4,11 @@ import { convexTest } from "convex-test";
 import type { WithoutSystemFields } from "convex/server";
 
 import { internal } from "../convex/_generated/api";
-import type { Doc, TableNames } from "../convex/_generated/dataModel";
+import type { Doc, Id, TableNames } from "../convex/_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../convex/_generated/server";
+import { recordCompletion } from "../convex/completions";
 import { defaultNotificationPreferences, type SessionPhase } from "../convex/lib/model";
+import { pickFields, storedSessionStateValidator } from "../convex/lib/validators";
 import schema from "../convex/schema";
 
 const modules = import.meta.glob("../convex/**/*.ts");
@@ -35,7 +37,7 @@ export function rows(at = now) {
       userId: "user-1", sessionId: unique("session"), tokenHash: unique("token"), expiresAt: at + 60_000, createdAt: at, ...fields,
     }),
     invitation: (ctx: MutationCtx, fields: Fields<"publisherInvitations"> = {}) => ctx.db.insert("publisherInvitations", {
-      userId: "user-1", tokenHash: unique("invitation"), expiresAt: at + 60_000, createdAt: at, ...fields,
+      userId: "user-1", publisherId, tokenHash: unique("invitation"), expiresAt: at + 60_000, createdAt: at, ...fields,
     }),
     publisher: (ctx: MutationCtx, fields: Fields<"publishers"> = {}) => ctx.db.insert("publishers", {
       version: 2, ownerUserId: "user-1", publisherId, label: "Home", enabled: true, createdAt: at, updatedAt: at, ...fields,
@@ -54,11 +56,17 @@ export function rows(at = now) {
       ctx.db.insert("devicePublisherExclusions", { userId: "user-1", publisherId, createdAt: at, ...fields }),
     state: (ctx: MutationCtx, fields: Fields<"sessionStates"> = {}) => {
       const sessionId = fields.sessionId ?? unique("session");
+      const eventId = fields.eventId ?? unique("event");
       return ctx.db.insert("sessionStates", {
         version: 2, userId: "user-1", profileId: "profile-1", publisherId, publisherLabel: "Home", deleted: false,
-        sessionId, eventId: unique("event"), revision: 1, title: sessionId, phase: "running", updatedAt: at, receivedAt: at,
+        sessionId, eventId, runKey: eventId, revision: 1, title: sessionId, phase: "running", updatedAt: at, receivedAt: at,
         deepLink: `/sessions/${sessionId}`, expiresAt: at + 60_000, ...fields,
       });
+    },
+    // The outcome publication records for a terminal state, under the grant that received it.
+    outcome: async (ctx: MutationCtx, grantId: Id<"publisherGrants">, stateId: Id<"sessionStates">) => {
+      const [grant, state] = await Promise.all([ctx.db.get(grantId), ctx.db.get(stateId)]);
+      await recordCompletion(ctx, grant!, state!, state!.runKey);
     },
     activity: (ctx: MutationCtx, fields: Fields<"liveActivities"> & { deviceId: string }) => ctx.db.insert("liveActivities", {
       userId: "user-1", activityId: unique("activity"), mode: "all_running", attributesType: "TalariaAggregateActivityAttributes",
@@ -123,8 +131,14 @@ export function storedState(ctx: QueryCtx, key: SessionKey) {
   )).unique();
 }
 
+// The transition publication schedules after storing a session's state: it carries that state.
+export async function storedTransition(backend: Backend, key: SessionKey, previousPhase?: SessionPhase) {
+  const state = await backend.run((ctx) => storedState(ctx, key));
+  return { publisherId: key.publisherId, sessionId: key.sessionId, previousPhase, state: pickFields(storedSessionStateValidator, state!) };
+}
+
 // The session state Relay committed for one publisher session, or null once it is gone or deleted.
 export async function readState(backend: Backend, key: SessionKey) {
   const state = await backend.run((ctx) => storedState(ctx, key));
-  return state && state.version === 2 && !state.deleted ? state : null;
+  return state && !state.deleted ? state : null;
 }

@@ -68,7 +68,7 @@ export default defineSchema({
   publisherInvitations: defineTable({
     userId: v.string(),
     relaySessionId: v.optional(v.string()),
-    publisherId: v.optional(v.string()),
+    publisherId: v.string(),
     tokenHash: v.string(),
     expiresAt: v.number(),
     consumedAt: v.optional(v.number()),
@@ -110,9 +110,8 @@ export default defineSchema({
     .index("by_version_and_key_id", ["version", "keyId"]),
 
   publisherNonces: defineTable({
-    version: v.optional(v.number()),
-    userId: v.optional(v.string()),
-    ownerUserId: v.optional(v.string()),
+    version: v.number(),
+    ownerUserId: v.string(),
     publisherId: v.string(),
     nonce: v.string(),
     expiresAt: v.number(),
@@ -173,10 +172,10 @@ export default defineSchema({
     .index("by_user_id_and_publisher_id_and_device_id", ["userId", "publisherId", "deviceId"]),
 
   sessionStates: defineTable(storedSessionStateValidator.omit("completionId").extend({
-    version: v.optional(v.number()),
+    version: v.number(),
     userId: v.string(),
     profileId: v.optional(v.string()),
-    runKey: v.optional(v.string()),
+    runKey: v.string(),
     lastInputHeadId: v.optional(v.string()),
   }))
     .index("by_version_user_publisher_scope_session", ["version", "userId", "publisherId", "scopeId", "sessionId"])

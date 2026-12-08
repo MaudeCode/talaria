@@ -127,15 +127,7 @@ function previousPhaseFor(current: Doc<"sessionStates"> | null | undefined, next
 
 function stateRunKey(current: Doc<"sessionStates"> | null | undefined, next: { streamId?: string; phase: SessionPhase; eventId: string }): string {
   return next.streamId ?? (current && !(isTerminalPhase(current.phase) && !isTerminalPhase(next.phase))
-    ? current.runKey ?? current.eventId : next.eventId);
-}
-
-async function backfillCompletion(ctx: MutationCtx, grant: Doc<"publisherGrants">, state: Doc<"sessionStates">): Promise<boolean> {
-  if (state.deleted || state.profileId !== grant.profileId || !isTerminalPhase(state.phase)) return false;
-  const runKey = stateRunKey(state, state);
-  await recordCompletion(ctx, grant, state, runKey);
-  if (state.runKey === undefined) await ctx.db.patch(state._id, { runKey });
-  return state.runKey === undefined;
+    ? current.runKey : next.eventId);
 }
 
 export function publisherKeyRevokedAt(
@@ -248,9 +240,6 @@ export const acceptState = internalMutation({
     )) {
       const existing = await scopedState(ctx, grant.userId, { ...grant, sessionId: args.sessionId });
       if (existing?.eventId === args.eventId) {
-        if (await backfillCompletion(ctx, grant, existing)) {
-          await ctx.scheduler.runAfter(0, internal.delivery.recompute, { userId: grant.userId });
-        }
         duplicate = true;
         continue;
       }
@@ -290,6 +279,7 @@ export const acceptState = internalMutation({
             publisherLabel: authorization.label,
             sessionId: args.sessionId,
             eventId: args.eventId,
+            runKey: args.eventId,
             revision: args.revision,
             title: existing?.title ?? "Session",
             phase: existing?.phase ?? ("stale" as const),
@@ -357,7 +347,6 @@ export const acceptSnapshot = internalMutation({
         const current = bySessionId.get(state.sessionId);
         if (current && state.revision < current.revision) continue;
         if (current && state.revision === current.revision) {
-          await backfillCompletion(ctx, grant, current);
           await ctx.db.patch(current._id, {
             ...(isTerminalPhase(activityPhase(current)) ? {} : expiryForState(current, current, args.receivedAt)),
             receivedAt: args.receivedAt,

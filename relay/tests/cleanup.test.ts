@@ -22,7 +22,7 @@ async function fixture(expired = expiredPerCategory) {
     for (let index = 0; index < expired; index += 1) {
       await ctx.db.insert("publisherNonces", { version: 2, ownerUserId: "owner", publisherId: "https://hermes.example", nonce: `expired-${index}`, expiresAt: now - 1, createdAt: now - 100 });
       await ctx.db.insert("appleIdentityTokens", { tokenHash: `apple-${index}`, expiresAt: now - 1, createdAt: now - 100 });
-      await ctx.db.insert("publisherInvitations", { userId: "user", tokenHash: `invite-${index}`, expiresAt: now - 1, createdAt: now - 100 });
+      await ctx.db.insert("publisherInvitations", { userId: "user", publisherId: "https://hermes.example", tokenHash: `invite-${index}`, expiresAt: now - 1, createdAt: now - 100 });
       await ctx.db.insert("userSessions", { userId: "user", sessionId: `session-${index}`, tokenHash: `token-${index}`, expiresAt: now - 1, createdAt: now - 100 });
     }
   });
