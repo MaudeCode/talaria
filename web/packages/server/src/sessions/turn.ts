@@ -6,6 +6,7 @@ import { applyPlanGauge, projectPromptCache, savedTerminalCwd, TERMINAL_CWD_KEY 
  * (Python `api/routes.py::_start_chat_stream_for_session`,
  * `api/streaming.py::_run_agent_streaming`, `cancel_stream`).
  */
+import { truthy } from '../config.js'
 import { StartupTiming, timingOutcome } from '../startup-timing.js'
 import { randomUUID } from 'node:crypto'
 import { recordTalariaActivity, talariaActivity } from './talaria-activities.js'
@@ -359,7 +360,7 @@ export function isGenericContinuationIntent(text: string): boolean {
 export function titleGenerationEnabled(cfg: Config): boolean {
   const value = dict(dict(cfg.auxiliary).title_generation).enabled
   if (value === undefined || value === null) return true
-  if (typeof value === 'string') return ['1', 'true', 'yes', 'on'].includes(value.trim().toLowerCase())
+  if (typeof value === 'string') return truthy(value)
   // Python `bool()`: empty containers are false; any other number than zero (NaN included) is true.
   if (Array.isArray(value)) return value.length > 0
   if (typeof value === 'object') return Object.keys(value).length > 0

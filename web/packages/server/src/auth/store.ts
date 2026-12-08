@@ -358,7 +358,7 @@ export class AuthStore {
 
   async resolveSessionSliding(): Promise<boolean> {
     const value = (this.env.TALARIA_WEB_SESSION_SLIDING ?? '').trim().toLowerCase()
-    if (value) return ['1', 'true', 'yes', 'on'].includes(value)
+    if (value) return truthy(value)
     let webui: unknown
     try {
       webui = (await this.settings.readRaw({ strict: true })).webui ?? {}

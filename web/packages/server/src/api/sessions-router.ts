@@ -36,6 +36,7 @@ import { EscapeGrantExpired, type EscapeFence, type EscapeRequest } from '../wor
 import type { Settings } from '../settings.js'
 import { projectBindings, type Project } from '../projects.js'
 import type { ProfileReach } from '../sessions/list.js'
+import { truthy } from '../config.js'
 
 const os = implement({ ...sessionsContract, ...workspacesContract }).$context<ApiContext>().use(requestSessionIdGuard)
 
@@ -46,7 +47,6 @@ function queryBool(value: string | undefined, fallback: boolean): boolean {
   if (['0', 'false', 'no', 'off'].includes(raw)) return false
   return fallback
 }
-const queryFlag = (value: string | undefined): boolean => ['1', 'true', 'yes', 'on'].includes((value ?? '').trim().toLowerCase())
 function queryPositiveInt(value: string | undefined, fallback: number | null, maximum?: number): number | null {
   const n = Number.parseInt((value ?? '').trim(), 10)
   if (!Number.isFinite(n) || n < 0) return fallback
@@ -121,7 +121,7 @@ async function handoffInput(ctx: RequestContext, input: { session_id?: string | 
  */
 export function profileReach(deps: Pick<AppDeps, 'isolatedProfileMode'>, owner: boolean, flag: string | undefined): ProfileReach {
   if (deps.isolatedProfileMode() || !owner) return 'none'
-  return queryFlag(flag) ? 'all' : 'counted'
+  return truthy(flag) ? 'all' : 'counted'
 }
 
 /** `profileReach` for an HTTP request's own authority. */
@@ -140,11 +140,11 @@ async function sidebarListParams(ctx: RequestContext, input: SessionsListQuery):
 /** The row selection `/api/sessions` makes for `input` under `settings`; the agent's `session_list` uses it with no input (TAL-1164). */
 export function sidebarListSelection(settings: Settings, input: SessionsListQuery, reach: ProfileReach): Parameters<RequestContext['deps']['sessions']['list']>[0] {
   const sidebarSourceRaw = (input.sidebar_source ?? '').trim().toLowerCase()
-  const archivedOnly = queryFlag(input.archived_only)
+  const archivedOnly = truthy(input.archived_only)
   return {
     allProfiles: reach === 'all',
     countOtherProfiles: reach === 'counted',
-    includeArchived: archivedOnly || queryFlag(input.include_archived),
+    includeArchived: archivedOnly || truthy(input.include_archived),
     archivedOnly,
     visibleOnly: true,
     showCliSessions: queryBool(input.show_cli_sessions, Boolean(settings.show_cli_sessions)),

@@ -8,7 +8,7 @@
  */
 import { join } from 'node:path'
 import { existsSync, readFileSync } from 'node:fs'
-import { LEGACY_WEB_ENV_PREFIX, migrateLegacyWebEnv, resolveHermesHome, type Env } from '../config.js'
+import { LEGACY_WEB_ENV_PREFIX, migrateLegacyWebEnv, resolveHermesHome, type Env, truthy } from '../config.js'
 
 const READONLY = new Set(['UID', 'GID', 'EUID', 'EGID', 'PPID'])
 const KEY_RE = /^[A-Za-z_][A-Za-z0-9_]*$/
@@ -110,9 +110,9 @@ export function loadLauncherDotenv(opts: DotenvOptions): string[] {
   const { env } = opts
   const normalize = opts.normalizeEnv ?? ((source: Env) => { migrateLegacyWebEnv(source) })
   normalize(env)
-  if (['1', 'true', 'yes', 'on'].includes((env.TALARIA_WEB_NO_DOTENV ?? '').trim().toLowerCase())) return []
+  if (truthy(env.TALARIA_WEB_NO_DOTENV)) return []
   const applied: string[] = []
-  const preserve = ['1', 'true', 'yes', 'on'].includes((env.TALARIA_WEB_PRESERVE_ENV ?? '').trim().toLowerCase())
+  const preserve = truthy(env.TALARIA_WEB_PRESERVE_ENV)
   const read = (path: string | null | undefined): Record<string, string> | null => {
     if (!path || !existsSync(path)) return null
     try { const values = parseDotenv(readFileSync(path, 'utf8')); normalize(values); return values } catch (error) { opts.log?.(`[bootstrap] Warning: could not load ${path}: ${(error as Error).message}`); return null }

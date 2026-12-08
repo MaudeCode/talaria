@@ -336,7 +336,7 @@ export function createApp(deps: AppDeps, opts: CreateAppOptions = {}): App {
         headers['content-security-policy-report-only'] = buildCspReportOnlyPolicy(ctx.cspExtras)
         headers['report-to'] = CSP_REPORT_TO
         const status = result.response.status
-        await ctx.beforeOrpcResponse(status)
+        await ctx.refreshSessionForResponse(status)
         Object.assign(headers, lowerKeys(ctx.extraResponseHeaders))
         if (ctx.pendingCookies.length) {
           headers['set-cookie'] = [...ctx.pendingCookies]

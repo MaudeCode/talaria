@@ -399,8 +399,8 @@ export class RequestContext {
     if (header) this.pendingCookies.push(header)
   }
 
-  /** Sliding renewal on a successful response (Python `refresh_session_for_response`). */
-  private async refreshSessionForResponse(status: number): Promise<void> {
+  /** Sliding renewal on a successful response (Python `refresh_session_for_response`), also before the oRPC adapter writes one. */
+  async refreshSessionForResponse(status: number): Promise<void> {
     const cookieValue = this.authRefreshCookie
     this.authRefreshCookie = null
     if (!cookieValue || status < 200 || status >= 400) return
@@ -442,9 +442,8 @@ export class RequestContext {
     this.finished = true
     const status = opts.status ?? 200
     await this.refreshSessionForResponse(status)
-    const headers: HeaderMap = {}
-    if (opts.security ?? true) Object.assign(headers, this.securityHeaders())
-    Object.assign(headers, opts.headers ?? {})
+    const security = opts.security ?? true
+    const headers = this.baseHeaders(opts.headers, security)
     let body = opts.body === undefined ? Buffer.alloc(0) : Buffer.isBuffer(opts.body) ? opts.body : Buffer.from(opts.body, 'utf8')
     if (opts.gzip) {
       const encoded = await encodeJsonResponse(body, this.header('accept-encoding')).catch((error: unknown) => {
@@ -458,13 +457,23 @@ export class RequestContext {
     }
     if (this.res.destroyed) return
     headers['Content-Length'] = String(body.length)
-    this.reportOnlyPolicy(headers, opts.security ?? true)
+    this.writeHead(status, headers, security)
+    this.res.end(this.method === 'HEAD' ? undefined : body)
+    this.logRequest(status)
+  }
+
+  /** The security set (unless `security` is false) under the caller's headers. */
+  private baseHeaders(headers: HeaderMap | undefined, security: boolean): HeaderMap {
+    return { ...(security ? this.securityHeaders() : {}), ...headers }
+  }
+
+  /** Writes the head with the report-only policy and the queued cookies after the caller's own. */
+  private writeHead(status: number, headers: HeaderMap, security: boolean): void {
+    this.reportOnlyPolicy(headers, security)
     const cookies = [...(Array.isArray(headers['Set-Cookie']) ? headers['Set-Cookie'] : headers['Set-Cookie'] ? [headers['Set-Cookie']] : []), ...this.pendingCookies]
     this.pendingCookies = []
     if (cookies.length) headers['Set-Cookie'] = cookies
     this.res.writeHead(status, headers)
-    this.res.end(this.method === 'HEAD' ? undefined : body)
-    this.logRequest(status)
   }
 
   /** Stream a body with backpressure (large file spans); headers and cookies are applied like `send`, the stream owns its source. */
@@ -474,14 +483,8 @@ export class RequestContext {
     const status = opts.status ?? 200
     await this.refreshSessionForResponse(status)
     if (this.res.destroyed) { body.destroy?.(); return }
-    const headers: HeaderMap = {}
-    if (opts.security ?? true) Object.assign(headers, this.securityHeaders())
-    Object.assign(headers, opts.headers ?? {})
-    this.reportOnlyPolicy(headers, opts.security ?? true)
-    const cookies = [...(Array.isArray(headers['Set-Cookie']) ? headers['Set-Cookie'] : headers['Set-Cookie'] ? [headers['Set-Cookie']] : []), ...this.pendingCookies]
-    this.pendingCookies = []
-    if (cookies.length) headers['Set-Cookie'] = cookies
-    this.res.writeHead(status, headers)
+    const security = opts.security ?? true
+    this.writeHead(status, this.baseHeaders(opts.headers, security), security)
     if (this.method === 'HEAD') { body.destroy?.(); this.res.end(); this.logRequest(status); return }
     this.res.on('close', () => { body.destroy?.() })
     body.on('error', () => { this.res.destroy() })
@@ -516,11 +519,6 @@ export class RequestContext {
         'add the proxy address there to log its clients. Requests that lose the header carry forwarded_for_ignored. Shown once.')
     }
     this.deps.log(`[webui] ${JSON.stringify(record)}`)
-  }
-
-  /** Sliding renewal and queued-cookie flush for a response the oRPC adapter writes. */
-  async beforeOrpcResponse(status: number): Promise<void> {
-    await this.refreshSessionForResponse(status)
   }
 
   /** Called by the pipeline for responses written outside `send()` (oRPC). */
@@ -559,7 +557,6 @@ export class RequestContext {
     await this.send({ status: opts.status ?? 302, headers: { Location: location, ...opts.headers }, security: opts.security ?? true })
   }
 
-  /** Read and JSON-parse the request body as an object (Python `read_body`, 20 MiB cap). */
   /** The request body as bytes, bounded by `maxBytes`. */
   async readRawBody(maxBytes: number): Promise<Buffer> {
     const rawLength = this.header('content-length')
@@ -577,20 +574,9 @@ export class RequestContext {
     return Buffer.concat(chunks)
   }
 
+  /** Read and JSON-parse the request body as an object (Python `read_body`, 20 MiB cap). */
   async readJsonBody(maxBytes = 20 * 1024 * 1024): Promise<Record<string, unknown>> {
-    const rawLength = this.header('content-length')
-    const length = rawLength === undefined ? 0 : Number(rawLength)
-    if (!Number.isInteger(length) || length < 0) throw new BodyError(`Invalid Content-Length: ${JSON.stringify(rawLength)}`)
-    if (length > maxBytes) throw new BodyError(`Request body too large (${length} bytes, max ${maxBytes})`)
-    const chunks: Buffer[] = []
-    let total = 0
-    for await (const chunk of this.req) {
-      const buf = chunk as Buffer
-      total += buf.length
-      if (total > maxBytes) throw new BodyError(`Request body too large (${total} bytes, max ${maxBytes})`)
-      chunks.push(buf)
-    }
-    const raw = Buffer.concat(chunks).toString('utf8')
+    const raw = (await this.readRawBody(maxBytes)).toString('utf8')
     if (!raw.trim()) return {}
     let parsed: unknown
     try {

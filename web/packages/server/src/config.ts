@@ -8,6 +8,7 @@ import { accessSync, constants, existsSync, mkdirSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { resolve } from 'node:path'
 import { resolvePathLikePython } from './workspace/paths.js'
+import { str } from './util.js'
 import { StartupConfigError } from './startup.js'
 
 export type Env = Record<string, string | undefined>
@@ -83,8 +84,9 @@ export function loadBlobConfig(env: Env, stateDir: string, warn: (line: string) 
   }
 }
 
-export function truthy(value: string | undefined): boolean {
-  return ['1', 'true', 'yes', 'on'].includes((value ?? '').trim().toLowerCase())
+/** A flag's on value (`1`, `true`, `yes`, `on`, any case and padding); anything else, unset included, is off. */
+export function truthy(value: unknown): boolean {
+  return ['1', 'true', 'yes', 'on'].includes(str(value).trim().toLowerCase())
 }
 
 export function platformDefaultHermesHome(env: Env, home = homedir()): string {

@@ -12,12 +12,12 @@ import { atomicWriteText } from '../fs/atomic.js'
 import type { GitRunner } from '../workspace/git.js'
 import { restoreMasks } from './memory-masks.js'
 import { isDict, str } from '../util.js'
+import { truthy } from '../config.js'
 
 const HERMES_NAMES = ['.hermes.md', 'HERMES.md']
 const CWD_NAMES = ['AGENTS.md', 'agents.md', 'CLAUDE.md', 'claude.md', '.cursorrules']
 const MAX_CONTEXT_BYTES = 20_000
 
-const truthy = (v: unknown): boolean => ['1', 'true', 'yes', 'on'].includes(str(v).trim().toLowerCase())
 
 /** Workspace path to its repository root, trusted while `.git` still marks that root as the nearest one. */
 const gitRoots = new Map<string, string>()

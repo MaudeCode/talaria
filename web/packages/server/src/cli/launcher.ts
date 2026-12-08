@@ -6,12 +6,11 @@
 import { execFileSync, spawn } from 'node:child_process'
 import { mkdirSync, openSync, closeSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { request as httpRequest } from 'node:http'
-import { request as httpsRequest } from 'node:https'
 import { discoverAgentDirForLaunch, discoverAgentPython, which } from '../sidecar/discover.js'
+import { httpGet } from './ctl.js'
+import { truthy } from '../config.js'
 
 export const SUPERVISOR_ENV_VARS = ['INVOCATION_ID', 'JOURNAL_STREAM', 'NOTIFY_SOCKET', 'XPC_SERVICE_NAME', 'SUPERVISOR_ENABLED'] as const
-const truthy = (v: string | undefined): boolean => ['1', 'true', 'yes', 'on'].includes((v ?? '').trim().toLowerCase())
 
 /** Python `install_hermes_agent`: the official installer pinned to the compatible revision (POSIX only). */
 export function installHermesAgent(sourceRevision: string, log: (line: string) => void): void {
@@ -33,20 +32,9 @@ export function detectSupervisor(env: Record<string, string | undefined>): strin
   return null
 }
 
-function probeOnce(url: string, verify: boolean): Promise<boolean> {
-  return new Promise((resolve) => {
-    const u = new URL(url)
-    const lib = u.protocol === 'https:' ? httpsRequest : httpRequest
-    const req = lib(u, { method: 'GET', timeout: 2000, rejectUnauthorized: verify }, (res) => {
-      let body = ''
-      res.setEncoding('utf8')
-      res.on('data', (chunk: string) => { body += chunk })
-      res.on('end', () => { try { resolve(res.statusCode === 200 && (JSON.parse(body) as { status?: unknown }).status === 'ok') } catch { resolve(false) } })
-    })
-    req.on('timeout', () => { req.destroy(); resolve(false) })
-    req.on('error', () => { resolve(false) })
-    req.end()
-  })
+async function probeOnce(url: string, verify: boolean): Promise<boolean> {
+  const res = await httpGet(url, 2000, { verify })
+  try { return res?.status === 200 && (JSON.parse(res.body) as { status?: unknown }).status === 'ok' } catch { return false }
 }
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => { setTimeout(r, ms) })

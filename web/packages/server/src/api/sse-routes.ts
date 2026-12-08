@@ -24,6 +24,7 @@ import { outsideSourcesShown } from '../settings.js'
 import { notificationRequester } from './sessions-router.js'
 import { resolveStreamOwner, streamRunSummary, streamVisibleToRequest } from './session-visibility.js'
 import { completedToolIndex, publicToolFrame, redactedRunStatus, withDisplaySettings, withToolId } from '../redact.js'
+import { truthy } from '../config.js'
 
 export const SSE_HEARTBEAT_INTERVAL_MS = 5_000
 /** A proxy can keep acknowledging a stream after its browser left, so a feed with no natural end stops here; a live client reconnects. */
@@ -532,7 +533,6 @@ export async function gatewayProbePayload(ctx: RequestContext, watcher: GatewayW
   return [payload, 200]
 }
 
-const truthyQuery = (value: string | null): boolean => ['1', 'true', 'yes', 'on'].includes((value ?? '').trim().toLowerCase())
 const MERGED_SIDEBAR_DRAIN_MS = 250
 
 async function initialGatewaySessions(ctx: RequestContext): Promise<Record<string, unknown>[]> {
@@ -599,7 +599,7 @@ async function missedCompletions(ctx: RequestContext, resumeFrom: string, throug
 
 /** `/api/sessions/events`: global session-list invalidation; `?gateway=1` merges the watcher feed with a `stream` discriminator. */
 export async function handleSessionEvents(ctx: RequestContext): Promise<void> {
-  const wantGateway = truthyQuery(ctx.query.get('gateway'))
+  const wantGateway = truthy(ctx.query.get('gateway'))
   let watcher: GatewayWatcher | null = null
   let gatewayStatus: Record<string, unknown> | null = null
   if (wantGateway) {
@@ -667,7 +667,7 @@ export async function handleSessionEvents(ctx: RequestContext): Promise<void> {
 export async function handleGatewayStream(ctx: RequestContext): Promise<void> {
   const watcher = ctx.deps.gatewayWatchers.get(ctx.deps.activeProfile())
   const [probe, status] = (await gatewayProbePayload(ctx, watcher))
-  if (truthyQuery(ctx.query.get('probe'))) { (await ctx.json(probe, { status })); return }
+  if (truthy(ctx.query.get('probe'))) { (await ctx.json(probe, { status })); return }
   if (status !== 200 || !watcher) { (await ctx.json({ error: probe.error }, { status })); return }
   const sse = (await claimOrReject(ctx, false))
   if (!sse) return
