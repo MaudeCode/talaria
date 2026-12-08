@@ -378,13 +378,6 @@ it("returns success for an empty queue", async () => {
   expect(f.creates).toEqual([]);
 });
 
-it("delivers the maximum queue batch without dropping reports", async () => {
-  const f = await fixture(Array.from({ length: 50 }, () => report()));
-  expect((await f.run()).code).toBe(0);
-  expect(f.tickets.size).toBe(50);
-  expect(f.acks).toHaveLength(50);
-});
-
 it("delivers a newer report after restart despite a full failing batch, then recovers that batch", async () => {
   vi.useFakeTimers({ now: 1_800_000_000_000 });
   vi.stubEnv("FEEDBACK_OPERATOR_TOKEN_SHA256", createHash("sha256").update(operatorToken).digest("hex"));

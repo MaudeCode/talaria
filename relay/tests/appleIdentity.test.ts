@@ -1,12 +1,8 @@
 import { webcrypto } from "node:crypto";
-import { beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { verifyAppleIdentityToken } from "../convex/lib/appleIdentity";
 import { bytesToBase64Url } from "../convex/lib/crypto";
-
-beforeAll(() => {
-  Object.defineProperty(globalThis, "crypto", { value: webcrypto, configurable: true });
-});
 
 const claims = {
   iss: "https://appleid.apple.com",

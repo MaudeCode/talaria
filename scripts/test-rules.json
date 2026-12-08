@@ -302,6 +302,16 @@
       ],
       "message": "test-audit leak: never read or write the simulator-wide general pasteboard; record copies with recordCopies() and paste through the control's own seam, such as UIPasteControl.target.paste(itemProviders:) (docs/testing.md)"
     },
+    "leak-runtime-global": {
+      "paths": [
+        "relay/tests/",
+        "web/packages/"
+      ],
+      "patterns": [
+        "Object\\.defineProperty\\(\\s*globalThis\\s*,"
+      ],
+      "message": "test-audit leak: never redefine a global the test runtime already provides (Node ships globalThis.crypto as webcrypto); stub one with vi.stubGlobal and restore it with vi.unstubAllGlobals() (docs/testing.md)"
+    },
     "leak-account-launch-files": {
       "paths": [
         "web/sidecar/tests/"
