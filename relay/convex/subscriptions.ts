@@ -36,8 +36,8 @@ export const listForDevice = internalQuery({
         )
         .take(MAX_PUBLISHERS),
       ctx.db.query("publishers")
-        .withIndex("by_version_and_owner_user_id_and_publisher_id", (query) =>
-          query.eq("version", 2).eq("ownerUserId", args.userId),
+        .withIndex("by_owner_user_id_and_publisher_id", (query) =>
+          query.eq("ownerUserId", args.userId),
         ).take(MAX_PUBLISHERS),
     ]);
     const excluded = new Set(exclusions.map((item) => item.publisherId));

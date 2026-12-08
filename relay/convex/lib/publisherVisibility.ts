@@ -4,8 +4,8 @@ import { grantForScope } from "./publisherScopes";
 
 export function findPublisher(ctx: QueryCtx, ownerUserId: string, publisherId: string) {
   return ctx.db.query("publishers")
-    .withIndex("by_version_and_owner_user_id_and_publisher_id", (query) =>
-      query.eq("version", 2).eq("ownerUserId", ownerUserId).eq("publisherId", publisherId),
+    .withIndex("by_owner_user_id_and_publisher_id", (query) =>
+      query.eq("ownerUserId", ownerUserId).eq("publisherId", publisherId),
     ).unique();
 }
 

@@ -154,14 +154,14 @@ export const redeemPublisherInvitation = internalMutation({
     // Only a registration that would turn on another origin counts; users already above the cap keep theirs.
     if (!publisher?.enabled) {
       const active = await ctx.db.query("publishers")
-        .withIndex("by_version_and_owner_user_id_and_enabled", (query) =>
-          query.eq("version", 2).eq("ownerUserId", invitation.userId).eq("enabled", true),
+        .withIndex("by_owner_user_id_and_enabled", (query) =>
+          query.eq("ownerUserId", invitation.userId).eq("enabled", true),
         ).take(maxActivePublishers);
       if (active.length >= maxActivePublishers) return { ok: false as const, reason: "too_many_publishers" };
     }
     const currentKey = await ctx.db.query("publisherKeys")
       .withIndex("by_owner_origin_revocation_and_creation", (query) =>
-        query.eq("version", 2).eq("ownerUserId", invitation.userId).eq("publisherId", args.publisherId)
+        query.eq("ownerUserId", invitation.userId).eq("publisherId", args.publisherId)
           .eq("revokedAt", undefined).gt("createdAt", publisher?.keysRevokedAt ?? -1),
       )
       .first();
@@ -275,7 +275,7 @@ export const redeemProfileInvitation = internalMutation({
     const { publisherKeyId } = args;
     if (publisherKeyId !== undefined) {
       const key = await ctx.db.query("publisherKeys")
-        .withIndex("by_version_and_key_id", (query) => query.eq("version", 2).eq("keyId", publisherKeyId))
+        .withIndex("by_key_id", (query) => query.eq("keyId", publisherKeyId))
         .unique();
       if (!key || key.ownerUserId !== args.publisherOwnerUserId || key.publisherId !== args.publisherId
         || publisherKeyRevokedAt(publisher, key) !== undefined) {
@@ -346,11 +346,11 @@ export const getPublisherKey = internalQuery({
   handler: async (ctx, args) => {
     const key = await ctx.db
       .query("publisherKeys")
-      .withIndex("by_version_and_key_id", (query) => query.eq("version", 2).eq("keyId", args.keyId))
+      .withIndex("by_key_id", (query) => query.eq("keyId", args.keyId))
       .unique();
-    if (!key?.ownerUserId || (args.publisherId !== undefined && key.publisherId !== args.publisherId)) return null;
+    if (!key || (args.publisherId !== undefined && key.publisherId !== args.publisherId)) return null;
     const publisher = await findPublisher(ctx, key.ownerUserId, key.publisherId);
-    if (!publisher?.ownerUserId) return null;
+    if (!publisher) return null;
     return {
       ownerUserId: publisher.ownerUserId,
       publisherId: publisher.publisherId,

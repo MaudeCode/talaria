@@ -12,7 +12,7 @@ import {
 } from "../convex/lib/apnsTransport.node";
 import { defaultNotificationPreferences } from "../convex/lib/model";
 import schema from "../convex/schema";
-import { type Backend, now, publish, runScheduledRecomputes, seed, snapshotState } from "./relayFixture";
+import { type Backend, now, publish, runScheduledRecomputes, seed, snapshotState, storedTransition } from "./relayFixture";
 
 const modules = import.meta.glob("../convex/**/*.ts");
 
@@ -125,6 +125,7 @@ describe("APNs transport", () => {
       publisherLabel: "Home",
       sessionId,
       eventId,
+      runKey: eventId,
       revision: 1,
       title: "Chat",
       phase,
@@ -151,7 +152,7 @@ describe("APNs transport", () => {
     const notify = async (sessionId: string, previousPhase: "running" | "waiting_for_approval") => {
       await backend.mutation(internal.delivery.recompute, {
         userId: "user-1",
-        transitions: [{ publisherId, sessionId, previousPhase }],
+        transitions: [await storedTransition(backend, { userId: "user-1", publisherId, sessionId }, previousPhase)],
       });
       const jobs = await backend.run(async (ctx) =>
         (await ctx.db.query("deliveryJobs").collect()).filter((job) => job.kind === "notification"),

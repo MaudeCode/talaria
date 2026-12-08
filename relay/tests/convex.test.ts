@@ -9,7 +9,7 @@ import type { Id } from "../convex/_generated/dataModel";
 import { bytesToBase64Url, sha256 } from "../convex/lib/crypto";
 import { defaultNotificationPreferences } from "../convex/lib/model";
 import schema from "../convex/schema";
-import { readState, rows, storedState } from "./relayFixture";
+import { readState, rows, storedState, storedTransition } from "./relayFixture";
 
 const pairingFixture = JSON.parse(readFileSync(new URL("../../contracts/fixtures/relay-pairing.json", import.meta.url), "utf8")) as {
   createInvitation: { publisherId: string };
@@ -442,11 +442,8 @@ describe("Convex relay state", () => {
       expect(enabled).toBe(10);
     });
 
-    it("rejects unbound invitations and leaves an origin-bound invitation usable after a mismatch", async () => {
+    it("leaves an origin-bound invitation usable after a mismatch", async () => {
       const backend = await signedIn();
-      await backend.run(async (ctx) => {
-        await insert.invitation(ctx, { tokenHash: "legacy" });
-      });
       await invite(backend, "invitation-hash");
       const mismatch = { ...redemption, publisherId: "https://other.example" };
       await expect(redeem(backend, mismatch)).resolves.toEqual({ ok: false, reason: pairingFixture.invalidInvitation.error });
@@ -454,7 +451,6 @@ describe("Convex relay state", () => {
         tokenHash: mismatch.tokenHash, publisherId: mismatch.publisherId,
         publisherOwnerUserId: "user-1", profileId: mismatch.profileId, now,
       })).resolves.toEqual({ ok: false, reason: pairingFixture.invalidInvitation.error });
-      await expect(redeem(backend, { tokenHash: "legacy" })).resolves.toEqual({ ok: false, reason: pairingFixture.invalidInvitation.error });
       expect(await backend.run((ctx) => ctx.db.query("publisherKeys").collect())).toEqual([]);
       await expect(redeem(backend)).resolves.toMatchObject({ ok: true, publisherId });
     });
@@ -608,41 +604,6 @@ describe("Convex relay state", () => {
       grants: (await ctx.db.query("publisherGrants").collect()).length,
     }));
     expect(counts).toEqual({ publishers: 1, keys: 1, grants: 2 });
-  });
-
-  it("ignores v1 relay rows and requires a fresh v2 registration", async () => {
-    const backend = testBackend();
-    const now = 1_800_000_000_000;
-    const insert = rows(now);
-    await backend.run(async (ctx) => {
-      await insert.user(ctx);
-      await insert.publisher(ctx, { userId: "user-1", label: "Legacy", version: undefined });
-      await insert.publisherKey(ctx, {
-        userId: "user-1", keyId: "legacy-key", publicKey: "legacy-public-key", version: undefined,
-      });
-      await insert.state(ctx, {
-        publisherLabel: "Legacy", title: "Legacy state", version: undefined, profileId: undefined,
-      });
-      await insert.invitation(ctx, { publisherId: "https://hermes.example", tokenHash: "fresh-invitation" });
-    });
-
-    await expect(backend.query(internal.pairing.getPublisherKey, {
-      publisherId: "https://hermes.example",
-      keyId: "legacy-key",
-    })).resolves.toBeNull();
-    await expect(backend.query(internal.publishers.listCurrentStates, {
-      userId: "user-1",
-      now,
-    })).resolves.toEqual([]);
-    await expect(backend.mutation(internal.pairing.redeemPublisherInvitation, {
-      tokenHash: "fresh-invitation",
-      publisherId: "https://hermes.example",
-      profileId: "profile-1",
-      keyId: "v2-key",
-      label: "Home",
-      publicKey: "v2-public-key",
-      now,
-    })).resolves.toMatchObject({ ok: true, keyId: "v2-key" });
   });
 
   it("does not let another relay user reserve a Hermes origin", async () => {
@@ -1006,13 +967,13 @@ describe("Convex relay state", () => {
     expect(revoke.status).toBe(200);
     const revokedState = await backend.run(async (ctx) => ({
       publisher: await ctx.db.query("publishers").withIndex(
-        "by_version_and_owner_user_id_and_publisher_id",
-        (query) => query.eq("version", 2).eq("ownerUserId", "user-1")
+        "by_owner_user_id_and_publisher_id",
+        (query) => query.eq("ownerUserId", "user-1")
           .eq("publisherId", "https://hermes.example"),
       ).unique(),
       otherPublisher: await ctx.db.query("publishers").withIndex(
-        "by_version_and_owner_user_id_and_publisher_id",
-        (query) => query.eq("version", 2).eq("ownerUserId", "user-1")
+        "by_owner_user_id_and_publisher_id",
+        (query) => query.eq("ownerUserId", "user-1")
           .eq("publisherId", "https://other.example"),
       ).unique(),
       grant: await ctx.db.query("publisherGrants").withIndex(
@@ -1020,8 +981,8 @@ describe("Convex relay state", () => {
         (query) => query.eq("userId", "user-1").eq("publisherId", "https://hermes.example"),
       ).unique(),
       key: await ctx.db.query("publisherKeys").withIndex(
-        "by_version_and_key_id",
-        (query) => query.eq("version", 2).eq("keyId", "key-1"),
+        "by_key_id",
+        (query) => query.eq("keyId", "key-1"),
       ).unique(),
       state: await storedState(ctx, { userId: "user-1", publisherId: "https://hermes.example", sessionId: "session-1" }),
     }));
@@ -1282,12 +1243,16 @@ describe("Convex relay state", () => {
     const now = Date.now();
     const insert = rows(now);
     let stateId: Id<"sessionStates">;
+    let grantId: Id<"publisherGrants">;
     await backend.run(async (ctx) => {
       await insert.device(ctx, { deviceId: "device-1", bundleId: "dev.kil.talaria", apsEnvironment: "sandbox" });
+      await insert.publisher(ctx);
+      grantId = await insert.grant(ctx);
       stateId = await insert.state(ctx, {
         sessionId: "session-1", revision: 2, title: "Finished", phase: "completed", expiresAt: now + 15 * 60_000,
         terminalExpiresAt: now + 15 * 60_000,
       });
+      await insert.outcome(ctx, grantId, stateId);
       await insert.activity(ctx, {
         deviceId: "device-1",
         lastAggregate: { schemaVersion: 1, activeCount: 1, title: "Talaria", subtitle: "1 active session", updatedAt: now - 1, rows: [] },
@@ -1315,6 +1280,7 @@ describe("Convex relay state", () => {
         updatedAt: now + 1,
         receivedAt: now + 1,
       });
+      await insert.outcome(ctx, grantId, stateId);
     });
     await backend.mutation(internal.delivery.recompute, { userId: "user-1" });
 
@@ -2300,7 +2266,7 @@ describe("Convex relay state", () => {
 
     await backend.mutation(internal.delivery.recompute, {
       userId: "user-1",
-      transitions: [{ publisherId: "https://hermes.example", sessionId: "session-y", previousPhase: "running" }],
+      transitions: [await storedTransition(backend, { userId: "user-1", publisherId: "https://hermes.example", sessionId: "session-y" }, "running")],
     });
     const notifications = async () => backend.run(async (ctx) =>
       (await ctx.db.query("deliveryJobs").collect()).filter((job) => job.kind === "notification"),
@@ -2346,10 +2312,10 @@ describe("Convex relay state", () => {
           });
         }
       });
-      const recompute = (withTransition = true) => backend.mutation(internal.delivery.recompute, {
+      const recompute = async (withTransition = true) => backend.mutation(internal.delivery.recompute, {
         userId: "user-1",
         transitions: withTransition
-          ? [{ publisherId: "https://hermes.example", sessionId: "session-1", previousPhase: "running" }]
+          ? [await storedTransition(backend, { userId: "user-1", publisherId: "https://hermes.example", sessionId: "session-1" }, "running")]
           : undefined,
       });
       const jobs = () => backend.run(async (ctx) => (await ctx.db.query("deliveryJobs").collect()).filter((job) => job.kind !== "badge"));
@@ -2506,6 +2472,7 @@ describe("Convex relay state", () => {
       publisherLabel: "Home",
       sessionId: "session-1",
       streamId,
+      runKey: streamId,
       eventId: `event-${revision}`,
       revision,
       title: "Fixture session",
@@ -2524,8 +2491,10 @@ describe("Convex relay state", () => {
         deviceId: "device-1", bundleId: "dev.kil.talaria", apsEnvironment: "sandbox",
         preferences: { ...defaultNotificationPreferences, liveActivitiesEnabled: true },
       });
-      await insert.grant(ctx);
+      await insert.publisher(ctx);
+      const grantId = await insert.grant(ctx);
       stateId = await insert.state(ctx, sessionState("stream-1", "completed", 1));
+      await insert.outcome(ctx, grantId, stateId);
     });
     const register = (streamId: string, at: number) => backend.mutation(internal.devices.registerActivity, {
       userId: "user-1",
@@ -2547,8 +2516,13 @@ describe("Convex relay state", () => {
 
     await expect(register("stream-1", now + 2)).resolves.toEqual({ ok: true });
     await backend.mutation(internal.delivery.recompute, { userId: "user-1" });
-    // The next run starts before the App rebinds the card, so run 1's registration gets an end.
-    await backend.run(async (ctx) => ctx.db.replace(stateId, sessionState("stream-2", "running", 3)));
+    // Run 1's outcome is acknowledged and the next run starts before the App rebinds the card, so run 1's
+    // registration gets an end.
+    await backend.run(async (ctx) => {
+      const outcome = await ctx.db.query("completions").unique();
+      await ctx.db.patch(outcome!._id, { acknowledged: true });
+      await ctx.db.replace(stateId, sessionState("stream-2", "running", 3));
+    });
     await backend.mutation(internal.delivery.recompute, { userId: "user-1" });
     const firstRunJobs = await queuedJobs();
     expect(firstRunJobs.map((job) => job.kind).sort()).toEqual(["live_activity_end", "live_activity_update"]);

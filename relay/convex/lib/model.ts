@@ -76,6 +76,6 @@ export function activityPhase(state: { phase: SessionPhase; activityPhase?: Sess
 }
 
 /** Current activity survives a completed or acknowledged foreground turn; retained history stays separate. */
-export function isCurrentActivityState(state: SessionState & { runKey?: string }): boolean {
-  return !state.deleted && (!isTerminalPhase(activityPhase(state)) || activityPhase(state) !== state.phase || state.runKey === undefined);
+export function isCurrentActivityState(state: SessionState): boolean {
+  return !state.deleted && (!isTerminalPhase(activityPhase(state)) || activityPhase(state) !== state.phase);
 }

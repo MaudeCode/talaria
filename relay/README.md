@@ -8,7 +8,7 @@ Profile-isolated Convex relay for Talaria notifications and aggregate Live Activ
 
 Talaria signs in natively with Apple and receives a relay session. An owner registers each Hermes server once, and Hermes stores its Ed25519 signing key locally. Any authenticated Hermes profile can then redeem its relay invitation through that registered publisher. Hermes publishes a separate signed snapshot for each opaque profile scope, and the relay copies state only into relay accounts granted that scope.
 
-The v2 enrollment model intentionally does not accept v1 publisher credentials. Existing v1 rows remain inert so the schema can deploy without destructive cleanup; servers and users must register and enroll again.
+The v2 enrollment model intentionally does not accept v1 publisher credentials.
 
 The relay accepts bounded semantic state only. It does not accept transcripts, provider credentials, or Hermes authentication secrets; a running tool is described by its kind and a target label of at most 64 characters.
 

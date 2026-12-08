@@ -43,7 +43,7 @@ A token whose `kid` is not in Apple's cached JWKS answers 401 before any signatu
 
 ## Server registration and profile enrollment
 
-This is the v2 contract. The relay ignores v1 publishers, keys, nonces, and session states rather than migrating or authorizing them. Re-registration creates v2 records alongside any inert v1 rows.
+This is the v2 contract. The relay does not accept v1 publisher credentials.
 
 Talaria creates a ten-minute invitation with authenticated `POST /v1/pairings/publisher` with the JSON body `{"publisherId":"https://hermes.example.com"}` and passes the invitation through the authenticated Hermes API.
 Relay canonicalizes the origin and returns `400 invalid_pairing` for a missing or invalid origin.
