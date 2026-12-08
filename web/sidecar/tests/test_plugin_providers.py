@@ -482,7 +482,7 @@ AGY_PROFILE = textwrap.dedent(
 @requires_agent
 @pytest.mark.parametrize("isolation", ["in_process", "host"])
 def test_the_antigravity_plugin_reads_agys_quota_until_it_ships_a_usage_hook(tmp_path: pathlib.Path, isolation: str) -> None:
-    """TAL-3047: the hook-less antigravity-acp plugin advertises account usage and answers from the sidecar's agy reader;
+    """TAL-3047: the hook-less antigravity-acp plugin advertises account usage and answers from ``agy usage``;
     a release that adds the hook answers through it."""
     home = tmp_path / "home" / ".hermes"
     hooked = home / "profiles" / "hooked"
@@ -493,8 +493,9 @@ def test_the_antigravity_plugin_reads_agys_quota_until_it_ships_a_usage_hook(tmp
         root.mkdir(parents=True)
         (root / "plugin.yaml").write_text("name: antigravity-acp\nkind: model-provider\nversion: 0.8.0\n")
         (root / "__init__.py").write_text(AGY_PROFILE.format(cls=cls))
-    # agy is signed out: no token file under a disposable GEMINI_HOME, and no keychain read.
-    sidecar = SidecarProcess(home, env={"GEMINI_HOME": str(tmp_path / "gemini"), "AGY_ACP_FORCE_FILE_STORAGE": "1"})
+    # No agy CLI on the server: the disposable home has none and PATH drops any directory holding one, so nothing launches.
+    path = os.pathsep.join(d for d in os.environ.get("PATH", "").split(os.pathsep) if d and not (pathlib.Path(d) / "agy").exists())
+    sidecar = SidecarProcess(home, env={"PATH": path})
     try:
         def read(profile: pathlib.Path) -> tuple[dict, dict]:
             listing = sidecar.result("plugins.providers", {"profile_home": str(profile)})
@@ -506,7 +507,7 @@ def test_the_antigravity_plugin_reads_agys_quota_until_it_ships_a_usage_hook(tmp
         assert row.get("account_usage") is True, row
         assert {k: snapshot[k] for k in ("provider", "title", "available", "unavailable_reason", "windows")} == {
             "provider": "antigravity-acp", "title": "Antigravity limits", "available": False,
-            "unavailable_reason": "Sign in to Antigravity on the server to see its limits.", "windows": []}, snapshot
+            "unavailable_reason": "Install the Antigravity CLI (agy) 1.5.22 or newer on the server and sign in to see its limits.", "windows": []}, snapshot
         row, snapshot = read(hooked)
         assert row.get("account_usage") is True, row
         assert (snapshot["title"], [(w["label"], w["used_percent"]) for w in snapshot["windows"]]) == ("Plugin hook", [("Hooked", 7.0)]), snapshot

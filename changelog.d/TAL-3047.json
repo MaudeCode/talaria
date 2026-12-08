@@ -2,9 +2,12 @@
   "entries": [
     {
       "category": "Added",
-      "summary": "Antigravity's 5-hour and weekly limits for Gemini and for Claude & GPT now show in Settings › Providers, the model picker and the composer when the Antigravity ACP provider plugin is installed.",
+      "summary": "Antigravity's 5-hour and weekly limits now show in Settings › Providers, the model picker and the composer for the Antigravity ACP provider plugin, read through the Antigravity CLI signed in on the server.",
       "highlight": false,
-      "components": ["app", "web"],
+      "components": [
+        "app",
+        "web"
+      ],
       "announcement": {
         "title": "Antigravity limits",
         "description": "See how much of your Antigravity 5-hour and weekly allowance is left.",

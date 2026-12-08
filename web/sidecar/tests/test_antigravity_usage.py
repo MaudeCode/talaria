@@ -1,189 +1,121 @@
-"""Antigravity (agy) account limits read by the sidecar for the ``antigravity-acp`` plugin (TAL-3047).
-
-Every credential is synthetic and every HTTP answer comes from a stub opener: nothing reaches Google or a keychain.
-"""
+"""Antigravity (agy) account limits read through the official ``agy usage --json`` for the ``antigravity-acp`` plugin
+(TAL-3047). A stand-in ``subprocess.run`` answers as the CLI: no agy launch, no network, no account."""
 
 from __future__ import annotations
 
-import io
 import json
-import logging
 import subprocess
-import sys
-import urllib.error
-import urllib.parse
 
 import pytest
 
 from talaria_sidecar import antigravity_usage as agy
 
-SECRETS = ("synthetic-client-secret", "synthetic-refresh-token", "synthetic-access-token")
-TOKEN = {"client_id": "synthetic-client", "client_secret": SECRETS[0], "refresh_token": SECRETS[1], "project_id": "proj-1"}
-DAILY, PROD = (f"{endpoint}/v1internal:" for endpoint in agy._ENDPOINTS)
+# `agy usage --json` 1.5.22 output, as recorded by T3 Code (descriptions trimmed), plus a non-window bucket.
+USAGE_OUTPUT = {
+    "conversation_id": "", "status": "SUCCESS", "response": "",
+    "command": {"name": "usage", "data": {"groups": [
+        {"name": "Gemini Models", "buckets": [
+            {"id": "gemini-weekly", "name": "Weekly Limit Remaining", "window": "weekly", "remaining_fraction": 0.4, "reset_time": "2026-12-08T06:54:52Z"},
+            {"id": "gemini-5h", "name": "Five Hour Limit Remaining", "window": "5h", "remaining_fraction": 0, "reset_time": "2026-12-02T22:37:12+02:00"},
+            {"id": "gemini-blank", "window": "5h"},
+        ]},
+        {"name": "Claude and GPT models", "buckets": [
+            {"id": "3p-5h", "name": "Five Hour Limit Remaining", "window": "5h", "remaining_fraction": 1, "reset_time": "1970-01-01T00:00:00Z"},
+            {"id": "3p-images", "name": "Images", "window": "daily", "remaining_fraction": 1.5},
+        ]},
+    ]}},
+}
 
 
-class Stub:
-    """A stub opener: each URL answers its JSON payload, or raises the exception given for it; unknown URLs fail."""
+class FakeAgy:
+    """Answers each ``subprocess.run`` with one CLI result, or raises it, and records how it was launched."""
 
-    def __init__(self, answers: dict):
-        self.answers = answers
-        self.requests: list = []
+    def __init__(self, returncode=0, stdout="", stderr="", raises=None):
+        self.result, self.raises, self.calls = (returncode, stdout, stderr), raises, []
 
-    def __call__(self, request, timeout):
-        self.requests.append(request)
-        answer = self.answers.get(request.full_url)
-        if isinstance(answer, Exception):
-            raise answer
-        if answer is None:
-            raise urllib.error.HTTPError(request.full_url, 404, "Not Found", {}, None)
-        return io.BytesIO(json.dumps(answer).encode())
-
-    def urls(self) -> list[str]:
-        return [r.full_url for r in self.requests]
+    def __call__(self, argv, **kwargs):
+        self.calls.append((argv, kwargs))
+        if self.raises is not None:
+            raise self.raises
+        return subprocess.CompletedProcess(argv, self.result[0], stdout=self.result[1], stderr=self.result[2])
 
 
-def _refusal(url: str) -> urllib.error.HTTPError:
-    return urllib.error.HTTPError(url, 400, "Bad Request", {}, io.BytesIO(b'{"error":"invalid_grant"}'))
-
-
-@pytest.fixture(autouse=True)
-def gemini_home(tmp_path, monkeypatch):
-    """A disposable GEMINI_HOME, a non-macOS host unless a test says otherwise, and no cached access token."""
-    monkeypatch.setenv("GEMINI_HOME", str(tmp_path))
-    monkeypatch.delenv("AGY_ACP_FORCE_FILE_STORAGE", raising=False)
-    monkeypatch.setattr(sys, "platform", "linux")
+@pytest.fixture
+def home(tmp_path, monkeypatch):
+    """A disposable home with an executable ``~/.local/bin/agy``, a sidecar secret in the environment, and no cached read."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-synthetic-sidecar-secret")
     monkeypatch.setattr(agy, "_cached", None)
+    binary = tmp_path / ".local" / "bin" / "agy"
+    binary.parent.mkdir(parents=True)
+    binary.write_text("#!/bin/sh\nexit 99\n")
+    binary.chmod(0o755)
     return tmp_path
 
 
-def _token_file(home, token=TOKEN) -> None:
-    (home / "antigravity-acp").mkdir()
-    (home / "antigravity-acp" / "acp_token.json").write_text(json.dumps(token))
+def _run(monkeypatch, fake: FakeAgy) -> dict:
+    monkeypatch.setattr(agy.subprocess, "run", fake)
+    return agy.account()
 
 
-def _refresh() -> dict:
-    return {agy._TOKEN_URL: {"access_token": SECRETS[2], "expires_in": 3600}}
+def test_agy_usage_maps_each_group_bucket_to_a_labelled_window(home, monkeypatch):
+    fake = FakeAgy(stdout=json.dumps(USAGE_OUTPUT))
 
+    row = _run(monkeypatch, fake)
 
-def _no_keychain(*_args, **_kwargs):
-    raise AssertionError("the keychain must not be read")
-
-
-def test_summary_buckets_map_to_labelled_windows_and_merge_across_endpoints(gemini_home):
-    _token_file(gemini_home)
-    daily = {"groups": [
-        {"displayName": "Gemini models", "buckets": [
-            {"bucketId": "gemini-5h", "window": "5h", "remainingFraction": 0.75, "resetTime": "2027-01-15T13:00:00Z"},
-            {"bucketId": "gemini-weekly", "window": "weekly", "remainingFraction": 0.4, "resetTime": "2027-01-20T10:00:00+02:00"},
-            {"bucketId": "gemini-old", "window": "5h", "remainingFraction": 0.1, "disabled": True},
-            {"bucketId": "gemini-blank", "window": "weekly"},
-        ]},
-        {"displayName": "Media", "buckets": [{"bucketId": "image-gen", "window": "daily", "displayName": "Images", "remainingFraction": 1.4}]},
-        {"displayName": "Partners", "buckets": [
-            {"bucketId": "3p-5h", "window": "5h", "remainingFraction": 0.9},
-            {"bucketId": "3p-weekly", "window": "weekly", "remainingFraction": 1.0},
-        ]},
-    ]}
-    # The other endpoint reads Claude & GPT as more used and Gemini as less used: each bucket keeps its most-used reading.
-    prod = {"buckets": [{"bucketId": "3p-5h", "window": "5h", "remainingFraction": 0.5}, {"bucketId": "gemini-5h", "window": "5h", "remainingFraction": 0.9}]}
-    stub = Stub({**_refresh(), DAILY + "retrieveUserQuotaSummary": daily, PROD + "retrieveUserQuotaSummary": prod})
-
-    row = agy.account(open_=stub, run=_no_keychain)
-
-    assert (row["provider"], row["title"], row["available"], row["unavailable_reason"], row["details"]) == ("antigravity-acp", "Antigravity limits", True, None, [])
+    assert {k: row[k] for k in ("provider", "title", "available", "unavailable_reason", "details")} == {
+        "provider": "antigravity-acp", "title": "Antigravity limits", "available": True, "unavailable_reason": None, "details": []}
     assert row["windows"] == [
-        {"label": "Gemini · 5-hour", "used_percent": 25.0, "reset_at": "2027-01-15T13:00:00Z", "limit_window_seconds": 18000},
-        {"label": "Gemini · Weekly", "used_percent": 60.0, "reset_at": "2027-01-20T08:00:00Z", "limit_window_seconds": 604800},
-        {"label": "Media · Images", "used_percent": 0.0, "reset_at": None},
-        {"label": "Claude & GPT (shared) · 5-hour", "used_percent": 50.0, "reset_at": None, "limit_window_seconds": 18000},
-        {"label": "Claude & GPT (shared) · Weekly", "used_percent": 0.0, "reset_at": None, "limit_window_seconds": 604800},
+        {"label": "Gemini Models · Weekly", "used_percent": 60.0, "reset_at": "2026-12-08T06:54:52Z", "limit_window_seconds": 604800},
+        {"label": "Gemini Models · 5-hour", "used_percent": 100.0, "reset_at": "2026-12-02T20:37:12Z", "limit_window_seconds": 18000},
+        # An untouched bucket reports the Unix epoch: its window has not started.
+        {"label": "Claude and GPT models · 5-hour", "used_percent": 0.0, "reset_at": None, "limit_window_seconds": 18000},
+        {"label": "Claude and GPT models · Images", "used_percent": 0.0, "reset_at": None},
     ]
-    refresh = next(r for r in stub.requests if r.full_url == agy._TOKEN_URL)
-    assert urllib.parse.parse_qs(refresh.data.decode()) == {"client_id": ["synthetic-client"], "client_secret": [SECRETS[0]], "refresh_token": [SECRETS[1]], "grant_type": ["refresh_token"]}
-    for request in stub.requests[1:]:
-        assert (request.get_method(), request.get_header("Authorization"), json.loads(request.data)) == ("POST", f"Bearer {SECRETS[2]}", {"project": "proj-1"})
-    assert "fetchAvailableModels" not in " ".join(stub.urls())
+    [(argv, kwargs)] = fake.calls
+    assert argv == [str(home / ".local" / "bin" / "agy"), "usage", "--json"]
+    # The CLI never self-updates during a read and never sees the sidecar's provider keys.
+    assert kwargs["env"]["AGY_CLI_DISABLE_AUTO_UPDATE"] == "true" and "OPENAI_API_KEY" not in kwargs["env"]
+    assert (kwargs["env"]["HOME"], kwargs["timeout"], kwargs["stdin"]) == (str(home), 30.0, subprocess.DEVNULL)
 
 
-def test_an_empty_summary_falls_back_to_the_model_quotas(gemini_home):
-    _token_file(gemini_home, {**TOKEN, "project_id": None})
-    models = {"models": {
-        "gemini-3-pro": {"modelProvider": "MODEL_PROVIDER_GOOGLE", "quotaInfo": {"remainingFraction": 0.8}, "weeklyQuotaInfo": {"remainingFraction": 0.5, "resetTime": "2027-01-20T00:00:00Z"}},
-        "gemini-3-flash": {"quotaInfo": {"remainingFraction": 0.6}},
-        "claude-opus": {"modelProvider": "MODEL_PROVIDER_ANTHROPIC", "quotaInfo": {"remainingFraction": 0.25}},
-        "mystery": {"quotaInfo": {"remainingFraction": 0.0}},
-    }}
-    stub = Stub({**_refresh(), DAILY + "retrieveUserQuotaSummary": {"groups": []}, PROD + "retrieveUserQuotaSummary": {},
-                 DAILY + "fetchAvailableModels": models, PROD + "fetchAvailableModels": {"models": {}}})
+def test_one_read_answers_every_poll_for_five_minutes(home, monkeypatch):
+    clock = [1000.0]
+    monkeypatch.setattr(agy.time, "monotonic", lambda: clock[0])
+    fake = FakeAgy(stdout=json.dumps(USAGE_OUTPUT))
+    monkeypatch.setattr(agy.subprocess, "run", fake)
 
-    row = agy.account(open_=stub, run=_no_keychain)
-
-    assert row["available"] is True
-    assert [(w["label"], w["used_percent"], w.get("limit_window_seconds")) for w in row["windows"]] == [
-        ("Gemini · Reported quota", 40.0, None), ("Gemini · Weekly", 50.0, 604800), ("Claude · Reported quota", 75.0, None)]
-    # A credential without a project sends an empty body.
-    assert {json.dumps(json.loads(r.data)) for r in stub.requests[1:]} == {"{}"}
+    first = agy.account()
+    first["windows"].clear()  # a caller's edit never reaches the cached reading
+    clock[0] += 299
+    assert len(agy.account()["windows"]) == 4
+    assert len(fake.calls) == 1
+    clock[0] += 1
+    agy.account()
+    assert len(fake.calls) == 2
 
 
-def test_the_access_token_is_reused_until_a_minute_before_it_expires(gemini_home, monkeypatch):
-    _token_file(gemini_home)
-    clock = [1_000_000.0]
-    monkeypatch.setattr(agy.time, "time", lambda: clock[0])
-    summary = {"buckets": [{"bucketId": "gemini-5h", "window": "5h", "remainingFraction": 0.5}]}
-    stub = Stub({**_refresh(), DAILY + "retrieveUserQuotaSummary": summary, PROD + "retrieveUserQuotaSummary": summary})
-
-    agy.account(open_=stub, run=_no_keychain)
-    clock[0] += 3600 - 61
-    agy.account(open_=stub, run=_no_keychain)
-    assert stub.urls().count(agy._TOKEN_URL) == 1
-    clock[0] += 2
-    agy.account(open_=stub, run=_no_keychain)
-    assert stub.urls().count(agy._TOKEN_URL) == 2
-
-
-def test_on_macos_the_credential_comes_from_agys_keychain_item(monkeypatch):
-    monkeypatch.setattr(sys, "platform", "darwin")
-    calls = []
-
-    def run(argv, **kwargs):
-        calls.append((argv, kwargs["timeout"]))
-        return subprocess.CompletedProcess(argv, 0, stdout=json.dumps(TOKEN) + "\n", stderr="")
-
-    summary = {"buckets": [{"bucketId": "gemini-weekly", "window": "weekly", "remainingFraction": 0.3}]}
-    row = agy.account(open_=Stub({**_refresh(), DAILY + "retrieveUserQuotaSummary": summary}), run=run)
-
-    assert calls == [(["/usr/bin/security", "find-generic-password", "-s", "gemini", "-a", "antigravity-acp", "-w"], 5.0)]
-    assert (row["available"], [w["label"] for w in row["windows"]]) == (True, ["Gemini · Weekly"])
-
-
-def _keychain(returncode=None, exc=None):
-    def run(argv, **_kwargs):
-        if exc is not None:
-            raise exc
-        return subprocess.CompletedProcess(argv, returncode, stdout="", stderr="security: SecKeychainSearchCopyNext failed")
-    return run
-
-
-@pytest.mark.parametrize(("platform", "force_files", "run", "answers", "reason"), [
-    pytest.param("linux", False, _no_keychain, {}, agy.NO_SIGN_IN, id="no-token-file"),
-    pytest.param("darwin", True, _no_keychain, {}, agy.NO_SIGN_IN, id="forced-file-storage"),
-    pytest.param("darwin", False, _keychain(44), {}, agy.NO_SIGN_IN, id="no-keychain-item"),
-    pytest.param("darwin", False, _keychain(51), {}, agy.KEYCHAIN_REFUSED, id="keychain-refused"),
-    pytest.param("darwin", False, _keychain(exc=subprocess.TimeoutExpired("security", 5)), {}, agy.KEYCHAIN_REFUSED, id="keychain-timeout"),
-    pytest.param("file", False, _no_keychain, {agy._TOKEN_URL: _refusal(agy._TOKEN_URL)}, agy.READ_FAILED, id="refresh-refused"),
-    pytest.param("file", False, _no_keychain, _refresh(), agy.READ_FAILED, id="quota-endpoints-fail"),
+@pytest.mark.parametrize(("fake", "reason"), [
+    pytest.param(FakeAgy(1, stderr="Error: Please sign in to view account usage."), agy.SIGN_IN, id="signed-out"),
+    pytest.param(FakeAgy(2, stderr='Error: unexpected argument "usage".'), agy.UPDATE, id="before-1.5.22"),
+    pytest.param(FakeAgy(3, stderr="Error: quota service unavailable for kilian@example.com"), agy.READ_FAILED, id="other-failure"),
+    pytest.param(FakeAgy(raises=subprocess.TimeoutExpired("agy", 30)), agy.READ_FAILED, id="timeout"),
+    pytest.param(FakeAgy(stdout="not json"), agy.READ_FAILED, id="unreadable-output"),
+    pytest.param(FakeAgy(stdout=json.dumps({**USAGE_OUTPUT, "status": "ERROR"})), agy.READ_FAILED, id="unsuccessful-status"),
+    pytest.param(FakeAgy(stdout=json.dumps({"status": "SUCCESS", "command": {"name": "usage", "data": {"groups": []}}})), agy.READ_FAILED, id="no-buckets"),
 ])
-def test_an_unreadable_quota_says_why_and_never_discloses_a_credential(gemini_home, monkeypatch, caplog, platform, force_files, run, answers, reason):
-    if platform == "file":
-        _token_file(gemini_home)
-    else:
-        monkeypatch.setattr(sys, "platform", platform)
-    if force_files:
-        monkeypatch.setenv("AGY_ACP_FORCE_FILE_STORAGE", "1")
-    caplog.set_level(logging.DEBUG, logger="talaria_sidecar.antigravity_usage")
-
-    row = agy.account(open_=Stub(answers), run=run)
+def test_an_unreadable_limit_says_why_without_echoing_the_cli(home, monkeypatch, caplog, fake, reason):
+    row = _run(monkeypatch, fake)
 
     assert (row["available"], row["unavailable_reason"], row["windows"]) == (False, reason, [])
-    for secret in SECRETS:
-        assert secret not in json.dumps(row) and secret not in caplog.text
+    assert "example.com" not in caplog.text
+
+
+def test_without_agy_on_the_server_nothing_launches(home, monkeypatch):
+    (home / ".local" / "bin" / "agy").unlink()
+    monkeypatch.setenv("PATH", str(home))
+    fake = FakeAgy()
+
+    row = _run(monkeypatch, fake)
+
+    assert (row["available"], row["unavailable_reason"], fake.calls) == (False, agy.NOT_INSTALLED, [])

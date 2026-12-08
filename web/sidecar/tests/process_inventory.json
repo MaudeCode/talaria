@@ -3265,7 +3265,7 @@
     },
     "tests/test_plugin_providers.py::test_the_antigravity_plugin_reads_agys_quota_until_it_ships_a_usage_hook": {
       "layer": "compatibility",
-      "reason": "Supported-Agent provider usage hook detection (TAL-3047): a disposable installed antigravity-acp plugin without the real ProviderProfile.fetch_account_usage override is routed to the sidecar's agy reader, and one with the override keeps the Agent dispatch, under both isolation modes. agy is signed out through a disposable GEMINI_HOME with file storage forced, so no keychain, network or real credential is touched.",
+      "reason": "Supported-Agent provider usage hook detection (TAL-3047): a disposable installed antigravity-acp plugin without the real ProviderProfile.fetch_account_usage override is routed to the sidecar's `agy usage` reader, and one with the override keeps the Agent dispatch, under both isolation modes. No agy CLI is reachable from the disposable home or the filtered PATH, so nothing launches and no network or real credential is touched.",
       "cases": [
         "[in_process]",
         "[host]"

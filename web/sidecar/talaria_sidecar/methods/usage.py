@@ -427,7 +427,7 @@ def account(provider: str, *, base_url: str | None, api_key: str | None, credent
         # TAL-2187: any other provider reads through its plugin's own hook, and only this profile's plugin answers.
         return {"provider": provider, "available": False, "unavailable_reason": f"{provider} is not an enabled provider plugin in this profile.", "windows": [], "details": []}
     if plugin is not None and reads_antigravity_usage(plugin):
-        return antigravity_usage.account(open_=_open_balance)
+        return antigravity_usage.account()
     try:
         if entry is not None:
             # A display read never repairs the account: a rejected key reads as unavailable, never as a credential refresh.
