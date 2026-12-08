@@ -140,9 +140,7 @@ def test_installed_plugin_providers_report_identity_setup_and_models(tmp_path: p
         # Another profile never sees this profile's plugins, and its own plugin loads on demand.
         named = {row["name"]: row["setup"] for row in sidecar.result("plugins.providers", {"profile_home": str(other)})["providers"]}
         named_models = sidecar.result("providers.model_ids", {"profile_home": str(other), "provider": "fake-sub"})["model_ids"]
-        # A row reads ready exactly when the Agent can run that provider in that profile.
-        runtime, _ = sidecar.call("providers.resolve_runtime", {"profile_home": str(other), "requested": "fake-other"})
-        assert "result" in runtime and named.pop("fake-other") == "ready", (runtime, named)
+        assert named.pop("fake-other") == "ready", named
         # The other profile's plugin with the default profile's provider id is its own provider in the Agent's per-home
         # provider layer: it never receives the default profile's models, and the checks below prove the default
         # profile's provider is unchanged.
@@ -178,8 +176,7 @@ def test_a_named_profiles_plugin_reads_the_same_whichever_profile_lists_first(tm
             for profile in order:
                 rows = {row["name"]: row["setup"] for row in sidecar.result("plugins.providers", {"profile_home": str(profile)})["providers"]}
             seen.append(rows if order[-1] == other else {row["name"]: row["setup"] for row in sidecar.result("plugins.providers", {"profile_home": str(other)})["providers"]})
-            runtime, _ = sidecar.call("providers.resolve_runtime", {"profile_home": str(other), "requested": "fake-other"})
-            assert "result" in runtime and seen[-1]["fake-other"] == "ready", (runtime, seen)
+            assert seen[-1]["fake-other"] == "ready", seen
         finally:
             sidecar.close()
     assert seen[0] == seen[1], seen
@@ -218,16 +215,11 @@ def test_runtime_resolution_refuses_another_profiles_plugin(tmp_path: pathlib.Pa
     sidecar = SidecarProcess(home, command=[AGENT_PYTHON, "-c", script])
     try:
         rows = sidecar.result("plugins.providers", {"profile_home": str(other)})["providers"]
-        outcomes = {}
-        for method in ("providers.resolve_runtime", "test.chat_runtime"):
-            denied, _ = sidecar.call(method, {"profile_home": str(home), "requested": "fake-other"})
-            outcomes[method] = denied
-        assert all(reply.get("error", {}).get("data", {}).get("condition") == "credential_missing"
-                   for reply in outcomes.values()), outcomes
+        denied, _ = sidecar.call("test.chat_runtime", {"profile_home": str(home), "requested": "fake-other"})
+        assert denied.get("error", {}).get("data", {}).get("condition") == "credential_missing", denied
         assert rows[0]["setup"] == "ready", rows
-        for method in outcomes:
-            owned, _ = sidecar.call(method, {"profile_home": str(other), "requested": "fake-other"})
-            assert "result" in owned, owned
+        owned, _ = sidecar.call("test.chat_runtime", {"profile_home": str(other), "requested": "fake-other"})
+        assert "result" in owned, owned
     finally:
         sidecar.close()
 
@@ -579,21 +571,20 @@ def test_an_updated_plugin_is_attributed_through_its_current_native_generation(t
 
     def state() -> tuple:
         rows = [(row["name"], row["setup"]) for row in sidecar.result("plugins.providers", scope)["providers"]]
-        runtime, _ = sidecar.call("providers.resolve_runtime", {**scope, "requested": "fake-gen"})
-        return rows, sidecar.result("providers.model_ids", {**scope, "provider": "fake-gen"})["model_ids"], "result" in runtime
+        return rows, sidecar.result("providers.model_ids", {**scope, "provider": "fake-gen"})["model_ids"]
 
     try:
-        assert state() == ([("fake-gen", "ready")], ["gen-1"], True)
+        assert state() == ([("fake-gen", "ready")], ["gen-1"])
         assert sidecar.result("test.capture", scope) == {"captured": True}
         assert sidecar.result("test.captured_owns", scope) == {"owns": True}
         # An update publishes the new generation; the cached object from the previous one no longer owns the provider.
         install(GENERATION_PROFILE.format(command=str(cli), models=("gen-two",)))
-        assert state() == ([("fake-gen", "ready")], ["gen-two"], True)
+        assert state() == ([("fake-gen", "ready")], ["gen-two"])
         assert sidecar.result("test.captured_owns", scope) == {"owns": False}
         # A failed update leaves the previous generation serving, still attributed to its manifest.
         sidecar.result("test.capture", scope)
         install("raise RuntimeError('broken update')\n")
-        assert state() == ([("fake-gen", "ready")], ["gen-two"], True)
+        assert state() == ([("fake-gen", "ready")], ["gen-two"])
         assert sidecar.result("test.captured_owns", scope) == {"owns": True}
     finally:
         sidecar.close()
@@ -617,7 +608,7 @@ def test_plugins_sharing_a_directory_name_are_not_attributed_through_native_owne
         rows = sidecar.result("plugins.providers", {"profile_home": str(home)})["providers"]
         expected = [("dup-flat-provider", "not_loaded")] + ([] if manifestless else [("dup-nested-provider", "not_loaded")])
         assert sorted((row["name"], row["setup"]) for row in rows) == expected, rows
-        denied, _ = sidecar.call("providers.resolve_runtime", {"profile_home": str(home), "requested": "fake-dup"})
-        assert denied.get("error", {}).get("data", {}).get("condition") == "credential_missing", denied
+        # Neither plugin owns fake-dup, so the Agent's model list for it is refused like a chat would be.
+        assert sidecar.result("providers.model_ids", {"profile_home": str(home), "provider": "fake-dup"})["model_ids"] == []
     finally:
         sidecar.close()

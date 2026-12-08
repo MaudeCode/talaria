@@ -417,19 +417,16 @@ def test_owner_images_stage_through_the_subscribed_owner_before_one_submit(nativ
     assert "/private/agent-home/" not in json.dumps(result)
 
 
-def test_owner_without_the_image_contract_refuses_images_before_staging(native_owner_stub):
+@pytest.mark.parametrize("code_sha,epoch,state,reason", [
+    pytest.param("0" * 40, 1, "incompatible", "owner_images_unsupported", id="owner without the image contract"),
+    pytest.param(None, 0, "refused", "owner_changed", id="replaced owner"),
+])
+def test_owner_refuses_images_before_staging(native_owner_stub, code_sha, epoch, state, reason):
     owner = native_owner_stub
-    owner.endpoint.code_sha = "0" * 40
-    result = owner.run(None, _image_submit())
-    assert (result["state"], result["reason"], result["receipt"]) == ("incompatible", "owner_images_unsupported", None)
-    assert result["snapshot"] is None
-    assert not [call for call in owner.calls if call[0] in {"image.attach_bytes", "prompt.submit"}]
-
-
-def test_replaced_owner_refuses_images_before_staging(native_owner_stub):
-    owner = native_owner_stub
-    result = owner.run(None, _image_submit(authority_epoch=0))
-    assert (result["state"], result["reason"], result["receipt"]) == ("refused", "owner_changed", None)
+    if code_sha:
+        owner.endpoint.code_sha = code_sha
+    result = owner.run(None, _image_submit(authority_epoch=epoch))
+    assert (result["state"], result["reason"], result["receipt"], result["snapshot"]) == (state, reason, None, None)
     assert not [call for call in owner.calls if call[0] in {"image.attach_bytes", "prompt.submit"}]
 
 
@@ -466,28 +463,19 @@ def test_failed_image_restaging_answers_with_the_admission_a_lost_ack_left(nativ
     assert not [call for call in owner.calls if call[0] == "prompt.submit"]
 
 
-def test_failed_image_staging_is_unknown_when_earlier_admission_cannot_be_read(native_owner_stub):
+@pytest.mark.parametrize("failure,state,reason,submits", [
+    pytest.param({"image.attach_bytes": TimeoutError()}, "unavailable", "owner_connection_lost", 0,
+                 id="failed staging is unknown when earlier admission cannot be read"),
+    pytest.param({"prompt.submit": RuntimeError("invalid_params")}, "refused", "invalid_params", 1, id="expired staged image is the owners refusal"),
+    pytest.param({"prompt.submit": ConnectionError("closed")}, "unavailable", "owner_connection_lost", 1, id="lost submit ack is unknown and never resent"),
+])
+def test_image_failure_outcomes(native_owner_stub, failure, state, reason, submits):
     owner = native_owner_stub
-    owner.failures = {"image.attach_bytes": TimeoutError()}
+    owner.failures = failure
     result = owner.run(None, _image_submit())
-    assert (result["state"], result["reason"], result["receipt"]) == ("unavailable", "owner_connection_lost", None)
-    assert not [call for call in owner.calls if call[0] == "prompt.submit"]
-
-
-def test_expired_staged_image_is_the_owners_refusal(native_owner_stub):
-    owner = native_owner_stub
-    owner.failures = {"prompt.submit": RuntimeError("invalid_params")}
-    result = owner.run(None, _image_submit())
-    assert (result["state"], result["reason"], result["receipt"]) == ("refused", "invalid_params", None)
+    assert (result["state"], result["reason"], result["receipt"]) == (state, reason, None)
+    assert len([call for call in owner.calls if call[0] == "prompt.submit"]) == submits
     assert "/private/agent-home/" not in json.dumps(result)
-
-
-def test_lost_image_submit_ack_is_unknown_and_never_resent(native_owner_stub):
-    owner = native_owner_stub
-    owner.failures = {"prompt.submit": ConnectionError("closed")}
-    result = owner.run(None, _image_submit())
-    assert (result["state"], result["reason"], result["receipt"]) == ("unavailable", "owner_connection_lost", None)
-    assert len([call for call in owner.calls if call[0] == "prompt.submit"]) == 1
 
 
 @pytest.mark.parametrize("change", [
@@ -1932,18 +1920,20 @@ def test_handoff_refusal_is_a_closed_code_and_leaves_the_owner_state(handoff_own
     assert [method for method, _ in handoff_calls(handoff_owner)] == ["handoff.request", "handoff.state"]
 
 
-@pytest.mark.parametrize("lost", [ConnectionError("disconnected"), TimeoutError(), {"queued": "yes"}])
-def test_a_lost_handoff_reply_is_unknown_never_resent_and_reconciled_from_state(handoff_owner, lost):
-    handoff_owner.handoff.update({"handoff.request": lost, "handoff.state": {"state": "running", "platform": "telegram", "error": ""}})
+RUNNING = {"state": "running", "platform": "telegram", "error": ""}
+
+
+@pytest.mark.parametrize("lost,state_reply,state", [
+    pytest.param(ConnectionError("disconnected"), RUNNING, "running", id="disconnected reply reconciled from state"),
+    pytest.param(TimeoutError(), RUNNING, "running", id="timed out reply reconciled from state"),
+    pytest.param({"queued": "yes"}, RUNNING, "running", id="malformed reply reconciled from state"),
+    pytest.param(ConnectionError("disconnected"), ConnectionError("disconnected"), None, id="unreadable state stays unknown"),
+])
+def test_a_lost_handoff_reply_is_unknown_and_never_resent(handoff_owner, lost, state_reply, state):
+    handoff_owner.handoff.update({"handoff.request": lost, "handoff.state": state_reply})
     result = handoff_owner.run(None, {"session_id": "native", "action": "handoff_request", "platform": "telegram"})
-    assert (result["handoff"]["outcome"], result["handoff"]["state"], result["handoff"]["home_name"]) == ("unknown", "running", None)
+    assert (result["handoff"]["outcome"], result["handoff"]["state"], result["handoff"]["home_name"]) == ("unknown", state, None)
     assert [method for method, _ in handoff_calls(handoff_owner)] == ["handoff.request", "handoff.state"]
-
-
-def test_an_unreadable_handoff_state_stays_unknown(handoff_owner):
-    handoff_owner.handoff.update({"handoff.request": ConnectionError("disconnected"), "handoff.state": ConnectionError("disconnected")})
-    result = handoff_owner.run(None, {"session_id": "native", "action": "handoff_request", "platform": "telegram"})
-    assert (result["handoff"]["outcome"], result["handoff"]["state"]) == ("unknown", None)
 
 
 @pytest.mark.parametrize("reply,state,outcome", [({"failed": True, "state": "failed"}, "failed", "cancelled"),

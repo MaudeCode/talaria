@@ -35,7 +35,7 @@ _SCRIPT = textwrap.dedent("""
     result["opens_warm"] = len(opens)
     result["ok"].append(state_db.sync_session_usage(home, "webui-1", **{**usage, "input_tokens": 5}))
     # Another profile's home is another store: its rows never reach this one.
-    result["ok"].append(state_db.sync_session_start(other, "webui-other"))
+    result["ok"].append(state_db.sync_session_usage(other, "webui-other"))
     # An out-of-band replace (snapshot restore): a new inode under the same path.
     with sqlite3.connect(db_path) as conn:
         conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")

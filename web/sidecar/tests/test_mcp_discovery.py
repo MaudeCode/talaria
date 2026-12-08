@@ -75,7 +75,7 @@ assert later["status"] == "completed", later
 print(json.dumps({"seen": seen, "discoveries": len(discoveries)}))
 """
 
-# ``mcp.reload`` in profile A while three sessions hold cached agents: two of A's (the first one's refresh fails) and
+# ``/reload-mcp`` in profile A while three sessions hold cached agents: two of A's (the first one's refresh fails) and
 # one of profile B's, each built from the real refresh. Discovery changes the stub tool's description under the same
 # name; the probe reports which description each working agent's tools carry afterwards, and which sessions stay cached.
 RELOAD_REFRESH_PROBE = """
@@ -84,7 +84,7 @@ from pathlib import Path
 sys.path.append(sys.argv[1])
 from tools.registry import registry as tool_registry
 from talaria_sidecar.home import scoped_home
-from talaria_sidecar.methods import Registry, chat, mcp
+from talaria_sidecar.methods import Registry, chat, commands
 from talaria_sidecar.runtime import agent_mcp
 discovery = agent_mcp("discovery")
 refresh_agent_mcp_tools = agent_mcp("tool_snapshot").refresh_agent_mcp_tools
@@ -114,8 +114,8 @@ for session_id, name in (("s1", "a-broken"), ("s2", "b"), ("s3", "a")):
     chat._AGENT_CACHE[session_id] = (agents[name], "sig", homes[name])
 discovery.discover_mcp_tools = lambda *args, **kwargs: register_stub("Ping the reloaded server")
 registry = Registry(runtime=types.SimpleNamespace(load=lambda: None, ensure_current=lambda: None))
-mcp.register(registry)
-output = registry.methods["mcp.reload"](None, {"profile_home": str(profile_a)})["output"]
+commands.register(registry)
+output = registry.methods["commands.exec"](None, {"command": "/reload-mcp", "profile_home": str(profile_a)})["output"]
 seen = {name: next(word for word in ("reloaded", "original") if word in json.dumps(agents[name].tools)) for name in ("a", "b")}
 print(json.dumps({"output": output, "seen": seen, "cached": sorted(chat._AGENT_CACHE)}))
 """
