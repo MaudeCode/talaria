@@ -1,4 +1,4 @@
-import { v } from "convex/values";
+import { v, type Infer } from "convex/values";
 
 import { recordCompletion, retainedStates } from "./completions";
 import { internal } from "./_generated/api";
@@ -8,6 +8,7 @@ import { visiblePublisherStates } from "./lib/publisherVisibility";
 import { deviceRelaySession, scopedState, scopedStates, sessionScopes } from "./lib/publisherScopes";
 import { activityPhase, isCurrentActivityState, isTerminalPhase, type SessionPhase } from "./lib/model";
 import {
+  pickFields,
   sessionStateContentValidator,
   sessionStateInputValidator,
   storedSessionStateValidator,
@@ -135,42 +136,6 @@ async function backfillCompletion(ctx: MutationCtx, grant: Doc<"publisherGrants"
   await recordCompletion(ctx, grant, state, runKey);
   if (state.runKey === undefined) await ctx.db.patch(state._id, { runKey });
   return state.runKey === undefined;
-}
-
-function exposedState(state: Doc<"sessionStates">) {
-  return {
-    scopeId: state.scopeId,
-    deleted: state.deleted,
-    publisherId: state.publisherId,
-    publisherLabel: state.publisherLabel,
-    sessionId: state.sessionId,
-    streamId: state.streamId,
-    eventId: state.eventId,
-    revision: state.revision,
-    title: state.title,
-    phase: state.phase,
-    activityPhase: state.activityPhase,
-    startedAt: state.startedAt,
-    updatedAt: state.updatedAt,
-    toolCount: state.toolCount,
-    activityAt: state.activityAt,
-    currentTool: state.currentTool,
-    planCompleted: state.planCompleted,
-    planTotal: state.planTotal,
-    workerCount: state.workerCount,
-    deepLink: state.deepLink,
-    expiresAt: state.expiresAt,
-    terminalExpiresAt: state.terminalExpiresAt,
-    activityExpiresAt: state.activityExpiresAt,
-    origin: state.origin,
-    alertEligible: state.alertEligible,
-    approvalHeadId: state.approvalHeadId,
-    inputHeadId: state.inputHeadId,
-    decisionReviewId: state.decisionReviewId,
-    decisionReviewTitle: state.decisionReviewTitle,
-    agentNotices: state.agentNotices,
-    receivedAt: state.receivedAt,
-  };
 }
 
 export function publisherKeyRevokedAt(
@@ -347,7 +312,7 @@ export const acceptState = internalMutation({
               ...previousHeads,
               previousDecisionReviewId: previousDecisionReviewFor(existing),
               previousAgentNotifyIds: previousAgentNoticesFor(existing),
-              state: exposedState(next as Doc<"sessionStates">),
+              state: pickFields(storedSessionStateValidator, next),
             }]
           : previousPhase === undefined ? [] : [{ publisherId: args.publisherId, sessionId: args.sessionId, previousPhase }],
       });
@@ -389,7 +354,7 @@ export const acceptSnapshot = internalMutation({
         previousInputHeadId?: string;
         previousDecisionReviewId?: string;
         previousAgentNotifyIds?: string[];
-        state: ReturnType<typeof exposedState>;
+        state: Infer<typeof storedSessionStateValidator>;
       }[] = [];
       for (const state of args.states) {
         const current = bySessionId.get(state.sessionId);
@@ -431,7 +396,7 @@ export const acceptSnapshot = internalMutation({
             ...previousHeads,
             previousDecisionReviewId: previousDecisionReviewFor(current),
             previousAgentNotifyIds: previousAgentNoticesFor(current),
-            state: exposedState(next as Doc<"sessionStates">),
+            state: pickFields(storedSessionStateValidator, next),
           });
         }
         await recordCompletion(ctx, grant, next, next.runKey);
@@ -530,7 +495,7 @@ export const listCurrentStates = internalQuery({
       retainedStates(ctx, args.userId),
       deviceRelaySession(ctx, args.userId, args.deviceId, args.relaySessionId),
     ]);
-    const candidates = [...visible.map(exposedState), ...retained.map((state) => ({ ...state, deleted: false, receivedAt: state.updatedAt }))];
+    const candidates = [...visible.map((state) => pickFields(storedSessionStateValidator, state)), ...retained.map((state) => ({ ...state, deleted: false, receivedAt: state.updatedAt }))];
     const allows = await sessionScopes(ctx, args.userId, candidates);
     return candidates.filter((state) => allows(state, sessionId));
   },

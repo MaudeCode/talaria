@@ -29,7 +29,7 @@ import {
   type AgentNotify,
   type PublishedSessionState,
 } from "./lib/model";
-import { apnsToken } from "./lib/validators";
+import { apnsToken, pickFields, sessionStateContentValidator } from "./lib/validators";
 
 const http = httpRouter();
 const jsonHeaders = { "content-type": "application/json" };
@@ -713,31 +713,7 @@ http.route({
         sessionId,
         eventId,
         revision,
-        state: state
-          ? {
-              sessionId: state.sessionId,
-              streamId: state.streamId,
-              title: state.title,
-              phase: state.phase,
-              activityPhase: state.activityPhase,
-              startedAt: state.startedAt,
-              updatedAt: state.updatedAt,
-              toolCount: state.toolCount,
-              activityAt: state.activityAt,
-              currentTool: state.currentTool,
-              planCompleted: state.planCompleted,
-              planTotal: state.planTotal,
-              workerCount: state.workerCount,
-              deepLink: state.deepLink,
-              origin: state.origin,
-              alertEligible: state.alertEligible,
-              approvalHeadId: state.approvalHeadId,
-              inputHeadId: state.inputHeadId,
-              decisionReviewId: state.decisionReviewId,
-              decisionReviewTitle: state.decisionReviewTitle,
-              agentNotices: state.agentNotices,
-            }
-          : null,
+        state: state ? pickFields(sessionStateContentValidator, state) : null,
       });
       const status = result.status === "accepted" || result.status === "duplicate" ? 200 : 409;
       return json(status, result);

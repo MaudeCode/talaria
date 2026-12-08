@@ -39,7 +39,9 @@ import {
   apnsDeliveryResultValidator,
   apnsRequestValidator,
   deliveryJobKindValidator,
+  pickFields,
   sessionPhaseValidator,
+  sessionStateValidator,
   storedSessionStateValidator,
 } from "./lib/validators";
 
@@ -89,41 +91,6 @@ function semanticAggregateFingerprint(
   });
 }
 
-function asSessionState(state: DataModel["sessionStates"]["document"]): SessionState {
-  return {
-    scopeId: state.scopeId,
-    deleted: state.deleted,
-    publisherId: state.publisherId,
-    publisherLabel: state.publisherLabel,
-    sessionId: state.sessionId,
-    streamId: state.streamId,
-    eventId: state.eventId,
-    revision: state.revision,
-    title: state.title,
-    phase: state.phase,
-    activityPhase: state.activityPhase,
-    startedAt: state.startedAt,
-    updatedAt: state.updatedAt,
-    toolCount: state.toolCount,
-    activityAt: state.activityAt,
-    currentTool: state.currentTool,
-    planCompleted: state.planCompleted,
-    planTotal: state.planTotal,
-    workerCount: state.workerCount,
-    deepLink: state.deepLink,
-    expiresAt: state.expiresAt,
-    terminalExpiresAt: state.terminalExpiresAt,
-    activityExpiresAt: state.activityExpiresAt,
-    origin: state.origin,
-    alertEligible: state.alertEligible,
-    approvalHeadId: state.approvalHeadId,
-    inputHeadId: state.inputHeadId,
-    decisionReviewId: state.decisionReviewId,
-    decisionReviewTitle: state.decisionReviewTitle,
-    agentNotices: state.agentNotices,
-  };
-}
-
 async function currentVisibleSessions(ctx: MutationCtx, userId: string, now: number): Promise<SessionState[]> {
   const states = await ctx.db
     .query("sessionStates")
@@ -131,7 +98,7 @@ async function currentVisibleSessions(ctx: MutationCtx, userId: string, now: num
       query.eq("version", 2).eq("userId", userId).gt("expiresAt", now),
     )
     .take(MAX_STATE_ROWS);
-  return (await visiblePublisherStates(ctx, userId, states.filter(isCurrentActivityState))).map(asSessionState);
+  return (await visiblePublisherStates(ctx, userId, states.filter(isCurrentActivityState))).map((state) => pickFields(sessionStateValidator, state));
 }
 
 async function currentStates(ctx: MutationCtx, userId: string, now: number): Promise<SessionState[]> {
