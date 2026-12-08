@@ -44,19 +44,6 @@ def _plain(value: Any) -> Any:
     return str(value)
 
 
-def registry() -> dict[str, dict]:
-    try:
-        from hermes_cli.auth import PROVIDER_REGISTRY
-    except Exception as exc:  # noqa: BLE001
-        raise RpcError(f"provider registry unavailable: {exc}", condition="providers_unavailable") from exc
-    out = {}
-    for pid, cfg in PROVIDER_REGISTRY.items():
-        row = _plain(cfg)
-        if isinstance(row, dict):
-            out[str(pid)] = row
-    return out
-
-
 def auth_status(provider_id: str | None) -> dict:
     try:
         from hermes_cli.auth import get_auth_status
@@ -470,69 +457,6 @@ def local_models() -> dict:
     return {"provider_id": str(LLAMACPP_PROVIDER_ID), "models": models, "current_endpoint": endpoint}
 
 
-def resolve_runtime(*, requested: str | None, api_key: str | None, base_url: str | None, target_model: str | None) -> dict:
-    require_runtime_ownership(requested)
-    try:
-        from hermes_cli.runtime_provider import format_runtime_provider_error, resolve_runtime_provider
-    except Exception as exc:  # noqa: BLE001
-        raise RpcError(f"runtime provider unavailable: {exc}", condition="providers_unavailable") from exc
-    try:
-        runtime = resolve_runtime_provider(requested=requested or None, explicit_api_key=api_key or None, explicit_base_url=base_url or None, target_model=target_model or None)
-    except Exception as exc:  # noqa: BLE001
-        try:
-            message = format_runtime_provider_error(exc)
-        except Exception:  # noqa: BLE001
-            message = str(exc)
-        raise runtime_failure(exc, requested, message) from exc
-    return _plain(runtime) if isinstance(runtime, dict) else {"runtime": _plain(runtime)}
-
-
-def credential_pool(provider_id: str) -> dict:
-    """Credential-pool entries for the profile, secrets stripped (api/config.py::_pool_entry_payloads)."""
-    try:
-        from agent.credential_pool import load_pool
-    except Exception as exc:  # noqa: BLE001
-        raise RpcError(f"credential pool unavailable: {exc}", condition="providers_unavailable") from exc
-    try:
-        pool = load_pool(provider_id)
-    except Exception:  # noqa: BLE001
-        log.debug("load_pool(%r) failed", provider_id, exc_info=True)
-        return {"available": False, "strategy": "", "entries": []}
-    if pool is None:
-        return {"available": False, "strategy": "", "entries": []}
-    entries_fn = getattr(pool, "entries", None)
-    try:
-        raw_entries = list(entries_fn()) if callable(entries_fn) else list(entries_fn or [])
-    except Exception:  # noqa: BLE001
-        raw_entries = []
-    entries = []
-    for entry in raw_entries:
-        if hasattr(entry, "to_dict") and callable(entry.to_dict):
-            payload = entry.to_dict()
-        elif isinstance(entry, dict):
-            payload = dict(entry)
-        else:
-            try:
-                payload = dict(vars(entry))
-            except TypeError:
-                payload = {}
-        payload = _plain(payload) if isinstance(payload, dict) else {}
-        payload.setdefault("source", str(getattr(entry, "source", "") or ""))
-        payload.setdefault("label", str(getattr(entry, "label", "") or ""))
-        payload.setdefault("key_source", str(getattr(entry, "key_source", "") or ""))
-        for attr in ("base_url", "inference_base_url"):
-            value = getattr(entry, attr, None)
-            if value:
-                payload[attr] = value
-        for secret in ("api_key", "runtime_api_key", "token", "secret", "refresh_token", "access_token", "id_token"):
-            if payload.get(secret):
-                payload[secret + "_present"] = True
-            payload.pop(secret, None)
-        entries.append(payload)
-    strategy = getattr(pool, "strategy", "")
-    return {"available": True, "strategy": str(strategy() if callable(strategy) else strategy or ""), "entries": entries}
-
-
 def context_window_source(marker: str, *args: Any, **kwargs: Any) -> str | None:
     """TAL-1908: the Agent's own ``pinned`` or ``fallback`` label for a window from ``agent.context_pin``; None for a
     detected limit, or an Agent without the marker."""
@@ -593,24 +517,6 @@ def estimate_tokens(messages: list) -> int:
     except Exception:  # noqa: BLE001
         log.debug("estimate_messages_tokens_rough failed", exc_info=True)
         return 0
-
-
-def capabilities(provider: str, model: str) -> dict | None:
-    try:
-        from agent.models_dev import get_model_capabilities
-    except Exception:  # noqa: BLE001
-        return None
-    try:
-        caps = get_model_capabilities(provider, model)
-    except TypeError:
-        try:
-            caps = get_model_capabilities(model)
-        except Exception:  # noqa: BLE001
-            return None
-    except Exception:  # noqa: BLE001
-        return None
-    row = _plain(caps)
-    return row if isinstance(row, dict) else None
 
 
 def selection_warnings(home: Path, params: dict) -> dict:
@@ -740,11 +646,6 @@ def register(reg) -> None:
         with scoped_home(profile_home_param(params)):
             return {"tiers": [supported_speed_tiers(str(route["model"]), str(route.get("provider") or ""), str(route.get("base_url") or "")) for route in routes]}
 
-    @reg.method("providers.registry")
-    def registry_(ctx: CallContext, params: dict) -> dict:
-        with scoped_home(profile_home_param(params)):
-            return {"providers": registry()}
-
     @reg.method("providers.nous_account")
     def nous_account_(ctx: CallContext, params: dict) -> dict:
         from . import nous_account
@@ -772,19 +673,6 @@ def register(reg) -> None:
         with scoped_home(profile_home_param(params)):
             return local_models()
 
-    @reg.method("providers.resolve_runtime")
-    def runtime(ctx: CallContext, params: dict) -> dict:
-        with scoped_home(profile_home_param(params)):
-            return {"runtime": resolve_runtime(requested=params.get("requested"), api_key=params.get("api_key"), base_url=params.get("base_url"), target_model=params.get("target_model"))}
-
-    @reg.method("providers.credential_pool")
-    def pool(ctx: CallContext, params: dict) -> dict:
-        provider = str(params.get("provider") or "").strip()
-        if not provider:
-            raise InvalidParams("provider is required")
-        with scoped_home(profile_home_param(params)):
-            return credential_pool(provider)
-
     @reg.method("providers.fallback_check")
     def fallback_check_(ctx: CallContext, params: dict) -> dict:
         with scoped_home(profile_home_param(params), recover_processes=False):
@@ -808,8 +696,3 @@ def register(reg) -> None:
         if not isinstance(messages, list):
             raise InvalidParams("messages must be a list")
         return {"tokens": estimate_tokens(messages)}
-
-    @reg.method("models.capabilities")
-    def caps(ctx: CallContext, params: dict) -> dict:
-        with scoped_home(profile_home_param(params)):
-            return {"capabilities": capabilities(str(params.get("provider") or ""), str(params.get("model") or ""))}

@@ -1,19 +1,4 @@
 {
-  "text.portal_tags": [
-    {
-      "params": {
-        "profile_home": "<home>"
-      },
-      "result": {
-        "client_tag": "client=hermes-client-v0.22.1",
-        "conversation_tag": null,
-        "tags": [
-          "product=hermes-agent",
-          "client=hermes-client-v0.22.1"
-        ]
-      }
-    }
-  ],
   "text.image_mode": [
     {
       "params": {

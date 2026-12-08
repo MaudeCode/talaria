@@ -1,4 +1,4 @@
-"""``runtime.*``: handshake, status, environment, shutdown."""
+"""``runtime.*``: handshake, status, environment. The server stops the sidecar by closing its stdin."""
 
 from __future__ import annotations
 
@@ -126,18 +126,4 @@ def register(registry) -> None:
         from .chat import evict_all_agents
 
         evict_all_agents()
-        return {"ok": True}
-
-    @registry.method("runtime.shutdown", requires_agent=False)
-    def shutdown(ctx: CallContext, params: dict) -> dict:
-        code = params.get("exit_code", 0)
-        if not isinstance(code, int):
-            raise InvalidParams("exit_code must be an integer")
-        from .chat import drain_agents
-        from ..agent_mutation import close_all
-
-        close_all()
-        drain_agents()
-        runtime.retire()
-        ctx.server.request_shutdown(exit_code=code)
         return {"ok": True}

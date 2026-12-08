@@ -45,25 +45,6 @@ def _profile_config() -> dict | None:
     return cfg if isinstance(cfg, dict) else None
 
 
-def portal_tags() -> dict:
-    try:
-        from agent.portal_tags import conversation_tag, hermes_client_tag, nous_portal_tags
-    except Exception:  # noqa: BLE001
-        return {"client_tag": None, "conversation_tag": None, "tags": []}
-    out: dict = {}
-    for key, func in (("client_tag", hermes_client_tag), ("conversation_tag", conversation_tag)):
-        try:
-            out[key] = func()
-        except Exception:  # noqa: BLE001
-            out[key] = None
-    try:
-        tags = nous_portal_tags()
-        out["tags"] = [str(t) for t in (tags or [])] if not isinstance(tags, dict) else tags
-    except Exception:  # noqa: BLE001
-        out["tags"] = []
-    return out
-
-
 def spoken(text: str) -> dict:
     """TAL-906: the Agent's read-aloud script for ``text``."""
     return {"spoken_text": agent_speech("text_normalize").prepare_spoken_text(text)}
@@ -79,11 +60,6 @@ def register(registry) -> None:
             if cfg is None:
                 cfg = _profile_config()
             return image_mode(provider=str(params.get("provider") or ""), model=str(params.get("model") or ""), cfg=cfg, requested_provider=str(params.get("requested_provider") or ""))
-
-    @registry.method("text.portal_tags")
-    def tags(ctx: CallContext, params: dict) -> dict:
-        with scoped_home(profile_home_param(params)):
-            return portal_tags()
 
     @registry.method("text.spoken")
     def spoken_(ctx: CallContext, params: dict) -> dict:

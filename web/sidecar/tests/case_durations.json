@@ -62,7 +62,7 @@
  "tests/test_agent_release.py::test_profile_deletion_releases_that_profiles_agents_before_removing_its_home": 0.149,
  "tests/test_agent_release.py::test_profile_deletion_waits_for_a_cancelled_review_to_settle": 1.091,
  "tests/test_agent_release.py::test_profile_deletion_waits_for_a_memory_commit_under_that_profile": 0.543,
- "tests/test_agent_release.py::test_runtime_shutdown_releases_every_cached_agent_before_exiting": 0.15,
+ "tests/test_agent_release.py::test_shutdown_releases_every_cached_agent_before_exiting": 0.15,
  "tests/test_agent_release.py::test_shutdown_closes_turn_admission_before_cancelling_reviews": 0.078,
  "tests/test_agent_release.py::test_shutdown_releases_an_agent_a_running_turn_caches_after_the_first_eviction": 0.067,
  "tests/test_agent_release.py::test_shutdown_stops_a_running_turn_and_waits_for_its_release": 0.078,

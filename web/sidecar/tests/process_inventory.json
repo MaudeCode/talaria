@@ -335,11 +335,11 @@
     },
     "tests/test_agent_mutation.py::test_owner_death_stops_and_reaps_a_mutator_before_preserving_torn_tree_debt": {
       "layer": "process",
-      "reason": "A real runtime.agent_mutation lease runs its worker child over stdio against a disposable Git checkout and a separate writer process; SIGKILL, cancellation or shutdown of the lease owner must reap the in-flight Git child (an fsmonitor hook) before the pause record becomes unowned torn-tree debt.",
+      "reason": "A real runtime.agent_mutation lease runs its worker child over stdio against a disposable Git checkout and a separate writer process; SIGKILL, cancellation or stdin EOF of the lease owner must reap the in-flight Git child (an fsmonitor hook) before the pause record becomes unowned torn-tree debt.",
       "cases": [
         "[kill]",
         "[cancel]",
-        "[shutdown]"
+        "[eof]"
       ]
     },
     "tests/test_agent_mutation.py::test_native_journal_accepts_a_complete_atomic_restore_at_an_unmoved_head": {
@@ -1454,7 +1454,6 @@
       "reason": "Actual child/grandchild execution, cancellation and process-group cleanup cannot be proved by fake Popen responses.",
       "cases": [
         "[cancel]",
-        "[shutdown]",
         "[eof]",
         "[kill]"
       ]

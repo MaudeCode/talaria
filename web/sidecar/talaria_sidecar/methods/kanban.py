@@ -991,11 +991,6 @@ def switch_board_payload(params: dict) -> dict:
     return {"current": normed, "read_only": False}
 
 
-def poll_events(params: dict) -> dict:
-    """One SSE poll pass: events after ``since`` (the server owns the loop and heartbeat)."""
-    return events_payload(params)
-
-
 def normalize_board_payload(params: dict) -> dict:
     """The slug a ``board`` query resolves to (predecessor ``_resolve_board``), for the events stream's ``hello``."""
     resolved = _board(params)

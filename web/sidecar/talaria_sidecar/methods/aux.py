@@ -361,19 +361,3 @@ def register(registry) -> None:
     def tasks(ctx: CallContext, params: dict) -> dict:
         with scoped_home(profile_home_param(params)):
             return aux_tasks()
-
-    @registry.method("aux.resolve")
-    def resolve(ctx: CallContext, params: dict) -> dict:
-        """Which model would serve ``task`` (no call made)."""
-        task = str(params.get("task") or "").strip()
-        if not task:
-            raise InvalidParams("task is required")
-        main_runtime = params.get("main_runtime") if isinstance(params.get("main_runtime"), dict) else None
-        with scoped_home(profile_home_param(params)):
-            try:
-                from agent.auxiliary_client import get_text_auxiliary_client
-
-                client, model = get_text_auxiliary_client(task, main_runtime=resolve_main_runtime(main_runtime))
-            except Exception as exc:  # noqa: BLE001
-                return {"configured": False, "model": None, "error": f"{type(exc).__name__}: {exc}"}
-        return {"configured": bool(client is not None and model), "model": str(model) if model else None}

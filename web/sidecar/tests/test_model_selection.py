@@ -69,14 +69,14 @@ def test_real_selection_guards_and_read_only_context(tmp_path):
 
 @requires_agent
 def test_real_provider_name_conflicts_refused_before_clients(tmp_path):
-    """Native config/disabled semantics and both runtime entry points, without inference or real credentials."""
+    """Native config/disabled semantics and the chat and auxiliary runtime entry points, without inference or real credentials."""
     script = textwrap.dedent('''
         import json, sys
         from pathlib import Path
         from unittest.mock import patch
         from talaria_sidecar.errors import RpcError
         from talaria_sidecar.home import scoped_home
-        from talaria_sidecar.methods import aux, chat, providers
+        from talaria_sidecar.methods import aux, chat
         from hermes_cli.config import load_config
         import agent.auxiliary_client as native_aux
 
@@ -99,8 +99,7 @@ def test_real_provider_name_conflicts_refused_before_clients(tmp_path):
             else:
                 raise AssertionError(('ambiguous provider reached runtime/client resolution', requested, load_config().get('providers')))
         def runtimes(requested):
-            return [lambda: chat._resolve_runtime(requested, 'test-model'),
-                    lambda: providers.resolve_runtime(requested=requested, target_model='test-model', api_key=None, base_url=proxy['base_url'])]
+            return [lambda: chat._resolve_runtime(requested, 'test-model')]
         with scoped_home(home):
             for reverse in [False, True]:
                 for keyed in [True, False]:
@@ -133,9 +132,9 @@ def test_real_provider_name_conflicts_refused_before_clients(tmp_path):
                 ({'openai': builtin, 'custom:openai': dict(proxy, enabled=False)}, 'openai', builtin),
             ]:
                 write(records, requested)
-                for runtime in [chat._resolve_runtime(requested, 'test-model'), providers.resolve_runtime(requested=requested, target_model='test-model', api_key=None, base_url=None)]:
-                    assert runtime['base_url'].rstrip('/') == expected['base_url'], runtime
-                    assert runtime['api_key'] == expected['api_key'], runtime
+                runtime = chat._resolve_runtime(requested, 'test-model')
+                assert runtime['base_url'].rstrip('/') == expected['base_url'], runtime
+                assert runtime['api_key'] == expected['api_key'], runtime
             write(dict(openai=builtin, **{'custom:openai': proxy}), auxiliary=dict(title_generation=dict(provider='openai', model='test-model', **proxy)))
             with patch.object(aux, '_aux_request', return_value=(None, False)), patch.object(aux, '_stream_completion', return_value=dict(text='own route')):
                 assert aux.complete('title_generation', [dict(role='user', content='hi')], main_runtime=None, max_tokens=None, temperature=None, ctx=None)['text'] == 'own route'
@@ -145,7 +144,7 @@ def test_real_provider_name_conflicts_refused_before_clients(tmp_path):
     env['PYTHONPATH'] = f'{SIDECAR_ROOT}:{AGENT_DIR}'
     run = subprocess.run([AGENT_PYTHON, '-c', script, str(tmp_path / 'profile')], env=env, capture_output=True, text=True, timeout=60)
     assert run.returncode == 0, run.stdout + run.stderr
-    assert json.loads(run.stdout.splitlines()[-1])['refusals'] == 40
+    assert json.loads(run.stdout.splitlines()[-1])['refusals'] == 21
 
 
 @requires_agent

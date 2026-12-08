@@ -237,7 +237,6 @@ finally:
             sidecar.result('runtime.handshake', {'rpc_version': SIDECAR_RPC_VERSION}, timeout=40)
             sidecar.result('runtime.ensure_current', {})
             params = {'provider': 'zai', 'profile_home': str(home)}
-            assert sidecar.result('providers.credential_pool', params)['entries'][0]['id'] == 'synthetic'
             assert sidecar.result('providers.model_ids', {**params, 'provider': 'openai'})['model_ids']
             assert sidecar.result('usage.pool', params)['entries'][0]['status'] == 'exhausted'
             limits = sidecar.result('usage.limits', {'profile_home': str(home), 'providers': [{'slug': 'zai', 'models': ['glm-5']}]})

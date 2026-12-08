@@ -419,23 +419,6 @@ def format_notification(evt: dict) -> str:
     return f"[IMPORTANT: Background process {evt.get('session_id', '')} completed (exit code {evt.get('exit_code', '')}).\nCommand: {evt.get('command', '')}\nOutput:\n{output}]"
 
 
-def list_sessions() -> list[dict]:
-    registry = _registry()
-    if registry is None:
-        return []
-    out = []
-    try:
-        rows = registry.list_sessions()
-    except Exception:  # noqa: BLE001
-        return []
-    for row in rows or []:
-        if isinstance(row, dict):
-            out.append({str(k): v for k, v in row.items()})
-        elif hasattr(row, "__dict__"):
-            out.append({k: v for k, v in vars(row).items() if not k.startswith("_") and isinstance(v, (str, int, float, bool, type(None)))})
-    return out
-
-
 _LEDGER_COLUMNS = "delegation_id, origin_ui_session_id, state, dispatched_at, completed_at, updated_at, task_json, result_json, event_json IS NOT NULL"
 _LEDGER_LIMIT = 200
 
@@ -908,8 +891,3 @@ def register(registry_) -> None:
             raise InvalidParams("session_id and process_id are required")
         with scoped_home(profile_home_param(params)) as home:
             return {"outcome": stop(home, sid, pid)}
-
-    @registry_.method("process.list")
-    def list_(ctx: CallContext, params: dict) -> dict:
-        with scoped_home(profile_home_param(params)):
-            return {"sessions": list_sessions()}

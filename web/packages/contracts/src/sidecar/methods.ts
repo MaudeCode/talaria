@@ -5,7 +5,7 @@ import {
 } from './namespaces.js'
 import {
   OkResultSchema, RpcCancelParamsSchema, RpcCancelResultSchema, RpcMethodsResultSchema, RuntimeDescribeSchema,
-  RuntimeEnsureCurrentResultSchema, RuntimeEnvParamsSchema, RuntimeHandshakeParamsSchema, RuntimeShutdownParamsSchema, RuntimeSyncDependenciesParamsSchema, RuntimeSyncDependenciesResultSchema,
+  RuntimeEnsureCurrentResultSchema, RuntimeEnvParamsSchema, RuntimeHandshakeParamsSchema, RuntimeSyncDependenciesParamsSchema, RuntimeSyncDependenciesResultSchema,
   RuntimeAgentMutationParamsSchema, RuntimeAgentMutationResultSchema, RuntimeAgentMutationStreamSchema,
   RuntimeAgentRecoveryParamsSchema, RuntimeAgentRecoveryResultSchema,
 } from './runtime.js'
@@ -26,7 +26,6 @@ export const SIDECAR_METHODS = {
   'runtime.handshake': { params: RuntimeHandshakeParamsSchema, result: RuntimeDescribeSchema },
   'runtime.status': { params: Empty, result: RuntimeDescribeSchema },
   'runtime.ensure_current': { params: Empty, result: RuntimeEnsureCurrentResultSchema },
-  'runtime.shutdown': { params: RuntimeShutdownParamsSchema, result: OkResultSchema },
   'runtime.env': { params: RuntimeEnvParamsSchema, result: OkResultSchema },
   'runtime.sync_dependencies': { params: RuntimeSyncDependenciesParamsSchema, result: RuntimeSyncDependenciesResultSchema },
   'runtime.agent_mutation': { params: RuntimeAgentMutationParamsSchema, result: RuntimeAgentMutationResultSchema, stream: RuntimeAgentMutationStreamSchema },

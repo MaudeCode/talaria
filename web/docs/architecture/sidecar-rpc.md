@@ -781,8 +781,7 @@ Agents retain module ownership checks, so another profile's plugins stay hidden.
 Hosted ids claimed by multiple directories remain `not_loaded`, including collisions
 with disabled or manifest-less plugins. Their model catalogs remain empty.
 Explicit provider runtime requests use the same ownership check before Agent
-resolution in both `providers.resolve_runtime` and the shared chat/auxiliary
-resolver. A foreign, disabled, ambiguous or unverifiable plugin returns
+resolution in the shared chat/auxiliary resolver. A foreign, disabled, ambiguous or unverifiable plugin returns
 `credential_missing`; a process-wide Agent registry cannot authorize its execution
 in another profile. Built-in providers and requests without a provider retain the
 Agent's normal resolution.
@@ -815,24 +814,24 @@ the cache input APIs retain their original uncached behavior.
 | Namespace | Methods | Streams |
 |---|---|---|
 | `rpc` | `cancel`, `methods` | |
-| `runtime` | `handshake`, `status`, `ensure_current`, `shutdown` | |
+| `runtime` | `handshake`, `status`, `ensure_current` | |
 | `goals` | `get`, `command`, `snapshot`, `restore`, `evaluate` | |
 | `commands` | `registry`, `exec`, `expand_prompt`, `bundles`, `bundle_resolve`, `moa_preset` | |
 | `plugins` | `providers`, `list`, `settings`, `settings_save` | |
 | `kanban` | `board`, `boards`, `create_board`, `update_board`, `delete_board`, `switch_board`, `task`, `create_task`, `patch_task`, `task_action`, `comment`, `link`, `unlink`, `events`, `config`, `stats`, `assignees`, `task_log`, `bulk`, `dispatch` | |
-| `state_db` | `sync_start`, `sync_usage`, `sync_title`, `delete_cli_session`, `append_message` | |
-| `profiles` | `list`, `create`, `delete`, `runtime_env`, `skills_stats` | |
+| `state_db` | `sync_usage`, `sync_title`, `delete_cli_session`, `append_message` | |
+| `profiles` | `list`, `create`, `delete`, `skills_stats` | |
 | `skills` | `list`, `view`, `find` | |
-| `mcp` | `status`, `registry_tools`, `probe_targets`, `cost_policies`, `reload` | |
+| `mcp` | `status`, `registry_tools`, `probe_targets`, `cost_policies` | |
 | `connectors` | `available`, `catalog`, `accounts`, `remove`, `tools`, `policy.get`, `policy.set`, `connect`, `operation`, `respond` | |
 | `stt` | `capability`, `transcribe` | |
 | `cron` | `list`, `get`, `create`, `update`, `delete`, `pause`, `resume`, `run`, `status`, `history`, `run_detail`, `output`, `delivery_options` | `run`: `started` |
-| `providers` | `registry`, `auth_status`, `model_ids`, `resolve_runtime`, `credential_pool` | |
+| `providers` | `auth_status`, `model_ids` | |
 | `oauth` | `start`, `poll`, `cancel` | |
-| `models` | `context_length`, `estimate_tokens`, `capabilities`, `reasoning_efforts`, `speed_tiers` | |
-| `aux` | `complete`, `resolve` | `complete`: `token` |
-| `text` | `image_mode`, `portal_tags` | |
-| `process` | `drain`, `recover`, `requeue`, `mark_consumed`, `consumed`, `format_notification`, `list` | |
+| `models` | `context_length`, `estimate_tokens`, `reasoning_efforts`, `speed_tiers` | |
+| `aux` | `complete` | `complete`: `token` |
+| `text` | `image_mode` | |
+| `process` | `drain`, `recover`, `requeue`, `mark_consumed`, `consumed`, `format_notification` | |
 | `usage` | `account`, `pool`, `pool_providers`, `balance` | |
 | `gateway` | `control`, `restart` | `control`, `restart`: `progress` |
 | `chat` | `start`, `interrupt`, `steer`, `evict_agent`, `session_open`, `finalize_session` | `start`: `token`, `reasoning`, `interim_assistant`, `tool`, `tool_progress`, `tool_complete`, `approval`, `clarify`, `clarify_resolved`, `compressing`, `compression_finished`, `warning`, `status`, `context_status`, `notice`, `notice_clear`, `notices_reset`, `rate_limit_wait`; the settled transcript, usage, and terminal status come back as the result |

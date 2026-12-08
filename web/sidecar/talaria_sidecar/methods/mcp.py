@@ -14,7 +14,6 @@ import logging
 from ..home import profile_home_param, scoped_home
 from ..rpc import CallContext
 from ..runtime import agent_mcp
-from .commands import _reload_mcp
 
 log = logging.getLogger("talaria_sidecar.mcp")
 
@@ -209,8 +208,3 @@ def register(registry_) -> None:
     def tools(ctx: CallContext, params: dict) -> dict:
         with scoped_home(profile_home_param(params)):
             return {"tools": registry_tools()}
-
-    @registry_.method("mcp.reload")
-    def reload(ctx: CallContext, params: dict) -> dict:
-        with scoped_home(profile_home_param(params)):
-            return {"output": _reload_mcp()}

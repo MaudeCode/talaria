@@ -138,10 +138,6 @@ def request_prompt_refresh(home: Path) -> bool:
     return _write(home, "request a prompt refresh", agent_store.request_prompt_refresh, level=logging.WARNING)
 
 
-def sync_session_start(home: Path, session_id: str, model=None) -> bool:
-    return _write(home, "sync session start", lambda db: agent_store.ensure_session(db, session_id, source="webui", model=model))
-
-
 def sync_session_usage(home: Path, session_id: str, *, input_tokens=0, output_tokens=0, estimated_cost=None, model=None, title=None,
                        cache_read_tokens=0, cache_write_tokens=0, api_call_count=None) -> bool:
     def op(db) -> None:
@@ -447,10 +443,6 @@ def prune_advice(home: Path) -> dict | None:
 
 
 def register(registry) -> None:
-    @registry.method("state_db.sync_start")
-    def start(ctx: CallContext, params: dict) -> dict:
-        return {"ok": sync_session_start(profile_home_param(params), _session_id(params), params.get("model"))}
-
     @registry.method("state_db.sync_usage")
     def usage(ctx: CallContext, params: dict) -> dict:
         return {"ok": sync_session_usage(

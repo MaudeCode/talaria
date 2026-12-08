@@ -192,11 +192,6 @@ def _worktree_create(ctx, params: dict) -> dict:
     return {"path": path, "branch": branch, "repo_root": root, "base": None}
 
 
-def _shutdown(ctx, params: dict) -> dict:
-    ctx.server.request_shutdown(int(params.get("exit_code") or 0))
-    return {"ok": True}
-
-
 def build_methods() -> dict:
     global _SCENARIO
     _SCENARIO = _scenario_turns()
@@ -235,7 +230,6 @@ def build_methods() -> dict:
     # a bare model id.
     methods["models.parse_switch_args"] = lambda ctx, params: switch_args.get(str(params.get("args") or "")) or _bare_model_id(str(params.get("args") or ""))
     methods["worktree.create"] = _worktree_create
-    methods["runtime.shutdown"] = _shutdown
     return methods
 
 

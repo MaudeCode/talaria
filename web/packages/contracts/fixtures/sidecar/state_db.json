@@ -1,16 +1,4 @@
 {
-  "state_db.sync_start": [
-    {
-      "params": {
-        "profile_home": "<home>",
-        "session_id": "webui-1",
-        "model": "test-model"
-      },
-      "result": {
-        "ok": true
-      }
-    }
-  ],
   "state_db.sync_usage": [
     {
       "params": {

@@ -136,18 +136,6 @@
       }
     }
   ],
-  "models.capabilities": [
-    {
-      "params": {
-        "profile_home": "<home>",
-        "provider": "anthropic",
-        "model": "claude-sonnet-4-5"
-      },
-      "result": {
-        "capabilities": null
-      }
-    }
-  ],
   "models.parse_switch_args": [
     {
       "params": {

@@ -474,7 +474,7 @@ class RpcServer:
             deadline = time.monotonic() + 5
             while time.monotonic() < deadline:
                 with self._active_lock:
-                    terminal_reply = any(ctx.method in {"runtime.shutdown", "runtime.handshake"} for ctx in self._active.values())
+                    terminal_reply = any(ctx.method == "runtime.handshake" for ctx in self._active.values())
                 if not terminal_reply:
                     break
                 threading.Event().wait(.01)

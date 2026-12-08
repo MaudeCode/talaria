@@ -284,14 +284,15 @@ describe.skipIf(!agentAvailable)('SidecarClient against the pinned Agent', () =>
     expect(client.status).toBe('ready')
     const methods = await client.call('rpc.methods', {})
     expect(methods.methods).toContain('runtime.handshake')
-    await expect(client.call('runtime.shutdown', { exit_code: 'x' as unknown as number })).rejects.toThrow()
+    await expect(client.call('runtime.env', { set: 'x' as unknown as Record<string, string> })).rejects.toThrow()
   })
 
   it('stops restarting after a version-mismatch exit', async () => {
     const hermesHome = mkdtempSync(resolve(tmpdir(), 'talaria-sidecar-'))
     client = new SidecarClient({ python, agentDir, sidecarDir, hermesHome, log: () => undefined, backoffMs: [10] })
     await client.start()
-    await client.call('runtime.shutdown', { exit_code: 3 })
+    // A handshake for an RPC version the sidecar does not speak makes it exit 3, as a version mismatch at startup does.
+    await expect(client.call('runtime.handshake', { rpc_version: 999_999 })).rejects.toMatchObject({ condition: 'sidecar_rpc_version_mismatch' })
     await expect.poll(() => client?.status, { timeout: 5_000 }).toBe('incompatible')
     await expect(client.call('rpc.methods', {})).rejects.toBeInstanceOf(SidecarError)
   })

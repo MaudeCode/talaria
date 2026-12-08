@@ -226,20 +226,6 @@
     ],
     "additionalProperties": false
   },
-  "runtime.shutdown": {
-    "$schema": "https://json-schema.org/draft/2020-12/schema",
-    "type": "object",
-    "properties": {
-      "ok": {
-        "type": "boolean",
-        "const": true
-      }
-    },
-    "required": [
-      "ok"
-    ],
-    "additionalProperties": false
-  },
   "runtime.env": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "type": "object",
@@ -4964,19 +4950,6 @@
     },
     "additionalProperties": {}
   },
-  "state_db.sync_start": {
-    "$schema": "https://json-schema.org/draft/2020-12/schema",
-    "type": "object",
-    "properties": {
-      "ok": {
-        "type": "boolean"
-      }
-    },
-    "required": [
-      "ok"
-    ],
-    "additionalProperties": false
-  },
   "state_db.sync_usage": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "type": "object",
@@ -5698,25 +5671,6 @@
     },
     "required": [
       "profile"
-    ],
-    "additionalProperties": false
-  },
-  "profiles.runtime_env": {
-    "$schema": "https://json-schema.org/draft/2020-12/schema",
-    "type": "object",
-    "properties": {
-      "env": {
-        "type": "object",
-        "propertyNames": {
-          "type": "string"
-        },
-        "additionalProperties": {
-          "type": "string"
-        }
-      }
-    },
-    "required": [
-      "env"
     ],
     "additionalProperties": false
   },
@@ -7144,19 +7098,6 @@
       "supported",
       "callback",
       "servers"
-    ],
-    "additionalProperties": false
-  },
-  "mcp.reload": {
-    "$schema": "https://json-schema.org/draft/2020-12/schema",
-    "type": "object",
-    "properties": {
-      "output": {
-        "type": "string"
-      }
-    },
-    "required": [
-      "output"
     ],
     "additionalProperties": false
   },
@@ -9373,42 +9314,6 @@
     ],
     "additionalProperties": false
   },
-  "providers.registry": {
-    "$schema": "https://json-schema.org/draft/2020-12/schema",
-    "type": "object",
-    "properties": {
-      "providers": {
-        "type": "object",
-        "propertyNames": {
-          "type": "string"
-        },
-        "additionalProperties": {
-          "type": "object",
-          "properties": {
-            "id": {
-              "type": "string"
-            },
-            "name": {
-              "type": "string"
-            },
-            "auth_type": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "id",
-            "name",
-            "auth_type"
-          ],
-          "additionalProperties": {}
-        }
-      }
-    },
-    "required": [
-      "providers"
-    ],
-    "additionalProperties": false
-  },
   "providers.nous_account": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "type": "object",
@@ -9778,51 +9683,6 @@
     ],
     "additionalProperties": false
   },
-  "providers.resolve_runtime": {
-    "$schema": "https://json-schema.org/draft/2020-12/schema",
-    "type": "object",
-    "properties": {
-      "runtime": {
-        "type": "object",
-        "propertyNames": {
-          "type": "string"
-        },
-        "additionalProperties": {}
-      }
-    },
-    "required": [
-      "runtime"
-    ],
-    "additionalProperties": false
-  },
-  "providers.credential_pool": {
-    "$schema": "https://json-schema.org/draft/2020-12/schema",
-    "type": "object",
-    "properties": {
-      "available": {
-        "type": "boolean"
-      },
-      "strategy": {
-        "type": "string"
-      },
-      "entries": {
-        "type": "array",
-        "items": {
-          "type": "object",
-          "propertyNames": {
-            "type": "string"
-          },
-          "additionalProperties": {}
-        }
-      }
-    },
-    "required": [
-      "available",
-      "strategy",
-      "entries"
-    ],
-    "additionalProperties": false
-  },
   "providers.fallback_check": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "type": "object",
@@ -10080,30 +9940,6 @@
     },
     "required": [
       "tokens"
-    ],
-    "additionalProperties": false
-  },
-  "models.capabilities": {
-    "$schema": "https://json-schema.org/draft/2020-12/schema",
-    "type": "object",
-    "properties": {
-      "capabilities": {
-        "anyOf": [
-          {
-            "type": "object",
-            "propertyNames": {
-              "type": "string"
-            },
-            "additionalProperties": {}
-          },
-          {
-            "type": "null"
-          }
-        ]
-      }
-    },
-    "required": [
-      "capabilities"
     ],
     "additionalProperties": false
   },
@@ -10787,29 +10623,6 @@
     ],
     "additionalProperties": false
   },
-  "aux.resolve": {
-    "$schema": "https://json-schema.org/draft/2020-12/schema",
-    "type": "object",
-    "properties": {
-      "configured": {
-        "type": "boolean"
-      },
-      "model": {
-        "type": [
-          "string",
-          "null"
-        ]
-      },
-      "error": {
-        "type": "string"
-      }
-    },
-    "required": [
-      "configured",
-      "model"
-    ],
-    "additionalProperties": false
-  },
   "text.image_mode": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "type": "object",
@@ -10835,47 +10648,6 @@
       "mode",
       "reason",
       "supports_vision"
-    ],
-    "additionalProperties": false
-  },
-  "text.portal_tags": {
-    "$schema": "https://json-schema.org/draft/2020-12/schema",
-    "type": "object",
-    "properties": {
-      "client_tag": {
-        "type": [
-          "string",
-          "null"
-        ]
-      },
-      "conversation_tag": {
-        "type": [
-          "string",
-          "null"
-        ]
-      },
-      "tags": {
-        "anyOf": [
-          {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          {
-            "type": "object",
-            "propertyNames": {
-              "type": "string"
-            },
-            "additionalProperties": {}
-          }
-        ]
-      }
-    },
-    "required": [
-      "client_tag",
-      "conversation_tag",
-      "tags"
     ],
     "additionalProperties": false
   },
@@ -11084,26 +10856,6 @@
     },
     "required": [
       "outcome"
-    ],
-    "additionalProperties": false
-  },
-  "process.list": {
-    "$schema": "https://json-schema.org/draft/2020-12/schema",
-    "type": "object",
-    "properties": {
-      "sessions": {
-        "type": "array",
-        "items": {
-          "type": "object",
-          "propertyNames": {
-            "type": "string"
-          },
-          "additionalProperties": {}
-        }
-      }
-    },
-    "required": [
-      "sessions"
     ],
     "additionalProperties": false
   },

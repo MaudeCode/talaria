@@ -324,25 +324,16 @@ def _registry():
     return Registry(runtime=types.SimpleNamespace(retire=lambda: None))
 
 
-class _Server:
-    exit_code = None
-
-    def request_shutdown(self, exit_code=0):
-        self.exit_code = exit_code
+# The server stops the sidecar by closing its stdin; ``__main__`` then drains with ``chat.drain_agents``.
 
 
-def test_runtime_shutdown_releases_every_cached_agent_before_exiting(monkeypatch) -> None:
+def test_shutdown_releases_every_cached_agent_before_exiting(monkeypatch) -> None:
     _setup(monkeypatch)
     for sid in ("down-1", "down-2"):
         assert chat.start(Ctx(), _params(f"st-{sid}", sid))["status"] == "completed"
-    registry = _registry()
-    runtime_methods.register(registry)
-    ctx = Ctx()
-    ctx.server = _Server()
-    assert registry.methods["runtime.shutdown"](ctx, {}) == {"ok": True}
-    # The drain waited for the releases: they are complete by the time the shutdown reply goes out.
+    chat.drain_agents()
+    # The drain waited for the releases: they are complete by the time the process may exit.
     assert sorted(EVENTS, key=lambda e: (e[1], e[0])) == [*_released("down-1"), *_released("down-2")]
-    assert ctx.server.exit_code == 0
     assert chat._AGENT_CACHE == {}
 
 
@@ -364,11 +355,7 @@ def test_shutdown_stops_a_running_turn_and_waits_for_its_release(monkeypatch) ->
     worker = threading.Thread(target=lambda: result.update(chat.start(Ctx(), _params("st-run", "running"))))
     worker.start()
     assert started.wait(5)
-    registry = _registry()
-    runtime_methods.register(registry)
-    ctx = Ctx()
-    ctx.server = _Server()
-    assert registry.methods["runtime.shutdown"](ctx, {}) == {"ok": True}
+    chat.drain_agents()
     # The drain stopped the turn and waited for the turn's own release before the process may exit.
     assert EVENTS == _released("running")
     worker.join(5)
@@ -377,11 +364,7 @@ def test_shutdown_stops_a_running_turn_and_waits_for_its_release(monkeypatch) ->
 
 def test_no_turn_is_admitted_once_shutdown_has_drained(monkeypatch) -> None:
     _setup(monkeypatch)
-    registry = _registry()
-    runtime_methods.register(registry)
-    ctx = Ctx()
-    ctx.server = _Server()
-    assert registry.methods["runtime.shutdown"](ctx, {}) == {"ok": True}
+    chat.drain_agents()
     # A call dispatched before stdin closed, or one admitted during the drain, reaches ``start`` after the snapshot.
     with pytest.raises(RpcError) as refused:
         chat.start(Ctx(), _params("st-late", "late"))
@@ -606,11 +589,7 @@ def test_shutdown_releases_an_agent_a_running_turn_caches_after_the_first_evicti
     worker = threading.Thread(target=chat.start, args=(Ctx(), _params("st-late-cache", "late-cache")))
     worker.start()
     assert resolving.wait(5)  # the run is registered; its agent is not built or cached yet
-    registry = _registry()
-    runtime_methods.register(registry)
-    ctx = Ctx()
-    ctx.server = _Server()
-    shutdown = threading.Thread(target=registry.methods["runtime.shutdown"], args=(ctx, {}))
+    shutdown = threading.Thread(target=chat.drain_agents)
     shutdown.start()
     assert chat._RUNS["st-late-cache"].cancel.wait(5)  # the drain already evicted and is waiting on the turn
     gate.set()

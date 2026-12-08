@@ -74,7 +74,7 @@ finally:
 with sqlite3.connect(database) as connection:
     rows = connection.execute("SELECT id, (SELECT COUNT(*) FROM messages WHERE session_id = sessions.id) FROM sessions ORDER BY id").fetchall()
 assert rows == [("talaria-synthetic-session", 2)], rows
-assert sidecar_state_db.sync_session_start(home, "talaria-sidecar-session", model="synthetic") is True
+assert sidecar_state_db.sync_session_usage(home, "talaria-sidecar-session", model="synthetic") is True
 with sqlite3.connect(database) as connection:
     sidecar_rows = connection.execute("SELECT id FROM sessions WHERE id = ?", ("talaria-sidecar-session",)).fetchall()
 assert sidecar_rows == [("talaria-sidecar-session",)], sidecar_rows
