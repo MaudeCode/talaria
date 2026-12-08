@@ -5,12 +5,12 @@ import { LIVE_SNAPSHOT_MAX_BYTES, LIVE_SNAPSHOT_MAX_ROWS, RUN_SUMMARY_MAX_BYTES,
 import type { JournalBackend, JournalEventMeta, JournalInput, JournalWriter, SessionJournalReplay } from './backend.js'
 import { readTurnJournalEvents } from './json-journal.js'
 import { JournalArchiveError, JournalReadLimit, gunzipChunks, splitLines, type ReadBudget } from './json-journal-archive.js'
-import type { PgDb } from './postgres-db.js'
+import { row, run, type SqlDialect, type Steps } from './sql.js'
 
 /** How long a `terminal-only` writer holds rows before committing them together. */
 const TERMINAL_ONLY_FLUSH_MS = 250
 const READ_PAGE_ROWS = 256
-/** The largest `seq` an `integer` column holds; an open-ended read stops here. */
+/** The largest `seq` a Postgres `integer` column holds; an open-ended read stops here. */
 const MAX_SEQ = 2 ** 31 - 1
 const clampSeq = (seq: number): number => Math.min(Math.max(seq, 0), MAX_SEQ)
 
@@ -20,56 +20,59 @@ const parse = (text: string): JournalEvent | null => {
 
 /** A run's live rows: how many, when the last was written, and their bytes as newline-terminated lines. */
 interface Stat { stream_id: string; rows: number; written: number; bytes: number }
-interface StatRow { stream_id: string; rows: number; written: number; bytes: string }
+/** Postgres returns a `sum` as text. */
+interface StatRow { stream_id: string; rows: number; written: number; bytes: number | string }
 const stat = (row: StatRow): Stat => ({ stream_id: row.stream_id, rows: row.rows, written: row.written, bytes: Number(row.bytes) })
-/** One row of a run's logical journal: its stored text, and the row when it parses as one. */
-interface Line { text: string; event: JournalEvent | null }
+/** One row of a run's logical journal: its stored text, the row when it parses as one, and a live row's stored seq. */
+interface Line { text: string; event: JournalEvent | null; seq?: number }
 /** A run compacted for `journal_archives`, and the archived extent it was read past. */
 interface Compacted { blob: Buffer; bytes: number; lastSeq: number; previousSeq: number }
 
 /**
- * Run journals in `journal_rows`, one row per event: the Postgres form of the SQLite adapter, with the same archive
- * (TAL-1748) and summary tables. A read that depends on both a run's archive and its live rows asks for both in one
- * statement, so retention archiving the run between two reads never hides rows.
+ * Run journals in `journal_rows`, one row per event, for SQLite and Postgres. Retention compacts a settled run's rows into
+ * one gzip blob in `journal_archives` (TAL-1748), the SQL form of the JSON adapter's archive; a run whose archive was
+ * removed keeps only its `journal_summaries` row. A read that depends on both a run's archive and its live rows asks for
+ * both in one statement, so retention archiving the run between two reads never hides rows.
  */
-export class PostgresJournal implements JournalBackend {
-  private readonly writers = new Set<PostgresJournalWriter>()
+export class SqlJournal implements JournalBackend {
+  private readonly writers = new Set<SqlJournalWriter>()
   private closed = false
-  constructor(private readonly db: PgDb, private readonly sessionDir: string, private readonly env: Record<string, string | undefined> = {}) {}
-  private get s(): string { return this.db.s }
+  constructor(private readonly d: SqlDialect, private readonly sessionDir: string, private readonly env: Record<string, string | undefined> = {}) {}
+  private get s(): string { return this.d.s }
+  private get statSql(): string { return `SELECT stream_id, CAST(count(*) AS integer) AS rows, max(written_at) AS written, sum(octet_length(row) + 1) AS bytes FROM ${this.s}journal_rows WHERE session_id = $1` }
 
-  private check(): void { if (this.closed) throw new Error('Storage is closed'); this.db.check() }
+  private check(): void { if (this.closed) throw new Error('Storage is closed'); this.d.check() }
   /** Readers see every appended row: buffered `terminal-only` rows commit first. */
   private async flushAll(): Promise<void> {
     this.check()
     await Promise.all([...this.writers].map(async (writer) => { await writer.flush() }))
   }
-  /** A writer's held rows as one multi-row insert: one statement, so one round trip that commits all of them or none. */
-  async commit(sessionId: string, runId: string, rows: readonly JournalEvent[]): Promise<void> {
-    await this.db.run(`INSERT INTO ${this.s}journal_rows (session_id, stream_id, seq, row, written_at) SELECT $1, $2, u.seq, u.row, $5 FROM unnest($3::integer[], $4::text[]) AS u(seq, row)`,
-      sessionId, runId, rows.map((row) => row.seq), rows.map((row) => JSON.stringify(row)), Date.now() / 1000)
+  async commit(sessionId: string, runId: string, rows: readonly JournalEvent[], durable: boolean): Promise<void> {
+    const written = Date.now() / 1000
+    await this.d.commitJournalRows(sessionId, runId, rows.map((row) => ({ seq: row.seq, row: JSON.stringify(row), written })), durable)
   }
   /** The run's last seq, past its archived prefix, so a writer reopening an archived run continues its sequence. */
   async lastSeq(sessionId: string, runId: string): Promise<number> {
     await this.flushAll()
-    const row = await this.db.row<{ live: number | null; archived: number | null }>(`SELECT (SELECT max(seq) FROM ${this.s}journal_rows WHERE session_id = $1 AND stream_id = $2) AS live, (SELECT last_seq FROM ${this.s}journal_archives WHERE session_id = $1 AND stream_id = $2) AS archived`, sessionId, runId)
-    return Math.max(row?.live ?? 0, row?.archived ?? 0)
+    const found = await this.d.row<{ live: number | null; archived: number | null }>(`SELECT (SELECT max(seq) FROM ${this.s}journal_rows WHERE session_id = $1 AND stream_id = $2) AS live, (SELECT last_seq FROM ${this.s}journal_archives WHERE session_id = $1 AND stream_id = $2) AS archived`, sessionId, runId)
+    return Math.max(found?.live ?? 0, found?.archived ?? 0)
   }
+  private summarySql(): string { return `SELECT summary FROM ${this.s}journal_summaries WHERE session_id = $1 AND stream_id = $2` }
   private async prunedSummary(sessionId: string, runId: string): Promise<RunSummary | null> {
-    const row = await this.db.row<{ summary: string }>(`SELECT summary FROM ${this.s}journal_summaries WHERE session_id = $1 AND stream_id = $2`, sessionId, runId)
-    return row ? parse(row.summary) as unknown as RunSummary | null : null
+    const found = await this.d.row<{ summary: string }>(this.summarySql(), sessionId, runId)
+    return found ? parse(found.summary) as unknown as RunSummary | null : null
   }
-  release(writer: PostgresJournalWriter): void { this.writers.delete(writer) }
+  release(writer: SqlJournalWriter): void { this.writers.delete(writer) }
 
-  async open(sessionId: string, runId: string, opts: { durability: 'eager' | 'terminal-only' }): Promise<PostgresJournalWriter> {
+  async open(sessionId: string, runId: string, opts: { durability: 'eager' | 'terminal-only' }): Promise<SqlJournalWriter> {
     this.check()
     const sid = validateId(sessionId, 'session_id')
     const rid = validateId(runId, 'run_id')
-    const writer = new PostgresJournalWriter(this, sid, rid, opts.durability, await this.lastSeq(sid, rid))
+    const writer = new SqlJournalWriter(this, sid, rid, opts.durability, await this.lastSeq(sid, rid))
     this.writers.add(writer)
     return writer
   }
-  async writer(sessionId: string, runId: string): Promise<PostgresJournalWriter> {
+  async writer(sessionId: string, runId: string): Promise<SqlJournalWriter> {
     const mode = (this.env.TALARIA_WEB_RUN_JOURNAL_FSYNC ?? 'terminal-only').trim().toLowerCase()
     return await this.open(sessionId, runId, { durability: mode === 'eager' ? 'eager' : 'terminal-only' })
   }
@@ -95,17 +98,17 @@ export class PostgresJournal implements JournalBackend {
     const max = clampSeq(opts.maxSeq ?? MAX_SEQ)
     for (;;) {
       await this.flushAll()
-      const page = await this.db.rows<{ archived: number | null; blob: Buffer | null; seq: number | null; row: string | null }>(`SELECT a.last_seq AS archived, CASE WHEN a.last_seq > $3 THEN a.rows END AS blob, p.seq, p.row
+      const page = await this.d.rows<{ archived: number | null; blob: Uint8Array | null; seq: number | null; row: string | null }>(`SELECT a.last_seq AS archived, CASE WHEN a.last_seq > $3 THEN a.rows END AS blob, p.seq, p.row
         FROM (SELECT 1) AS one
         LEFT JOIN ${this.s}journal_archives a ON a.session_id = $1 AND a.stream_id = $2
-        LEFT JOIN LATERAL (SELECT seq, row FROM ${this.s}journal_rows WHERE session_id = $1 AND stream_id = $2 AND seq > $3 AND seq <= $4 ORDER BY seq LIMIT $5) p ON coalesce(a.last_seq, 0) <= $3
+        LEFT JOIN (SELECT seq, row FROM ${this.s}journal_rows WHERE session_id = $1 AND stream_id = $2 AND seq > $3 AND seq <= $4 ORDER BY seq LIMIT $5) p ON coalesce(a.last_seq, 0) <= $3
         ORDER BY p.seq`, sessionId, runId, after, max, READ_PAGE_ROWS)
       const archived = page[0]?.archived ?? 0
       const blob = page[0]?.blob
       if (archived > after && blob) {
         // The seq of the archive's last row so far: a malformed line stays in place after it, for replay to reject.
         let position = 0
-        for await (const line of splitLines(gunzipChunks([blob]), opts.budget)) {
+        for await (const line of splitLines(gunzipChunks([Buffer.from(blob.buffer, blob.byteOffset, blob.byteLength)]), opts.budget)) {
           const event = line.event
           if (!event) { if (position >= after) yield { text: line.bytes.toString('utf8'), event: null }; continue }
           if (event.session_id !== sessionId || event.run_id !== runId) throw new JournalArchiveError('The run-journal archive belongs to another run')
@@ -122,7 +125,7 @@ export class PostgresJournal implements JournalBackend {
       if (!rows.length) return
       after = rows.at(-1)!.seq
       // Like reading a growing file to its end: rows appended while this page is consumed are read next.
-      for (const { row } of rows) yield { text: row, event: parse(row) }
+      for (const { seq, row } of rows) yield { text: row, event: parse(row), seq }
     }
   }
   async readRunEvents(sessionId: string, runId: string, opts: { afterSeq?: number | null; maxSeq?: number | null } = {}): Promise<JournalEvent[]> {
@@ -133,10 +136,10 @@ export class PostgresJournal implements JournalBackend {
   /** The longest suffix of the run within `maxRows` rows and `maxBytes` bytes; an archived run streams through to it. */
   private async tail(sessionId: string, runId: string, maxBytes: number, maxRows: number): Promise<{ events: JournalEvent[]; truncated: boolean }> {
     await this.flushAll()
-    const newest = await this.db.rows<{ archived: number | null; seq: number | null; row: string | null }>(`SELECT a.last_seq AS archived, r.seq, r.row
+    const newest = await this.d.rows<{ archived: number | null; seq: number | null; row: string | null }>(`SELECT a.last_seq AS archived, r.seq, r.row
       FROM (SELECT 1) AS one
       LEFT JOIN ${this.s}journal_archives a ON a.session_id = $1 AND a.stream_id = $2
-      LEFT JOIN LATERAL (SELECT seq, row FROM ${this.s}journal_rows WHERE session_id = $1 AND stream_id = $2 ORDER BY seq DESC LIMIT $3) r ON a.last_seq IS NULL
+      LEFT JOIN (SELECT seq, row FROM ${this.s}journal_rows WHERE session_id = $1 AND stream_id = $2 ORDER BY seq DESC LIMIT $3) r ON a.last_seq IS NULL
       ORDER BY r.seq DESC`, sessionId, runId, maxRows + 1)
     if (newest[0]?.archived != null) {
       const kept: string[] = []
@@ -166,9 +169,9 @@ export class PostgresJournal implements JournalBackend {
    */
   private async latest(sessionId: string, runId: string): Promise<RunSummary> {
     await this.flushAll()
-    const state = await this.db.row<{ live: boolean; summary: string | null; archived: number | null }>(`SELECT
+    const state = await this.d.row<{ live: boolean | number; summary: string | null; archived: number | null }>(`SELECT
       EXISTS (SELECT 1 FROM ${this.s}journal_rows WHERE session_id = $1 AND stream_id = $2) AS live,
-      (SELECT summary FROM ${this.s}journal_summaries WHERE session_id = $1 AND stream_id = $2) AS summary,
+      (${this.summarySql()}) AS summary,
       (SELECT last_seq FROM ${this.s}journal_archives WHERE session_id = $1 AND stream_id = $2) AS archived`, sessionId, runId)
     if (state && !state.live) {
       const stored = state.summary === null ? null : parse(state.summary) as unknown as RunSummary | null
@@ -187,8 +190,8 @@ export class PostgresJournal implements JournalBackend {
     await this.flushAll()
     // A session restriction selects within that session, so a run ID another session also holds never hides it.
     const owner = async (table: string): Promise<{ session_id: string } | undefined> => sessionId === undefined
-      ? await this.db.row<{ session_id: string }>(`SELECT session_id FROM ${this.s}${table} WHERE stream_id = $1 LIMIT 1`, runId)
-      : await this.db.row<{ session_id: string }>(`SELECT session_id FROM ${this.s}${table} WHERE stream_id = $1 AND session_id = $2 LIMIT 1`, runId, sessionId)
+      ? await this.d.row<{ session_id: string }>(`SELECT session_id FROM ${this.s}${table} WHERE stream_id = $1 LIMIT 1`, runId)
+      : await this.d.row<{ session_id: string }>(`SELECT session_id FROM ${this.s}${table} WHERE stream_id = $1 AND session_id = $2 LIMIT 1`, runId, sessionId)
     const live = await owner('journal_rows') ?? await owner('journal_archives')
     if (live) return await this.latest(live.session_id, runId)
     const pruned = await owner('journal_summaries')
@@ -197,45 +200,45 @@ export class PostgresJournal implements JournalBackend {
   async sessionJournalFingerprint(sessionId: string): Promise<string> {
     try { validateId(sessionId, 'session_id') } catch { return '0:0:0' }
     await this.flushAll()
-    const row = await this.db.row<{ runs: number; written: number | null; bytes: string | null }>(`SELECT count(DISTINCT stream_id)::integer AS runs, max(written_at) AS written, sum(char_length(row)) AS bytes FROM ${this.s}journal_rows WHERE session_id = $1`, sessionId)
-    return `${String(row?.runs ?? 0)}:${String((row?.written ?? 0) * 1000)}:${row?.bytes ?? '0'}`
+    const found = await this.d.row<{ runs: number; written: number | null; bytes: number | string | null }>(`SELECT CAST(count(DISTINCT stream_id) AS integer) AS runs, max(written_at) AS written, sum(length(row)) AS bytes FROM ${this.s}journal_rows WHERE session_id = $1`, sessionId)
+    return `${String(found?.runs ?? 0)}:${String((found?.written ?? 0) * 1000)}:${String(found?.bytes ?? 0)}`
   }
   async staleInterruptedEvent(sessionId: string, runId: string, afterSeq: number | null = null, now = Date.now() / 1000): Promise<JournalEvent | null> {
     return staleInterruptedEvent(await this.latest(sessionId, runId), sessionId, runId, afterSeq, now)
   }
   async sessionIds(): Promise<string[]> {
     await this.flushAll()
-    return (await this.db.rows<{ id: string }>(`SELECT id FROM (SELECT session_id AS id FROM ${this.s}journal_rows UNION SELECT session_id FROM ${this.s}journal_archives UNION SELECT session_id FROM ${this.s}journal_summaries) AS ids ORDER BY id COLLATE "C"`)).map((r) => r.id)
+    return (await this.d.rows<{ id: string }>(`SELECT id FROM (SELECT session_id AS id FROM ${this.s}journal_rows UNION SELECT session_id FROM ${this.s}journal_archives UNION SELECT session_id FROM ${this.s}journal_summaries) AS ids ORDER BY id${this.d.collate}`)).map((r) => r.id)
   }
   async streams(sessionId: string): Promise<string[]> {
     validateId(sessionId, 'session_id')
     await this.flushAll()
-    return (await this.db.rows<{ id: string }>(`SELECT id FROM (SELECT stream_id AS id FROM ${this.s}journal_rows WHERE session_id = $1 UNION SELECT stream_id FROM ${this.s}journal_archives WHERE session_id = $1 UNION SELECT stream_id FROM ${this.s}journal_summaries WHERE session_id = $1) AS ids ORDER BY id COLLATE "C"`, sessionId)).map((r) => r.id)
+    return (await this.d.rows<{ id: string }>(`SELECT id FROM (SELECT stream_id AS id FROM ${this.s}journal_rows WHERE session_id = $1 UNION SELECT stream_id FROM ${this.s}journal_archives WHERE session_id = $1 UNION SELECT stream_id FROM ${this.s}journal_summaries WHERE session_id = $1) AS ids ORDER BY id${this.d.collate}`, sessionId)).map((r) => r.id)
   }
   async recoveryEvents(): Promise<Map<string, Record<string, unknown>[]>> { this.check(); return await Promise.resolve(readTurnJournalEvents(this.sessionDir)) }
   async deleteSession(sessionId: string): Promise<boolean> {
     try { validateId(sessionId, 'session_id') } catch { return false }
     await this.flushAll()
-    return await this.db.transaction(async (tx) => {
+    const s = this.s
+    return await this.d.transaction((function* () {
       let removed = 0
-      for (const table of ['journal_rows', 'journal_archives', 'journal_summaries']) removed += await tx.run(`DELETE FROM ${this.s}${table} WHERE session_id = $1`, sessionId)
+      for (const table of ['journal_rows', 'journal_archives', 'journal_summaries']) removed += yield* run(`DELETE FROM ${s}${table} WHERE session_id = $1`, sessionId)
       return removed > 0
-    })
+    })())
   }
-  async importRun(sessionId: string, runId: string, run: { rows: JournalEvent[]; summary: RunSummary | null }): Promise<void> {
+  async importRun(sessionId: string, runId: string, imported: { rows: JournalEvent[]; summary: RunSummary | null }): Promise<void> {
     validateId(sessionId, 'session_id')
     validateId(runId, 'run_id')
     await this.flushAll()
-    await this.db.transaction(async (tx) => {
+    const { s, d } = this
+    // Retention counts from a run's last row, not from when it was copied.
+    const rows = imported.rows.map((row) => ({ seq: row.seq, row: JSON.stringify(row), written: row.created_at || Date.now() / 1000 }))
+    await d.transaction((function* () {
       // The imported rows replace the whole run, its archived prefix included.
-      for (const table of ['journal_rows', 'journal_archives', 'journal_summaries']) await tx.run(`DELETE FROM ${this.s}${table} WHERE session_id = $1 AND stream_id = $2`, sessionId, runId)
-      // Retention counts from a run's last row, not from when it was copied.
-      if (run.rows.length) {
-        await tx.run(`INSERT INTO ${this.s}journal_rows (session_id, stream_id, seq, row, written_at) SELECT $1, $2, u.seq, u.row, u.written FROM unnest($3::integer[], $4::text[], $5::double precision[]) AS u(seq, row, written)`,
-          sessionId, runId, run.rows.map((row) => row.seq), run.rows.map((row) => JSON.stringify(row)), run.rows.map((row) => row.created_at || Date.now() / 1000))
-      }
-      if (run.summary) await tx.run(`INSERT INTO ${this.s}journal_summaries (session_id, stream_id, summary) VALUES ($1, $2, $3)`, sessionId, runId, JSON.stringify(run.summary))
-    })
+      for (const table of ['journal_rows', 'journal_archives', 'journal_summaries']) yield* run(`DELETE FROM ${s}${table} WHERE session_id = $1 AND stream_id = $2`, sessionId, runId)
+      if (rows.length) yield* d.insertJournalRows(sessionId, runId, rows)
+      if (imported.summary) yield* run(`INSERT INTO ${s}journal_summaries (session_id, stream_id, summary) VALUES ($1, $2, $3)`, sessionId, runId, JSON.stringify(imported.summary))
+    })())
   }
 
   /** Python `read_session_run_events`: replay rows after an opaque cursor across a session's runs. */
@@ -250,7 +253,7 @@ export class PostgresJournal implements JournalBackend {
     if (!rawCursor) return { status: 'ok', events: [], cursor_run_id: null, cursor_seq: null }
     await this.flushAll()
     // The whole session's rows are read below; refuse before reading more than one replay may hold.
-    const size = await this.db.row<{ live: string | null; archived: string | null }>(`SELECT (SELECT sum(octet_length(row) + 1) FROM ${this.s}journal_rows WHERE session_id = $1) AS live, (SELECT sum(bytes) FROM ${this.s}journal_archives WHERE session_id = $1) AS archived`, sid)
+    const size = await this.d.row<{ live: number | string | null; archived: number | string | null }>(`SELECT (SELECT sum(octet_length(row) + 1) FROM ${this.s}journal_rows WHERE session_id = $1) AS live, (SELECT sum(bytes) FROM ${this.s}journal_archives WHERE session_id = $1) AS archived`, sid)
     if (Number(size?.live ?? 0) + Number(size?.archived ?? 0) > SESSION_REPLAY_MAX_BYTES) return result('replay_limit_bytes')
     let retainedRows = 0
     let retainedBytes = 0
@@ -277,9 +280,9 @@ export class PostgresJournal implements JournalBackend {
     }
     const runs: { createdAt: number; runId: string; events: JournalEvent[] }[] = []
     const positions = new Map<string, { seq: number; archived: boolean }>()
-    const listed = await this.db.rows<{ stream_id: string; written: number; archived: number }>(`SELECT stream_id, max(written) AS written, max(archived) AS archived
+    const listed = await this.d.rows<{ stream_id: string; written: number; archived: number }>(`SELECT stream_id, max(written) AS written, max(archived) AS archived
       FROM (SELECT stream_id, written_at AS written, 0 AS archived FROM ${this.s}journal_rows WHERE session_id = $1 UNION ALL SELECT stream_id, archived_at, 1 FROM ${this.s}journal_archives WHERE session_id = $1) AS runs
-      GROUP BY stream_id ORDER BY stream_id COLLATE "C"`, sid)
+      GROUP BY stream_id ORDER BY stream_id${this.d.collate}`, sid)
     for (const { stream_id: runId, written, archived: isArchived } of listed) {
       const taken = await take(runId, 0)
       if (taken.status !== 'ok') return taken
@@ -292,8 +295,8 @@ export class PostgresJournal implements JournalBackend {
     runs.sort((a, b) => a.createdAt - b.createdAt || (a.runId < b.runId ? -1 : a.runId > b.runId ? 1 : 0))
     const cursorIndex = runs.findIndex((run) => run.runId === cursorRunId)
     if (cursorIndex < 0) {
-      if (await this.db.row(`SELECT 1 FROM ${this.s}journal_summaries WHERE session_id = $1 AND stream_id = $2`, sid, cursorRunId)) return result('cursor_pruned')
-      const foreign = await this.db.row(`SELECT 1 FROM ${this.s}journal_rows WHERE stream_id = $1 AND session_id <> $2 UNION ALL SELECT 1 FROM ${this.s}journal_archives WHERE stream_id = $1 AND session_id <> $2 LIMIT 1`, cursorRunId, sid)
+      if (await this.d.row(`SELECT 1 AS present FROM ${this.s}journal_summaries WHERE session_id = $1 AND stream_id = $2`, sid, cursorRunId)) return result('cursor_pruned')
+      const foreign = await this.d.row(`SELECT 1 AS present FROM ${this.s}journal_rows WHERE stream_id = $1 AND session_id <> $2 UNION ALL SELECT 1 FROM ${this.s}journal_archives WHERE stream_id = $1 AND session_id <> $2 LIMIT 1`, cursorRunId, sid)
       return result(foreign ? 'cursor_session_mismatch' : 'cursor_run_missing')
     }
     const cursorEvents = runs[cursorIndex]!.events
@@ -306,10 +309,10 @@ export class PostgresJournal implements JournalBackend {
       try {
         await this.flushAll()
         // A run may finish between idle polls; the active tail alone cannot recover that history.
-        const current = await this.db.rows<{ id: string }>(`SELECT DISTINCT stream_id AS id FROM ${this.s}journal_rows WHERE session_id = $1`, sid)
+        const current = await this.d.rows<{ id: string }>(`SELECT DISTINCT stream_id AS id FROM ${this.s}journal_rows WHERE session_id = $1`, sid)
         if (current.some(({ id }) => id !== runId && !positions.has(id))) return result('replay_changed')
         const seq = previous?.seq ?? 0
-        const state = await this.db.row<{ last: number | null; archived: number | null }>(`SELECT (SELECT max(seq) FROM ${this.s}journal_rows WHERE session_id = $1 AND stream_id = $2) AS last, (SELECT last_seq FROM ${this.s}journal_archives WHERE session_id = $1 AND stream_id = $2) AS archived`, sid, runId)
+        const state = await this.d.row<{ last: number | null; archived: number | null }>(`SELECT (SELECT max(seq) FROM ${this.s}journal_rows WHERE session_id = $1 AND stream_id = $2) AS last, (SELECT last_seq FROM ${this.s}journal_archives WHERE session_id = $1 AND stream_id = $2) AS archived`, sid, runId)
         if ((state?.last ?? 0) < seq || state?.archived != null) return result('replay_changed')
         const taken = await take(runId, seq)
         if (taken.status === 'ok') positions.set(runId, { seq: taken.events.at(-1)?.seq ?? seq, archived: false })
@@ -320,12 +323,12 @@ export class PostgresJournal implements JournalBackend {
 
   async prune(olderThan: number): Promise<number> { return (await this.pruneSettled({ now: olderThan + 1, retentionSeconds: 1 })).pruned }
   /**
-   * Python `prune_settled_run_journals`, with the other adapters' semantics: compact settled runs into
-   * `journal_archives` and remove their live rows, in one transaction. A run is due when it is older than the retention
-   * cutoff, or while its session holds more live runs or bytes than the soft per-session budgets, oldest first. The
-   * `keep` newest terminal runs, nonterminal runs, live writers and runs the session still names stay live even past a
-   * budget; a session whose state cannot be read stays live whole. Past the instance archive budget the oldest archives
-   * go, keeping their summaries. Yields after every session and parsed run, like the JSON sweep.
+   * Python `prune_settled_run_journals`, with the JSON adapter's semantics: compact settled runs into `journal_archives`
+   * and remove their live rows, in one transaction. A run is due when it is older than the retention cutoff, or while
+   * its session holds more live runs or bytes than the soft per-session budgets, oldest first. The `keep` newest terminal
+   * runs, nonterminal runs, live writers and runs the session still names stay live even past a budget; a session whose
+   * state cannot be read stays live whole. Past the instance archive budget the oldest archives go, keeping their
+   * summaries. Yields after every session and parsed run, like the JSON sweep.
    */
   async pruneSettled(opts: PruneOptions = {}): Promise<PruneResult> {
     const result: PruneResult = { examined: 0, terminal: 0, pruned: 0, bytes_reclaimed: 0, archives_removed: 0 }
@@ -337,12 +340,11 @@ export class PostgresJournal implements JournalBackend {
       if (!opts.protectedRuns) return new Set()
       try { return await opts.protectedRuns(sid) } catch { return null }
     }
-    const STAT_SQL = `SELECT stream_id, count(*)::integer AS rows, max(written_at) AS written, sum(octet_length(row) + 1) AS bytes FROM ${this.s}journal_rows WHERE session_id = $1`
     await this.flushAll()
-    for (const { id: sid } of await this.db.rows<{ id: string }>(`SELECT session_id AS id FROM ${this.s}journal_rows GROUP BY session_id ORDER BY session_id COLLATE "C"`)) {
+    for (const { id: sid } of await this.d.rows<{ id: string }>(`SELECT session_id AS id FROM ${this.s}journal_rows GROUP BY session_id ORDER BY session_id${this.d.collate}`)) {
       if (!(await proceed())) return result
       await this.flushAll()
-      const runs = (await this.db.rows<StatRow>(`${STAT_SQL} GROUP BY stream_id ORDER BY stream_id COLLATE "C"`, sid)).map(stat)
+      const runs = (await this.d.rows<StatRow>(`${this.statSql} GROUP BY stream_id ORDER BY stream_id${this.d.collate}`, sid)).map(stat)
       result.examined += runs.length
       let liveRuns = runs.length
       let liveBytes = runs.reduce((total, run) => total + run.bytes, 0)
@@ -377,25 +379,31 @@ export class PostgresJournal implements JournalBackend {
         if (!current || this.closed || current.has(rid) || this.busy(sid, rid)) continue
         await this.flushAll()
         // The legacy fields stay as the JSON adapter writes them; `archived` carries the lookup summary.
-        const stored = JSON.stringify({ ...summary, journal_pruned: true, archived })
-        const committed = await this.db.transaction(async (tx) => {
-          const previous = (await tx.row<{ seq: number }>(`SELECT last_seq AS seq FROM ${this.s}journal_archives WHERE session_id = $1 AND stream_id = $2 FOR UPDATE`, sid, rid))?.seq ?? 0
-          const latest = await tx.row<StatRow>(`${STAT_SQL} AND stream_id = $2 GROUP BY stream_id`, sid, rid)
-          if (!latest || previous !== archive.previousSeq || latest.rows !== run.rows || latest.written !== run.written || Number(latest.bytes) !== run.bytes) return false
-          await tx.run(`INSERT INTO ${this.s}journal_archives (session_id, stream_id, rows, bytes, last_seq, archived_at) VALUES ($1, $2, $3, $4, $5, $6)
-            ON CONFLICT (session_id, stream_id) DO UPDATE SET rows = excluded.rows, bytes = excluded.bytes, last_seq = excluded.last_seq, archived_at = excluded.archived_at`, sid, rid, archive.blob, archive.bytes, archive.lastSeq, now)
-          await tx.run(`INSERT INTO ${this.s}journal_summaries (session_id, stream_id, summary) VALUES ($1, $2, $3) ON CONFLICT (session_id, stream_id) DO UPDATE SET summary = excluded.summary`, sid, rid, stored)
-          // Only the rows the archive holds: one appended since compaction stays live past it.
-          await tx.run(`DELETE FROM ${this.s}journal_rows WHERE session_id = $1 AND stream_id = $2 AND seq <= $3`, sid, rid, archive.lastSeq)
-          return true
-        })
-        if (!committed) continue
+        if (!await this.d.transaction(this.archiveRun(sid, rid, run, archive, JSON.stringify({ ...summary, journal_pruned: true, archived }), now))) continue
         result.pruned += 1
         result.bytes_reclaimed += run.bytes
       }
     }
     if (maxArchiveBytes > 0) await this.trimArchives(maxArchiveBytes, opts, result)
     return result
+  }
+
+  /**
+   * Replaces the run's live rows with its compacted archive, unless the run changed since it was compacted: its archived
+   * extent (locked on Postgres) and its live rows are read again inside the transaction.
+   */
+  private *archiveRun(sid: string, rid: string, compacted: Stat, archive: Compacted, summary: string, now: number): Steps<boolean> {
+    const s = this.s
+    const previous = (yield* row<{ seq: number }>(`SELECT last_seq AS seq FROM ${s}journal_archives WHERE session_id = $1 AND stream_id = $2${this.d.forUpdate}`, sid, rid))?.seq ?? 0
+    const found = yield* row<StatRow>(`${this.statSql} AND stream_id = $2 GROUP BY stream_id`, sid, rid)
+    const latest = found && stat(found)
+    if (!latest || previous !== archive.previousSeq || latest.rows !== compacted.rows || latest.written !== compacted.written || latest.bytes !== compacted.bytes) return false
+    yield* run(`INSERT INTO ${s}journal_archives (session_id, stream_id, rows, bytes, last_seq, archived_at) VALUES ($1, $2, $3, $4, $5, $6)
+      ON CONFLICT (session_id, stream_id) DO UPDATE SET rows = excluded.rows, bytes = excluded.bytes, last_seq = excluded.last_seq, archived_at = excluded.archived_at`, sid, rid, archive.blob, archive.bytes, archive.lastSeq, now)
+    yield* run(`INSERT INTO ${s}journal_summaries (session_id, stream_id, summary) VALUES ($1, $2, $3) ON CONFLICT (session_id, stream_id) DO UPDATE SET summary = excluded.summary`, sid, rid, summary)
+    // Only the rows the archive holds: one appended since compaction stays live past it.
+    yield* run(`DELETE FROM ${s}journal_rows WHERE session_id = $1 AND stream_id = $2 AND seq <= $3`, sid, rid, archive.lastSeq)
+    return true
   }
 
   private busy(sessionId: string, runId: string): boolean {
@@ -407,17 +415,18 @@ export class PostgresJournal implements JournalBackend {
    * compressed archive is held; null when it cannot be read.
    */
   private async compact(sessionId: string, runId: string): Promise<Compacted | null> {
-    const previousSeq = (await this.db.row<{ seq: number }>(`SELECT last_seq AS seq FROM ${this.s}journal_archives WHERE session_id = $1 AND stream_id = $2`, sessionId, runId))?.seq ?? 0
+    const previousSeq = (await this.d.row<{ seq: number }>(`SELECT last_seq AS seq FROM ${this.s}journal_archives WHERE session_id = $1 AND stream_id = $2`, sessionId, runId))?.seq ?? 0
     const lines = this.lines(sessionId, runId)
     const compressed: Buffer[] = []
     let bytes = 0
     let lastSeq = 0
     try {
       await pipeline(async function* () {
-        for await (const { text, event } of lines) {
+        for await (const { text, event, seq } of lines) {
           const row = Buffer.from(`${text}\n`)
           bytes += row.length
-          lastSeq = Math.max(lastSeq, event?.seq ?? 0)
+          // A malformed live row is archived too, so its stored seq counts.
+          lastSeq = Math.max(lastSeq, seq ?? event?.seq ?? 0)
           yield row
         }
       }, createGzip(), async (source: AsyncIterable<Buffer>) => { for await (const chunk of source) compressed.push(chunk) })
@@ -432,12 +441,19 @@ export class PostgresJournal implements JournalBackend {
    */
   private async trimArchives(maxArchiveBytes: number, opts: PruneOptions, result: PruneResult): Promise<void> {
     await this.flushAll()
-    let total = Number((await this.db.row<{ bytes: string | null }>(`SELECT sum(octet_length(rows)) AS bytes FROM ${this.s}journal_archives`))?.bytes ?? 0)
+    const s = this.s
+    const summarySql = this.summarySql()
+    let total = Number((await this.d.row<{ bytes: number | string | null }>(`SELECT sum(octet_length(rows)) AS bytes FROM ${s}journal_archives`))?.bytes ?? 0)
     if (total <= maxArchiveBytes) return
-    for (const { session_id: sid, stream_id: rid, size } of await this.db.rows<{ session_id: string; stream_id: string; size: number }>(`SELECT session_id, stream_id, octet_length(rows) AS size FROM ${this.s}journal_archives ORDER BY archived_at, session_id COLLATE "C", stream_id COLLATE "C"`)) {
+    for (const { session_id: sid, stream_id: rid, size } of await this.d.rows<{ session_id: string; stream_id: string; size: number }>(`SELECT session_id, stream_id, octet_length(rows) AS size FROM ${s}journal_archives ORDER BY archived_at, session_id${this.d.collate}, stream_id${this.d.collate}`)) {
       if (total <= maxArchiveBytes || opts.signal?.aborted) return
-      if (this.busy(sid, rid) || (await this.prunedSummary(sid, rid))?.journal_pruned !== true) continue
-      if (!await this.db.run(`DELETE FROM ${this.s}journal_archives WHERE session_id = $1 AND stream_id = $2 AND NOT EXISTS (SELECT 1 FROM ${this.s}journal_rows WHERE session_id = $1 AND stream_id = $2)`, sid, rid)) continue
+      if (this.busy(sid, rid)) continue
+      const removed = await this.d.steps((function* () {
+        const stored = yield* row<{ summary: string }>(summarySql, sid, rid)
+        if ((stored && parse(stored.summary) as unknown as RunSummary | null)?.journal_pruned !== true) return 0
+        return yield* run(`DELETE FROM ${s}journal_archives WHERE session_id = $1 AND stream_id = $2 AND NOT EXISTS (SELECT 1 FROM ${s}journal_rows WHERE session_id = $1 AND stream_id = $2)`, sid, rid)
+      })())
+      if (!removed) continue
       total -= size
       result.archives_removed += 1
     }
@@ -445,15 +461,16 @@ export class PostgresJournal implements JournalBackend {
 }
 
 /**
- * `eager` commits every row before `append` resolves. `terminal-only` holds rows and commits them together, in one
- * multi-row insert, on the terminal row or after 250 ms, whichever comes first. Commits run one at a time, in order.
+ * `eager` commits every row before `append` resolves. `terminal-only` holds rows and commits them together on the
+ * terminal row or after 250 ms, whichever comes first; SQLite syncs a commit to disk only when it holds the terminal
+ * row or the writer is `eager`, like the JSON adapter's terminal fsync. Commits run one at a time, in order.
  */
-export class PostgresJournalWriter implements JournalWriter {
+export class SqlJournalWriter implements JournalWriter {
   private buffer: JournalEvent[] = []
   private timer: NodeJS.Timeout | null = null
   private closed = false
   private flushing: Promise<void> = Promise.resolve()
-  constructor(private readonly journal: PostgresJournal, readonly sessionId: string, readonly runId: string, private readonly durability: 'eager' | 'terminal-only', private seq: number, private readonly now: () => number = () => Date.now() / 1000) {}
+  constructor(private readonly journal: SqlJournal, readonly sessionId: string, readonly runId: string, private readonly durability: 'eager' | 'terminal-only', private seq: number, private readonly now: () => number = () => Date.now() / 1000) {}
   async append(row: JournalInput, opts: { terminal: boolean }): Promise<JournalEvent> { return await this.write(row.event, row.payload, { ...(row.redacted === undefined ? {} : { redacted: row.redacted }), ...(row.created_at === undefined ? {} : { createdAt: row.created_at }) }, opts.terminal) }
   async appendSseEvent(eventName: string, payload: unknown, meta: JournalEventMeta = {}): Promise<JournalEvent> { return await this.write(eventName, payload, meta) }
   private async write(eventName: string, payload: unknown, meta: JournalEventMeta, terminal?: boolean): Promise<JournalEvent> {
@@ -475,15 +492,15 @@ export class PostgresJournalWriter implements JournalWriter {
   }
   /** Commits held rows after any commit already under way; on failure they stay held for the next attempt. */
   flush(): Promise<void> {
-    const run = this.flushing.then(async () => {
+    const pending = this.flushing.then(async () => {
       if (this.timer) { clearTimeout(this.timer); this.timer = null }
       if (!this.buffer.length) return
       const rows = this.buffer
       this.buffer = []
-      try { await this.journal.commit(this.sessionId, this.runId, rows) } catch (error) { this.buffer = [...rows, ...this.buffer]; throw error }
+      try { await this.journal.commit(this.sessionId, this.runId, rows, this.durability === 'eager' || rows.some((row) => row.terminal)) } catch (error) { this.buffer = [...rows, ...this.buffer]; throw error }
     })
-    this.flushing = run.catch(() => undefined)
-    return run
+    this.flushing = pending.catch(() => undefined)
+    return pending
   }
   async close(): Promise<void> {
     if (this.closed) return

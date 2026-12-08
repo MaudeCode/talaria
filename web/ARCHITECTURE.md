@@ -205,7 +205,11 @@ mode, with numbered schema migrations; a database from a newer schema refuses to
 message's JavaScript-lowercased search text narrows content search to one statement; the shared matcher still decides
 every result. Run-journal retention compacts a settled run's rows into one gzip blob in `journal_archives` in the
 transaction that deletes them, with the JSON adapter's budgets and protections, so archived runs replay the same on
-both backends. `talaria-web storage copy` moves an install between backends through the `StorageBackend` port and
+both backends. SQLite and Postgres share one session adapter (`sql-sessions.ts`) and one run journal
+(`sql-journal.ts`), written against a small dialect (`sql.ts`) that each backend's `sqlite.ts` or `postgres.ts`
+supplies: table prefix, row locks, collation, revision clock, multi-row inserts, search and integrity checks. Shared
+transactions are generators of statements: SQLite runs each one in a single synchronous turn, so nothing interleaves
+inside it, and Postgres awaits each statement on one pooled client. `talaria-web storage copy` moves an install between backends through the `StorageBackend` port and
 verifies the copy, so a new adapter gets migration for free.
 The Postgres adapter (`sessions/storage/postgres*.ts`) has the SQLite adapter's logical schema in one schema
 (`TALARIA_STORAGE_SCHEMA`) of the database `TALARIA_STORAGE_URL` names, reached through a `pg` pool; every table is

@@ -113,6 +113,13 @@ it('finds matches across 200 sessions with one statement driven by the trigram i
   expect(await storage.sessions.searchMessages(sids, sessionSearchTerms('needle'), 4)).toEqual(new Map())
 })
 
+it('commits a write transaction before the call that starts it returns, so no other operation runs inside it', async () => {
+  const { storage } = open()
+  const writing = storage.sessions.write('session', { doc: doc('session'), messages: { kind: 'replace', rows: rows(2) } }, null)
+  expect(storage.db.get<{ n: number }>('SELECT count(*) AS n FROM messages')?.n).toBe(2)
+  await writing
+})
+
 it('keeps the previous revision and an agreeing search index when a write throws inside its transaction', async () => {
   const test = open()
   const sessions = test.storage.sessions
