@@ -257,25 +257,23 @@ def answer_completion(handler: BaseHTTPRequestHandler, deltas: list[dict], finis
     extra = {"usage": usage} if usage else {}
     if stream:
         chunks = [{"index": 0, "delta": delta, "finish_reason": None} for delta in deltas] + [{"index": 0, "delta": {}, "finish_reason": finish}]
-        frames = [{"id": model, "object": "chat.completion.chunk", "created": 0, "model": model, "choices": [choice],
-                   **(extra if choice["finish_reason"] else {})} for choice in chunks]
-        body = "".join(f"data: {json.dumps(frame)}\n\n" for frame in frames) + "data: [DONE]\n\n"
+        parts = [f"data: {json.dumps({'id': model, 'object': 'chat.completion.chunk', 'created': 0, 'model': model, 'choices': [choice], **(extra if choice['finish_reason'] else {})})}\n\n"
+                 for choice in chunks] + ["data: [DONE]\n\n"]
     else:
         message = {"role": "assistant", "content": None}
         for delta in deltas:
             message.update(delta)
         if "tool_calls" in message:
             message["tool_calls"] = [{k: v for k, v in call.items() if k != "index"} for call in message["tool_calls"]]
-        body = json.dumps({"id": model, "object": "chat.completion", "created": 0, "model": model,
-                           "choices": [{"index": 0, "message": message, "finish_reason": finish}], **extra})
-    data = body.encode()
+        parts = [json.dumps({"id": model, "object": "chat.completion", "created": 0, "model": model,
+                             "choices": [{"index": 0, "message": message, "finish_reason": finish}], **extra})]
     handler.send_response(200)
     handler.send_header("Content-Type", "text/event-stream" if stream else "application/json")
-    handler.send_header("Content-Length", str(len(data)))
     handler.end_headers()
     with suppress(BrokenPipeError, ConnectionResetError):
-        handler.wfile.write(data)
-        handler.wfile.flush()
+        for part in parts:  # one write per chunk, so a streaming client sees each delta before the next
+            handler.wfile.write(part.encode())
+            handler.wfile.flush()
 
 
 class OneToolCallModel(BaseHTTPRequestHandler):

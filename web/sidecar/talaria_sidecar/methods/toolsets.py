@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from ..errors import InvalidParams
-from ..home import scoped_home
 from .. import harness_toolset, talaria_toolset
 
 # Registry-only toolsets the Agent would describe as "Plugin toolset: <name>".

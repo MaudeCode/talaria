@@ -419,12 +419,11 @@ def test_owner_images_stage_through_the_subscribed_owner_before_one_submit(nativ
 
 @pytest.mark.parametrize("code_sha,epoch,state,reason", [
     pytest.param("0" * 40, 1, "incompatible", "owner_images_unsupported", id="owner without the image contract"),
-    pytest.param(None, 0, "refused", "owner_changed", id="replaced owner"),
+    pytest.param(SUPPORTED_REVISIONS[-1], 0, "refused", "owner_changed", id="replaced owner"),
 ])
 def test_owner_refuses_images_before_staging(native_owner_stub, code_sha, epoch, state, reason):
     owner = native_owner_stub
-    if code_sha:
-        owner.endpoint.code_sha = code_sha
+    owner.endpoint.code_sha = code_sha
     result = owner.run(None, _image_submit(authority_epoch=epoch))
     assert (result["state"], result["reason"], result["receipt"], result["snapshot"]) == (state, reason, None, None)
     assert not [call for call in owner.calls if call[0] in {"image.attach_bytes", "prompt.submit"}]

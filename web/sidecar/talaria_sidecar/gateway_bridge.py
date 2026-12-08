@@ -27,6 +27,8 @@ import socket
 import sqlite3
 import sys
 
+from .home import open_state_db_readonly
+
 PROTOCOL = "talaria-gateway-session-bridge-v1"
 # The native client's own frame ceiling (``connect_gateway``): a resume answer carries the whole history.
 MAX_SIZE = 8 * 1024 * 1024

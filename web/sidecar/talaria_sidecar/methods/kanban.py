@@ -886,10 +886,8 @@ def dispatch_payload(params: dict) -> dict:
 
 def task_action_payload(params: dict) -> dict:
     kb = _kb()
-    task_id = str(params.get("task_id") or "").strip()
+    task_id = required_text(params, "task_id")
     action = str(params.get("action") or "")
-    if not task_id:
-        raise InvalidParams("task_id is required")
     with _conn(board=_board(params)) as conn:
         _guard_task_writes(conn, params, (task_id,))
         _visible_task(params, conn, task_id, write=True)

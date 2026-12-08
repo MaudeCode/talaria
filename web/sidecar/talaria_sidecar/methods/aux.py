@@ -9,7 +9,7 @@ import threading
 import uuid
 
 from ..errors import InvalidParams, RpcError
-from ..home import profile_home_param
+from ..home import profile_home_param, required_text
 from ..rpc import CallContext
 
 log = logging.getLogger("talaria_sidecar.aux")
@@ -343,10 +343,8 @@ def aux_tasks() -> dict:
 def register(registry) -> None:
     @registry.method("aux.complete")
     def complete_(ctx: CallContext, params: dict) -> dict:
-        task = str(params.get("task") or "").strip()
+        task = required_text(params, "task")
         messages = params.get("messages")
-        if not task:
-            raise InvalidParams("task is required")
         if not isinstance(messages, list) or not messages:
             raise InvalidParams("messages must be a non-empty list")
         main_runtime = params.get("main_runtime") if isinstance(params.get("main_runtime"), dict) else None
