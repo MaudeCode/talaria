@@ -99,12 +99,6 @@ final class ShareViewController: UIViewController {
     }
 
     private func openTalariaViaWorkaround(_ url: URL) {
-        let application = containingApplicationResponder()
-        if let application, open(url, using: application) {
-            extensionContext?.completeRequest(returningItems: nil, completionHandler: nil)
-            return
-        }
-
         if openViaResponderChain(url) || openViaContainingApplication(url) {
             extensionContext?.completeRequest(returningItems: nil, completionHandler: nil)
             return
@@ -142,23 +136,6 @@ final class ShareViewController: UIViewController {
         }
 
         return false
-    }
-
-    private func containingApplicationResponder() -> UIResponder? {
-        guard let applicationClass = NSClassFromString("UIApplication") else {
-            return nil
-        }
-
-        var responder: UIResponder? = self
-        while let currentResponder = responder {
-            if currentResponder.isKind(of: applicationClass) {
-                return currentResponder
-            }
-
-            responder = currentResponder.next
-        }
-
-        return nil
     }
 
     private func openViaResponderChain(_ url: URL) -> Bool {

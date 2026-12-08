@@ -397,6 +397,18 @@ public final class KanbanFeatureState {
         pendingDependencyChanges[cardID] = nil
     }
 
+    /// Runs the action a user chose for a card; `confirmingRunningExit` carries their "Leave Running?" answer.
+    public func perform(_ action: KanbanCardAction, for card: KanbanCard, confirmingRunningExit: Bool = false) async {
+        switch action {
+        case let .move(status): await moveCard(card, to: status, confirmingRunningExit: confirmingRunningExit)
+        case .block: await blockCard(card, reason: nil, confirmingRunningExit: confirmingRunningExit)
+        case .unblock: await unblockCard(card)
+        case .complete: await completeCard(card, confirmingRunningExit: confirmingRunningExit)
+        case .archive: await archiveCard(card, confirmingRunningExit: confirmingRunningExit)
+        case .retry: await retryMutation(for: card, confirmingRunningExit: confirmingRunningExit)
+        }
+    }
+
     public func moveCard(
         _ card: KanbanCard,
         to status: String,

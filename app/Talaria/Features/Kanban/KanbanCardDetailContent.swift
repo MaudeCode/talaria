@@ -69,18 +69,8 @@ struct KanbanCardDetailContent: View {
                 }
             )
         }
-        .alert(
-            "Leave Running?",
-            isPresented: Binding(isPresent: $pendingRunningAction),
-            presenting: pendingRunningAction
-        ) { pending in
-            Button("Cancel", role: .cancel) { pendingRunningAction = nil }
-            Button("Continue", role: .destructive) {
-                pendingRunningAction = nil
-                perform(pending.action, for: pending.card, confirmingRunningExit: true)
-            }
-        } message: { _ in
-            Text("Leaving Running may clear the Card's claim and worker state.")
+        .runningExitConfirmation($pendingRunningAction) { pending in
+            perform(pending.action, for: pending.card, confirmingRunningExit: true)
         }
     }
 
@@ -386,19 +376,7 @@ struct KanbanCardDetailContent: View {
         confirmingRunningExit: Bool = false
     ) {
         Task {
-            switch action {
-            case let .move(status):
-                await featureModel.moveCard(card, to: status, confirmingRunningExit: confirmingRunningExit)
-            case .block:
-                await featureModel.blockCard(card, reason: nil, confirmingRunningExit: confirmingRunningExit)
-            case .unblock: await featureModel.unblockCard(card)
-            case .complete:
-                await featureModel.completeCard(card, confirmingRunningExit: confirmingRunningExit)
-            case .archive:
-                await featureModel.archiveCard(card, confirmingRunningExit: confirmingRunningExit)
-            case .retry:
-                await featureModel.retryMutation(for: card, confirmingRunningExit: confirmingRunningExit)
-            }
+            await featureModel.perform(action, for: card, confirmingRunningExit: confirmingRunningExit)
             await state.refresh()
         }
     }
@@ -643,6 +621,24 @@ struct KanbanCardActionItems: View {
             if actions.block { Button("Block") { request(.block) } }
             if actions.complete { Button("Complete") { request(.complete) } }
             if actions.archive { Button("Archive", role: .destructive) { request(.archive) } }
+        }
+    }
+}
+
+extension View {
+    /// Asks before a card action takes a Card out of Running; Continue clears `pending` and passes it on.
+    func runningExitConfirmation(
+        _ pending: Binding<KanbanPendingCardAction?>,
+        onContinue: @escaping (KanbanPendingCardAction) -> Void
+    ) -> some View {
+        alert("Leave Running?", isPresented: Binding(isPresent: pending), presenting: pending.wrappedValue) { action in
+            Button("Cancel", role: .cancel) { pending.wrappedValue = nil }
+            Button("Continue", role: .destructive) {
+                pending.wrappedValue = nil
+                onContinue(action)
+            }
+        } message: { _ in
+            Text("Leaving Running may clear the Card's claim and worker state.")
         }
     }
 }

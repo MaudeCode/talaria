@@ -67,10 +67,10 @@ struct ArchivedSessionsView: View {
     @ViewBuilder
     private var statusRow: some View {
         if viewModel.isLoading {
-            ArchivedStatusRow(title: String(localized: "Loading archived sessions..."), systemImage: "archivebox")
+            SessionListStatusRow(title: String(localized: "Loading archived sessions..."), description: nil, systemImage: "archivebox", weight: .regular)
         } else if let errorMessage = viewModel.errorMessage {
             VStack(alignment: .leading, spacing: 10) {
-                ArchivedStatusRow(title: String(localized: "Could not load archived sessions"), systemImage: "exclamationmark.triangle")
+                SessionListStatusRow(title: String(localized: "Could not load archived sessions"), description: nil, systemImage: "exclamationmark.triangle", weight: .regular)
 
                 Text(errorMessage)
                     .font(.footnote)
@@ -86,7 +86,7 @@ struct ArchivedSessionsView: View {
                 .foregroundStyle(.primary)
             }
         } else {
-            ArchivedStatusRow(title: String(localized: "No archived sessions"), systemImage: "archivebox")
+            SessionListStatusRow(title: String(localized: "No archived sessions"), description: nil, systemImage: "archivebox", weight: .regular)
         }
     }
 

@@ -71,10 +71,10 @@ struct ProvidersView: View {
     @ViewBuilder
     private var providersSection: some View {
         if viewModel.isLoading && viewModel.providers.isEmpty {
-            ProvidersStatusRow(title: String(localized: "Loading providers…"), systemImage: "key.horizontal")
+            SessionListStatusRow(title: String(localized: "Loading providers…"), description: nil, systemImage: "key.horizontal", weight: .regular)
         } else if let errorMessage = viewModel.errorMessage, viewModel.providers.isEmpty {
             Group {
-                ProvidersStatusRow(title: String(localized: "Could not load providers"), systemImage: "exclamationmark.triangle")
+                SessionListStatusRow(title: String(localized: "Could not load providers"), description: nil, systemImage: "exclamationmark.triangle", weight: .regular)
                 Text(errorMessage)
                     .font(.footnote)
                     .foregroundStyle(.secondary)
@@ -85,7 +85,7 @@ struct ProvidersView: View {
                 .font(.subheadline.weight(.medium))
             }
         } else if viewModel.providers.isEmpty {
-            ProvidersStatusRow(title: String(localized: "No providers reported by this server."), systemImage: "key.horizontal")
+            SessionListStatusRow(title: String(localized: "No providers reported by this server."), description: nil, systemImage: "key.horizontal", weight: .regular)
         } else {
             Group {
                 if let errorMessage = viewModel.errorMessage {

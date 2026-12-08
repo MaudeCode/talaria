@@ -149,18 +149,8 @@ struct KanbanStatusFocusView: View {
                 )
             }
         }
-        .alert(
-            "Leave Running?",
-            isPresented: Binding(isPresent: $pendingRunningAction),
-            presenting: pendingRunningAction
-        ) { pending in
-            Button("Cancel", role: .cancel) { pendingRunningAction = nil }
-            Button("Continue", role: .destructive) {
-                pendingRunningAction = nil
-                perform(pending.action, for: pending.card, confirmingRunningExit: true)
-            }
-        } message: { _ in
-            Text("Leaving Running may clear the Card's claim and worker state.")
+        .runningExitConfirmation($pendingRunningAction) { pending in
+            perform(pending.action, for: pending.card, confirmingRunningExit: true)
         }
         .alert("Archive Cards", isPresented: $confirmsBulkArchive) {
             Button("Cancel", role: .cancel) {
@@ -1106,19 +1096,8 @@ struct KanbanStatusFocusView: View {
         confirmingRunningExit: Bool = false
     ) {
         Task {
-            switch action {
-            case let .move(status):
-                await model.moveCard(card, to: status, confirmingRunningExit: confirmingRunningExit)
-            case .block:
-                await model.blockCard(card, reason: nil, confirmingRunningExit: confirmingRunningExit)
-            case .unblock:
-                await model.unblockCard(card)
-            case .complete:
-                await model.completeCard(card, confirmingRunningExit: confirmingRunningExit)
-            case .retry:
-                await model.retryMutation(for: card, confirmingRunningExit: confirmingRunningExit)
-            case .archive:
-                await model.archiveCard(card, confirmingRunningExit: confirmingRunningExit)
+            await model.perform(action, for: card, confirmingRunningExit: confirmingRunningExit)
+            if action == .archive {
                 if model.hasAvailableArchiveUndo {
                     archiveUndoIsFocused = true
                 }
