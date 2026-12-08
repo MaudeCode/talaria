@@ -32,7 +32,7 @@ export interface TestServer {
   /** Raw HTTP/1.0 GET so the request target is sent verbatim (no WHATWG URL normalisation). */
   rawStatus: (target: string) => Promise<number>
   close: () => Promise<void>
-  /** Open an SSE endpoint and collect frames until `until(event)` returns true, the stream closes, or the timeout elapses. */
+  /** Open an SSE endpoint and collect frames through the first one `until(event)` accepts, the stream's end, or the timeout. */
   sse: (path: string, until: (event: SseFrame) => boolean, opts?: { headers?: Record<string, string>; timeoutMs?: number }) => Promise<SseFrame[]>
 }
 
@@ -148,12 +148,10 @@ export async function bootTestServer(opts: BootOptions = {}): Promise<TestServer
           buffer += decoder.decode(chunk.value as Uint8Array, { stream: true })
           const parsed = parseSseChunk(buffer)
           buffer = parsed.rest
-          let stop = false
-          for (const frame of parsed.frames) {
-            frames.push(frame)
-            if (until(frame)) stop = true
-          }
-          if (stop) { controller.abort(); break }
+          // The matching frame is the last one returned, even when later frames share its read.
+          const match = parsed.frames.findIndex(until)
+          frames.push(...(match < 0 ? parsed.frames : parsed.frames.slice(0, match + 1)))
+          if (match >= 0) { controller.abort(); break }
         }
       } catch (error) {
         if (!(error instanceof Error && error.name === 'AbortError')) throw error
