@@ -1103,7 +1103,10 @@ async def probe_batch(home, peer, desc):
 
 
 async def probe_connections(home, peer, desc):
-    """A real card: the snapshot restores it, updates reach a watch, and every verb reaches this exact owner."""
+    """A real card: the snapshot restores it, updates reach a watch, and every verb reaches this exact owner.
+
+    The card enables the disabled loopback server this fixture configures, a verb every supported Agent serves, never an
+    Agent-shipped catalog entry a release can drop (TAL-2936); skipping it leaves that server untouched."""
     sidecar = SidecarProcess(home)
     viewer = SidecarProcess(home)
     try:
@@ -1114,7 +1117,7 @@ async def probe_connections(home, peer, desc):
             watch_id = viewer.request("gateway.session", {**params, "action": "watch"})
             frame = await asyncio.to_thread(viewer.next_message, 20)
             assert frame["params"]["event"] == "snapshot" and frame["params"]["data"]["snapshot"]["pending_connection"] is None, frame
-            assert "result" in await rpc(native, "prompt.submit", session_id=sid, submission_id="native-connection", text="Install linear")
+            assert "result" in await rpc(native, "prompt.submit", session_id=sid, submission_id="native-connection", text="Enable owned-mcp")
 
             async def event(kind):
                 async with asyncio.timeout(30):
@@ -1127,9 +1130,9 @@ async def probe_connections(home, peer, desc):
             opened = await event("connection.request")
             operation = opened["payload"]
             op_id = operation["op_id"]
-            assert [(t["name"], t["kind"]) for t in operation["targets"]] == [("linear", "mcp")] and operation["tool_call_id"] == "owned-connection", operation
+            assert [(t["name"], t["kind"]) for t in operation["targets"]] == [(OWNED_MCP, "mcp")] and operation["tool_call_id"] == "owned-connection", operation
             assert set(operation["targets"][0]) - {"launch"} == {"name", "kind", "state", "detail", "connect_url", "required_env"}, operation
-            assert operation["targets"][0]["launch"] == {"kind": "remote", "target": "https://mcp.linear.app/mcp", "env": [], "cwd": None}, operation
+            assert operation["targets"][0]["launch"] == {"kind": "remote", "target": owned_mcp_url(peer), "env": [], "cwd": None}, operation
 
             def call(action, **extra):
                 return sidecar.result("gateway.session", {**params, "action": action, **extra})
@@ -1148,12 +1151,12 @@ async def probe_connections(home, peer, desc):
             assert (stale["state"], stale["reason"]) == ("refused", "owner_changed"), stale
             assert (await asyncio.to_thread(call, "snapshot"))["snapshot"]["pending_connection"]["op_id"] == op_id
             # Try again reaches the owner's own retry, and only for the operation the card shows.
-            elsewhere = await asyncio.to_thread(call, "connection_retry", op_id="no-such-op", authority_epoch=epoch, connector="linear")
+            elsewhere = await asyncio.to_thread(call, "connection_retry", op_id="no-such-op", authority_epoch=epoch, connector=OWNED_MCP)
             assert (elsewhere["state"], elsewhere["reason"]) == ("refused", "UNKNOWN_OPERATION"), elsewhere
-            retried = await asyncio.to_thread(call, "connection_retry", **fence, connector="linear")
+            retried = await asyncio.to_thread(call, "connection_retry", **fence, connector=OWNED_MCP)
             assert retried["state"] == "refused" and retried["reason"] in {"LINK_STILL_VALID", "CONNECTORS_UNAVAILABLE"}, retried
             # A credential reaches the owner only inside this one verb.
-            answered = await asyncio.to_thread(call, "connection_respond", **fence, connection_answer={"targets": [{"name": "linear", "status": "skipped"}]})
+            answered = await asyncio.to_thread(call, "connection_respond", **fence, connection_answer={"targets": [{"name": OWNED_MCP, "status": "skipped"}]})
             assert answered["state"] == "attached" and answered["connection_settled"] is True, answered
             settled = await event("connection.update")
             while settled["payload"].get("settled") is not True:
@@ -1168,6 +1171,7 @@ async def probe_connections(home, peer, desc):
             # Reading it all started no second turn: the model saw the card's result once.
             turns = [messages for messages in peer.requests if messages]
             assert len(turns) == 2 and any(m["role"] == "tool" for m in turns[-1]), turns
+            assert peer.mcp_requests == [], f"a skipped card must never reach the server it offered: {peer.mcp_requests}"
     finally:
         viewer.close()
         sidecar.close()
@@ -1723,10 +1727,25 @@ class ProfileModel(Model):
         super().do_POST()
 
 
+OWNED_MCP = "owned-mcp"
+
+
+def owned_mcp_url(peer):
+    """The disabled MCP server every owner config names: a loopback path on the model peer, which records any request."""
+    return f"http://127.0.0.1:{peer.server_port}/{OWNED_MCP}"
+
+
 class ConnectionModel(BatchPeer):
     """Opens one real MCP connection card, then answers once the card settles it."""
 
+    def do_GET(self):
+        if self.path.startswith(f"/{OWNED_MCP}"):
+            self.server.mcp_requests.append(self.path)
+        self.send_error(404)
+
     def do_POST(self):
+        if self.path.startswith(f"/{OWNED_MCP}"):
+            return self.do_GET()
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         messages = body.get("messages", [])
         self.server.requests.append(messages)
@@ -1734,7 +1753,7 @@ class ConnectionModel(BatchPeer):
         message = {"role": "assistant", "content": "CONNECTION_FINISHED"}
         if asking:
             message = {"role": "assistant", "content": None, "tool_calls": [{"index": 0, "id": "owned-connection", "type": "function",
-                "function": {"name": "manage_connections", "arguments": json.dumps({"action": "install", "connectors": [{"name": "linear", "mcp": True}]})}}]}
+                "function": {"name": "manage_connections", "arguments": json.dumps({"action": "enable", "connectors": [{"name": OWNED_MCP, "mcp": True}]})}}]}
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.end_headers()
@@ -1752,7 +1771,7 @@ def arm(peer, home, mode):
     peer.RequestHandlerClass = {"detail": DetailModel, "approval": ApprovalPeer, "approval-tell": ApprovalPeer, "restart": ApprovalPeer, "batch": BatchPeer,
                                 "clarify": ClarifyPeer, "profiles": ProfileModel, "connections": ConnectionModel,
                                 "session-open": ApprovalPeer}.get(mode, Model)
-    peer.requests = []
+    peer.requests, peer.mcp_requests = [], []
     peer.blocked, peer.release = threading.Event(), threading.Event()
     if mode in {"approval", "approval-tell", "restart", "session-open"}:
         import shlex
@@ -1869,6 +1888,7 @@ def main():
         "compression": {"in_place": False, "protect_first_n": 0, "protect_last_n": 0, "min_tail_user_messages": 1},
         "auxiliary": {"title_generation": {"enabled": False}}, "approvals": {"mode": "manual", "timeout": 45}, "platform_toolsets": {"cli": []},
         "quick_commands": {"where": {"type": "exec", "command": "pwd"}},
+        "mcp_servers": {OWNED_MCP: {"url": owned_mcp_url(peer), "enabled": False}},
         **({"plugins": {"enabled": ["open-counter"]}} if alone == "session-open" else {})}))
     if alone == "session-open":
         plugin = home / "plugins/open-counter"
