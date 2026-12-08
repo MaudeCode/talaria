@@ -6,6 +6,7 @@ import { applyPlanGauge, projectPromptCache, savedTerminalCwd, TERMINAL_CWD_KEY 
  * (Python `api/routes.py::_start_chat_stream_for_session`,
  * `api/streaming.py::_run_agent_streaming`, `cancel_stream`).
  */
+import { truthy } from '../config.js'
 import { StartupTiming, timingOutcome } from '../startup-timing.js'
 import { randomUUID } from 'node:crypto'
 import { recordTalariaActivity, talariaActivity } from './talaria-activities.js'
@@ -43,13 +44,13 @@ import { SessionGoals } from './goals.js'
 import { turnTerminalState } from './anchor.js'
 import { persistentStateChanges, persistentStateSnapshot } from './state-saved.js'
 import { agentBuildParams, webuiEphemeralSystemPrompt, workspaceSystemMessage } from './turn-context.js'
-import { agentSteerText, asRefusedAsk, assistantReplyAddedAfterCurrentTurn, attachedFilesPrompt, buildPartialMessage, dedupeContext, checkpointTurnStart, extractToolCallsFromMessages, finalAnswerOf, hasNativeImages, isConversationalAssistant, withFinalAssistantAnswer, isDict, mergeDisplayMessagesAfterAgentResult, messageIdentity, messageText, pendingUserRow, sanitizeMessagesForApi, withDataUseRequirements, sessionLacksFinalAssistantAnswer, splitDisplayText, splitInlineThinking, stateDbSeenId, joinReasoning, reasoningFieldsText, toolOutcome, withoutBinaryText, withoutMaxIterationSummaryRequest, withNativeImagesRestored, withNestedJson, withoutNativeImages, withoutToolImages, type IdentityCache } from './merge.js'
+import { agentSteerText, asRefusedAsk, assistantReplyAddedAfterCurrentTurn, attachedFilesPrompt, buildPartialMessage, dedupeContext, checkpointTurnStart, extractToolCallsFromMessages, finalAnswerOf, hasNativeImages, isConversationalAssistant, withFinalAssistantAnswer, mergeDisplayMessagesAfterAgentResult, messageIdentity, messageText, pendingUserRow, sanitizeMessagesForApi, withDataUseRequirements, sessionLacksFinalAssistantAnswer, splitDisplayText, splitInlineThinking, stateDbSeenId, joinReasoning, reasoningFieldsText, toolOutcome, withoutBinaryText, withoutMaxIterationSummaryRequest, withNativeImagesRestored, withNestedJson, withoutNativeImages, withoutToolImages, type IdentityCache } from './merge.js'
 import { isAutomaticSource, mayBecomeSilentReply, turnOrigin, recordBackgroundReview, recordBackgroundUpdate, type BackgroundUpdate } from './background-updates.js'
 import { countExchanges, fallbackTitleFromExchange, firstExchangeSnippets, isGenericFallbackTitle, latestExchangeSnippets, looksInvalidGeneratedTitle, looksLikeDefaultCliTitle, sanitizeGeneratedTitle, titleExchange, titleLanguageMismatch, titlePrompts } from './titles.js'
 import { WORKSPACE_BUSY_MESSAGE } from '../workspace/git.js'
 import { CHECKPOINT_STORE_BUSY_MESSAGE } from '../workspace/rollback.js'
 import type { WorkspaceRegistry } from '../workspace/workspaces.js'
-import { str } from '../util.js'
+import { isDict, oneLine, str } from '../util.js'
 import { toolEditDiff } from './tool-display.js'
 import { settledActivityPhase, startsBackgroundWork } from './background-tasks.js'
 import { skillGeneration, successfulSkillViewName } from './skill-provenance.js'
@@ -58,7 +59,6 @@ import { displayName } from '../providers/catalog.js'
 import { grantLiveMedia } from '../workspace/media.js'
 import { AudioTagStream } from './audio-tags.js'
 
-export const CHAT_LOCK_WAIT_SECONDS = 2
 const IMAGE_MODE_TIMEOUT_MS = 15_000
 /** TAL-397: streamed text reports the live meter at most this often (seconds); a counter change reports at once. */
 const METERING_INTERVAL_S = 1
@@ -360,7 +360,7 @@ export function isGenericContinuationIntent(text: string): boolean {
 export function titleGenerationEnabled(cfg: Config): boolean {
   const value = dict(dict(cfg.auxiliary).title_generation).enabled
   if (value === undefined || value === null) return true
-  if (typeof value === 'string') return ['1', 'true', 'yes', 'on'].includes(value.trim().toLowerCase())
+  if (typeof value === 'string') return truthy(value)
   // Python `bool()`: empty containers are false; any other number than zero (NaN included) is true.
   if (Array.isArray(value)) return value.length > 0
   if (typeof value === 'object') return Object.keys(value).length > 0
@@ -655,7 +655,7 @@ export class TurnRunner {
 
   /** Hygiene sweep: a deleted session's hold, notices and goal go with it (TAL-899, TAL-803, TAL-808). */
   async sweep(): Promise<void> {
-    const exists = async (sid: string): Promise<boolean> => (await this.deps.store.exists(sid))
+    const exists = async (sid: string): Promise<boolean> => (await this.deps.store.backend.exists(sid))
     for (const sid of this.stopHeld) if (!(await exists(sid))) this.stopHeld.delete(sid)
     await this.notices.sweep(exists)
     await this.goals.sweep(exists)
@@ -2280,7 +2280,7 @@ export class TurnRunner {
     let current: Session = s
     try { current = (await this.deps.store.get(sessionId)) } catch {
       // A session deleted while the title prompt ran stays deleted.
-      if ((await this.deps.store.wasDeleted(sessionId))) return
+      if ((await this.deps.store.backend.tombstones.has(sessionId))) return
       current = s
     }
     if ((await this.deps.service().isReadOnly(current))) { (await status('skipped', 'read_only', str(current.title).trim())); return }
@@ -2334,7 +2334,7 @@ export class TurnRunner {
     if (!cfg || !titleGenerationEnabled(cfg)) { (await status('refresh_skipped', cfg ? 'title_generation_disabled' : 'config_unavailable', placeholder)); return }
     const { title: next, status: llmStatus, rawPreview } = await this.llmTitle(latest, userText, assistantText)
     if (!next) { (await status('refresh_skipped', llmStatus || 'empty', placeholder, rawPreview)); return }
-    const normalize = (value: string): string => value.replace(/\s+/g, ' ').trim().toLowerCase()
+    const normalize = (value: string): string => oneLine(value).toLowerCase()
     if (normalize(next) === normalize(placeholder)) { (await status('refresh_skipped', 'same_title', placeholder, rawPreview)); return }
     const current = (await read())
     // The user may have renamed the session while the title prompt ran.

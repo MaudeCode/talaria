@@ -7,8 +7,8 @@ import { createHash, createPublicKey, randomBytes, timingSafeEqual, verify as cr
 import type { DocumentBackend } from '../sessions/storage/backend.js'
 import { readDocument, updateDocument } from '../sessions/storage/document.js'
 import { domainToASCII } from 'node:url'
-import { isDict, type Dict } from '../config/agent-config.js'
-import { str } from '../util.js'
+import { type Dict } from '../config/agent-config.js'
+import { isDict, str } from '../util.js'
 
 export class PasskeyError extends Error {}
 export class PasskeyRateLimitError extends PasskeyError {}

@@ -11,7 +11,7 @@
 import type { DocumentBackend } from '../sessions/storage/backend.js'
 import { updateDocument } from '../sessions/storage/document.js'
 import { homeDotenvKeys } from '../cli/dotenv.js'
-import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs'
+import { mkdirSync, readFileSync, statSync } from 'node:fs'
 import { createHash, randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { atomicWriteText } from '../fs/atomic.js'
@@ -19,17 +19,14 @@ import type { SidecarLike } from '../sidecar/client.js'
 import { providerIcon } from './icons.js'
 import type { CatalogAvailability, ConfiguredModelRole, QuotaChipWindow, QuotaCredits, ModelAllowance, ModelFavorite, SettingsModelPicker, SettingsModelPickerQuery, PlanUsage, ProviderIcon, KeySourceKind, ResetCreditRedemption, ResetCredits, SidecarParams, SidecarResult } from '@maudecode/talaria-web-contracts'
 import { BALANCE_PROVIDERS, ModelsLiveSchema, SettingsModelPickerSchema } from '@maudecode/talaria-web-contracts'
-import { str } from '../util.js'
+import { isDict, str } from '../util.js'
 import { QUOTA_THRESHOLD_DEFAULTS, type QuotaThresholds } from '../settings.js'
 import { loadEnvFile } from './env-file.js'
 import { resetCreditsView } from './reset-credits.js'
 import {
   ACCOUNT_USAGE_PROVIDERS, FALLBACK_MODELS, OAUTH_PROVIDERS, PORTAL_PROVIDERS, PROVIDER_DISPLAY, PROVIDER_ENV_VAR, PROVIDER_ENV_VAR_ALIASES, PROVIDER_MODELS, SELF_HOSTED_PROVIDER_IDS,
 } from './tables.js'
-import {
-  activeProviderFromConfig, canonicaliseProviderId, configuredModelIds, configuredModelOptions, customProviderEntries, customProviderOwner, customProviderSlug, dict, isNativeCustomEntry, isNativeCustomProviderKey, effectiveDefaultModel, isDict, isReference,
-  modelSection, parseProviderQualifiedModel, pinnedModelIds, pluginAliasTargets, providerIdentity, resolveProviderAlias, type AgentConfig, type Config, type Dict, type SpeedTier,
-} from '../config/agent-config.js'
+import { activeProviderFromConfig, canonicaliseProviderId, configuredModelIds, configuredModelOptions, customProviderEntries, customProviderOwner, customProviderSlug, dict, isNativeCustomEntry, isNativeCustomProviderKey, effectiveDefaultModel, isReference, modelSection, parseProviderQualifiedModel, pinnedModelIds, pluginAliasTargets, providerIdentity, resolveProviderAlias, type AgentConfig, type Config, type Dict, type SpeedTier } from '../config/agent-config.js'
 
 export interface ModelEntry { id: string; label: string; favorite?: boolean; hidden?: boolean; preferences_editable?: boolean; supports_fast_tier?: boolean; supported_speed_tiers?: SpeedTier[]; provider_id?: string; bare_id?: string; allowance?: ModelAllowance; limit?: { scope: 'model'; resets_at: string }; configured_role?: ConfiguredModelRole }
 type PluginProvider = SidecarResult<'plugins.providers'>['providers'][number]
@@ -2327,5 +2324,3 @@ export class ProviderCatalog {
     }
   }
 }
-
-export const envFileExists = (profileHome: string): boolean => existsSync(join(profileHome, '.env'))

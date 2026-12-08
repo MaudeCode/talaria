@@ -25,7 +25,7 @@ import { delimiter, dirname, isAbsolute, join, resolve } from 'node:path'
 import type { Dict } from '../config/agent-config.js'
 import { dict } from '../config/agent-config.js'
 import { agentWindow, compareVersions, installedAgentSupport, SUPPORT_LABELS, supportedAgents, validateReleaseInfo, type AgentSupport, type SupportedAgent } from '../release.js'
-import { str } from '../util.js'
+import { sortKeys, str } from '../util.js'
 import { pyBool } from '../settings.js'
 import { atomicWriteText } from '../fs/atomic.js'
 import { readUpdateRollback, rollbackPaths } from './update-rollback.js'
@@ -125,20 +125,46 @@ function streamLines(child: ChildProcess, onOutput: ((line: string) => void) | u
   }
 }
 
+interface CommandRun {
+  cwd: string
+  timeoutMs: number
+  env: NodeJS.ProcessEnv
+  /** The command in failure lines: `<name> exited with status N`, and `<name> executable not found` when `notFound`. */
+  name: string
+  /** The command in the timeout line; `<name> <args>` by default. */
+  label?: string
+  notFound?: boolean
+  killSignal?: NodeJS.Signals
+  onOutput?: ((line: string) => void) | undefined
+  /** Prepares stderr before it is reported. */
+  stderr?: (text: string) => string
+  /** A timeout reports its stderr when it has some. */
+  timeoutStderr?: boolean
+  /** Keeps only the last `tail` characters of a failure. */
+  tail?: number
+}
+
+/** One command: stdout on success, else stderr, stdout or a status line, never a throw. */
+function runCommand(file: string, args: string[], run: CommandRun): Promise<GitOutcome> {
+  const { name, label = `${name} ${args.join(' ')}`, stderr: clean = (text: string) => text } = run
+  return new Promise((done) => {
+    const child = execFile(file, args, { cwd: run.cwd, encoding: 'utf8', timeout: run.timeoutMs, ...(run.killSignal ? { killSignal: run.killSignal } : {}), maxBuffer: 16 * 1024 * 1024, env: run.env }, (error, stdout, stderr) => {
+      const out = stdout.trim()
+      if (!error) { done({ out, ok: true }); return }
+      const err = clean(stderr).trim()
+      const e = error as NodeJS.ErrnoException & { killed?: boolean; code?: number | string }
+      if (run.notFound && e.code === 'ENOENT') { done({ out: `${name} executable not found`, ok: false }); return }
+      if (e.killed) { done({ out: (run.timeoutStderr && err) || `${label} timed out after ${String(run.timeoutMs / 1000)}s`, ok: false }); return }
+      const detail = err || out || `${name} exited with status ${String(e.code)}`
+      done({ out: run.tail ? detail.slice(-run.tail) : detail, ok: false })
+    })
+    streamLines(child, run.onOutput)
+  })
+}
+
 /** Python `_run_git`: stdout on success, else stderr/stdout/a status line, never a throw. */
 export const runGit: GitRun = (args, cwd, timeoutMs = 10_000, onOutput) =>
-  new Promise((done) => {
-    const child = execFile('git', args, { cwd, encoding: 'utf8', timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } }, (error, stdout, stderr) => {
-      const out = stdout.trim()
-      const err = withoutProgress(stderr).trim()
-      if (!error) { done({ out, ok: true }); return }
-      const e = error as NodeJS.ErrnoException & { killed?: boolean; code?: number | string }
-      if (e.code === 'ENOENT') { done({ out: 'git executable not found', ok: false }); return }
-      if (e.killed) { done({ out: err || `git ${args.join(' ')} timed out after ${String(timeoutMs / 1000)}s`, ok: false }); return }
-      done({ out: err || out || `git exited with status ${String(e.code)}`, ok: false })
-    })
-    streamLines(child, onOutput)
-  })
+  runCommand('git', args, { cwd, timeoutMs, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' }, name: 'git', notFound: true, onOutput, stderr: withoutProgress, timeoutStderr: true })
 
 /** Runs one `npm` command in `cwd`; same outcome shape as `GitRun`. */
 export type BuildRun = (args: string[], cwd: string, timeoutMs: number, onOutput?: (line: string) => void) => Promise<GitOutcome>
@@ -147,44 +173,28 @@ export const WEB_BUILD_TIMEOUT_MS = 10 * 60_000
 /** Source checkouts are contributor-only: they update with git, and the updater never mutates them (TAL-379). */
 export const CONTRIBUTOR_CHECKOUT_MESSAGE = 'This is a contributor source checkout. Update it with git and rebuild Web (see web/README.md); only npm installs update automatically.'
 
-const runNpmCommand = (args: string[], cwd: string, timeoutMs: number, env: NodeJS.ProcessEnv, onOutput?: (line: string) => void): Promise<GitOutcome> =>
-  new Promise((done) => {
-    // Prefer the npm beside the running node so a supervisor started with an absolute node path still finds it.
-    const beside = join(dirname(process.execPath), 'npm')
-    const cli = resolve(dirname(process.execPath), '../lib/node_modules/npm/bin/npm-cli.js')
-    const child = execFile(existsSync(cli) ? process.execPath : existsSync(beside) ? beside : 'npm', existsSync(cli) ? [cli, ...args] : args, { cwd, encoding: 'utf8', timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024, env: { ...env, PATH: `${dirname(process.execPath)}${delimiter}${env.PATH ?? ''}` } }, (error, stdout, stderr) => {
-      if (!error) { done({ out: stdout.trim(), ok: true }); return }
-      const e = error as NodeJS.ErrnoException & { killed?: boolean; code?: number | string }
-      if (e.code === 'ENOENT') { done({ out: 'npm executable not found', ok: false }); return }
-      if (e.killed) { done({ out: `npm ${args.join(' ')} timed out after ${String(timeoutMs / 1000)}s`, ok: false }); return }
-      done({ out: (stderr.trim() || stdout.trim() || `npm exited with status ${String(e.code)}`).slice(-4000), ok: false })
-    })
-    streamLines(child, onOutput)
-  })
+const runNpmCommand = (args: string[], cwd: string, timeoutMs: number, env: NodeJS.ProcessEnv, onOutput?: (line: string) => void): Promise<GitOutcome> => {
+  // Prefer the npm beside the running node so a supervisor started with an absolute node path still finds it.
+  const beside = join(dirname(process.execPath), 'npm')
+  const cli = resolve(dirname(process.execPath), '../lib/node_modules/npm/bin/npm-cli.js')
+  const run = { cwd, timeoutMs, env: { ...env, PATH: `${dirname(process.execPath)}${delimiter}${env.PATH ?? ''}` }, name: 'npm', label: `npm ${args.join(' ')}`, notFound: true, onOutput, tail: 4000 }
+  return existsSync(cli) ? runCommand(process.execPath, [cli, ...args], run) : runCommand(existsSync(beside) ? beside : 'npm', args, run)
+}
 
 export const runPackageNpm: BuildRun = (args, cwd, timeoutMs, onOutput) => runNpmCommand(args, cwd, timeoutMs, process.env, onOutput)
 
 const SELF_CHECK_TIMEOUT_MS = 30_000
 
-/** Runs this node in a candidate package; the candidate resolves its own Web root, and Node warnings stay out of the reported error. */
-const runCandidateNode = (candidate: string, args: string[], timeoutMs: number): Promise<GitOutcome> =>
-  new Promise((done) => {
-    execFile(process.execPath, args, { cwd: candidate, encoding: 'utf8', timeout: timeoutMs, killSignal: 'SIGKILL', maxBuffer: 16 * 1024 * 1024, env: { ...process.env, TALARIA_WEB_ROOT: undefined, NODE_NO_WARNINGS: '1' } }, (error, stdout, stderr) => {
-      if (!error) { done({ out: '', ok: true }); return }
-      if ((error as { killed?: boolean }).killed) { done({ out: `talaria-web self-check timed out after ${String(timeoutMs / 1000)}s`, ok: false }); return }
-      done({ out: stderr.trim() || stdout.trim() || `talaria-web self-check exited with status ${String(error.code)}`, ok: false })
-    })
-  })
+/**
+ * `talaria-web self-check` loads a candidate's server code and node-pty binding without binding, spawning, or touching state (TAL-1012).
+ * The candidate resolves its own Web root, and Node warnings stay out of the reported error.
+ */
+const runSelfCheck = (candidate: string, timeoutMs: number): Promise<GitOutcome> =>
+  runCommand(process.execPath, [join(candidate, 'dist/bin/talaria-web.js'), 'self-check'], { cwd: candidate, timeoutMs, killSignal: 'SIGKILL', env: { ...process.env, TALARIA_WEB_ROOT: undefined, NODE_NO_WARNINGS: '1' }, name: 'talaria-web self-check', label: 'talaria-web self-check' })
 
-/** `talaria-web self-check` loads a candidate's server code and node-pty binding without binding, spawning, or touching state (TAL-1012). */
-async function runSelfCheck(candidate: string, timeoutMs: number): Promise<GitOutcome> {
-  const outcome = await runCandidateNode(candidate, [join(candidate, 'dist/bin/talaria-web.js'), 'self-check'], timeoutMs)
-  // A Stable package from before TAL-1012 (an Experimental-to-Stable switch) rejects the subcommand only after its bin's
-  // static imports loaded the serve graph, so only its node-pty binding is left to load.
-  // ponytail: delete once every installable Stable release ships self-check.
-  if (!outcome.ok && outcome.out.split('\n').includes('[bootstrap] ERROR: unknown argument: self-check')) return runCandidateNode(candidate, ['-e', "require('node-pty')"], timeoutMs)
-  return outcome
-}
+/** Whether `path` is a git checkout the Agent updater may touch; the refusal otherwise is `NOT_A_REPOSITORY`. */
+const isGitCheckout = (path: string | null): path is string => Boolean(path) && existsSync(join(path!, '.git'))
+const NOT_A_REPOSITORY = 'Not a git repository'
 
 export const isGitLockError = (output: string): boolean => { const l = output.toLowerCase(); return GIT_LOCK_SIGNATURES.some((s) => l.includes(s)) }
 
@@ -274,11 +284,6 @@ function compareUrl(repoUrl: string, current: string | null, latest: string | nu
 }
 
 const canon = (value: unknown): string => JSON.stringify(sortKeys(value))
-function sortKeys(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(sortKeys)
-  if (value && typeof value === 'object') return Object.fromEntries(Object.keys(value as Dict).sort().map((k) => [k, sortKeys((value as Dict)[k])]))
-  return value
-}
 const same = (a: unknown, b: unknown): boolean => canon(a) === canon(b)
 
 // ── published release sets ───────────────────────────────────────────────────
@@ -1238,7 +1243,7 @@ async function withAgentMutation(path: string, info: Dict, git: GitRun, policy: 
 
 /** Fetch, confirm the immutable Agent target, stash, fast-forward, and restore the stash. */
 export async function applyAgentUpdate(path: string | null, git: GitRun, channel: Channel = DEFAULT_CHANNEL, policy?: AgentUpdatePolicy, version?: string, published?: PublishedAgentTag): Promise<Dict> {
-  if (!path || !existsSync(join(path, '.git'))) return { ok: false, message: 'Not a git repository' }
+  if (!isGitCheckout(path)) return { ok: false, message: NOT_A_REPOSITORY }
   const report = policy?.onProgress
   report?.({ step: 'fetch' })
   const fetched = await fetchOrigin(git, path, report)
@@ -1379,7 +1384,7 @@ async function recoverInterruptedAutostash(path: string, git: GitRun, requireRes
 
 /** Python `apply_force_update` (agent branch): fetch, refuse a pure-ancestor rewind, `checkout . && clean -fd && reset --hard`. */
 export async function forceAgentUpdate(path: string | null, git: GitRun, log: (line: string) => void, channel: Channel = DEFAULT_CHANNEL, policy?: AgentUpdatePolicy, version?: string, published?: PublishedAgentTag): Promise<Dict> {
-  if (!path || !existsSync(join(path, '.git'))) return { ok: false, message: 'Not a git repository' }
+  if (!isGitCheckout(path)) return { ok: false, message: NOT_A_REPOSITORY }
   const fetched = await fetchOrigin(git, path)
   if (!fetched.ok) return { ok: false, ...gitFailure('fetch failed', fetched.out, 'Could not reach the remote repository. Check your connection.') }
   let info: Dict
@@ -2303,7 +2308,7 @@ export class UpdateService {
           const updateId = randomUUID()
           // TAL-2270: a restart's entries still waiting keep their place; they continue on any revision.
           const waiting = readContinuation(this.deps.stateDir)?.runs.filter((run) => run.restart) ?? []
-          writeContinuation(this.deps.stateDir, { update_id: updateId, target_revision: target.sourceRevision, target_version: target.version, runs: [...waiting, ...continued] })
+          writeContinuation(this.deps.stateDir, { update_id: updateId, target_revision: target.sourceRevision, runs: [...waiting, ...continued] })
           this.recordedUpdate = updateId
           recorded.continuation = true
         } catch (error) {
@@ -2447,27 +2452,22 @@ export class UpdateService {
   async force(target: string, channel?: WebChannel | null, options: UpdateOptions = {}): Promise<Dict> {
     if (this.checking) await this.checking
     if (target === 'webui') return this.apply(target, channel, undefined, options)
-    const pendingRestart = this.pendingRestartResponse(target)
-    if (pendingRestart) return pendingRestart
-    const blocked = this.blockedResponse(target)
-    if (blocked) return Promise.resolve(blocked)
-    return this.locked(async () => {
-      if (target !== 'agent') return { ok: false, message: `Unknown target: ${target}` }
-      return this.updateAgent(options, true)
-    })
+    return this.agentLocked(target, () => this.updateAgent(options, true))
+  }
+
+  /** An Agent operation under the update lock, unless a restart is pending, work blocks it, or `target` is unknown. */
+  private agentLocked(target: string, fn: () => Promise<Dict>): Promise<Dict> {
+    const refused = this.pendingRestartResponse(target) ?? this.blockedResponse(target)
+    if (refused) return Promise.resolve(refused)
+    return this.locked(() => target === 'agent' ? fn() : Promise.resolve({ ok: false, message: `Unknown target: ${target}` }))
   }
 
   /** Python `apply_clear_lock`: never removes a lock; Web retries the clean path, the Agent gets the manual command. */
   clearLock(target: string, options: UpdateOptions = {}): Promise<Dict> {
     if (target === 'webui') return this.apply(target, undefined, undefined, options).then((r) => ({ ...r, lock_recovery: { action: 'retry-only' } }))
-    const pendingRestart = this.pendingRestartResponse(target)
-    if (pendingRestart) return Promise.resolve(pendingRestart)
-    const blocked = this.blockedResponse(target)
-    if (blocked) return Promise.resolve(blocked)
-    return this.locked(async () => {
-      if (target !== 'agent') return { ok: false, message: `Unknown target: ${target}` }
+    return this.agentLocked(target, async () => {
       const path = this.deps.agentDir()
-      if (!path || !existsSync(join(path, '.git'))) return { ok: false, message: 'Not a git repository' }
+      if (!isGitCheckout(path)) return { ok: false, message: NOT_A_REPOSITORY }
       const inv = inventoryLocks(path)
       const manual = `rm -f ${str(inv.well_known_lock_path)}`
       if (!inv.well_known_lock_present) {

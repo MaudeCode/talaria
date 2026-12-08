@@ -3,7 +3,7 @@ import { chmodSync, mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync 
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { agentCandidates, discoverAgentDir, discoverAgentDirForLaunch, discoverAgentPython, launchSidecar } from './discover.js'
+import { agentCandidates, discoverAgentDirForLaunch, discoverAgentPython, launchSidecar } from './discover.js'
 import { runBootstrap } from '../cli/launcher.js'
 
 const scratches: string[] = []
@@ -43,13 +43,14 @@ describe('Agent discovery', () => {
     const opts = { env: {}, hermesHome, webRoot, home }
     expect(agentCandidates(opts).slice(0, 4)).toEqual([join(hermesHome, 'hermes-agent'), join(home, 'repo', 'hermes-agent'), join(home, 'hermes-agent'), '/opt/hermes'])
     // An empty directory is not a checkout.
-    expect(discoverAgentDir(opts)).toBeNull()
+    expect(discoverAgentDirForLaunch(opts)).toBeNull()
     writeFileSync(join(hermesHome, 'hermes-agent', 'run_agent.py'), '')
-    expect(discoverAgentDir(opts)).toBe(join(hermesHome, 'hermes-agent'))
+    expect(discoverAgentDirForLaunch(opts)).toBe(join(hermesHome, 'hermes-agent'))
     // The sibling checkout wins only when the explicit and home candidates are absent.
-    mkdirSync(join(home, 'repo', 'hermes-agent', 'hermes_cli'), { recursive: true })
-    expect(discoverAgentDir({ ...opts, hermesHome: join(home, 'elsewhere') })).toBe(join(home, 'repo', 'hermes-agent'))
-    expect(discoverAgentDir({ ...opts, env: { TALARIA_WEB_AGENT_DIR: join(home, 'repo', 'hermes-agent') } })).toBe(join(home, 'repo', 'hermes-agent'))
+    mkdirSync(join(home, 'repo', 'hermes-agent'), { recursive: true })
+    writeFileSync(join(home, 'repo', 'hermes-agent', 'run_agent.py'), '')
+    expect(discoverAgentDirForLaunch({ ...opts, hermesHome: join(home, 'elsewhere') })).toBe(join(home, 'repo', 'hermes-agent'))
+    expect(discoverAgentDirForLaunch({ ...opts, env: { TALARIA_WEB_AGENT_DIR: join(home, 'repo', 'hermes-agent') } })).toBe(join(home, 'repo', 'hermes-agent'))
   })
 
   it('prefers TALARIA_WEB_PYTHON, then the Agent venv interpreter', () => {

@@ -13,11 +13,6 @@ import type { RunSummary } from '../sessions/journal.js'
 /** Python `_request_session_visibility_exempt`: detail-load owns the mismatch so the frontend can switch profiles; import and chat/start (placeholder retag) run their own rules. */
 const EXEMPT_PROCEDURES = new Set(['session.get', 'session.import', 'chat.start'])
 
-/** Python `_session_id_visible_to_request_profile`: unknown or unsafe ids fall through to the handler's own error. */
-export async function sessionIdVisibleToRequest(ctx: RequestContext, sid: unknown): Promise<boolean> {
-  return (await ctx.deps.sessions.sessionIdVisible(sid))
-}
-
 /**
  * The upload inbox a request may use: a visible Web session's, or a visible canonical owner chat's, which has no Web
  * session document and takes only images its owner stages (TAL-1344). Null for an unknown or another profile's session.
@@ -33,7 +28,7 @@ export async function uploadInbox(ctx: RequestContext, sid: string): Promise<'we
 /** Pre-dispatch query guard for every `/api/` request (raw, SSE, and contract routes). */
 export async function guardQuerySessionId(ctx: RequestContext): Promise<boolean> {
   const sid = ctx.query.get('session_id')
-  if ((await sessionIdVisibleToRequest(ctx, sid))) {
+  if ((await ctx.deps.sessions.sessionIdVisible(sid))) {
     if (sid) ctx.query.set('session_id', await ctx.deps.sessions.resolveSessionId(sid))
     return true
   }
@@ -46,7 +41,7 @@ export async function guardQuerySessionId(ctx: RequestContext): Promise<boolean>
 export const requestSessionIdGuard = orpcBase.$context<ApiContext>().middleware(async ({ context: { ctx }, path, next }, input: unknown) => {
   const body = input && typeof input === 'object' && !Array.isArray(input) ? input as Record<string, unknown> : null
   const sid = body?.session_id
-  const visible = (await sessionIdVisibleToRequest(ctx, sid))
+  const visible = (await ctx.deps.sessions.sessionIdVisible(sid))
   if (!EXEMPT_PROCEDURES.has(path.join('.')) && !visible) throw new HttpError(404, 'Session not found')
   // Normalize once before handlers choose locks, runtime keys or files; an imported document keeps its own IDs.
   if (body && typeof sid === 'string' && visible && path.join('.') !== 'session.import') {
@@ -82,5 +77,5 @@ export async function streamRunSummary(ctx: RequestContext, streamId: string, re
 /** Python `_stream_id_visible_to_request_profile`: a stream is visible when its owner session is (or it has no known owner). */
 export async function streamVisibleToRequest(ctx: RequestContext, streamId: string, { owner }: StreamOwner): Promise<boolean> {
   if (!ctx.deps.registry.visible(streamId.trim())) return false
-  return !owner || (await sessionIdVisibleToRequest(ctx, owner))
+  return !owner || (await ctx.deps.sessions.sessionIdVisible(owner))
 }

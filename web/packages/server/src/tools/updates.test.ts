@@ -700,7 +700,7 @@ describe('Web source updates (test_tal203_source_update.py)', () => {
   /** `runtimeOf` stamps the installed package of each requested version; by default every install is `s.release`. */
   const fixtureIntegrity = (version: string): string => `sha512-${createHash('sha512').update(version).digest('base64')}`
 
-  function npmPackageInstall(s: Install, initial: 'success' | 'failure' | 'bad-stamp' | 'empty-dependency' | 'self-check-fails' | 'self-check-hangs' | 'legacy-bin' | 'legacy-bin-broken-pty' = 'success', runtimeOf?: (version: string) => Dict) {
+  function npmPackageInstall(s: Install, initial: 'success' | 'failure' | 'bad-stamp' | 'empty-dependency' | 'self-check-fails' | 'self-check-hangs' = 'success', runtimeOf?: (version: string) => Dict) {
     const mode = { outcome: initial }
     const globalRoot = join(tmp(), 'lib/node_modules')
     const packageRoot = join(globalRoot, '@maudecode/talaria-web')
@@ -728,11 +728,7 @@ describe('Web source updates (test_tal203_source_update.py)', () => {
         write(join(candidate, 'dist/bin/talaria-web.js'), {
           'self-check-fails': "console.error('[self-check] ERROR: synthetic native binding mismatch'); process.exit(1)",
           'self-check-hangs': "process.on('SIGTERM', () => undefined); setInterval(() => undefined, 1000)",
-          // A bin from before TAL-1012 loads its server code, then rejects the subcommand.
-          'legacy-bin': "console.error('[bootstrap] ERROR: unknown argument: self-check'); process.exit(1)",
-          'legacy-bin-broken-pty': "console.error('[bootstrap] ERROR: unknown argument: self-check'); process.exit(1)",
         }[mode.outcome as string] ?? "process.exit(process.argv[2] === 'self-check' ? 0 : 2)")
-        write(join(candidate, 'node_modules/node-pty/index.js'), mode.outcome === 'legacy-bin-broken-pty' ? "throw new Error('synthetic pty ABI mismatch')" : 'module.exports = {}')
         write(join(candidate, 'dist/bin/talaria-web-mcp.js'), '// fixture')
         if (mode.outcome !== 'bad-stamp') writeFileSync(join(candidate, '_release.json'), JSON.stringify(runtimeOf?.(version) ?? s.release.runtime))
         return Promise.resolve({ ok: true, out: '' })
@@ -922,18 +918,6 @@ describe('Web source updates (test_tal203_source_update.py)', () => {
     expect((JSON.parse(readFileSync(join(n.packageRoot, 'package.json'), 'utf8')) as { version: string }).version).toBe('1.0.0')
   })
 
-  it('accepts a Stable candidate from before self-check once its node-pty binding loads (TAL-1012)', async () => {
-    const s = sourceInstall()
-    const n = npmPackageInstall(s, 'legacy-bin')
-    expect(await applyWebUpdate(n.packageRoot, 'stable', s.run, s.getJson, s.identity, n.npm, () => true, { stateDir: tmp() })).toMatchObject({ ok: true })
-    expect((JSON.parse(readFileSync(join(n.packageRoot, 'package.json'), 'utf8')) as { version: string }).version).toBe('2.0.0')
-    const t = sourceInstall()
-    const broken = npmPackageInstall(t, 'legacy-bin-broken-pty')
-    const result = await applyWebUpdate(broken.packageRoot, 'stable', t.run, t.getJson, t.identity, broken.npm, () => true, { stateDir: tmp() })
-    expect(result).toMatchObject({ ok: false, verification_failed: true })
-    expect(result.message).toContain('synthetic pty ABI mismatch')
-  })
-
   it('leaves container installs, a mismatched global npm root and Experimental without a registry to manual updates', async () => {
     const s = sourceInstall()
     const n = npmPackageInstall(s)
@@ -1057,7 +1041,7 @@ describe('Web source updates (test_tal203_source_update.py)', () => {
         blockers: () => ({ active_streams: 0, active_runs: 0, blocking_stream_ids: [], blocking_run_ids: [], restart_blocked: false }), ...(onAgentReconnect ? { onAgentReconnect } : {}),
       })
     }
-    const record = (stateDir: string): { target_revision: string; target_version: string; runs: { session_id: string; stream_id: string }[] } | null => {
+    const record = (stateDir: string): { target_revision: string; runs: { session_id: string; stream_id: string }[] } | null => {
       try { return JSON.parse(readFileSync(join(stateDir, 'update-continuation.json'), 'utf8')) as never } catch { return null }
     }
     const continuing = (into: string[]): NonNullable<UpdateServiceDeps['continueChat']> => (run, entry) => { entry.claim(); into.push(run.session_id); return Promise.resolve('done') }
@@ -1067,7 +1051,7 @@ describe('Web source updates (test_tal203_source_update.py)', () => {
       await t.svc.check(true, false, 'stable')
       expect(await t.svc.apply('webui', null, undefined, { operator: 'operator-a', interruptToken: (await t.offer()).token })).toMatchObject({ ok: true, restart_scheduled: true })
       const saved = record(t.stateDir)!
-      expect(saved).toMatchObject({ target_version: '2.0.0', runs: [{ session_id: 'chat-r1', profile: 'default', stream_id: 'r1' }, { session_id: 'chat-r2', profile: 'default', stream_id: 'r2' }] })
+      expect(saved).toMatchObject({ runs: [{ session_id: 'chat-r1', profile: 'default', stream_id: 'r1' }, { session_id: 'chat-r2', profile: 'default', stream_id: 'r2' }] })
       // The old server, about to restart, continues nothing itself.
       expect(t.continued).toEqual([])
       const continued: string[] = []
@@ -1080,7 +1064,7 @@ describe('Web source updates (test_tal203_source_update.py)', () => {
 
     it('keeps a restart\'s waiting entries when Update anyway records its own, and continues both after it (TAL-2270)', async () => {
       const t = blockedByChats(['r1'])
-      writeContinuation(t.stateDir, { update_id: 'restart', target_revision: '', target_version: '', runs: [{ session_id: 'chat-waiting', profile: null, stream_id: 'waiting', restart: true }] })
+      writeContinuation(t.stateDir, { update_id: 'restart', target_revision: '', runs: [{ session_id: 'chat-waiting', profile: null, stream_id: 'waiting', restart: true }] })
       await t.svc.check(true, false, 'stable')
       expect(await t.svc.apply('webui', null, undefined, { operator: 'operator-a', interruptToken: (await t.offer()).token })).toMatchObject({ ok: true, restart_scheduled: true })
       const saved = record(t.stateDir)!
@@ -1103,7 +1087,8 @@ describe('Web source updates (test_tal203_source_update.py)', () => {
 
     it('never continues an entry twice when the server restarts again mid-resume (TAL-1990)', async () => {
       const stateDir = tmp()
-      writeContinuation(stateDir, { update_id: 'u', target_revision: 'a'.repeat(40), target_version: '2.0.0', runs: [{ session_id: 'chat-r1', profile: null, stream_id: 'r1' }, { session_id: 'chat-r2', profile: null, stream_id: 'r2' }] })
+      // A record written before TAL-2972 still carries `target_version`; it loads and resumes.
+      writeFileSync(join(stateDir, 'update-continuation.json'), JSON.stringify({ update_id: 'u', target_revision: 'a'.repeat(40), target_version: '2.0.0', runs: [{ session_id: 'chat-r1', profile: null, stream_id: 'r1' }, { session_id: 'chat-r2', profile: null, stream_id: 'r2' }] }))
       // The first boot claims chat-r1 and dies before its turn starts.
       void booted(stateDir, 'a'.repeat(40), (_run, entry) => { entry.claim(); return new Promise<never>(() => undefined) }).resumeContinuations()
       await vi.waitFor(() => { expect(record(stateDir)?.runs.map((run) => run.stream_id)).toEqual(['r2']) })
@@ -1126,7 +1111,7 @@ describe('Web source updates (test_tal203_source_update.py)', () => {
 
     it('keeps the recorded chats until the Agent runtime is ready, then continues them on its next handshake (TAL-1990)', async () => {
       const stateDir = tmp()
-      writeContinuation(stateDir, { update_id: 'u', target_revision: 'a'.repeat(40), target_version: '2.0.0', runs: [{ session_id: 'chat-r1', profile: null, stream_id: 'r1' }] })
+      writeContinuation(stateDir, { update_id: 'u', target_revision: 'a'.repeat(40), runs: [{ session_id: 'chat-r1', profile: null, stream_id: 'r1' }] })
       const runtime = { ready: false, handshake: null as ((describe: RuntimeDescribe) => void) | null }
       const continued: string[] = []
       const svc = booted(stateDir, 'a'.repeat(40), (run, entry) => runtime.ready ? continuing(continued)(run, entry) : Promise.resolve('not_ready' as const), (listener) => { runtime.handshake = listener; return () => { runtime.handshake = null } })
@@ -1140,7 +1125,7 @@ describe('Web source updates (test_tal203_source_update.py)', () => {
 
     it('continues the recorded chats once another update releases admission, when the runtime became ready during it (TAL-1990)', async () => {
       const stateDir = tmp()
-      writeContinuation(stateDir, { update_id: 'u', target_revision: 'a'.repeat(40), target_version: '2.0.0', runs: [{ session_id: 'chat-r1', profile: null, stream_id: 'r1' }] })
+      writeContinuation(stateDir, { update_id: 'u', target_revision: 'a'.repeat(40), runs: [{ session_id: 'chat-r1', profile: null, stream_id: 'r1' }] })
       const runtime = { ready: false, handshake: null as ((describe: RuntimeDescribe) => void) | null }
       const continued: string[] = []
       let finishInstall!: () => void
@@ -1165,7 +1150,7 @@ describe('Web source updates (test_tal203_source_update.py)', () => {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
       try {
         const stateDir = tmp()
-        writeContinuation(stateDir, { update_id: 'u', target_revision: 'a'.repeat(40), target_version: '2.0.0', runs: [{ session_id: 'chat-r1', profile: null, stream_id: 'r1' }] })
+        writeContinuation(stateDir, { update_id: 'u', target_revision: 'a'.repeat(40), runs: [{ session_id: 'chat-r1', profile: null, stream_id: 'r1' }] })
         const outcomes: string[] = []
         const svc = booted(stateDir, 'a'.repeat(40), (run, entry) => {
           entry.claim()

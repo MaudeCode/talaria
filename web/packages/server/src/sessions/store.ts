@@ -1,5 +1,5 @@
 import { markedStateDbGeneration } from './state-db-identity.js'
-import { str } from '../util.js'
+import { isDict, str } from '../util.js'
 import { sanitizeSessionRow } from './list.js'
 import type { DraftStore } from './drafts.js'
 import type { SessionEventBus } from './events.js'
@@ -10,7 +10,6 @@ import { RevisionConflict, type StorageBackend, type StorageIssue, type StoredSe
 import { sessionSearchEntry, sessionSearchMatches, sessionSearchMessageText } from './storage/search-text.js'
 import type { PersonAccess } from '../auth/person.js'
 import { readDocument, updateDocument } from './storage/document.js'
-import { isDict } from './merge.js'
 export class SessionNotFound extends Error {
   constructor(readonly sid: string) {
     super(`Session not found: ${sid}`)
@@ -52,10 +51,8 @@ export class SessionStore {
   private indexFlush: Promise<void> | null = null
   private indexFailure: Error | null = null
   constructor(readonly deps: SessionStoreDeps) {}
-  private get backend() { return this.deps.storage.sessions }
-  async exists(sid: string): Promise<boolean> { return this.backend.exists(sid) }
-  async revision(sid: string): Promise<string | null> { return this.backend.revision(sid) }
-  readMessages(sid: string, range: { start: number; end: number }): Promise<Message[]> { return this.backend.readMessages(sid, range) }
+  /** The storage adapter: existence, revisions, message ranges, the index probe, ids and deletion tombstones. */
+  get backend() { return this.deps.storage.sessions }
   /** Readers retry rows a failed batch left queued; a still-failing index reads as unreadable, never as current. */
   async index() {
     await this.queueIndexUpdate([])
@@ -64,8 +61,6 @@ export class SessionStore {
     if (this.indexFailure && this.indexPending.size) throw this.indexFailure
     return this.backend.index()
   }
-  async hasIndex(): Promise<boolean> { return this.backend.hasIndex() }
-  get shrinkBackup() { return this.backend.shrinkBackup }
   private async waitForIndexWrites(): Promise<void> {
     await this.indexFlush
     await this.indexWriter
@@ -184,7 +179,7 @@ export class SessionStore {
       },
       defaults,
     )
-    await this.clearDeletedTombstone(s.session_id)
+    await this.backend.tombstones.remove(s.session_id)
     await this.touch(s)
     if (wt) (await this.save(s))
     return s
@@ -205,7 +200,7 @@ export class SessionStore {
       const data = sanitizeSessionRow(stored.doc, this, sid)
       if (data?.session_id !== sid) return null
       const messages = stored.messages
-      if (stored.revision === null || stored.revision !== await this.revision(sid)) continue
+      if (stored.revision === null || stored.revision !== await this.backend.revision(sid)) continue
       const [rows, collapsed] = collapseAdjacentDuplicatePartials(messages)
       // Keep the parsed baseline independent of in-place edits to the resident session.
       data.messages = structuredClone(rows)
@@ -252,7 +247,7 @@ export class SessionStore {
       } else {
         if (opts.promote ?? true) { this.sessions.delete(sid); this.sessions.set(sid, cached) }
         const lags = await this.cachedLagsStorage(cached)
-        if (lags && !await this.exists(sid)) { this.sessions.delete(sid); throw new SessionNotFound(sid) }
+        if (lags && !await this.backend.exists(sid)) { this.sessions.delete(sid); throw new SessionNotFound(sid) }
         if (!opts.metadataOnly && (cached.loadedMetadataOnly || lags)) {
           const fresh = await this.load(sid)
           if (fresh) { this.sessions.set(sid, fresh); return fresh }
@@ -303,7 +298,7 @@ export class SessionStore {
     const cached = this.sessions.get(sid)
     if (cached?.session_id !== sid) return { lags: false, gone: false }
     const lags = await this.cachedLagsStorage(cached)
-    return { cached, lags, gone: lags && !await this.exists(sid) }
+    return { cached, lags, gone: lags && !await this.backend.exists(sid) }
   }
 
   private async storedOwnership(sid: string): Promise<SessionOwnership | null> {
@@ -328,7 +323,7 @@ export class SessionStore {
 
   private async cachedLagsStorage(cached: Session): Promise<boolean> {
     if (cached.active_stream_id || cached.pending_user_message || cached.pending_started_at) return false
-    return await this.revision(cached.session_id) !== cached.sidecarLoadedSignature
+    return await this.backend.revision(cached.session_id) !== cached.sidecarLoadedSignature
   }
 
   save(session: Session, opts: { touchUpdatedAt?: boolean; skipIndex?: boolean } = {}): Promise<void> {
@@ -401,7 +396,7 @@ export class SessionStore {
     } else delete session.prefixIndex
     // The document is committed; the batched index flush must not delay the caller (the turn's `done`).
     if (!(opts.skipIndex ?? false)) void this.queueIndexUpdate([indexEntry])
-    if (rows.length) await this.clearDeletedTombstone(sid)
+    if (rows.length) await this.backend.tombstones.remove(sid)
   }
 
   async searchMessages(sids: readonly string[], terms: readonly string[], depth: number): Promise<Map<string, MessageMatch>> {
@@ -418,8 +413,7 @@ export class SessionStore {
     return matches
   }
 
-  async persistedIds(opts: { strict?: boolean } = {}): Promise<Set<string>> { return this.backend.ids(opts) }
-  async hasPersistedSessionFiles(): Promise<boolean> { return (await this.persistedIds()).size > 0 }
+  async hasPersistedSessionFiles(): Promise<boolean> { return (await this.backend.ids()).size > 0 }
   async readIndexEntries(): Promise<Record<string, unknown>[]> { return (await this.index()).entries }
   async indexMessageCounts(entries?: Record<string, unknown>[]): Promise<Map<string, number>> {
     let rows = entries
@@ -439,7 +433,7 @@ export class SessionStore {
   }
   private async rebuildIndexNow(opts: { diskOnly?: boolean } = {}): Promise<void> {
     const map = new Map<string, Record<string, unknown>>()
-    for (const sid of await this.persistedIds()) {
+    for (const sid of await this.backend.ids()) {
       try {
         const session = await this.load(sid, { drafts: false, repairDuplicates: false })
         if (session) map.set(session.session_id, session.compact())
@@ -455,7 +449,7 @@ export class SessionStore {
       if (!snapshots || !await this.backend.hasIndex()) { await this.rebuildIndexNow(); return }
       let rows: Record<string, unknown>[]
       try { rows = (await this.backend.index()).entries } catch { await this.rebuildIndexNow(); return }
-      const ids = await this.persistedIds()
+      const ids = await this.backend.ids()
       const live = (sid: string) => ids.has(sid) || this.sessions.has(sid)
       const kept = rows.filter((r) => live(str(r.session_id)))
       // Only the pruned and upserted entries can differ, so compare those instead of serializing the whole index.
@@ -513,10 +507,6 @@ export class SessionStore {
       } catch { await this.rebuildIndexNow() }
     });
   }
-  async loadDeletedTombstone(): Promise<Set<string>> { return this.backend.tombstones.all() }
-  async recordDeletedTombstone(sid: string): Promise<void> { return this.backend.tombstones.add(sid) }
-  async clearDeletedTombstone(sid: string): Promise<void> { return this.backend.tombstones.remove(sid) }
-  async wasDeleted(sid: string): Promise<boolean> { return this.backend.tombstones.has(sid) }
 
   async isEvictable(s: Session | undefined): Promise<boolean> {
     if (!s) return true
@@ -525,7 +515,7 @@ export class SessionStore {
     let count: number | null = null
     try { count = (await this.backend.readDocument(s.session_id, { metadataOnly: true }))?.messageCount ?? null } catch { /* corrupt */ }
     if (count === null) {
-      if (s.messages.length || Object.keys(s.composer_draft).length || await this.exists(s.session_id)) return false
+      if (s.messages.length || Object.keys(s.composer_draft).length || await this.backend.exists(s.session_id)) return false
       return this.deps.now() - s.created_at > UNSAVED_SHELL_GRACE_S
     }
     return count >= s.messages.length
@@ -570,7 +560,7 @@ export class SessionStore {
     for (const sid of sids) {
       try {
         const cached = this.sessions.get(sid)
-        if (cached && ((cached.active_stream_id && live.has(cached.active_stream_id)) || !await this.exists(sid))) {
+        if (cached && ((cached.active_stream_id && live.has(cached.active_stream_id)) || !await this.backend.exists(sid))) {
           if (cached.project_id !== projectId) continue
           cached.project_id = null
           // Refresh a row the index already holds; never add one for an unsaved draft.
@@ -586,7 +576,7 @@ export class SessionStore {
   }
   async scanAll(): Promise<Session[]> {
     const out: Session[] = []
-    for (const sid of await this.persistedIds()) { const s = await this.load(sid); if (s) out.push(s) }
+    for (const sid of await this.backend.ids()) { const s = await this.load(sid); if (s) out.push(s) }
     return out
   }
 }

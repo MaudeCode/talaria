@@ -281,12 +281,12 @@ describe('canonical Agent ownership (TAL-1036)', () => {
     stampCompressionExhaustedRecovery(source, 'Context length exceeded.', '')
     await s.deps.sessionStore.save(source)
     if (existing) (await s.deps.sessionStore.save(new Session({ session_id: 'earlier-recovery-child', session_source: 'fork', compression_recovery_source_session_id: sid, compression_recovery_action: 'start_focused_continuation' }, { workspace: s.workspace, model: 'fixture' })))
-    const ids = [...(await s.deps.sessionStore.persistedIds())]
+    const ids = [...(await s.deps.sessionStore.backend.ids())]
     const before = stored()
     const saved = readFileSync(join(s.state, 'sessions', `${sid}.json`), 'utf8')
     const response = await post(s, '/api/session/compression-recovery/start', { session_id: sid })
     expect(response.status).toBe(403)
-    expect([...(await s.deps.sessionStore.persistedIds())]).toEqual(ids)
+    expect([...(await s.deps.sessionStore.backend.ids())]).toEqual(ids)
     expect(stored()).toEqual(before)
     expect(readFileSync(join(s.state, 'sessions', `${sid}.json`), 'utf8')).toBe(saved)
   })

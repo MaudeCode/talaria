@@ -2,13 +2,12 @@ import { closeSync, existsSync, fsyncSync, linkSync, openSync, readFileSync, ren
 import { readdir, readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { writeFully } from '../../fs/atomic.js'
-import { str } from '../../util.js'
+import { isDict, str } from '../../util.js'
 import { isContextCompressionMarker } from '../merge.js'
 import { isSafeSessionId } from '../session.js'
 import type { StorageIssue } from './backend.js'
 import { statSignature, statSignatureAsync } from './json-files.js'
 type Dict = Record<string, unknown>
-const isDict = (v: unknown): v is Dict => Boolean(v) && typeof v === 'object' && !Array.isArray(v)
 const isEmptyList = (v: unknown): boolean => Array.isArray(v) && v.length === 0
 const SHRINK_GENERATION_RE = /^[0-9a-f]{12}4[0-9a-f]{3}[89ab][0-9a-f]{15}$/
 let tmpCounter = 0

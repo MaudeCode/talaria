@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { CANCEL_UNWIND_CEILING_S, SessionChannels, StreamChannel, StreamRegistry, nextSessionItem } from './streams.js'
+import { CANCEL_UNWIND_CEILING_S, SessionChannels, StreamChannel, StreamRegistry, nextItem } from './streams.js'
 
 afterEach(() => { vi.useRealTimers() })
 
@@ -80,7 +80,7 @@ it('coalesces ten identical session updates for a stalled subscriber', async () 
   const sub = channels.subscribe('chat')
   for (let i = 0; i < 10; i++) expect(channels.emit('chat', 'session-updated', { session_id: 'chat' })).toBe(1)
   expect(sub.queue).toHaveLength(1)
-  expect((await nextSessionItem(sub, 100))?.slice(0, 2)).toEqual(['session-updated', { session_id: 'chat' }])
+  expect((await nextItem(sub, 100))?.slice(0, 2)).toEqual(['session-updated', { session_id: 'chat' }])
   channels.unsubscribe('chat', sub)
 })
 

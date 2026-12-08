@@ -12,8 +12,7 @@ import { createHash, createPublicKey, randomBytes, timingSafeEqual, verify as cr
 import { existsSync, statSync } from 'node:fs'
 import { isIP } from 'node:net'
 import { ConfigUnavailable, type Dict } from '../config/agent-config.js'
-import { isDict } from '../config/agent-config.js'
-import { str } from '../util.js'
+import { isDict, str } from '../util.js'
 
 export class OidcConfigError extends Error { nativeFlowId: string | null = null }
 export class OidcAuthError extends Error {

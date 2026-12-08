@@ -9,7 +9,7 @@ import { HttpFailure } from '../sessions/service.js'
 import { type Dict } from '../config/agent-config.js'
 import { dashboardScope, isAgentDashboardId } from '../tools/dashboard-plugins.js'
 import { listCronScripts } from '../tools/cron-scripts.js'
-import { boardSlug, intQuery, kanbanFailure, truthyQuery, withKanbanPolicy, withStatsTotals } from '../tools/kanban.js'
+import { boardSlug, intQuery, kanbanFailure, withKanbanPolicy, withStatsTotals } from '../tools/kanban.js'
 import { TerminalNotRunning } from '../tools/terminal.js'
 import { sessionTerminal, startSessionTerminal, terminalSlice, TerminalRefused } from '../tools/agent-terminal.js'
 import { onboardingGateAllows } from './settings-router.js'
@@ -17,6 +17,7 @@ import { requestProfileReach } from './sessions-router.js'
 import { updateNotificationScope } from './notification-scope.js'
 import { sanitizeError } from '../workspace/media.js'
 import { containsQuery, str } from '../util.js'
+import { truthy } from '../config.js'
 
 const os = implement(automationContract).$context<ApiContext>().use(requestSessionIdGuard)
 
@@ -103,7 +104,7 @@ export const automationRouter = os.router({
   },
   kanban: {
     inspection: os.kanban.inspection.handler(async ({ input, context: { ctx } }) => ctx.deps.kanban.inspection(home(ctx), input, activeProfileName(ctx), await executionProfileScope(ctx)) as Promise<never>),
-    boards: os.kanban.boards.handler(async ({ input, context: { ctx } }) => ctx.deps.kanban.boards(home(ctx), activeProfileName(ctx), truthyQuery(input.include_archived), await executionProfileScope(ctx)) as never),
+    boards: os.kanban.boards.handler(async ({ input, context: { ctx } }) => ctx.deps.kanban.boards(home(ctx), activeProfileName(ctx), truthy(input.include_archived), await executionProfileScope(ctx)) as never),
     board: os.kanban.board.handler(async ({ input, context: { ctx } }) => ctx.deps.kanban.board(home(ctx), input, activeProfileName(ctx), await executionProfileScope(ctx)) as Promise<never>),
     config: os.kanban.config.handler(({ input, context: { ctx } }) => kb(() => kanbanCall(ctx, 'kanban.config', { profile_home: home(ctx), board: boardOf(input.board) }))),
     updateConfig: os.kanban.updateConfig.handler(async ({ input, context: { ctx } }) => ctx.deps.kanban.updateConfig(home(ctx), input, await executionProfileScope(ctx))),
@@ -121,11 +122,11 @@ export const automationRouter = os.router({
     updateBoard: os.kanban.updateBoard.handler(({ input, context: { ctx } }) => kb(async () => {
       const { slug, ...spec } = input
       if ('default_workdir' in spec) { const raw = str(spec.default_workdir).trim(); spec.default_workdir = raw ? (await ctx.deps.workspaces.resolveTrusted(raw, activeProfileName(ctx), await requestCanManageServer(ctx))) : '' }
-      if (typeof spec.archived === 'string') spec.archived = truthyQuery(spec.archived)
+      if (typeof spec.archived === 'string') spec.archived = truthy(spec.archived)
       return kanbanCall(ctx, 'kanban.update_board', { profile_home: home(ctx), slug: pathParam(ctx, 'slug', slug), board_spec: spec })
     })),
-    deleteBoard: os.kanban.deleteBoard.handler(({ input, context: { ctx } }) => kb(() => kanbanCall(ctx, 'kanban.delete_board', { profile_home: home(ctx), slug: pathParam(ctx, 'slug', input.slug), delete: truthyQuery(input.delete) }))),
-    dispatch: os.kanban.dispatch.handler(({ input, context: { ctx } }) => kb(() => kanbanCall(ctx, 'kanban.dispatch', { profile_home: home(ctx), board: boardOf(input.board), dry_run: truthyQuery(input.dry_run), max: intQuery(input.max, 8, 1, 100) ?? 8 }))),
+    deleteBoard: os.kanban.deleteBoard.handler(({ input, context: { ctx } }) => kb(() => kanbanCall(ctx, 'kanban.delete_board', { profile_home: home(ctx), slug: pathParam(ctx, 'slug', input.slug), delete: truthy(input.delete) }))),
+    dispatch: os.kanban.dispatch.handler(({ input, context: { ctx } }) => kb(() => kanbanCall(ctx, 'kanban.dispatch', { profile_home: home(ctx), board: boardOf(input.board), dry_run: truthy(input.dry_run), max: intQuery(input.max, 8, 1, 100) ?? 8 }))),
     bulk: os.kanban.bulk.handler(({ input, context: { ctx } }) => kb(() => { const { board, ...bulk } = input; return kanbanCall(ctx, 'kanban.bulk', { profile_home: home(ctx), board: boardOf(board), bulk }) })),
     createTask: os.kanban.createTask.handler(({ input, context: { ctx } }) => kb(() => { const { board, ...task } = input; return kanbanCall(ctx, 'kanban.create_task', { profile_home: home(ctx), board: boardOf(board), task }) }) as never),
     link: os.kanban.link.handler(({ input, context: { ctx } }) => kb(() => linkCall(ctx, input, false))),

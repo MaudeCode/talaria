@@ -19,15 +19,6 @@ export interface DiscoverOptions {
   home: string
 }
 
-function isAgentCheckout(dir: string): boolean {
-  try {
-    if (!statSync(dir).isDirectory()) return false
-  } catch {
-    return false
-  }
-  return ['run_agent.py', 'hermes_cli', 'agent'].some((marker) => existsSync(join(dir, marker)))
-}
-
 export function agentCandidates(opts: DiscoverOptions): string[] {
   const explicit = (opts.env.TALARIA_WEB_AGENT_DIR ?? '').trim().replace(/^~(?=$|\/)/, opts.home)
   return [
@@ -38,11 +29,6 @@ export function agentCandidates(opts: DiscoverOptions): string[] {
     '/opt/hermes',
     '/usr/local/lib/hermes-agent',
   ].filter(Boolean).map((p) => resolve(p))
-}
-
-export function discoverAgentDir(opts: DiscoverOptions): string | null {
-  for (const candidate of agentCandidates(opts)) if (isAgentCheckout(candidate)) return candidate
-  return null
 }
 
 function walkUpForRunAgent(start: string): string | null {

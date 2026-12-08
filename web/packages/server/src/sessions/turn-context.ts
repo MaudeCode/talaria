@@ -5,11 +5,12 @@
  */
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { chatServiceTier, coerceReasoningEffort, dict, effectiveReasoningEffort, isDict, type Config, type ServiceTier } from '../config/agent-config.js'
+import { chatServiceTier, coerceReasoningEffort, dict, effectiveReasoningEffort, type Config, type ServiceTier } from '../config/agent-config.js'
 import type { Session } from './session.js'
 import { BACKGROUND_TURN_PROMPT } from './background-updates.js'
 import { VALID_REASONING_EFFORTS } from '../providers/tables.js'
-import { str } from '../util.js'
+import { truthy } from '../config.js'
+import { isDict, str } from '../util.js'
 import { speechSupportsAudioTags } from '../tools/speech-voice.js'
 
 /** TAL-2903: a spoken turn on a profile whose voice performs ElevenLabs audio tags may write them; clients never show them. */
@@ -153,7 +154,7 @@ export function webuiEphemeralSystemPrompt(opts: { config: Config; personalityPr
     : BACKGROUND_TURN_PROMPT)
   if (opts.voiceTurn && speechSupportsAudioTags(opts.config)) parts.push(AUDIO_TAG_PROMPT)
   // Keep per-chat identity last so opt-in users still share the preceding prompt cache prefix.
-  if (['true', 'yes', 'on', '1'].includes(str(dict(opts.config.webui).pass_session_id).trim().toLowerCase())) {
+  if (truthy(dict(opts.config.webui).pass_session_id)) {
     parts.push(`WebUI session:\n- Session ID: ${contextValue(opts.sessionId)}`)
   }
   return parts.filter(Boolean).join('\n\n')

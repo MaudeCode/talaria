@@ -4,11 +4,11 @@
  * (`.obsidian`, `.trash`) and Logseq's `logseq/bak`, single-link, contained, identity-checked, 2 MiB per page.
  */
 import { basename, dirname, isAbsolute } from 'node:path'
-import { isDict, type Config, type Dict } from '../../config/agent-config.js'
+import { type Config, type Dict } from '../../config/agent-config.js'
 import { redactString } from '../../redact.js'
 import { HttpFailure } from '../../sessions/service.js'
 import { sessionSearchMatches, sessionSearchTerms } from '../../sessions/storage/search-text.js'
-import { str } from '../../util.js'
+import { isDict, str } from '../../util.js'
 import { expandHome } from '../../workspace/paths.js'
 import { safeText } from '../mcp.js'
 import { expandVars, WikiPages, type PageRule } from '../wiki.js'

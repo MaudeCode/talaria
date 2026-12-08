@@ -2,7 +2,7 @@
 import { realpathSync } from 'node:fs'
 import { realpath } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { dirname, isAbsolute, resolve, sep } from 'node:path'
+import { dirname, resolve, sep } from 'node:path'
 
 export function expandHome(path: string, home = homedir()): string {
   if (path === '~') return home
@@ -46,8 +46,4 @@ export function isWithin(child: string, root: string): boolean {
   if (child === root) return true
   const prefix = root.endsWith(sep) ? root : root + sep
   return child.startsWith(prefix)
-}
-
-export function isAbsolutePath(path: string): boolean {
-  return isAbsolute(path)
 }

@@ -4,7 +4,7 @@ import { readDocument } from '../sessions/storage/document.js'
 import type { DocumentBackend } from '../sessions/storage/backend.js'
 import type { SessionInfo } from '../auth/store.js'
 import { personIdentity, personMaySee, type PersonAccess } from '../auth/person.js'
-import { str } from '../util.js'
+import { isDict, str } from '../util.js'
 import type { GatewayProcess } from './health.js'
 import type { ServerNotice } from '../sessions/notify/channel.js'
 import { redactString } from '../redact.js'
@@ -1094,7 +1094,7 @@ export class UpdateNotificationStore {
       const parsed = record?.value
       if (!Array.isArray(parsed)) return []
       return parsed.flatMap((value): StoredUpdateNotification[] => {
-        if (!isRecord(value)) return []
+        if (!isDict(value)) return []
         const row = value
         if (typeof row.id !== 'string' || typeof row.owner !== 'string' || typeof row.profile !== 'string'
           || (row.target != null && row.target !== 'webui' && row.target !== 'agent') || typeof row.phase !== 'string'
@@ -1106,7 +1106,7 @@ export class UpdateNotificationStore {
         const phase = row.phase === 'restarting' && row.recovering === true ? 'recovering' : row.phase === 'restarting' && row.verifying === true ? 'verifying' : safeToken(row.phase, 'unknown')
         const fallback = target && PHASES.has(phase as UpdateNotificationPhase) ? wording(target, phase as UpdateNotificationPhase) : { title: 'Server notification', message: 'This server needs your attention.' }
         const relayNotice = row.relay_notice
-        const pending = kind === UPDATE_AVAILABLE_KIND && target && isRecord(relayNotice) && typeof relayNotice.id === 'string'
+        const pending = kind === UPDATE_AVAILABLE_KIND && target && isDict(relayNotice) && typeof relayNotice.id === 'string'
           && relayNotice.id.startsWith(`${UPDATE_AVAILABLE_KIND}:${target}:`) && Array.isArray(relayNotice.pending)
           ? { id: relayNotice.id, pending: [...new Set(relayNotice.pending.filter((entry): entry is string => typeof entry === 'string' && /^[a-f0-9]{64}$/.test(entry)))] }
           : undefined
@@ -1131,10 +1131,10 @@ export class UpdateNotificationStore {
           dismissed_at: typeof row.dismissed_at === 'string' ? row.dismissed_at : null,
           expected_identity: typeof row.expected_identity === 'string' ? row.expected_identity.slice(0, 160) : null,
           tab_id: typeof row.tab_id === 'string' ? row.tab_id : null,
-          watchers: Array.isArray(row.watchers) ? row.watchers.flatMap((watcher): UpdateWatcher[] => isRecord(watcher) && typeof watcher.tab === 'string' && TAB_ID.test(watcher.tab) && typeof watcher.at === 'string' ? [{ tab: watcher.tab, at: watcher.at }] : []) : [],
+          watchers: Array.isArray(row.watchers) ? row.watchers.flatMap((watcher): UpdateWatcher[] => isDict(watcher) && typeof watcher.tab === 'string' && TAB_ID.test(watcher.tab) && typeof watcher.at === 'string' ? [{ tab: watcher.tab, at: watcher.at }] : []) : [],
           web_restart_boot: typeof row.web_restart_boot === 'string' ? row.web_restart_boot.slice(0, 64) : null,
           gateway_tasks: typeof row.gateway_tasks === 'number' && Number.isInteger(row.gateway_tasks) && row.gateway_tasks > 0 ? row.gateway_tasks : null,
-          gateway_baseline: Array.isArray(row.gateway_baseline) ? row.gateway_baseline.slice(0, 8).flatMap((entry): GatewayProcess[] => isRecord(entry) && typeof entry.dir === 'string' && typeof entry.pid === 'number' && Number.isInteger(entry.pid) && entry.pid > 0 && (entry.start_time === null || typeof entry.start_time === 'number') ? [{ dir: entry.dir, pid: entry.pid, start_time: entry.start_time }] : []) : null,
+          gateway_baseline: Array.isArray(row.gateway_baseline) ? row.gateway_baseline.slice(0, 8).flatMap((entry): GatewayProcess[] => isDict(entry) && typeof entry.dir === 'string' && typeof entry.pid === 'number' && Number.isInteger(entry.pid) && entry.pid > 0 && (entry.start_time === null || typeof entry.start_time === 'number') ? [{ dir: entry.dir, pid: entry.pid, start_time: entry.start_time }] : []) : null,
           ...(AgentUpdateOperationSchema.safeParse(row.agent_operation).success ? { agent_operation: AgentUpdateOperationSchema.parse(row.agent_operation) } : {}),
           ...(AgentUpdateRecoverySchema.safeParse(row.recovery).success ? { recovery: AgentUpdateRecoverySchema.parse(row.recovery) } : {}),
           ...(failureReasons(row.failure_reasons).length ? { failure_reasons: failureReasons(row.failure_reasons) } : {}),
@@ -1191,12 +1191,12 @@ export class UpdateNotificationStore {
 /** TAL-2841: one update row's job progress as stored; a record from before it has none. */
 function loadJob(row: Record<string, unknown>): Pick<StoredUpdateNotification, 'job' | 'step_times' | 'output_tail' | 'from_version' | 'to_version'> {
   const job = row.job
-  if (!isRecord(job)) return {}
+  if (!isDict(job)) return {}
   const step = typeof job.step === 'string' && STEP_IDS.has(job.step) ? job.step as UpdateStepId : null
   const times: Partial<Record<UpdateStepId, StepTime>> = {}
-  if (isRecord(row.step_times)) {
+  if (isDict(row.step_times)) {
     for (const [id, time] of Object.entries(row.step_times)) {
-      if (STEP_IDS.has(id) && isRecord(time) && typeof time.started_at === 'string') times[id as UpdateStepId] = { started_at: time.started_at, finished_at: typeof time.finished_at === 'string' ? time.finished_at : null }
+      if (STEP_IDS.has(id) && isDict(time) && typeof time.started_at === 'string') times[id as UpdateStepId] = { started_at: time.started_at, finished_at: typeof time.finished_at === 'string' ? time.finished_at : null }
     }
   }
   return {
@@ -1209,7 +1209,6 @@ function loadJob(row: Record<string, unknown>): Pick<StoredUpdateNotification, '
 /** TAL-2841: a waiting gateway restart waits for the gateway's own running tasks. */
 const gatewayWaits = (tasks: number): UpdateRestartWait[] => Array.from({ length: Math.min(24, tasks) }, () => ({ kind: 'run', label: 'Gateway task', session_id: null }))
 const safeToken = (value: unknown, fallback: string): string => typeof value === 'string' && /^[a-z0-9][a-z0-9_-]{0,63}$/.test(value) ? value : fallback
-const isRecord = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value)
 const safeText = (value: unknown, fallback: string, limit: number): string => typeof value === 'string' && value.trim() ? value.trim().replace(/[\x00-\x1f\x7f]+/g, ' ').slice(0, limit) : fallback
 /** Keeps line breaks (build output, recovery commands), each distinct line once (TAL-2840); drops other control characters. */
 const safeDetail = (value: unknown): string | null => typeof value === 'string' && value.trim()
@@ -1218,8 +1217,8 @@ const safeDetail = (value: unknown): string | null => typeof value === 'string' 
 const failureReasons = (value: unknown): RecoveryFailureReason[] => {
   const unique = new Map<string, RecoveryFailureReason>()
   for (const raw of Array.isArray(value) ? value : []) {
-    const subject = isRecord(raw) ? safeText(raw.subject, '', 160) : ''
-    const reason = isRecord(raw) ? safeText(raw.reason, '', 300) : ''
+    const subject = isDict(raw) ? safeText(raw.subject, '', 160) : ''
+    const reason = isDict(raw) ? safeText(raw.reason, '', 300) : ''
     if (subject && reason && !unique.has(JSON.stringify([subject, reason]))) unique.set(JSON.stringify([subject, reason]), { subject, reason })
   }
   return [...unique.values()].slice(0, 16)

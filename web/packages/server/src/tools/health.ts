@@ -544,5 +544,4 @@ export async function dashboardStatus(config: Config, env: Record<string, string
   return { running: false, enabled }
 }
 
-export const LOG_FILE_KEYS = Object.keys(LOG_FILES)
 export const logPath = (profileHome: string, key: string): string => join(profileHome, 'logs', LOG_FILES[key] ?? '')

@@ -6,7 +6,7 @@ import { pyOsError, str } from '../util.js'
  * resolution, suggestions, and add-validation. Remote terminal backends
  * (SSH/Docker) resolve through the profile's config.yaml, supplied by a hook.
  */
-import { accessSync, constants, readdirSync, statSync } from 'node:fs'
+import { readdirSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, isAbsolute, posix, resolve, sep } from 'node:path'
 import type { DocumentBackend } from '../sessions/storage/backend.js'
@@ -596,15 +596,6 @@ export class WorkspaceRegistry {
 export function isDir(path: string): boolean {
   try {
     return statSync(path).isDirectory()
-  } catch {
-    return false
-  }
-}
-
-export function isWritableDir(path: string): boolean {
-  try {
-    accessSync(path, constants.R_OK | constants.W_OK | constants.X_OK)
-    return isDir(path)
   } catch {
     return false
   }

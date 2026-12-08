@@ -15,11 +15,12 @@ import { statSignatureAsync } from '../fs/stat.js'
 import { escapeHtml } from '../text/markdown.js'
 import { htmlWithHeadTag } from '../workspace/media.js'
 import { join, resolve } from 'node:path'
-import { isDict, type Dict } from '../config/agent-config.js'
+import { type Dict } from '../config/agent-config.js'
 import type { SettingsStore } from '../settings.js'
 import { pyBool } from '../settings.js'
 import { baseHrefFor, isServerOwned, isSpaPath } from '../spa.js'
 import { ExtensionError, readContainedFile, text } from './extensions.js'
+import { isDict } from '../util.js'
 
 const NAME_RE = /^[a-z][a-z0-9_-]{0,63}$/
 /** A clean same-origin path: one leading `/` (never `//`), no quotes, whitespace, query, or fragment. */

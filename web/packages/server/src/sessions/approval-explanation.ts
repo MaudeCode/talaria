@@ -3,7 +3,7 @@
  * auxiliary model once per approval (`PendingPrompts` caches it), and clients only show the text it ships.
  */
 import { localeInfo, resolveLocale } from '@maudecode/talaria-web-contracts'
-import { str } from '../util.js'
+import { oneLine, str } from '../util.js'
 
 /** The most a summary ships: about two lines of a phone card. */
 export const APPROVAL_EXPLANATION_LIMIT = 280
@@ -32,7 +32,7 @@ export function approvalExplanationMessages(entry: Record<string, unknown>, lang
 
 /** The model's reply as clients show it: one line, at most `APPROVAL_EXPLANATION_LIMIT` characters; null when empty. */
 export function approvalExplanationText(raw: unknown): string | null {
-  const text = str(raw).replace(/\s+/g, ' ').trim()
+  const text = oneLine(str(raw))
   if (!text) return null
   const chars = Array.from(text)
   if (chars.length <= APPROVAL_EXPLANATION_LIMIT) return text

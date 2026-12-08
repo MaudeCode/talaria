@@ -8,8 +8,8 @@ import { dict } from '../config/agent-config.js'
 import { HttpFailure } from '../sessions/service.js'
 import { str } from '../util.js'
 import type { SettingsStore } from '../settings.js'
+import { truthy } from '../config.js'
 
-export const truthyQuery = (v: unknown): boolean => ['1', 'true', 'yes', 'on'].includes(str(v).trim().toLowerCase())
 
 export function intQuery(raw: unknown, fallback: number | null, min?: number, max?: number): number | null {
   const text = str(raw).trim()
@@ -410,16 +410,16 @@ export class KanbanService {
 
   async inspection(home: string, q: { board?: string | undefined; search?: string | undefined; assignee?: string | undefined; tenant?: string | undefined; only_mine?: string | undefined; include_archived?: string | undefined; running_only?: string | undefined }, activeProfile: string, allowed: string[] | null): Promise<Dict> {
     // Only mine filters by the active profile, so it replaces any chosen assignee.
-    const assignee = truthyQuery(q.only_mine) ? activeProfile || 'default' : str(q.assignee).trim() || null
-    const snapshot = await this.call('kanban.inspection', { profile_home: home, board: str(q.board).trim() || null, include_archived: truthyQuery(q.include_archived), search: str(q.search).trim() || null, assignee }, allowed).catch(kanbanFailure)
-    return withKanbanPolicy({ ...snapshot, inspection_filters: { tenant: str(q.tenant), include_archived: truthyQuery(q.include_archived), running_only: truthyQuery(q.running_only) } })
+    const assignee = truthy(q.only_mine) ? activeProfile || 'default' : str(q.assignee).trim() || null
+    const snapshot = await this.call('kanban.inspection', { profile_home: home, board: str(q.board).trim() || null, include_archived: truthy(q.include_archived), search: str(q.search).trim() || null, assignee }, allowed).catch(kanbanFailure)
+    return withKanbanPolicy({ ...snapshot, inspection_filters: { tenant: str(q.tenant), include_archived: truthy(q.include_archived), running_only: truthy(q.running_only) } })
   }
 
   async board(home: string, q: { board?: string | undefined; tenant?: string | undefined; assignee?: string | undefined; include_archived?: string | undefined; only_mine?: string | undefined; since?: string | undefined; search?: string | undefined }, activeProfile: string, allowed: string[] | null): Promise<Dict> {
     const since = intQuery(q.since, null, 0)
     // Only mine filters by the active profile, so it replaces any chosen assignee.
-    const onlyMine = truthyQuery(q.only_mine)
-    const board = await this.call('kanban.board', { profile_home: home, board: str(q.board).trim() || null, tenant: str(q.tenant).trim() || null, assignee: onlyMine ? null : str(q.assignee).trim() || null, include_archived: truthyQuery(q.include_archived), only_mine: onlyMine, since, profile: activeProfile || 'default' }, allowed).catch(kanbanFailure)
+    const onlyMine = truthy(q.only_mine)
+    const board = await this.call('kanban.board', { profile_home: home, board: str(q.board).trim() || null, tenant: str(q.tenant).trim() || null, assignee: onlyMine ? null : str(q.assignee).trim() || null, include_archived: truthy(q.include_archived), only_mine: onlyMine, since, profile: activeProfile || 'default' }, allowed).catch(kanbanFailure)
     const lane_by_profile = await this.laneByProfile(home)
     const out: Dict = { ...withKanbanPolicy(board), bulk_move_targets: [...KANBAN_BULK_MOVE_TARGETS], create_statuses: [...KANBAN_CREATE_STATUSES], lane_by_profile }
     if (!Array.isArray(out.columns)) return out

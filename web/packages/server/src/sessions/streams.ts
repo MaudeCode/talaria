@@ -125,8 +125,8 @@ export class StreamChannel {
   }
 }
 
-/** Wait for the next queued frame or a timeout; resolves `null` on timeout. */
-export function nextItem(sub: StreamSubscriber, timeoutMs: number): Promise<StreamItem | null> {
+/** Wait for a subscriber's next queued item or a timeout; resolves `null` on timeout. */
+export function nextItem<T>(sub: { queue: T[]; wake: (() => void) | null }, timeoutMs: number): Promise<T | null> {
   const ready = sub.queue.shift()
   if (ready) return Promise.resolve(ready)
   return new Promise((resolve) => {
@@ -438,17 +438,4 @@ export class SessionChannels {
   subscriberCount(sessionId: string): number {
     return this.channels.get(this.key(sessionId))?.subscribers.size ?? 0
   }
-}
-
-export function nextSessionItem(sub: SessionChannelSubscriber, timeoutMs: number): Promise<SessionChannelItem | null> {
-  const ready = sub.queue.shift()
-  if (ready) return Promise.resolve(ready)
-  return new Promise((resolve) => {
-    const timer = setTimeout(() => { sub.wake = null; resolve(null) }, timeoutMs)
-    sub.wake = () => {
-      clearTimeout(timer)
-      sub.wake = null
-      resolve(sub.queue.shift() ?? null)
-    }
-  })
 }

@@ -4,8 +4,7 @@
  * classify tool names or pick path arguments themselves.
  */
 import type { TurnFileChange } from '@maudecode/talaria-web-contracts'
-import { str } from '../util.js'
-import { isDict } from './merge.js'
+import { isDict, str } from '../util.js'
 
 type Action = TurnFileChange['action']
 

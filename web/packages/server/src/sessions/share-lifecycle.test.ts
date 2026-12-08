@@ -62,7 +62,7 @@ async function fixture() {
   vi.spyOn(store, 'pruneFromIndex').mockResolvedValue()
   vi.spyOn(store, 'readIndexEntries').mockResolvedValue([])
   vi.spyOn(store, 'writeIndex').mockResolvedValue()
-  const shares = new ShareStore(documents, () => now, store)
+  const shares = new ShareStore(documents, () => now, store.backend)
   const service = new SessionService({
     store, shares, now: () => now, home: '/synthetic', hermesHome: '/synthetic/agent', shareAttachmentRoot: '/synthetic/attachments',
     profileHome: () => '/synthetic/agent', attachmentDir: () => '', blobs: new LocalBlobStore(() => '/synthetic/attachments'), activeProfile: () => 'default', isolatedProfileMode: () => false,
@@ -186,7 +186,7 @@ describe('share lifecycle', () => {
     await f.service.createShare('session')
     resume.resolve()
     await cleanup
-    expect(await f.store.exists('session')).toBe(true)
+    expect(await f.store.backend.exists('session')).toBe(true)
     expect(await f.readable()).toHaveLength(1)
     await f.service.revokeShare('session')
     expect(await f.readable()).toHaveLength(0)
@@ -213,7 +213,7 @@ describe('share lifecycle', () => {
     release.resolve()
     await Promise.all([deletion, refused])
     expect(await f.readable()).toHaveLength(0)
-    expect(await f.store.exists('session')).toBe(false)
+    expect(await f.store.backend.exists('session')).toBe(false)
   })
 
   it('locks the resolved session identity for share aliases', async () => {

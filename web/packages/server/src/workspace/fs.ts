@@ -27,7 +27,7 @@ import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import { isWithin, resolvePathLikePython, resolvePathLikePythonAsync } from './paths.js'
 import { isBlockedSystemPath } from './workspaces.js'
 import { writeFully } from '../fs/atomic.js'
-import { storageFull } from '../util.js'
+import { sortKeys, storageFull } from '../util.js'
 
 export const MAX_FILE_BYTES = 400_000
 
@@ -643,18 +643,10 @@ export function dirSignature(workspace: string, rel = '.', entries?: DirEntry[])
   const list = entries ?? listDir(workspace, rel)
   const payload = list.map((e) => ({ name: e.name, path: e.path, type: e.type, is_dir: e.is_dir ?? null, size: e.size ?? null, mtime_ns: e.mtime_ns === undefined || e.mtime_ns === null ? null : `\u0000int:${e.mtime_ns.toString()}\u0000`, target: e.target ?? null, target_outside_workspace: e.target_outside_workspace ?? null }))
   // A NUL sentinel cannot survive JSON.stringify unescaped in a real name, so only the integer placeholders are unquoted.
-  const raw = JSON.stringify(payload.map(sortKeysDeep)).replaceAll(/"\\u0000int:(\d+)\\u0000"/g, '$1')
+  const raw = JSON.stringify(payload.map(sortKeys)).replaceAll(/"\\u0000int:(\d+)\\u0000"/g, '$1')
   return createHash('sha256').update(raw, 'utf8').digest('hex')
 }
 
-function sortKeysDeep(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(sortKeysDeep)
-  if (value && typeof value === 'object') {
-    const obj = value as Record<string, unknown>
-    return Object.fromEntries(Object.keys(obj).sort().map((k) => [k, sortKeysDeep(obj[k])]))
-  }
-  return value
-}
 
 /** A text read carries `content`/`lines`; a stat-only read and a binary file carry only the size. */
 export interface FileContent { path: string; size: number; content?: string; lines?: number; binary?: true; revision?: string }

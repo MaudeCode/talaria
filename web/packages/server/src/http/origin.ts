@@ -84,7 +84,7 @@ export function checkSameOriginBrowserRequest(h: ProvenanceHeaders, env: Env, op
   const originValue = m[0].replace(/\/+$/, '').toLowerCase()
   if (allowedPublicOrigins(env).has(originValue)) return null
   const allowedHosts = [host].map((s) => s.trim()).filter(Boolean)
-  if (['1', 'true', 'yes', 'on'].includes((env.TALARIA_WEB_TRUST_FORWARDED_HOST ?? '').trim().toLowerCase())) {
+  if (truthy(env.TALARIA_WEB_TRUST_FORWARDED_HOST)) {
     for (const value of [h.forwardedHost ?? '', h.realHost ?? '']) if (value.trim()) allowedHosts.push(value.trim())
   }
   for (const allowed of allowedHosts) {

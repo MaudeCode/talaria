@@ -131,7 +131,7 @@ describe('session skill provenance (TAL-1649)', () => {
       // Another profile's session, or an unsafe id, is not this request's to name.
       for (const sid of [foreign, '../bad']) expect((await server.get(`/api/skills/content?name=review&session_id=${encodeURIComponent(sid)}`)).status).toBe(404)
       expect(await counts(server, readOnly)).toEqual({})
-      expect(await server.deps.sessionStore.persistedIds()).not.toContain('nosuchsession1')
+      expect(await server.deps.sessionStore.backend.ids()).not.toContain('nosuchsession1')
       const stored = await server.deps.sessionStore.get(foreign)
       expect(stored.extra.skill_provenance).toBeUndefined()
       expect((await server.get(`/api/session/skills?session_id=${foreign}`)).status).toBe(404)
@@ -229,7 +229,7 @@ describe('session skill provenance (TAL-1649)', () => {
       viewGate.resolve()
       expect((await load).status).toBe(200)
       expect((await server.get(`/api/session/skills?session_id=${sid}`)).status).toBe(404)
-      expect(await server.deps.sessionStore.persistedIds()).not.toContain(sid)
+      expect(await server.deps.sessionStore.backend.ids()).not.toContain(sid)
     } finally { await server.close() }
   })
 

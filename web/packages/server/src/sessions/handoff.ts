@@ -2,8 +2,7 @@
  * TAL-258: the handoff dock's summary (Python `_handle_handoff_summary` and its persistence helpers). The prompt, the
  * deterministic English/Chinese fallback, the truncation guard, and the display-only `handoff_summary` tool marker.
  */
-import { str } from '../util.js'
-import { isDict } from './merge.js'
+import { isDict, str } from '../util.js'
 
 type Message = Record<string, unknown>
 

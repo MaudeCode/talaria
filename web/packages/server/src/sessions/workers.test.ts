@@ -14,7 +14,7 @@ import { FakeSidecar } from '../sidecar/fake.js'
 import { SidecarError } from '../sidecar/client.js'
 import { bootTestServer, type TestServer } from '../test/harness.js'
 import { CompletionDrain, formatWakeupPrompt } from './completions.js'
-import { nextSessionItem, StreamRegistry, type SessionChannels } from './streams.js'
+import { nextItem, StreamRegistry, type SessionChannels } from './streams.js'
 import { HygieneTicker, rotateWebuiLog, webuiLogPaths } from '../tools/hygiene.js'
 import { configFingerprint, McpHealthProber, probeServer } from '../tools/mcp-health.js'
 import { agentHealth, forgetGatewayProbes, processStartTime, remoteGatewayBaseUrl } from '../tools/health.js'
@@ -62,8 +62,8 @@ describe('background completion drain', () => {
     try {
       for (const process_id of ['profile-first', 'profile-coalesced']) {
         expect(await drain.processOne({ process_id, type: 'completion', session_key: sid, consumed: false })).toBe(true)
-        expect((await nextSessionItem(work, 2000))?.[0]).toBe('bg_task_complete')
-        expect((await nextSessionItem(work, 200))?.[0]).toBe('process_complete')
+        expect((await nextItem(work, 2000))?.[0]).toBe('bg_task_complete')
+        expect((await nextItem(work, 200))?.[0]).toBe('process_complete')
         expect(root.queue).toEqual([])
       }
     } finally { drain.stop(); s.deps.channels.unsubscribe(sid, root); s.deps.channels.unsubscribe(sid, work) }
@@ -80,11 +80,11 @@ describe('background completion drain', () => {
     sidecar.respond('chat.start', (params) => { starts.push(str(params.user_message)); return completed('woke up') })
     const sub = s.deps.channels.subscribe(sid)
     expect(await s.deps.completions.drainOnce()).toBe(1)
-    const item = await nextSessionItem(sub, 1000)
+    const item = await nextItem(sub, 1000)
     expect(item?.[0]).toBe('bg_task_complete')
     expect(item?.[1]).toMatchObject({ session_id: sid, task_id: 'proc_a', summary: expect.stringContaining('Background process proc_a completed') as unknown })
     expect(String((item?.[1] as Json).event_id)).toHaveLength(32)
-    expect((await nextSessionItem(sub, 200))?.[0]).toBe('process_complete')
+    expect((await nextItem(sub, 200))?.[0]).toBe('process_complete')
     await settled()
     expect(starts).toHaveLength(1)
     expect(starts[0]).toContain('[IMPORTANT: Background process proc_a completed (exit_code=0).')
@@ -1926,7 +1926,7 @@ describe('a Stop holds automatic turns until the next user message (TAL-899)', (
     const sub = s.deps.channels.subscribe(sid)
     try {
       expect(await s.deps.completions.processOne(completion(sid, 'proc_after_stop'))).toBe(true)
-      expect((await nextSessionItem(sub, 1000))?.[0]).toBe('bg_task_complete')
+      expect((await nextItem(sub, 1000))?.[0]).toBe('bg_task_complete')
     } finally {
       s.deps.channels.unsubscribe(sid, sub)
     }

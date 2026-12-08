@@ -4,12 +4,11 @@
  * `compress/start` + `compress/status` pair.
  */
 import { createHash, randomUUID } from 'node:crypto'
-import { str } from '../util.js'
-import { compactionRow, isCompactionRow, isContextCompressionMarker, isDict, messageText } from './merge.js'
+import { isDict, oneLine, str } from '../util.js'
+import { compactionRow, isCompactionRow, isContextCompressionMarker, messageText } from './merge.js'
 import type { Message, Session } from './session.js'
 
 const hasPartType = (content: unknown, types: string[]): boolean => Array.isArray(content) && content.some((p) => isDict(p) && types.includes(str(p.type)))
-const oneLine = (text: string): string => text.split(/\s+/).join(' ').trim()
 const plainText = (content: unknown): string => (Array.isArray(content) ? content.filter((p) => isDict(p) && p.type === 'text').map((p) => str((p as Message).text ?? (p as Message).content)).join('\n') : str(content)).trim()
 
 /** A transcript row a compression may anchor to. */

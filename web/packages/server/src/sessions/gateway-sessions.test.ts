@@ -71,7 +71,7 @@ describe('gateway sidebar cache', () => {
   it.each(['cli', 'cron'])('retries failed %s row builds without publishing an empty snapshot', async (source) => {
     db.prepare('UPDATE sessions SET source = ? WHERE id = ?').run(source, sid)
     const { watcher, sub } = await subscribedWatcher()
-    const metadata = vi.spyOn(s.deps.sessionStore, 'persistedIds')
+    const metadata = vi.spyOn(s.deps.sessionStore.backend, 'ids')
     try {
       expect((await sub.next(AbortSignal.timeout(2000)))?.sessions.find((row) => row.session_id === sid)).toMatchObject({ message_count: 2 })
       now += 5
@@ -156,7 +156,7 @@ describe('canonical owner attachment', () => {
     expect((await post('/api/terminal/exec', body)).status).toBe(409)
     expect(spawn).not.toHaveBeenCalled()
     expect(db.prepare('SELECT * FROM messages').all()).toEqual(before)
-    expect(await s.deps.sessionStore.persistedIds()).not.toContain(sid)
+    expect(await s.deps.sessionStore.backend.ids()).not.toContain(sid)
   })
 
 
@@ -539,7 +539,7 @@ describe('canonical owner attachment', () => {
     expect(sidecar.calls.filter((call) => call.method === 'gateway.session')).toEqual([
       { method: 'gateway.session', params: { profile_home: s.state, session_id: sid, action: 'export', format, redact: true } },
     ])
-    expect(await s.deps.sessionStore.persistedIds()).toEqual(new Set())
+    expect(await s.deps.sessionStore.backend.ids()).toEqual(new Set())
   })
 
   it.each(['json', 'markdown', 'html'] as const)('applies the server redaction policy to owner %s exports', async (format) => {
@@ -582,7 +582,7 @@ describe('canonical owner attachment', () => {
     expect(res.status).toBe(failure === 'oversize' ? 413 : 409)
     expect(await res.text()).not.toContain('not JSON')
     expect(call).toHaveBeenCalledWith('gateway.session', expect.objectContaining({ action: 'export' }), { timeoutMs: 35_000 })
-    expect(await s.deps.sessionStore.persistedIds()).toEqual(new Set())
+    expect(await s.deps.sessionStore.backend.ids()).toEqual(new Set())
   })
 
   it.each(['md', 'legacy-unknown'])('normalizes legacy format %s to one closed owner JSON request', async (format) => {
@@ -596,7 +596,7 @@ describe('canonical owner attachment', () => {
     expect(res.headers.get('content-type')).toBe('application/json; charset=utf-8')
     expect(await res.json()).toMatchObject({ title: 'Current owner' })
     expect(sidecar.calls.filter((call) => call.method === 'gateway.session')).toHaveLength(1)
-    expect(await s.deps.sessionStore.persistedIds()).toEqual(new Set())
+    expect(await s.deps.sessionStore.backend.ids()).toEqual(new Set())
   })
 
   it('authorizes the profile before contacting the export owner', async () => {
@@ -677,7 +677,7 @@ describe('diagnostic execution modes (TAL-1040)', () => {
     expect(String(calls[0]!.cwd)).toMatch(/^\//)
     expect(calls[0]!.request_id).toMatch(/^talaria-web:[0-9a-f-]{36}$/)
     expect(JSON.stringify(calls)).not.toMatch(/api_key/)
-    expect(await s.deps.sessionStore.exists(created)).toBe(false)
+    expect(await s.deps.sessionStore.backend.exists(created)).toBe(false)
     expect(sidecar.calls.some((c) => c.method === 'chat.start')).toBe(false)
   })
 

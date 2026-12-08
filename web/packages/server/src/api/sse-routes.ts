@@ -11,8 +11,8 @@ import { reasoningProjection } from '../sessions/reasoning-display.js'
 import type { RequestContext } from '../http/context.js'
 import { parseRunJournalEventId, PromptReplayFilter, runRowsAfter, type JournalEvent, type RunJournal, type RunSummary } from '../sessions/journal.js'
 import type { SessionJournalReplay } from '../sessions/storage/backend.js'
-import { nextItem, nextSessionItem, type StreamSubscriber } from '../sessions/streams.js'
-import { nextPendingItem, pendingForViewer } from '../sessions/pending.js'
+import { nextItem, type StreamSubscriber } from '../sessions/streams.js'
+import { pendingForViewer } from '../sessions/pending.js'
 import { ensureTrustedAuthSession, sessionCanManageServer } from '../auth/gate.js'
 import type { Session } from '../sessions/session.js'
 import { withSessionWireFlags } from '../sessions/list.js'
@@ -24,6 +24,7 @@ import { outsideSourcesShown } from '../settings.js'
 import { notificationRequester } from './sessions-router.js'
 import { resolveStreamOwner, streamRunSummary, streamVisibleToRequest } from './session-visibility.js'
 import { completedToolIndex, publicToolFrame, redactedRunStatus, withDisplaySettings, withToolId } from '../redact.js'
+import { truthy } from '../config.js'
 
 export const SSE_HEARTBEAT_INTERVAL_MS = 5_000
 /** A proxy can keep acknowledging a stream after its browser left, so a feed with no natural end stops here; a live client reconnects. */
@@ -508,7 +509,7 @@ export async function handleSessionStream(ctx: RequestContext): Promise<void> {
     for (;;) {
       if (!(await sse.ready())) return
       if (nativeEnded) return
-      const item = await nextSessionItem(sub, sse.waitMs())
+      const item = await nextItem(sub, sse.waitMs())
       if (sse.isClosed || nativeEnded || controller.signal.aborted) return
       if (!item) { sse.comment('keepalive'); continue }
       sse.event(item[0], item[1], item[2])
@@ -532,7 +533,6 @@ export async function gatewayProbePayload(ctx: RequestContext, watcher: GatewayW
   return [payload, 200]
 }
 
-const truthyQuery = (value: string | null): boolean => ['1', 'true', 'yes', 'on'].includes((value ?? '').trim().toLowerCase())
 const MERGED_SIDEBAR_DRAIN_MS = 250
 
 async function initialGatewaySessions(ctx: RequestContext): Promise<Record<string, unknown>[]> {
@@ -599,7 +599,7 @@ async function missedCompletions(ctx: RequestContext, resumeFrom: string, throug
 
 /** `/api/sessions/events`: global session-list invalidation; `?gateway=1` merges the watcher feed with a `stream` discriminator. */
 export async function handleSessionEvents(ctx: RequestContext): Promise<void> {
-  const wantGateway = truthyQuery(ctx.query.get('gateway'))
+  const wantGateway = truthy(ctx.query.get('gateway'))
   let watcher: GatewayWatcher | null = null
   let gatewayStatus: Record<string, unknown> | null = null
   if (wantGateway) {
@@ -667,7 +667,7 @@ export async function handleSessionEvents(ctx: RequestContext): Promise<void> {
 export async function handleGatewayStream(ctx: RequestContext): Promise<void> {
   const watcher = ctx.deps.gatewayWatchers.get(ctx.deps.activeProfile())
   const [probe, status] = (await gatewayProbePayload(ctx, watcher))
-  if (truthyQuery(ctx.query.get('probe'))) { (await ctx.json(probe, { status })); return }
+  if (truthy(ctx.query.get('probe'))) { (await ctx.json(probe, { status })); return }
   if (status !== 200 || !watcher) { (await ctx.json({ error: probe.error }, { status })); return }
   const sse = (await claimOrReject(ctx, false))
   if (!sse) return
@@ -811,7 +811,7 @@ async function promptStream(ctx: RequestContext, kind: 'approval' | 'clarify'): 
     sse.event('initial', view(initial))
     for (;;) {
       if (!(await sse.ready())) return
-      const item = await nextPendingItem(sub, SSE_HEARTBEAT_INTERVAL_MS)
+      const item = await nextItem(sub, SSE_HEARTBEAT_INTERVAL_MS)
       if (sse.isClosed) return
       if (!item) { sse.comment('keepalive'); continue }
       sse.event(kind, view(item))

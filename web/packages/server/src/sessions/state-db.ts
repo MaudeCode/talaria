@@ -68,8 +68,19 @@ function hasCliLineage(row: Dict): boolean {
   return positiveInt(row._compression_segment_count) > 1 || Boolean(row._lineage_root_id)
 }
 
+/** Which rows `isCliSessionRow` treats as CLI sessions beyond the shared source rules. */
+export interface CliRowRules {
+  /** `messaging` in any source field marks a non-CLI row; otherwise only `session_source` is checked. */
+  messagingAnywhere?: boolean
+  /** A row flagged `is_cli_session` with a default CLI title and no messaging source counts (Python's legacy flag). */
+  flaggedDefaultTitle?: boolean
+}
+
+/** The session list's rules: no legacy flag, and `messaging` in any field (TAL-2972 kept both callers' rules as found). */
+export const LIST_CLI_ROW_RULES: CliRowRules = { messagingAnywhere: true, flaggedDefaultTitle: false }
+
 /** Python `is_cli_session_row`: rows that get the CLI-imported treatment. */
-export function isCliSessionRow(row: Dict): boolean {
+export function isCliSessionRow(row: Dict, { messagingAnywhere = false, flaggedDefaultTitle = true }: CliRowRules = {}): boolean {
   const source = lower(row.session_source)
   const sourceTag = lower(row.source_tag)
   const rawSource = lower(row.raw_source)
@@ -79,11 +90,11 @@ export function isCliSessionRow(row: Dict): boolean {
   if (all.has('webui')) return false
   const nonCli = new Set([...MESSAGING_SOURCES, 'cron', 'webhook', 'kanban', 'tool', 'api', 'api_server', 'subagent'])
   for (const v of all) if (v && nonCli.has(v)) return false
-  if (source === 'messaging') return false
+  if (source === 'messaging' || (messagingAnywhere && all.has('messaging'))) return false
   if (source === 'cli') return true
   if (source === 'external_agent' || source === 'external-agent') return true
   if ([sourceTag, rawSource, sourceName, sourceLabel].some((v) => INTERACTIVE_SOURCES.has(v))) return true
-  return Boolean(row.is_cli_session) && ![source, sourceTag, rawSource, sourceName].some((v) => MESSAGING_SOURCES.has(v)) && looksLikeDefaultCliTitle(row)
+  return flaggedDefaultTitle && Boolean(row.is_cli_session) && ![source, sourceTag, rawSource, sourceName].some((v) => MESSAGING_SOURCES.has(v)) && looksLikeDefaultCliTitle(row)
 }
 
 /** Python `is_cli_session_row_visible`. */
@@ -311,6 +322,15 @@ function finishStateDbRead(db: DatabaseSync): void {
   }
 }
 
+const rethrow = (error: unknown): never => { throw error }
+
+/** One read snapshot of `dbPath`: `read`'s answer, or `fallback`'s when the database cannot be opened or the read throws. */
+function withStateDb<T>(dbPath: string, fallback: (error: unknown) => T, read: (db: DatabaseSync) => T, busyTimeoutMs?: number): T {
+  let db: DatabaseSync
+  try { db = openStateDbReadonly(dbPath, busyTimeoutMs) } catch (error) { return fallback(error) }
+  try { return read(db) } catch (error) { return fallback(error) } finally { finishStateDbRead(db) }
+}
+
 /** A failed probe throws, so unreadable storage is never mistaken for an older schema (TAL-785). */
 function tableColumns(db: DatabaseSync, table: string): Set<string> {
   const cache = schemaCaches.get(db)!.columns
@@ -418,13 +438,11 @@ function localLineages(db: DatabaseSync, sid?: string): Map<string, LocalLineage
 /** The validated receipt's current physical target, or the original id on old Agents / unproven metadata. */
 export function stateDbLocalTarget(dbPath: string, sid: string, opts: { onRead?: (target: string) => void } = {}): string {
   if (!existsSync(dbPath)) { opts.onRead?.(sid); return sid }
-  let db: DatabaseSync
-  try { db = openStateDbReadonly(dbPath) } catch { return sid }
-  try {
+  return withStateDb(dbPath, () => sid, (db) => {
     const target = localLineages(db, sid).get(sid)?.ids.at(-1) ?? sid
     opts.onRead?.(target)
     return target
-  } catch { return sid } finally { finishStateDbRead(db) }
+  })
 }
 
 /** `stateDbLocalTarget` plus whether state.db answered (a missing one does), so only a real answer seeds a routing cache. */
@@ -457,27 +475,6 @@ export function stateDbReadFailure(error: unknown): AgentStorage {
 
 function outdatedStateDbStorage(): AgentStorage {
   return { state: 'outdated', reason: "state.db has no 'source' column (older hermes-agent?). Agent sessions unavailable. Upgrade hermes-agent to fix this." }
-}
-
-/**
- * TAL-785: whether `state.db` can serve the session list: `corrupt` when SQLite reports the file damaged, `unavailable`
- * when it cannot be read for another reason (permissions, a lock, an I/O error), `outdated` when a readable database
- * has no `sessions.source` column. A missing file is `ok`. Full-text index damage is never probed, so it stays `ok`, as
- * the Agent treats it.
- */
-export function stateDbStorage(dbPath: string): AgentStorage {
-  if (!existsSync(dbPath)) return AGENT_STORAGE_OK
-  try {
-    const db = openStateDbReadonly(dbPath)
-    try {
-      if (!tableColumns(db, 'sessions').has('source')) return outdatedStateDbStorage()
-    } finally {
-      finishStateDbRead(db)
-    }
-  } catch (error) {
-    return stateDbReadFailure(error)
-  }
-  return AGENT_STORAGE_OK
 }
 
 export interface ReadRowsOptions {
@@ -520,8 +517,7 @@ export interface AgentSessionRowBatches { rows: (Dict[] | Error)[]; storage: Age
 export function readImportableAgentSessionRowBatches(dbPath: string, queries: ReadRowsOptions[]): AgentSessionRowBatches {
   if (!existsSync(dbPath)) return { rows: queries.map(() => []), storage: AGENT_STORAGE_OK }
   if (readDelayMs > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, readDelayMs)
-  const db = openStateDbReadonly(dbPath)
-  try {
+  return withStateDb(dbPath, rethrow, (db) => {
     const sessionCols = tableColumns(db, 'sessions')
     const messageCols = tableColumns(db, 'messages')
     if (!sessionCols.has('source')) {
@@ -676,18 +672,14 @@ export function readImportableAgentSessionRowBatches(dbPath: string, queries: Re
       return selected
     })
     return { rows, storage: AGENT_STORAGE_OK }
-  } finally {
-    finishStateDbRead(db)
-  }
+  })
 }
 
 /** Python `agent_session_rows_existing`: batch existence probe; assumes present on any failure so nothing is pruned by mistake. */
 export function agentSessionRowsExisting(dbPath: string, sessionIds: Iterable<string>): Set<string> {
   const wanted = new Set([...sessionIds].map((s) => s.trim()).filter(Boolean))
   if (!wanted.size || !existsSync(dbPath)) return wanted
-  let db: DatabaseSync
-  try { db = openStateDbReadonly(dbPath) } catch { return wanted }
-  try {
+  return withStateDb(dbPath, () => wanted, (db) => {
     if (!tableColumns(db, 'sessions').has('id')) return wanted
     const existing = new Set<string>()
     const ids = [...wanted]
@@ -696,11 +688,7 @@ export function agentSessionRowsExisting(dbPath: string, sessionIds: Iterable<st
       for (const row of db.prepare(`SELECT id FROM sessions WHERE id IN (${chunk.map(() => '?').join(',')})`).all(...chunk) as { id: string }[]) existing.add(row.id)
     }
     return existing
-  } catch {
-    return wanted
-  } finally {
-    finishStateDbRead(db)
-  }
+  })
 }
 
 /** Scheduler admissions are the identity of gateway-fired cron runs, whose session ids stay local-*. */
@@ -720,9 +708,7 @@ function cronAdmissionJobIds(db: DatabaseSync, terminalOnly = false): Map<string
 /** Read-only admission lookup, built once per session listing; older Agent stores have none. */
 export function stateDbCronJobIds(dbPath: string): Map<string, string> {
   if (!existsSync(dbPath)) return new Map()
-  let db: DatabaseSync
-  try { db = openStateDbReadonly(dbPath) } catch { return new Map() }
-  try { return cronAdmissionJobIds(db) } catch { return new Map() } finally { finishStateDbRead(db) }
+  return withStateDb(dbPath, () => new Map<string, string>(), (db) => cronAdmissionJobIds(db))
 }
 
 /** Shared job identity rule for completion links and sidebar titles, including legacy job ids with underscores. */
@@ -749,9 +735,7 @@ export function latestCronSessionInfo(dbPath: string, jobIds: Iterable<string>, 
   const ids = [...new Set([...jobIds].map((id) => id.trim()).filter(Boolean))]
   const wanted = new Set([...completedIds].map((id) => id.trim()).filter(Boolean))
   if (!ids.length || !wanted.size || !existsSync(dbPath)) return found
-  let db: DatabaseSync
-  try { db = openStateDbReadonly(dbPath) } catch { return found }
-  try {
+  return withStateDb(dbPath, () => new Map<string, CronSessionInfo>(), (db) => {
     const cols = tableColumns(db, 'sessions')
     if (!cols.has('id') || !cols.has('source')) return found
     const admissions = cronAdmissionJobIds(db, true)
@@ -771,11 +755,7 @@ export function latestCronSessionInfo(dbPath: string, jobIds: Iterable<string>, 
       }
     }
     return found
-  } catch {
-    return new Map()
-  } finally {
-    finishStateDbRead(db)
-  }
+  })
 }
 
 /** A source label remains display metadata; canonical receipts and ledgers independently retain write ownership. */
@@ -908,29 +888,21 @@ export const WEB_DIAGNOSTIC_REQUEST_PREFIX = 'talaria-web:'
 /** Owner ids whose creation receipt carries Talaria's request prefix: chats Web started, shown whatever the external-session setting. */
 export function stateDbWebDiagnosticIds(dbPath: string): string[] {
   if (!existsSync(dbPath)) return []
-  let db: DatabaseSync
-  try { db = openStateDbReadonly(dbPath) } catch { return [] }
-  try {
+  return withStateDb(dbPath, () => [], (db) => {
     if (!tableColumns(db, 'state_meta').has('value')) return []
     const rows = db.prepare("SELECT key FROM state_meta WHERE key GLOB ? AND json_valid(value) AND json_extract(value, '$.request_id') GLOB ?")
       .all(`${LOCAL_POLICY_PREFIX}*`, `${WEB_DIAGNOSTIC_REQUEST_PREFIX}*`) as { key: string }[]
     return rows.map((row) => row.key.slice(LOCAL_POLICY_PREFIX.length))
-  } catch {
-    return []
-  } finally { finishStateDbRead(db) }
+  })
 }
 
 /** Batched source/ownership probe. An unreadable authority answers null so callers fail closed. */
 export function stateDbSessionSources(dbPath: string, sessionIds: Iterable<string>): Map<string, StateDbSessionSource> | null {
   const ids = [...new Set([...sessionIds].map((s) => s.trim()).filter(Boolean))]
   if (!ids.length || !existsSync(dbPath)) return new Map()
-  let db: DatabaseSync
-  try { db = openStateDbReadonly(dbPath) } catch { return null }
-  try {
+  return withStateDb(dbPath, () => null, (db) => {
     return sessionSources(db, tableColumns(db, 'sessions'), ids)
-  } catch {
-    return null
-  } finally { finishStateDbRead(db) }
+  })
 }
 
 /** The same marker parser serves conservative history boundaries and exact-parent ownership walks. */
@@ -994,34 +966,22 @@ function kanbanOwnedIds(db: DatabaseSync, cols: Set<string>, lineages: Map<strin
 export function stateDbHasSession(dbPath: string, sid: string): boolean {
   const id = sid.trim()
   if (!id || !existsSync(dbPath)) return false
-  let db: DatabaseSync
-  try { db = openStateDbReadonly(dbPath) } catch { return false }
-  try {
+  return withStateDb(dbPath, () => false, (db) => {
     if (!tableColumns(db, 'sessions').has('id')) return false
     return db.prepare('SELECT 1 FROM sessions WHERE id = ? LIMIT 1').get(id) !== undefined
-  } catch {
-    return false
-  } finally {
-    finishStateDbRead(db)
-  }
+  })
 }
 
 /** True when a session has a live message; never materializes its transcript or compaction archive. */
 export function stateDbSessionHasMessages(dbPath: string, sid: string): boolean {
   const id = sid.trim()
   if (!id || !existsSync(dbPath)) return false
-  let db: DatabaseSync
-  try { db = openStateDbReadonly(dbPath) } catch { return false }
-  try {
+  return withStateDb(dbPath, () => false, (db) => {
     const cols = tableColumns(db, 'messages')
     if (!cols.has('session_id')) return false
     const active = cols.has('active') ? ' AND (active IS NULL OR active != 0)' : ''
     return db.prepare(`SELECT 1 FROM messages WHERE session_id = ?${active} LIMIT 1`).get(id) !== undefined
-  } catch {
-    return false
-  } finally {
-    finishStateDbRead(db)
-  }
+  })
 }
 
 /**
@@ -1033,14 +993,11 @@ export function stateDbSessionHasMessages(dbPath: string, sid: string): boolean 
 export function cheapChangeFingerprint(dbPath: string, onError?: (reason: string, error: unknown) => void): string | null {
   try {
     const parts: unknown[] = []
-    const db = openStateDbReadonly(dbPath, STATE_DB_FINGERPRINT_BUSY_TIMEOUT_MS)
-    try {
+    withStateDb(dbPath, rethrow, (db) => {
       for (const table of ['sessions', 'messages']) {
         try { parts.push((db.prepare(`SELECT MAX(rowid) AS m FROM ${table}`).get() as { m: number | null } | undefined)?.m ?? null) } catch { parts.push(null) }
       }
-    } finally {
-      finishStateDbRead(db)
-    }
+    }, STATE_DB_FINGERPRINT_BUSY_TIMEOUT_MS)
     for (const path of [dbPath, `${dbPath}-wal`]) {
       try {
         const stamp = settledFileStatKey(path)
@@ -1069,8 +1026,6 @@ type ListingCall =
   | { op: 'rowBatches'; dbPath: string; queries: Omit<ReadRowsOptions, 'log'>[] }
   | { op: 'rows'; dbPath: string; opts: Omit<ReadRowsOptions, 'log'> }
   | { op: 'fingerprint'; dbPath: string }
-  | { op: 'storage' | 'webDiagnostic'; dbPath: string }
-  | { op: 'sources' | 'existing'; dbPath: string; ids: string[] }
   | { [K in SessionReadName]: { op: 'session'; read: K; args: Parameters<typeof SESSION_READS[K]> } }[SessionReadName]
   | { op: 'crash' | 'stop' }
 /** A request to a state.db worker; `delayMs` carries the test read delay across the thread boundary. */
@@ -1124,7 +1079,7 @@ function startedListingWorker(lane: StateDbWorkerLane): ListingWorker {
 function callListingWorker(call: ListingCall, lane?: StateDbWorkerLane): Promise<StateDbWorkerReply> {
   // A multi-read caller the stop interrupted goes on to its next read; that read must not restart the worker.
   if (stoppingWorker) return Promise.reject(new Error('state.db worker stopped'))
-  const target = lane ?? listingReadScope.getStore() ?? (call.op === 'session' ? SESSION_READ_LANES[call.read] : call.op === 'sources' || call.op === 'existing' ? 'authority' : 'listing')
+  const target = lane ?? listingReadScope.getStore() ?? (call.op === 'session' ? SESSION_READ_LANES[call.read] : 'listing')
   const current = startedListingWorker(target)
   const id = ++nextCallId
   const timing = startupTimingScope.getStore()
@@ -1169,26 +1124,20 @@ export async function cheapChangeFingerprintAsync(dbPath: string, onError?: (rea
   return reply.value as string | null
 }
 
-/** `stateDbStorage` on the listing worker; a worker failure is `unavailable`. */
-export async function stateDbStorageAsync(dbPath: string): Promise<AgentStorage> {
-  try { return (await callListingWorker({ op: 'storage', dbPath })).value as AgentStorage } catch (error) { return stateDbReadFailure(error) }
-}
-
-/** `stateDbSessionSources` on the authority worker; a worker failure is an unreadable state.db (null), so owners stay locked. Without a state.db it answers here, opening nothing. */
-export async function stateDbSessionSourcesAsync(dbPath: string, sessionIds: Iterable<string>): Promise<Map<string, StateDbSessionSource> | null> {
-  if (!existsSync(dbPath)) return stateDbSessionSources(dbPath, sessionIds)
-  try { return (await callListingWorker({ op: 'sources', dbPath, ids: [...sessionIds] })).value as Map<string, StateDbSessionSource> | null } catch { return null }
+/** `stateDbSessionSources` on the authority worker; a worker failure is an unreadable state.db (null), so owners stay locked. */
+export function stateDbSessionSourcesAsync(dbPath: string, sessionIds: Iterable<string>): Promise<Map<string, StateDbSessionSource> | null> {
+  return stateDbSessionReadAsync(null, 'stateDbSessionSources', dbPath, [...sessionIds])
 }
 
 /** `stateDbWebDiagnosticIds` on the listing worker; a failed read lists none, so the setting still governs every other row. */
-export async function stateDbWebDiagnosticIdsAsync(dbPath: string): Promise<string[]> {
-  try { return (await callListingWorker({ op: 'webDiagnostic', dbPath })).value as string[] } catch { return [] }
+export function stateDbWebDiagnosticIdsAsync(dbPath: string): Promise<string[]> {
+  return stateDbSessionReadAsync([], 'stateDbWebDiagnosticIds', dbPath)
 }
 
 /** `agentSessionRowsExisting` on the authority worker; a worker failure assumes every row present, so nothing is pruned. */
-export async function agentSessionRowsExistingAsync(dbPath: string, sessionIds: Iterable<string>): Promise<Set<string>> {
+export function agentSessionRowsExistingAsync(dbPath: string, sessionIds: Iterable<string>): Promise<Set<string>> {
   const ids = [...sessionIds]
-  try { return (await callListingWorker({ op: 'existing', dbPath, ids })).value as Set<string> } catch { return new Set(ids.map((s) => s.trim()).filter(Boolean)) }
+  return stateDbSessionReadAsync(new Set(ids.map((s) => s.trim()).filter(Boolean)), 'agentSessionRowsExisting', dbPath, ids)
 }
 
 /**
@@ -1197,11 +1146,12 @@ export async function agentSessionRowsExistingAsync(dbPath: string, sessionIds: 
  * TAL-1256: shared cron admission identities and completion links use this same dispatcher.
  * TAL-1745: the session recovery scan, which may wait out a writer for its full busy timeout.
  */
-export const SESSION_READS = { stateDbHasSession, stateDbSessionHasMessages, stateDbSessionMessageSummary, insightsSessionRows, countConversationRounds, stateDbTailToolContent, stateDbLineageReport, stateDbCronJobIds, latestCronSessionInfo, stateDbLocalTargetRead, stateDbSessionRow, stateDbSessionMessages, stateDbCompressionLineage, stateDbSessionRead, stateDbSessionTailRead, stateDbSettlementRead, stateDbRecoveryCounts, stateDbRecoveryTranscript }
+export const SESSION_READS = { stateDbSessionSources, stateDbWebDiagnosticIds, agentSessionRowsExisting, stateDbHasSession, stateDbSessionHasMessages, stateDbSessionMessageSummary, insightsSessionRows, countConversationRounds, stateDbTailToolContent, stateDbLineageReport, stateDbCronJobIds, latestCronSessionInfo, stateDbLocalTargetRead, stateDbSessionRow, stateDbSessionMessages, stateDbCompressionLineage, stateDbSessionRead, stateDbSessionTailRead, stateDbSettlementRead, stateDbRecoveryCounts, stateDbRecoveryTranscript }
 type SessionReadName = keyof typeof SESSION_READS
 
 /** Exhaustive policy: authority never waits for transcript materialization; sidebar-scoped probes stay on listing. */
 const SESSION_READ_LANES = {
+  stateDbSessionSources: 'authority', agentSessionRowsExisting: 'authority', stateDbWebDiagnosticIds: 'listing',
   stateDbHasSession: 'authority', stateDbSessionHasMessages: 'authority', stateDbSessionMessageSummary: 'authority', stateDbLocalTargetRead: 'authority', stateDbSessionRow: 'authority',
   insightsSessionRows: 'session', countConversationRounds: 'session', stateDbTailToolContent: 'session', stateDbLineageReport: 'session',
   stateDbCronJobIds: 'session', latestCronSessionInfo: 'session', stateDbSessionMessages: 'session', stateDbCompressionLineage: 'session',
@@ -1521,9 +1471,7 @@ export interface StateDbRecoveryScan { ids: string[] | null; rows: StateDbRecove
 function stateDbRecoveryCounts(dbPath: string): StateDbRecoveryScan {
   const absent: StateDbRecoveryScan = { ids: null, rows: [], unreadable: false }
   if (!existsSync(dbPath)) return absent
-  let db: DatabaseSync
-  try { db = openStateDbReadonly(dbPath, STATE_DB_RECOVERY_BUSY_TIMEOUT_MS) } catch { return { ...absent, unreadable: true } }
-  try {
+  return withStateDb(dbPath, () => ({ ...absent, unreadable: true }), (db) => {
     const cols = tableColumns(db, 'sessions')
     if (!cols.has('id')) return absent
     const ids = (db.prepare('SELECT id FROM sessions').all() as Dict[]).map((r) => str(r.id))
@@ -1538,29 +1486,19 @@ function stateDbRecoveryCounts(dbPath: string): StateDbRecoveryScan {
       for (const r of db.prepare("SELECT session_id, COUNT(*) AS count FROM messages WHERE session_id IN (SELECT TRIM(id) FROM sessions WHERE source = 'webui') GROUP BY session_id").all() as Dict[]) counts.set(str(r.session_id), Number(r.count))
     }
     return { ids, rows: rows.map((row) => { const id = str(row.id).trim(); return { ...row, id, count: counts.get(id) ?? 0 } }), unreadable: false }
-  } catch {
-    return { ...absent, unreadable: true }
-  } finally {
-    finishStateDbRead(db)
-  }
+  }, STATE_DB_RECOVERY_BUSY_TIMEOUT_MS)
 }
 
 /** The transcript a recovered sidecar is built from (Python `_state_db_row_to_sidecar`), or null when unreadable. */
 function stateDbRecoveryTranscript(dbPath: string, sid: string): Dict[] | null {
   if (!existsSync(dbPath)) return null
-  let db: DatabaseSync
-  try { db = openStateDbReadonly(dbPath, STATE_DB_RECOVERY_BUSY_TIMEOUT_MS) } catch { return null }
-  try {
+  return withStateDb(dbPath, () => null, (db) => {
     const cols = tableColumns(db, 'messages')
     if (!['session_id', 'role', 'content'].every((c) => cols.has(c))) return []
     const order = cols.has('timestamp') && cols.has('id') ? 'timestamp, id' : 'rowid'
     const rows = db.prepare(`SELECT role, content, ${cols.has('timestamp') ? 'timestamp' : 'NULL AS timestamp'} FROM messages WHERE session_id = ? ORDER BY ${order}`).all(sid) as Dict[]
     return rows.map((m) => ({ role: m.role, content: m.content || '', ...(m.timestamp !== null ? { timestamp: m.timestamp } : {}) }))
-  } catch {
-    return null
-  } finally {
-    finishStateDbRead(db)
-  }
+  }, STATE_DB_RECOVERY_BUSY_TIMEOUT_MS)
 }
 
 /** The same snapshot and provenance projection, restricted to physical rows past the seen marker. */
@@ -1605,9 +1543,7 @@ export function stateDbSessionMessageSummary(dbPath: string, sid: string): State
   const empty: StateDbMessageSummary = { count: 0, last: null, reason: null }
   const id = sid.trim()
   if (!id || !existsSync(dbPath)) return empty
-  let db: DatabaseSync
-  try { db = openStateDbReadonly(dbPath) } catch (error) { return { ...empty, reason: stateDbReadFailure(error).reason } }
-  try {
+  return withStateDb(dbPath, (error) => ({ ...empty, reason: stateDbReadFailure(error).reason }), (db) => {
     const available = tableColumns(db, 'messages')
     if (!['role', 'content', 'timestamp'].every((c) => available.has(c))) return empty
     const { chain } = transcriptChain(db, id, {})
@@ -1619,20 +1555,14 @@ export function stateDbSessionMessageSummary(dbPath: string, sid: string): State
     const row = db.prepare(`SELECT COUNT(*) AS n, ${carriers} AS carriers, MAX(timestamp) AS last FROM messages WHERE session_id IN (${chain.map(() => '?').join(', ')})${activeClause}`)
       .get(...carrierArgs, ...chain) as { n: number; carriers: number | null; last: number | null }
     return { count: row.n + (row.carriers ?? 0), last: row.last, reason: null }
-  } catch (error) {
-    return { ...empty, reason: stateDbReadFailure(error).reason }
-  } finally {
-    finishStateDbRead(db)
-  }
+  })
 }
 
 function readStateDbSession(dbPath: string, sid: string, opts: { stitch?: boolean; lineage?: string[] | null; display?: boolean; afterId?: number; unidentified?: readonly ReadonlyMap<string, number>[] }): StateDbRead & { anchor?: Dict; requiresFullRead?: boolean } {
   const none: StateDbRead = { rows: [], idCapable: false, ok: false, reason: null, generation: null }
   const id = sid.trim()
   if (!id || !existsSync(dbPath)) return none
-  let db: DatabaseSync
-  try { db = openStateDbReadonly(dbPath) } catch (error) { return { ...none, reason: stateDbReadFailure(error).reason } }
-  try {
+  return withStateDb(dbPath, (error) => ({ ...none, reason: stateDbReadFailure(error).reason }), (db) => {
     const available = tableColumns(db, 'messages')
     if (!['role', 'content', 'timestamp'].every((c) => available.has(c))) return { ...none, ok: available.size > 0 }
     const hasId = available.has('id')
@@ -1720,11 +1650,7 @@ function readStateDbSession(dbPath: string, sid: string, opts: { stitch?: boolea
       }
     }
     return { rows: projected, idCapable: hasId, ok: true, reason: null, generation, requiresFullRead, ...(anchor ? { anchor } : {}), ...(display ? { model } : {}) }
-  } catch (error) {
-    return { ...none, reason: stateDbReadFailure(error).reason }
-  } finally {
-    finishStateDbRead(db)
-  }
+  })
 }
 
 /**
@@ -1733,19 +1659,18 @@ function readStateDbSession(dbPath: string, sid: string, opts: { stitch?: boolea
  * `COMPRESSION_CHAIN_CAP` hops. A missing or unreadable database is `[sid]`.
  */
 export function stateDbCompressionLineage(dbPath: string, sid: string): string[] {
-  const lineage = [sid.trim()]
-  if (!lineage[0] || !existsSync(dbPath)) return lineage
-  let db: DatabaseSync
-  try { db = openStateDbReadonly(dbPath) } catch { return lineage }
-  try {
-    const local = localLineages(db, lineage[0]).get(lineage[0])
+  const id = sid.trim()
+  const lineage = [id]
+  if (!id || !existsSync(dbPath)) return lineage
+  return withStateDb(dbPath, () => lineage.slice(0, 1), (db) => {
+    const local = localLineages(db, id).get(id)
     if (local) return [...local.ids]
     const sessionCols = tableColumns(db, 'sessions')
     if (!['id', 'parent_session_id', 'end_reason', 'ended_at', 'started_at', 'source'].every((c) => sessionCols.has(c))) return lineage
     const sessionSource = sessionCols.has('session_source') ? 'session_source' : 'NULL AS session_source'
     const modelConfig = sessionCols.has('model_config') ? 'model_config' : 'NULL AS model_config'
     const cols = `id, source, ${sessionSource}, started_at, parent_session_id, ended_at, end_reason, ${modelConfig}`
-    let current = db.prepare(`SELECT ${cols} FROM sessions WHERE id = ?`).get(lineage[0]) as Dict | undefined
+    let current = db.prepare(`SELECT ${cols} FROM sessions WHERE id = ?`).get(id) as Dict | undefined
     const children = db.prepare(`SELECT ${cols} FROM sessions WHERE parent_session_id = ?`)
     for (let hop = 0; hop < COMPRESSION_CHAIN_CAP && current; hop += 1) {
       const parent = current
@@ -1755,11 +1680,7 @@ export function stateDbCompressionLineage(dbPath: string, sid: string): string[]
       lineage.push(str(current!.id))
     }
     return lineage
-  } catch {
-    return lineage.slice(0, 1)
-  } finally {
-    finishStateDbRead(db)
-  }
+  })
 }
 
 function lineageReportRow(row: Dict, role: 'tip' | 'hidden_segment' | 'child_session'): Dict {
@@ -1783,9 +1704,7 @@ export const emptyLineageReport = (sid: string): Dict => ({
 export function stateDbLineageReport(dbPath: string, rawSid: string, maxHops = COMPRESSION_CHAIN_CAP): Dict {
   const sid = rawSid.trim()
   if (!sid || !existsSync(dbPath)) return emptyLineageReport(sid)
-  let db: DatabaseSync
-  try { db = openStateDbReadonly(dbPath) } catch { return emptyLineageReport(sid) }
-  try {
+  return withStateDb(dbPath, () => emptyLineageReport(sid), (db) => {
     const local = localLineages(db, sid).get(sid)
     const cols = tableColumns(db, 'sessions')
     if (!['id', 'parent_session_id', 'end_reason'].every((c) => cols.has(c))) return emptyLineageReport(sid)
@@ -1826,29 +1745,19 @@ export function stateDbLineageReport(dbPath: string, rawSid: string, maxHops = C
       children: childRows.map((row) => lineageReportRow(row, 'child_session')),
       manual_review: manualReview,
     }
-  } catch {
-    return emptyLineageReport(sid)
-  } finally {
-    finishStateDbRead(db)
-  }
+  })
 }
 
 /** The `sessions` row for `sid` (source and lifecycle columns), or null. */
 export function stateDbSessionRow(dbPath: string, sid: string): Dict | null {
   const id = sid.trim()
   if (!id || !existsSync(dbPath)) return null
-  let db: DatabaseSync
-  try { db = openStateDbReadonly(dbPath) } catch { return null }
-  try {
+  return withStateDb(dbPath, () => null, (db) => {
     const cols = tableColumns(db, 'sessions')
     const wanted = ['id', 'source', 'title', 'model', 'cwd', 'started_at', 'ended_at', 'parent_session_id', 'end_reason'].filter((c) => cols.has(c))
     if (!wanted.includes('id')) return null
     return (db.prepare(`SELECT ${wanted.join(', ')} FROM sessions WHERE id = ?`).get(id) as Dict | undefined) ?? null
-  } catch {
-    return null
-  } finally {
-    finishStateDbRead(db)
-  }
+  })
 }
 
 /**
@@ -1859,9 +1768,7 @@ export function stateDbSessionRow(dbPath: string, sid: string): Dict | null {
  */
 export function insightsSessionRows(dbPath: string, cutoff: number): Dict[] {
   if (!existsSync(dbPath)) return []
-  let db: DatabaseSync
-  try { db = openStateDbReadonly(dbPath) } catch { return [] }
-  try {
+  return withStateDb(dbPath, () => [], (db) => {
     const cols = tableColumns(db, 'sessions')
     if (!cols.has('id') || !cols.has('started_at')) return []
     const col = (name: string): string => (cols.has(name) ? `s.${name}` : 'NULL')
@@ -1897,11 +1804,7 @@ export function insightsSessionRows(dbPath: string, cutoff: number): Dict[] {
       session_id: str(r.id), model: r.model, message_count: r.message_count, input_tokens: [r.input_tokens, r.cache_read_tokens, r.cache_write_tokens].reduce<number>((n, v) => n + (Number(v) || 0), 0), output_tokens: r.output_tokens,
       cache_read_tokens: r.cache_read_tokens, estimated_cost: r.estimated_cost_usd, created_at: r.started_at, updated_at: r.last_activity,
     }))
-  } catch {
-    return []
-  } finally {
-    finishStateDbRead(db)
-  }
+  })
 }
 
 /** A state.db `timestamp` in unix seconds: a number, or an ISO-8601 string (Python `fromisoformat`); null when unreadable. */
@@ -1922,13 +1825,8 @@ export const CONVERSATION_ROUND_THRESHOLD = 10
  */
 export function countConversationRounds(dbPath: string, sid: string, since: number | null = null): number {
   if (!existsSync(dbPath)) return 0
-  let rows: Dict[]
-  try {
-    const db = openStateDbReadonly(dbPath)
-    try { rows = db.prepare('SELECT role, timestamp FROM messages WHERE session_id = ? ORDER BY timestamp ASC').all(sid) } finally { finishStateDbRead(db) }
-  } catch {
-    return 0
-  }
+  const rows = withStateDb<Dict[] | null>(dbPath, () => null, (db) => db.prepare('SELECT role, timestamp FROM messages WHERE session_id = ? ORDER BY timestamp ASC').all(sid))
+  if (!rows) return 0
   let rounds = 0
   let seenUser = false
   let answered = false
@@ -1951,16 +1849,9 @@ export function countConversationRounds(dbPath: string, sid: string, since: numb
 /** The content of the session's newest row when that row is a `tool` row (the handoff marker's tail dedupe, TAL-258); else null. */
 export function stateDbTailToolContent(dbPath: string, sid: string): string | null {
   if (!existsSync(dbPath)) return null
-  try {
-    const db = openStateDbReadonly(dbPath)
-    try {
-      const row = db.prepare('SELECT role, content FROM messages WHERE session_id = ? ORDER BY rowid DESC LIMIT 1').get(sid) as Dict | undefined
-      const content = row?.role === 'tool' ? decodeStateDbContent(row.content) : null
-      return typeof content === 'string' ? content : null
-    } finally {
-      finishStateDbRead(db)
-    }
-  } catch {
-    return null
-  }
+  return withStateDb(dbPath, () => null, (db) => {
+    const row = db.prepare('SELECT role, content FROM messages WHERE session_id = ? ORDER BY rowid DESC LIMIT 1').get(sid) as Dict | undefined
+    const content = row?.role === 'tool' ? decodeStateDbContent(row.content) : null
+    return typeof content === 'string' ? content : null
+  })
 }

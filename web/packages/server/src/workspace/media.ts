@@ -585,11 +585,6 @@ function mediaPolicyDecider(deps: MediaPolicyDeps<string | null>): (target: stri
   }
 }
 
-/** Python `_media_deny_reason`: hard-deny Hermes's own state and secret files. */
-export function mediaDenyReasonResolved(target: string, deps: MediaPolicyDeps<string | null>): string | null {
-  return mediaPolicyDecider(deps)(target, realOrResolved(target))
-}
-
 /**
  * TAL-2205: what a caller without server-owner authority reaches in place of every Hermes home: its profile's home,
  * less the other profiles and the Web state in it, and its own session's attachment folder.
@@ -694,11 +689,6 @@ export function mediaAccessResolver(session: Session | null, deps: MediaAccessDe
 export async function resolveMediaAccess(deps: MediaAccessDeps): Promise<MediaAccessDeps<string | null>> {
   const [workspace, policyWorkspace] = await Promise.all([deps.activeWorkspace(), deps.policy.activeWorkspace()])
   return { ...deps, activeWorkspace: () => workspace, policy: { ...deps.policy, activeWorkspace: () => policyWorkspace } }
-}
-
-export async function mediaDenyReason(target: string, deps: MediaPolicyDeps): Promise<string | null> {
-  const workspace = await deps.activeWorkspace()
-  return (mediaDenyReasonResolved(target, { ...deps, activeWorkspace: () => workspace }))
 }
 
 /** One `/api/media` decision: see `mediaRootDecider`. A session given as a function is loaded only when its transcript can decide. */

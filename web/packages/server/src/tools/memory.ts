@@ -4,20 +4,20 @@ import { access, readFile, readdir, stat } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
 import { createHash, createHmac, randomUUID } from 'node:crypto'
 import { hmacHex, safeEqual, splitSigned } from '../auth/crypto.js'
-import { dict, isDict, type Config, type Dict } from '../config/agent-config.js'
+import { dict, type Config, type Dict } from '../config/agent-config.js'
 import { HttpFailure } from '../sessions/service.js'
 import { SidecarError, type SidecarLike } from '../sidecar/client.js'
 import { redactString } from '../redact.js'
 import { atomicWriteText } from '../fs/atomic.js'
 import type { GitRunner } from '../workspace/git.js'
 import { restoreMasks } from './memory-masks.js'
-import { str } from '../util.js'
+import { isDict, str } from '../util.js'
+import { truthy } from '../config.js'
 
 const HERMES_NAMES = ['.hermes.md', 'HERMES.md']
 const CWD_NAMES = ['AGENTS.md', 'agents.md', 'CLAUDE.md', 'claude.md', '.cursorrules']
 const MAX_CONTEXT_BYTES = 20_000
 
-const truthy = (v: unknown): boolean => ['1', 'true', 'yes', 'on'].includes(str(v).trim().toLowerCase())
 
 /** Workspace path to its repository root, trusted while `.git` still marks that root as the nearest one. */
 const gitRoots = new Map<string, string>()

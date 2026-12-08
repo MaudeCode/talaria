@@ -1,8 +1,8 @@
 /** Todo snapshot derivation from settled transcripts (Python `api/todo_state.py`). */
+import { isDict } from '../util.js'
 export const TODO_STATE_VERSION = 1
 export const TODO_PAYLOAD_KEY = 'todo_state'
 
-const isDict = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === 'object' && !Array.isArray(v)
 
 /** Live Activity counts are bounded so a runaway list never outgrows the push payload (Relay rejects larger ones). */
 export const MAX_WORK_COUNT = 9_999

@@ -125,7 +125,7 @@ type TrackedRun = ActiveRun & { relay_phase?: string; terminal_at?: number; seen
 /** A staged deletion cannot clear a session that survived a failed removal or a restart before removal. */
 export async function hasSessionData(store: SessionStore, sid: string): Promise<boolean> {
   if (store.sessions.has(sid)) return true
-  return (await store.exists(sid))
+  return (await store.backend.exists(sid))
 }
 
 

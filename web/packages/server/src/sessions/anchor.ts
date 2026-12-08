@@ -8,7 +8,7 @@ import { reasoningDisclosureKey } from './reasoning-titles.js'
  * `_hydrate_anchor_activity_scenes`). Scene bodies stay in the sidecar under
  * `anchor_activity_scenes`; responses carry a tail-only transport preview.
  */
-import { str } from '../util.js'
+import { isDict, str } from '../util.js'
 import { createHash } from 'node:crypto'
 import { codexCommentary, withoutReasoningParts, hasToolUseBlocks, finalAnswerOf, agentRowKind, agentSteerText, isCompactionRow, isReasoningBlock, joinReasoning, markerKind, messageText, normalizeAssistantDisplay, normalizeUserDisplay, reasoningBlockText, reasoningFieldsText, splitDisplayText, decidedResultView, toolResultView, toolOutcome, approvalAnsweredBy, projectedOutcome, withToolCallOutcomes, withoutImageData, type ProjectedOutcome, type ToolResultView } from './merge.js'
 import type { Session } from './session.js'
@@ -19,7 +19,6 @@ import { turnFileChanges } from './file-changes.js'
 import { turnSummary } from './turn-summary.js'
 import { displaySetting } from './display-settings.js'
 
-const isDict = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === 'object' && !Array.isArray(v)
 
 export const ANCHOR_SCENE_MAX_BYTES = 18 * 1024 * 1024
 export const ANCHOR_SCENE_MAX_ROWS = 20_000

@@ -11,7 +11,7 @@ import { join, resolve as resolvePath } from 'node:path'
 import type { SidecarResult, DelegationSettings, DelegationWrite, TalkTiming } from '@maudecode/talaria-web-contracts'
 import type { SidecarLike } from '../sidecar/client.js'
 import { LOCAL_RUNTIME_PROVIDER, OAUTH_PROVIDERS, PORTAL_PROVIDERS, PROVIDER_ALIASES, PROVIDER_DISPLAY, PROVIDER_ENV_VAR, PROVIDER_MODELS, VALID_REASONING_EFFORTS, AUXILIARY_TASK_CATALOG, RETIRED_AUX_TASK_SLOTS } from '../providers/tables.js'
-import { str } from '../util.js'
+import { isDict, str } from '../util.js'
 import { fileStatKey } from '../fs/stat.js'
 import { truthy } from '../config.js'
 import { pyBool } from '../settings.js'
@@ -22,7 +22,6 @@ export type AuxSlot = Omit<SidecarResult<'aux.tasks'>['tasks'][number], 'reasoni
 export type Config = Record<string, unknown>
 export type Dict = Record<string, unknown>
 
-export const isDict = (v: unknown): v is Dict => typeof v === 'object' && v !== null && !Array.isArray(v)
 export const dict = (v: unknown): Dict => (isDict(v) ? v : {})
 
 /** The Agent's `${VAR}` / `${env:VAR}` reference syntax (`hermes_cli.config._ENV_REF_RE`). */

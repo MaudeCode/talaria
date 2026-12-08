@@ -7,7 +7,7 @@
  * TAL-1971: `deliver` stores a `file` block too, for a file of any type, with the digest of its bytes at delivery; each
  * read of the block says whether the live file still matches it.
  */
-import { createHash, randomBytes } from 'node:crypto'
+import { createHash } from 'node:crypto'
 import { createReadStream, statSync } from 'node:fs'
 import { basename, isAbsolute, relative } from 'node:path'
 import {
@@ -16,6 +16,7 @@ import {
 } from '@maudecode/talaria-web-contracts'
 import type { AppDeps } from '../http/context.js'
 import type { DocumentBackend } from './storage/backend.js'
+import { sessionDocumentStore, type SessionDocumentStore } from './storage/document.js'
 import { HttpFailure } from './service.js'
 import { assetGrantValue, signAssetGrant } from '../auth/crypto.js'
 import { FileTooLargeError, NotFoundError, PathTraversalError, openAnchoredFd, safeResolveWs } from '../workspace/fs.js'
@@ -104,7 +105,10 @@ export function showFrame(key: Buffer, blockId: string, now = Date.now()): { fra
 }
 
 export class ShowBlocks {
-  constructor(private readonly documents: DocumentBackend, private readonly deps: () => AppDeps, private readonly now: () => number) {}
+  private readonly docs: SessionDocumentStore<Stored>
+  constructor(documents: DocumentBackend, private readonly deps: () => AppDeps, private readonly now: () => number) {
+    this.docs = sessionDocumentStore<Stored>(documents, { namespace: NAMESPACE, prefix: 'sb_', bytes: 6, validId: (id) => ShowBlockIdSchema.safeParse(id).success })
+  }
 
   /** The injected clock (seconds) in the milliseconds grants are signed and checked with. */
   private nowMs(): number { return Math.round(this.now() * 1000) }
@@ -112,11 +116,6 @@ export class ShowBlocks {
   private profileName(profile: string | null | undefined): string {
     const name = profile || 'default'
     return this.deps().isRootProfile(name) ? 'default' : name
-  }
-
-  private async load(id: string): Promise<Stored | null> {
-    if (!ShowBlockIdSchema.safeParse(id).success) return null
-    try { return ((await this.documents.get(NAMESPACE, id))?.value as Stored | undefined) ?? null } catch { return null }
   }
 
   /**
@@ -153,9 +152,7 @@ export class ShowBlocks {
 
   /** A deleted session takes its blocks with it. */
   async deleteForSession(sid: string): Promise<void> {
-    for (const { key } of await this.documents.list(NAMESPACE)) {
-      if ((await this.load(key))?.session_id === sid) await this.documents.delete(NAMESPACE, key)
-    }
+    await this.docs.deleteForSession(sid)
   }
 
   /** `show`: validate the payload for its kind and store the block. Nothing is stored on a refusal. */
@@ -169,12 +166,8 @@ export class ShowBlocks {
   }
 
   private async store(caller: ShowCaller, kind: ShowKind, title: string, fields: object): Promise<string> {
-    const newId = (): string => `sb_${randomBytes(6).toString('hex')}`
-    let id = newId()
-    while (await this.documents.get(NAMESPACE, id)) id = newId()
-    const stored = { block_id: id, session_id: caller.session_id, profile: this.profileName(caller.profile), kind, title, created_at: this.now(), ...fields } as Stored
-    await this.documents.put(NAMESPACE, id, stored, null)
-    return id
+    const stored = await this.docs.create((id) => ({ block_id: id, session_id: caller.session_id, profile: this.profileName(caller.profile), kind, title, created_at: this.now(), ...fields }) as Stored)
+    return stored.block_id
   }
 
   /**
@@ -244,7 +237,7 @@ export class ShowBlocks {
 
   /** `GET /api/show/{id}`: a block of the request's profile in a session its person may see, else 404. */
   async get(id: string): Promise<ShowBlock> {
-    const stored = await this.load(id)
+    const stored = await this.docs.load(id)
     const deps = this.deps()
     if (!stored || !deps.profilesMatch(stored.profile, deps.activeProfile()) || !(await deps.sessions.personMaySeeSessionId(stored.session_id))) throw notFound(id)
     return await this.view(stored)
@@ -253,7 +246,7 @@ export class ShowBlocks {
   /** The HTML behind a frame grant, or null when the grant is forged or expired or its block is gone. */
   async frame(segment: string): Promise<string | null> {
     const id = assetGrantValue(this.deps().auth.signingKey(), GRANT_NAMESPACE, segment, this.nowMs())
-    const stored = id ? await this.load(id) : null
+    const stored = id ? await this.docs.load(id) : null
     return stored?.kind === 'html' ? stored.body : null
   }
 }

@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto'
  */
 import { buildActiveTurnToken, completedToolIndex } from '../redact.js'
 import { selectAuthoritativeTerminalEvent, type JournalEvent } from './journal.js'
-import { str } from '../util.js'
+import { isDict, oneLine, sortKeys, str } from '../util.js'
 import { stateDbMessageBucket, stateDbMessageKey, stateDbKeyFingerprint, stateDbRowId, stateDbIdentityKeys, stateDbMessageRepresented } from './state-db-identity.js'
 import type { Message } from './session.js'
 import { escapeWorkspacePrefixPath, stripWorkspacePrefix, userPromptText } from './prompt-text.js'
@@ -24,7 +24,6 @@ const TOOL_RESULT_SNIPPET_MAX = 4000
 export const TOOL_ARG_CONTENT_KEYS = new Set(['command', 'cmd', 'script', 'code', 'patch', 'diff', 'old_string', 'new_string', 'content', 'path', 'file_path'])
 export const TOOL_ARG_CONTENT_CAP = TOOL_RESULT_SNIPPET_MAX
 
-export const isDict = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === 'object' && !Array.isArray(v)
 
 /**
  * Codex (Responses API) narration between tool calls: `phase: 'commentary'` message items. The Agent routes that text
@@ -151,7 +150,7 @@ export function messageIdentity(msg: unknown, textLimit = 500): string | null {
     return null
   }
   const toolCalls = Array.isArray(msg.tool_calls) ? msg.tool_calls : []
-  return JSON.stringify([role, collapsedPrefix(text, textLimit), str(msg.tool_call_id), JSON.stringify(sortKeysDeep(toolCalls))])
+  return JSON.stringify([role, collapsedPrefix(text, textLimit), str(msg.tool_call_id), JSON.stringify(sortKeys(toolCalls))])
 }
 
 /** `text` with whitespace runs collapsed and trimmed, cut to `limit`, reading only the words that reach the limit. */
@@ -177,15 +176,6 @@ function cachedIdentity(msg: unknown, identities: IdentityCache): string | null 
   return key
 }
 
-function sortKeysDeep(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(sortKeysDeep)
-  if (isDict(value)) {
-    const out: Record<string, unknown> = {}
-    for (const key of Object.keys(value).sort()) out[key] = sortKeysDeep(value[key])
-    return out
-  }
-  return value
-}
 
 export function messagesHavePrefix(messages: unknown[], prefix: unknown[], identities: IdentityCache = new WeakMap()): boolean {
   if (messages.length < prefix.length) return false
@@ -293,7 +283,6 @@ function compactionRowFromMarker(m: Message): Message {
   return compactionRow(messageText(m.content).trim(), m.timestamp, id)
 }
 
-const oneLine = (text: string): string => text.split(/\s+/).join(' ').trim()
 
 // The Agent's failed-turn boundary copy (`agent/turn_failure_copy.py`): an older row carries it without its kind.
 const FAILED_TURN_NOTICES = new Set([

@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SessionService, type SessionServiceDeps } from '../sessions/service.js'
 import type { Session } from '../sessions/session.js'
-import { mediaAnchorRoot, mediaDenyReasonResolved, type MediaAccessDeps, type MediaPolicyDeps } from './media.js'
+import { mediaAnchorRoot, type MediaAccessDeps, type MediaPolicyDeps } from './media.js'
 
 const calls = vi.hoisted(() => ({ realpath: 0 }))
 
@@ -18,9 +18,15 @@ vi.mock('node:fs', async (original) => {
   return { ...fs, realpathSync: Object.assign(count(fs.realpathSync as (path: string) => string), { native: count(fs.realpathSync.native as (path: string) => string) }) }
 })
 
-const realpathCalls = (run: () => void): number => {
+/**
+ * One `/api/media` decision with five profile roots resolves its target, its allowed roots and the policy's homes in
+ * 22 to 24 calls while the policy scope stays cached; rebuilding the scope on every decision costs 27 to 29.
+ */
+const BUDGET = 24
+
+const realpathCalls = async (run: () => Promise<unknown>): Promise<number> => {
   const before = calls.realpath
-  run()
+  await run()
   return calls.realpath - before
 }
 
@@ -54,48 +60,51 @@ describe('/api/media realpath cost (TAL-1696)', () => {
     utimesSync(dir, past, past)
   }
 
-  const deny = (target: string): string | null => mediaDenyReasonResolved(target, policy)
+  const access = (extraRoots = ''): MediaAccessDeps => ({ home, hermesHome, extraRoots, activeWorkspace: () => workspace, policy, caller: null })
 
-  it('stays within 12 realpath calls per decision on a warm cache with 5 profile roots, with the cold decisions', () => {
+  /** The root `/api/media` anchors `target` to, with `outside` allowed: null exactly when the media policy denies it. */
+  const anchor = (target: string): Promise<string | null> => mediaAnchorRoot(target, null, access(outside))
+
+  it('stays within the realpath budget per decision on a warm cache with 5 profile roots, with the cold decisions', async () => {
     addProfiles(5)
     settle()
     const cases: [string, string | null][] = [
-      [join(hermesHome, 'profiles', 'p3', 'sessions', 'a.json'), 'denied state subdir'],
-      [join(hermesHome, 'profiles', 'p3', 'webui_state', 'logs', 'a.log'), 'denied state subdir'],
-      [join(hermesHome, 'profiles', 'p3', 'state.db'), 'denied state filename'],
-      [join(hermesHome, 'generated', 'a.png'), null],
-      [join(workspace, 'a.png'), null],
+      [join(hermesHome, 'profiles', 'p3', 'sessions', 'a.json'), null],
+      [join(hermesHome, 'profiles', 'p3', 'webui_state', 'logs', 'a.log'), null],
+      [join(hermesHome, 'profiles', 'p3', 'state.db'), null],
+      [join(hermesHome, 'generated', 'a.png'), hermesHome],
+      [join(workspace, 'a.png'), workspace],
     ]
-    const cold = cases.map(([target]) => deny(target))
-    expect(cold).toEqual(cases.map(([, reason]) => reason))
-    for (const [target, reason] of cases) {
+    const cold = await Promise.all(cases.map(([target]) => anchor(target)))
+    expect(cold).toEqual(cases.map(([, root]) => root))
+    for (const [target, root] of cases) {
       let decision: string | null = 'unset'
-      const used = realpathCalls(() => { decision = deny(target) })
-      expect(decision, target).toBe(reason)
-      expect(used, target).toBeLessThanOrEqual(12)
+      const used = await realpathCalls(async () => { decision = await anchor(target) })
+      expect(decision, target).toBe(root)
+      expect(used, target).toBeLessThanOrEqual(BUDGET)
     }
   })
 
-  it('sees a profile created after the roots were cached', () => {
+  it('sees a profile created after the roots were cached', async () => {
     addProfiles(2)
     settle()
     const target = join(hermesHome, 'profiles', 'fresh', 'sessions', 'a.json')
-    expect(deny(target)).toBeNull()
-    expect(deny(target)).toBeNull()
+    expect(await anchor(target)).toBe(hermesHome)
+    expect(await anchor(target)).toBe(hermesHome)
     mkdirSync(join(hermesHome, 'profiles', 'fresh'))
-    expect(deny(target)).toBe('denied state subdir')
+    expect(await anchor(target)).toBeNull()
   })
 
-  it('sees a deny directory that was missing when cached and arrives as a symlink elsewhere', () => {
+  it('sees a deny directory that was missing when cached and arrives as a symlink elsewhere', async () => {
     settle()
     const target = join(outside, 'a.bak')
-    expect(deny(target)).toBeNull()
-    expect(deny(target)).toBeNull()
+    expect(await anchor(target)).toBe(outside)
+    expect(await anchor(target)).toBe(outside)
     symlinkSync(outside, join(hermesHome, 'backups'))
-    expect(deny(target)).toBe('denied state subdir')
+    expect(await anchor(target)).toBeNull()
   })
 
-  it('follows a deny directory through a symlink chain retargeted outside the home', () => {
+  it('follows a deny directory through a symlink chain retargeted outside the home', async () => {
     const [first, second] = [join(outside, 'first'), join(outside, 'second')]
     for (const dir of [first, second]) mkdirSync(dir)
     const link = join(base, 'link')
@@ -103,23 +112,21 @@ describe('/api/media realpath cost (TAL-1696)', () => {
     symlinkSync(link, join(hermesHome, 'backups'))
     settle()
     settle(outside)
-    expect(deny(join(first, 'a.bak'))).toBe('denied state subdir')
-    expect(deny(join(second, 'a.bak'))).toBeNull()
+    expect(await anchor(join(first, 'a.bak'))).toBeNull()
+    expect(await anchor(join(second, 'a.bak'))).toBe(outside)
     rmSync(link)
     symlinkSync(second, link)
-    expect(deny(join(second, 'a.bak'))).toBe('denied state subdir')
-    expect(deny(join(first, 'a.bak'))).toBeNull()
+    expect(await anchor(join(second, 'a.bak'))).toBeNull()
+    expect(await anchor(join(first, 'a.bak'))).toBe(outside)
   })
 
-  it('resolves a symlinked webui_state and its deny directories', () => {
+  it('resolves a symlinked webui_state and its deny directories', async () => {
     const redirected = join(outside, 'state')
     mkdirSync(join(redirected, 'sessions'), { recursive: true })
     symlinkSync(redirected, join(hermesHome, 'webui_state'))
-    expect(deny(join(redirected, 'sessions', 'a.json'))).toBe('denied state subdir')
-    expect(deny(join(redirected, 'a.png'))).toBeNull()
+    expect(await anchor(join(redirected, 'sessions', 'a.json'))).toBeNull()
+    expect(await anchor(join(redirected, 'a.png'))).toBe(outside)
   })
-
-  const access = (): MediaAccessDeps => ({ home, hermesHome, extraRoots: '', activeWorkspace: () => workspace, policy, caller: null })
 
   const assistantSession = (refs: string[]): Session => ({
     session_id: 'session',

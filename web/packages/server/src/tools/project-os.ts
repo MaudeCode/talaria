@@ -9,7 +9,7 @@ import type { Dict } from '../config/agent-config.js'
 import { statSignatureAsync } from '../fs/stat.js'
 import { readFileContentAsync, type FileContent } from '../workspace/fs.js'
 import { expandHome, resolvePathLikePythonAsync } from '../workspace/paths.js'
-import { str } from '../util.js'
+import { isDict, str } from '../util.js'
 
 export interface ProjectOsDeps {
   localIo: boolean
@@ -32,7 +32,6 @@ const SUMMARY_MAX = 220
 
 /** Python `str(value or "").strip()`. */
 const text = (v: unknown): string => (v ? str(v) : '').trim()
-const isDict = (v: unknown): v is Dict => Boolean(v) && typeof v === 'object' && !Array.isArray(v)
 const isDir = async (path: string): Promise<boolean> => { try { return (await stat(path)).isDirectory() } catch { return false } }
 const exists = async (path: string): Promise<boolean> => { try { await access(path); return true } catch { return false } }
 /** A `readFileContent` payload, widened to the contract's loose file object. */

@@ -16,6 +16,7 @@ import { decodeText, FileTooLargeError, isBinary, readFileUpToAsync, rmtreeAncho
 import { str } from '../util.js'
 import { diffHunks, hunkTotals } from '../text/diff.js'
 import type { DiffHunk } from '@maudecode/talaria-web-contracts'
+import { truthy } from '../config.js'
 
 export const GIT_TIMEOUT_MS = 5_000
 export const GIT_REMOTE_TIMEOUT_MS = 60_000
@@ -342,7 +343,7 @@ export class GitRunner {
   }
 
   destructiveEnabled(): boolean {
-    return ['1', 'true', 'yes', 'on'].includes((this.deps.env[WORKSPACE_GIT_DESTRUCTIVE_ENV] ?? '').trim().toLowerCase())
+    return truthy(this.deps.env[WORKSPACE_GIT_DESTRUCTIVE_ENV])
   }
 
   private cleanEnv(extra?: Record<string, string>): Record<string, string> {
@@ -1647,9 +1648,4 @@ export function cleanGeneratedCommitMessage(message: unknown): string {
   }
   if ((text.startsWith('"') && text.endsWith('"')) || (text.startsWith("'") && text.endsWith("'"))) text = text.slice(1, -1).trim()
   return text
-}
-
-/** Ensure a git repository exists at `dir` (tests and the worktree helper). */
-export function ensureDir(dir: string): void {
-  mkdirSync(dir, { recursive: true })
 }

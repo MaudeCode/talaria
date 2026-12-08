@@ -4192,7 +4192,7 @@ describe('chat turns through the sidecar', () => {
       turns.deps.profileDeleting = original
     }
     expect((await json(await s.get(`/api/background/tasks?session_id=${sid}&kind=background_command`))).tasks).toEqual([])
-    const leftover = (await filterAsync([...(await s.deps.sessionStore.persistedIds())], async (id) => { try { return str((await s.deps.sessionStore.get(id, { metadataOnly: true })).title).startsWith('bg: doomed') } catch { return false } }))
+    const leftover = (await filterAsync([...(await s.deps.sessionStore.backend.ids())], async (id) => { try { return str((await s.deps.sessionStore.get(id, { metadataOnly: true })).title).startsWith('bg: doomed') } catch { return false } }))
     expect(leftover).toEqual([])
   })
 
@@ -4343,7 +4343,7 @@ describe('chat turns through the sidecar', () => {
     seeded.context_messages = [{ role: 'user', content: 'first question', timestamp: 100 }, { role: 'assistant', content: 'first answer', timestamp: 101 }]
     await s.deps.sessionStore.save(seeded)
     // The clone is deleted after the turn publishes its error frame, so each check waits for that cleanup.
-    const leftovers = async (): Promise<string[]> => (await filterAsync([...(await s.deps.sessionStore.persistedIds())], async (id) => { try { return str((await s.deps.sessionStore.get(id, { metadataOnly: true })).title).startsWith('btw: ') } catch { return false } }))
+    const leftovers = async (): Promise<string[]> => (await filterAsync([...(await s.deps.sessionStore.backend.ids())], async (id) => { try { return str((await s.deps.sessionStore.get(id, { metadataOnly: true })).title).startsWith('btw: ') } catch { return false } }))
     // A provider error: the Agent's failed result replays history plus the unanswered question, and the sidecar says `completed`.
     sidecar.respond('chat.start', (params) => ({
       ...completed([{ role: 'user', content: 'first question', timestamp: 100 }, { role: 'assistant', content: 'first answer', timestamp: 101 }, { role: 'user', content: str(params.user_message), timestamp: 200 }]),

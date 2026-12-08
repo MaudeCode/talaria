@@ -13,7 +13,7 @@ import { createServer, connect as netConnect } from 'node:net'
 import { request as httpRequest } from 'node:http'
 import { request as httpsRequest } from 'node:https'
 import { loadLauncherDotenv, loadStartupEnv, parseDotenv } from './dotenv.js'
-import { migrateLegacyWebEnv, resolveHermesHome } from '../config.js'
+import { migrateLegacyWebEnv, resolveHermesHome, truthy } from '../config.js'
 import { str } from '../util.js'
 import { STOP_GRACE_MS } from './supervise.js'
 
@@ -28,7 +28,6 @@ export interface CtlContext {
   now?: () => number
 }
 
-const truthy = (v: string | undefined): boolean => ['1', 'true', 'yes', 'on'].includes((v ?? '').trim().toLowerCase())
 const sleep = (ms: number): Promise<void> => new Promise((r) => { setTimeout(r, ms) })
 
 /** Every lsof/ss/launchctl/systemctl/ps probe is bounded: a hung tool reads as unavailable (`.error`), which each caller already treats conservatively. */
@@ -168,10 +167,15 @@ function warnUnverified(ctx: CtlContext, pid: number): number {
   return 1
 }
 
-function clearStalePid(p: CtlPaths, log: (line: string) => void): void {
-  if (!existsSync(p.pidFile)) return
+/** Removes the PID and state files of a server that is gone. */
+function removeRuntimeFiles(p: CtlPaths): void {
   rmSync(p.pidFile, { force: true })
   rmSync(p.stateFile, { force: true })
+}
+
+function clearStalePid(p: CtlPaths, log: (line: string) => void): void {
+  if (!existsSync(p.pidFile)) return
+  removeRuntimeFiles(p)
   log(`[ctl] Removed stale PID file: ${p.pidFile}`)
 }
 
@@ -183,35 +187,35 @@ export function probeTargetHost(host: string): string {
   return host.includes(':') ? `[${host}]` : host
 }
 
-function anyHttpAnswer(url: string): Promise<boolean> {
+/** One GET with an idle-socket timeout: its status and body text, or null when nothing answered. `verify` checks TLS certificates; `headersOnly` answers once the headers arrive. */
+export function httpGet(url: string, timeoutMs: number, { verify = false, headersOnly = false } = {}): Promise<{ status: number; body: string } | null> {
   return new Promise((resolve) => {
     const u = new URL(url)
-    const req = (u.protocol === 'https:' ? httpsRequest : httpRequest)(u, { method: 'GET', timeout: 2000, rejectUnauthorized: false }, (res) => { res.resume(); resolve(true) })
-    req.on('timeout', () => { req.destroy(); resolve(false) })
-    req.on('error', () => { resolve(false) })
+    const req = (u.protocol === 'https:' ? httpsRequest : httpRequest)(u, { method: 'GET', timeout: timeoutMs, rejectUnauthorized: verify }, (res) => {
+      if (headersOnly) { res.resume(); resolve({ status: res.statusCode ?? 0, body: '' }); return }
+      let body = ''
+      res.setEncoding('utf8')
+      res.on('data', (chunk: string) => { body += chunk })
+      res.on('end', () => { resolve({ status: res.statusCode ?? 0, body }) })
+      // A response cut off mid-body closes without 'end'.
+      res.on('close', () => { resolve(null) })
+    })
+    req.on('timeout', () => { req.destroy(); resolve(null) })
+    req.on('error', () => { resolve(null) })
     req.end()
   })
 }
 
 /** Python `_port_answers_http`: anything answering an HTTP(S) request on host:port is a responder. */
 export async function portAnswersHttp(host: string, port: number): Promise<boolean> {
-  for (const scheme of ['http', 'https']) if (await anyHttpAnswer(`${scheme}://${host}:${String(port)}/health`)) return true
+  for (const scheme of ['http', 'https']) if (await httpGet(`${scheme}://${host}:${String(port)}/health`, 2000, { headersOnly: true })) return true
   return false
 }
 
-function healthBody(url: string): Promise<Record<string, unknown> | null> {
-  return new Promise((resolve) => {
-    const u = new URL(url)
-    const req = (u.protocol === 'https:' ? httpsRequest : httpRequest)(u, { method: 'GET', timeout: 2000, rejectUnauthorized: false }, (res) => {
-      let body = ''
-      res.setEncoding('utf8')
-      res.on('data', (c: string) => { body += c })
-      res.on('end', () => { try { resolve(res.statusCode === 200 ? (JSON.parse(body) as Record<string, unknown>) : null) } catch { resolve(null) } })
-    })
-    req.on('timeout', () => { req.destroy(); resolve(null) })
-    req.on('error', () => { resolve(null) })
-    req.end()
-  })
+async function healthBody(url: string): Promise<Record<string, unknown> | null> {
+  const res = await httpGet(url, 2000)
+  if (res?.status !== 200) return null
+  try { return JSON.parse(res.body) as Record<string, unknown> } catch { return null }
 }
 
 export async function healthLine(host: string, port: number, tls: boolean): Promise<string> {
@@ -422,10 +426,10 @@ export async function startCmd(ctx: CtlContext, argv: string[]): Promise<number>
   let grace = Number.parseInt((ctx.env.TALARIA_WEB_START_GRACE ?? '').trim() || '3', 10)
   if (!Number.isFinite(grace) || grace <= 0) grace = 3
   let healthy = false
-  const failed = (): number => { ctx.warn(`[ctl] Talaria Web failed to stay running. Log: ${p.logFile}`); rmSync(p.pidFile, { force: true }); rmSync(p.stateFile, { force: true }); return 1 }
+  const failed = (): number => { ctx.warn(`[ctl] Talaria Web failed to stay running. Log: ${p.logFile}`); removeRuntimeFiles(p); return 1 }
   for (let step = 0; step < grace * 4; step += 1) {
     if (!isAlive(pid)) return failed()
-    if (await anyHttpAnswer(`http://${probeHost}:${String(port)}/health`) || await anyHttpAnswer(`https://${probeHost}:${String(port)}/health`)) { healthy = true; break }
+    if (await portAnswersHttp(probeHost, port)) { healthy = true; break }
     await sleep(250)
   }
   if (!isAlive(pid)) return failed()
@@ -464,7 +468,7 @@ export async function stopCmd(ctx: CtlContext): Promise<number> {
   if (pid === null) {
     ctx.log('[ctl] Talaria Web is stopped')
     await warnIfUnmanaged(ctx, p)
-    rmSync(p.pidFile, { force: true }); rmSync(p.stateFile, { force: true })
+    removeRuntimeFiles(p)
     return 0
   }
   const owned = isAlive(pid) ? isOwnedPid(p, ctx, pid) : false
@@ -475,14 +479,14 @@ export async function stopCmd(ctx: CtlContext): Promise<number> {
   // The supervisor kills its worker after its grace; leave it time to reap that worker and exit before killing the group.
   const deadline = Date.now() + STOP_GRACE_MS + 5_000
   for (;;) {
-    if (!isAlive(pid)) { rmSync(p.pidFile, { force: true }); rmSync(p.stateFile, { force: true }); ctx.log('[ctl] Stopped'); return 0 }
+    if (!isAlive(pid)) { removeRuntimeFiles(p); ctx.log('[ctl] Stopped'); return 0 }
     if (Date.now() >= deadline) break
     await sleep(100)
   }
   ctx.warn('[ctl] Process did not exit after SIGTERM; sending SIGKILL')
   // The daemon is its own process group (detached supervisor + worker): kill the group so the worker cannot keep the port.
   try { process.kill(-pid, 'SIGKILL') } catch { try { process.kill(pid, 'SIGKILL') } catch { /* gone */ } }
-  rmSync(p.pidFile, { force: true }); rmSync(p.stateFile, { force: true })
+  removeRuntimeFiles(p)
   return 0
 }
 

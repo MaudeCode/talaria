@@ -63,7 +63,7 @@ describe('session finalize (TAL-937)', () => {
     const { sidecar, server, session } = await setup()
     let finalizedAfterCommit = false
     sidecar.respond(task, async () => {
-      finalizedAfterCommit = await server.deps.sessionStore.wasDeleted(session.session_id)
+      finalizedAfterCommit = await server.deps.sessionStore.backend.tombstones.has(session.session_id)
         && await server.deps.sessionStore.load(session.session_id) === null
       return { messages: [] }
     })

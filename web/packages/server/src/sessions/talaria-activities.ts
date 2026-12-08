@@ -2,8 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { TalariaActivitySchema, type TalariaActivity } from '@maudecode/talaria-web-contracts'
 import type { Session } from './session.js'
-import { isDict } from './merge.js'
-import { str } from '../util.js'
+import { isDict, oneLine, str } from '../util.js'
 
 /**
  * Producer inventory: decisions/proposals use sendTalariaMessage; session tools use peerAgentActivity.
@@ -18,7 +17,7 @@ import { str } from '../util.js'
 
 /** Extends background_updates' admission receipts with provenance for any Talaria producer. */
 export function talariaActivity(kind: string, summary: string, target?: TalariaActivity['target']): TalariaActivity {
-  return { version: 1, origin: 'talaria', id: randomUUID(), kind, summary: summary.replace(/\s+/g, ' ').trim(), ...(target ? { target } : {}) }
+  return { version: 1, origin: 'talaria', id: randomUUID(), kind, summary: oneLine(summary), ...(target ? { target } : {}) }
 }
 
 export function recordTalariaActivity(session: Session, identity: string, activity: TalariaActivity): void {
@@ -28,7 +27,7 @@ export function recordTalariaActivity(session: Session, identity: string, activi
 
 /** Tool transport is Talaria; authorship remains the caller's. Names come from the authorized session. */
 export function peerAgentActivity(caller: Pick<Session, 'session_id' | 'title'>, message: string): TalariaActivity {
-  const name = caller.title.replace(/\s+/g, ' ').trim() || 'Agent'
+  const name = oneLine(caller.title) || 'Agent'
   return { ...talariaActivity('peer_message', `Message from ${name}`, { kind: 'session', id: caller.session_id, path: `/session/${encodeURIComponent(caller.session_id)}` }), origin: 'peer_agent', sender: { session_id: caller.session_id, name }, details: message }
 }
 

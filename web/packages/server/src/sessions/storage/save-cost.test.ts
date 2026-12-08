@@ -124,7 +124,7 @@ it('defers loaded message fingerprints until saving and detects nested in-place 
     expect(write.mock.calls[1]?.[1].messages).toEqual({ kind: 'unchanged' })
     expect(stringify.mock.calls.filter(([value]) => (value as { role?: unknown } | null)?.role)).toHaveLength(2)
     stringify.mockRestore()
-    expect(await store.readMessages(session.session_id, { start: 0, end: Infinity })).toEqual(loaded.messages)
+    expect(await store.backend.readMessages(session.session_id, { start: 0, end: Infinity })).toEqual(loaded.messages)
   } finally { vi.restoreAllMocks(); await server.close() }
 })
 
@@ -152,6 +152,6 @@ it('retries a load if an atomic replacement changes the revision after reading',
     expect(reads.mock.calls.filter(([file]) => file === path)).toHaveLength(2)
     expect(loaded.title).toBe('replacement')
     expect(loaded.messages).toEqual(messages)
-    expect(loaded.sidecarLoadedSignature).toBe(await store.revision(session.session_id))
+    expect(loaded.sidecarLoadedSignature).toBe(await store.backend.revision(session.session_id))
   } finally { vi.restoreAllMocks(); await server.close() }
 })

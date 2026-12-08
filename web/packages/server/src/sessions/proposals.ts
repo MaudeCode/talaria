@@ -4,7 +4,7 @@
  * route that owns its kind. One document per proposal in the `proposals` namespace holds the validated payload and what
  * the owner reviewed. The server decides the summary, diff, field list, risk notes, actions, status and outcome.
  */
-import { createHash, randomBytes } from 'node:crypto'
+import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import {
   PROPOSAL_KINDS, ProposalIdSchema,
@@ -13,13 +13,14 @@ import {
 import type { z } from 'zod'
 import type { AppDeps } from '../http/context.js'
 import type { DocumentBackend } from './storage/backend.js'
-import { updateDocument } from './storage/document.js'
+import { sessionDocumentStore, type SessionDocumentStore } from './storage/document.js'
 import { HttpFailure } from './service.js'
 import { AGENT_PROMPT_DEFAULT_TIMEOUT_SECONDS } from './pending.js'
 import { sendTalariaMessage } from './admission.js'
 import { agentApprovals, compressionPrepareAhead, maxTokensStatus } from '../config/agent-config.js'
 import { loadEnvFile } from '../providers/env-file.js'
 import { MASK, MCP_HOST_BOUND_KEYS } from '../tools/mcp.js'
+import { oneLine } from '../util.js'
 
 const NAMESPACE = 'proposals'
 const LIMITS = { name: 64, text: 2000, title: 200, prompt: 20_000, list: 50, sources: 20 } as const
@@ -45,7 +46,6 @@ export type ProposalApply = (proposal: StoredProposal) => Promise<string>
 const refuse = (status: number, condition: string, message: string): HttpFailure => new HttpFailure(status, message, { code: condition })
 const notFound = (id: string) => refuse(404, 'proposal_unknown', `no proposal ${id}`)
 const invalid = (message: string) => refuse(400, 'payload_invalid', message)
-const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim()
 
 function text(value: unknown, field: string, limit: number = LIMITS.text, required = true): string {
   if (value !== undefined && value !== null && typeof value !== 'string') throw invalid(`${field} must be a string`)
@@ -146,16 +146,14 @@ export function decisionMessage(proposal: Pick<StoredProposal, 'proposal_id' | '
 }
 
 export class Proposals {
-  constructor(private readonly documents: DocumentBackend, private readonly deps: () => AppDeps, private readonly now: () => number) {}
+  private readonly docs: SessionDocumentStore<StoredProposal>
+  constructor(documents: DocumentBackend, private readonly deps: () => AppDeps, private readonly now: () => number) {
+    this.docs = sessionDocumentStore<StoredProposal>(documents, { namespace: NAMESPACE, prefix: 'pr_', bytes: 4, validId: (id) => ProposalIdSchema.safeParse(id).success })
+  }
 
   private profileName(profile: string | null | undefined): string {
     const name = profile || 'default'
     return this.deps().isRootProfile(name) ? 'default' : name
-  }
-
-  private async load(id: string): Promise<StoredProposal | null> {
-    if (!ProposalIdSchema.safeParse(id).success) return null
-    try { return ((await this.documents.get(NAMESPACE, id))?.value as StoredProposal | undefined) ?? null } catch { return null }
   }
 
   /** A proposal the current request may see: the request's profile, and a session its person may see. */
@@ -178,13 +176,10 @@ export class Proposals {
 
   /** Change one proposal under its document lock; `edit` throws to refuse and write nothing. Every change emits `proposal`. */
   private async edit(id: string, edit: (proposal: StoredProposal) => void): Promise<StoredProposal> {
-    const proposal = await updateDocument(this.documents, NAMESPACE, id, (raw) => {
-      const stored = structuredClone(raw) as StoredProposal | null
-      if (!stored) throw notFound(id)
+    const { doc: proposal } = await this.docs.update(id, (stored) => {
       edit(stored)
       stored.updated_at = this.now()
-      return { value: stored, result: stored }
-    })
+    }, () => notFound(id))
     this.changed(proposal)
     return proposal
   }
@@ -195,9 +190,7 @@ export class Proposals {
 
   /** A deleted session takes its proposals with it. */
   async deleteForSession(sid: string): Promise<void> {
-    for (const { key } of await this.documents.list(NAMESPACE)) {
-      if ((await this.load(key))?.session_id === sid) await this.documents.delete(NAMESPACE, key)
-    }
+    await this.docs.deleteForSession(sid)
   }
 
   // ── agent tools ─────────────────────────────────────────────────────────
@@ -209,24 +202,21 @@ export class Proposals {
     const profile = this.profileName(caller.profile)
     const home = this.deps().profileHome(profile)
     const { payload, presentation } = await this.present(kind, params.payload, home)
-    const newId = (): string => `pr_${randomBytes(4).toString('hex')}`
-    let id = newId()
-    while (await this.documents.get(NAMESPACE, id)) id = newId()
     const at = this.now()
     const timeout = params.timeout_seconds ?? AGENT_PROMPT_DEFAULT_TIMEOUT_SECONDS
-    const proposal = {
+    const proposal = await this.docs.create((id) => ({
       proposal_id: id, session_id: caller.session_id, profile, kind, payload, ...presentation,
       payload_hash: payloadHash(kind, payload, presentation.review), status: 'pending', outcome: { text: null, error: null },
       created_at: at, updated_at: at, expires_at: timeout > 0 ? at + timeout : null, decided_at: null,
-    } as StoredProposal
-    await this.documents.put(NAMESPACE, id, proposal, null)
+    }) as StoredProposal)
     this.changed(proposal)
+    const id = proposal.proposal_id
     return { proposal_id: id, status: 'pending', url: `/session/${encodeURIComponent(caller.session_id)}`, kind, summary: proposal.summary }
   }
 
   /** `proposal_read`: the caller's own proposal with its status and outcome. */
   async read(caller: ProposalCaller, id: string): Promise<Proposal> {
-    const proposal = await this.load(id)
+    const proposal = await this.docs.load(id)
     if (!proposal || proposal.session_id !== caller.session_id || proposal.profile !== this.profileName(caller.profile)) throw notFound(id)
     return this.view(proposal, false)
   }
@@ -331,14 +321,14 @@ export class Proposals {
   // ── routes ──────────────────────────────────────────────────────────────
 
   async get(id: string, owner: boolean): Promise<Proposal> {
-    const proposal = await this.load(id)
+    const proposal = await this.docs.load(id)
     if (!proposal || !(await this.visible(proposal))) throw notFound(id)
     return this.view(proposal, owner)
   }
 
   /** The visible proposal, or 404; then 403 for anyone but the owner. */
   private async decidable(id: string, owner: boolean): Promise<void> {
-    if (!(await this.visible(await this.load(id)))) throw notFound(id)
+    if (!(await this.visible(await this.docs.load(id)))) throw notFound(id)
     if (!owner) throw refuse(403, 'not_owner', 'Only the server owner can approve or reject a proposal.')
   }
 

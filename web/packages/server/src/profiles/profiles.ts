@@ -7,7 +7,7 @@
 import { closeSync, existsSync, fstatSync, lstatSync, readdirSync, readSync, realpathSync, statSync } from 'node:fs'
 import type { DocumentBackend } from '../sessions/storage/backend.js'
 import { updateDocument } from '../sessions/storage/document.js'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 import { SidecarError, type SidecarLike } from '../sidecar/client.js'
 import { PROFILE_CREATE_WARNING_CHARS, PROFILE_CREATE_WARNINGS_MAX, PROFILE_DESCRIPTION_MAX, PROFILE_DISPLAY_NAME_MAX, PROFILE_ID_RE, ProfileInheritedSchema, RPC_ERROR_CODES, type ProfileInherited } from '@maudecode/talaria-web-contracts'
 import { redactSensitive } from '../redact.js'
@@ -15,7 +15,7 @@ import type { AgentConfig, Dict } from '../config/agent-config.js'
 import { dict, modelSection, parseProviderQualifiedModel, providerIdentity } from '../config/agent-config.js'
 import { writeProfileEnv } from '../providers/env-file.js'
 import { providerEnvVar, type ModelsCatalog } from '../providers/catalog.js'
-import { str } from '../util.js'
+import { oneLine, str } from '../util.js'
 import { isWithin, resolvePathLikePython } from '../workspace/paths.js'
 import { openAnchoredFd } from '../workspace/fs.js'
 
@@ -50,7 +50,7 @@ function withAvatarUrl(row: Dict): Dict {
 
 /** TAL-2656: a create's warnings as the client shows them: redacted, one line each, at most the contract's count and length. */
 function boundedWarnings(warnings: string[]): string[] {
-  return warnings.map((w) => redactSensitive(w).replace(/\s+/g, ' ').trim()).filter(Boolean).slice(0, PROFILE_CREATE_WARNINGS_MAX)
+  return warnings.map((w) => oneLine(redactSensitive(w))).filter(Boolean).slice(0, PROFILE_CREATE_WARNINGS_MAX)
     .map((w) => w.length > PROFILE_CREATE_WARNING_CHARS ? `${w.slice(0, PROFILE_CREATE_WARNING_CHARS - 1)}…` : w)
 }
 
@@ -630,6 +630,5 @@ export function selectionExists(catalog: ModelsCatalog, model: string | null, pr
   }))
 }
 
-export const resolveHome = (base: string, name: string): string => (name === 'default' ? base : resolve(base, 'profiles', name))
 export type { Dict }
 export { dict }

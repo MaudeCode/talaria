@@ -4394,8 +4394,8 @@ describe('session draft deletion (TAL-1073)', () => {
     writeDraftFile('tal1073-unlisted', 'unlisted text')
     // Simulate EACCES on the session directory: the lenient listing reads as empty and the owner lookup throws.
     const store = s.deps.sessionStore
-    vi.spyOn(store, 'persistedIds').mockResolvedValue(new Set<string>())
-    vi.spyOn(store, 'exists').mockRejectedValue(Object.assign(new Error('synthetic EACCES'), { code: 'EACCES' }))
+    vi.spyOn(store.backend, 'ids').mockResolvedValue(new Set<string>())
+    vi.spyOn(store.backend, 'exists').mockRejectedValue(Object.assign(new Error('synthetic EACCES'), { code: 'EACCES' }))
     expect(await call('/api/sessions/cleanup_zero_message')).toEqual([500, { error: 'Failed to delete session data' }])
     expect([existsSync(join(dir, 'tal1073-unlisted.json')), draftText('tal1073-unlisted')]).toEqual([true, 'unlisted text'])
   })
@@ -4736,10 +4736,10 @@ describe('import scrubbing and ephemeral projection', () => {
   })
 
   it('a non-list tool_calls answers 400 and creates nothing', async () => {
-    const before = (await s.deps.sessionStore.persistedIds()).size
+    const before = (await s.deps.sessionStore.backend.ids()).size
     const res = await post(s, '/api/session/import', { messages: [{ role: 'user', content: 'hi' }], tool_calls: { name: 'not a list' } })
     expect(res.status).toBe(400)
-    expect((await s.deps.sessionStore.persistedIds()).size).toBe(before)
+    expect((await s.deps.sessionStore.backend.ids()).size).toBe(before)
   })
 
   it('a btw turn ends with only role and content per message', async () => {

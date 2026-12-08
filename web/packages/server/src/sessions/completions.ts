@@ -13,9 +13,9 @@ import type { SidecarLike } from '../sidecar/client.js'
 import type { SessionChannels, StreamRegistry } from './streams.js'
 import { SessionNotFound, type SessionStore } from './store.js'
 import type { Session } from './session.js'
-import { str } from '../util.js'
+import { isDict, str } from '../util.js'
 import { expandDotenv, parseDotenv } from '../cli/dotenv.js'
-import { isDict, messageText } from './merge.js'
+import { messageText } from './merge.js'
 import { batchUpdate, recordBackgroundUpdate, completionAccepted, type BackgroundUpdate } from './background-updates.js'
 import type { BackgroundActivity } from './background-tasks.js'
 import { backgroundEventKind, SPOKEN_BACKGROUND_COMMAND } from './background-events.js'
@@ -558,7 +558,7 @@ export class CompletionDrain {
 
   /** A session whose file is gone was deleted; any other load failure keeps its wakeups. */
   private async deleted(sid: string, error: unknown): Promise<boolean> {
-    return error instanceof SessionNotFound && !await this.deps.store.exists(sid)
+    return error instanceof SessionNotFound && !await this.deps.store.backend.exists(sid)
   }
 
   /** Admitted or settled wakeups (every one, with none given) leave the held file. */

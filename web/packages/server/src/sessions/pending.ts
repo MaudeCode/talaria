@@ -6,7 +6,7 @@
  */
 import { createHash, randomUUID } from 'node:crypto'
 import type { SessionEventBus } from './events.js'
-import { str } from '../util.js'
+import { oneLine, str } from '../util.js'
 import { displaySetting } from './display-settings.js'
 import { ApprovalChoiceSchema, type ApprovalExplanation, type ApprovalScope, type ClarifyAnswers, type ClarifyStep, type PromptWithdrawal, type VaultPrompt, type VaultPromptField } from '@maudecode/talaria-web-contracts'
 
@@ -532,19 +532,6 @@ export class PendingPrompts {
   }
 }
 
-export function nextPendingItem(sub: PendingSubscriber, timeoutMs: number): Promise<Record<string, unknown> | null> {
-  const ready = sub.queue.shift()
-  if (ready) return Promise.resolve(ready)
-  return new Promise((resolve) => {
-    const timer = setTimeout(() => { sub.wake = null; resolve(null) }, timeoutMs)
-    sub.wake = () => {
-      clearTimeout(timer)
-      sub.wake = null
-      resolve(sub.queue.shift() ?? null)
-    }
-  })
-}
-
 /** Stable for one approval or question across snapshots and restarts; the digest carries nothing the prompt says. */
 export function promptHeadId(sid: string, promptId: string): string {
   return createHash('sha256').update(`${sid}\0${promptId}`, 'utf8').digest('base64url').slice(0, 22)
@@ -611,6 +598,6 @@ export const APPROVAL_ACTION_TEXT_LIMIT = 80
  */
 export function approvalActionText(entry: Record<string, unknown>): string | undefined {
   if (!approvalAllows(entry, 'once')) return undefined
-  const text = [entry.command, entry.description].map((value) => typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : '').find(Boolean)
+  const text = [entry.command, entry.description].map((value) => typeof value === 'string' ? oneLine(value) : '').find(Boolean)
   return text && Array.from(text).length <= APPROVAL_ACTION_TEXT_LIMIT ? text : undefined
 }

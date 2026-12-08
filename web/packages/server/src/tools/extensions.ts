@@ -11,8 +11,8 @@ import { readDocument } from '../sessions/storage/document.js'
 import { readZip } from '../workspace/unzip.js'
 import { readAll } from '../workspace/media.js'
 import { signatureOf, statSignatureAsync, weakEtag } from '../fs/stat.js'
-import { isDict, type Dict } from '../config/agent-config.js'
-import { containsQuery, str } from '../util.js'
+import { type Dict } from '../config/agent-config.js'
+import { containsQuery, isDict, str } from '../util.js'
 import { SKIN_TOKEN_NAMES, SKIN_VALUE_RE, type ExtensionRegistryEntry } from '@maudecode/talaria-web-contracts'
 
 export class ExtensionError extends Error {

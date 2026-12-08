@@ -178,7 +178,7 @@ export class CliSessionSource {
     let persisted: Set<string> | null = null
     let indexed: Map<string, Dict> | null = null
     return async (sid) => {
-      persisted ??= (await store.persistedIds())
+      persisted ??= (await store.backend.ids())
       if (!persisted.has(sid)) return undefined
       if (indexed === null) {
         let entries: Dict[] = []
@@ -217,7 +217,7 @@ export class CliSessionSource {
       return jobId === null ? null : cronNames.get(jobId) ?? null
     }
     const sidecarMeta = this.sidecarMetaLookup()
-    const tombstone = (await this.deps.store.loadDeletedTombstone())
+    const tombstone = (await this.deps.store.backend.tombstones.all())
     const out: Dict[] = []
     const seen = new Set<string>()
     // Memoised per scan (Python `_cron_pid` / `_webhook_pid`): one projects.json read per kind, not per row.
@@ -258,7 +258,7 @@ export class CliSessionSource {
     for (const row of sourceFilter === null ? interactive : interactive.slice(0, interactiveLimit)) {
       const sid = str(row.id)
       const source = str(row.source) || 'cli'
-      if (source === 'webui' && tombstone.has(sid) && !await this.deps.store.exists(sid)) continue
+      if (source === 'webui' && tombstone.has(sid) && !await this.deps.store.backend.exists(sid)) continue
       out.push(await toRow(row, source, `${source.charAt(0).toUpperCase()}${source.slice(1)} Session`))
       seen.add(sid)
     }

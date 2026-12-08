@@ -1,7 +1,8 @@
 import { DiagramKindSchema, type TranscriptDiagramPreview } from '@maudecode/talaria-web-contracts'
 import { fromMarkdown } from 'mdast-util-from-markdown'
 import type { Nodes } from 'mdast'
-import { isDict, messageText } from './merge.js'
+import { messageText } from './merge.js'
+import { isDict } from '../util.js'
 
 type DiagramProjector = (text: string) => TranscriptDiagramPreview[]
 

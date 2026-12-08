@@ -300,7 +300,7 @@ describe('chats a confirmed Web update interrupted continue once Web is back (TA
   async function interruptForUpdate(server: TestServer, streamIds: string[], target = running(server)): Promise<void> {
     const runs = await updateDeps(server).continuationRuns!(streamIds)
     expect(await server.deps.turns.interrupt(streamIds, 5_000)).toMatchObject({ unresolved: [] })
-    writeContinuation(server.deps.config.stateDir, { update_id: 'update-1', target_revision: target, target_version: '2.0.0', runs })
+    writeContinuation(server.deps.config.stateDir, { update_id: 'update-1', target_revision: target, runs })
   }
   const continuations = (sidecar: FakeSidecar): string[] => sidecar.calls.filter((c) => c.method === 'chat.start' && (c.params as { user_message?: string }).user_message === 'Continue where you left off.').map((c) => String((c.params as { session_id?: string }).session_id))
   const recorded = (server: TestServer): boolean => { try { readFileSync(join(server.deps.config.stateDir, 'update-continuation.json')); return true } catch { return false } }
@@ -412,7 +412,7 @@ describe('chats a confirmed Web update interrupted continue once Web is back (TA
       release()
       await expect.poll(async () => (await server.deps.sessionStore.get(sid)).active_stream_id).toBeNull()
       expect(await server.deps.turns.interrupt([streamId], 5_000)).toMatchObject({ unresolved: [] })
-      writeContinuation(server.deps.config.stateDir, { update_id: 'update-1', target_revision: running(server), target_version: '2.0.0', runs })
+      writeContinuation(server.deps.config.stateDir, { update_id: 'update-1', target_revision: running(server), runs })
       await server.deps.updates.resumeContinuations()
       expect([...server.deps.registry.activeRuns.keys()]).toEqual([])
       expect(recorded(server)).toBe(false)
@@ -455,7 +455,7 @@ describe('chats a shutdown interrupted continue on the next start when the owner
     const { sid, streamId } = await startTurn(server, 'hello')
     await server.deps.settings.save({ continue_interrupted_chats: true })
     // An Update anyway entry for another release is already waiting; the drain adds to it.
-    writeContinuation(server.state, { update_id: 'update-1', target_revision: 'f'.repeat(40), target_version: '2.0.0', runs: [{ session_id: 'other', profile: null, stream_id: 'other-stream' }] })
+    writeContinuation(server.state, { update_id: 'update-1', target_revision: 'f'.repeat(40), runs: [{ session_id: 'other', profile: null, stream_id: 'other-stream' }] })
     await server.running.close()
     first.release()
     expect(record(server.state)?.runs).toEqual([{ session_id: 'other', profile: null, stream_id: 'other-stream' }, { session_id: sid, profile: null, stream_id: streamId, restart: true }])

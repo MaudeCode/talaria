@@ -1,10 +1,9 @@
-import { str } from '../util.js'
+import { isDict, str } from '../util.js'
 /** Bounded transcript windows for display payloads (Python `api/message_window.py` and `_parse_msg_limit`). */
 import { isEmptyPartialActivityMessage, type Message } from './session.js'
 
 export const MAX_MSG_LIMIT = 500
 
-const isDict = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === 'object' && !Array.isArray(v)
 
 export function parseMsgLimit(raw: string | null | undefined): number | null {
   if (!raw) return null
