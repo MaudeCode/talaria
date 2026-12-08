@@ -162,7 +162,7 @@ class RoutingTests(unittest.TestCase):
             (["contracts/fixtures/feedback-report.json"], FIXTURE_SUITES | {"relay"}),
             (["contracts/fixtures/feedback-report-agent.json"], FIXTURE_SUITES | {"relay"}),
             (["contracts/fixtures/notification-alerts.json"], {"web_server", "relay"}),
-            (["contracts/fixtures/relay-pairing.json"], {"relay"}),
+            (["contracts/fixtures/relay-pairing.json"], {"relay", "contracts"}),
             (["contracts/fixtures/relay-waiting-badge-push.json"], {"relay"}),
             (["contracts/fixtures/relay-waiting-badge-snapshot.json"], {"relay", "contracts"}),
             (["contracts/fixtures/relay-approval-alert.json"], {"relay", "web_server", "contracts"}),
@@ -579,7 +579,7 @@ final class MathTests: XCTestCase {
 
 
 CONTRACT_PROOF = ["TalariaKitTests/APIClientSessionListTests/testLiveUpstreamContractResponsesDecodeWhenSupplied",
-                  "TalariaKitTests/SharedContractTests"]
+                  "TalariaKitTests/ContractFixtureDecodeTests", "TalariaKitTests/SharedContractTests"]
 
 
 class RealDiffTests(unittest.TestCase):
