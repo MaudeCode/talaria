@@ -217,10 +217,7 @@ final class ChatStreamCoordinatorTests: APIClientTestCase {
     func testForegroundReconnectActiveStreamReloadsAndRestartsWithoutReplay() async throws {
         let streamClient = CoordinatorSpySSEStreamingClient()
         let delegate = CoordinatorDelegateSpy()
-        let coordinator = makeCoordinator(streamClient: streamClient, delegate: delegate) { request in
-            XCTAssertEqual(request.url?.path, "/api/chat/stream/status")
-            return apiTestJSONResponse(#"{"active": true, "stream_id": "stream-123"}"#, for: request)
-        }
+        let coordinator = makeCoordinator(streamClient: streamClient, delegate: delegate, handler: expectRequest(path: "/api/chat/stream/status", reply: #"{"active": true, "stream_id": "stream-123"}"#))
 
         coordinator.start(streamID: "stream-123")
         coordinator.suspendActiveStreamConnection()
@@ -239,10 +236,7 @@ final class ChatStreamCoordinatorTests: APIClientTestCase {
     func testForegroundReconnectActiveStreamDoesNotRestartAfterReplacementDuringLoad() async throws {
         let streamClient = CoordinatorSpySSEStreamingClient()
         let delegate = CoordinatorDelegateSpy()
-        let coordinator = makeCoordinator(streamClient: streamClient, delegate: delegate) { request in
-            XCTAssertEqual(request.url?.path, "/api/chat/stream/status")
-            return apiTestJSONResponse(#"{"active": true, "stream_id": "stream-123"}"#, for: request)
-        }
+        let coordinator = makeCoordinator(streamClient: streamClient, delegate: delegate, handler: expectRequest(path: "/api/chat/stream/status", reply: #"{"active": true, "stream_id": "stream-123"}"#))
         delegate.onLoadMessages = {
             coordinator.start(streamID: "stream-new")
         }

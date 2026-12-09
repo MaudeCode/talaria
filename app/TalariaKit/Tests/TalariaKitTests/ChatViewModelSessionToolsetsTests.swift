@@ -25,15 +25,11 @@ final class ChatViewModelSessionToolsetsTests: APIClientTestCase {
     }
 
     func testCatalogRequestPreservesProfileDefaults() async throws {
-        let client = makeClient { request in
-            XCTAssertEqual(request.url?.path, "/api/toolsets")
-            XCTAssertEqual(request.httpMethod, "POST")
-            let body = try apiTestJSONBody(from: request)
+        let client = makeClient(handler: expectRequest(method: "POST", path: "/api/toolsets", body: { body in
             XCTAssertEqual(body["session_id"] as? String, "session-abc")
             XCTAssertTrue(body["toolsets"] is NSNull)
             XCTAssertEqual(body["q"] as? String, " files ")
-            return apiTestJSONResponse(#"{"toolsets":[{"name":"todo","available":false,"selected":false,"unavailable_reason":"disabled"}],"selected_toolsets":["file"],"using_defaults":true}"#, for: request)
-        }
+        }, reply: #"{"toolsets":[{"name":"todo","available":false,"selected":false,"unavailable_reason":"disabled"}],"selected_toolsets":["file"],"using_defaults":true}"#))
         let response = try await client.fetchToolsetsCatalog(sessionID: "session-abc", toolsets: nil, query: " files ")
         let catalog = try XCTUnwrap(response)
         XCTAssertEqual(catalog.toolsets.first?.available, false)

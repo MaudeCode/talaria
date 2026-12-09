@@ -9,15 +9,12 @@ import UniformTypeIdentifiers
 extension ChatViewModelSendTests {
     func testLiveStreamEventsUpdateTranscriptBeforeCompletion() async throws {
         let streamClient = SpySSEStreamingClient()
-        let viewModel = try makeViewModel(streamClient: streamClient) { request in
-            XCTAssertEqual(request.url?.path, "/api/chat/start")
-            return apiTestJSONResponse("""
+        let viewModel = try makeViewModel(streamClient: streamClient, handler: expectRequest(path: "/api/chat/start", reply: """
             {
               "session_id": "session-abc",
               "stream_id": "stream-123"
             }
-            """, for: request)
-        }
+            """))
 
         let didStart = await viewModel.sendMessage("Keep working")
         XCTAssertTrue(didStart)
@@ -68,12 +65,9 @@ extension ChatViewModelSendTests {
     @MainActor
     func testSameNameToolsSettleByServerIDWhenTheyFinishOutOfOrder() async throws {
         let streamClient = SpySSEStreamingClient()
-        let viewModel = try makeViewModel(streamClient: streamClient) { request in
-            XCTAssertEqual(request.url?.path, "/api/chat/start")
-            return apiTestJSONResponse("""
+        let viewModel = try makeViewModel(streamClient: streamClient, handler: expectRequest(path: "/api/chat/start", reply: """
             {"session_id":"session-abc","stream_id":"stream-123"}
-            """, for: request)
-        }
+            """))
 
         let didStart = await viewModel.sendMessage("Run both")
         XCTAssertTrue(didStart)
@@ -122,15 +116,12 @@ extension ChatViewModelSendTests {
 
     func testReasoningAndToolEventsAnchorToStableAssistantTurnBeforeFirstToken() async throws {
         let streamClient = SpySSEStreamingClient()
-        let viewModel = try makeViewModel(streamClient: streamClient) { request in
-            XCTAssertEqual(request.url?.path, "/api/chat/start")
-            return apiTestJSONResponse("""
+        let viewModel = try makeViewModel(streamClient: streamClient, handler: expectRequest(path: "/api/chat/start", reply: """
             {
               "session_id": "session-abc",
               "stream_id": "stream-123"
             }
-            """, for: request)
-        }
+            """))
 
         let didStart = await viewModel.sendMessage("Use tools before answering")
         XCTAssertTrue(didStart)
@@ -237,15 +228,12 @@ extension ChatViewModelSendTests {
     @MainActor
     func testDisplayedTranscriptMessagesMemoMatchesPureMappingAcrossAppendsAndEdits() async throws {
         let streamClient = SpySSEStreamingClient()
-        let viewModel = try makeViewModel(streamClient: streamClient) { request in
-            XCTAssertEqual(request.url?.path, "/api/chat/start")
-            return apiTestJSONResponse("""
+        let viewModel = try makeViewModel(streamClient: streamClient, handler: expectRequest(path: "/api/chat/start", reply: """
             {
               "session_id": "session-abc",
               "stream_id": "stream-123"
             }
-            """, for: request)
-        }
+            """))
 
         func assertMemoMatchesPureMapping(_ message: String, line: UInt = #line) {
             XCTAssertEqual(
@@ -282,15 +270,12 @@ extension ChatViewModelSendTests {
     @MainActor
     func testInterimAssistantEventUpdatesTranscriptBeforeCompletion() async throws {
         let streamClient = SpySSEStreamingClient()
-        let viewModel = try makeViewModel(streamClient: streamClient) { request in
-            XCTAssertEqual(request.url?.path, "/api/chat/start")
-            return apiTestJSONResponse("""
+        let viewModel = try makeViewModel(streamClient: streamClient, handler: expectRequest(path: "/api/chat/start", reply: """
             {
               "session_id": "session-abc",
               "stream_id": "stream-123"
             }
-            """, for: request)
-        }
+            """))
 
         let didStart = await viewModel.sendMessage("Use the project skill")
         XCTAssertTrue(didStart)
@@ -524,10 +509,7 @@ extension ChatViewModelSendTests {
         let server = URL(string: "https://tal1050-navigation.test")!
         let originalStream = SpySSEStreamingClient()
         originalStream.automaticallyFlushPendingStreamingContent = false
-        let original = try makeViewModel(streamClient: originalStream, server: server) { request in
-            XCTAssertEqual(request.url?.path, "/api/chat/start")
-            return apiTestJSONResponse(#"{"session_id":"session-abc","stream_id":"stream-123"}"#, for: request)
-        }
+        let original = try makeViewModel(streamClient: originalStream, server: server, handler: expectRequest(path: "/api/chat/start", reply: #"{"session_id":"session-abc","stream_id":"stream-123"}"#))
         let started = await original.sendMessage("Keep working")
         XCTAssertTrue(started)
         originalStream.emit(.token("Already visible. Buffered suffix."), lastEventID: "stream-123:9")
@@ -632,15 +614,12 @@ extension ChatViewModelSendTests {
             ChatViewModel.resetActiveStreamSnapshotsForTesting()
             defer { ChatViewModel.resetActiveStreamSnapshotsForTesting() }
             let originalStreamClient = SpySSEStreamingClient()
-            let originalViewModel = try self.makeViewModel(streamClient: originalStreamClient) { request in
-                XCTAssertEqual(request.url?.path, "/api/chat/start")
-                return apiTestJSONResponse("""
+            let originalViewModel = try self.makeViewModel(streamClient: originalStreamClient, handler: expectRequest(path: "/api/chat/start", reply: """
                 {
                   "session_id": "session-abc",
                   "stream_id": "stream-123"
                 }
-                """, for: request)
-            }
+                """))
 
             let didStart = await originalViewModel.sendMessage("Keep working")
             XCTAssertTrue(didStart)
@@ -685,15 +664,12 @@ extension ChatViewModelSendTests {
     @MainActor
     func testAlreadyStreamedInterimAssistantDoesNotDuplicateTokenText() async throws {
         let streamClient = SpySSEStreamingClient()
-        let viewModel = try makeViewModel(streamClient: streamClient) { request in
-            XCTAssertEqual(request.url?.path, "/api/chat/start")
-            return apiTestJSONResponse("""
+        let viewModel = try makeViewModel(streamClient: streamClient, handler: expectRequest(path: "/api/chat/start", reply: """
             {
               "session_id": "session-abc",
               "stream_id": "stream-123"
             }
-            """, for: request)
-        }
+            """))
 
         let didStart = await viewModel.sendMessage("Explain this")
         XCTAssertTrue(didStart)
@@ -710,15 +686,12 @@ extension ChatViewModelSendTests {
     @MainActor
     func testDoneSessionReconcilesTranscriptAfterApprovalResume() async throws {
         let streamClient = SpySSEStreamingClient()
-        let viewModel = try makeViewModel(streamClient: streamClient) { request in
-            XCTAssertEqual(request.url?.path, "/api/chat/start")
-            return apiTestJSONResponse("""
+        let viewModel = try makeViewModel(streamClient: streamClient, handler: expectRequest(path: "/api/chat/start", reply: """
             {
               "session_id": "session-abc",
               "stream_id": "stream-123"
             }
-            """, for: request)
-        }
+            """))
 
         let didStart = await viewModel.sendMessage("Do it one more time")
         XCTAssertTrue(didStart)
@@ -767,15 +740,12 @@ extension ChatViewModelSendTests {
     func testCompletedStreamSessionDoesNotRequireFollowUpTranscriptRefresh() {
         runMainActorTest {
             let streamClient = SpySSEStreamingClient()
-            let viewModel = try self.makeViewModel(streamClient: streamClient) { request in
-                XCTAssertEqual(request.url?.path, "/api/chat/start")
-                return apiTestJSONResponse("""
+            let viewModel = try self.makeViewModel(streamClient: streamClient, handler: expectRequest(path: "/api/chat/start", reply: """
                 {
                   "session_id": "session-abc",
                   "stream_id": "stream-123"
                 }
-                """, for: request)
-            }
+                """))
 
             let didStart = await viewModel.sendMessage("Summarize")
             XCTAssertTrue(didStart)
@@ -811,15 +781,12 @@ extension ChatViewModelSendTests {
     func testDoneWithoutCompletedSessionRequiresFollowUpTranscriptRefresh() {
         runMainActorTest {
             let streamClient = SpySSEStreamingClient()
-            let viewModel = try self.makeViewModel(streamClient: streamClient) { request in
-                XCTAssertEqual(request.url?.path, "/api/chat/start")
-                return apiTestJSONResponse("""
+            let viewModel = try self.makeViewModel(streamClient: streamClient, handler: expectRequest(path: "/api/chat/start", reply: """
                 {
                   "session_id": "session-abc",
                   "stream_id": "stream-123"
                 }
-                """, for: request)
-            }
+                """))
 
             let didStart = await viewModel.sendMessage("Summarize")
             XCTAssertTrue(didStart)
@@ -837,12 +804,9 @@ extension ChatViewModelSendTests {
     func testLiveAssistantActivityPreservesProseReasoningToolProseOrder() async throws {
         let streamClient = SpySSEStreamingClient()
         let modelContext = try makeContext()
-        let viewModel = try makeViewModel(streamClient: streamClient) { request in
-            XCTAssertEqual(request.url?.path, "/api/chat/start")
-            return apiTestJSONResponse("""
+        let viewModel = try makeViewModel(streamClient: streamClient, handler: expectRequest(path: "/api/chat/start", reply: """
             {"session_id":"session-abc","stream_id":"stream-123"}
-            """, for: request)
-        }
+            """))
 
         let didStart = await viewModel.sendMessage("Inspect it", modelContext: modelContext)
         XCTAssertTrue(didStart)
@@ -897,15 +861,12 @@ extension ChatViewModelSendTests {
     func testLiveStreamContentCoalescesRapidTokenUpdates() async throws {
         let streamClient = SpySSEStreamingClient()
         streamClient.automaticallyFlushPendingStreamingContent = false
-        let viewModel = try makeViewModel(streamClient: streamClient) { request in
-            XCTAssertEqual(request.url?.path, "/api/chat/start")
-            return apiTestJSONResponse("""
+        let viewModel = try makeViewModel(streamClient: streamClient, handler: expectRequest(path: "/api/chat/start", reply: """
             {
               "session_id": "session-abc",
               "stream_id": "stream-123"
             }
-            """, for: request)
-        }
+            """))
 
         let didStart = await viewModel.sendMessage("Stream a long response")
         XCTAssertTrue(didStart)
@@ -926,10 +887,7 @@ extension ChatViewModelSendTests {
     @MainActor
     func testTerminalErrorKeepsPartialOutputSurfacesTheMessageAndEndsTheStream() async throws {
         let streamClient = SpySSEStreamingClient()
-        let viewModel = try makeViewModel(streamClient: streamClient) { request in
-            XCTAssertEqual(request.url?.path, "/api/chat/start")
-            return apiTestJSONResponse(#"{"session_id":"session-abc","stream_id":"stream-123"}"#, for: request)
-        }
+        let viewModel = try makeViewModel(streamClient: streamClient, handler: expectRequest(path: "/api/chat/start", reply: #"{"session_id":"session-abc","stream_id":"stream-123"}"#))
 
         let didStart = await viewModel.sendMessage("Run the deterministic fixture")
         XCTAssertTrue(didStart)
@@ -947,10 +905,7 @@ extension ChatViewModelSendTests {
     @MainActor
     func testInterruptedChatKeepsTheWithdrawalFromItsTerminalFrame() async throws {
         let stream = SpySSEStreamingClient()
-        let viewModel = try makeViewModel(streamClient: stream) { request in
-            XCTAssertEqual(request.url?.path, "/api/chat/start")
-            return apiTestJSONResponse(#"{"session_id":"session-abc","stream_id":"stream-123"}"#, for: request)
-        }
+        let viewModel = try makeViewModel(streamClient: stream, handler: expectRequest(path: "/api/chat/start", reply: #"{"session_id":"session-abc","stream_id":"stream-123"}"#))
         let started = await viewModel.sendMessage("Run the deterministic fixture")
         XCTAssertTrue(started)
 

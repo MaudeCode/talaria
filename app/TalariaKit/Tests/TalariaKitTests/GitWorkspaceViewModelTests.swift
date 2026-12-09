@@ -548,8 +548,7 @@ final class GitWorkspaceViewModelTests: APIClientTestCase {
                 return apiTestJSONResponse(#"{"branches":{"is_git":true,"current":"main","local":[],"remote":[]}}"#, for: request)
             case "/api/git/stage":
                 if stageStatus != 200 {
-                    let response = HTTPURLResponse(url: request.url!, statusCode: stageStatus, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!
-                    return (response, Data(#"{"error":"Destructive git writes are disabled","code":"destructive_git_disabled"}"#.utf8))
+                    return apiTestJSONResponse(#"{"error":"Destructive git writes are disabled","code":"destructive_git_disabled"}"#, statusCode: stageStatus, for: request)
                 }
                 if semanticFailurePath == path {
                     return apiTestJSONResponse(#"{"ok":false,"git":{"is_git":true,"branch":"other","files":[]}}"#, for: request)
@@ -564,8 +563,7 @@ final class GitWorkspaceViewModelTests: APIClientTestCase {
                 return apiTestJSONResponse(#"{"ok":true,"commit":"abc1234","status":{"is_git":true,"branch":"main","totals":{"changed":0},"files":[]}}"#, for: request)
             case "/api/git/push":
                 if pushStatus != 200 {
-                    let response = HTTPURLResponse(url: request.url!, statusCode: pushStatus, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!
-                    return (response, Data(#"{"error":"Remote rejected the push","code":"push_failed"}"#.utf8))
+                    return apiTestJSONResponse(#"{"error":"Remote rejected the push","code":"push_failed"}"#, statusCode: pushStatus, for: request)
                 }
                 if semanticFailurePath == path {
                     return apiTestJSONResponse(#"{"ok":false,"message":"Push rejected","status":{"is_git":true,"branch":"other","files":[]}}"#, for: request)
@@ -777,8 +775,7 @@ final class GitWorkspaceViewModelTests: APIClientTestCase {
             switch path {
             case "/api/git/push":
                 if pushStatus != 200 {
-                    let response = HTTPURLResponse(url: request.url!, statusCode: pushStatus, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!
-                    return (response, Data(#"{"error":"Remote rejected the push","code":"push_failed"}"#.utf8))
+                    return apiTestJSONResponse(#"{"error":"Remote rejected the push","code":"push_failed"}"#, statusCode: pushStatus, for: request)
                 }
                 if semanticFailurePath == path {
                     return apiTestJSONResponse(#"{"ok":false,"message":"Push rejected","status":{"is_git":true,"branch":"other","files":[]}}"#, for: request)
@@ -807,8 +804,7 @@ final class GitWorkspaceViewModelTests: APIClientTestCase {
                 return apiTestJSONResponse(#"{"ok":true,"git":{"is_git":true,"branch":"main"}}"#, for: request)
             case "/api/git/discard":
                 if discardStatus != 200 {
-                    let response = HTTPURLResponse(url: request.url!, statusCode: discardStatus, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!
-                    return (response, Data(#"{"error":"Destructive git writes are disabled","code":"destructive_git_disabled"}"#.utf8))
+                    return apiTestJSONResponse(#"{"error":"Destructive git writes are disabled","code":"destructive_git_disabled"}"#, statusCode: discardStatus, for: request)
                 }
                 if semanticFailurePath == path {
                     return apiTestJSONResponse(#"{"ok":false,"message":"Mutation rejected","git":{"is_git":true,"branch":"other","files":[]}}"#, for: request)

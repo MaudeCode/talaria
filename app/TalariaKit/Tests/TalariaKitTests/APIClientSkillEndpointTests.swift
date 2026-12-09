@@ -17,19 +17,14 @@ final class APIClientSkillEndpointTests: APIClientTestCase {
     }
 
     func testSkillsBuildsExpectedPathAndDecodesResponse() async throws {
-        let client = makeClient { request in
-            XCTAssertEqual(request.url?.path, "/api/skills")
-            XCTAssertEqual(request.httpMethod, "GET")
-
-            return apiTestJSONResponse("""
+        let client = makeClient(handler: expectRequest(method: "GET", path: "/api/skills", reply: """
             {
               "skills": [
                 {"name": "swift-refactor", "category": "coding", "description": "Refactors Swift code", "path": "/skills/coding/swift-refactor", "disabled": true, "tags": ["swift", "refactor"], "related_skills": ["test-driven-development"]},
                 {"name": "doc-search", "category": "research", "description": "Searches docs"}
               ]
             }
-            """, for: request)
-        }
+            """))
 
         let response = try await client.skills()
         XCTAssertEqual(response.skills?.count, 2)
@@ -44,13 +39,9 @@ final class APIClientSkillEndpointTests: APIClientTestCase {
     }
 
     func testSkillsToleratesMissingFields() async throws {
-        let client = makeClient { request in
-            XCTAssertEqual(request.url?.path, "/api/skills")
-            XCTAssertEqual(request.httpMethod, "GET")
-            return apiTestJSONResponse("""
+        let client = makeClient(handler: expectRequest(method: "GET", path: "/api/skills", reply: """
             {"skills": [{"name": "minimal-skill"}]}
-            """, for: request)
-        }
+            """))
 
         let response = try await client.skills()
         XCTAssertEqual(response.skills?.count, 1)
@@ -63,18 +54,12 @@ final class APIClientSkillEndpointTests: APIClientTestCase {
     }
 
     func testToggleSkillPostsExpectedBodyAndDecodesResponse() async throws {
-        let client = makeClient { request in
-            XCTAssertEqual(request.url?.path, "/api/skills/toggle")
-            XCTAssertEqual(request.httpMethod, "POST")
-
-            let body = try apiTestJSONBody(from: request)
+        let client = makeClient(handler: expectRequest(method: "POST", path: "/api/skills/toggle", body: { body in
             XCTAssertEqual(body["name"] as? String, "swift-refactor")
             XCTAssertEqual(body["enabled"] as? Bool, false)
-
-            return apiTestJSONResponse("""
+        }, reply: """
             {"ok": true, "name": "swift-refactor", "enabled": false}
-            """, for: request)
-        }
+            """))
 
         let response = try await client.toggleSkill(name: "swift-refactor", enabled: false)
         XCTAssertEqual(response.ok, true)
@@ -104,11 +89,7 @@ final class APIClientSkillEndpointTests: APIClientTestCase {
     }
 
     func testSkillContentDecodesGroupedLinkedFiles() async throws {
-        let client = makeClient { request in
-            XCTAssertEqual(request.url?.path, "/api/skills/content")
-            XCTAssertEqual(request.httpMethod, "GET")
-
-            return apiTestJSONResponse("""
+        let client = makeClient(handler: expectRequest(method: "GET", path: "/api/skills/content", reply: """
             {
               "name": "google-workspace",
               "content": "# Google Workspace",
@@ -118,8 +99,7 @@ final class APIClientSkillEndpointTests: APIClientTestCase {
                 "assets": []
               }
             }
-            """, for: request)
-        }
+            """))
 
         let response = try await client.skillContent(name: "google-workspace")
 

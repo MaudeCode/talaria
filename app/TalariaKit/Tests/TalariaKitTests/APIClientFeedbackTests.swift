@@ -123,10 +123,7 @@ final class APIClientFeedbackTests: APIClientTestCase {
         let attachments = try XCTUnwrap(options["attachments"] as? [String: Any])
         let limit = try XCTUnwrap(attachments["maxVideoCount"] as? Int)
         let body = String(decoding: try JSONSerialization.data(withJSONObject: options), as: UTF8.self)
-        let client = makeClient { request in
-            XCTAssertEqual(request.url?.path, "/api/feedback/options")
-            return apiTestJSONResponse(body, for: request)
-        }
+        let client = makeClient(handler: expectRequest(path: "/api/feedback/options", reply: body))
         let response = try await client.feedbackOptions()
         XCTAssertEqual(response.attachments.maxVideoCount, limit)
         XCTAssertEqual(response.diagnosticReportsSupported, try XCTUnwrap(options["diagnosticReportsSupported"] as? Bool))
@@ -153,13 +150,10 @@ final class APIClientFeedbackTests: APIClientTestCase {
                 XCTAssertTrue(text.hasSuffix("--\(boundary)--\r\n"))
                 return apiTestJSONResponse(#"{"attachmentId":"\#(staged.uuidString.lowercased())","contentType":"image/png","bytes":8}"#, for: request)
             },
-        ], fallback: .reply { request in
-                XCTAssertEqual(request.url?.path, "/api/feedback/submit")
-                let body = try apiTestJSONBody(from: request)
+        ], fallback: .reply(expectRequest(path: "/api/feedback/submit", body: { body in
                 // The server issues lowercase IDs and matches them in either letter case.
                 XCTAssertEqual((body["attachmentIds"] as? [String])?.map { $0.lowercased() }, [staged.uuidString.lowercased(), refused.uuidString.lowercased()])
-                return apiTestJSONResponse(#"{"status":"sent","reportId":"r","attachments":[{"attachmentId":"\#(staged.uuidString.lowercased())","status":"sent"},{"attachmentId":"\#(refused.uuidString.lowercased())","status":"refused","reason":"tier"}]}"#, for: request)
-        })
+        }, reply: #"{"status":"sent","reportId":"r","attachments":[{"attachmentId":"\#(staged.uuidString.lowercased())","status":"sent"},{"attachmentId":"\#(refused.uuidString.lowercased())","status":"refused","reason":"tier"}]}"#)))
         let client = makeClient(handler: routes.handle)
         let response = try await client.feedbackOptions()
         let options = response.attachments

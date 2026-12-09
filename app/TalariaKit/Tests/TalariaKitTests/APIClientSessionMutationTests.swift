@@ -22,25 +22,18 @@ final class APIClientSessionMutationTests: APIClientTestCase {
     }
 
     func testBranchSessionBuildsExpectedBodyAndDecodesResponse() async throws {
-        let client = makeClient { request in
-            XCTAssertEqual(request.url?.path, "/api/session/branch")
-            XCTAssertEqual(request.httpMethod, "POST")
-
-            let body = try XCTUnwrap(apiTestBodyData(from: request))
-            let json = try JSONSerialization.jsonObject(with: body) as? [String: Any]
-            XCTAssertEqual(json?["session_id"] as? String, "abc123")
-            XCTAssertEqual(json?["title"] as? String, "Planning (copy)")
-            XCTAssertNil(json?["keep_count"])
-            XCTAssertNil(json?["sessionId"])
-
-            return apiTestJSONResponse("""
+        let client = makeClient(handler: expectRequest(method: "POST", path: "/api/session/branch", body: { json in
+            XCTAssertEqual(json["session_id"] as? String, "abc123")
+            XCTAssertEqual(json["title"] as? String, "Planning (copy)")
+            XCTAssertNil(json["keep_count"])
+            XCTAssertNil(json["sessionId"])
+        }, reply: """
             {
               "session_id": "copy123",
               "title": "Planning (copy)",
               "parent_session_id": "abc123"
             }
-            """, for: request)
-        }
+            """))
 
         let response = try await client.branchSession(id: "abc123", title: "Planning (copy)")
 
@@ -50,25 +43,18 @@ final class APIClientSessionMutationTests: APIClientTestCase {
     }
 
     func testBranchSessionIncludesKeepCountForMessageFork() async throws {
-        let client = makeClient { request in
-            XCTAssertEqual(request.url?.path, "/api/session/branch")
-            XCTAssertEqual(request.httpMethod, "POST")
-
-            let body = try XCTUnwrap(apiTestBodyData(from: request))
-            let json = try JSONSerialization.jsonObject(with: body) as? [String: Any]
-            XCTAssertEqual(json?["session_id"] as? String, "abc123")
-            XCTAssertEqual(json?["keep_count"] as? Int, 29)
-            XCTAssertNil(json?["title"])
-            XCTAssertNil(json?["sessionId"])
-
-            return apiTestJSONResponse("""
+        let client = makeClient(handler: expectRequest(method: "POST", path: "/api/session/branch", body: { json in
+            XCTAssertEqual(json["session_id"] as? String, "abc123")
+            XCTAssertEqual(json["keep_count"] as? Int, 29)
+            XCTAssertNil(json["title"])
+            XCTAssertNil(json["sessionId"])
+        }, reply: """
             {
               "session_id": "fork123",
               "title": "Planning (fork)",
               "parent_session_id": "abc123"
             }
-            """, for: request)
-        }
+            """))
 
         let response = try await client.branchSession(id: "abc123", keepCount: 29)
 
@@ -78,17 +64,12 @@ final class APIClientSessionMutationTests: APIClientTestCase {
     }
 
     func testStartSessionCompressionBuildsExpectedBodyAndDecodesTheJob() async throws {
-        let client = makeClient { request in
-            XCTAssertEqual(request.url?.path, "/api/session/compress/start")
-            XCTAssertEqual(request.httpMethod, "POST")
-            let body = try XCTUnwrap(apiTestBodyData(from: request))
-            let json = try JSONSerialization.jsonObject(with: body) as? [String: Any]
-            XCTAssertEqual(json?["session_id"] as? String, "abc123")
-            XCTAssertEqual(json?["focus_topic"] as? String, "architecture notes")
-            XCTAssertNil(json?["sessionId"])
-            XCTAssertNil(json?["focusTopic"])
-            return apiTestJSONResponse(#"{"ok": true, "status": "running", "session_id": "abc123", "started_at": 1800000000.5}"#, for: request)
-        }
+        let client = makeClient(handler: expectRequest(method: "POST", path: "/api/session/compress/start", body: { json in
+            XCTAssertEqual(json["session_id"] as? String, "abc123")
+            XCTAssertEqual(json["focus_topic"] as? String, "architecture notes")
+            XCTAssertNil(json["sessionId"])
+            XCTAssertNil(json["focusTopic"])
+        }, reply: #"{"ok": true, "status": "running", "session_id": "abc123", "started_at": 1800000000.5}"#))
 
         let response = try await client.startSessionCompression(id: "abc123", focusTopic: "architecture notes")
 
@@ -161,24 +142,17 @@ final class APIClientSessionMutationTests: APIClientTestCase {
     }
 
     func testUndoSessionBuildsExpectedBodyAndDecodesResponse() async throws {
-        let client = makeClient { request in
-            XCTAssertEqual(request.url?.path, "/api/session/undo")
-            XCTAssertEqual(request.httpMethod, "POST")
-
-            let body = try XCTUnwrap(apiTestBodyData(from: request))
-            let json = try JSONSerialization.jsonObject(with: body) as? [String: Any]
-            XCTAssertEqual(json?["session_id"] as? String, "abc123")
-            XCTAssertNil(json?["sessionId"])
-
-            return apiTestJSONResponse("""
+        let client = makeClient(handler: expectRequest(method: "POST", path: "/api/session/undo", body: { json in
+            XCTAssertEqual(json["session_id"] as? String, "abc123")
+            XCTAssertNil(json["sessionId"])
+        }, reply: """
             {
               "ok": true,
               "removed_count": 2,
               "removed_preview": "Summarize the logs",
               "changed_files": ["notes.txt", "src/app.ts"]
             }
-            """, for: request)
-        }
+            """))
 
         let response = try await client.undoSession(id: "abc123")
 
@@ -189,23 +163,16 @@ final class APIClientSessionMutationTests: APIClientTestCase {
     }
 
     func testRetrySessionBuildsExpectedBodyAndDecodesResponse() async throws {
-        let client = makeClient { request in
-            XCTAssertEqual(request.url?.path, "/api/session/retry")
-            XCTAssertEqual(request.httpMethod, "POST")
-
-            let body = try XCTUnwrap(apiTestBodyData(from: request))
-            let json = try JSONSerialization.jsonObject(with: body) as? [String: Any]
-            XCTAssertEqual(json?["session_id"] as? String, "abc123")
-            XCTAssertNil(json?["sessionId"])
-
-            return apiTestJSONResponse("""
+        let client = makeClient(handler: expectRequest(method: "POST", path: "/api/session/retry", body: { json in
+            XCTAssertEqual(json["session_id"] as? String, "abc123")
+            XCTAssertNil(json["sessionId"])
+        }, reply: """
             {
               "ok": true,
               "last_user_text": "Summarize the logs",
               "removed_count": 2
             }
-            """, for: request)
-        }
+            """))
 
         let response = try await client.retrySession(id: "abc123")
 
@@ -244,18 +211,12 @@ final class APIClientSessionMutationTests: APIClientTestCase {
     }
 
     func testMoveSessionBuildsExpectedBodyAndDecodesMovedSession() async throws {
-        let client = makeClient { request in
-            XCTAssertEqual(request.url?.path, "/api/session/move")
-            XCTAssertEqual(request.httpMethod, "POST")
-
-            let body = try XCTUnwrap(apiTestBodyData(from: request))
-            let json = try JSONSerialization.jsonObject(with: body) as? [String: Any]
-            XCTAssertEqual(json?["session_id"] as? String, "abc123")
-            XCTAssertEqual(json?["project_id"] as? String, "proj123")
-            XCTAssertNil(json?["sessionId"])
-            XCTAssertNil(json?["projectId"])
-
-            return apiTestJSONResponse("""
+        let client = makeClient(handler: expectRequest(method: "POST", path: "/api/session/move", body: { json in
+            XCTAssertEqual(json["session_id"] as? String, "abc123")
+            XCTAssertEqual(json["project_id"] as? String, "proj123")
+            XCTAssertNil(json["sessionId"])
+            XCTAssertNil(json["projectId"])
+        }, reply: """
             {
               "ok": true,
               "session": {
@@ -263,8 +224,7 @@ final class APIClientSessionMutationTests: APIClientTestCase {
                 "project_id": "proj123"
               }
             }
-            """, for: request)
-        }
+            """))
 
         let response = try await client.moveSession(id: "abc123", projectID: "proj123")
 
@@ -274,16 +234,10 @@ final class APIClientSessionMutationTests: APIClientTestCase {
     }
 
     func testMoveSessionToNoProjectOmitsProjectID() async throws {
-        let client = makeClient { request in
-            XCTAssertEqual(request.url?.path, "/api/session/move")
-            XCTAssertEqual(request.httpMethod, "POST")
-
-            let body = try XCTUnwrap(apiTestBodyData(from: request))
-            let json = try JSONSerialization.jsonObject(with: body) as? [String: Any]
-            XCTAssertEqual(json?["session_id"] as? String, "abc123")
-            XCTAssertNil(json?["project_id"])
-
-            return apiTestJSONResponse("""
+        let client = makeClient(handler: expectRequest(method: "POST", path: "/api/session/move", body: { json in
+            XCTAssertEqual(json["session_id"] as? String, "abc123")
+            XCTAssertNil(json["project_id"])
+        }, reply: """
             {
               "ok": true,
               "session": {
@@ -291,8 +245,7 @@ final class APIClientSessionMutationTests: APIClientTestCase {
                 "project_id": null
               }
             }
-            """, for: request)
-        }
+            """))
 
         let response = try await client.moveSession(id: "abc123", projectID: nil)
 
@@ -302,17 +255,7 @@ final class APIClientSessionMutationTests: APIClientTestCase {
 
     func testSessionMutatorMove503WithServerPayloadMapsToStreamingBusyError() async throws {
         // Upstream refuses a move while the session streams: 503 + JSON error payload.
-        let client = makeClient { request in
-            XCTAssertEqual(request.url?.path, "/api/session/move")
-            XCTAssertEqual(request.httpMethod, "POST")
-            let response = HTTPURLResponse(
-                url: request.url!,
-                statusCode: 503,
-                httpVersion: nil,
-                headerFields: ["Content-Type": "application/json"]
-            )!
-            return (response, Data(#"{"error": "Session is busy (streaming). Please try again in a moment."}"#.utf8))
-        }
+        let client = makeClient(handler: expectRequest(method: "POST", path: "/api/session/move", status: 503, reply: #"{"error": "Session is busy (streaming). Please try again in a moment."}"#))
 
         do {
             try await SessionMutator(client: client).move(sessionID: "abc123", to: "proj123")
@@ -350,16 +293,10 @@ final class APIClientSessionMutationTests: APIClientTestCase {
     }
 
     func testArchiveSessionBuildsExpectedBodyAndDecodesResponse() async throws {
-        let client = makeClient { request in
-            XCTAssertEqual(request.url?.path, "/api/session/archive")
-            XCTAssertEqual(request.httpMethod, "POST")
-
-            let body = try XCTUnwrap(apiTestBodyData(from: request))
-            let json = try JSONSerialization.jsonObject(with: body) as? [String: Any]
-            XCTAssertEqual(json?["session_id"] as? String, "abc123")
-            XCTAssertEqual(json?["archived"] as? Bool, true)
-
-            return apiTestJSONResponse("""
+        let client = makeClient(handler: expectRequest(method: "POST", path: "/api/session/archive", body: { json in
+            XCTAssertEqual(json["session_id"] as? String, "abc123")
+            XCTAssertEqual(json["archived"] as? Bool, true)
+        }, reply: """
             {
               "ok": true,
               "session": {
@@ -367,8 +304,7 @@ final class APIClientSessionMutationTests: APIClientTestCase {
                 "archived": true
               }
             }
-            """, for: request)
-        }
+            """))
 
         let response = try await client.archiveSession(id: "abc123", archived: true)
 
@@ -377,18 +313,12 @@ final class APIClientSessionMutationTests: APIClientTestCase {
     }
 
     func testTruncateSessionBuildsExpectedBodyAndDecodesResponse() async throws {
-        let client = makeClient { request in
-            XCTAssertEqual(request.url?.path, "/api/session/truncate")
-            XCTAssertEqual(request.httpMethod, "POST")
-
-            let data = try XCTUnwrap(apiTestBodyData(from: request))
-            let body = try JSONSerialization.jsonObject(with: data) as? [String: Any]
-            XCTAssertEqual(body?["session_id"] as? String, "session-abc")
-            XCTAssertEqual(body?["keep_count"] as? Int, 3)
-            XCTAssertEqual(body?["confirm_deep_truncate"] as? Bool, false)
-            XCTAssertNil(body?["confirm_token"])
-
-            return apiTestJSONResponse("""
+        let client = makeClient(handler: expectRequest(method: "POST", path: "/api/session/truncate", body: { body in
+            XCTAssertEqual(body["session_id"] as? String, "session-abc")
+            XCTAssertEqual(body["keep_count"] as? Int, 3)
+            XCTAssertEqual(body["confirm_deep_truncate"] as? Bool, false)
+            XCTAssertNil(body["confirm_token"])
+        }, reply: """
             {
               "session": {
                 "session_id": "session-abc",
@@ -401,8 +331,7 @@ final class APIClientSessionMutationTests: APIClientTestCase {
                 "_messages_offset": 0
               }
             }
-            """, for: request)
-        }
+            """))
 
         let response = try await client.truncateSession(id: "session-abc", keepCount: 3)
 
@@ -452,24 +381,17 @@ final class APIClientSessionMutationTests: APIClientTestCase {
     }
 
     func testRenameSessionBuildsExpectedBodyAndDecodesResponse() async throws {
-        let client = makeClient { request in
-            XCTAssertEqual(request.url?.path, "/api/session/rename")
-            XCTAssertEqual(request.httpMethod, "POST")
-
-            let data = try XCTUnwrap(apiTestBodyData(from: request))
-            let body = try JSONSerialization.jsonObject(with: data) as? [String: Any]
-            XCTAssertEqual(body?["session_id"] as? String, "session-abc")
-            XCTAssertEqual(body?["title"] as? String, "New Title")
-
-            return apiTestJSONResponse("""
+        let client = makeClient(handler: expectRequest(method: "POST", path: "/api/session/rename", body: { body in
+            XCTAssertEqual(body["session_id"] as? String, "session-abc")
+            XCTAssertEqual(body["title"] as? String, "New Title")
+        }, reply: """
             {
               "session": {
                 "session_id": "session-abc",
                 "title": "New Title"
               }
             }
-            """, for: request)
-        }
+            """))
 
         let response = try await client.renameSession(id: "session-abc", title: "New Title")
 

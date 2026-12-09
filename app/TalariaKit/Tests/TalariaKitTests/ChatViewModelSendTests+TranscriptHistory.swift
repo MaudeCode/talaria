@@ -44,15 +44,12 @@ extension ChatViewModelSendTests {
     @MainActor
     func testDoneUsageReplacesLiveResponseSpeedOnAssistantMessage() async throws {
         let streamClient = SpySSEStreamingClient()
-        let viewModel = try makeViewModel(streamClient: streamClient) { request in
-            XCTAssertEqual(request.url?.path, "/api/chat/start")
-            return apiTestJSONResponse("""
+        let viewModel = try makeViewModel(streamClient: streamClient, handler: expectRequest(path: "/api/chat/start", reply: """
             {
               "session_id": "session-abc",
               "stream_id": "stream-123"
             }
-            """, for: request)
-        }
+            """))
 
         let didSend = await viewModel.sendMessage("Measure this")
         XCTAssertTrue(didSend)
@@ -86,15 +83,12 @@ extension ChatViewModelSendTests {
     @MainActor
     func testDoneSettlesResponseSpeedAndTurnUsageOnLastAssistantInCompletedToolTurn() async throws {
         let streamClient = SpySSEStreamingClient()
-        let viewModel = try makeViewModel(streamClient: streamClient) { request in
-            XCTAssertEqual(request.url?.path, "/api/chat/start")
-            return apiTestJSONResponse("""
+        let viewModel = try makeViewModel(streamClient: streamClient, handler: expectRequest(path: "/api/chat/start", reply: """
             {
               "session_id": "session-abc",
               "stream_id": "stream-123"
             }
-            """, for: request)
-        }
+            """))
 
         let didSend = await viewModel.sendMessage("Run a tool")
         XCTAssertTrue(didSend)
@@ -137,15 +131,12 @@ extension ChatViewModelSendTests {
     @MainActor
     func testDoneUsageDoesNotOverwritePreviousAssistantWithoutCurrentStreamingAnchor() async throws {
         let streamClient = SpySSEStreamingClient()
-        let viewModel = try makeViewModel(streamClient: streamClient) { request in
-            XCTAssertEqual(request.url?.path, "/api/chat/start")
-            return apiTestJSONResponse("""
+        let viewModel = try makeViewModel(streamClient: streamClient, handler: expectRequest(path: "/api/chat/start", reply: """
             {
               "session_id": "session-abc",
               "stream_id": "stream-123"
             }
-            """, for: request)
-        }
+            """))
 
         let didSend = await viewModel.sendMessage("Run a tool only")
         XCTAssertTrue(didSend)
@@ -182,15 +173,12 @@ extension ChatViewModelSendTests {
     func testCompletedResponseCachesFinalTurnTpsWithoutTranscriptReload() async throws {
         let streamClient = SpySSEStreamingClient()
         let modelContext = try makeContext()
-        let viewModel = try makeViewModel(streamClient: streamClient) { request in
-            XCTAssertEqual(request.url?.path, "/api/chat/start")
-            return apiTestJSONResponse("""
+        let viewModel = try makeViewModel(streamClient: streamClient, handler: expectRequest(path: "/api/chat/start", reply: """
             {
               "session_id": "session-abc",
               "stream_id": "stream-123"
             }
-            """, for: request)
-        }
+            """))
 
         let didSend = await viewModel.sendMessage("Measure this", modelContext: modelContext)
         XCTAssertTrue(didSend)
@@ -323,10 +311,7 @@ extension ChatViewModelSendTests {
 
     @MainActor
     func testLoadMessagesDoesNotFailForWebUICreatedSessionDecodeDrift() async throws {
-        let viewModel = try makeViewModel { request in
-            XCTAssertEqual(request.url?.path, "/api/session")
-
-            return apiTestJSONResponse("""
+        let viewModel = try makeViewModel(handler: expectRequest(path: "/api/session", reply: """
             {
               "session": {
                 "session_id": "session-abc",
@@ -350,8 +335,7 @@ extension ChatViewModelSendTests {
                 "_messages_offset": "8"
               }
             }
-            """, for: request)
-        }
+            """))
 
         await viewModel.loadMessages()
 
@@ -366,10 +350,7 @@ extension ChatViewModelSendTests {
 
     @MainActor
     func testLoadMessagesTracksOlderHistoryAvailability() async throws {
-        let viewModel = try makeViewModel { request in
-            XCTAssertEqual(request.url?.path, "/api/session")
-
-            return apiTestJSONResponse("""
+        let viewModel = try makeViewModel(handler: expectRequest(path: "/api/session", reply: """
             {
               "session": {
                 "session_id": "session-abc",
@@ -380,8 +361,7 @@ extension ChatViewModelSendTests {
                 "_messages_offset": 50
               }
             }
-            """, for: request)
-        }
+            """))
 
         await viewModel.loadMessages()
 

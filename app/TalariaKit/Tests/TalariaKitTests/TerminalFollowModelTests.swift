@@ -21,8 +21,7 @@ final class TerminalFollowModelTests: XCTestCase {
 
     /// A model whose reads the handler answers, recording each read's `after_event_id`.
     private func model(stream: SSEStreamingClient, reads: LockedTestValue<[Int]>, answer: @escaping @Sendable (Int, DeferredMockURLProtocol) -> Void) throws -> TerminalFollowModel {
-        let host = "terminal-\(UUID().uuidString).test"
-        DeferredMockURLProtocol.setOnRequest({ request in
+        let client = deferredClient { request in
             let url = try! XCTUnwrap(request.request.url)
             XCTAssertEqual(url.path, "/api/terminal/read")
             let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
@@ -31,11 +30,7 @@ final class TerminalFollowModelTests: XCTestCase {
             let after = Int(query.first { $0.name == "after_event_id" }?.value ?? "") ?? -1
             reads.value.append(after)
             answer(after, request)
-        }, forHost: host)
-        addTeardownBlock { DeferredMockURLProtocol.setOnRequest(nil, forHost: host) }
-        let config = URLSessionConfiguration.ephemeral
-        config.protocolClasses = [DeferredMockURLProtocol.self]
-        let client = APIClient(baseURL: URL(string: "https://\(host)")!, session: URLSession(configuration: config))
+        }
         let reference = TerminalRef(terminalId: "term_0a1b2c3d4e5f6071", title: "Run the tests", command: "npm test")
         return TerminalFollowModel(sessionID: "synthetic-session", reference: reference, client: client, stream: stream)
     }

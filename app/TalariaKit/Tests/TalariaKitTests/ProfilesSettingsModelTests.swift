@@ -7,13 +7,7 @@ final class ProfilesSettingsModelTests: XCTestCase {
     private let row = #"{"name":"work","display_name":"Work Bot","description":"Original","is_default":false,"is_active":false}"#
 
     private func model(_ handler: @escaping (DeferredMockURLProtocol) -> Void) -> ProfilesSettingsModel {
-        let host = "profiles-\(UUID().uuidString).test"
-        DeferredMockURLProtocol.setOnRequest(handler, forHost: host)
-        addTeardownBlock { DeferredMockURLProtocol.setOnRequest(nil, forHost: host) }
-        let config = URLSessionConfiguration.ephemeral
-        config.protocolClasses = [DeferredMockURLProtocol.self]
-        return ProfilesSettingsModel(client: APIClient(baseURL: URL(string: "https://\(host)")!,
-                                                       session: URLSession(configuration: config)))
+        ProfilesSettingsModel(client: deferredClient(handler))
     }
 
     func testIdentityAndRemovalShowImmediatelyThenConfirmRollBackOrReconcileWithoutReplay() async throws {

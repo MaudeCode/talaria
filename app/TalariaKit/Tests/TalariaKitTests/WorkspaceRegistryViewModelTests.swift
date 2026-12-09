@@ -14,10 +14,7 @@ final class WorkspaceRegistryViewModelTests: APIClientTestCase {
 
     @MainActor
     func testLoadFetchesWorkspaces() async throws {
-        let client = makeClient { request in
-            XCTAssertEqual(request.url?.path, "/api/workspaces")
-            return apiTestJSONResponse(Self.twoWorkspacesJSON, for: request)
-        }
+        let client = makeClient(handler: expectRequest(path: "/api/workspaces", reply: Self.twoWorkspacesJSON))
         let model = WorkspaceRegistryViewModel(client: client)
 
         await model.load()
@@ -68,13 +65,7 @@ final class WorkspaceRegistryViewModelTests: APIClientTestCase {
     @MainActor
     func testAddWorkspaceFailureSurfacesServerErrorString() async throws {
         let client = makeClient { request in
-            let response = HTTPURLResponse(
-                url: request.url!,
-                statusCode: 400,
-                httpVersion: nil,
-                headerFields: ["Content-Type": "application/json"]
-            )!
-            return (response, Data(#"{"error": "Path points to a system directory: /etc"}"#.utf8))
+            return apiTestJSONResponse(#"{"error": "Path points to a system directory: /etc"}"#, statusCode: 400, for: request)
         }
         let model = WorkspaceRegistryViewModel(client: client)
 
@@ -152,10 +143,7 @@ final class WorkspaceRegistryViewModelTests: APIClientTestCase {
 
     @MainActor
     func testRenameRejectsBlankNameWithoutNetworkCall() async throws {
-        let client = makeClient { request in
-            XCTAssertEqual(request.url?.path, "/api/workspaces")
-            return apiTestJSONResponse(Self.twoWorkspacesJSON, for: request)
-        }
+        let client = makeClient(handler: expectRequest(path: "/api/workspaces", reply: Self.twoWorkspacesJSON))
         let model = WorkspaceRegistryViewModel(client: client)
         await model.load()
 

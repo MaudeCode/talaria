@@ -658,10 +658,7 @@ final class CronManagementViewModelTests: APIClientTestCase {
 
     @MainActor
     func testTaskDetailViewModelPauseUpdatesJobAndPublishesMutation() async throws {
-        let client = makeClient { request in
-            XCTAssertEqual(request.url?.path, "/api/crons/pause")
-
-            return apiTestJSONResponse("""
+        let client = makeClient(handler: expectRequest(path: "/api/crons/pause", reply: """
             {
               "ok": true,
               "job": {
@@ -677,8 +674,7 @@ final class CronManagementViewModelTests: APIClientTestCase {
                 "resumable": true
               }
             }
-            """, for: request)
-        }
+            """))
         let viewModel = TaskDetailViewModel(
             job: try decodeCronJob("""
             {
@@ -791,10 +787,7 @@ final class CronManagementViewModelTests: APIClientTestCase {
     /// A mutation's live job carries the server's running state, so a run elsewhere that ended clears the badge (TAL-835).
     @MainActor
     func testTaskDetailMutationSyncsTheServersRunningState() async throws {
-        let client = makeClient { request in
-            XCTAssertEqual(request.url?.path, "/api/crons/resume")
-            return apiTestJSONResponse(#"{"ok": true, "job": {"id": "job123", "name": "Digest", "running": false}}"#, for: request)
-        }
+        let client = makeClient(handler: expectRequest(path: "/api/crons/resume", reply: #"{"ok": true, "job": {"id": "job123", "name": "Digest", "running": false}}"#))
         let viewModel = TaskDetailViewModel(
             job: try decodeCronJob(#"{"id": "job123", "name": "Digest", "running": true}"#),
             runningElapsed: nil,
@@ -811,16 +804,12 @@ final class CronManagementViewModelTests: APIClientTestCase {
 
     @MainActor
     func testTaskDetailViewModelDeletePublishesDeleteMutation() async throws {
-        let client = makeClient { request in
-            XCTAssertEqual(request.url?.path, "/api/crons/delete")
-
-            return apiTestJSONResponse("""
+        let client = makeClient(handler: expectRequest(path: "/api/crons/delete", reply: """
             {
               "ok": true,
               "job": {"id": "job123"}
             }
-            """, for: request)
-        }
+            """))
         let viewModel = TaskDetailViewModel(
             job: try decodeCronJob(#"{"id": "job123", "name": "Digest"}"#),
             runningElapsed: nil,
@@ -1014,10 +1003,7 @@ final class CronManagementViewModelTests: APIClientTestCase {
 
     @MainActor
     func testRejectedCombinedWrappingSavePreservesEditsForReopening() async throws {
-        let client = makeClient { request in
-            XCTAssertEqual(request.url?.path, "/api/crons/update")
-            return apiTestJSONResponse(#"{"ok":false,"error":"Task policy was refused."}"#, for: request)
-        }
+        let client = makeClient(handler: expectRequest(path: "/api/crons/update", reply: #"{"ok":false,"error":"Task policy was refused."}"#))
         let job = try decodeCronJob(
             #"{"id":"digest","prompt":"Summarize releases.","schedule_input":"0 7 * * *","wrap_response_supported":true,"wrap_response":true}"#
         )

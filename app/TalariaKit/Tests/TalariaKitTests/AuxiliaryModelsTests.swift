@@ -35,11 +35,7 @@ final class AuxiliaryModelsTests: APIClientTestCase {
     """
 
     func testDecodesEveryServerSlotInOrderWithAutoPinnedAndOffCatalogValues() async throws {
-        let client = makeClient { request in
-            XCTAssertEqual(request.httpMethod, "GET")
-            XCTAssertEqual(request.url?.path, "/api/model/auxiliary")
-            return apiTestJSONResponse(Self.auxiliaryJSON(["vision": Self.offCatalogVision, "title_generation": Self.pinnedBeta]), for: request)
-        }
+        let client = makeClient(handler: expectRequest(method: "GET", path: "/api/model/auxiliary", reply: Self.auxiliaryJSON(["vision": Self.offCatalogVision, "title_generation": Self.pinnedBeta])))
 
         let response = try await client.auxiliaryModels()
 

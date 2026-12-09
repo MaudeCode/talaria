@@ -154,23 +154,17 @@ final class APIClientCronEndpointTests: APIClientTestCase {
     }
 
     func testCronCreateBuildsExpectedBodyAndDecodesMutationResponse() async throws {
-        let client = makeClient { request in
-            XCTAssertEqual(request.url?.path, "/api/crons/create")
-            XCTAssertEqual(request.httpMethod, "POST")
-
-            let data = try XCTUnwrap(apiTestBodyData(from: request))
-            let body = try JSONSerialization.jsonObject(with: data) as? [String: Any]
-            XCTAssertEqual(body?["prompt"] as? String, "Summarize overnight activity")
-            XCTAssertEqual(body?["schedule"] as? String, "0 7 * * *")
-            XCTAssertEqual(body?["name"] as? String, "Morning digest")
-            XCTAssertEqual(body?["deliver"] as? String, "local")
-            XCTAssertEqual(body?["skills"] as? [String], ["summarize", "notify"])
-            XCTAssertEqual(body?["model"] as? String, "@openai:gpt-5.5")
-            XCTAssertNil(body?["provider"], "Omitted provider must not be sent so the server default applies.")
-            XCTAssertEqual(body?["profile"] as? String, "work")
-            XCTAssertEqual(body?["toast_notifications"] as? Bool, true)
-
-            return apiTestJSONResponse("""
+        let client = makeClient(handler: expectRequest(method: "POST", path: "/api/crons/create", body: { body in
+            XCTAssertEqual(body["prompt"] as? String, "Summarize overnight activity")
+            XCTAssertEqual(body["schedule"] as? String, "0 7 * * *")
+            XCTAssertEqual(body["name"] as? String, "Morning digest")
+            XCTAssertEqual(body["deliver"] as? String, "local")
+            XCTAssertEqual(body["skills"] as? [String], ["summarize", "notify"])
+            XCTAssertEqual(body["model"] as? String, "@openai:gpt-5.5")
+            XCTAssertNil(body["provider"], "Omitted provider must not be sent so the server default applies.")
+            XCTAssertEqual(body["profile"] as? String, "work")
+            XCTAssertEqual(body["toast_notifications"] as? Bool, true)
+        }, reply: """
             {
               "ok": true,
               "job": {
@@ -187,8 +181,7 @@ final class APIClientCronEndpointTests: APIClientTestCase {
                 "toast_notifications": true
               }
             }
-            """, for: request)
-        }
+            """))
 
         let response = try await client.createCron(
             prompt: "Summarize overnight activity",
@@ -210,24 +203,18 @@ final class APIClientCronEndpointTests: APIClientTestCase {
     }
 
     func testCronUpdateBuildsExpectedBodyAndDecodesMutationResponse() async throws {
-        let client = makeClient { request in
-            XCTAssertEqual(request.url?.path, "/api/crons/update")
-            XCTAssertEqual(request.httpMethod, "POST")
-
-            let data = try XCTUnwrap(apiTestBodyData(from: request))
-            let body = try JSONSerialization.jsonObject(with: data) as? [String: Any]
-            XCTAssertEqual(body?["job_id"] as? String, "job123")
-            XCTAssertEqual(body?["prompt"] as? String, "Updated prompt")
-            XCTAssertEqual(body?["schedule"] as? String, "0 8 * * *")
-            XCTAssertEqual(body?["name"] as? String, "Updated digest")
-            XCTAssertEqual(body?["deliver"] as? String, "local")
-            XCTAssertEqual(body?["skills"] as? [String], ["swift"])
-            XCTAssertEqual(body?["model"] as? String, "@anthropic:claude")
-            XCTAssertEqual(body?["provider"] as? String, "anthropic")
-            XCTAssertEqual(body?["profile"] as? String, "personal")
-            XCTAssertEqual(body?["toast_notifications"] as? Bool, false)
-
-            return apiTestJSONResponse("""
+        let client = makeClient(handler: expectRequest(method: "POST", path: "/api/crons/update", body: { body in
+            XCTAssertEqual(body["job_id"] as? String, "job123")
+            XCTAssertEqual(body["prompt"] as? String, "Updated prompt")
+            XCTAssertEqual(body["schedule"] as? String, "0 8 * * *")
+            XCTAssertEqual(body["name"] as? String, "Updated digest")
+            XCTAssertEqual(body["deliver"] as? String, "local")
+            XCTAssertEqual(body["skills"] as? [String], ["swift"])
+            XCTAssertEqual(body["model"] as? String, "@anthropic:claude")
+            XCTAssertEqual(body["provider"] as? String, "anthropic")
+            XCTAssertEqual(body["profile"] as? String, "personal")
+            XCTAssertEqual(body["toast_notifications"] as? Bool, false)
+        }, reply: """
             {
               "ok": true,
               "job": {
@@ -245,8 +232,7 @@ final class APIClientCronEndpointTests: APIClientTestCase {
                 "toast_notifications": false
               }
             }
-            """, for: request)
-        }
+            """))
 
         let response = try await client.updateCron(
             jobID: "job123",
@@ -270,15 +256,9 @@ final class APIClientCronEndpointTests: APIClientTestCase {
     }
 
     func testCronCreateSendsProviderWhenSet() async throws {
-        let client = makeClient { request in
-            XCTAssertEqual(request.url?.path, "/api/crons/create")
-            XCTAssertEqual(request.httpMethod, "POST")
-
-            let data = try XCTUnwrap(apiTestBodyData(from: request))
-            let body = try JSONSerialization.jsonObject(with: data) as? [String: Any]
-            XCTAssertEqual(body?["provider"] as? String, "openai")
-
-            return apiTestJSONResponse("""
+        let client = makeClient(handler: expectRequest(method: "POST", path: "/api/crons/create", body: { body in
+            XCTAssertEqual(body["provider"] as? String, "openai")
+        }, reply: """
             {
               "ok": true,
               "job": {
@@ -290,8 +270,7 @@ final class APIClientCronEndpointTests: APIClientTestCase {
                 "provider": "openai"
               }
             }
-            """, for: request)
-        }
+            """))
 
         let response = try await client.createCron(
             prompt: "Run it",

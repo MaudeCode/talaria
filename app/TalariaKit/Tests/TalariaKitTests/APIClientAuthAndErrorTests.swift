@@ -125,14 +125,7 @@ final class APIClientAuthAndErrorTests: APIClientTestCase {
 
     func testVanishedSessionResponseUsesRecoveryMessage() async throws {
         let client = makeClient { request in
-            let response = HTTPURLResponse(
-                url: try XCTUnwrap(request.url),
-                statusCode: 404,
-                httpVersion: nil,
-                headerFields: ["Content-Type": "application/json"]
-            )
-            let body = Data(#"{"error":"Session not found"}"#.utf8)
-            return (try XCTUnwrap(response), body)
+            return apiTestJSONResponse(#"{"error":"Session not found"}"#, statusCode: 404, for: request)
         }
 
         do {
@@ -685,11 +678,7 @@ final class APIClientAuthAndErrorTests: APIClientTestCase {
     }
 
     func testNativeOIDCExchangeFailsClosedWhenServerOmitsSessionCookie() async throws {
-        let client = makeClient { request in
-            XCTAssertEqual(request.url?.path, "/api/auth/oidc/native/exchange")
-            XCTAssertEqual(request.httpMethod, "POST")
-            return apiTestJSONResponse(#"{"ok":true}"#, for: request)
-        }
+        let client = makeClient(handler: expectRequest(method: "POST", path: "/api/auth/oidc/native/exchange", reply: #"{"ok":true}"#))
 
         do {
             _ = try await client.exchangeNativeOIDC(

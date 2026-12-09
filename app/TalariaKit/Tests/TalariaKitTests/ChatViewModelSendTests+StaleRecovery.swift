@@ -852,15 +852,12 @@ extension ChatViewModelSendTests {
     @MainActor
     func testReopeningActiveStreamRestoresLiveSnapshotBeforeBufferedTailArrives() async throws {
         let originalStreamClient = SpySSEStreamingClient()
-        let originalViewModel = try makeViewModel(streamClient: originalStreamClient) { request in
-            XCTAssertEqual(request.url?.path, "/api/chat/start")
-            return apiTestJSONResponse("""
+        let originalViewModel = try makeViewModel(streamClient: originalStreamClient, handler: expectRequest(path: "/api/chat/start", reply: """
             {
               "session_id": "session-abc",
               "stream_id": "stream-123"
             }
-            """, for: request)
-        }
+            """))
 
         let didStart = await originalViewModel.sendMessage("Tell me a tiger story")
         XCTAssertTrue(didStart)
@@ -992,16 +989,13 @@ extension ChatViewModelSendTests {
         let streamID = "stream-tal250-finished"
         try await suspendRunWithLiveSnapshot(streamID: streamID)
         let context = try makeContext()
-        let reopenedViewModel = try makeViewModel(sessionSummary: try makeRunningRow(streamID: streamID)) { request in
-            XCTAssertEqual(request.url?.path, "/api/session")
-            return apiTestJSONResponse("""
+        let reopenedViewModel = try makeViewModel(sessionSummary: try makeRunningRow(streamID: streamID), handler: expectRequest(path: "/api/session", reply: """
             {"session": {"session_id": "session-abc", "title": "Tiger Story", "active_stream_id": null, "transcript_seq": null,
               "messages": [
                 {"role": "user", "content": "Tell me a tiger story", "timestamp": 1770000100, "message_id": "user-1"},
                 {"role": "assistant", "content": "Raj crossed the river.", "timestamp": 1770000200, "message_id": "assistant-1"}
               ]}}
-            """, for: request)
-        }
+            """))
 
         reopenedViewModel.prepareInitialMessageLoad(modelContext: context)
         assertLiveTigerRun(reopenedViewModel)
@@ -1019,10 +1013,7 @@ extension ChatViewModelSendTests {
     /// Starts `streamID`, streams reasoning, a tool and prose, then leaves the chat so the run's live snapshot is saved.
     private func suspendRunWithLiveSnapshot(streamID: String) async throws {
         let streamClient = SpySSEStreamingClient()
-        let viewModel = try makeViewModel(streamClient: streamClient) { request in
-            XCTAssertEqual(request.url?.path, "/api/chat/start")
-            return apiTestJSONResponse(#"{"session_id":"session-abc","stream_id":"\#(streamID)"}"#, for: request)
-        }
+        let viewModel = try makeViewModel(streamClient: streamClient, handler: expectRequest(path: "/api/chat/start", reply: #"{"session_id":"session-abc","stream_id":"\#(streamID)"}"#))
         let didStart = await viewModel.sendMessage("Tell me a tiger story")
         XCTAssertTrue(didStart)
         streamClient.emit(.reasoning("Planning the tiger story."))

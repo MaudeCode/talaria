@@ -14,8 +14,7 @@ extension SessionListMutationTests {
         ] {
             let viewModel = try makeViewModel { request in
                 if request.url?.path == failurePath {
-                    let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!
-                    return (response, Data(#"{"error":"Synthetic refusal or lost result"}"#.utf8))
+                    return apiTestJSONResponse(#"{"error":"Synthetic refusal or lost result"}"#, statusCode: status, for: request)
                 }
                 return apiTestJSONResponse(#"{"workspaces":[],"last":"/tmp/fixture"}"#, for: request)
             }
@@ -31,24 +30,18 @@ extension SessionListMutationTests {
     /// determines the final list.
     @MainActor
     func testLoadRequestedDuringAnotherRunsAfterItAndWins() async throws {
-        let host = "tal106-serialized-loads.test"
         let firstRequestArrived = expectation(description: "first sessions request arrived")
         let followUpRequestArrived = expectation(description: "follow-up sessions request arrived")
         let requests = DeferredRequests()
 
-        DeferredMockURLProtocol.setOnRequest({ request in
+        let client = deferredClient { request in
             switch requests.append(request) {
             case 1: firstRequestArrived.fulfill()
             case 2: followUpRequestArrived.fulfill()
             default: XCTFail("unexpected extra sessions request")
             }
-        }, forHost: host)
-        defer { DeferredMockURLProtocol.setOnRequest(nil, forHost: host) }
-
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [DeferredMockURLProtocol.self]
-        let server = try XCTUnwrap(URL(string: "https://\(host)"))
-        let client = APIClient(baseURL: server, session: URLSession(configuration: configuration))
+        }
+        let server = client.baseURL
         let viewModel = SessionListViewModel(server: server, client: client)
 
         let firstLoad = Task { await viewModel.load() }
@@ -81,24 +74,18 @@ extension SessionListMutationTests {
     /// serving succeeds, and never reports the list as idle in between.
     @MainActor
     func testFailedLoadIsClearedByTheFollowUpItServes() async throws {
-        let host = "tal106-failed-then-followup.test"
         let firstRequestArrived = expectation(description: "first sessions request arrived")
         let followUpRequestArrived = expectation(description: "follow-up sessions request arrived")
         let requests = DeferredRequests()
 
-        DeferredMockURLProtocol.setOnRequest({ request in
+        let client = deferredClient { request in
             switch requests.append(request) {
             case 1: firstRequestArrived.fulfill()
             case 2: followUpRequestArrived.fulfill()
             default: XCTFail("unexpected extra sessions request")
             }
-        }, forHost: host)
-        defer { DeferredMockURLProtocol.setOnRequest(nil, forHost: host) }
-
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [DeferredMockURLProtocol.self]
-        let server = try XCTUnwrap(URL(string: "https://\(host)"))
-        let client = APIClient(baseURL: server, session: URLSession(configuration: configuration))
+        }
+        let server = client.baseURL
         let viewModel = SessionListViewModel(server: server, client: client)
 
         let firstLoad = Task { await viewModel.load() }
@@ -128,13 +115,12 @@ extension SessionListMutationTests {
     /// snapshot that tick returns.
     @MainActor
     func testProjectMutationSurvivesAnOlderProjectsResponse() async throws {
-        let host = "tal106-projects-fence.test"
         let requests = DeferredRequestsByPath()
         let projectsArrived = expectation(description: "projects request arrived")
         let deleteArrived = expectation(description: "delete request arrived")
         let sessionsArrived = expectation(description: "sessions request arrived")
 
-        DeferredMockURLProtocol.setOnRequest({ request in
+        let client = deferredClient { request in
             requests.record(request)
             switch request.request.url?.path {
             case "/api/projects": projectsArrived.fulfill()
@@ -142,13 +128,8 @@ extension SessionListMutationTests {
             case "/api/sessions": sessionsArrived.fulfill()
             default: XCTFail("Unexpected request path: \(request.request.url?.path ?? "nil")")
             }
-        }, forHost: host)
-        defer { DeferredMockURLProtocol.setOnRequest(nil, forHost: host) }
-
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [DeferredMockURLProtocol.self]
-        let server = try XCTUnwrap(URL(string: "https://\(host)"))
-        let client = APIClient(baseURL: server, session: URLSession(configuration: configuration))
+        }
+        let server = client.baseURL
         let viewModel = SessionListViewModel(server: server, client: client)
         // A bare decoder, so the fixture uses ProjectSummary's own camelCase keys
         // rather than the snake case APIClient converts from.
@@ -194,13 +175,12 @@ extension SessionListMutationTests {
     /// projects must reload for the new profile instead of keeping the old list.
     @MainActor
     func testProjectsReloadWhenAConcurrentProfileRefreshChangesTheProfile() async throws {
-        let host = "tal845-projects-profile.test"
         let requests = DeferredRequests()
         let projectsCount = LockedTestValue(0)
         let projectsArrived = expectation(description: "projects request arrived")
         let profilesArrived = [expectation(description: "seed profiles"), expectation(description: "poll profiles")]
 
-        DeferredMockURLProtocol.setOnRequest({ request in
+        let client = deferredClient { request in
             switch request.request.url?.path {
             case "/api/profiles":
                 profilesArrived[requests.append(request) == 1 ? 0 : 1].fulfill()
@@ -214,13 +194,8 @@ extension SessionListMutationTests {
                 }
             default: XCTFail("Unexpected request path: \(request.request.url?.path ?? "nil")")
             }
-        }, forHost: host)
-        defer { DeferredMockURLProtocol.setOnRequest(nil, forHost: host) }
-
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [DeferredMockURLProtocol.self]
-        let server = try XCTUnwrap(URL(string: "https://\(host)"))
-        let client = APIClient(baseURL: server, session: URLSession(configuration: configuration))
+        }
+        let server = client.baseURL
         let viewModel = SessionListViewModel(server: server, client: client)
         let profiles = #""profiles":[{"name":"work"},{"name":"personal"}]"#
 
@@ -248,25 +223,19 @@ extension SessionListMutationTests {
     /// flight must not be undone by the profile that request reports.
     @MainActor
     func testProfileSwitchSurvivesAnOlderProfilesResponse() async throws {
-        let host = "tal106-profile-fence.test"
         let requests = DeferredRequests()
         let profilesArrived = expectation(description: "profiles request arrived")
         let switchArrived = expectation(description: "switch request arrived")
 
-        DeferredMockURLProtocol.setOnRequest({ request in
+        let client = deferredClient { request in
             _ = requests.append(request)
             switch request.request.url?.path {
             case "/api/profiles": profilesArrived.fulfill()
             case "/api/profile/switch": switchArrived.fulfill()
             default: XCTFail("Unexpected request path: \(request.request.url?.path ?? "nil")")
             }
-        }, forHost: host)
-        defer { DeferredMockURLProtocol.setOnRequest(nil, forHost: host) }
-
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [DeferredMockURLProtocol.self]
-        let server = try XCTUnwrap(URL(string: "https://\(host)"))
-        let client = APIClient(baseURL: server, session: URLSession(configuration: configuration))
+        }
+        let server = client.baseURL
         let viewModel = SessionListViewModel(server: server, client: client)
         let work = try JSONDecoder().decode(
             ProfileSummary.self,
@@ -302,23 +271,17 @@ extension SessionListMutationTests {
     /// mid-switch captured the new generation and passed the guard.
     @MainActor
     func testProfilePollStartedDuringASwitchCannotRestoreTheOldProfile() async throws {
-        let host = "tal106-profile-midswitch.test"
         let requests = DeferredRequests()
         let switchArrived = expectation(description: "switch request arrived")
 
-        DeferredMockURLProtocol.setOnRequest({ request in
+        let client = deferredClient { request in
             _ = requests.append(request)
             switch request.request.url?.path {
             case "/api/profile/switch": switchArrived.fulfill()
             default: XCTFail("a poll during a switch must not reach the network")
             }
-        }, forHost: host)
-        defer { DeferredMockURLProtocol.setOnRequest(nil, forHost: host) }
-
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [DeferredMockURLProtocol.self]
-        let server = try XCTUnwrap(URL(string: "https://\(host)"))
-        let client = APIClient(baseURL: server, session: URLSession(configuration: configuration))
+        }
+        let server = client.baseURL
         let viewModel = SessionListViewModel(server: server, client: client)
         let work = try JSONDecoder().decode(
             ProfileSummary.self,
@@ -347,26 +310,20 @@ extension SessionListMutationTests {
     /// the old title and must not put it back over what the user typed.
     @MainActor
     func testRenameSurvivesAnOlderSessionsResponse() async throws {
-        let host = "tal106-rename-fence.test"
         let requests = DeferredRequests()
         let seedArrived = expectation(description: "seed sessions request arrived")
         let tickArrived = expectation(description: "tick sessions request arrived")
         let renameArrived = expectation(description: "rename request arrived")
 
-        DeferredMockURLProtocol.setOnRequest({ request in
+        let client = deferredClient { request in
             switch (request.request.url?.path, requests.append(request)) {
             case ("/api/sessions", 1): seedArrived.fulfill()
             case ("/api/sessions", 2): tickArrived.fulfill()
             case ("/api/session/rename", 3): renameArrived.fulfill()
             default: XCTFail("Unexpected request: \(request.request.url?.path ?? "nil")")
             }
-        }, forHost: host)
-        defer { DeferredMockURLProtocol.setOnRequest(nil, forHost: host) }
-
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [DeferredMockURLProtocol.self]
-        let server = try XCTUnwrap(URL(string: "https://\(host)"))
-        let client = APIClient(baseURL: server, session: URLSession(configuration: configuration))
+        }
+        let server = client.baseURL
         let viewModel = SessionListViewModel(server: server, client: client)
         let existing = SessionSummary(sessionId: "session-1", title: "Old title", archived: false)
         let oldTitleResponse = #"{"sessions":[{"session_id":"session-1","title":"Old title","archived":false}]}"#
@@ -589,9 +546,7 @@ extension SessionListMutationTests {
             serverURL: serverURL,
             in: context
         )
-        let viewModel = try makeViewModel { request in
-            XCTAssertEqual(request.url?.path, "/api/sessions")
-            return apiTestJSONResponse("""
+        let viewModel = try makeViewModel(handler: expectRequest(path: "/api/sessions", reply: """
             {
               "sessions": [
                 {
@@ -603,8 +558,7 @@ extension SessionListMutationTests {
                 }
               ]
             }
-            """, for: request)
-        }
+            """))
 
         await viewModel.load(modelContext: context)
 
@@ -623,9 +577,7 @@ extension SessionListMutationTests {
     func testLoadShowsEveryIdentifiedRowTheServerSends() async throws {
         let context = try makeContext()
         let serverURL = try XCTUnwrap(URL(string: "https://example.test"))
-        let viewModel = try makeViewModel { request in
-            XCTAssertEqual(request.url?.path, "/api/sessions")
-            return apiTestJSONResponse("""
+        let viewModel = try makeViewModel(handler: expectRequest(path: "/api/sessions", reply: """
             {
               "sessions": [
                 {
@@ -693,8 +645,7 @@ extension SessionListMutationTests {
                 }
               ]
             }
-            """, for: request)
-        }
+            """))
 
         await viewModel.load(modelContext: context)
 
@@ -729,16 +680,7 @@ extension SessionListMutationTests {
             serverURL: serverURL,
             in: context
         )
-        let viewModel = try makeViewModel { request in
-            XCTAssertEqual(request.url?.path, "/api/sessions")
-            let response = HTTPURLResponse(
-                url: try XCTUnwrap(request.url),
-                statusCode: 500,
-                httpVersion: nil,
-                headerFields: ["Content-Type": "application/json"]
-            )
-            return (try XCTUnwrap(response), Data(#"{"error":"boom"}"#.utf8))
-        }
+        let viewModel = try makeViewModel(handler: expectRequest(path: "/api/sessions", status: 500, reply: #"{"error":"boom"}"#))
 
         await viewModel.load(modelContext: context)
 

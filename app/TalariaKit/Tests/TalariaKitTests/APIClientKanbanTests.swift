@@ -713,13 +713,7 @@ final class APIClientKanbanTests: APIClientTestCase {
 
     func testMissingCardAndNonJSONCommentResponseRemainTypedFailures() async throws {
         let missingClient = makeClient { request in
-            let response = HTTPURLResponse(
-                url: try XCTUnwrap(request.url),
-                statusCode: 404,
-                httpVersion: nil,
-                headerFields: ["Content-Type": "application/json"]
-            )!
-            return (response, Data(#"{"error":"task not found","path":"/private/must-not-surface"}"#.utf8))
+            return apiTestJSONResponse(#"{"error":"task not found","path":"/private/must-not-surface"}"#, statusCode: 404, for: request)
         }
         await XCTAssertThrowsErrorAsync(
             try await missingClient.kanbanCardDetail(KanbanCardDetailRequest(cardID: "gone", board: "main"))

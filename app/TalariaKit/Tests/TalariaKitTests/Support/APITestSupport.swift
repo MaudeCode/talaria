@@ -3,6 +3,17 @@ import XCTest
 @testable import TalariaKit
 
 extension XCTestCase {
+    /// A client whose requests `onRequest` answers, in any order, for this test only; its `baseURL` is the server.
+    /// `path` prefixes the server URL, as a server mounted under a path is.
+    func deferredClient(path: String = "", _ onRequest: @escaping (DeferredMockURLProtocol) -> Void) -> APIClient {
+        let host = "deferred-\(UUID().uuidString.lowercased()).test"
+        DeferredMockURLProtocol.setOnRequest(onRequest, forHost: host)
+        addTeardownBlock { DeferredMockURLProtocol.setOnRequest(nil, forHost: host) }
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [DeferredMockURLProtocol.self]
+        return APIClient(baseURL: URL(string: "https://\(host)\(path)")!, session: URLSession(configuration: configuration))
+    }
+
     /// Lets every main-actor task queued before this call run.
     @MainActor
     func drainMainActor() async {
@@ -54,16 +65,6 @@ class APIClientTestCase: XCTestCase {
         // A profile switch records the shared server's active profile process-wide; later tests expect none.
         ActiveServerProfile.record(nil, for: Self.defaultServerURL)
         super.tearDown()
-    }
-
-    /// A client whose requests `onRequest` answers, in any order, for this test only.
-    func deferredClient(_ onRequest: @escaping (DeferredMockURLProtocol) -> Void) -> APIClient {
-        let host = "deferred-\(UUID().uuidString.lowercased()).test"
-        DeferredMockURLProtocol.setOnRequest(onRequest, forHost: host)
-        addTeardownBlock { DeferredMockURLProtocol.setOnRequest(nil, forHost: host) }
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [DeferredMockURLProtocol.self]
-        return APIClient(baseURL: URL(string: "https://\(host)")!, session: URLSession(configuration: configuration))
     }
 
     func makeClient(
@@ -509,6 +510,25 @@ final class TestRoutes: ExpressibleByDictionaryLiteral, @unchecked Sendable {
         received.value.append(held.request)
         do { held.complete(with: try reply.response(held.request)) } catch { held.fail(with: error) }
         return true
+    }
+}
+
+/// A handler for a client that sends one kind of request (TAL-3015): it asserts the request's method when given and its
+/// path, hands its JSON body to `body` for the test's own checks, then answers `reply` as JSON with `status`.
+func expectRequest(
+    method: String? = nil,
+    path: String,
+    body: ((_ body: [String: Any]) throws -> Void)? = nil,
+    status: Int = 200,
+    reply: @autoclosure @escaping () -> String = "{}",
+    file: StaticString = #filePath,
+    line: UInt = #line
+) -> MockURLProtocol.Handler {
+    { request in
+        XCTAssertEqual(request.url?.path, path, file: file, line: line)
+        if let method { XCTAssertEqual(request.httpMethod, method, file: file, line: line) }
+        try body?(try apiTestJSONBody(from: request))
+        return apiTestJSONResponse(reply(), statusCode: status, for: request)
     }
 }
 

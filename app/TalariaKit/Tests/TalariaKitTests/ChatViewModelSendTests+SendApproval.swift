@@ -93,13 +93,7 @@ extension ChatViewModelSendTests {
             }
 
             XCTAssertEqual(body["workspace"] as? String, "/tmp/failing")
-            let response = HTTPURLResponse(
-                url: try XCTUnwrap(request.url),
-                statusCode: 500,
-                httpVersion: nil,
-                headerFields: ["Content-Type": "application/json"]
-            )
-            return (try XCTUnwrap(response), Data(#"{"error":"workspace failed"}"#.utf8))
+            return apiTestJSONResponse(#"{"error":"workspace failed"}"#, statusCode: 500, for: request)
         }
 
         XCTAssertEqual(viewModel.selectedWorkspacePath, "/tmp/workspace")
@@ -150,21 +144,16 @@ extension ChatViewModelSendTests {
     @MainActor
     func testSendMessageAddsSingleOptimisticUserMessageWhenStartSucceeds() async throws {
         let streamClient = SpySSEStreamingClient()
-        let viewModel = try makeViewModel(streamClient: streamClient) { request in
-            XCTAssertEqual(request.url?.path, "/api/chat/start")
-
-            let body = try XCTUnwrap(apiTestJSONBody(from: request))
+        let viewModel = try makeViewModel(streamClient: streamClient, handler: expectRequest(path: "/api/chat/start", body: { body in
             XCTAssertEqual(body["message"] as? String, "Keep working")
             // A typed turn stays on the main model (TAL-801).
             XCTAssertNil(body["voice_turn"])
-
-            return apiTestJSONResponse("""
+        }, reply: """
             {
               "session_id": "session-abc",
               "stream_id": "stream-123"
             }
-            """, for: request)
-        }
+            """))
 
         let didStart = await viewModel.sendMessage("  Keep working  ")
 
@@ -347,16 +336,12 @@ extension ChatViewModelSendTests {
 
     @MainActor
     func testGoalSlashCommandSubmitsStatusAndRevealsGoalControls() async throws {
-        let viewModel = try makeViewModel { request in
-            XCTAssertEqual(request.url?.path, "/api/goal")
-
-            let body = try XCTUnwrap(apiTestJSONBody(from: request))
+        let viewModel = try makeViewModel(handler: expectRequest(path: "/api/goal", body: { body in
             XCTAssertEqual(body["session_id"] as? String, "session-abc")
             XCTAssertEqual(body["args"] as? String, "status")
             XCTAssertEqual(body["workspace"] as? String, "/tmp/workspace")
             XCTAssertEqual(body["model"] as? String, "gpt-5.4")
-
-            return apiTestJSONResponse("""
+        }, reply: """
             {
               "ok": true,
               "action": "status",
@@ -368,8 +353,7 @@ extension ChatViewModelSendTests {
                 "max_turns": 20
               }
             }
-            """, for: request)
-        }
+            """))
 
         XCTAssertFalse(viewModel.hasActivatedGoalCommand)
 
@@ -950,10 +934,7 @@ extension ChatViewModelSendTests {
 
     @MainActor
     func testApprovalForDifferentSessionDoesNotRenderOverCurrentChat() async throws {
-        let viewModel = try makeViewModel { request in
-            XCTAssertEqual(request.url?.path, "/api/chat/start")
-            return apiTestJSONResponse(#"{"session_id": "session-abc", "stream_id": "stream-123"}"#, for: request)
-        }
+        let viewModel = try makeViewModel(handler: expectRequest(path: "/api/chat/start", reply: #"{"session_id": "session-abc", "stream_id": "stream-123"}"#))
 
         let didStart = await viewModel.sendMessage("Keep working")
         XCTAssertTrue(didStart)

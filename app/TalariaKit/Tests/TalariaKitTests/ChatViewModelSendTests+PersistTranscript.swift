@@ -114,10 +114,7 @@ extension ChatViewModelSendTests {
     func testLeavingAChatMidRunSavesThePartialAnswerForTheNextOpen() async throws {
         let context = try makeContext()
         let streamClient = SpySSEStreamingClient()
-        let viewModel = try makeViewModel(streamClient: streamClient) { request in
-            XCTAssertEqual(request.url?.path, "/api/chat/start")
-            return apiTestJSONResponse(#"{"session_id": "session-abc", "stream_id": "stream-123"}"#, for: request)
-        }
+        let viewModel = try makeViewModel(streamClient: streamClient, handler: expectRequest(path: "/api/chat/start", reply: #"{"session_id": "session-abc", "stream_id": "stream-123"}"#))
         let didStart = await viewModel.sendMessage("Plan the launch")
         XCTAssertTrue(didStart)
         streamClient.emit(.token("Step one: "), lastEventID: "stream-123:1")

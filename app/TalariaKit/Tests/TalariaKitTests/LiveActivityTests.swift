@@ -876,13 +876,7 @@ final class LiveActivityTests: XCTestCase {
             default:
                 body = #"{"ok":true}"#
             }
-            let response = HTTPURLResponse(
-                url: try XCTUnwrap(request.url),
-                statusCode: 200,
-                httpVersion: nil,
-                headerFields: ["Content-Type": "application/json"]
-            )!
-            return (response, Data(body.utf8))
+            return apiTestJSONResponse(body, for: request)
         }
 
         let credentials = try await TalariaRelayClient.signIn(
@@ -1840,7 +1834,7 @@ final class LiveActivityTests: XCTestCase {
         let streamClient = LiveActivitySpySSEClient()
         let manager = SpyAgentLiveActivityManager()
         LiveActivityURLProtocol.handler = { request in
-            Self.jsonResponse(#"{"stream_id":"stream-123","session_id":"session-abc"}"#, for: request)
+            apiTestJSONResponse(#"{"stream_id":"stream-123","session_id":"session-abc"}"#, for: request)
         }
         let viewModel = try makeRunStartViewModel(manager: manager, streamClient: streamClient)
         let didStart = await viewModel.sendMessage("Run the tests")
@@ -1867,7 +1861,7 @@ final class LiveActivityTests: XCTestCase {
         let streamClient = LiveActivitySpySSEClient()
         let manager = SpyAgentLiveActivityManager()
         LiveActivityURLProtocol.handler = { request in
-            return Self.jsonResponse(#"{"stream_id":"stream-123","session_id":"session-abc"}"#, for: request)
+            return apiTestJSONResponse(#"{"stream_id":"stream-123","session_id":"session-abc"}"#, for: request)
         }
         let viewModel = try makeRunStartViewModel(manager: manager, streamClient: streamClient)
         let didStart = await viewModel.sendMessage("Run the tests")
@@ -1889,7 +1883,7 @@ final class LiveActivityTests: XCTestCase {
         let manager = SpyAgentLiveActivityManager()
         LiveActivityURLProtocol.handler = { request in
             XCTAssertEqual(request.url?.path, "/api/chat/start")
-            return Self.jsonResponse(#"{"stream_id":"stream-123","session_id":"session-abc"}"#, for: request)
+            return apiTestJSONResponse(#"{"stream_id":"stream-123","session_id":"session-abc"}"#, for: request)
         }
 
         let viewModel = try makeRunStartViewModel(manager: manager, streamClient: streamClient)
@@ -1952,10 +1946,10 @@ final class LiveActivityTests: XCTestCase {
         let viewModel = try makeRunStartViewModel(manager: manager, streamClient: streamClient)
         LiveActivityURLProtocol.handler = { request in
             if request.url?.path == "/api/chat/start" {
-                return Self.jsonResponse(#"{"stream_id":"stream-123","session_id":"session-abc"}"#, for: request)
+                return apiTestJSONResponse(#"{"stream_id":"stream-123","session_id":"session-abc"}"#, for: request)
             }
             XCTAssertEqual(request.url?.path, "/api/background/tasks")
-            return Self.jsonResponse(#"{"session_id":"session-abc","tasks":[],"agent_available":true,"pinned_count":0,"worker_count":3}"#, for: request)
+            return apiTestJSONResponse(#"{"session_id":"session-abc","tasks":[],"agent_available":true,"pinned_count":0,"worker_count":3}"#, for: request)
         }
         let didStart = await viewModel.sendMessage("Plan the work")
         XCTAssertTrue(didStart)
@@ -1995,7 +1989,7 @@ final class LiveActivityTests: XCTestCase {
         let manager = SpyAgentLiveActivityManager()
         let viewModel = try makeRunStartViewModel(manager: manager, streamClient: LiveActivitySpySSEClient())
         LiveActivityURLProtocol.handler = { request in
-            Self.jsonResponse(
+            apiTestJSONResponse(
                 #"{"stream_id":"stream-123","session_id":"session-abc","pending_started_at":1700000000.5}"#,
                 for: request
             )
@@ -2011,7 +2005,7 @@ final class LiveActivityTests: XCTestCase {
         let manager = SpyAgentLiveActivityManager()
         let viewModel = try makeRunStartViewModel(manager: manager, streamClient: LiveActivitySpySSEClient())
         LiveActivityURLProtocol.handler = { request in
-            Self.jsonResponse(
+            apiTestJSONResponse(
                 #"{"stream_id":"stream-123","session_id":"session-abc","pending_started_at":"soon"}"#,
                 for: request
             )
@@ -2033,7 +2027,7 @@ final class LiveActivityTests: XCTestCase {
         let viewModel = try makeRunStartViewModel(manager: manager, streamClient: streamClient)
         let routes: TestRoutes = [
             "/api/session": .reply { request in
-                return Self.jsonResponse("""
+                return apiTestJSONResponse("""
                 {
                   "session": {
                     "session_id": "session-abc",
@@ -2051,7 +2045,7 @@ final class LiveActivityTests: XCTestCase {
                 """, for: request)
             },
             "/api/chat/stream/status": .reply { request in
-                return Self.jsonResponse(#"{"active":true,"stream_id":"stream-cold"}"#, for: request)
+                return apiTestJSONResponse(#"{"active":true,"stream_id":"stream-cold"}"#, for: request)
             },
         ]
         LiveActivityURLProtocol.handler = routes.handle
@@ -2068,7 +2062,7 @@ final class LiveActivityTests: XCTestCase {
         let manager = SpyAgentLiveActivityManager()
         LiveActivityURLProtocol.handler = { request in
             XCTAssertEqual(request.url?.path, "/api/chat/start")
-            return Self.jsonResponse(#"{"stream_id":"stream-123","session_id":"session-abc"}"#, for: request)
+            return apiTestJSONResponse(#"{"stream_id":"stream-123","session_id":"session-abc"}"#, for: request)
         }
 
         let viewModel = try makeRunStartViewModel(manager: manager, streamClient: streamClient, title: "Private live work")
@@ -2088,7 +2082,7 @@ final class LiveActivityTests: XCTestCase {
         let manager = SpyAgentLiveActivityManager()
         LiveActivityURLProtocol.handler = { request in
             XCTAssertEqual(request.url?.path, "/api/chat/start")
-            return Self.jsonResponse(#"{"stream_id":"stream-123","session_id":"session-abc"}"#, for: request)
+            return apiTestJSONResponse(#"{"stream_id":"stream-123","session_id":"session-abc"}"#, for: request)
         }
 
         let viewModel = try makeRunStartViewModel(manager: manager, streamClient: streamClient, title: "Visible live work", showsLiveActivityResponseExcerpts: true)
@@ -2110,7 +2104,7 @@ final class LiveActivityTests: XCTestCase {
         let manager = SpyAgentLiveActivityManager()
         LiveActivityURLProtocol.handler = { request in
             XCTAssertEqual(request.url?.path, "/api/chat/start")
-            return Self.jsonResponse(#"{"stream_id":"stream-123","session_id":"session-abc"}"#, for: request)
+            return apiTestJSONResponse(#"{"stream_id":"stream-123","session_id":"session-abc"}"#, for: request)
         }
 
         let viewModel = try makeRunStartViewModel(manager: manager, streamClient: streamClient, title: "Toggle live work", showsLiveActivityResponseExcerpts: true)
@@ -2136,7 +2130,7 @@ final class LiveActivityTests: XCTestCase {
             XCTAssertEqual(request.url?.path, "/api/chat/start")
             let streamID = "stream-\(nextStreamNumber)"
             nextStreamNumber += 1
-            return Self.jsonResponse(#"{"stream_id":"\#(streamID)","session_id":"session-abc"}"#, for: request)
+            return apiTestJSONResponse(#"{"stream_id":"\#(streamID)","session_id":"session-abc"}"#, for: request)
         }
 
         let viewModel = try makeRunStartViewModel(manager: manager, streamClient: streamClient)
@@ -2170,7 +2164,7 @@ final class LiveActivityTests: XCTestCase {
         let manager = SpyAgentLiveActivityManager()
         LiveActivityURLProtocol.handler = { request in
             XCTAssertEqual(request.url?.path, "/api/chat/start")
-            return Self.jsonResponse(#"{"stream_id":"stream-123","session_id":"session-abc"}"#, for: request)
+            return apiTestJSONResponse(#"{"stream_id":"stream-123","session_id":"session-abc"}"#, for: request)
         }
 
         let viewModel = try makeRunStartViewModel(manager: manager, streamClient: streamClient, title: "Untitled Session")
@@ -2191,7 +2185,7 @@ final class LiveActivityTests: XCTestCase {
         let manager = SpyAgentLiveActivityManager()
         LiveActivityURLProtocol.handler = { request in
             XCTAssertEqual(request.url?.path, "/api/chat/start")
-            return Self.jsonResponse(#"{"stream_id":"stream-123","session_id":"session-abc"}"#, for: request)
+            return apiTestJSONResponse(#"{"stream_id":"stream-123","session_id":"session-abc"}"#, for: request)
         }
 
         let viewModel = try makeRunStartViewModel(manager: manager, streamClient: streamClient, title: "Untitled Session")
@@ -2217,7 +2211,7 @@ final class LiveActivityTests: XCTestCase {
         let manager = SpyAgentLiveActivityManager()
         LiveActivityURLProtocol.handler = { request in
             XCTAssertEqual(request.url?.path, "/api/chat/start")
-            return Self.jsonResponse(#"{"stream_id":"stream-123","session_id":"session-abc"}"#, for: request)
+            return apiTestJSONResponse(#"{"stream_id":"stream-123","session_id":"session-abc"}"#, for: request)
         }
 
         let viewModel = try makeRunStartViewModel(manager: manager, streamClient: streamClient)
@@ -2247,13 +2241,13 @@ final class LiveActivityTests: XCTestCase {
             "/api/chat/start": .reply { request in
                 let streamID = "stream-\(nextStreamNumber)"
                 nextStreamNumber += 1
-                return Self.jsonResponse(#"{"stream_id":"\#(streamID)","session_id":"session-abc"}"#, for: request)
+                return apiTestJSONResponse(#"{"stream_id":"\#(streamID)","session_id":"session-abc"}"#, for: request)
             },
             "/api/chat/stream/status": .reply { request in
-                return Self.jsonResponse(#"{"active":false,"stream_id":"stream-1","replay_available":false}"#, for: request)
+                return apiTestJSONResponse(#"{"active":false,"stream_id":"stream-1","replay_available":false}"#, for: request)
             },
             "/api/session": .reply { request in
-                return Self.jsonResponse("""
+                return apiTestJSONResponse("""
                 {
                   "session": {
                     "session_id": "session-abc",
@@ -2370,16 +2364,6 @@ final class LiveActivityTests: XCTestCase {
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
         return try decoder.decode(SessionDetail.self, from: data)
-    }
-
-    private static func jsonResponse(_ json: String, for request: URLRequest) -> (HTTPURLResponse, Data) {
-        let response = HTTPURLResponse(
-            url: request.url!,
-            statusCode: 200,
-            httpVersion: "HTTP/1.1",
-            headerFields: ["Content-Type": "application/json"]
-        )!
-        return (response, Data(json.utf8))
     }
 
     // MARK: - Orphaned activity reconciliation (#246)

@@ -207,9 +207,7 @@ extension SessionListMutationTests {
 
     @MainActor
     func testScheduledSessionGroupsSeparatesAndCapsNewestNonArchivedCronSessions() async throws {
-        let viewModel = try makeViewModel { request in
-            XCTAssertEqual(request.url?.path, "/api/sessions")
-            return apiTestJSONResponse("""
+        let viewModel = try makeViewModel(handler: expectRequest(path: "/api/sessions", reply: """
             {
               "sessions": [
                 {"session_id":"ordinary","title":"Ordinary","updated_at":50},
@@ -225,8 +223,7 @@ extension SessionListMutationTests {
               "scheduled_session_count": 7, "scheduled_sessions_truncated": false,
               "webhook_session_count": 0, "webhook_sessions_truncated": false
             }
-            """, for: request)
-        }
+            """))
 
         await viewModel.load()
         let groups = viewModel.scheduledSessionGroups(searchText: "", selectedProjectID: nil)
@@ -286,9 +283,7 @@ extension SessionListMutationTests {
 
     @MainActor
     func testScheduledSessionGroupsRespectCronVisibilityAndSearchWithoutCappingMatches() async throws {
-        let viewModel = try makeViewModel { request in
-            XCTAssertEqual(request.url?.path, "/api/sessions")
-            return apiTestJSONResponse("""
+        let viewModel = try makeViewModel(handler: expectRequest(path: "/api/sessions", reply: """
             {
               "sessions": [
                 {"session_id":"ordinary","title":"Needle ordinary","updated_at":5},
@@ -302,8 +297,7 @@ extension SessionListMutationTests {
               "scheduled_session_count": 6, "scheduled_sessions_truncated": false,
               "webhook_session_count": 0, "webhook_sessions_truncated": false
             }
-            """, for: request)
-        }
+            """))
 
         await viewModel.load()
         let matches = viewModel.scheduledSessionGroups(searchText: "needle", selectedProjectID: nil)
@@ -332,9 +326,7 @@ extension SessionListMutationTests {
 
     @MainActor
     func testScheduledSessionGroupsApplyProjectFilterToScheduledAndOrdinaryRows() async throws {
-        let viewModel = try makeViewModel { request in
-            XCTAssertEqual(request.url?.path, "/api/sessions")
-            return apiTestJSONResponse("""
+        let viewModel = try makeViewModel(handler: expectRequest(path: "/api/sessions", reply: """
             {
               "sessions": [
                 {"session_id":"ordinary-1","title":"Ordinary one","project_id":"project-1"},
@@ -345,8 +337,7 @@ extension SessionListMutationTests {
               "scheduled_session_count": 2, "scheduled_sessions_truncated": false,
               "webhook_session_count": 0, "webhook_sessions_truncated": false
             }
-            """, for: request)
-        }
+            """))
 
         await viewModel.load()
         let groups = viewModel.scheduledSessionGroups(
@@ -363,9 +354,7 @@ extension SessionListMutationTests {
 
     @MainActor
     func testWebhookSessionGroupsSeparateArchivedRowsAndCapPreview() async throws {
-        let viewModel = try makeViewModel { request in
-            XCTAssertEqual(request.url?.path, "/api/sessions")
-            return apiTestJSONResponse("""
+        let viewModel = try makeViewModel(handler: expectRequest(path: "/api/sessions", reply: """
             {
               "sessions": [
                 {"session_id":"ordinary","title":"Ordinary","updated_at":50},
@@ -382,8 +371,7 @@ extension SessionListMutationTests {
               "scheduled_session_count": 1, "scheduled_sessions_truncated": false,
               "webhook_session_count": 7, "webhook_sessions_truncated": false
             }
-            """, for: request)
-        }
+            """))
 
         await viewModel.load()
         let groups = viewModel.scheduledSessionGroups(searchText: "", selectedProjectID: nil)
@@ -419,9 +407,7 @@ extension SessionListMutationTests {
 
     @MainActor
     func testWebhookSessionGroupsRespectSearchAndProjectFilter() async throws {
-        let viewModel = try makeViewModel { request in
-            XCTAssertEqual(request.url?.path, "/api/sessions")
-            return apiTestJSONResponse("""
+        let viewModel = try makeViewModel(handler: expectRequest(path: "/api/sessions", reply: """
             {
               "sessions": [
                 {"session_id":"ordinary-1","title":"Needle ordinary","project_id":"project-1"},
@@ -431,8 +417,7 @@ extension SessionListMutationTests {
               "scheduled_session_count": 0, "scheduled_sessions_truncated": false,
               "webhook_session_count": 2, "webhook_sessions_truncated": false
             }
-            """, for: request)
-        }
+            """))
 
         await viewModel.load()
         let matches = viewModel.scheduledSessionGroups(
@@ -455,9 +440,7 @@ extension SessionListMutationTests {
 
     @MainActor
     func testVisibleSessionsFiltersCronAndCliIndependently() async throws {
-        let viewModel = try makeViewModel { request in
-            XCTAssertEqual(request.url?.path, "/api/sessions")
-            return apiTestJSONResponse("""
+        let viewModel = try makeViewModel(handler: expectRequest(path: "/api/sessions", reply: """
             {
               "sessions": [
                 {"session_id": "normal-1", "title": "Normal one", "last_message_at": 50, "archived": false},
@@ -467,8 +450,7 @@ extension SessionListMutationTests {
                 {"session_id": "normal-2", "title": "Normal two", "last_message_at": 10, "archived": false}
               ]
             }
-            """, for: request)
-        }
+            """))
 
         await viewModel.load()
 

@@ -9,10 +9,7 @@ extension ChatViewModelSendTests {
         let reads = LockedCounter()
         let running = try Self.subagentDetail("running", scene: "running", answer: "")
         let settled = try Self.subagentDetail("settled", scene: "completed", answer: "All fixed.")
-        let viewModel = try makeViewModel { request in
-            XCTAssertEqual(request.url?.path, "/api/session")
-            return apiTestJSONResponse(reads.increment() == 1 ? running : settled, for: request)
-        }
+        let viewModel = try makeViewModel(handler: expectRequest(path: "/api/session", reply: reads.increment() == 1 ? running : settled))
         await viewModel.loadMessages()
         XCTAssertEqual(viewModel.serverRefreshAfter, 5)
 

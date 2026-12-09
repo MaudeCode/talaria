@@ -223,7 +223,7 @@ final class StreamReconnectContractTests: APIClientTestCase {
         ]])
         let routes: TestRoutes = [
             "/api/chat/start": .reply { request in
-                return self.jsonResponse(
+                return apiTestJSONResponse(
                     #"{"error":"session already has an active stream","active_stream_id":"stream-existing"}"#,
                     statusCode: 409,
                     for: request
@@ -282,7 +282,7 @@ final class StreamReconnectContractTests: APIClientTestCase {
         ]])
         let routes: TestRoutes = [
             "/api/chat/start": .reply { request in
-                return self.jsonResponse(
+                return apiTestJSONResponse(
                     #"{"error":"session already has an active stream","active_stream_id":"stream-existing"}"#,
                     statusCode: 409,
                     for: request
@@ -350,7 +350,7 @@ final class StreamReconnectContractTests: APIClientTestCase {
         let routes = TestRoutes([
             "/api/chat/start": .json(#"{"session_id":"session-abc","stream_id":"stream-123"}"#),
             "/api/chat/stream/status": .reply { request in
-                return self.jsonResponse(#"{"error":"stream not found"}"#, statusCode: 404, for: request)
+                return apiTestJSONResponse(#"{"error":"stream not found"}"#, statusCode: 404, for: request)
             },
             "/api/session": .json(#"{"session":{"session_id":"session-abc","title":"Planning","messages":[]}}"#),
         ], fallback: .failure(URLError(.badURL)))
@@ -364,22 +364,6 @@ final class StreamReconnectContractTests: APIClientTestCase {
         XCTAssertEqual(streamClient.startedURLs.count, 1)
         XCTAssertFalse(viewModel.isActiveStreamConnectionSuspended)
         XCTAssertNil(viewModel.sendErrorMessage)
-    }
-
-    private func jsonResponse(
-        _ json: String,
-        statusCode: Int,
-        for request: URLRequest
-    ) -> (HTTPURLResponse, Data) {
-        (
-            HTTPURLResponse(
-                url: request.url!,
-                statusCode: statusCode,
-                httpVersion: nil,
-                headerFields: ["Content-Type": "application/json"]
-            )!,
-            Data(json.utf8)
-        )
     }
 
     // MARK: - Helpers

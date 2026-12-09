@@ -21,7 +21,7 @@ final class ContractReadinessTests: APIClientTestCase {
             } else {
                 json = "{}"
             }
-            return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!, Data(json.utf8))
+            return apiTestJSONResponse(json, for: request)
         }
         let catalogs = CronJobEditorCatalogs(client: client, includesBlueprints: true)
         await catalogs.load()
@@ -55,7 +55,7 @@ final class ContractReadinessTests: APIClientTestCase {
     func testBlueprintFillFailureKeepsSlotsForCorrection() async throws {
         let client = makeClient { request in
             if request.url!.path == "/api/cron/blueprints/fill" {
-                return (HTTPURLResponse(url: request.url!, statusCode: 400, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!, Data(#"{"error":"invalid time"}"#.utf8))
+                return apiTestJSONResponse(#"{"error":"invalid time"}"#, statusCode: 400, for: request)
             }
             let root = try JSONSerialization.jsonObject(with: sharedContractFixture("cron-blueprints")) as! [String: Any]
             return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!, try JSONSerialization.data(withJSONObject: root["catalog"]!))

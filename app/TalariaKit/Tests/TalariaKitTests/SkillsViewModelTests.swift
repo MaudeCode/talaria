@@ -119,14 +119,6 @@ final class SkillsViewModelTests: APIClientTestCase {
 
     @MainActor
     private func deferredModel(_ onRequest: @escaping (DeferredMockURLProtocol) -> Void) throws -> SkillsViewModel {
-        let host = "skills-\(UUID().uuidString).test"
-        DeferredMockURLProtocol.setOnRequest(onRequest, forHost: host)
-        addTeardownBlock { DeferredMockURLProtocol.setOnRequest(nil, forHost: host) }
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [DeferredMockURLProtocol.self]
-        return SkillsViewModel(client: APIClient(
-            baseURL: try XCTUnwrap(URL(string: "https://\(host)")),
-            session: URLSession(configuration: configuration)
-        ))
+        SkillsViewModel(client: deferredClient(onRequest))
     }
 }

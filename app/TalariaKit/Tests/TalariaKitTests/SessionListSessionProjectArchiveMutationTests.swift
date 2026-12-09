@@ -230,13 +230,7 @@ extension SessionListMutationTests {
             case "/api/sessions":
                 return apiTestJSONResponse(self.sessionListJSON(forLoadCount: 1), for: request)
             case "/api/session/rename":
-                let response = HTTPURLResponse(
-                    url: try XCTUnwrap(request.url),
-                    statusCode: 500,
-                    httpVersion: nil,
-                    headerFields: ["Content-Type": "application/json"]
-                )
-                return (try XCTUnwrap(response), Data(#"{"error":"rename failed"}"#.utf8))
+                return apiTestJSONResponse(#"{"error":"rename failed"}"#, statusCode: 500, for: request)
             default:
                 XCTFail("Unexpected request path: \(path)")
                 throw URLError(.badURL)
@@ -558,13 +552,7 @@ extension SessionListMutationTests {
             case "/api/projects":
                 return apiTestJSONResponse(#"{"projects":[]}"#, for: request)
             case "/api/projects/create":
-                let response = HTTPURLResponse(
-                    url: try XCTUnwrap(request.url),
-                    statusCode: 500,
-                    httpVersion: nil,
-                    headerFields: ["Content-Type": "application/json"]
-                )
-                return (try XCTUnwrap(response), Data(#"{"error":"server boom"}"#.utf8))
+                return apiTestJSONResponse(#"{"error":"server boom"}"#, statusCode: 500, for: request)
             default:
                 XCTFail("Unexpected request path: \(path ?? "nil")")
                 throw URLError(.badURL)
@@ -711,13 +699,7 @@ extension SessionListMutationTests {
                 }
                 """, for: request)
             case "/api/projects/rename":
-                let response = HTTPURLResponse(
-                    url: try XCTUnwrap(request.url),
-                    statusCode: 500,
-                    httpVersion: nil,
-                    headerFields: ["Content-Type": "application/json"]
-                )
-                return (try XCTUnwrap(response), Data(#"{"error":"rename failed"}"#.utf8))
+                return apiTestJSONResponse(#"{"error":"rename failed"}"#, statusCode: 500, for: request)
             default:
                 XCTFail("Unexpected request path: \(path ?? "nil")")
                 throw URLError(.badURL)
@@ -903,13 +885,7 @@ extension SessionListMutationTests {
                     return apiTestJSONResponse(self.sessionListJSON(forLoadCount: 1), for: request)
                 }
 
-                let response = HTTPURLResponse(
-                    url: try XCTUnwrap(request.url),
-                    statusCode: 500,
-                    httpVersion: nil,
-                    headerFields: ["Content-Type": "application/json"]
-                )
-                return (try XCTUnwrap(response), Data(#"{"error":"reload failed"}"#.utf8))
+                return apiTestJSONResponse(#"{"error":"reload failed"}"#, statusCode: 500, for: request)
             },
             "/api/session/archive": .reply { request in
                 let body = try XCTUnwrap(apiTestJSONBody(from: request))
@@ -1056,9 +1032,7 @@ extension SessionListMutationTests {
 
     @MainActor
     func testLoadStoresArchivedCountFromResponseForArchivedEntry() async throws {
-        let viewModel = try makeViewModel { request in
-            XCTAssertEqual(request.url?.path, "/api/sessions")
-            return apiTestJSONResponse("""
+        let viewModel = try makeViewModel(handler: expectRequest(path: "/api/sessions", reply: """
             {
               "sessions": [
                 {
@@ -1069,8 +1043,7 @@ extension SessionListMutationTests {
               ],
               "archived_count": 8
             }
-            """, for: request)
-        }
+            """))
 
         XCTAssertNil(viewModel.archivedCount)
 

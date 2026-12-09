@@ -506,10 +506,7 @@ final class ClarificationTests: APIClientTestCase {
 
     @MainActor
     func testClarificationForDifferentSessionDoesNotRenderOverCurrentChat() async throws {
-        let viewModel = try makeViewModel { request in
-            XCTAssertEqual(request.url?.path, "/api/chat/start")
-            return apiTestJSONResponse(#"{"session_id": "session-abc", "stream_id": "stream-123"}"#, for: request)
-        }
+        let viewModel = try makeViewModel(handler: expectRequest(path: "/api/chat/start", reply: #"{"session_id": "session-abc", "stream_id": "stream-123"}"#))
 
         let didStart = await viewModel.sendMessage("Continue")
         XCTAssertTrue(didStart)
@@ -545,10 +542,7 @@ final class ClarificationTests: APIClientTestCase {
 
     @MainActor
     func testClarificationDraftRejectsEmptyAndStaleSendsAndResetsOnReplacement() async throws {
-        let viewModel = try makeViewModel { request in
-            XCTAssertEqual(request.url?.path, "/api/chat/start")
-            return apiTestJSONResponse(#"{"session_id":"session-abc","stream_id":"stream-123"}"#, for: request)
-        }
+        let viewModel = try makeViewModel(handler: expectRequest(path: "/api/chat/start", reply: #"{"session_id":"session-abc","stream_id":"stream-123"}"#))
         _ = await viewModel.sendMessage("Continue")
         let first = ClarificationPendingResponse(
             pending: PendingClarification(clarifyId: "first", sessionId: "session-abc", steps: [clarifyStep("First?")]),
@@ -748,10 +742,7 @@ final class ClarificationTests: APIClientTestCase {
         let stream = ClarificationSpySSEStreamingClient()
         let delegate = ClarificationTestDelegate()
         delegate.pendingActionHasRunningClarificationTool = true
-        let client = makeClient { request in
-            XCTAssertEqual(request.url?.path, "/api/clarify/pending")
-            return apiTestJSONResponse(#"{"pending":{"clarify_id":"first","steps":[{"qid":"q0","question":"Recovered first question?","choices":[],"multi_select":false}]},"pending_count":1}"#, for: request)
-        }
+        let client = makeClient(handler: expectRequest(path: "/api/clarify/pending", reply: #"{"pending":{"clarify_id":"first","steps":[{"qid":"q0","question":"Recovered first question?","choices":[],"multi_select":false}]},"pending_count":1}"#))
         let coordinator = ChatPendingActionCoordinator(client: client,
             approvalStreamClient: ClarificationSpySSEStreamingClient(), clarifyStreamClient: stream,
             pollingIntervals: .standard)
@@ -775,10 +766,7 @@ final class ClarificationTests: APIClientTestCase {
     func testClarifyStreamTransportErrorFallsBackToPollingThePendingEndpoint() async throws {
         let stream = ClarificationSpySSEStreamingClient()
         let delegate = ClarificationTestDelegate()
-        let client = makeClient { request in
-            XCTAssertEqual(request.url?.path, "/api/clarify/pending")
-            return apiTestJSONResponse(#"{"pending":{"clarify_id":"polled","steps":[{"qid":"q0","question":"Polled question?","choices":[],"multi_select":false}]},"pending_count":1}"#, for: request)
-        }
+        let client = makeClient(handler: expectRequest(path: "/api/clarify/pending", reply: #"{"pending":{"clarify_id":"polled","steps":[{"qid":"q0","question":"Polled question?","choices":[],"multi_select":false}]},"pending_count":1}"#))
         let coordinator = ChatPendingActionCoordinator(client: client,
             approvalStreamClient: ClarificationSpySSEStreamingClient(), clarifyStreamClient: stream,
             pollingIntervals: ChatPollingIntervals(

@@ -15,13 +15,7 @@ final class ModelsSettingsViewModelTests: XCTestCase {
     }
 
     private func client(_ handler: @escaping (DeferredMockURLProtocol) -> Void) -> APIClient {
-        let host = "models-\(UUID().uuidString).test"
-        DeferredMockURLProtocol.setOnRequest(handler, forHost: host)
-        addTeardownBlock { DeferredMockURLProtocol.setOnRequest(nil, forHost: host) }
-        let config = URLSessionConfiguration.ephemeral
-        config.protocolClasses = [DeferredMockURLProtocol.self]
-        let client = APIClient(baseURL: URL(string: "https://\(host)")!, session: URLSession(configuration: config))
-        return client
+        deferredClient(handler)
     }
 
     private func model(_ handler: @escaping (DeferredMockURLProtocol) -> Void) -> ModelsSettingsViewModel {

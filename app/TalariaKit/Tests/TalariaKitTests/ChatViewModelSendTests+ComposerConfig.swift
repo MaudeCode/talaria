@@ -497,13 +497,7 @@ extension ChatViewModelSendTests {
             case "/api/commands":
                 return apiTestJSONResponse(#"{"commands":[]}"#, for: request)
             case "/api/profile/switch":
-                let response = HTTPURLResponse(
-                    url: try XCTUnwrap(request.url),
-                    statusCode: 500,
-                    httpVersion: nil,
-                    headerFields: ["Content-Type": "application/json"]
-                )!
-                return (response, Data(#"{"error":"profile unavailable"}"#.utf8))
+                return apiTestJSONResponse(#"{"error":"profile unavailable"}"#, statusCode: 500, for: request)
             case "/api/session/update":
                 XCTFail("Dependent model or workspace settings must not apply after profile failure.")
                 throw URLError(.badURL)
@@ -729,13 +723,7 @@ extension ChatViewModelSendTests {
                 XCTAssertEqual(body["model"] as? String, customModel)
                 XCTAssertEqual(body["model_provider"] as? String, "openrouter")
 
-                let response = HTTPURLResponse(
-                    url: try XCTUnwrap(request.url),
-                    statusCode: 500,
-                    httpVersion: nil,
-                    headerFields: ["Content-Type": "application/json"]
-                )
-                return (try XCTUnwrap(response), Data(#"{"error":"model update failed"}"#.utf8))
+                return apiTestJSONResponse(#"{"error":"model update failed"}"#, statusCode: 500, for: request)
             },
             "/api/session": .json(#"{"session":{"session_id":"session-abc","model":"gpt-5.4","model_provider":"openai"}}"#),
             "/api/reasoning": .json(#"{"reasoning_effort":"medium"}"#),

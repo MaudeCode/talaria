@@ -39,14 +39,7 @@ final class APIClientTranscribeTests: APIClientTestCase {
 
     func testTranscribeAudioDecodesServerErrorBodyOnServiceUnavailable() async throws {
         let client = makeClient { request in
-            let response = HTTPURLResponse(
-                url: request.url!,
-                statusCode: 503,
-                httpVersion: nil,
-                headerFields: ["Content-Type": "application/json"]
-            )!
-            let data = Data(#"{"error": "Speech-to-text is unavailable on this server"}"#.utf8)
-            return (response, data)
+            return apiTestJSONResponse(#"{"error": "Speech-to-text is unavailable on this server"}"#, statusCode: 503, for: request)
         }
 
         // A 503 with a JSON error body decodes into `.error` rather than throwing,

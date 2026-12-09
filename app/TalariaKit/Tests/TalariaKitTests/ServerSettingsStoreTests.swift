@@ -7,19 +7,13 @@ final class ServerSettingsStoreTests: XCTestCase {
     private let initial = #"{"agent_approvals":true,"update_channel":"stable","max_tokens":8192,"bot_name":"Hermes"}"#
 
     private func store(acceptsToolsets: Bool = false, _ handler: @escaping (DeferredMockURLProtocol) -> Void) -> ServerSettingsStore {
-        let host = "settings-\(UUID().uuidString).test"
-        DeferredMockURLProtocol.setOnRequest({ request in
+        ServerSettingsStore(client: deferredClient { request in
             if !acceptsToolsets, request.request.url?.path == "/api/toolsets/defaults" {
                 request.complete(withJSON: "{}", statusCode: 404)
             } else {
                 handler(request)
             }
-        }, forHost: host)
-        addTeardownBlock { DeferredMockURLProtocol.setOnRequest(nil, forHost: host) }
-        let config = URLSessionConfiguration.ephemeral
-        config.protocolClasses = [DeferredMockURLProtocol.self]
-        return ServerSettingsStore(client: APIClient(baseURL: URL(string: "https://\(host)")!,
-                                                     session: URLSession(configuration: config)))
+        })
     }
 
     func testToolsetRefusalRollsBackTheOptimisticToggle() async throws {

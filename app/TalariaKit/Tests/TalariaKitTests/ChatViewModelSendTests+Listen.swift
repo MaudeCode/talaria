@@ -391,8 +391,7 @@ extension ChatViewModelSendTests {
             }
         ) { request in
             // A raw 429 from the ~2 s rate limit must never surface to the user.
-            let response = HTTPURLResponse(url: request.url!, statusCode: 429, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!
-            return (response, Data(#"{"error": "rate limit exceeded — please wait"}"#.utf8))
+            return apiTestJSONResponse(#"{"error": "rate limit exceeded — please wait"}"#, statusCode: 429, for: request)
         }
 
         viewModel.toggleListening(to: try listenContext("Fall back quietly.", id: "assistant-21"))

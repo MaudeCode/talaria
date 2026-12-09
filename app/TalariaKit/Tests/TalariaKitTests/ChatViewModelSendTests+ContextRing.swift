@@ -7,10 +7,7 @@ extension ChatViewModelSendTests {
     func testLoadedSessionRingShowsOnlyTheServerPercent() async throws {
         let context = try makeContext()
         var body = #"{"session":{"session_id":"session-abc","title":"Planning","messages":[],"input_tokens":900000,"context_length":200000}}"#
-        let viewModel = try makeViewModel { request in
-            XCTAssertEqual(request.url?.path, "/api/session")
-            return apiTestJSONResponse(body, for: request)
-        }
+        let viewModel = try makeViewModel(handler: expectRequest(path: "/api/session", reply: body))
         func label() -> String { ContextWindowIndicatorPresentation(snapshot: viewModel.contextWindowSnapshot).percentageLabel }
 
         // A cumulative input total over a known window is not the ring's value: no percentage, never 450%.

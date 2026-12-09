@@ -3,11 +3,7 @@ import XCTest
 
 final class APIClientMemoryEndpointTests: APIClientTestCase {
     func testMemoryBuildsExpectedPathAndDecodesResponse() async throws {
-        let client = makeClient { request in
-            XCTAssertEqual(request.url?.path, "/api/memory")
-            XCTAssertEqual(request.httpMethod, "GET")
-
-            return apiTestJSONResponse("""
+        let client = makeClient(handler: expectRequest(method: "GET", path: "/api/memory", reply: """
             {
               "memory": "# Notes\\n\\n- Prefer SwiftUI",
               "user": "# Profile\\n\\n- Name: Developer",
@@ -34,8 +30,7 @@ final class APIClientMemoryEndpointTests: APIClientTestCase {
               ],
               "external_notes_enabled": true
             }
-            """, for: request)
-        }
+            """))
 
         let response = try await client.memory()
 
@@ -58,17 +53,12 @@ final class APIClientMemoryEndpointTests: APIClientTestCase {
     }
 
     func testMemoryToleratesMissingFields() async throws {
-        let client = makeClient { request in
-            XCTAssertEqual(request.url?.path, "/api/memory")
-            XCTAssertEqual(request.httpMethod, "GET")
-
-            return apiTestJSONResponse("""
+        let client = makeClient(handler: expectRequest(method: "GET", path: "/api/memory", reply: """
             {
               "memory": "",
               "user": null
             }
-            """, for: request)
-        }
+            """))
 
         let response = try await client.memory()
 
@@ -89,17 +79,12 @@ final class APIClientMemoryEndpointTests: APIClientTestCase {
     func testMemoryDecodesProjectContextShadowedBooleanShape() async throws {
         // The API docs describe project_context_shadowed as a boolean flag even though
         // upstream currently sends a list; both shapes must decode.
-        let client = makeClient { request in
-            XCTAssertEqual(request.url?.path, "/api/memory")
-            XCTAssertEqual(request.httpMethod, "GET")
-
-            return apiTestJSONResponse("""
+        let client = makeClient(handler: expectRequest(method: "GET", path: "/api/memory", reply: """
             {
               "project_context": "# Project",
               "project_context_shadowed": true
             }
-            """, for: request)
-        }
+            """))
 
         let response = try await client.memory()
 
@@ -108,17 +93,12 @@ final class APIClientMemoryEndpointTests: APIClientTestCase {
     }
 
     func testMemoryDecodesEmptyShadowedListAsNotShadowed() async throws {
-        let client = makeClient { request in
-            XCTAssertEqual(request.url?.path, "/api/memory")
-            XCTAssertEqual(request.httpMethod, "GET")
-
-            return apiTestJSONResponse("""
+        let client = makeClient(handler: expectRequest(method: "GET", path: "/api/memory", reply: """
             {
               "project_context": "# Project",
               "project_context_shadowed": []
             }
-            """, for: request)
-        }
+            """))
 
         let response = try await client.memory()
 
@@ -126,18 +106,13 @@ final class APIClientMemoryEndpointTests: APIClientTestCase {
     }
 
     func testMemoryToleratesNullAndUnexpectedShadowedShapes() async throws {
-        let client = makeClient { request in
-            XCTAssertEqual(request.url?.path, "/api/memory")
-            XCTAssertEqual(request.httpMethod, "GET")
-
-            return apiTestJSONResponse("""
+        let client = makeClient(handler: expectRequest(method: "GET", path: "/api/memory", reply: """
             {
               "project_context": "# Project",
               "project_context_shadowed": null,
               "external_notes_enabled": "yes"
             }
-            """, for: request)
-        }
+            """))
 
         let response = try await client.memory()
 
@@ -179,16 +154,11 @@ final class APIClientMemoryEndpointTests: APIClientTestCase {
     }
 
     func testMemoryWriteToleratesMissingFieldsAndUnknownSection() async throws {
-        let client = makeClient { request in
-            XCTAssertEqual(request.url?.path, "/api/memory/write")
-            XCTAssertEqual(request.httpMethod, "POST")
-
-            return apiTestJSONResponse("""
+        let client = makeClient(handler: expectRequest(method: "POST", path: "/api/memory/write", reply: """
             {
               "section": "future"
             }
-            """, for: request)
-        }
+            """))
 
         let response = try await client.writeMemory(section: .soul, content: "# Soul", revision: nil)
 

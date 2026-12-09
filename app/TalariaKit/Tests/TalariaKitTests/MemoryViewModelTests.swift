@@ -132,10 +132,7 @@ final class MemoryViewModelTests: APIClientTestCase {
 
     @MainActor
     func testLoadSurfacesProjectContextDocument() async throws {
-        let client = makeClient { request in
-            XCTAssertEqual(request.url?.path, "/api/memory")
-
-            return apiTestJSONResponse("""
+        let client = makeClient(handler: expectRequest(path: "/api/memory", reply: """
             {
               "memory": "# Notes",
               "user": "# Profile",
@@ -150,8 +147,7 @@ final class MemoryViewModelTests: APIClientTestCase {
               ],
               "external_notes_enabled": true
             }
-            """, for: request)
-        }
+            """))
         let viewModel = MemoryViewModel(
             server: try XCTUnwrap(URL(string: "https://example.test")),
             client: client
@@ -168,17 +164,13 @@ final class MemoryViewModelTests: APIClientTestCase {
 
     @MainActor
     func testProjectContextSectionHiddenWithoutFields() async throws {
-        let client = makeClient { request in
-            XCTAssertEqual(request.url?.path, "/api/memory")
-
-            return apiTestJSONResponse("""
+        let client = makeClient(handler: expectRequest(path: "/api/memory", reply: """
             {
               "memory": "# Notes",
               "user": "# Profile",
               "soul": "# Soul"
             }
-            """, for: request)
-        }
+            """))
         let viewModel = MemoryViewModel(
             server: try XCTUnwrap(URL(string: "https://example.test")),
             client: client
@@ -195,17 +187,13 @@ final class MemoryViewModelTests: APIClientTestCase {
     @MainActor
     func testProjectContextSectionHiddenForBlankDocument() async throws {
         // Upstream returns "" (not null) when no readable project-context file exists.
-        let client = makeClient { request in
-            XCTAssertEqual(request.url?.path, "/api/memory")
-
-            return apiTestJSONResponse("""
+        let client = makeClient(handler: expectRequest(path: "/api/memory", reply: """
             {
               "memory": "# Notes",
               "project_context": "  \\n ",
               "project_context_shadowed": []
             }
-            """, for: request)
-        }
+            """))
         let viewModel = MemoryViewModel(
             server: try XCTUnwrap(URL(string: "https://example.test")),
             client: client

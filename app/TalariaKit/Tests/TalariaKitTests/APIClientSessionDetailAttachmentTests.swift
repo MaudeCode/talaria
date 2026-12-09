@@ -4,11 +4,7 @@ import XCTest
 extension APIClientSessionDetailTests {
 
 func testSessionDecodesTolerantMessageAttachments() async throws {
-    let client = makeClient { request in
-        XCTAssertEqual(request.url?.path, "/api/session")
-        XCTAssertEqual(request.httpMethod, "GET")
-
-        return apiTestJSONResponse("""
+    let client = makeClient(handler: expectRequest(method: "GET", path: "/api/session", reply: """
         {
           "session": {
             "session_id": "abc123",
@@ -52,8 +48,7 @@ func testSessionDecodesTolerantMessageAttachments() async throws {
             ]
           }
         }
-        """, for: request)
-    }
+        """))
 
     let response = try await client.session(id: "abc123")
     let messages = try XCTUnwrap(response.session?.messages)
@@ -152,11 +147,7 @@ func testSessionRendersUserUploadsFromTheServerAttachmentsFieldOnly() async thro
 }
 
 func testSessionDecodesWebUICreatedSessionWithUnexpectedOptionalFieldTypes() async throws {
-    let client = makeClient { request in
-        XCTAssertEqual(request.url?.path, "/api/session")
-        XCTAssertEqual(request.httpMethod, "GET")
-
-        return apiTestJSONResponse("""
+    let client = makeClient(handler: expectRequest(method: "GET", path: "/api/session", reply: """
         {
           "session": {
             "session_id": 12345,
@@ -200,8 +191,7 @@ func testSessionDecodesWebUICreatedSessionWithUnexpectedOptionalFieldTypes() asy
             "_messages_truncated": "true"
           }
         }
-        """, for: request)
-    }
+        """))
 
     let response = try await client.session(id: "webui-created")
     let session = try XCTUnwrap(response.session)

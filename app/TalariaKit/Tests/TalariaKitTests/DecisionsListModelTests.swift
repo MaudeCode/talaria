@@ -5,12 +5,7 @@ import XCTest
 @MainActor
 final class DecisionsListModelTests: XCTestCase {
     private func model(_ handler: @escaping (DeferredMockURLProtocol) -> Void) -> DecisionsListModel {
-        let host = "decisions-list-\(UUID().uuidString).test"
-        DeferredMockURLProtocol.setOnRequest(handler, forHost: host)
-        addTeardownBlock { DeferredMockURLProtocol.setOnRequest(nil, forHost: host) }
-        let config = URLSessionConfiguration.ephemeral
-        config.protocolClasses = [DeferredMockURLProtocol.self]
-        return DecisionsListModel(client: APIClient(baseURL: URL(string: "https://\(host)")!, session: URLSession(configuration: config)))
+        DecisionsListModel(client: deferredClient(handler))
     }
 
     func testTheListKeepsTheServersRowsInOrderAndKeepsThemWhenAReloadFails() async throws {

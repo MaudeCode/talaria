@@ -709,10 +709,7 @@ extension ChatViewModelSendTests {
 
     @MainActor
     func testLoadedDetailRefreshesStaleReadOnlySeedFromTheListRow() async throws {
-        let viewModel = try makeViewModel(sessionSummary: makeSession(readOnly: true)) { request in
-            XCTAssertEqual(request.url?.path, "/api/session")
-            return apiTestJSONResponse(#"{"session": {"session_id": "session-abc", "read_only": false, "messages": []}}"#, for: request)
-        }
+        let viewModel = try makeViewModel(sessionSummary: makeSession(readOnly: true), handler: expectRequest(path: "/api/session", reply: #"{"session": {"session_id": "session-abc", "read_only": false, "messages": []}}"#))
 
         XCTAssertTrue(viewModel.isSessionReadOnly)
         await viewModel.loadMessages()
@@ -1631,13 +1628,7 @@ extension ChatViewModelSendTests {
             "/api/chat/steer": .reply { request in
                 log.steerIDs.append(try apiTestJSONBody(from: request)["steer_id"] as? String ?? "")
                 log.releaseSteer?.wait()
-                let response = HTTPURLResponse(
-                    url: try XCTUnwrap(request.url),
-                    statusCode: log.steerStatus,
-                    httpVersion: nil,
-                    headerFields: ["Content-Type": "application/json"]
-                )!
-                return (response, Data(log.steerBody.utf8))
+                return apiTestJSONResponse(log.steerBody, statusCode: log.steerStatus, for: request)
             },
             "/api/chat/cancel": .reply { request in
                 log.cancelRequests += 1
