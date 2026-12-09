@@ -1495,7 +1495,7 @@ final class UITestFixtureURLProtocol: URLProtocol {
         case "/api/settings/overview":
             // TAL-2845: the Settings root rows' state, agreeing with the fixture's update check and provider list.
             return json(["default_model_label": "Fixture Model", "providers_configured": 1, "tools_enabled": 3,
-                         "update_pending": true])
+                         "shows_tools": true, "update_pending": true])
         case "/api/settings":
             return serverSettings.withLock { settings in
                 if settings.isEmpty {

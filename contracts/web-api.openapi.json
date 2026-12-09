@@ -125054,6 +125054,10 @@
                       ],
                       "description": "How many available toolsets the active profile's new chats start with, as `/api/toolsets/defaults` selects them; null when the Agent cannot list them."
                     },
+                    "shows_tools": {
+                      "type": "boolean",
+                      "description": "TAL-3050: whether the Settings root shows the Tools row (true when the active profile exposes `agent_approvals` or at least one `available`/`not_available` toolset from `/api/toolsets/defaults`)."
+                    },
                     "update_pending": {
                       "type": "boolean",
                       "description": "Whether the last update check found a Web or Agent update this server can install. Reads the cached check and never starts one; false while update checks are off."
@@ -125063,6 +125067,7 @@
                     "default_model_label",
                     "providers_configured",
                     "tools_enabled",
+                    "shows_tools",
                     "update_pending"
                   ]
                 }

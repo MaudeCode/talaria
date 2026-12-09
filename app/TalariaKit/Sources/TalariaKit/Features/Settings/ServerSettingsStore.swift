@@ -65,9 +65,10 @@ public final class ServerSettingsStore {
     public private(set) var speechVoicePhase = SpeechVoicePhase.loading
     public enum SpeechVoicePhase: Equatable, Sendable { case loading, loaded, unsupported, failed(String) }
 
-    /// TAL-3050 moves Tools-row visibility into `GET /api/settings/overview` (`shows_tools`); until then, keep Tools
-    /// visible on the Settings root before a server-settings page loads either snapshot.
+    /// TAL-3050: renders the server-owned `shows_tools` field from `GET /api/settings/overview` whenever present.
+    /// Keeps the old-server fallback only when `overview?.showsTools == nil` (remove once `shows_tools` ships in Stable).
     public var showsTools: Bool {
+        if let showsTools = overview?.showsTools { return showsTools }
         guard confirmedSettings != nil || toolsetCatalog != nil else { return true }
         return settings?.agentApprovals != nil || toolsetCatalog?.toolsets.contains {
             $0.group == "available" || $0.group == "not_available"
@@ -365,5 +366,6 @@ public struct SettingsOverview: Decodable, Equatable, Sendable {
     public var defaultModelLabel: String?
     public var providersConfigured: Int?
     public var toolsEnabled: Int?
+    public var showsTools: Bool?
     public var updatePending: Bool?
 }

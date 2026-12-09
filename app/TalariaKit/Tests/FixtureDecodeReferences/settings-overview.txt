@@ -3,4 +3,5 @@ SettingsOverview
   defaultModelLabel: "Claude Sonnet 4.5"
   providersConfigured: 2
   toolsEnabled: 2
+  showsTools: true
   updatePending: true

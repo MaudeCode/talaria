@@ -16,7 +16,7 @@ import { isPrivateLan } from '../http/addresses.js'
 import { HttpFailure } from '../sessions/service.js'
 import { SidecarError } from '../sidecar/client.js'
 import type { ModelFavorite, SidecarParams, SidecarResult } from '@maudecode/talaria-web-contracts'
-import { configBoolean, managedAgentApprovals, managedPhoneRedaction, phoneRedaction, REDACT_PHONE_NUMBERS_KEY, setPhoneRedaction, auxiliaryModels, auxiliaryReasoning, previewAuxiliaryReasoning, compressionPrepareAhead, dict, parseProviderQualifiedModel, DISCUSSION_LIMITS_KEY, discussionLimits, type DiscussionLimits, modelSection, canonicaliseProviderId, MAX_TOKENS_UNAVAILABLE, maxTokensStatus, PREPARE_AHEAD_KEY, talkTiming, findPersonality, reasoningStatus, chatServiceTier, effectiveServiceTier, type SpeedTier, setAgentApprovals, setAuxiliaryModel, setDefaultModel, setMaxTokens, unlistedAuxiliaryOverrides, validReasoningEffort, type AuxEfforts, type Dict } from '../config/agent-config.js'
+import { agentApprovals, configBoolean, managedAgentApprovals, managedPhoneRedaction, phoneRedaction, REDACT_PHONE_NUMBERS_KEY, setPhoneRedaction, auxiliaryModels, auxiliaryReasoning, previewAuxiliaryReasoning, compressionPrepareAhead, dict, parseProviderQualifiedModel, DISCUSSION_LIMITS_KEY, discussionLimits, type DiscussionLimits, modelSection, canonicaliseProviderId, MAX_TOKENS_UNAVAILABLE, maxTokensStatus, PREPARE_AHEAD_KEY, talkTiming, findPersonality, reasoningStatus, chatServiceTier, effectiveServiceTier, type SpeedTier, setAgentApprovals, setAuxiliaryModel, setDefaultModel, setMaxTokens, unlistedAuxiliaryOverrides, validReasoningEffort, type AuxEfforts, type Dict } from '../config/agent-config.js'
 import { validateProfileName } from '../profiles/profiles.js'
 import { EnvWriteError } from '../providers/env-file.js'
 import { composerQuota, displayName, labelForModel, providerEnvVar, providerListing, searchedCatalog, stampAuxiliarySelections, type QuotaSourceRow } from '../providers/catalog.js'
@@ -523,18 +523,21 @@ export async function profileList(deps: AppDeps) {
 async function settingsOverview(ctx: RequestContext) {
   const profileHome = home(ctx)
   const sidecar = ctx.deps.sidecar()
-  const [catalog, providers, toolsets, settings] = await Promise.all([
+  const [catalog, providers, toolsets, settings, approvals] = await Promise.all([
     ctx.deps.catalog.models(profileHome).catch(() => null),
     ctx.deps.catalog.providers(profileHome).catch(() => null),
     sidecar ? sidecar.call('toolsets.defaults', { profile_home: profileHome }).catch(() => null) : Promise.resolve(null),
     ctx.deps.settings.load(),
+    agentApprovals(ctx.deps.agentConfig, profileHome),
   ])
   const defaultModel = str(catalog?.default_model).trim()
   const defaultEntry = catalog?.groups.flatMap((group) => group.models).find((entry) => entry.id === catalog.default_option_id)
+  const hasVisibleToolsets = toolsets?.toolsets.some((row) => row.group === 'available' || row.group === 'not_available') === true
   return {
     default_model_label: catalog && defaultModel ? defaultEntry?.label || labelForModel(defaultModel, catalog.groups) : null,
     providers_configured: providers ? providers.providers.filter((row) => row.configured === true).length : null,
     tools_enabled: toolsets ? toolsets.toolsets.filter((row) => row.available && row.selected).length : null,
+    shows_tools: typeof approvals === 'boolean' || hasVisibleToolsets,
     update_pending: updatePending(cachedUpdateCheck(ctx.deps.updates, settings)),
   }
 }

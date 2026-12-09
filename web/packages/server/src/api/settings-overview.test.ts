@@ -59,11 +59,60 @@ describe('GET /api/settings/overview', () => {
   })
 })
 
-it('leaves the Agent-backed values empty without the Agent sidecar', async () => {
+it('leaves the Agent-backed values empty and hides Tools without the Agent sidecar', async () => {
   const s = await bootTestServer({ sidecar: null })
   try {
     const response = await s.get('/api/settings/overview')
     expect(response.status).toBe(200)
-    expect(await response.json()).toMatchObject({ tools_enabled: null, update_pending: false })
+    const body: unknown = await response.json()
+    settingsContract.settings.overview['~orpc'].outputSchema!.parse(body)
+    expect(body).toMatchObject({ tools_enabled: null, shows_tools: false, update_pending: false })
   } finally { await s.close() }
+})
+
+/** TAL-3050: `shows_tools` is true iff `agent_approvals` is exposed (boolean) or at least one toolset is in `available`/`not_available`. */
+describe('GET /api/settings/overview shows_tools', () => {
+  const overviewWith = async (opts: { configManaged?: Record<string, unknown> | null; configFails?: boolean; toolsets?: ReturnType<typeof toolset>[] | null }) => {
+    const sidecar = new FakeSidecar()
+    const s = await bootTestServer({ sidecar })
+    try {
+      if (!opts.configFails) writeFileSync(join(s.state, 'config.yaml'), '# seed\n')
+      sidecar.respond('config.get', (p) => {
+        if (opts.configFails) throw new Error('config unavailable')
+        return {
+          path: join(p.profile_home, 'config.yaml'),
+          exists: existsSync(join(p.profile_home, 'config.yaml')),
+          config: {},
+          ...(opts.configManaged !== undefined ? { managed: opts.configManaged } : {}),
+        }
+      })
+      sidecar.respond('providers.auth_status', (p) => ({ status: { logged_in: false, provider: p.provider ?? '' } }))
+      sidecar.respond('plugins.providers', () => ({ providers: [] }))
+      sidecar.respond('providers.model_ids', (p) => ({ provider: p.provider, model_ids: [], fallback: true }))
+      sidecar.respond('toolsets.defaults', () => {
+        if (opts.toolsets === null || opts.toolsets === undefined) throw new Error('toolsets unavailable')
+        return { toolsets: opts.toolsets, selected_toolsets: [], using_defaults: true, default_toolsets: [] }
+      })
+      const response = await s.get('/api/settings/overview')
+      expect(response.status).toBe(200)
+      const body: unknown = await response.json()
+      settingsContract.settings.overview['~orpc'].outputSchema!.parse(body)
+      return body
+    } finally { await s.close() }
+  }
+
+  it('is true when agent_approvals is available even without toolsets', async () => {
+    expect(await overviewWith({ toolsets: [] })).toMatchObject({ tools_enabled: 0, shows_tools: true })
+    expect(await overviewWith({ toolsets: null })).toMatchObject({ tools_enabled: null, shows_tools: true })
+  })
+
+  it('is true when agent_approvals is unavailable but an available or not_available toolset exists', async () => {
+    expect(await overviewWith({ configManaged: null, toolsets: [toolset('file', false, true)] })).toMatchObject({ shows_tools: true })
+    expect(await overviewWith({ configFails: true, toolsets: [toolset('browser', false, false)] })).toMatchObject({ shows_tools: true })
+  })
+
+  it('is false when neither agent_approvals nor any available/not_available toolset exists', async () => {
+    expect(await overviewWith({ configManaged: null, toolsets: [] })).toMatchObject({ tools_enabled: 0, shows_tools: false })
+    expect(await overviewWith({ configFails: true, toolsets: null })).toMatchObject({ tools_enabled: null, shows_tools: false })
+  })
 })
