@@ -128,24 +128,14 @@ public struct ModelsLiveResponse: Decodable, Equatable, Sendable {
     public let availability: CatalogAvailability?
     let provider: String?
     let models: [JSONValue]?
-    let count: Int?
+    let count: Double?
 
-    init(provider: String?, models: [JSONValue]?, count: Int?, availability: CatalogAvailability? = nil, source: String? = nil) {
+    init(provider: String?, models: [JSONValue]?, count: Double?, availability: CatalogAvailability? = nil, source: String? = nil) {
         self.source = source
         self.provider = provider
         self.models = models
         self.count = count
         self.availability = availability
-    }
-
-    enum CodingKeys: String, CodingKey { case availability, provider, models, count, source }
-    public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        availability = try? c.decodeIfPresent(CatalogAvailability.self, forKey: .availability)
-        source = try? c.decodeIfPresent(String.self, forKey: .source)
-        provider = try? c.decodeIfPresent(String.self, forKey: .provider)
-        models = try? c.decodeIfPresent([JSONValue].self, forKey: .models)
-        count = try? c.decodeIfPresent(Int.self, forKey: .count)
     }
 }
 

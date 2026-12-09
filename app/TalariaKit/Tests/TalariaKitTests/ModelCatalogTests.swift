@@ -16,8 +16,6 @@ final class ModelCatalogTests: XCTestCase {
         XCTAssertEqual(response.catalogGroups.mergingLiveModels(from: live), response.catalogGroups)
         let legacyFallback = try decoder.decode(ModelsLiveResponse.self, from: Data(#"{"provider":"openai-codex","source":"static","models":[{"id":"gpt-5.5"}]}"#.utf8))
         XCTAssertEqual(response.catalogGroups.mergingLiveModels(from: legacyFallback), response.catalogGroups)
-        let malformed = try decoder.decode(ModelsResponse.self, from: Data(#"{"groups":[],"availability":{"authoritative":"unknown","status":42}}"#.utf8))
-        XCTAssertNil(malformed.availability?.authoritative)
     }
 
     func testModelsResponseBuildsCatalogGroupsFromUpstreamShape() throws {

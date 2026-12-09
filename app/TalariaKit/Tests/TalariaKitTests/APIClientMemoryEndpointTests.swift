@@ -13,7 +13,7 @@ final class APIClientMemoryEndpointTests: APIClientTestCase {
               "soul_path": "/Users/test/.hermes/SOUL.md",
               "memory_mtime": 1770000000,
               "user_mtime": 1770000100,
-              "soul_mtime": "1770000200",
+              "soul_mtime": 1770000200,
               "memory_revision": "rev-memory",
               "user_revision": "rev-user",
               "soul_revision": "rev-soul",
@@ -103,21 +103,6 @@ final class APIClientMemoryEndpointTests: APIClientTestCase {
         let response = try await client.memory()
 
         XCTAssertEqual(response.projectContextShadowed, false)
-    }
-
-    func testMemoryToleratesNullAndUnexpectedShadowedShapes() async throws {
-        let client = makeClient(handler: expectRequest(method: "GET", path: "/api/memory", reply: """
-            {
-              "project_context": "# Project",
-              "project_context_shadowed": null,
-              "external_notes_enabled": "yes"
-            }
-            """))
-
-        let response = try await client.memory()
-
-        XCTAssertNil(response.projectContextShadowed)
-        XCTAssertNil(response.externalNotesEnabled)
     }
 
     func testMemoryWriteBuildsExpectedPathBodyAndDecodesResponse() async throws {

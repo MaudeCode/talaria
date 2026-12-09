@@ -80,7 +80,6 @@ ModelsResponse
           "OpenRouter"
         "provider_id": JSONValue.string
           "openrouter"
-  models: nil
   defaultModel: "claude-sonnet-4.5"
   activeProvider: "anthropic"
   defaultProviderID: nil
@@ -97,7 +96,6 @@ ModelsResponse
   providers: nil
   totalCount: nil
   groups: Array<JSONValue> (0)
-  models: nil
   defaultModel: nil
   activeProvider: nil
   defaultProviderID: nil

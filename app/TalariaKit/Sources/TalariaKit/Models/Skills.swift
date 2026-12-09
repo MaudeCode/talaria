@@ -54,11 +54,12 @@ public struct SkillSummary: Decodable, Equatable, Identifiable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        name = container.decodeLossyStringIfPresent(forKey: .name)
-        category = container.decodeLossyStringIfPresent(forKey: .category)
-        description = container.decodeLossyStringIfPresent(forKey: .description)
+        name = try container.decodeIfPresent(String.self, forKey: .name)
+        category = try container.decodeIfPresent(String.self, forKey: .category)
+        description = try container.decodeIfPresent(String.self, forKey: .description)
+        // Agent passthrough keys the contract does not declare (SkillSchema views.ts:1643) stay tolerant.
         path = container.decodeLossyStringIfPresent(forKey: .path)
-        disabled = container.decodeLossyBoolIfPresent(forKey: .disabled)
+        disabled = try container.decodeIfPresent(Bool.self, forKey: .disabled)
         tags = try? container.decodeIfPresent([String].self, forKey: .tags)
         relatedSkills = try? container.decodeIfPresent([String].self, forKey: .relatedSkills)
     }

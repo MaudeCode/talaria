@@ -30,14 +30,14 @@ public struct ProviderQuotasResponse: Codable, Equatable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        availability = try? container.decodeIfPresent(CatalogAvailability.self, forKey: .availability)
+        availability = try container.decodeIfPresent(CatalogAvailability.self, forKey: .availability)
         version = container.decodeLossyIntIfPresent(forKey: .version)
-        scopeID = container.decodeLossyStringIfPresent(forKey: .scopeID)
-        profileID = container.decodeLossyStringIfPresent(forKey: .profileID)
-        activeProvider = container.decodeLossyStringIfPresent(forKey: .activeProvider)
-        requestedSourceID = container.decodeLossyStringIfPresent(forKey: .requestedSourceID)
-        missingSource = container.decodeLossyBoolIfPresent(forKey: .missingSource) ?? false
-        let computedAt = container.decodeLossyStringIfPresent(forKey: .computedAt)
+        scopeID = try container.decodeIfPresent(String.self, forKey: .scopeID)
+        profileID = try container.decodeIfPresent(String.self, forKey: .profileID)
+        activeProvider = try container.decodeIfPresent(String.self, forKey: .activeProvider)
+        requestedSourceID = try container.decodeIfPresent(String.self, forKey: .requestedSourceID)
+        missingSource = try container.decodeIfPresent(Bool.self, forKey: .missingSource) ?? false
+        let computedAt = try container.decodeIfPresent(String.self, forKey: .computedAt)
         self.computedAt = computedAt
         sources = ((try? container.decodeIfPresent([ProviderQuotaSource].self, forKey: .sources)) ?? [])
             .filter { !$0.id.isEmpty }
@@ -383,21 +383,10 @@ public struct ProviderQuotaAmount: Codable, Equatable, Sendable {
     /// ISO 4217 code of the amounts; nil when the unit is unknown.
     public let currency: String?
     /// The server's cap decision; a missing value means uncapped.
-    public let isCapped: Bool
+    @Default<DefaultFalse> public internal(set) var isCapped: Bool
     public let percentUsed: Double?
     public let percentRemaining: Double?
     public let overLimit: Bool?
-
-    enum CodingKeys: String, CodingKey {
-        case limitRemaining
-        case usage
-        case limit
-        case currency
-        case isCapped
-        case percentUsed
-        case percentRemaining
-        case overLimit
-    }
 
     init(
         limitRemaining: Double? = nil,
@@ -417,18 +406,6 @@ public struct ProviderQuotaAmount: Codable, Equatable, Sendable {
         self.percentUsed = percentUsed
         self.percentRemaining = percentRemaining
         self.overLimit = overLimit
-    }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        limitRemaining = container.decodeLossyDoubleIfPresent(forKey: .limitRemaining)
-        usage = container.decodeLossyDoubleIfPresent(forKey: .usage)
-        limit = container.decodeLossyDoubleIfPresent(forKey: .limit)
-        currency = container.decodeLossyStringIfPresent(forKey: .currency)
-        isCapped = container.decodeLossyBoolIfPresent(forKey: .isCapped) ?? false
-        percentUsed = container.decodeLossyDoubleIfPresent(forKey: .percentUsed)
-        percentRemaining = container.decodeLossyDoubleIfPresent(forKey: .percentRemaining)
-        overLimit = container.decodeLossyBoolIfPresent(forKey: .overLimit)
     }
 }
 

@@ -76,7 +76,6 @@ ModelsResponse
           "Alpha Models"
         "provider_id": JSONValue.string
           "alpha"
-  models: nil
   defaultModel: "shared"
   activeProvider: nil
   defaultProviderID: "alpha"

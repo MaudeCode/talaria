@@ -40,20 +40,11 @@ public struct FeedbackDiagnostics: Decodable, Sendable {
 public struct FeedbackResult: Decodable, Sendable {
     public let status: String
     public let reportId: String
-    public let attachments: [FeedbackAttachmentResult]
+    @Default<DefaultEmpty<[FeedbackAttachmentResult]>> public private(set) var attachments: [FeedbackAttachmentResult]
 
     public init(status: String, reportId: String, attachments: [FeedbackAttachmentResult] = []) {
         self.status = status; self.reportId = reportId; self.attachments = attachments
     }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        status = try container.decode(String.self, forKey: .status)
-        reportId = try container.decode(String.self, forKey: .reportId)
-        attachments = (try? container.decodeIfPresent([FeedbackAttachmentResult].self, forKey: .attachments)) ?? []
-    }
-
-    private enum CodingKeys: String, CodingKey { case status, reportId, attachments }
 }
 
 /// The server's verdict for one attachment of a sent report; `reason` is set when `status` is `refused`.

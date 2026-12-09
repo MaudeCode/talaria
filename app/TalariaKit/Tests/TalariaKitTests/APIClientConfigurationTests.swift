@@ -84,7 +84,7 @@ final class APIClientConfigurationTests: APIClientTestCase {
         XCTAssertEqual(response.model, "deepseek/deepseek-chat-v3:free")
     }
 
-    func testCommandsBuildsExpectedPathAndDecodesTolerantMetadata() async throws {
+    func testCommandsBuildsExpectedPathAndDecodesMetadata() async throws {
         let client = makeClient(handler: expectRequest(method: "GET", path: "/api/commands", reply: """
             {
               "commands": [
@@ -94,9 +94,7 @@ final class APIClientConfigurationTests: APIClientTestCase {
                   "category": "tools",
                   "aliases": ["web"],
                   "args_hint": "query",
-                  "subcommands": ["open"],
-                  "cli_only": "true",
-                  "gateway_only": 0,
+                  "cli_only": true,
                   "future_field": "ignored"
                 },
                 {
