@@ -48,6 +48,8 @@ ProviderQuotasResponse
             remaining: TalariaKit.ProviderQuotaUrgency.healthy
             pace: TalariaKit.ProviderQuotaUrgency.healthy
           paceNeedsRefresh: false
+          shortLabel: "5h"
+          compact: true
         [1]: ProviderQuotaWindow
           label: "Weekly"
           windowSeconds: 604800
@@ -74,6 +76,8 @@ ProviderQuotasResponse
             remaining: TalariaKit.ProviderQuotaUrgency.healthy
             pace: TalariaKit.ProviderQuotaUrgency.warning
           paceNeedsRefresh: false
+          shortLabel: "week"
+          compact: true
         [2]: ProviderQuotaWindow
           label: "Monthly"
           windowSeconds: nil
@@ -88,6 +92,8 @@ ProviderQuotasResponse
             remaining: TalariaKit.ProviderQuotaUrgency.healthy
             pace: TalariaKit.ProviderQuotaUrgency.healthy
           paceNeedsRefresh: false
+          shortLabel: "month"
+          compact: true
       quota: nil
       details: Array<String> (0)
       unavailableReason: nil
