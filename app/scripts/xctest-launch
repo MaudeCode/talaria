@@ -66,6 +66,15 @@ xctest_recover_once() {
     attempt=2
 }
 
+# Whether the console shows every started run of the test named by the `Test Case '-[Suite method]'` prefix ended.
+xctest_console_ended() {
+    local console started ended
+    console=$(tail -c "+${output_start:-1}" "$output_log" 2>/dev/null) || return 1
+    started=$(grep -cF -- "$1 started." <<< "$console")
+    ended=$(grep -F -- "$1 " <<< "$console" | grep -cE "' (passed|failed|skipped) [(]")
+    (( started && ended >= started ))
+}
+
 # A host clock backs up XCTest's in-simulator allowance. Allow 10 seconds for XCTest to interrupt the test
 # itself and another 15 after SIGINT for xcodebuild to finalize the partial bundle before enforcing the stop.
 xctest_watch_run() {
@@ -104,14 +113,19 @@ xctest_watch_run() {
             partial+=$line
             now=$(now_us)
             if [[ -n "$active" ]] && (( now - active_since >= (allowance + 10) * 1000000 )); then
-                echo "Hosted test $active exceeded its ${allowance}s allowance plus 10s; interrupting xcodebuild." | tee -a "$output_log"
-                # The existing failure reporter and CI log parser recognize XCTest's failure line.
                 local suite=${active%/*} method=${active##*/}
                 [[ "$suite" == *.* ]] || suite="TalariaTests.$suite"
-                printf "Test Case '-[%s %s]' failed (host watchdog).\n" "$suite" "${method%()}" | tee -a "$output_log"
-                xctest_watchdog_failed=1
-                interrupted_at=$now
-                kill -INT "$xcodebuild_pid" 2>/dev/null || true
+                if xctest_console_ended "Test Case '-[$suite ${method%()}]'"; then
+                    # The result stream can lag the console past the allowance (TAL-3066): this test already ended.
+                    active=""
+                else
+                    echo "Hosted test $active exceeded its ${allowance}s allowance plus 10s; interrupting xcodebuild." | tee -a "$output_log"
+                    # The existing failure reporter and CI log parser recognize XCTest's failure line.
+                    printf "Test Case '-[%s %s]' failed (host watchdog).\n" "$suite" "${method%()}" | tee -a "$output_log"
+                    xctest_watchdog_failed=1
+                    interrupted_at=$now
+                    kill -INT "$xcodebuild_pid" 2>/dev/null || true
+                fi
             fi
         fi
         if (( ! interrupted_at && ${TALARIA_TEST_BUDGET:-0} && now - started >= TALARIA_TEST_BUDGET * 1000000 )); then
