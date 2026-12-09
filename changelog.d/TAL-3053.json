@@ -1,0 +1,1 @@
+{"skip": "CI tooling only; batch pull-request Playwright spec runs so diffs with more than ten specs still run them all."}

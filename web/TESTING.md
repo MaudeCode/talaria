@@ -48,12 +48,13 @@ and uploads its receipts as `agent-image-verification-*`. CI Gate requires
 the selected job to pass.
 
 A pull request's Playwright jobs follow its browser plan (`scripts/web_browser_plan.py`). A diff whose only
-frontend changes are Vitest tests (`src/**/*.test.ts(x)`) starts no Playwright job. A diff whose only browser
-inputs are spec files under `e2e/`, at most ten and none imported by another file, runs those files on desktop and
-mobile in one job, `frontend / e2e (changed specs)`, which fails unless every selected file reported test cases on
-both projects and no other file did. Anything else, including application code, e2e helpers, fixtures, global
-setup, configuration, lockfiles, contracts and server code, starts no Playwright job on a pull request or a push
-to `main`; the daily full run and any manual run of CI run all six shards (TAL-2828). `python3 ../scripts/changed-components.py --local --browser-plan` prints the plan for local changes, and
+frontend changes are Vitest tests (`src/**/*.test.ts(x)`) starts no Playwright job. Any changed spec files under
+`e2e/` that remain in the tested tree run on desktop and mobile in consecutive batches of at most ten specs (sorted),
+each in its own `frontend / changed e2e specs (N/M)` job (TAL-3053), which fails unless every selected file in that
+batch reported test cases on both projects and no other file did. This also holds when other browser inputs
+(application code, e2e helpers, fixtures, global setup, configuration, lockfiles, contracts, or server code) change in
+the same pull request; a pull request or `main` push with no changed spec files starts no Playwright job, and the daily
+full run and any manual run of CI run all six shards (TAL-2828). `python3 ../scripts/changed-components.py --local --browser-plan` prints the plan for local changes, and
 `../scripts/check-web-browser --spec=e2e/NAME.spec.ts` runs the same selection locally.
 
 ## Server tests

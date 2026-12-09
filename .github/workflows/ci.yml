@@ -16,7 +16,7 @@
 # out, and anything it cannot bound runs that target in full. A pull request's explicit hosted identifiers run without
 # the label; a full hosted target still needs it. The test methods a pull request adds or changes also run repeatedly
 # within a time budget, whatever the label (TAL-2402); a main push runs each planned test once. A pull request also gets
-# a Playwright plan (TAL-2391): its changed spec files run when they are all it touches. No labeled trigger: a label
+# a Playwright plan (TAL-2391, TAL-3053): its changed spec files run in batches of at most 10. No labeled trigger: a label
 # event would start a run that cancels the PR's running one through the concurrency group, so a label added after a run
 # started takes effect on the next push. Release metadata always validates; uncertain classification selects every
 # suite. A failure on main reaches the repair handoff (docs/main-ci-repair.md).
@@ -76,10 +76,11 @@ jobs:
       app_package: ${{ steps.filter.outputs.app_package }}
       app_hosted: ${{ steps.filter.outputs.app_hosted }}
       app_plan: ${{ steps.filter.outputs.app_plan }}
-      # A pull request's Playwright plan: none, specs or full, with the changed specs (web_browser_specs) that a
-      # pull request runs in one browser job outside a full run.
+      # A pull request's Playwright plan: none, specs or full, with the changed specs (web_browser_specs) and their
+      # batches (web_browser_spec_batches) that a pull request runs outside a full run.
       web_browser: ${{ steps.filter.outputs.web_browser }}
       web_browser_specs: ${{ steps.filter.outputs.web_browser_specs }}
+      web_browser_spec_batches: ${{ steps.filter.outputs.web_browser_spec_batches }}
     steps:
       # Classification needs history and trees for the merge-base and diff, not every historical blob;
       # git fetches the few file contents it compares on demand (TAL-317).
@@ -196,9 +197,10 @@ jobs:
       sidecar: ${{ needs.changes.result != 'success' || needs.changes.outputs.web_sidecar != 'false' }}
       # Every storage backend, every supported Agent release and every Playwright shard only on a full run (TAL-2828).
       full: ${{ github.event_name == 'workflow_dispatch' }}
-      # A pull request's plan; `specs` runs its changed spec files outside a full run.
+      # A pull request's plan; outside a full run, changed spec files run in batches of at most MAX_SPECS.
       browser: ${{ needs.changes.result == 'success' && needs.changes.outputs.web_browser || 'full' }}
       browser_specs: ${{ needs.changes.result == 'success' && needs.changes.outputs.web_browser_specs || '[]' }}
+      browser_spec_batches: ${{ needs.changes.result == 'success' && needs.changes.outputs.web_browser_spec_batches || '[]' }}
 
   web-agent-image:
     needs: changes

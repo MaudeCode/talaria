@@ -528,7 +528,9 @@ REPRODUCE = [
     (r"App / App build", "package", "app/ci/build-for-testing 'platform=iOS Simulator,name=iPhone 17'", None),
     (r"web / frontend / e2e \((\d+)/6\)", "playwright", "scripts/check-web-browser --shard={0}/6",
      "frontend-e2e-test-results-{0}-{attempt}"),
-    # Main's repair script can read a run from before the selected job was renamed (TAL-2409).
+    (r"web / frontend / changed e2e specs \((\d+)/\d+\)", "playwright", "scripts/check-web-browser",
+     "frontend-e2e-test-results-changed-specs-{0}-{attempt}"),
+    # Main's repair script can read a run from before the selected job was renamed or batched (TAL-2409, TAL-3053).
     (r"web / frontend / (?:changed e2e specs|e2e \(changed specs\))", "playwright", "scripts/check-web-browser",
      "frontend-e2e-test-results-changed-specs-{attempt}"),
     (r"web / frontend / checks", None,
