@@ -11,6 +11,7 @@ import type { Transport, TransportRequest } from '../../api/client'
 import { BootstrapSchema, type Bootstrap } from '@maudecode/talaria-web-contracts'
 import { SessionSchema, type Session } from '@maudecode/talaria-web-contracts'
 import { z } from 'zod'
+import { sessionRow, sessionsList } from '../../test/responses'
 
 export interface MemoryAdapterOptions {
   bootstrap?: Partial<Bootstrap>
@@ -106,17 +107,8 @@ export function createMemoryAdapter(opts: MemoryAdapterOptions = {}): Transport 
       return json(200, { session: next })
     }
     if (key === 'GET /api/sessions') {
-      const rows = [...sessions.values()].map((s) => {
-        const row: Record<string, unknown> = { ...s }
-        delete row.messages
-        return row
-      })
-      return json(200, {
-        sessions: rows, active_profile: 'default', all_profiles: false, include_archived: false, archived_count: 0, archived_webui_count: 0, archived_cli_count: 0,
-        other_profile_count: 0, cli_count: 0, webui_session_count: rows.length, cli_session_count: 0, scheduled_session_count: 0, scheduled_sessions_truncated: false,
-        webhook_session_count: 0, webhook_sessions_truncated: false, sidebar_groups: [], sidebar_reference_sessions: [], agent_storage: { state: 'ok', reason: null },
-        has_unprojected: false, server_time: 1_700_000_200, server_tz: 'UTC',
-      })
+      const rows = [...sessions.values()].map(({ messages: _messages, ...row }) => sessionRow(row))
+      return json(200, sessionsList({ sessions: rows, webui_session_count: rows.length }))
     }
     return json(404, { error: 'not found' })
   }) as Transport & { calls: TransportRequest[]; sessions: Map<string, Session> }

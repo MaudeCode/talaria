@@ -4,22 +4,25 @@ import userEvent from '@testing-library/user-event'
 import { QueryClientProvider } from '@tanstack/react-query'
 
 // A stand-in for the server (TAL-1276): one plugin with two declared OAuth clients; signing out flips the next GET.
-const clients = [
+const clients: { id: string; state: 'logged_out' | 'revoked' | 'sign_in_needed' | 'signed_in'; authorize_host: string; token_host: string; can_sign_out: boolean }[] = [
   { id: 'google', state: 'logged_out', authorize_host: 'accounts.example.test', token_host: 'oauth2.example.test', can_sign_out: false },
   { id: 'drive', state: 'revoked', authorize_host: 'accounts.example.test', token_host: 'accounts.example.test', can_sign_out: true },
 ]
 const authorize = 'https://accounts.example.test/authorize?client_id=synthetic&state=synthetic-state'
-vi.mock('../../api/endpoints', () => ({
-  fetchPlugins: vi.fn(() => Promise.resolve({ plugins: [{ key: 'calendar', name: 'Calendar', version: '1.0.0', kind: 'standalone', enabled: true, oauth_clients: clients.map((c) => ({ ...c })) }, { key: 'plain', name: 'Plain', enabled: true }], total: 2, read_only: false })),
-  onboardingOauthStart: vi.fn((provider: string) => Promise.resolve({ ok: true, status: 'pending', flow_id: 'flow-1', provider, verification_url: authorize, url: authorize, redirect_uri: 'http://127.0.0.1:43123/callback', authorize_host: 'accounts.example.test', token_host: 'oauth2.example.test', expires_in: 180, interval: 2 })),
-  onboardingOauthPoll: vi.fn(() => Promise.resolve({ ok: true, status: 'pending', flow_id: 'flow-1' })),
-  onboardingOauthCancel: vi.fn(() => Promise.resolve({ ok: true, status: 'cancelled', flow_id: 'flow-1' })),
-  pluginOauthRedirect: vi.fn(() => Promise.resolve({ ok: true, status: 'pending', flow_id: 'flow-1' })),
-  pluginOauthLogout: vi.fn((_key: string, id: string) => { Object.assign(clients.find((c) => c.id === id)!, { state: 'logged_out', can_sign_out: false }); return Promise.resolve({ ok: true, removed: true }) }),
+vi.mock(import('../../api/endpoints'), async () => {
+  const { contractOutput } = await import('../../test/responses')
+  return {
+  fetchPlugins: vi.fn(() => Promise.resolve(contractOutput('plugins', { plugins: [{ key: 'calendar', name: 'Calendar', version: '1.0.0', kind: 'standalone', enabled: true, oauth_clients: clients.map((c) => ({ ...c })) }, { key: 'plain', name: 'Plain', enabled: true }], total: 2, read_only: false }))),
+  onboardingOauthStart: vi.fn((provider: string) => Promise.resolve(contractOutput('onboarding.oauthStart', { ok: true, status: 'pending', flow_id: 'flow-1', provider, verification_url: authorize, url: authorize, redirect_uri: 'http://127.0.0.1:43123/callback', authorize_host: 'accounts.example.test', token_host: 'oauth2.example.test', expires_in: 180, interval: 2 }))),
+  onboardingOauthPoll: vi.fn(() => Promise.resolve(contractOutput('onboarding.oauthPoll', { ok: true, status: 'pending', flow_id: 'flow-1' }))),
+  onboardingOauthCancel: vi.fn(() => Promise.resolve(contractOutput('onboarding.oauthCancel', { ok: true, status: 'cancelled', flow_id: 'flow-1' }))),
+  pluginOauthRedirect: vi.fn(() => Promise.resolve(contractOutput('pluginOAuthRedirect', { ok: true, status: 'pending', flow_id: 'flow-1' }))),
+  pluginOauthLogout: vi.fn((_key: string, id: string) => { Object.assign(clients.find((c) => c.id === id)!, { state: 'logged_out', can_sign_out: false }); return Promise.resolve(contractOutput('pluginOAuthLogout', { ok: true, removed: true })) }),
   savePluginSettings: vi.fn(),
   setPluginEnabled: vi.fn(),
   setPluginIdleTaskPaused: vi.fn(),
-}))
+  }
+})
 vi.mock('../toast/toast', () => ({ showToast: vi.fn() }))
 import * as api from '../../api/endpoints'
 import { PluginsSection } from './PluginsSection'

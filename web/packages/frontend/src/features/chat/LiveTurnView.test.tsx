@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ReactElement } from 'react'
 import { act, cleanup, fireEvent, render as renderView, waitFor } from '@testing-library/react'
-import { queryWrapper } from '../../test/fixtures'
+import { queryWrapper, sessionFixture } from '../../test/fixtures'
+import { configureClient, resetClientForTests } from '../../api/client'
+import { createMemoryAdapter } from '../../schemas/adapters/memory'
 import { Transcript } from './Transcript'
 import { LiveStatusPill, LiveTurnView } from './LiveTurnView'
 import * as activityProjection from './turnActivity'
@@ -367,7 +369,7 @@ describe('live steering', () => {
     const returned: string[] = []
     const stop = onReturnToComposer('s', (text) => { returned.push(text) })
     let confirm!: (value: { withdrawn: boolean; text?: string }) => void
-    vi.mocked(api.withdrawSteer).mockReturnValueOnce(new Promise((resolve) => { confirm = resolve }) as never)
+    vi.mocked(api.withdrawSteer).mockReturnValueOnce(new Promise((resolve) => { confirm = resolve }))
     const view = render(<View run={run} />)
     fireEvent.click(view.getByRole('button', { name: 'Edit steering message' }))
     await waitFor(() => { expect(view.queryByText('Check b too')).toBeNull() })
@@ -387,7 +389,7 @@ describe('live steering', () => {
     const returned: string[] = []
     const stop = onReturnToComposer('s', (text) => { returned.push(text) })
     let refuse!: (error: unknown) => void
-    vi.mocked(api.withdrawSteer).mockReturnValueOnce(new Promise((_, reject) => { refuse = reject }) as never)
+    vi.mocked(api.withdrawSteer).mockReturnValueOnce(new Promise<never>((_, reject) => { refuse = reject }))
     const view = render(<View run={run} />)
     fireEvent.click(view.getAllByRole('button', { name: 'Edit steering message' })[0]!)
     await waitFor(() => { expect(view.queryByText('Check b too')).toBeNull() })
@@ -409,7 +411,7 @@ describe('live steering', () => {
     const returned: string[] = []
     const stop = onReturnToComposer('s', (text) => { returned.push(text) })
     vi.mocked(api.withdrawSteer).mockClear().mockRejectedValueOnce(new ApiError({ kind: 'network', path: '/api/chat/steer/withdraw', message: 'Network down' }))
-    vi.mocked(api.fetchSession).mockResolvedValueOnce({ session: { session_id: 's', pending_steers: waiting ? [{ steer_id: 's1', text: 'Check b too', submitted_at: 1, state: 'pending', actions: { edit: true, cancel: true, send_now: true } }] : [] } } as never)
+    vi.mocked(api.fetchSession).mockResolvedValueOnce({ session: sessionFixture({ session_id: 's', pending_steers: waiting ? [{ steer_id: 's1', text: 'Check b too', submitted_at: 1, state: 'pending', actions: { edit: true, cancel: true, send_now: true } }] : [] }) })
     const view = render(<View run={run} />)
     fireEvent.click(view.getByRole('button', { name: 'Edit steering message' }))
     await waitFor(() => { expect(api.fetchSession).toHaveBeenCalledWith('s', { messages: false }) })
@@ -430,7 +432,7 @@ describe('live steering', () => {
   it('Cancel drops the row at once, and Send now asks the server', async () => {
     const run = liveRun()
     run.emit(pending('s1'))
-    vi.mocked(api.withdrawSteer).mockReturnValueOnce(new Promise(() => undefined) as never)
+    vi.mocked(api.withdrawSteer).mockReturnValueOnce(new Promise<never>(() => undefined))
     vi.mocked(api.sendSteerNow).mockResolvedValueOnce({ redirected: false, outcome: 'not_running' })
     const view = render(<View run={run} />)
     fireEvent.click(view.getByRole('button', { name: 'Send now' }))
@@ -468,15 +470,23 @@ describe('live steering', () => {
     else expect(showToast).not.toHaveBeenCalled()
   })
 
+  // An outcome outside this client's contract (a newer server's, or a malformed one) reaches the real endpoint through
+  // the transport, since no mocked endpoint may answer what its contract forbids.
   it.each(['future', null, 0, false, {}])('reports an unknown or malformed Send now outcome as failed (%j)', async (outcome) => {
     const run = liveRun()
     run.emit(pending('s1'))
     vi.mocked(showToast).mockClear()
-    vi.mocked(api.sendSteerNow).mockResolvedValueOnce({ redirected: false, outcome } as never)
-    const view = render(<View run={run} />)
-    fireEvent.click(view.getByRole('button', { name: 'Send now' }))
-    await waitFor(() => { expect(view.getByRole('button', { name: 'Send now' })).toBeEnabled() })
-    expect(showToast).toHaveBeenCalledWith("Couldn't send it now; it stays pending.", 2500)
+    const real = await vi.importActual<typeof api>('../../api/endpoints')
+    vi.mocked(api.sendSteerNow).mockImplementationOnce(real.sendSteerNow)
+    configureClient({ transport: createMemoryAdapter({ routes: { 'POST /api/chat/steer/send-now': () => [200, { redirected: false, outcome }] } }) })
+    try {
+      const view = render(<View run={run} />)
+      fireEvent.click(view.getByRole('button', { name: 'Send now' }))
+      await waitFor(() => { expect(view.getByRole('button', { name: 'Send now' })).toBeEnabled() })
+      expect(showToast).toHaveBeenCalledWith("Couldn't send it now; it stays pending.", 2500)
+    } finally {
+      resetClientForTests()
+    }
   })
 
   it('says so when the agent already took a steer being cancelled, keeping the row gone', async () => {
@@ -495,7 +505,7 @@ describe('live steering', () => {
     const run = liveRun()
     run.emit(pending('s1'))
     let release: (v: { redirected: boolean; outcome: 'delivered' }) => void = () => undefined
-    vi.mocked(api.sendSteerNow).mockClear().mockReturnValueOnce(new Promise((resolve) => { release = resolve }) as never)
+    vi.mocked(api.sendSteerNow).mockClear().mockReturnValueOnce(new Promise((resolve) => { release = resolve }))
     const view = render(<View run={run} />)
     fireEvent.click(view.getByRole('button', { name: 'Send now' }))
     fireEvent.click(view.getByRole('button', { name: 'Send now' }))

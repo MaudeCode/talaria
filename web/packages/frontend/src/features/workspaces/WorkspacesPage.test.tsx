@@ -136,7 +136,7 @@ describe('space writes show their result while the server is held (TAL-1179)', (
 
   it('adds a space at once and reopens the dialog with the refusal and the typed path', async () => {
     let refuse!: (error: unknown) => void
-    vi.mocked(api.addWorkspace).mockReturnValue(new Promise((_, reject) => { refuse = reject }) as never)
+    vi.mocked(api.addWorkspace).mockReturnValue(new Promise<never>((_, reject) => { refuse = reject }))
     renderPage()
     await screen.findByText('Alpha')
     await userEvent.click(screen.getByRole('button', { name: 'Add space' }))
@@ -154,7 +154,7 @@ describe('space writes show their result while the server is held (TAL-1179)', (
   it('moves the default mark at once and puts it back with the error toast on refusal', async () => {
     let refuse!: (error: unknown) => void
     vi.mocked(api.fetchWorkspaces).mockResolvedValue({ workspaces: [{ path: '/srv/alpha', name: 'Alpha', is_default: true }, { path: '/srv/beta', name: 'Beta' }], last: null })
-    vi.mocked(api.saveSettings).mockReturnValue(new Promise((_, reject) => { refuse = reject }) as never)
+    vi.mocked(api.saveSettings).mockReturnValue(new Promise<never>((_, reject) => { refuse = reject }))
     renderPage()
     await screen.findByText('Beta')
     await runAction('Beta', 'Make default')

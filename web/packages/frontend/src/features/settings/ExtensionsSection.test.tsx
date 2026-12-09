@@ -7,9 +7,10 @@ import { BootstrapContext } from '../../app/bootstrap'
 import { DEFAULT_BOOTSTRAP } from '../../schemas/adapters/memory'
 import * as api from '../../api/endpoints'
 import { deferred, testQueryClient } from '../../test/fixtures'
+import { contractOutput } from '../../test/responses'
 import { ExtensionsSection } from './ExtensionsSection'
 
-vi.mock('../../api/endpoints', () => ({ fetchExtensionRegistry: vi.fn(), extensionAction: vi.fn() }))
+vi.mock(import('../../api/endpoints'), () => ({ fetchExtensionRegistry: vi.fn(), extensionAction: vi.fn() }))
 vi.mock('../toast/toast', () => ({ showToast: vi.fn() }))
 const manifests = vi.hoisted(() => vi.fn())
 vi.mock('../../extensions/registry', () => ({ fetchExtensionManifestList: manifests }))
@@ -32,8 +33,9 @@ function renderSection() {
 const galleryRow = async (name: string) => (await screen.findByText(name)).closest('li')!
 
 it('marks only the clicked install busy, keeps the other installs usable, and reads Installed after the reread', async () => {
-  const pins = deferred<never>()
-  vi.mocked(api.extensionAction).mockImplementation((_action, body) => (body.id === 'pins' ? pins.promise : new Promise(() => undefined)) as never)
+  const pins = deferred<Awaited<ReturnType<typeof api.extensionAction<'install'>>>>()
+  // Pins installs first and answers when the test says; every later action stays pending.
+  vi.mocked(api.extensionAction).mockReturnValueOnce(pins.promise).mockReturnValue(new Promise<never>(() => undefined))
   renderSection()
   const pinsInstall = within(await galleryRow('Message Pins')).getByRole('button', { name: 'Install' })
   const favInstall = within(await galleryRow('Model Favorites')).getByRole('button', { name: 'Install' })
@@ -47,7 +49,7 @@ it('marks only the clicked install busy, keeps the other installs usable, and re
   expect(api.extensionAction).toHaveBeenCalledWith('install', expect.objectContaining({ id: 'fav' }))
   // The server now lists it as installed; the row reads that instead of offering Install again.
   vi.mocked(api.fetchExtensionRegistry).mockResolvedValue({ total: 2, entries: [{ ...PINS, installed: true }, FAV] })
-  pins.resolve(undefined as never)
+  pins.resolve(contractOutput('extensions.install', { installed: true, id: 'pins', version: PINS.version }))
   await waitFor(() => expect(within(screen.getByText('Message Pins').closest('li')!).getByText('Installed')).toBeInTheDocument())
   expect(within(screen.getByText('Message Pins').closest('li')!).queryByRole('button', { name: 'Install' })).toBeNull()
 })

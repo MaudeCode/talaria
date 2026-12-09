@@ -6,7 +6,7 @@ import userEvent from '@testing-library/user-event'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { ProviderCostHistorySchema } from '@maudecode/talaria-web-contracts'
 
-vi.mock('../../api/endpoints', () => ({ fetchOpenRouterCostHistory: vi.fn(), saveSettings: vi.fn() }))
+vi.mock(import('../../api/endpoints'), () => ({ fetchOpenRouterCostHistory: vi.fn(), saveSettings: vi.fn() }))
 vi.mock('../toast/toast', () => ({ showToast: vi.fn() }))
 import * as api from '../../api/endpoints'
 import { keys } from '../../api/queryKeys'
@@ -14,6 +14,7 @@ import { OpenRouterCost } from './OpenRouterCost'
 import { showToast } from '../toast/toast'
 import { ApiError } from '../../schemas/common'
 import { testQueryClient } from '../../test/fixtures'
+import { contractOutput } from '../../test/responses'
 
 /** The server's real response for six seeded days plus today, with a $42.37 budget (pinned by the server test). */
 const fixture = ProviderCostHistorySchema.parse((JSON.parse(readFileSync(join(import.meta.dirname, '../../schemas/__fixtures__/live/provider_cost_history.json'), 'utf8')) as { body: unknown }).body)
@@ -96,8 +97,8 @@ describe('OpenRouter cost card', () => {
 
   it('keeps a budget typed during the save once it confirms (TAL-1384)', async () => {
     vi.mocked(api.fetchOpenRouterCostHistory).mockResolvedValue(fixture)
-    let answer!: (value: unknown) => void
-    vi.mocked(api.saveSettings).mockReturnValue(new Promise((resolve) => { answer = resolve }) as never)
+    let answer!: (value: Awaited<ReturnType<typeof api.saveSettings>>) => void
+    vi.mocked(api.saveSettings).mockReturnValue(new Promise((resolve) => { answer = resolve }))
     renderCost()
     const input = await screen.findByLabelText('Monthly budget')
     await userEvent.clear(input)
@@ -105,7 +106,7 @@ describe('OpenRouter cost card', () => {
     await waitFor(() => expect(api.saveSettings).toHaveBeenCalledWith({ provider_cost_budget: 42 }))
     await userEvent.type(input, '5')
     vi.mocked(api.fetchOpenRouterCostHistory).mockResolvedValue({ ...fixture, monthly_budget: 42 })
-    answer({ provider_cost_budget: 42 })
+    answer(contractOutput('settings.save', { provider_cost_budget: 42 }))
     await waitFor(() => expect(api.fetchOpenRouterCostHistory).toHaveBeenCalledTimes(2))
     expect(input).toHaveValue(425)
   })

@@ -501,6 +501,16 @@
       ],
       "message": "test-audit heavy: check what the report does at its owners (its navigation delegate with synthetic navigation actions, its injected script in JavaScriptCore) instead of loading the document outside a screenshot run (docs/testing.md)"
     },
+    "fake-endpoint-mock": {
+      "paths": [
+        "web/packages/frontend/src/"
+      ],
+      "patterns": [
+        "\\bvi\\.(?:do)?[mM]ock\\(\\s*['\"][^'\"]*api/endpoints['\"]",
+        "\\.mock(?:Resolved|Return)Value(?:Once)?\\([^\\n]*\\bas\\s+(?:never|any|unknown)\\b"
+      ],
+      "message": "test-audit fake: mock the endpoints module typed by the real module (vi.mock(import('…/api/endpoints'), …)) and hand a mock its answer without a cast, built through src/test/responses.ts (docs/testing.md)"
+    },
     "vacuous-authority-spy": {
       "paths": [
         "web/packages/server/src/"

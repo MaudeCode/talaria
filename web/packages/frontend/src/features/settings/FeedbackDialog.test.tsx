@@ -4,7 +4,7 @@ import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
 import { FeedbackSubmitSchema } from '@maudecode/talaria-web-contracts'
 import { deferred, IME_ENTERS, testQueryClient } from '../../test/fixtures'
 
-vi.mock('../../api/endpoints', () => ({ fetchSettings: vi.fn(() => Promise.resolve({})), fetchWhatsNew: vi.fn(() => Promise.resolve({ announcement: null, presentation: null, eligible: false, observation: null, acknowledgement: null })), submitFeedback: vi.fn(), fetchFeedbackDiagnostics: vi.fn(), fetchFeedbackOptions: vi.fn(), uploadFeedbackAttachment: vi.fn() }))
+vi.mock(import('../../api/endpoints'), () => ({ fetchSettings: vi.fn(() => Promise.resolve({})), fetchWhatsNew: vi.fn(() => Promise.resolve({ announcement: null, presentation: null, eligible: false, observation: null, acknowledgement: null })), submitFeedback: vi.fn(), fetchFeedbackDiagnostics: vi.fn(), fetchFeedbackOptions: vi.fn(), uploadFeedbackAttachment: vi.fn() }))
 vi.mock('../toast/toast', () => ({ showToast: vi.fn(), showRichToast: vi.fn(), dismissToast: vi.fn() }))
 // jsdom has no canvas or WebCodecs; the real compression runs in Playwright (e2e/feedback-media.spec.ts).
 vi.mock('./feedbackMedia', () => ({ compressImage: vi.fn(), compressVideo: vi.fn() }))

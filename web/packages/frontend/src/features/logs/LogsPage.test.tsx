@@ -5,7 +5,7 @@ import { QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryHistory, createRootRoute, createRoute, createRouter, Outlet, RouterProvider } from '@tanstack/react-router'
 import type { LogEntry, Logs } from '@maudecode/talaria-web-contracts'
 
-vi.mock('../../api/endpoints', async (importOriginal) => ({ ...await importOriginal<Record<string, unknown>>(), fetchLogs: vi.fn() }))
+vi.mock(import('../../api/endpoints'), async (importOriginal) => ({ ...await importOriginal(), fetchLogs: vi.fn() }))
 vi.mock('../toast/toast', () => ({ showToast: vi.fn() }))
 import * as api from '../../api/endpoints'
 import { parseAppSearch, SettingsSearchSchema, stringifyAppSearch } from '../../schemas/url'

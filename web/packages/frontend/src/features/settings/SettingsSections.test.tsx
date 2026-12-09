@@ -4,17 +4,17 @@ import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { type QueryClient, QueryClientProvider } from '@tanstack/react-query'
 
-const titleTask = { task: 'title_generation', label: 'Title generation', description: 'session titles', provider: 'auto', model: '', is_auto: true, value_label: 'Claude Sonnet 4.6', provider_label: 'Anthropic', selected_option_id: null, in_catalog: true, inherit_from: null, reasoning_effort: '', reasoning: { saved: null, effective: '', inherited: true, default_source: 'provider', options: ['low', 'medium', 'high'], unavailable: null } }
+const titleTask: Awaited<ReturnType<typeof import('../../api/endpoints').fetchAuxiliaryModels>>['tasks'][number] = { task: 'title_generation', label: 'Title generation', description: 'session titles', provider: 'auto', model: '', is_auto: true, changed: false, value_label: 'Claude Sonnet 4.6', provider_label: 'Anthropic', selected_option_id: null, in_catalog: true, inherit_from: null, reasoning_effort: '', reasoning: { saved: null, effective: '', inherited: true, default_source: 'provider', options: ['low', 'medium', 'high'], unavailable: null } }
 // Every other endpoint stays pending, so a page's other lists sit in their loading state.
-vi.mock('../../api/endpoints', async (importOriginal) => {
-  const real = await importOriginal<Record<string, unknown>>()
+vi.mock(import('../../api/endpoints'), async (importOriginal) => {
+  const { contractOutput, pendingEndpoints } = await import('../../test/responses')
   return {
-    ...Object.fromEntries(Object.entries(real).map(([name, value]) => [name, typeof value === 'function' ? vi.fn(() => new Promise(() => undefined)) : value])),
-    fetchSettings: vi.fn(() => Promise.resolve({ default_model: 'claude-sonnet-4-6', confirm_external_links: true, trusted_link_hosts: ['docs.example.com'], trusted_link_hosts_count: 1 })),
-    saveSettings: vi.fn((patch: Record<string, unknown>) => Promise.resolve(patch)),
-    fetchModels: vi.fn(() => Promise.resolve({ groups: [] })),
+    ...pendingEndpoints(await importOriginal()),
+    fetchSettings: vi.fn(() => Promise.resolve(contractOutput('settings.get', { default_model: 'claude-sonnet-4-6', confirm_external_links: true, trusted_link_hosts: ['docs.example.com'], trusted_link_hosts_count: 1 }))),
+    saveSettings: vi.fn((patch) => Promise.resolve(contractOutput('settings.save', patch))),
+    fetchModels: vi.fn(() => Promise.resolve(contractOutput('models.list', { groups: [] }))),
     setDefaultModel: vi.fn(),
-    fetchAuxiliaryModels: vi.fn(() => Promise.resolve({ main: {}, tasks: [titleTask] })),
+    fetchAuxiliaryModels: vi.fn(() => Promise.resolve(contractOutput('models.auxiliary', { main: {}, tasks: [titleTask] }))),
     setAuxiliaryModel: vi.fn(),
   }
 })

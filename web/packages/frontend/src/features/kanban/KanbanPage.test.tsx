@@ -10,7 +10,7 @@ vi.mock('../../shell/AppShell', () => ({ HubPage: ({ title, actions, toolbar, ch
 const toast = vi.hoisted(() => vi.fn())
 vi.mock('../toast/toast', () => ({ showToast: toast }))
 vi.mock('../../api/sse', () => ({ SSE_CLOSED: 2, openKanbanEventStream: vi.fn(() => ({ close: vi.fn(), readyState: () => 1 })) }))
-vi.mock('../../api/endpoints', () => ({ saveSettings: vi.fn(), fetchKanbanInspection: vi.fn(), fetchKanbanBoards: vi.fn(), fetchKanbanBoard: vi.fn(), fetchKanbanStats: vi.fn(), fetchKanbanTask: vi.fn(), fetchKanbanTaskLog: vi.fn(), kanbanTaskAction: vi.fn(), linkKanbanTasks: vi.fn(), unlinkKanbanTasks: vi.fn(), bulkKanbanStatus: vi.fn(), switchKanbanBoard: vi.fn(), updateKanbanConfig: vi.fn(), createKanbanTask: vi.fn(), archiveKanbanBoard: vi.fn() }))
+vi.mock(import('../../api/endpoints'), () => ({ saveSettings: vi.fn(), fetchKanbanInspection: vi.fn(), fetchKanbanBoards: vi.fn(), fetchKanbanBoard: vi.fn(), fetchKanbanStats: vi.fn(), fetchKanbanTask: vi.fn(), fetchKanbanTaskLog: vi.fn(), kanbanTaskAction: vi.fn(), linkKanbanTasks: vi.fn(), unlinkKanbanTasks: vi.fn(), bulkKanbanStatus: vi.fn(), switchKanbanBoard: vi.fn(), updateKanbanConfig: vi.fn(), createKanbanTask: vi.fn(), archiveKanbanBoard: vi.fn() }))
 import * as api from '../../api/endpoints'
 import { openKanbanEventStream } from '../../api/sse'
 import { KanbanPage, KanbanRoute } from './KanbanPage'
@@ -505,7 +505,7 @@ describe('Kanban writes show their result while the server is held (TAL-1179)', 
 
   it('closes New task on Create and shows the card at once; a refusal removes it with the error', async () => {
     let refuse!: (error: unknown) => void
-    vi.mocked(api.createKanbanTask).mockReturnValue(new Promise((_, reject) => { refuse = reject }) as never)
+    vi.mocked(api.createKanbanTask).mockReturnValue(new Promise<never>((_, reject) => { refuse = reject }))
     renderPage()
     await userEvent.click(await screen.findByRole('button', { name: 'New task' }))
     await userEvent.type(screen.getByRole('textbox', { name: 'Title' }), 'Fresh task{Enter}')
@@ -532,7 +532,7 @@ describe('Kanban writes show their result while the server is held (TAL-1179)', 
   })
 
   it('shows a new task once when the board is laid out in lanes (TAL-1383)', async () => {
-    vi.mocked(api.createKanbanTask).mockReturnValue(new Promise(() => undefined) as never)
+    vi.mocked(api.createKanbanTask).mockReturnValue(new Promise<never>(() => undefined))
     const lanes = snapshot(undefined, true)
     vi.mocked(api.fetchKanbanBoard).mockResolvedValue({ ...lanes, lanes: [{ assignee: 'scout', count: 2, columns: byStatus([task(), task('B')]) }, { assignee: null, count: 0, columns: byStatus([]) }] })
     renderPage()

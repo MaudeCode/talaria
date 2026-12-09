@@ -4,9 +4,9 @@ import userEvent from '@testing-library/user-event'
 import { QueryClientProvider } from '@tanstack/react-query'
 
 // Every endpoint but the settings read and write stays pending.
-vi.mock('../../api/endpoints', async (importOriginal) => {
-  const real = await importOriginal<Record<string, unknown>>()
-  return { ...Object.fromEntries(Object.entries(real).map(([name, value]) => [name, typeof value === 'function' ? vi.fn(() => new Promise(() => undefined)) : value])), saveSettings: vi.fn(), fetchSettings: vi.fn() }
+vi.mock(import('../../api/endpoints'), async (importOriginal) => {
+  const { pendingEndpoints } = await import('../../test/responses')
+  return { ...pendingEndpoints(await importOriginal()), saveSettings: vi.fn(), fetchSettings: vi.fn() }
 })
 vi.mock('../toast/toast', () => ({ showToast: vi.fn() }))
 import { fetchSettings, saveSettings } from '../../api/endpoints'

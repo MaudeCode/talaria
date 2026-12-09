@@ -47,10 +47,11 @@ const FAVORITES_CATALOG = {
   favorites: [{ provider_id: 'openrouter', model: 'qwen/qwen3' }, { provider_id: 'anthropic', model: 'claude-haiku-4.5' }],
   favorite_option_ids: ['@openrouter:qwen/qwen3', 'claude-haiku-4.5'],
 }
-let catalog: unknown = PLUGIN_CATALOG
+type Models = Awaited<ReturnType<typeof fetchModels>>
+let catalog: Models = PLUGIN_CATALOG
 // TAL-2481: what the server answers a picker search for each query; any other query matches nothing and offers its id.
-let searches: Record<string, unknown> = {}
-const searched = (q: string) => searches[q] ?? { groups: [], offer_custom_id: true }
+let searches: Record<string, Models> = {}
+const searched = (q: string): Models => searches[q] ?? { groups: [], offer_custom_id: true }
 afterEach(() => { searches = {} })
 
 // The server's registry: every entry named, the default one `Home` (TAL-303).
@@ -71,8 +72,8 @@ function toolsetsCatalog(choice: string[] | null, q = '') {
   return { toolsets: rows.map((row) => ({ ...row, selected: selected.includes(row.name) })), selected_toolsets: selected, using_defaults: choice === null, default_toolsets: ['file'] }
 }
 
-let modes: unknown = { modes: [{ mode: 'normal', available: true, reason: null }, { mode: 'ignore_config', available: true, reason: null }, { mode: 'safe', available: true, reason: null }], selectable: true }
-vi.mock('../../api/endpoints', () => ({ fetchExecutionModes: vi.fn(() => Promise.resolve(modes)), fetchToolsetsCatalog: vi.fn((choice: string[] | null, _session?: string, q?: string) => Promise.resolve(toolsetsCatalog(choice, q))), fetchModels: vi.fn((_freshness?: string, q?: string) => Promise.resolve(q ? searched(q) : catalog)), fetchWorkspaces: vi.fn(() => Promise.resolve(WORKSPACES)), setModelFavorite: vi.fn(), fetchProviderQuotas: vi.fn(), fetchSettings: vi.fn(), saveSettings: vi.fn() }))
+let modes: Awaited<ReturnType<typeof fetchExecutionModes>> = { modes: [{ mode: 'normal', available: true, reason: null, can_attach: true }, { mode: 'ignore_config', available: true, reason: null, can_attach: true }, { mode: 'safe', available: true, reason: null, can_attach: true }], selectable: true }
+vi.mock(import('../../api/endpoints'), () => ({ fetchExecutionModes: vi.fn(() => Promise.resolve(modes)), fetchToolsetsCatalog: vi.fn((choice: string[] | null, _session?: string, q?: string) => Promise.resolve(toolsetsCatalog(choice, q))), fetchModels: vi.fn((_freshness?: string, q?: string) => Promise.resolve(q ? searched(q) : catalog)), fetchWorkspaces: vi.fn(() => Promise.resolve(WORKSPACES)), setModelFavorite: vi.fn(), fetchProviderQuotas: vi.fn(), fetchSettings: vi.fn(), saveSettings: vi.fn() }))
 vi.mock('../toast/errorToast', () => ({ showErrorToast: vi.fn() }))
 import { ExecutionModeChip, ModelChip, QuotaChip, ReasoningChip, ToolsetsChip, WorkspaceChip } from './chips'
 import { Dialog } from '../../ui/Dialog'
@@ -147,7 +148,7 @@ describe('ModelChip', () => {
 
   it('names the server\'s Main and Fallback roles on their rows and in Favorites, and leaves every other row as it was (TAL-2258)', async () => {
     const long = `Lab ${'Extended Context Reasoning '.repeat(4)}Model`
-    const main = { id: 'claude-opus-4.7', label: 'Claude Opus 4.7', provider_id: 'anthropic', bare_id: 'claude-opus-4.7', favorite: true, configured_role: { kind: 'main' } }
+    const main = { id: 'claude-opus-4.7', label: 'Claude Opus 4.7', provider_id: 'anthropic', bare_id: 'claude-opus-4.7', favorite: true, configured_role: { kind: 'main' as const } }
     catalog = {
       active_provider: 'anthropic', default_model: 'claude-opus-4.7', default_provider_id: 'anthropic', default_bare_id: 'claude-opus-4.7', default_option_id: 'claude-opus-4.7',
       groups: [
@@ -192,7 +193,7 @@ describe('ModelChip', () => {
     expect(optionNames()).toEqual(['Claude Opus 4.7', 'Claude Haiku 4.5'])
     expect(screen.getByRole('option', { name: 'Claude Opus 4.7' })).toHaveAttribute('aria-selected', 'true')
 
-    searches = { qwen: { groups: [FAVORITES_CATALOG.groups[1]], offer_custom_id: true } }
+    searches = { qwen: { groups: [FAVORITES_CATALOG.groups[1]!], offer_custom_id: true } }
     await userEvent.type(screen.getByRole('combobox', { name: 'Search models…' }), 'qwen')
     expect(screen.queryByRole('toolbar', { name: 'Providers' })).toBeNull()
     // The server's rows for the query, then the custom id it offers.
@@ -655,7 +656,7 @@ describe('ExecutionModeChip (TAL-1040)', () => {
   })
 
   it('shows the server reason and refuses a mode the owner cannot start', async () => {
-    modes = { modes: [{ mode: 'normal', available: true, reason: null }, { mode: 'ignore_config', available: false, reason: 'agent_unsupported' }, { mode: 'safe', available: false, reason: 'agent_unsupported' }], selectable: false }
+    modes = { modes: [{ mode: 'normal', available: true, reason: null, can_attach: true }, { mode: 'ignore_config', available: false, reason: 'agent_unsupported', can_attach: false }, { mode: 'safe', available: false, reason: 'agent_unsupported', can_attach: false }], selectable: false }
     const onChange = vi.fn()
     // Only a mode already picked keeps the chip once the others become unavailable.
     renderMode({ value: 'ignore_config', onChange })
@@ -668,7 +669,7 @@ describe('ExecutionModeChip (TAL-1040)', () => {
   })
 
   it('leaves a fresh chat without the chip when the server offers one mode, and keeps it when it offers more (TAL-2097)', async () => {
-    const both = (selectable: boolean) => ({ modes: [{ mode: 'normal', available: true, reason: null }, { mode: 'ignore_config', available: selectable, reason: selectable ? null : 'agent_unsupported' }, { mode: 'safe', available: selectable, reason: selectable ? null : 'agent_unsupported' }], selectable })
+    const both = (selectable: boolean): typeof modes => ({ modes: [{ mode: 'normal', available: true, reason: null, can_attach: true }, { mode: 'ignore_config', available: selectable, reason: selectable ? null : 'agent_unsupported', can_attach: selectable }, { mode: 'safe', available: selectable, reason: selectable ? null : 'agent_unsupported', can_attach: selectable }], selectable })
     modes = both(false)
     renderMode({ value: 'normal', onChange: vi.fn() })
     // The mocked read answers at once; once its answer has rendered the chip stays away, so the server's answer hid it.

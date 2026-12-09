@@ -7,7 +7,7 @@ import type { FallbackCheck } from '@maudecode/talaria-web-contracts'
 /** JSON imports widen the contract's enums; contracts `index.test.ts` parses this fixture and the server test produces it. */
 const fixture = rawFixture as unknown as Record<keyof typeof rawFixture, { view: FallbackCheck }>
 
-vi.mock('../../api/endpoints', () => ({ fetchFallbackCheck: vi.fn() }))
+vi.mock(import('../../api/endpoints'), () => ({ fetchFallbackCheck: vi.fn() }))
 import * as api from '../../api/endpoints'
 import { FallbackModelsGroup } from './FallbackModels'
 import { testQueryClient } from '../../test/fixtures'

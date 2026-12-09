@@ -5,7 +5,7 @@ import type { Message } from '@maudecode/talaria-web-contracts'
 import { sessionFixture, testQueryClient } from '../../test/fixtures'
 import { stubAnimate } from '../../test/animate'
 
-vi.mock('../../api/endpoints', async (original) => ({ ...await original<typeof import('../../api/endpoints')>(), fetchSession: vi.fn() }))
+vi.mock(import('../../api/endpoints'), async (original) => ({ ...await original(), fetchSession: vi.fn() }))
 vi.mock('../../api/sse', async (original) => ({ ...await original<typeof import('../../api/sse')>(), openSessionStream: vi.fn(() => ({ close: vi.fn(), readyState: () => 1 })) }))
 const api = await import('../../api/endpoints')
 const { useTranscript } = await import('./useTranscript')

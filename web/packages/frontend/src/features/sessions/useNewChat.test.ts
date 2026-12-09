@@ -1,7 +1,10 @@
 import { describe, expect, it, vi } from 'vitest'
 import { renderHook } from '@testing-library/react'
 
-vi.mock('../../api/endpoints', () => ({ newSession: vi.fn(() => Promise.resolve({ session: { session_id: 'created', title: 'Untitled' } })) }))
+vi.mock(import('../../api/endpoints'), async () => {
+  const { sessionFixture } = await import('../../test/fixtures')
+  return { newSession: vi.fn(() => Promise.resolve({ session: sessionFixture({ session_id: 'created', title: 'Untitled' }) })) }
+})
 import { newSession } from '../../api/endpoints'
 import { createSessionNow, useCreationId } from './useNewChat'
 

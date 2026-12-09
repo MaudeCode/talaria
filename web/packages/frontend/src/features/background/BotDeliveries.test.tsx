@@ -5,7 +5,7 @@ import { render, screen, within } from '@testing-library/react'
 import { QueryClientProvider } from '@tanstack/react-query'
 import type { SessionBotDeliveries } from '@maudecode/talaria-web-contracts'
 
-vi.mock('../../api/endpoints', () => ({ fetchBotDeliveries: vi.fn() }))
+vi.mock(import('../../api/endpoints'), () => ({ fetchBotDeliveries: vi.fn() }))
 import * as api from '../../api/endpoints'
 import { BotDeliveriesCard, useBotDeliveries } from './BotDeliveries'
 import { testQueryClient } from '../../test/fixtures'

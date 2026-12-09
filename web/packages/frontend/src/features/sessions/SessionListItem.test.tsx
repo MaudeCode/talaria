@@ -5,22 +5,21 @@ import { QueryClientProvider } from '@tanstack/react-query'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SessionRow } from '@maudecode/talaria-web-contracts'
 
-vi.mock('../../api/endpoints', () => ({ fetchSettings: () => Promise.resolve({}), fetchSessions: vi.fn(), searchSessions: vi.fn(), fetchProjects: vi.fn(), archiveSession: vi.fn() }))
+vi.mock(import('../../api/endpoints'), () => ({ fetchSettings: () => Promise.resolve({}), fetchSessions: vi.fn(), searchSessions: vi.fn(), fetchProjects: vi.fn(), archiveSession: vi.fn() }))
 vi.mock('./useNewChat', () => ({ useNewChat: () => vi.fn() }))
 import * as api from '../../api/endpoints'
 import { openMobileSidebar, useShellState } from '../../shell/useShellState'
 import { SessionListPanel } from './SessionListPanel'
 import { testQueryClient } from '../../test/fixtures'
+import { projectsList, sessionRow, sessionRowResult, sessionsList } from '../../test/responses'
 
 const now = Date.now() / 1000
-const row = (session_id: string, title: string): SessionRow => ({
-  session_id, title, last_message_at: now, sort_ts: now, is_streaming: false, read_only: false, can_branch: true, can_pin: true, can_archive: true, can_delete: true, can_rename: true, can_move: true, can_duplicate: true, can_share: true, source_kind: 'webui', is_messaging_session: false,
-})
+const row = (session_id: string, title: string, extra: Partial<SessionRow> = {}) => sessionRow({ session_id, title, last_message_at: now, sort_ts: now, ...extra })
 
 beforeEach(() => {
-  vi.mocked(api.fetchSessions).mockReset().mockResolvedValue({ sessions: [row('alpha', 'Alpha'), row('beta', 'Beta')] } as never)
-  vi.mocked(api.fetchProjects).mockReset().mockResolvedValue({ projects: [] } as never)
-  vi.mocked(api.archiveSession).mockReset().mockResolvedValue({ ok: true } as never)
+  vi.mocked(api.fetchSessions).mockReset().mockResolvedValue(sessionsList({ sessions: [row('alpha', 'Alpha'), row('beta', 'Beta')] }))
+  vi.mocked(api.fetchProjects).mockReset().mockResolvedValue(projectsList([]))
+  vi.mocked(api.archiveSession).mockReset().mockImplementation((id, archived) => Promise.resolve(sessionRowResult('session.archive', row(id, id, { archived }))))
   window.scrollTo = vi.fn()
 })
 
@@ -66,7 +65,7 @@ describe('sidebar conversation rows (TAL-1120)', () => {
 
 describe('sidebar attention (TAL-1964)', () => {
   it('names an open decision review as its own attention kind', async () => {
-    vi.mocked(api.fetchSessions).mockResolvedValue({ sessions: [{ ...row('alpha', 'Alpha'), is_streaming: true }, { ...row('beta', 'Beta'), attention: { kind: 'decision', count: 1, severity: 'question' } }] } as never)
+    vi.mocked(api.fetchSessions).mockResolvedValue(sessionsList({ sessions: [row('alpha', 'Alpha', { is_streaming: true }), row('beta', 'Beta', { attention: { kind: 'decision', count: 1, severity: 'question' } })] }))
     await setup()
     const beta = screen.getByRole('link', { name: /^Beta/ })
     expect(beta).toHaveClass('needs-attention')

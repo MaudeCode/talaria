@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClientProvider } from '@tanstack/react-query'
 
-vi.mock('../../api/endpoints', () => ({ fetchToolResult: vi.fn(), fetchAnchorScene: vi.fn() }))
+vi.mock(import('../../api/endpoints'), () => ({ fetchToolResult: vi.fn(), fetchAnchorScene: vi.fn() }))
 vi.mock('../../lib/clipboard', () => ({ copyWithToast: vi.fn() }))
 import * as api from '../../api/endpoints'
 import { copyWithToast } from '../../lib/clipboard'

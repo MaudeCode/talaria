@@ -2,6 +2,7 @@ import type { FunctionComponent, MemoExoticComponent, NamedExoticComponent } fro
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { OwnerAttachment } from '@maudecode/talaria-web-contracts'
 import type { VisibleMessage } from './useTranscript'
 import { keys } from '../../api/queryKeys'
 import { sessionFixture, testQueryClient } from '../../test/fixtures'
@@ -15,12 +16,12 @@ import { takeOpenCheckpointsRequest } from '../workspace/openCheckpointsRequest'
 import { setSidePanelOpen } from '../../shell/useShellState'
 
 const { renders, navigate, composer, chatRenders, sidePanel, references, search, projects } = vi.hoisted(() => ({ renders: vi.fn(), navigate: vi.fn(), composer: vi.fn(), chatRenders: vi.fn(), sidePanel: vi.fn(), references: vi.fn(), search: vi.fn((): Record<string, string> => ({})), projects: vi.fn((): { data?: unknown } => ({})) }))
-vi.mock('@tanstack/react-router', async (original) => ({ ...await original<object>(), useNavigate: () => navigate, useSearch: () => search() }))
+vi.mock('@tanstack/react-router', async (original) => ({ ...await original(), useNavigate: () => navigate, useSearch: () => search() }))
 vi.mock('../../shell/AppShell', () => ({ MAIN_VIEW: '' }))
 vi.mock('../../app/bootstrap', async (original) => {
   const bootstrap = { profile: { name: 'default' }, assistant_name: 'Assistant', features: {}, auth: { can_manage_server: true } }
   // ChatView is the only caller here (the Composer is mocked), so each call is one ChatView render.
-  return { ...await original<object>(), useBootstrap: () => { chatRenders(); return bootstrap } }
+  return { ...await original(), useBootstrap: () => { chatRenders(); return bootstrap } }
 })
 vi.mock('../../app/queries', () => ({ useSettingsQuery: () => ({ data: { auto_scroll_follow: false } }), useProjectsQuery: () => projects(), useWorkspacesQuery: () => ({ data: { workspaces: [] } }), useExecutionModesQuery: () => ({ data: { modes: [{ mode: 'normal', can_reference: true }, { mode: 'safe', can_reference: false }, { mode: 'ignore_config', can_reference: false }] } }) }))
 vi.mock('../composer/Composer', () => ({ Composer: (props: unknown) => { composer(props); return null } }))
@@ -33,18 +34,21 @@ vi.mock('./ChatSidePanel', async (original) => {
 })
 vi.mock('./useMarkViewed', () => ({ useMarkViewed: () => undefined }))
 vi.mock('../presence/presence', () => ({ setWatchingRun: vi.fn() }))
-vi.mock('../toast/toast', async (original) => ({ ...await original<object>(), showToast: vi.fn() }))
-vi.mock('../../api/endpoints', async (original) => ({
-  ...await original<object>(),
-  fetchSession: vi.fn(),
-  newSession: vi.fn(),
-  fetchSessionYolo: vi.fn(() => Promise.resolve({ yolo_enabled: false })),
-  fetchReasoning: vi.fn(() => Promise.resolve({ reasoning_effort: null })),
-  fetchClarifyPending: () => Promise.resolve({ pending: null }),
-  fetchAgentHealth: () => Promise.resolve({ available: true }),
-  branchSession: vi.fn(() => Promise.resolve({ session_id: 'branched' })),
-  clearSession: vi.fn(), undoSession: vi.fn(), setSessionToolsets: vi.fn(), setSessionYolo: vi.fn(), setReasoningEffort: vi.fn(), setPersonality: vi.fn(), fetchPersonalities: vi.fn(), ownerAction: vi.fn(), updateSession: vi.fn(), modelCommand: vi.fn(),
-}))
+vi.mock('../toast/toast', async (original) => ({ ...await original(), showToast: vi.fn() }))
+vi.mock(import('../../api/endpoints'), async (original) => {
+  const { agentHealth, clarifyPending, contractOutput: out } = await import('../../test/responses')
+  return {
+    ...await original(),
+    fetchSession: vi.fn(),
+    newSession: vi.fn(),
+    fetchSessionYolo: vi.fn(() => Promise.resolve(out('session.yoloGet', { yolo_enabled: false }))),
+    fetchReasoning: vi.fn(() => Promise.resolve(out('reasoning.get', { reasoning_effort: null }))),
+    fetchClarifyPending: () => Promise.resolve(clarifyPending()),
+    fetchAgentHealth: () => Promise.resolve(agentHealth()),
+    branchSession: vi.fn(() => Promise.resolve(out('session.branch', { session_id: 'branched', title: 'Branched', parent_session_id: 'memo-chat' }))),
+    clearSession: vi.fn(), undoSession: vi.fn(), setSessionToolsets: vi.fn(), setSessionYolo: vi.fn(), setReasoningEffort: vi.fn(), setPersonality: vi.fn(), fetchPersonalities: vi.fn(), ownerAction: vi.fn(), updateSession: vi.fn(), modelCommand: vi.fn(),
+  }
+})
 // Probe the real row bodies inside their existing React.memo boundary, without a production test prop.
 vi.mock('./MessageRow', async (original) => {
   const rows = await original<typeof import('./MessageRow')>()
@@ -243,9 +247,9 @@ it('reads and writes reasoning per chat, and a late answer never reaches the nex
   const chats = Object.fromEntries(['chat-a', 'chat-b'].map((id) => [id, sessionFixture({ session_id: id, model: 'claude-sonnet-4-6', model_provider: 'anthropic', messages: [{ id: 1, role: 'user', content: 'Persisted question' }, { id: 2, role: 'assistant', content: `Answer ${id}` }] })]))
   const stored: Record<string, string> = { 'chat-a': 'low', 'chat-b': 'high' }
   vi.mocked(api.fetchReasoning).mockImplementation((sid) => Promise.resolve({ reasoning_effort: stored[sid ?? ''] ?? null }))
-  vi.mocked(api.fetchSession).mockImplementation(((sid: string) => Promise.resolve({ session: chats[sid] })) as never)
-  let answer!: (status: object) => void
-  vi.mocked(api.setReasoningEffort).mockReturnValue(new Promise((resolve) => { answer = resolve }) as never)
+  vi.mocked(api.fetchSession).mockImplementation((sid) => Promise.resolve({ session: chats[sid]! }))
+  let answer!: (status: Awaited<ReturnType<typeof api.setReasoningEffort>>) => void
+  vi.mocked(api.setReasoningEffort).mockReturnValue(new Promise((resolve) => { answer = resolve }))
   const qc = testQueryClient({ staleTime: Infinity })
   for (const session of Object.values(chats)) qc.setQueryData(keys.sessions.detail(session.session_id), { session })
   try {
@@ -301,10 +305,10 @@ it('reads a chat not created yet for the model it will start on, and follows a m
 })
 
 describe('an owner chat\'s reasoning level (TAL-1319)', () => {
-  const owner = { state: 'attached' as const, reason: null, restarting: false, can_submit: true, can_interrupt: false, can_attach: false, revision: 2, execution_generation: 1, admissions: [], queued_input_count: 0 }
+  const owner: OwnerAttachment = { state: 'attached', reason: null, restarting: false, can_submit: true, can_interrupt: false, can_attach: false, revision: 2, execution_generation: 1, admissions: [], queued_input_count: 0 }
   const control = { reasoning_effort: 'high', supported_efforts: ['low', 'medium', 'high'], effort_options: ['low', 'medium', 'high'], supports_reasoning_effort: true, supports_thinking_toggle: true, actions: ['set' as const, 'reset' as const], deferred: null }
-  const open = (attachment: object) => {
-    const session = sessionFixture({ session_id: 'owner-chat', read_only: true, owner_attachment: attachment as never, messages: [{ id: 1, role: 'assistant', content: 'Owner answer' }] })
+  const open = (attachment: OwnerAttachment) => {
+    const session = sessionFixture({ session_id: 'owner-chat', read_only: true, owner_attachment: attachment, messages: [{ id: 1, role: 'assistant', content: 'Owner answer' }] })
     const qc = testQueryClient({ staleTime: Infinity })
     vi.mocked(api.fetchSession).mockResolvedValue({ session })
     qc.setQueryData(keys.sessions.detail(session.session_id), { session })
@@ -316,7 +320,7 @@ describe('an owner chat\'s reasoning level (TAL-1319)', () => {
 
   it('/reasoning takes the same path, and default resets', async () => {
     open({ ...owner, reasoning_control: control })
-    vi.mocked(api.ownerAction).mockReturnValue(new Promise(() => undefined) as never)
+    vi.mocked(api.ownerAction).mockReturnValue(new Promise<never>(() => undefined))
     await waitFor(() => expect(composerProps().reasoning).toBe('high'))
     await act(async () => { await composerProps().onLocalCommand('reasoning', 'default') })
     await waitFor(() => expect(composerProps().reasoning).toBeNull())
@@ -327,7 +331,7 @@ describe('an owner chat\'s reasoning level (TAL-1319)', () => {
   it('rolls a refused pick back to the actual level', async () => {
     open({ ...owner, reasoning_control: control })
     let refuse!: (error: unknown) => void
-    vi.mocked(api.ownerAction).mockReturnValue(new Promise((_, reject) => { refuse = reject }) as never)
+    vi.mocked(api.ownerAction).mockReturnValue(new Promise<never>((_, reject) => { refuse = reject }))
     await waitFor(() => expect(composerProps().reasoning).toBe('high'))
     act(() => { composerProps().onReasoningChange('low') })
     await waitFor(() => expect(composerProps().reasoning).toBe('low'))
@@ -350,8 +354,8 @@ describe('an owner chat\'s reasoning level (TAL-1319)', () => {
 
 it('rolls a refused YOLO change back and finishes /personality without waiting (TAL-1384)', async () => {
   let refuse!: (error: unknown) => void
-  vi.mocked(api.setSessionYolo).mockReturnValue(new Promise((_, reject) => { refuse = reject }) as never)
-  vi.mocked(api.setPersonality).mockReturnValue(new Promise(() => undefined) as never)
+  vi.mocked(api.setSessionYolo).mockReturnValue(new Promise<never>((_, reject) => { refuse = reject }))
+  vi.mocked(api.setPersonality).mockReturnValue(new Promise<never>(() => undefined))
   chat(false)
   await screen.findByText('Persisted answer')
   await waitFor(() => expect(lastComposer().session).not.toBeNull())
@@ -372,7 +376,7 @@ it.each([
   ['/personality', () => vi.mocked(api.setPersonality), (c: ComposerProps) => { void c.onLocalCommand('personality', 'pirate') }, (c: ComposerProps) => c.session?.personality ?? null, 'pirate', null, ['memo-chat', 'pirate']],
 ] as const)('rolls a refused %s change back with the error (TAL-1384)', async (_, write, act_, shown, chosen, confirmed, sent) => {
   let refuse!: (error: unknown) => void
-  write().mockReturnValue(new Promise((_, reject) => { refuse = reject }) as never)
+  write().mockReturnValue(new Promise<never>((_, reject) => { refuse = reject }))
   chat(false)
   await screen.findByText('Persisted answer')
   await waitFor(() => expect(lastComposer().session).not.toBeNull())
@@ -401,7 +405,7 @@ it.each([
 
 it('/model shows the server\'s parsed result at once and rolls a refused write back, never pinning its raw arguments (TAL-1814)', async () => {
   let refuse!: (error: unknown) => void
-  vi.mocked(api.updateSession).mockReturnValue(new Promise((_, reject) => { refuse = reject }) as never)
+  vi.mocked(api.updateSession).mockReturnValue(new Promise<never>((_, reject) => { refuse = reject }))
   vi.mocked(api.modelCommand).mockResolvedValue({ model: 'profile-model', model_provider: 'profile-provider', owner_payload: { model: 'reset' } })
   chat(false)
   await screen.findByText('Persisted answer')
@@ -456,11 +460,10 @@ it('rereads YOLO after an unknown outcome and shows what the server kept, withou
 const yoloUnknown = "Couldn't confirm YOLO mode for this chat"
 
 it.each([
-  ['failed', () => Promise.reject(new ApiError({ kind: 'network', path: '/x', message: 'Network down' }))],
-  ['missing its value', () => Promise.resolve({})],
-  ['not a boolean', () => Promise.resolve({ yolo_enabled: 'yes' })],
-] as const)('/yolo sends nothing when the YOLO read %s (TAL-2551)', async (_, read) => {
-  vi.mocked(api.fetchSessionYolo).mockImplementation(read as never)
+  ['failed', new ApiError({ kind: 'network', path: '/x', message: 'Network down' })],
+  ['was refused', new ApiError({ kind: 'http', status: 500, path: '/api/session/yolo', message: 'Agent unavailable', retryable: false })],
+] as const)('/yolo sends nothing when the YOLO read %s (TAL-2551)', async (_, error) => {
+  vi.mocked(api.fetchSessionYolo).mockRejectedValue(error)
   const { qc } = chat(false)
   await screen.findByText('Persisted answer')
   await waitFor(() => expect(qc.getQueryState(keys.yolo('memo-chat'))?.status).not.toBe('pending'))
@@ -497,14 +500,14 @@ it('a late YOLO read of the previous session cannot toggle the next one (TAL-255
 
 it('brings a refused owner-input discard back with the error, its count with it (TAL-1384, TAL-1531)', async () => {
   // The server's count differs from the rows it sent, so the composer can only show it by trusting the field.
-  const owner = { state: 'attached' as const, reason: null, restarting: false, can_submit: true, can_interrupt: true, can_attach: false, revision: 1, execution_generation: 1,
-    admissions: [{ admission_id: 'a1', text: 'first', status: 'unknown', actions: ['retry', 'discard'], execution_generation: 1 }, { admission_id: 'a2', text: 'second', status: 'queued', actions: ['cancel'], execution_generation: 1 }], queued_input_count: 5 }
-  const session = sessionFixture({ session_id: 'owner-chat', owner_attachment: owner as never })
+  const owner: OwnerAttachment = { state: 'attached', reason: null, restarting: false, can_submit: true, can_interrupt: true, can_attach: false, revision: 1, execution_generation: 1,
+    admissions: [{ admission_id: 'a1', sequence: 1, text: 'first', status: 'unknown', outcome: null, authority_epoch: 1, actions: ['retry', 'discard'], execution_generation: 1 }, { admission_id: 'a2', sequence: 2, text: 'second', status: 'queued', outcome: null, authority_epoch: 1, actions: ['cancel'], execution_generation: 1 }], queued_input_count: 5 }
+  const session = sessionFixture({ session_id: 'owner-chat', owner_attachment: owner })
   const qc = testQueryClient({ staleTime: Infinity })
   vi.mocked(api.fetchSession).mockResolvedValue({ session })
   qc.setQueryData(keys.sessions.detail(session.session_id), { session })
   let refuse!: (error: unknown) => void
-  vi.mocked(api.ownerAction).mockReturnValue(new Promise((_, reject) => { refuse = reject }) as never)
+  vi.mocked(api.ownerAction).mockReturnValue(new Promise<never>((_, reject) => { refuse = reject }))
   render(<QueryClientProvider client={qc}><ChatView sessionId={session.session_id} /></QueryClientProvider>)
   await waitFor(() => expect(lastComposer().session?.owner_attachment?.admissions).toHaveLength(2))
   const result = lastComposer().onOwnerAction({ session_id: 'owner-chat', action: 'discard', admission_id: 'a1', execution_generation: 1 }).catch(() => 'refused')
@@ -519,7 +522,7 @@ it('brings a refused owner-input discard back with the error, its count with it 
 
 it('brings the last exchange back when /undo is refused (TAL-1384)', async () => {
   let refuse!: (error: unknown) => void
-  vi.mocked(api.undoSession).mockReturnValue(new Promise((_, reject) => { refuse = reject }) as never)
+  vi.mocked(api.undoSession).mockReturnValue(new Promise<never>((_, reject) => { refuse = reject }))
   chat(false)
   await screen.findByText('Persisted answer')
   await waitFor(() => expect(lastComposer().session).not.toBeNull())
@@ -563,7 +566,7 @@ it('shows nothing extra after an /undo of a chat-only turn (TAL-2069)', async ()
 
 it('brings the transcript back when /clear is refused (TAL-1384)', async () => {
   let refuse!: (error: unknown) => void
-  vi.mocked(api.clearSession).mockReturnValue(new Promise((_, reject) => { refuse = reject }) as never)
+  vi.mocked(api.clearSession).mockReturnValue(new Promise<never>((_, reject) => { refuse = reject }))
   chat(false)
   await screen.findByText('Persisted answer')
   await waitFor(() => expect(lastComposer().session).not.toBeNull())

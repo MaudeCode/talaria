@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event'
 import { focusManager, notifyManager, onlineManager, type QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
 import type { UpdateNotification, UpdateNotifications } from '@maudecode/talaria-web-contracts'
 
-vi.mock('../../api/endpoints', () => ({
+vi.mock(import('../../api/endpoints'), () => ({
   fetchUpdateNotifications: vi.fn(),
   performUpdateNotificationAction: vi.fn(),
   readUpdateNotification: vi.fn(),
@@ -294,7 +294,7 @@ describe('notification writes show their result at once (TAL-1179)', () => {
   it('dismisses a row at once and brings it back when refused', async () => {
     vi.mocked(api.readUpdateNotification).mockReturnValue(new Promise(() => undefined))
     let refuse!: (error: unknown) => void
-    vi.mocked(api.dismissUpdateNotification).mockReturnValue(new Promise((_, reject) => { refuse = reject }) as never)
+    vi.mocked(api.dismissUpdateNotification).mockReturnValue(new Promise<never>((_, reject) => { refuse = reject }))
     await userEvent.click(await open([finished('a', 'First'), finished('b', 'Second')]))
     const dialog = within(await screen.findByRole('dialog', { name: 'Notifications' }))
     await userEvent.click(within(dialog.getByText('First').closest('li')!).getByRole('button', { name: 'Dismiss' }))

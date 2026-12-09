@@ -9,7 +9,7 @@ import { deferred, testQueryClient } from '../../../test/fixtures'
 import { ApiError } from '../../../schemas/common'
 import { keys } from '../../../api/queryKeys'
 
-vi.mock('../../../api/endpoints', () => ({ fetchProposal: vi.fn(), approveProposal: vi.fn(), rejectProposal: vi.fn() }))
+vi.mock(import('../../../api/endpoints'), () => ({ fetchProposal: vi.fn(), approveProposal: vi.fn(), rejectProposal: vi.fn() }))
 vi.mock('../../toast/errorToast', () => ({ showErrorToast: vi.fn() }))
 import * as api from '../../../api/endpoints'
 import { ProposalResult } from './OutboundDraftResult'

@@ -106,14 +106,14 @@ it.each([['Pick level', 'low'], ['Reset level', null]])('%s writes the chat\'s o
 })
 
 it('shows the chosen level at once and sends a level picked behind a model against the revision the model produced (TAL-1319)', async () => {
-  let answer!: (value: never) => void
+  let answer!: (value: Awaited<ReturnType<typeof api.ownerAction>>) => void
   vi.mocked(api.ownerAction).mockReturnValueOnce(new Promise((resolve) => { answer = resolve })).mockResolvedValue({ ok: true, session: sessionFixture({ session_id: 's1' }) })
   render(<Chat owner={{ ...nativeOwner }} />)
   await userEvent.click(screen.getByText('Pick model'))
   await userEvent.click(screen.getByText('Pick level'))
   expect(screen.getByRole('status')).toHaveTextContent('shown:low')
   expect(api.ownerAction).toHaveBeenCalledOnce()
-  await act(() => { answer({ ok: true, session: sessionFixture({ session_id: 's1', owner_attachment: { ...nativeOwner, revision: 9 } }) } as never); return Promise.resolve() })
+  await act(() => { answer({ ok: true, session: sessionFixture({ session_id: 's1', owner_attachment: { ...nativeOwner, revision: 9 } }) }); return Promise.resolve() })
   await waitFor(() => expect(api.ownerAction).toHaveBeenCalledTimes(2))
   expect(api.ownerAction).toHaveBeenLastCalledWith(expect.objectContaining({ operation: 'reasoning', expected_revision: 9 }))
 })
@@ -212,7 +212,7 @@ function Shown() {
 }
 it('shows the picked model at once, keeps it while confirming, and Cancel rolls it back (TAL-1384)', async () => {
   let refuse!: (error: unknown) => void
-  vi.mocked(api.updateSession).mockReturnValueOnce(new Promise((_, reject) => { refuse = reject }) as never)
+  vi.mocked(api.updateSession).mockReturnValueOnce(new Promise<never>((_, reject) => { refuse = reject }))
   render(<QueryClientProvider client={client}><Shown /></QueryClientProvider>)
   await userEvent.click(screen.getByText('Pick model'))
   await waitFor(() => expect(screen.getByLabelText('chip')).toHaveTextContent('contributor'))
@@ -225,7 +225,7 @@ it('shows the picked model at once, keeps it while confirming, and Cancel rolls 
 
 it('shows no fallback route while the pick is pending or confirming (TAL-978)', async () => {
   let refuse!: (error: unknown) => void
-  vi.mocked(api.updateSession).mockReturnValueOnce(new Promise((_, reject) => { refuse = reject }) as never)
+  vi.mocked(api.updateSession).mockReturnValueOnce(new Promise<never>((_, reject) => { refuse = reject }))
   function Served() {
     const { updateSession, dialog, confirming } = useSessionUpdate('s1', refresh)
     const effect = useResourceEffects()['session:s1']
@@ -247,7 +247,7 @@ function WorkspaceChip() {
 }
 it('shows the picked workspace at once and rolls a refusal back with the error (TAL-1384)', async () => {
   let refuse!: (error: unknown) => void
-  vi.mocked(api.updateSession).mockReturnValueOnce(new Promise((_, reject) => { refuse = reject }) as never)
+  vi.mocked(api.updateSession).mockReturnValueOnce(new Promise<never>((_, reject) => { refuse = reject }))
   render(<QueryClientProvider client={client}><WorkspaceChip /></QueryClientProvider>)
   await userEvent.click(screen.getByText('Pick workspace'))
   await waitFor(() => expect(screen.getByLabelText('chip')).toHaveTextContent('/srv/beta'))
@@ -259,9 +259,9 @@ it('shows the picked workspace at once and rolls a refusal back with the error (
 })
 
 it('sends a pick queued behind another against the owner revision the first one produced (TAL-1384)', async () => {
-  let first!: (value: unknown) => void
+  let first!: (value: Awaited<ReturnType<typeof api.ownerAction>>) => void
   vi.mocked(api.ownerAction)
-    .mockReturnValueOnce(new Promise((resolve) => { first = resolve }) as never)
+    .mockReturnValueOnce(new Promise((resolve) => { first = resolve }))
     .mockResolvedValueOnce({ ok: true, session: sessionFixture({ session_id: 's1', owner_attachment: { ...nativeOwner, revision: 10 } }) })
   render(<Chat owner={{ ...nativeOwner }} />)
   await userEvent.click(screen.getByText('Pick model'))

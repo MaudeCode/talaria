@@ -7,7 +7,7 @@ import userEvent from '@testing-library/user-event'
 import { QueryClientProvider } from '@tanstack/react-query'
 import type { AgentBackupStatus } from '@maudecode/talaria-web-contracts'
 
-vi.mock('../../api/endpoints', () => ({ fetchAgentBackup: vi.fn(), createAgentBackup: vi.fn(), discardAgentBackup: vi.fn() }))
+vi.mock(import('../../api/endpoints'), () => ({ fetchAgentBackup: vi.fn(), createAgentBackup: vi.fn(), discardAgentBackup: vi.fn() }))
 import * as api from '../../api/endpoints'
 import { AgentBackupRow } from './AgentBackup'
 import { testQueryClient } from '../../test/fixtures'

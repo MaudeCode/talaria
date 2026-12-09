@@ -19,9 +19,9 @@ type Contract = typeof routeContract
 type Keys<T, P extends string = ''> = { [K in keyof T & string]: T[K] extends { '~orpc': unknown } ? `${P}${K}` : Keys<T[K], `${P}${K}.`> }[keyof T & string]
 type At<T, K extends string> = K extends `${infer H}.${infer R}` ? H extends keyof T ? At<T[H], R> : never : K extends keyof T ? T[K] : never
 /** A contract route by its client path, as `orpc()` calls it: `settings.save`, `files.list`. */
-type RouteKey = Keys<Contract>
+export type RouteKey = Keys<Contract>
 type RouteInput<K extends RouteKey> = At<InferContractRouterInputs<Contract>, K>
-type RouteOutput<K extends RouteKey> = At<InferContractRouterOutputs<Contract>, K>
+export type RouteOutput<K extends RouteKey> = At<InferContractRouterOutputs<Contract>, K>
 /** The test's answers: each gets the decoded, contract-checked input and returns the route's output. */
 export type ContractRoutes = { [K in RouteKey]?: (input: RouteInput<K>, request: TransportRequest) => RouteOutput<K> | Promise<RouteOutput<K>> }
 

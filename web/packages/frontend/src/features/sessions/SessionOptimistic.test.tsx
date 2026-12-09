@@ -6,7 +6,7 @@ import type { ComponentProps, ReactNode } from 'react'
 import type { SessionRow } from '@maudecode/talaria-web-contracts'
 import { ApiError } from '../../schemas/common'
 
-vi.mock('../../api/endpoints', () => ({
+vi.mock(import('../../api/endpoints'), () => ({
   fetchSessions: vi.fn(), searchSessions: vi.fn(), fetchProjects: vi.fn(), archiveSession: vi.fn(), createProject: vi.fn(), importSession: vi.fn(),
   renameSession: vi.fn(), pinSession: vi.fn(), deleteSession: vi.fn(), moveSession: vi.fn(), revokeShare: vi.fn(), removeWorktree: vi.fn(), fetchWorktreeStatus: vi.fn(),
   renameProject: vi.fn(), deleteProject: vi.fn(), bindProject: vi.fn(), fetchModels: vi.fn(() => Promise.resolve({ groups: [] })),
@@ -30,11 +30,10 @@ import { keys } from '../../api/queryKeys'
 import { teardownAll } from '../../stream/connection'
 import { useSaveSettings } from '../../app/settings'
 import { testQueryClient } from '../../test/fixtures'
+import { projectsList, sessionRow, sessionRowResult, sessionsList, worktreeStatus } from '../../test/responses'
 
 const now = Date.now() / 1000
-const row = (session_id: string, title: string, extra: Partial<SessionRow> = {}): SessionRow => ({
-  session_id, title, last_message_at: now, sort_ts: now, is_streaming: false, read_only: false, can_branch: true, can_pin: true, can_archive: true, can_delete: true, can_rename: true, can_move: true, can_duplicate: true, can_share: true, source_kind: 'webui', is_messaging_session: false, ...extra,
-})
+const row = (session_id: string, title: string, extra: Partial<SessionRow> = {}) => sessionRow({ session_id, title, last_message_at: now, sort_ts: now, ...extra })
 const alpha = row('alpha', 'Alpha', { project_id: 'p1', share_url: '/share/abc', worktree_branch: 'wt/alpha' })
 const beta = row('beta', 'Beta')
 const held = () => new Promise<never>(() => undefined)
@@ -57,12 +56,12 @@ beforeEach(() => {
   router.active = undefined
   router.navigate.mockReset()
   toast.mockReset()
-  vi.mocked(api.fetchSessions).mockReset().mockResolvedValue({ sessions: [alpha, beta] } as never)
-  vi.mocked(api.fetchProjects).mockReset().mockResolvedValue({ projects: [{ project_id: 'p1', name: 'Proj', color: '#7cb9ff' }, { project_id: 'p2', name: 'Other' }] } as never)
+  vi.mocked(api.fetchSessions).mockReset().mockResolvedValue(sessionsList({ sessions: [alpha, beta] }))
+  vi.mocked(api.fetchProjects).mockReset().mockResolvedValue(projectsList([{ project_id: 'p1', name: 'Proj', color: '#7cb9ff' }, { project_id: 'p2', name: 'Other' }]))
   vi.mocked(api.pinSession).mockReset()
   vi.mocked(api.fetchSettings).mockReset().mockResolvedValue({ show_messaging_sessions: true })
   vi.mocked(api.saveSettings).mockReset()
-  vi.mocked(api.fetchWorktreeStatus).mockResolvedValue({ status: { path: '/wt', exists: true, removable: true, force_required: false, dirty: false, untracked_count: 0, ahead_behind: { ahead: 0, behind: 0 }, locked_by_stream: false } } as never)
+  vi.mocked(api.fetchWorktreeStatus).mockResolvedValue(worktreeStatus({ path: '/wt' }))
 })
 
 function drag(id: string) {
@@ -85,7 +84,7 @@ describe('sidebar pin drag/drop (TAL-1498)', () => {
   })
 
   it('unpins to the ordinary group immediately, including when every row is pinned', async () => {
-    vi.mocked(api.fetchSessions).mockResolvedValue({ sessions: [{ ...alpha, pinned: true, sidebar_group: 'pinned' }] } as never)
+    vi.mocked(api.fetchSessions).mockResolvedValue(sessionsList({ sessions: [{ ...alpha, pinned: true, sidebar_group: 'pinned' }] }))
     vi.mocked(api.pinSession).mockReturnValue(held())
     await panel()
     const dataTransfer = drag('alpha')
@@ -106,14 +105,14 @@ describe('sidebar pin drag/drop (TAL-1498)', () => {
   })
 
   it('does not treat a drop inside Pinned as reordering or unpinning', async () => {
-    vi.mocked(api.fetchSessions).mockResolvedValue({ sessions: [{ ...alpha, pinned: true, sidebar_group: 'pinned' }, { ...beta, pinned: true, sidebar_group: 'pinned' }] } as never)
+    vi.mocked(api.fetchSessions).mockResolvedValue(sessionsList({ sessions: [{ ...alpha, pinned: true, sidebar_group: 'pinned' }, { ...beta, pinned: true, sidebar_group: 'pinned' }] }))
     await panel()
     fireEvent.drop(rowOf('alpha'), { dataTransfer: drag('beta') })
     expect(api.pinSession).not.toHaveBeenCalled()
   })
 
   it.each([{ read_only: true }, { can_pin: false }, { profile: 'foreign' }])('rejects an unavailable source %j', async (extra) => {
-    vi.mocked(api.fetchSessions).mockResolvedValue({ sessions: [alpha, { ...beta, ...extra }], active_profile: 'default' } as never)
+    vi.mocked(api.fetchSessions).mockResolvedValue(sessionsList({ sessions: [alpha, { ...beta, ...extra }], active_profile: 'default' }))
     await panel()
     const dataTransfer = drag('beta')
     fireEvent.drop(screen.getByText('Today'), { dataTransfer })
@@ -122,7 +121,7 @@ describe('sidebar pin drag/drop (TAL-1498)', () => {
   })
 
   it.each(['text/plain', 'Files', 'application/x-talaria-session-pin'])('rejects an external %s drag', async (type) => {
-    vi.mocked(api.fetchSessions).mockResolvedValue({ sessions: [{ ...alpha, pinned: true, sidebar_group: 'pinned' }, beta] } as never)
+    vi.mocked(api.fetchSessions).mockResolvedValue(sessionsList({ sessions: [{ ...alpha, pinned: true, sidebar_group: 'pinned' }, beta] }))
     await panel()
     fireEvent.drop(screen.getByText('Pinned'), { dataTransfer: { types: [type], getData: () => 'beta' } })
     expect(api.pinSession).not.toHaveBeenCalled()
@@ -162,7 +161,7 @@ describe('sidebar pin drag/drop (TAL-1498)', () => {
 
   it('rolls a refused drop back and keeps the current pin error', async () => {
     let refuse!: (error: unknown) => void
-    vi.mocked(api.pinSession).mockReturnValue(new Promise((_, reject) => { refuse = reject }) as never)
+    vi.mocked(api.pinSession).mockReturnValue(new Promise<never>((_, reject) => { refuse = reject }))
     await panel()
     rowOf('beta').focus()
     const dataTransfer = drag('beta')
@@ -177,15 +176,15 @@ describe('sidebar pin drag/drop (TAL-1498)', () => {
   })
 
   it('reconciles an unknown drop outcome without replaying the write', async () => {
-    let read!: (value: unknown) => void
+    let read!: (value: Awaited<ReturnType<typeof api.fetchSessions>>) => void
     vi.mocked(api.pinSession).mockRejectedValue(new ApiError({ kind: 'network', path: '/x', message: 'lost' }))
     await panel()
-    vi.mocked(api.fetchSessions).mockReturnValue(new Promise((resolve) => { read = resolve }) as never)
+    vi.mocked(api.fetchSessions).mockReturnValue(new Promise((resolve) => { read = resolve }))
     const dataTransfer = drag('beta')
     fireEvent.drop(screen.getByText('Pinned'), { dataTransfer })
     await waitFor(() => expect(api.fetchSessions).toHaveBeenCalledTimes(2))
     expect(screen.getByText('Pinned').closest('.session-date-group')).toContainElement(rowOf('beta'))
-    read({ sessions: [alpha, beta] })
+    read(sessionsList({ sessions: [alpha, beta] }))
     await waitFor(() => expect(screen.queryByText('Pinned')).toBeNull())
     expect(api.pinSession).toHaveBeenCalledTimes(1)
   })
@@ -194,7 +193,7 @@ describe('sidebar pin drag/drop (TAL-1498)', () => {
 describe('session writes show their result while the server is held (TAL-1179)', () => {
   it('rolls a refused rename back to the confirmed title and shows the error', async () => {
     let refuse!: (error: unknown) => void
-    vi.mocked(api.renameSession).mockReturnValue(new Promise((_, reject) => { refuse = reject }) as never)
+    vi.mocked(api.renameSession).mockReturnValue(new Promise<never>((_, reject) => { refuse = reject }))
     await panel()
     await menu('alpha', 'Rename conversation')
     const input = screen.getByRole('textbox', { name: 'Rename conversation' })
@@ -219,14 +218,14 @@ describe('session writes show their result while the server is held (TAL-1179)',
   })
 
   it('a second toggle replaces the first and runs after it (last write wins)', async () => {
-    let first!: (value: unknown) => void
-    vi.mocked(api.pinSession).mockReturnValueOnce(new Promise((resolve) => { first = resolve }) as never).mockReturnValueOnce(held())
+    let first!: (value: Awaited<ReturnType<typeof api.pinSession>>) => void
+    vi.mocked(api.pinSession).mockReturnValueOnce(new Promise((resolve) => { first = resolve })).mockReturnValueOnce(held())
     await panel()
     await menu('beta', 'Pin conversation')
     await menu('beta', 'Unpin conversation')
     expect(screen.queryByText('Pinned')).toBeNull()
     expect(api.pinSession).toHaveBeenCalledTimes(1)
-    first({ ok: true })
+    first(sessionRowResult('session.pin', { ...beta, pinned: true, sidebar_group: 'pinned' }))
     await waitFor(() => expect(api.pinSession).toHaveBeenLastCalledWith('beta', false))
     expect(screen.queryByText('Pinned')).toBeNull()
   })
@@ -256,15 +255,15 @@ describe('session writes show their result while the server is held (TAL-1179)',
   })
 
   it('keeps an unknown-outcome delete hidden until a fresh read decides', async () => {
-    let read!: (value: unknown) => void
+    let read!: (value: Awaited<ReturnType<typeof api.fetchSessions>>) => void
     vi.mocked(api.deleteSession).mockRejectedValue(new ApiError({ kind: 'network', path: '/x', message: 'connection lost' }))
     await panel()
-    vi.mocked(api.fetchSessions).mockReturnValue(new Promise((resolve) => { read = resolve }) as never)
+    vi.mocked(api.fetchSessions).mockReturnValue(new Promise((resolve) => { read = resolve }))
     await menu('alpha', 'Delete conversation')
     await userEvent.click(screen.getByRole('button', { name: 'Delete' }))
     await waitFor(() => expect(toast).toHaveBeenCalled())
     expect(shown()).toEqual(['beta'])
-    read({ sessions: [alpha, beta] })
+    read(sessionsList({ sessions: [alpha, beta] }))
     await waitFor(() => expect(shown()).toEqual(['alpha', 'beta']))
     expect(api.deleteSession).toHaveBeenCalledTimes(1)
   })
@@ -343,9 +342,9 @@ describe('project writes show their result while the server is held (TAL-1179)',
   })
 
   it('saves project defaults at once, keeps an unavailable model, and reopens the draft on refusal (TAL-1032)', async () => {
-    vi.mocked(api.fetchProjects).mockResolvedValue({ projects: [{ project_id: 'p1', name: 'Proj', workspaces: ['/w/alpha', '/w/beta'], default_workspace: '/w/beta', model: 'retired-model', model_provider: 'custom:backup', model_option_id: null }] } as never)
+    vi.mocked(api.fetchProjects).mockResolvedValue(projectsList([{ project_id: 'p1', name: 'Proj', workspaces: ['/w/alpha', '/w/beta'], default_workspace: '/w/beta', model: 'retired-model', model_provider: 'custom:backup', model_option_id: null }]))
     let refuse!: (error: unknown) => void
-    vi.mocked(api.bindProject).mockReturnValue(new Promise((_, reject) => { refuse = reject }) as never)
+    vi.mocked(api.bindProject).mockReturnValue(new Promise<never>((_, reject) => { refuse = reject }))
     await panel()
     await projectMenu('Chat defaults')
     const dialog = await screen.findByRole('dialog', { name: 'Chat defaults' })
@@ -365,7 +364,7 @@ describe('project writes show their result while the server is held (TAL-1179)',
 
   it('removes a deleted project at once and restores it on refusal', async () => {
     let refuse!: (error: unknown) => void
-    vi.mocked(api.deleteProject).mockReturnValue(new Promise((_, reject) => { refuse = reject }) as never)
+    vi.mocked(api.deleteProject).mockReturnValue(new Promise<never>((_, reject) => { refuse = reject }))
     await panel()
     await projectMenu('Delete')
     await userEvent.click(screen.getByRole('button', { name: 'Delete project' }))
@@ -384,7 +383,7 @@ describe('an outside-chats switch hides its chats while its save is held (TAL-21
     return <button type="button" onClick={() => { save.mutate({ show_messaging_sessions: false }) }}>Hide messaging</button>
   }
   async function switched() {
-    vi.mocked(api.fetchSessions).mockResolvedValue({ sessions: [alpha, telegram] } as never)
+    vi.mocked(api.fetchSessions).mockResolvedValue(sessionsList({ sessions: [alpha, telegram] }))
     const qc = testQueryClient()
     render(<QueryClientProvider client={qc}><SessionListPanel /><Switcher /></QueryClientProvider>)
     await screen.findByText('Telegram chat')
@@ -393,12 +392,12 @@ describe('an outside-chats switch hides its chats while its save is held (TAL-21
   }
 
   it('drops the messaging chat at once and keeps it gone once the server confirms', async () => {
-    let confirm!: (value: unknown) => void
-    vi.mocked(api.saveSettings).mockReturnValue(new Promise((resolve) => { confirm = resolve }) as never)
+    let confirm!: (value: Awaited<ReturnType<typeof api.saveSettings>>) => void
+    vi.mocked(api.saveSettings).mockReturnValue(new Promise((resolve) => { confirm = resolve }))
     await switched()
     await userEvent.click(screen.getByRole('button', { name: 'Hide messaging' }))
     await waitFor(() => expect(shown()).toEqual(['alpha']))
-    vi.mocked(api.fetchSessions).mockResolvedValue({ sessions: [alpha] } as never)
+    vi.mocked(api.fetchSessions).mockResolvedValue(sessionsList({ sessions: [alpha] }))
     vi.mocked(api.fetchSettings).mockResolvedValue({ show_messaging_sessions: false })
     act(() => { confirm({ show_messaging_sessions: false }) })
     await waitFor(() => expect(api.fetchSessions).toHaveBeenCalledTimes(2))
@@ -407,7 +406,7 @@ describe('an outside-chats switch hides its chats while its save is held (TAL-21
 
   it('shows the messaging chat again when the server refuses', async () => {
     let refuse!: (error: unknown) => void
-    vi.mocked(api.saveSettings).mockReturnValue(new Promise((_, reject) => { refuse = reject }) as never)
+    vi.mocked(api.saveSettings).mockReturnValue(new Promise<never>((_, reject) => { refuse = reject }))
     await switched()
     await userEvent.click(screen.getByRole('button', { name: 'Hide messaging' }))
     await waitFor(() => expect(shown()).toEqual(['alpha']))

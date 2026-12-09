@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { QueryClientProvider } from '@tanstack/react-query'
 import type { BackgroundTask } from '@maudecode/talaria-web-contracts'
 
-vi.mock('../../api/endpoints', () => ({
+vi.mock(import('../../api/endpoints'), () => ({
   fetchBackgroundTasks: vi.fn(),
   fetchBackgroundResult: vi.fn(),
   dismissBackgroundTask: vi.fn(),
@@ -86,7 +86,7 @@ describe('Background dismiss (TAL-1179)', () => {
   it('removes a dismissed result at once and brings it back when refused', async () => {
     let refuse!: (error: unknown) => void
     vi.mocked(api.fetchBackgroundTasks).mockResolvedValue({ session_id: 'sess-1', agent_available: true, pinned_count: 1, tasks: [task({ task_id: 'done', status: 'completed', title: 'Finished work', active: false, dismissible: true })] })
-    vi.mocked(api.dismissBackgroundTask).mockReturnValue(new Promise((_, reject) => { refuse = reject }) as never)
+    vi.mocked(api.dismissBackgroundTask).mockReturnValue(new Promise<never>((_, reject) => { refuse = reject }))
     renderCard()
     await userEvent.click(await screen.findByRole('button', { name: 'Dismiss' }))
     expect(screen.queryByText('Finished work')).toBeNull()

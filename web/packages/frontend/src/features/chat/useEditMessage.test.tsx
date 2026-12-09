@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { deferred, testQueryClient } from '../../test/fixtures'
+import { sessionRow } from '../../test/responses'
 import { teardownAll } from '../../stream/connection'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -16,7 +17,7 @@ import type { VisibleMessage } from './useTranscript'
 
 const row: VisibleMessage = { index: 0, key: 'u1', message: { role: 'user', content: 'Plan the release' } }
 const refresh = vi.fn(() => Promise.resolve())
-const session = { session_id: 's1', title: 'Edit' } as never
+const session = sessionRow({ session_id: 's1', title: 'Edit' })
 
 /** ChatView's Edit wiring: the row's pencil and the confirmation the hook mounts. */
 let client = testQueryClient()

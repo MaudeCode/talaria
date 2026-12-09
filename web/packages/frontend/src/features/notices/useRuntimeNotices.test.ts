@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { act, render, renderHook, screen, waitFor } from '@testing-library/react'
 import { QueryClientProvider } from '@tanstack/react-query'
 
-vi.mock('../../api/endpoints', () => ({ fetchAgentHealth: vi.fn() }))
+vi.mock(import('../../api/endpoints'), () => ({ fetchAgentHealth: vi.fn() }))
 import * as api from '../../api/endpoints'
 import { keys } from '../../api/queryKeys'
 import { m } from '../../paraglide/messages.js'

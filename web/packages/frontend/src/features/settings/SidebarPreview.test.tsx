@@ -4,9 +4,9 @@ import userEvent from '@testing-library/user-event'
 import { QueryClientProvider, useQuery } from '@tanstack/react-query'
 
 // Every endpoint but the settings read and write stays pending.
-vi.mock('../../api/endpoints', async (importOriginal) => {
-  const real = await importOriginal<Record<string, unknown>>()
-  return { ...Object.fromEntries(Object.entries(real).map(([name, value]) => [name, typeof value === 'function' ? vi.fn(() => new Promise(() => undefined)) : value])), saveSettings: vi.fn(), fetchSettings: vi.fn() }
+vi.mock(import('../../api/endpoints'), async (importOriginal) => {
+  const { pendingEndpoints } = await import('../../test/responses')
+  return { ...pendingEndpoints(await importOriginal()), saveSettings: vi.fn(), fetchSettings: vi.fn() }
 })
 vi.mock('../toast/toast', () => ({ showToast: vi.fn() }))
 import { fetchSessions, fetchSettings, saveSettings, searchSessions } from '../../api/endpoints'
@@ -18,6 +18,7 @@ import { DEFAULT_BOOTSTRAP } from '../../schemas/adapters/memory'
 import { FIXED_TABS, NAV_ITEMS, SIDEBAR_MORE, SIDEBAR_PRIMARY, orderedNav } from '../../shell/nav'
 import { renderRouted } from '../../test/router'
 import { deferred, testQueryClient } from '../../test/fixtures'
+import { sessionRow, sessionSearch, sessionsList } from '../../test/responses'
 import { showToast } from '../toast/toast'
 import { SettingsSection } from './SettingsSection'
 
@@ -167,9 +168,10 @@ it('shows "Only the latest chat per contact" as the inverse of show_previous_mes
 })
 
 it('re-reads the open chat list and sidebar searches when an outside-chats switch changes, without a reload (TAL-2159)', async () => {
-  const reads = () => { const answers = [['web', 'tg'], ['web']]; return () => Promise.resolve({ sessions: (answers.shift() ?? []).map((session_id) => ({ session_id })) } as never) }
-  vi.mocked(fetchSessions).mockImplementation(reads())
-  vi.mocked(searchSessions).mockImplementation(reads())
+  const reads = () => { const answers = [['web', 'tg'], ['web']]; return () => (answers.shift() ?? []).map((session_id) => sessionRow({ session_id })) }
+  const listed = reads(), found = reads()
+  vi.mocked(fetchSessions).mockImplementation(() => Promise.resolve(sessionsList({ sessions: listed() })))
+  vi.mocked(searchSessions).mockImplementation(() => Promise.resolve(sessionSearch({ sessions: found() })))
   const { outside } = await renderNavigation({ show_messaging_sessions: true })
   const list = screen.getByRole('status', { name: 'chat list' })
   const search = screen.getByRole('status', { name: 'chat search' })

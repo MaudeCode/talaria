@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { ApiError } from '../../schemas/common'
 
-vi.mock('../../api/endpoints', () => ({
+vi.mock(import('../../api/endpoints'), () => ({
   listDir: vi.fn(), fetchGitInfo: vi.fn(), readFile: vi.fn(), saveFile: vi.fn(), createFile: vi.fn(), createDir: vi.fn(), renameEntry: vi.fn(),
   deleteEntry: vi.fn(), moveEntry: vi.fn(), revealEntry: vi.fn(), openInVsCode: vi.fn(), rawFileUrl: vi.fn(() => '/raw'), folderDownloadUrl: vi.fn(() => '/zip'),
 }))
@@ -14,9 +14,15 @@ import * as api from '../../api/endpoints'
 import { FilesPage } from './FilesPage'
 import { requestOpenFile } from './openFileRequest'
 import { testQueryClient } from '../../test/fixtures'
+import { contractOutput } from '../../test/responses'
 
 const tree = { source: 'workspace' as const, entries: [{ name: 'docs', path: 'docs', is_dir: true, workspace_sort_rank: 1 }, { name: 'a.txt', path: 'a.txt', is_dir: false, size: 3, workspace_sort_rank: 2 }, { name: 'b.txt', path: 'b.txt', is_dir: false, size: 3, workspace_sort_rank: 2 }] }
 const held = () => new Promise<never>(() => undefined)
+/** A text file as `files.read` answers it. */
+const text = (content: string, size = content.length) => contractOutput('files.read', { source: 'workspace', content, size, preview: 'text', preview_too_large: false })
+/** `files.save` confirming a write of `path`. */
+const saved = (path = 'a.txt') => contractOutput('files.save', { ok: true, path, size: 1 })
+type Saved = Awaited<ReturnType<typeof api.saveFile>>
 /** A row's accessible name starts with its file name; kind and size follow (TAL-1606). */
 const row = (name: string) => new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(,|$)`)
 const names = () => screen.getAllByRole('treeitem').map((item) => item.getAttribute('aria-label')?.split(', ')[0])
@@ -35,7 +41,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   vi.mocked(api.listDir).mockResolvedValue(tree)
   vi.mocked(api.fetchGitInfo).mockResolvedValue({ git: null })
-  vi.mocked(api.readFile).mockImplementation((_sid, path) => Promise.resolve({ content: path === 'a.txt' ? 'Original A' : 'Original B', size: 10, preview: 'text', preview_too_large: false } as never))
+  vi.mocked(api.readFile).mockImplementation((_sid, path) => Promise.resolve(text(path === 'a.txt' ? 'Original A' : 'Original B')))
 })
 
 it('offers the binary download view for a document without an Office text preview', async () => {
@@ -104,7 +110,7 @@ it('opens a transcript file at its line once when the workspace mounts late (TAL
 describe('file tree writes show their result at once (TAL-1384)', () => {
   it('deletes an entry at once and restores it with the server refusal inline', async () => {
     let refuse!: (error: unknown) => void
-    vi.mocked(api.deleteEntry).mockReturnValue(new Promise((_, reject) => { refuse = reject }) as never)
+    vi.mocked(api.deleteEntry).mockReturnValue(new Promise<never>((_, reject) => { refuse = reject }))
     renderFiles()
     await menu('a.txt', 'Delete')
     await userEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Delete' }))
@@ -142,8 +148,8 @@ describe('file tree writes show their result at once (TAL-1384)', () => {
   })
 
   it('reads a preview opened on a renamed row only after the rename and the listing have answered (TAL-1935)', async () => {
-    let finish!: (value: never) => void
-    vi.mocked(api.renameEntry).mockReturnValue(new Promise((resolve) => { finish = resolve }) as never)
+    let finish!: (value: Awaited<ReturnType<typeof api.renameEntry>>) => void
+    vi.mocked(api.renameEntry).mockReturnValue(new Promise((resolve) => { finish = resolve }))
     renderFiles()
     await menu('b.txt', 'Rename')
     const input = screen.getByRole('textbox', { name: 'New name:' })
@@ -153,7 +159,7 @@ describe('file tree writes show their result at once (TAL-1384)', () => {
     expect(screen.getByRole('button', { name: 'Back' })).toBeInTheDocument()
     expect(api.readFile).not.toHaveBeenCalled()
     vi.mocked(api.listDir).mockResolvedValue({ source: 'workspace' as const, entries: [tree.entries[0]!, tree.entries[1]!, { name: 'aa.txt', path: 'aa.txt', is_dir: false, size: 3, workspace_sort_rank: 2 }] })
-    finish({ ok: true } as never)
+    finish(contractOutput('files.rename', { ok: true, old_path: 'b.txt', new_path: 'aa.txt' }))
     await waitFor(() => expect(api.readFile).toHaveBeenCalledWith('s1', 'aa.txt'))
     expect(await screen.findByRole('textbox', { name: 'Preview' })).toBeInTheDocument()
   })
@@ -207,7 +213,7 @@ describe('file tree writes roll back only themselves on refusal (TAL-1384)', () 
 
   it('returns from a preview opened on a new file the server refuses, with the error inline (TAL-1935)', async () => {
     let refuse!: (error: unknown) => void
-    vi.mocked(api.createFile).mockReturnValue(new Promise((_, reject) => { refuse = reject }) as never)
+    vi.mocked(api.createFile).mockReturnValue(new Promise<never>((_, reject) => { refuse = reject }))
     renderFiles()
     await screen.findByRole('treeitem', { name: row('a.txt') })
     await userEvent.click(screen.getByRole('button', { name: 'New File' }))
@@ -260,8 +266,8 @@ describe('file save keeps the user\'s edits (TAL-1384)', () => {
   }
 
   it('keeps edits typed while the save is held, showing the saved text meanwhile', async () => {
-    let answer!: (value: unknown) => void
-    vi.mocked(api.saveFile).mockReturnValue(new Promise((resolve) => { answer = resolve }) as never)
+    let answer!: (value: Saved) => void
+    vi.mocked(api.saveFile).mockReturnValue(new Promise((resolve) => { answer = resolve }))
     renderFiles()
     const editor = await openFile('a.txt')
     await waitFor(() => expect(editor).toHaveValue('Original A'))
@@ -270,8 +276,8 @@ describe('file save keeps the user\'s edits (TAL-1384)', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save' }))
     expect(api.saveFile).toHaveBeenCalledWith('s1', 'a.txt', 'Submitted A', { base_revision: undefined })
     await userEvent.type(editor, ' and newer')
-    vi.mocked(api.readFile).mockResolvedValue({ content: 'Submitted A', size: 11, preview: 'text', preview_too_large: false } as never)
-    await act(async () => { answer({ ok: true }); await Promise.resolve() })
+    vi.mocked(api.readFile).mockResolvedValue(text('Submitted A'))
+    await act(async () => { answer(saved()); await Promise.resolve() })
     await waitFor(() => expect(toast).toHaveBeenCalledWith('File saved'))
     expect(editor).toHaveValue('Submitted A and newer')
   })
@@ -282,7 +288,6 @@ describe('file save keeps the user\'s edits (TAL-1384)', () => {
     const original = { source: 'workspace' as const, content: 'Original A', size: 10, preview: 'text' as const, preview_too_large: false, revision: base }
     let saved = original
     vi.mocked(api.readFile).mockImplementation(() => Promise.resolve(saved))
-    type Saved = Awaited<ReturnType<typeof api.saveFile>>
     let finish!: (response: Saved) => void
     vi.mocked(api.saveFile)
       .mockReturnValueOnce(new Promise<Saved>((resolve) => { finish = resolve }))
@@ -328,8 +333,8 @@ describe('file save keeps the user\'s edits (TAL-1384)', () => {
   })
 
   it('rereads the saved file, not the one open when the save answers', async () => {
-    let answer!: (value: unknown) => void
-    vi.mocked(api.saveFile).mockReturnValue(new Promise((resolve) => { answer = resolve }) as never)
+    let answer!: (value: Saved) => void
+    vi.mocked(api.saveFile).mockReturnValue(new Promise((resolve) => { answer = resolve }))
     renderFiles()
     const first = await openFile('a.txt')
     await waitFor(() => expect(first).toHaveValue('Original A'))
@@ -340,14 +345,14 @@ describe('file save keeps the user\'s edits (TAL-1384)', () => {
     await waitFor(() => expect(second).toHaveValue('Original B'))
     const reads = (path: string) => vi.mocked(api.readFile).mock.calls.filter(([, p]) => p === path).length
     const [readsA, readsB] = [reads('a.txt'), reads('b.txt')]
-    await act(async () => { answer({ ok: true }); await Promise.resolve() })
+    await act(async () => { answer(saved()); await Promise.resolve() })
     await waitFor(() => expect(reads('a.txt')).toBeGreaterThan(readsA))
     expect(reads('b.txt')).toBe(readsB)
   })
 
   it('never clears another file\'s draft when an earlier save finishes', async () => {
-    let answer!: (value: unknown) => void
-    vi.mocked(api.saveFile).mockReturnValue(new Promise((resolve) => { answer = resolve }) as never)
+    let answer!: (value: Saved) => void
+    vi.mocked(api.saveFile).mockReturnValue(new Promise((resolve) => { answer = resolve }))
     renderFiles()
     const first = await openFile('a.txt')
     await waitFor(() => expect(first).toHaveValue('Original A'))
@@ -358,7 +363,7 @@ describe('file save keeps the user\'s edits (TAL-1384)', () => {
     await waitFor(() => expect(second).toHaveValue('Original B'))
     await userEvent.clear(second)
     await userEvent.type(second, 'New unsaved B')
-    await act(async () => { answer({ ok: true }); await Promise.resolve() })
+    await act(async () => { answer(saved()); await Promise.resolve() })
     await waitFor(() => expect(toast).toHaveBeenCalledWith('File saved'))
     expect(second).toHaveValue('New unsaved B')
   })
@@ -419,7 +424,7 @@ describe('file tree keeps the server order (TAL-1303)', () => {
   })
 
   it('still opens a server directory, previews a file and asks for hidden files', async () => {
-    vi.mocked(api.listDir).mockImplementation((_sid, path) => Promise.resolve({ entries: path === 'z-folder' ? [{ ...file('inner.txt'), path: 'z-folder/inner.txt' }] : [dir('z-folder'), file('a.txt')] } as never))
+    vi.mocked(api.listDir).mockImplementation((_sid, path) => Promise.resolve(contractOutput('files.list', { source: 'workspace', entries: path === 'z-folder' ? [{ ...file('inner.txt'), path: 'z-folder/inner.txt' }] : [dir('z-folder'), file('a.txt')] })))
     renderFiles()
     await userEvent.click(await screen.findByRole('treeitem', { name: row('z-folder') }))
     await screen.findByRole('treeitem', { name: row('inner.txt') })
@@ -448,7 +453,7 @@ describe('unsaved edits survive workspace and file navigation (TAL-1576)', () =>
   const back = () => userEvent.click(screen.getByRole('button', { name: 'Back' }))
   beforeEach(() => {
     vi.mocked(api.readFile).mockImplementation((_sid, path) => new Promise((resolve) => {
-      queueMicrotask(() => resolve({ content: `Original ${path}`, size: 10, preview: 'text', preview_too_large: false } as never))
+      queueMicrotask(() => resolve(text(`Original ${path}`, 10)))
     }))
   })
 
@@ -481,7 +486,7 @@ describe('unsaved edits survive workspace and file navigation (TAL-1576)', () =>
 
   it('never shows or saves the draft for the same name in another workspace, session or source', async () => {
     vi.mocked(api.listDir).mockImplementation((_sid, _path, _hidden, source) => Promise.resolve(source === 'managed' ? { source: 'managed' as const, entries: [{ name: 'a.txt', path: 'a.txt', size: 3 }] } : tree))
-    vi.mocked(api.saveFile).mockResolvedValue({ ok: true } as never)
+    vi.mocked(api.saveFile).mockResolvedValue(saved())
     const rerender = renderAt()
     const editor = await openFile('a.txt')
     await waitFor(() => expect(editor).toHaveValue('Original a.txt'))
@@ -511,8 +516,8 @@ describe('unsaved edits survive workspace and file navigation (TAL-1576)', () =>
   })
 
   it('clears only the saved text: newer edits and a refused save keep the draft across navigation', async () => {
-    let answer!: (value: unknown) => void
-    vi.mocked(api.saveFile).mockReturnValueOnce(new Promise((resolve) => { answer = resolve }) as never)
+    let answer!: (value: Saved) => void
+    vi.mocked(api.saveFile).mockReturnValueOnce(new Promise((resolve) => { answer = resolve }))
     const rerender = renderAt()
     const editor = await openFile('a.txt')
     await waitFor(() => expect(editor).toHaveValue('Original a.txt'))
@@ -521,7 +526,7 @@ describe('unsaved edits survive workspace and file navigation (TAL-1576)', () =>
     await userEvent.type(editor, ' newer')
     rerender({ workspace: '/b' })
     await screen.findByRole('treeitem', { name: row('a.txt') })
-    await act(async () => { answer({ ok: true }); await Promise.resolve() })
+    await act(async () => { answer(saved()); await Promise.resolve() })
     await waitFor(() => expect(toast).toHaveBeenCalledWith('File saved'))
     rerender({ workspace: '/a' })
     const again = await openFile('a.txt')
@@ -551,7 +556,7 @@ describe('unsaved edits survive workspace and file navigation (TAL-1576)', () =>
   })
 
   it('a checkpoint restore drops the drafts of rewritten files in its workspace, even when not open', async () => {
-    vi.mocked(api.saveFile).mockResolvedValue({ ok: true } as never)
+    vi.mocked(api.saveFile).mockResolvedValue(saved())
     const rerender = renderAt()
     const a = await openFile('a.txt')
     await waitFor(() => expect(a).toHaveValue('Original a.txt'))
@@ -585,9 +590,9 @@ describe('unsaved edits survive workspace and file navigation (TAL-1576)', () =>
   })
 
   it('a renamed or moved file takes its draft to the new path; a deleted file drops it', async () => {
-    vi.mocked(api.renameEntry).mockResolvedValue({ ok: true } as never)
-    vi.mocked(api.deleteEntry).mockResolvedValue({ ok: true } as never)
-    vi.mocked(api.moveEntry).mockResolvedValue({ ok: true } as never)
+    vi.mocked(api.renameEntry).mockResolvedValue(contractOutput('files.rename', { ok: true, old_path: 'b.txt', new_path: 'c.txt' }))
+    vi.mocked(api.deleteEntry).mockResolvedValue(contractOutput('files.delete', { ok: true, path: 'c.txt' }))
+    vi.mocked(api.moveEntry).mockResolvedValue(contractOutput('files.move', { ok: true, old_path: 'a.txt', new_path: 'docs/a.txt' }))
     vi.mocked(api.listDir).mockImplementation((_sid, path) => Promise.resolve(path === 'docs'
       ? { source: 'workspace' as const, entries: [{ name: 'a.txt', path: 'docs/a.txt', size: 3 }] }
       : { source: 'workspace' as const, entries: [...tree.entries, { name: 'c.txt', path: 'c.txt', size: 3 }] }))
