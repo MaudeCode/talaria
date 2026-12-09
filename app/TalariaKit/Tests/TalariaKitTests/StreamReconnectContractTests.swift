@@ -26,26 +26,7 @@ final class StreamReconnectContractTests: APIClientTestCase {
                 .init(.streamEnd)
             ]
         ])
-        let routes: TestRoutes = [
-            "/api/chat/start": .reply { request in
-                return apiTestJSONResponse(
-                    #"{"session_id": "session-abc", "stream_id": "stream-123"}"#,
-                    for: request
-                )
-            },
-            "/api/chat/stream/status": .reply { request in
-                return apiTestJSONResponse(
-                    #"{"active": false, "stream_id": "stream-123", "replay_available": true}"#,
-                    for: request
-                )
-            },
-            "/api/session": .reply { request in
-                return apiTestJSONResponse(
-                    #"{"session": {"session_id": "session-abc", "title": "Planning"}}"#,
-                    for: request
-                )
-            },
-        ]
+        let routes = chatStartRoutes(replayAvailable: true)
         let viewModel = try makeScriptedChatViewModel(streamClient: streamClient, handler: routes.handle)
 
         let didStart = await viewModel.sendMessage("Keep working")
@@ -87,43 +68,29 @@ final class StreamReconnectContractTests: APIClientTestCase {
                 .init(.transportError("The network connection was lost."))
             ]
         ])
-        let routes: TestRoutes = [
-            "/api/chat/start": .reply { request in
-                return apiTestJSONResponse(
-                    #"{"session_id": "session-abc", "stream_id": "stream-123"}"#,
-                    for: request
-                )
-            },
-            "/api/chat/stream/status": .reply { request in
-                // A restarted server has neither the live stream nor its replay journal.
-                return apiTestJSONResponse(
-                    #"{"active": false, "stream_id": "stream-123", "replay_available": false}"#,
-                    for: request
-                )
-            },
-            "/api/session": .json("""
-                {
-                  "session": {
-                    "session_id": "session-abc",
-                    "title": "Planning",
-                    "messages": [
-                      {
-                        "role": "user",
-                        "content": "Keep working",
-                        "timestamp": 1770000100,
-                        "message_id": "user-1"
-                      },
-                      {
-                        "role": "assistant",
-                        "content": "Alpha bravo charlie delta.",
-                        "timestamp": 1770000101,
-                        "message_id": "assistant-1"
-                      }
-                    ]
+        // A restarted server has neither the live stream nor its replay journal.
+        let routes = chatStartRoutes(replayAvailable: false, session: """
+            {
+              "session": {
+                "session_id": "session-abc",
+                "title": "Planning",
+                "messages": [
+                  {
+                    "role": "user",
+                    "content": "Keep working",
+                    "timestamp": 1770000100,
+                    "message_id": "user-1"
+                  },
+                  {
+                    "role": "assistant",
+                    "content": "Alpha bravo charlie delta.",
+                    "timestamp": 1770000101,
+                    "message_id": "assistant-1"
                   }
-                }
-                """),
-        ]
+                ]
+              }
+            }
+            """)
         let viewModel = try makeScriptedChatViewModel(streamClient: streamClient, handler: routes.handle)
 
         let didStart = await viewModel.sendMessage("Keep working")
@@ -166,26 +133,7 @@ final class StreamReconnectContractTests: APIClientTestCase {
                 .init(.streamEnd)
             ]
         ])
-        let routes: TestRoutes = [
-            "/api/chat/start": .reply { request in
-                return apiTestJSONResponse(
-                    #"{"session_id": "session-abc", "stream_id": "stream-123"}"#,
-                    for: request
-                )
-            },
-            "/api/chat/stream/status": .reply { request in
-                return apiTestJSONResponse(
-                    #"{"active": false, "stream_id": "stream-123", "replay_available": true}"#,
-                    for: request
-                )
-            },
-            "/api/session": .reply { request in
-                return apiTestJSONResponse(
-                    #"{"session": {"session_id": "session-abc", "title": "Planning"}}"#,
-                    for: request
-                )
-            },
-        ]
+        let routes = chatStartRoutes(replayAvailable: true)
         let viewModel = try makeScriptedChatViewModel(streamClient: streamClient, handler: routes.handle)
 
         let didStart = await viewModel.sendMessage("Keep working")
@@ -367,6 +315,19 @@ final class StreamReconnectContractTests: APIClientTestCase {
     }
 
     // MARK: - Helpers
+
+    /// A send that starts `stream-123`, whose status reports it ended with or without a replay journal, and `session`
+    /// as `/api/session`.
+    private func chatStartRoutes(
+        replayAvailable: Bool,
+        session: String = #"{"session": {"session_id": "session-abc", "title": "Planning"}}"#
+    ) -> TestRoutes {
+        [
+            "/api/chat/start": .json(#"{"session_id": "session-abc", "stream_id": "stream-123"}"#),
+            "/api/chat/stream/status": .json(#"{"active": false, "stream_id": "stream-123", "replay_available": \#(replayAvailable)}"#),
+            "/api/session": .json(session),
+        ]
+    }
 
     @MainActor
     private func assistantContents(of viewModel: ChatViewModel) -> [String] {

@@ -7,8 +7,19 @@ import { OAuthSignIn } from './OAuthSignIn'
 
 const started = { ok: true, status: 'pending', flow_id: 'flow-1', provider: 'openai-codex', user_code: 'ABCD-1234', verification_url: 'https://auth.example.test/device', expires_in: 900, interval: 1 }
 
-async function startFlow() {
-  await act(async () => { screen.getByRole('button', { name: 'Sign in with ChatGPT' }).click(); await Promise.resolve() })
+const pending = { ok: true, status: 'pending', flow_id: 'flow-1' } as const
+
+async function click(name: string) {
+  await act(async () => { screen.getByRole('button', { name }).click(); await Promise.resolve() })
+}
+
+async function startFlow(label = 'ChatGPT') { await click(`Sign in with ${label}`) }
+
+/** Renders the ChatGPT-labelled sign-in for `provider` and starts its flow. */
+async function signIn(provider = 'openai-codex', onApproved: (provider: string) => void = vi.fn()) {
+  const view = render(<OAuthSignIn provider={provider} label="ChatGPT" signedIn={false} onApproved={onApproved} />)
+  await startFlow()
+  return view
 }
 
 async function nextPoll() {
@@ -25,10 +36,9 @@ describe('OAuthSignIn', () => {
   afterEach(() => { vi.useRealTimers() })
 
   it('shows the code, polls at the server interval, and reports the approval', async () => {
-    vi.mocked(api.onboardingOauthPoll).mockResolvedValueOnce({ ok: true, status: 'pending', flow_id: 'flow-1' }).mockResolvedValueOnce({ ok: true, status: 'approved', flow_id: 'flow-1' })
+    vi.mocked(api.onboardingOauthPoll).mockResolvedValueOnce(pending).mockResolvedValueOnce({ ok: true, status: 'approved', flow_id: 'flow-1' })
     const onApproved = vi.fn()
-    render(<OAuthSignIn provider="openai-codex" label="ChatGPT" signedIn={false} onApproved={onApproved} />)
-    await startFlow()
+    await signIn('openai-codex', onApproved)
     expect(api.onboardingOauthStart).toHaveBeenCalledWith('openai-codex')
     expect(screen.getByText('ABCD-1234')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'https://auth.example.test/device' })).toHaveAttribute('target', '_blank')
@@ -51,22 +61,21 @@ describe('OAuthSignIn', () => {
     vi.mocked(api.onboardingOauthPoll).mockResolvedValue({ ok: true, status: 'approved', flow_id: 'flow-1', nous_account: account })
     const onApproved = vi.fn()
     render(<OAuthSignIn provider="nous" label="Nous Portal" signedIn={false} onApproved={onApproved} />)
-    await act(async () => { screen.getByRole('button', { name: 'Sign in with Nous Portal' }).click(); await Promise.resolve() })
+    await startFlow('Nous Portal')
     await nextPoll()
     expect(screen.getByRole('status')).toHaveTextContent('u***@example.test')
     expect(screen.getByRole('status')).toHaveTextContent('keeps trying in the background')
     expect(onApproved).not.toHaveBeenCalled()
     await nextPoll()
     expect(api.onboardingOauthPoll).toHaveBeenCalledTimes(2)
-    await act(async () => { screen.getByRole('button', { name: 'Continue' }).click(); await Promise.resolve() })
+    await click('Continue')
     expect(onApproved).toHaveBeenCalledTimes(1)
   })
 
   it('retains confirmed handoff on a failed read and never overlaps polling', async () => {
     const account = { account_id: 'account-1', email: 'u***@example.test', state: 'retrying' as const, lines: ['Still moving apps.'], moved: [], dropped: [], reconnect: [], poll_after: 1 }
     vi.mocked(api.onboardingOauthPoll).mockResolvedValueOnce({ ok: true, status: 'approved', flow_id: 'flow-1', nous_account: account }).mockRejectedValueOnce(new Error('offline'))
-    render(<OAuthSignIn provider="nous" label="ChatGPT" signedIn={false} onApproved={vi.fn()} />)
-    await startFlow()
+    await signIn('nous')
     await nextPoll()
     await nextPoll()
     expect(screen.getByRole('status')).toHaveTextContent('Still moving apps.')
@@ -86,8 +95,7 @@ describe('OAuthSignIn', () => {
     const { teardownAll } = await import('../../stream/connection')
     let answer!: (value: Awaited<ReturnType<typeof api.onboardingOauthPoll>>) => void
     vi.mocked(api.onboardingOauthPoll).mockImplementationOnce(() => new Promise((resolve) => { answer = resolve }))
-    render(<OAuthSignIn provider="nous" label="ChatGPT" signedIn={false} onApproved={vi.fn()} />)
-    await startFlow()
+    await signIn('nous')
     await nextPoll()
     await act(async () => { teardownAll(); await Promise.resolve() })
     expect(api.onboardingOauthCancel).toHaveBeenCalledWith('flow-1')
@@ -101,8 +109,7 @@ describe('OAuthSignIn', () => {
   it('ignores an old provider response after switching and cancels its unowned start', async () => {
     let answer!: (value: typeof started) => void
     vi.mocked(api.onboardingOauthStart).mockReturnValueOnce(new Promise((resolve) => { answer = resolve }))
-    const view = render(<OAuthSignIn provider="nous" label="ChatGPT" signedIn={false} onApproved={vi.fn()} />)
-    await startFlow()
+    const view = await signIn('nous')
     view.rerender(<OAuthSignIn provider="openai-codex" label="ChatGPT" signedIn={false} onApproved={vi.fn()} />)
     await act(async () => { answer(started); await Promise.resolve() })
     expect(screen.queryByText('ABCD-1234')).toBeNull()
@@ -116,7 +123,7 @@ describe('OAuthSignIn', () => {
     expect(api.onboardingOauthStart).not.toHaveBeenCalled()
     expect(api.connectConnector).not.toHaveBeenCalled()
     vi.mocked(api.connectConnector).mockRejectedValueOnce(new Error('Account changed'))
-    await act(async () => { screen.getByRole('button', { name: 'Reconnect gmail' }).click(); await Promise.resolve() })
+    await click('Reconnect gmail')
     expect(api.connectConnector).toHaveBeenCalledWith('gmail', 'account-1')
     expect(screen.getByRole('alert')).toHaveTextContent('Account changed')
     rerender(<OAuthSignIn provider="nous" label="Nous Portal" signedIn resultOnly account={null} onApproved={vi.fn()} />)
@@ -126,8 +133,7 @@ describe('OAuthSignIn', () => {
 
   it('a declined sign-in says so and offers another attempt', async () => {
     vi.mocked(api.onboardingOauthPoll).mockResolvedValue({ ok: false, status: 'denied', flow_id: 'flow-1', error: 'Sign-in was declined.' })
-    render(<OAuthSignIn provider="openai-codex" label="ChatGPT" signedIn={false} onApproved={vi.fn()} />)
-    await startFlow()
+    await signIn()
     await nextPoll()
     expect(screen.getByRole('alert')).toHaveTextContent('Sign-in was declined. Try again.')
     expect(screen.getByRole('button', { name: 'Sign in with ChatGPT' })).toBeEnabled()
@@ -135,8 +141,7 @@ describe('OAuthSignIn', () => {
 
   it('a poll that fails cancels the flow it gives up on', async () => {
     vi.mocked(api.onboardingOauthPoll).mockRejectedValue(new Error('Network error'))
-    render(<OAuthSignIn provider="openai-codex" label="ChatGPT" signedIn={false} onApproved={vi.fn()} />)
-    await startFlow()
+    await signIn()
     await nextPoll()
     expect(api.onboardingOauthCancel).toHaveBeenCalledWith('flow-1')
     expect(screen.getByRole('alert')).toHaveTextContent('Network error')
@@ -146,8 +151,7 @@ describe('OAuthSignIn', () => {
   it('a start that answers after the panel is gone cancels its flow', async () => {
     let answer: (value: typeof started) => void = () => undefined
     vi.mocked(api.onboardingOauthStart).mockReturnValue(new Promise((resolve) => { answer = resolve }))
-    const view = render(<OAuthSignIn provider="openai-codex" label="ChatGPT" signedIn={false} onApproved={vi.fn()} />)
-    await startFlow()
+    const view = await signIn()
     view.unmount()
     expect(api.onboardingOauthCancel).not.toHaveBeenCalled()
     await act(async () => { answer(started); await Promise.resolve() })
@@ -157,10 +161,9 @@ describe('OAuthSignIn', () => {
   })
 
   it('cancel stops the flow, and leaving a pending flow cancels it', async () => {
-    vi.mocked(api.onboardingOauthPoll).mockResolvedValue({ ok: true, status: 'pending', flow_id: 'flow-1' })
-    const view = render(<OAuthSignIn provider="openai-codex" label="ChatGPT" signedIn={false} onApproved={vi.fn()} />)
-    await startFlow()
-    await act(async () => { screen.getByRole('button', { name: 'Cancel' }).click(); await Promise.resolve() })
+    vi.mocked(api.onboardingOauthPoll).mockResolvedValue(pending)
+    const view = await signIn()
+    await click('Cancel')
     expect(api.onboardingOauthCancel).toHaveBeenCalledWith('flow-1')
     expect(screen.getByRole('alert')).toHaveTextContent('Sign-in cancelled.')
     await nextPoll()
@@ -172,12 +175,11 @@ describe('OAuthSignIn', () => {
   })
 
   it('closes the sign-in on Cancel at once and brings it back when the cancel is refused (TAL-1179)', async () => {
-    vi.mocked(api.onboardingOauthPoll).mockResolvedValue({ ok: true, status: 'pending', flow_id: 'flow-1' })
+    vi.mocked(api.onboardingOauthPoll).mockResolvedValue(pending)
     let refuse!: (error: unknown) => void
     vi.mocked(api.onboardingOauthCancel).mockReturnValueOnce(new Promise<never>((_, reject) => { refuse = reject }))
-    render(<OAuthSignIn provider="openai-codex" label="ChatGPT" signedIn={false} onApproved={vi.fn()} />)
-    await startFlow()
-    await act(async () => { screen.getByRole('button', { name: 'Cancel' }).click(); await Promise.resolve() })
+    await signIn()
+    await click('Cancel')
     expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull()
     expect(screen.getByRole('alert')).toHaveTextContent('Sign-in cancelled.')
     await act(async () => { refuse(new Error('Cancel failed')); await Promise.resolve() })
@@ -185,13 +187,12 @@ describe('OAuthSignIn', () => {
   })
 
   it('asks the flow itself after a cancel with an unknown outcome, keeping it closed when it was cancelled (TAL-1383)', async () => {
-    vi.mocked(api.onboardingOauthPoll).mockResolvedValue({ ok: true, status: 'pending', flow_id: 'flow-1' })
+    vi.mocked(api.onboardingOauthPoll).mockResolvedValue(pending)
     const { ApiError } = await import('../../schemas/common')
     vi.mocked(api.onboardingOauthCancel).mockRejectedValueOnce(new ApiError({ kind: 'timeout', path: '/x', message: 'timed out' }))
-    render(<OAuthSignIn provider="openai-codex" label="ChatGPT" signedIn={false} onApproved={vi.fn()} />)
-    await startFlow()
+    await signIn()
     vi.mocked(api.onboardingOauthPoll).mockResolvedValue({ ok: true, status: 'cancelled', flow_id: 'flow-1' })
-    await act(async () => { screen.getByRole('button', { name: 'Cancel' }).click(); await Promise.resolve() })
+    await click('Cancel')
     await act(async () => { await Promise.resolve(); await Promise.resolve() })
     expect(api.onboardingOauthPoll).toHaveBeenLastCalledWith('flow-1')
     expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull()

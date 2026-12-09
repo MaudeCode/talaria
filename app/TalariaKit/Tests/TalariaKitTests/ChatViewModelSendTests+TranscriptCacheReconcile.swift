@@ -231,16 +231,7 @@ extension ChatViewModelSendTests {
     @MainActor
     func testLoadMessagesUsesCachedTranscriptForNetworkTimeout() async throws {
         let context = try makeContext()
-        let serverURL = try XCTUnwrap(URL(string: "https://example.test"))
-        try CacheStore.cacheMessages(
-            [
-                ChatMessage(role: "user", content: "Cached question", timestamp: 1_770_000_001, messageId: "cached-user"),
-                ChatMessage(role: "assistant", content: "Cached answer", timestamp: 1_770_000_002, messageId: "cached-assistant")
-            ],
-            serverURL: serverURL,
-            sessionID: "session-abc",
-            in: context
-        )
+        try cacheQuestionAndAnswer(in: context)
 
         let viewModel = try makeViewModel { request in
             XCTAssertEqual(request.url?.path, "/api/session")
@@ -314,28 +305,7 @@ extension ChatViewModelSendTests {
             sessionID: "session-abc",
             in: context
         )
-        let viewModel = try makeViewModel(handler: expectRequest(path: "/api/session", reply: """
-            {
-              "session": {
-                "session_id": "session-abc",
-                "title": "Fresh planning",
-                "messages": [
-                  {
-                    "role": "user",
-                    "content": "Fresh question",
-                    "timestamp": 1770000100,
-                    "message_id": "fresh-user"
-                  },
-                  {
-                    "role": "assistant",
-                    "content": "Fresh answer",
-                    "timestamp": 1770000101,
-                    "message_id": "fresh-assistant"
-                  }
-                ]
-              }
-            }
-            """))
+        let viewModel = try makeViewModel(handler: expectRequest(path: "/api/session", reply: Self.freshTranscriptJSON))
 
         await viewModel.loadMessages(modelContext: context)
 
@@ -355,16 +325,7 @@ extension ChatViewModelSendTests {
     @MainActor
     func testLoadMessagesRendersCachedMessagesBeforeNetworkReconcile() async throws {
         let context = try makeContext()
-        let serverURL = try XCTUnwrap(URL(string: "https://example.test"))
-        try CacheStore.cacheMessages(
-            [
-                ChatMessage(role: "user", content: "Cached question", timestamp: 1_770_000_001, messageId: "cached-user"),
-                ChatMessage(role: "assistant", content: "Cached answer", timestamp: 1_770_000_002, messageId: "cached-assistant")
-            ],
-            serverURL: serverURL,
-            sessionID: "session-abc",
-            in: context
-        )
+        try cacheQuestionAndAnswer(in: context)
 
         let sessionRequestStarted = expectation(description: "session request started")
         let releaseSessionResponse = DispatchSemaphore(value: 0)
@@ -372,28 +333,7 @@ extension ChatViewModelSendTests {
             XCTAssertEqual(request.url?.path, "/api/session")
             sessionRequestStarted.fulfill()
             XCTAssertEqual(releaseSessionResponse.wait(timeout: .now() + .seconds(5)), .success)
-            return apiTestJSONResponse("""
-            {
-              "session": {
-                "session_id": "session-abc",
-                "title": "Fresh planning",
-                "messages": [
-                  {
-                    "role": "user",
-                    "content": "Fresh question",
-                    "timestamp": 1770000100,
-                    "message_id": "fresh-user"
-                  },
-                  {
-                    "role": "assistant",
-                    "content": "Fresh answer",
-                    "timestamp": 1770000101,
-                    "message_id": "fresh-assistant"
-                  }
-                ]
-              }
-            }
-            """, for: request)
+            return apiTestJSONResponse(Self.freshTranscriptJSON, for: request)
         }
 
         let loadTask = Task { @MainActor in
@@ -421,16 +361,7 @@ extension ChatViewModelSendTests {
     @MainActor
     func testPrepareInitialMessageLoadPrimesCacheWithoutStartingNetwork() throws {
         let context = try makeContext()
-        let serverURL = try XCTUnwrap(URL(string: "https://example.test"))
-        try CacheStore.cacheMessages(
-            [
-                ChatMessage(role: "user", content: "Cached question", timestamp: 1_770_000_001, messageId: "cached-user"),
-                ChatMessage(role: "assistant", content: "Cached answer", timestamp: 1_770_000_002, messageId: "cached-assistant")
-            ],
-            serverURL: serverURL,
-            sessionID: "session-abc",
-            in: context
-        )
+        try cacheQuestionAndAnswer(in: context)
 
         let viewModel = try makeViewModel { request in
             XCTFail("Cache preparation must not start a request: \(request.url?.absoluteString ?? "nil")")
@@ -495,6 +426,47 @@ extension ChatViewModelSendTests {
         XCTAssertEqual(viewModel.messages.last?.content, "Started elsewhere")
     }
 
+    /// The server's transcript after a reload: the fresh question alone, or with its answer.
+    private static let freshQuestionJSON = """
+    {
+      "session": {
+        "session_id": "session-abc",
+        "title": "Fresh planning",
+        "messages": [
+          {
+            "role": "user",
+            "content": "Fresh question",
+            "timestamp": 1770000100,
+            "message_id": "fresh-user"
+          }
+        ]
+      }
+    }
+    """
+
+    private static let freshTranscriptJSON = """
+    {
+      "session": {
+        "session_id": "session-abc",
+        "title": "Fresh planning",
+        "messages": [
+          {
+            "role": "user",
+            "content": "Fresh question",
+            "timestamp": 1770000100,
+            "message_id": "fresh-user"
+          },
+          {
+            "role": "assistant",
+            "content": "Fresh answer",
+            "timestamp": 1770000101,
+            "message_id": "fresh-assistant"
+          }
+        ]
+      }
+    }
+    """
+
     @MainActor
     private func cacheQuestionAndAnswer(in context: ModelContext) throws {
         try CacheStore.cacheMessages(
@@ -551,22 +523,7 @@ extension ChatViewModelSendTests {
             XCTAssertEqual(request.url?.path, "/api/session")
             sessionRequestStarted.fulfill()
             XCTAssertEqual(releaseSessionResponse.wait(timeout: .now() + .seconds(5)), .success)
-            return apiTestJSONResponse("""
-            {
-              "session": {
-                "session_id": "session-abc",
-                "title": "Fresh planning",
-                "messages": [
-                  {
-                    "role": "user",
-                    "content": "Fresh question",
-                    "timestamp": 1770000100,
-                    "message_id": "fresh-user"
-                  }
-                ]
-              }
-            }
-            """, for: request)
+            return apiTestJSONResponse(Self.freshQuestionJSON, for: request)
         }
 
         let loadTask = Task { @MainActor in
@@ -589,39 +546,9 @@ extension ChatViewModelSendTests {
     @MainActor
     func testCacheFirstReconcileBumpsScrollTokenForSmoothSettle() async throws {
         let context = try makeContext()
-        let serverURL = try XCTUnwrap(URL(string: "https://example.test"))
-        try CacheStore.cacheMessages(
-            [
-                ChatMessage(role: "user", content: "Cached question", timestamp: 1_770_000_001, messageId: "cached-user"),
-                ChatMessage(role: "assistant", content: "Cached answer", timestamp: 1_770_000_002, messageId: "cached-assistant")
-            ],
-            serverURL: serverURL,
-            sessionID: "session-abc",
-            in: context
-        )
+        try cacheQuestionAndAnswer(in: context)
 
-        let viewModel = try makeViewModel(handler: expectRequest(path: "/api/session", reply: """
-            {
-              "session": {
-                "session_id": "session-abc",
-                "title": "Fresh planning",
-                "messages": [
-                  {
-                    "role": "user",
-                    "content": "Fresh question",
-                    "timestamp": 1770000100,
-                    "message_id": "fresh-user"
-                  },
-                  {
-                    "role": "assistant",
-                    "content": "Fresh answer",
-                    "timestamp": 1770000101,
-                    "message_id": "fresh-assistant"
-                  }
-                ]
-              }
-            }
-            """))
+        let viewModel = try makeViewModel(handler: expectRequest(path: "/api/session", reply: Self.freshTranscriptJSON))
 
         XCTAssertEqual(viewModel.cacheFirstReconcileScrollToken, 0)
         await viewModel.loadMessages(modelContext: context)
@@ -634,22 +561,7 @@ extension ChatViewModelSendTests {
     @MainActor
     func testColdOpenWithoutCacheDoesNotBumpReconcileScrollToken() async throws {
         let context = try makeContext()
-        let viewModel = try makeViewModel(handler: expectRequest(path: "/api/session", reply: """
-            {
-              "session": {
-                "session_id": "session-abc",
-                "title": "Fresh planning",
-                "messages": [
-                  {
-                    "role": "user",
-                    "content": "Fresh question",
-                    "timestamp": 1770000100,
-                    "message_id": "fresh-user"
-                  }
-                ]
-              }
-            }
-            """))
+        let viewModel = try makeViewModel(handler: expectRequest(path: "/api/session", reply: Self.freshQuestionJSON))
 
         await viewModel.loadMessages(modelContext: context)
 
@@ -660,16 +572,7 @@ extension ChatViewModelSendTests {
     @MainActor
     func testCacheFirstRevertPreservesOptimisticSendOnNonCacheableError() async throws {
         let context = try makeContext()
-        let serverURL = try XCTUnwrap(URL(string: "https://example.test"))
-        try CacheStore.cacheMessages(
-            [
-                ChatMessage(role: "user", content: "Cached question", timestamp: 1_770_000_001, messageId: "cached-user"),
-                ChatMessage(role: "assistant", content: "Cached answer", timestamp: 1_770_000_002, messageId: "cached-assistant")
-            ],
-            serverURL: serverURL,
-            sessionID: "session-abc",
-            in: context
-        )
+        try cacheQuestionAndAnswer(in: context)
 
         let sessionRequestStarted = expectation(description: "session request started")
         let releaseSessionResponse = DispatchSemaphore(value: 0)
@@ -1159,10 +1062,14 @@ extension ChatViewModelSendTests {
         XCTAssertEqual(viewModel.activeStreamID, "stream-b")
     }
 
+    /// Cold-opens the chat and sends while that load is in flight, returning once both requests are held:
+    /// request 0 is the outer `/api/session`, request 1 `/api/chat/start`. A later `/api/session`, the
+    /// duplicate-start recovery load, fulfils the returned expectation.
     @MainActor
-    func testDuplicateStartRecoveryDiscardsOlderOuterReload() async throws {
+    private func startDuplicateSendDuringLoad(
+        host: String
+    ) async throws -> (ChatViewModel, DeferredRequests, Task<Void, Never>, Task<Bool, Never>, SpySSEStreamingClient, XCTestExpectation) {
         let requests = DeferredRequests()
-        let host = "tal116-duplicate-start.test"
         let outerSessionRequestStarted = expectation(description: "outer session request started")
         let chatStartRequestStarted = expectation(description: "chat start request started")
         let recoverySessionRequestStarted = expectation(description: "recovery session request started")
@@ -1177,7 +1084,7 @@ extension ChatViewModelSendTests {
                 XCTFail("Unexpected request path: \(request.request.url?.path ?? "nil")")
             }
         }, forHost: host)
-        defer { DeferredMockURLProtocol.setOnRequest(nil, forHost: host) }
+        addTeardownBlock { DeferredMockURLProtocol.setOnRequest(nil, forHost: host) }
 
         let streamClient = SpySSEStreamingClient()
         let viewModel = try makeViewModel(
@@ -1197,6 +1104,13 @@ extension ChatViewModelSendTests {
             await viewModel.sendMessage("Rejected duplicate")
         }
         await fulfillment(of: [chatStartRequestStarted], timeout: 10)
+        return (viewModel, requests, loadTask, sendTask, streamClient, recoverySessionRequestStarted)
+    }
+
+    @MainActor
+    func testDuplicateStartRecoveryDiscardsOlderOuterReload() async throws {
+        let (viewModel, requests, loadTask, sendTask, streamClient, recoverySessionRequestStarted) =
+            try await startDuplicateSendDuringLoad(host: "tal116-duplicate-start.test")
 
         requests.request(at: 0).complete(withJSON: """
         {
@@ -1252,42 +1166,8 @@ extension ChatViewModelSendTests {
 
     @MainActor
     func testDuplicateStartRecoveryUsesOuterResponseWhenNestedLoadFails() async throws {
-        let requests = DeferredRequests()
-        let host = "tal116-duplicate-start-load-failure.test"
-        let outerSessionRequestStarted = expectation(description: "outer session request started")
-        let chatStartRequestStarted = expectation(description: "chat start request started")
-        let recoverySessionRequestStarted = expectation(description: "recovery session request started")
-        DeferredMockURLProtocol.setOnRequest({ request in
-            let requestCount = requests.append(request)
-            switch request.request.url?.path {
-            case "/api/session":
-                (requestCount == 1 ? outerSessionRequestStarted : recoverySessionRequestStarted).fulfill()
-            case "/api/chat/start":
-                chatStartRequestStarted.fulfill()
-            default:
-                XCTFail("Unexpected request path: \(request.request.url?.path ?? "nil")")
-            }
-        }, forHost: host)
-        defer { DeferredMockURLProtocol.setOnRequest(nil, forHost: host) }
-
-        let streamClient = SpySSEStreamingClient()
-        let viewModel = try makeViewModel(
-            streamClient: streamClient,
-            server: URL(string: "https://\(host)")!,
-            protocolClasses: [DeferredMockURLProtocol.self]
-        ) { request in
-            XCTFail("Synchronous handler should not receive \(request.url?.path ?? "nil")")
-            throw URLError(.badURL)
-        }
-
-        let loadTask = Task { @MainActor in
-            await viewModel.loadMessages()
-        }
-        await fulfillment(of: [outerSessionRequestStarted], timeout: 10)
-        let sendTask = Task { @MainActor in
-            await viewModel.sendMessage("Rejected duplicate")
-        }
-        await fulfillment(of: [chatStartRequestStarted], timeout: 10)
+        let (viewModel, requests, loadTask, sendTask, streamClient, recoverySessionRequestStarted) =
+            try await startDuplicateSendDuringLoad(host: "tal116-duplicate-start-load-failure.test")
 
         requests.request(at: 0).complete(withJSON: """
         {
