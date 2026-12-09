@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider } from '@tanstack/react-query'
 import type { BackgroundTask } from '@maudecode/talaria-web-contracts'
 
 vi.mock('../../api/endpoints', () => ({
@@ -15,6 +15,7 @@ import * as api from '../../api/endpoints'
 import { BackgroundWorkCard, useBackgroundTasks } from './BackgroundWork'
 import { ApiError } from '../../schemas/common'
 import { ToolCard, type ToolCardData } from '../chat/blocks/ToolCard'
+import { testQueryClient } from '../../test/fixtures'
 
 const task = (overrides: Partial<BackgroundTask>): BackgroundTask => ({
   task_id: 't', kind: 'background_command', status: 'running', title: 'summarize repo', started_at: 1, updated_at: 2, completed_at: null,
@@ -27,7 +28,7 @@ function Card({ sessionId }: { sessionId: string }) {
 }
 
 function renderCard() {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+  const qc = testQueryClient()
   render(<QueryClientProvider client={qc}><Card sessionId="sess-1" /></QueryClientProvider>)
 }
 

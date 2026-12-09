@@ -9,7 +9,7 @@ import { toolText } from '../../../i18n/toolText'
 import { renderRouted } from '../../../test/router'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider } from '@tanstack/react-query'
 import { switchProfile } from '../../../api/endpoints'
 import { queryWrapper } from '../../../test/fixtures'
 
@@ -19,6 +19,7 @@ vi.mock('../../screen/openScreenRequest', () => ({ requestOpenScreen: vi.fn() })
 vi.mock('../../../api/endpoints', async (actual) => ({ ...(await actual<typeof import('../../../api/endpoints')>()), switchProfile: vi.fn(() => Promise.resolve({ profiles: [] })), fetchOutboundDraft: vi.fn(() => new Promise(() => undefined)), fetchBootstrap: vi.fn(async () => (await import('../../../schemas/adapters/memory')).DEFAULT_BOOTSTRAP) }))
 import { requestOpenAgent } from '../../background/openAgentRequest'
 import { requestOpenScreen } from '../../screen/openScreenRequest'
+import { testQueryClient } from '../../../test/fixtures'
 
 const call: ToolCardData = { id: 'c1', name: 'terminal', kind: 'shell', target: 'make', args: {}, preview: 'flat preview', done: true, isError: false, duration: null, costUsd: null, resultView: null }
 
@@ -315,7 +316,7 @@ describe('tool rows that open the job, card or chat their call named (TAL-1171)'
   beforeEach(() => { vi.mocked(switchProfile).mockClear() })
   const follow = async (name: string, label: string) => {
     const [item] = sceneItems([fixture[name]!.row])
-    const view = await renderRouted(<QueryClientProvider client={new QueryClient()}><ToolCard call={(item as { call: ToolCardData }).call} sessionId="s1" /></QueryClientProvider>)
+    const view = await renderRouted(<QueryClientProvider client={testQueryClient()}><ToolCard call={(item as { call: ToolCardData }).call} sessionId="s1" /></QueryClientProvider>)
     await userEvent.click(within(view.container).getAllByRole('button')[0]!)
     await userEvent.click(within(view.container.querySelector<HTMLElement>('.tool-card-result')!).getByRole('link', { name: label }))
     return view.router

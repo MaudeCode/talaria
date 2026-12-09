@@ -2,7 +2,7 @@ import cronRefusal from '../../../../../../contracts/fixtures/native-cron-refusa
 import { createElement, Fragment, type ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { act, render, renderHook, screen, waitFor } from '@testing-library/react'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider } from '@tanstack/react-query'
 
 vi.mock('../../api/endpoints', () => ({ fetchAgentHealth: vi.fn() }))
 import * as api from '../../api/endpoints'
@@ -11,6 +11,7 @@ import { m } from '../../paraglide/messages.js'
 import { markServerStopped, retryDelay, STOPPED_AFTER, useRuntimeNotices, useServerProbe } from './useRuntimeNotices'
 import { initialStreamState, streamReducer, type LiveTurn } from '../../stream/reducer'
 import { parseChatEvent } from '@maudecode/talaria-web-contracts'
+import { testQueryClient } from '../../test/fixtures'
 
 describe('retryDelay', () => {
   it('waits 1 s after the first failure and doubles to a 30 s cap', () => {
@@ -22,7 +23,7 @@ describe('markServerStopped', () => {
   it('keeps the server stopped when a probe sent before the stop answers afterwards', async () => {
     let answer!: (health: Awaited<ReturnType<typeof api.fetchAgentHealth>>) => void
     vi.mocked(api.fetchAgentHealth).mockImplementation(() => new Promise((resolve) => { answer = resolve }))
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const qc = testQueryClient()
     const wrapper = ({ children }: { children: ReactNode }) => createElement(QueryClientProvider, { client: qc }, children)
     const { result } = renderHook(() => useServerProbe(), { wrapper })
     await waitFor(() => expect(result.current.probe.isFetching).toBe(true))
@@ -37,7 +38,7 @@ describe('markServerStopped', () => {
 describe('useRuntimeNotices agent_unavailable', () => {
   const notices = async (health: object) => {
     vi.mocked(api.fetchAgentHealth).mockResolvedValue(health as Awaited<ReturnType<typeof api.fetchAgentHealth>>)
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const qc = testQueryClient()
     const wrapper = ({ children }: { children: ReactNode }) => createElement(QueryClientProvider, { client: qc }, children)
     const { result } = renderHook(() => useRuntimeNotices({ live: null, compressingSince: null }), { wrapper })
     await waitFor(() => expect(qc.getQueryState([...keys.health.agent, 'probe'])?.status).toBe('success'))
@@ -74,7 +75,7 @@ describe('useRuntimeNotices agent_unavailable', () => {
 
   it('renders a replayed runtime error with the same reason as health', () => {
     vi.mocked(api.fetchAgentHealth).mockResolvedValue({ alive: true, display_state: 'ok', gateway_lifecycle: { managed: true, reason: 'local_gateway', start_command: null } as const, chat: { available: true, condition: null } })
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const qc = testQueryClient()
     const wrapper = ({ children }: { children: ReactNode }) => createElement(QueryClientProvider, { client: qc }, children)
     let state = streamReducer(initialStreamState, { type: 'start', sessionId: 's', streamId: 'r', turnId: null, userMessageId: null, userText: 'hi', now: 1 })
     state = streamReducer(state, { type: 'event', sessionId: 's', streamId: 'r', event: parseChatEvent('apperror', JSON.stringify({ type: 'agent_runtime_stale', condition: 'agent_runtime_stale', agent_runtime_reason: 'recovery_incomplete', agent_update_state: 'incomplete', retryable: true, restart_scheduled: false, message: 'Agent updated successfully' }))!, lastEventId: 'r:1', now: 2 })
@@ -86,7 +87,7 @@ describe('useRuntimeNotices agent_unavailable', () => {
 
   it.each([false, true, undefined])('honors retryable=%s on replayed terminal errors', (retryable) => {
     vi.mocked(api.fetchAgentHealth).mockResolvedValue({ alive: true, display_state: 'ok', gateway_lifecycle: { managed: true, reason: 'local_gateway', start_command: null } as const, chat: { available: true, condition: null } })
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const qc = testQueryClient()
     const wrapper = ({ children }: { children: ReactNode }) => createElement(QueryClientProvider, { client: qc }, children)
     let state = streamReducer(initialStreamState, { type: 'start', sessionId: 's', streamId: 'r', turnId: null, userMessageId: null, userText: 'hi', now: 1 })
     const event = parseChatEvent('apperror', JSON.stringify({ ...cronRefusal.event.data, retryable }))!
@@ -105,7 +106,7 @@ describe('useRuntimeNotices agent_unavailable', () => {
 describe('useRuntimeNotices agent notices (TAL-803)', () => {
   it('shows each of the session\'s Agent notices in its level\'s tone', () => {
     vi.mocked(api.fetchAgentHealth).mockResolvedValue({ alive: true, display_state: 'ok', gateway_lifecycle: { managed: true, reason: 'local_gateway', start_command: null } as const, chat: { available: true, condition: null } })
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const qc = testQueryClient()
     const wrapper = ({ children }: { children: ReactNode }) => createElement(QueryClientProvider, { client: qc }, children)
     const agentNotices = [
       { key: 'startup-warning.1', level: 'warn' as const, text: 'Memory is off', expires_at: null },
@@ -122,7 +123,7 @@ describe('useRuntimeNotices standing goal (TAL-808)', () => {
   const base = { text: 'Ship the release notes', turns_used: 3, max_turns: 20, reason: null, parked_until: null }
   const goalRow = (goal: Parameters<typeof useRuntimeNotices>[0]['goal']) => {
     vi.mocked(api.fetchAgentHealth).mockResolvedValue({ alive: true, display_state: 'ok', gateway_lifecycle: { managed: true, reason: 'local_gateway', start_command: null } as const, chat: { available: true, condition: null } })
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const qc = testQueryClient()
     const wrapper = ({ children }: { children: ReactNode }) => createElement(QueryClientProvider, { client: qc }, children)
     const { result } = renderHook(() => useRuntimeNotices({ live: null, compressingSince: null, goal }), { wrapper })
     const row = result.current.notices.find((n) => n.id === 'runtime:goal')
@@ -155,7 +156,7 @@ describe('useRuntimeNotices compression (TAL-1006)', () => {
     vi.mocked(api.fetchAgentHealth).mockResolvedValue({ alive: true, display_state: 'ok', gateway_lifecycle: { managed: true, reason: 'local_gateway', start_command: null } as const, chat: { available: true, condition: null } })
     vi.useFakeTimers({ now: NOW })
     try {
-      const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      const qc = testQueryClient()
       const wrapper = ({ children }: { children: ReactNode }) => createElement(QueryClientProvider, { client: qc }, children)
       const { result } = renderHook(() => useRuntimeNotices({ live: null, compressingSince: null, ...args }), { wrapper })
       const notice = result.current.notices.find((n) => n.id === 'runtime:compressing')

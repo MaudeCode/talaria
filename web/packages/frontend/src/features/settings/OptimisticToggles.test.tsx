@@ -1,13 +1,13 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider } from '@tanstack/react-query'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { cloneElement, type ReactNode } from 'react'
 import { BootstrapContext } from '../../app/bootstrap'
 import { DEFAULT_BOOTSTRAP } from '../../schemas/adapters/memory'
 import { keys } from '../../api/queryKeys'
 import * as api from '../../api/endpoints'
-import { deferred } from '../../test/fixtures'
+import { deferred, testQueryClient } from '../../test/fixtures'
 import { SkillsPage } from '../skills/SkillsPage'
 import { McpSection } from './McpSection'
 import { ToolsetDefaultsSection } from './ToolsetDefaultsSection'
@@ -49,7 +49,7 @@ beforeEach(() => {
 })
 
 function setup(c: typeof cases[number]) {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+  const qc = testQueryClient()
   c.read().mockResolvedValue(c.snapshot())
   const tree = () => <QueryClientProvider client={qc}><BootstrapContext.Provider value={DEFAULT_BOOTSTRAP}>{cloneElement(c.ui)}</BootstrapContext.Provider></QueryClientProvider>
   const view = render(tree())
@@ -308,7 +308,7 @@ it('uninstalls an extension at once and flips its sidecar consent at once', asyn
   const gallery = extensions()
   gallery.manifests = gallery.manifests.map((e) => ({ ...e, source: 'gallery' }))
   manifests.mockResolvedValue(gallery)
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+  const qc = testQueryClient()
   render(<QueryClientProvider client={qc}><BootstrapContext.Provider value={DEFAULT_BOOTSTRAP}><ExtensionsSection /></BootstrapContext.Provider></QueryClientProvider>)
   const alpha = (await screen.findByRole('switch', { name: /^alpha/ })).closest('li')!
   await userEvent.click(within(alpha).getByRole('button', { name: 'Show details' }))
@@ -327,7 +327,7 @@ it('removes a disconnected connector account at once', async () => {
   const page = connectors()
   page.connectors = page.connectors.map((c) => ({ ...c, accounts: [{ connection_id: `${c.slug}-1`, name: `${c.slug} account`, problem: null, status_reason: null }] })) as never
   vi.mocked(api.fetchConnectors).mockResolvedValue(page as never)
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+  const qc = testQueryClient()
   render(<QueryClientProvider client={qc}><ConnectorsSection /></QueryClientProvider>)
   const account = (await screen.findByText('alpha account')).closest('li')!
   await userEvent.click(within(account).getByRole('button', { name: 'Disconnect' }))
@@ -357,7 +357,7 @@ it('saves only the flipped default toolset, and offers no switch the server refu
   const c = cases.find((item) => item.name === 'default toolset')!
   const write = deferred<never>()
   c.write().mockReturnValue(write.promise)
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+  const qc = testQueryClient()
   const rows = toolsetDefaults()
   vi.mocked(api.fetchToolsetDefaults).mockResolvedValue({ ...rows, toolsets: [...rows.toolsets.map((row) => row.name === 'gamma' ? { ...row, can_deselect: false } : row), { name: 'browser', description: '', available: false, selected: false, unavailable_reason: 'unavailable', group: 'not_available', can_deselect: false }] })
   render(<QueryClientProvider client={qc}><ToolsetDefaultsSection /></QueryClientProvider>)

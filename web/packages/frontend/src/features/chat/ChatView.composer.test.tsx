@@ -1,12 +1,12 @@
 import type { FunctionComponent, MemoExoticComponent } from 'react'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { configureClient, resetClientForTests } from '../../api/client'
 import { createMemoryAdapter } from '../../schemas/adapters/memory'
 import * as toast from '../toast/toast'
 import { keys } from '../../api/queryKeys'
-import { sessionFixture } from '../../test/fixtures'
+import { sessionFixture, testQueryClient } from '../../test/fixtures'
 import type { ChatEvent } from '@maudecode/talaria-web-contracts'
 import { dispatch, resetStreamStoreForTests } from '../../stream/store'
 import { resetConnectionsForTests } from '../../stream/connection'
@@ -73,7 +73,7 @@ it.each([
 ])('the live status chip steps aside while an approval card is up and comes back after: %s (TAL-1783)', async (_, reduced) => {
   window.matchMedia = vi.fn(() => ({ matches: reduced, addEventListener: vi.fn(), removeEventListener: vi.fn() })) as unknown as typeof window.matchMedia
   const session = sessionFixture({ session_id: 'approval-chat', messages: [{ id: 1, role: 'user', content: 'Question' }] })
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
+  const qc = testQueryClient({ staleTime: Infinity })
   vi.mocked(api.fetchSession).mockResolvedValue({ session })
   qc.setQueryData(keys.sessions.detail(session.session_id), { session })
   dispatch({ type: 'start', sessionId: session.session_id, streamId: 'approval-run', turnId: null, userMessageId: null, userText: 'Next question', now: Date.now() })
@@ -102,7 +102,7 @@ it.each([
 
 it('replaces a withdrawn approval with the server reason', async () => {
   const session = sessionFixture({ session_id: 'withdrawn-chat', messages: [{ id: 1, role: 'user', content: 'Question' }] })
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
+  const qc = testQueryClient({ staleTime: Infinity })
   vi.mocked(api.fetchSession).mockResolvedValue({ session })
   qc.setQueryData(keys.sessions.detail(session.session_id), { session })
   const sessionId = session.session_id
@@ -119,7 +119,7 @@ it('replaces a withdrawn approval with the server reason', async () => {
 
 it('renders the composer once for a draft while only its status pill follows three token frames', async () => {
   const session = sessionFixture({ session_id: 'composer-chat', worktree_branch: 'synthetic-worktree', messages: [{ id: 1, role: 'user', content: 'Question' }] })
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
+  const qc = testQueryClient({ staleTime: Infinity })
   vi.mocked(api.fetchSession).mockResolvedValue({ session })
   qc.setQueryData(keys.sessions.detail(session.session_id), { session })
   dispatch({ type: 'start', sessionId: session.session_id, streamId: 'live-run', turnId: null, userMessageId: null, userText: 'Next question', now: Date.now() })
@@ -171,7 +171,7 @@ it.each(['high', 'default'])('routes native /reasoning %s with the current conve
   configureClient({ transport: adapter })
   const ownerAction = vi.spyOn(api, 'ownerAction')
   const showToast = vi.spyOn(toast, 'showToast').mockImplementation(() => undefined)
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
+  const qc = testQueryClient({ staleTime: Infinity })
   vi.mocked(api.fetchSession).mockResolvedValue({ session })
   qc.setQueryData(keys.sessions.detail(session.session_id), { session })
   const view = render(<QueryClientProvider client={qc}><ChatView sessionId={session.session_id} /></QueryClientProvider>)
@@ -202,7 +202,7 @@ it.each([
   configureClient({ transport: adapter })
   const showToast = vi.spyOn(toast, 'showToast').mockImplementation(() => undefined)
   const session = sessionFixture({ session_id: 'display-chat', model: 'shared-model', show_reasoning: !shown })
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
+  const qc = testQueryClient({ staleTime: Infinity })
   vi.mocked(api.fetchSession).mockResolvedValue({ session })
   qc.setQueryData(keys.sessions.detail(session.session_id), { session })
   const view = render(<QueryClientProvider client={qc}><ChatView sessionId={session.session_id} /></QueryClientProvider>)
@@ -229,7 +229,7 @@ it.each([
 it('routes picker effort and reset through the current direct-chat identity after navigation', async () => {
   const adapter = createMemoryAdapter({ routes: { 'POST /api/reasoning': () => [200, { show_reasoning: false, reasoning_effort: 'high' }] } })
   configureClient({ transport: adapter })
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
+  const qc = testQueryClient({ staleTime: Infinity })
   const first = sessionFixture({ session_id: 'first-direct', model: 'shared-model' })
   const second = sessionFixture({ session_id: 'second-direct', model: 'shared-model' })
   for (const session of [first, second]) qc.setQueryData(keys.sessions.detail(session.session_id), { session })
@@ -255,7 +255,7 @@ it('routes picker effort and reset through the current direct-chat identity afte
 const SPEED_TIERS = [{ id: 'standard', service_tier: 'default' }, { id: 'priority', service_tier: 'priority' }, { id: 'ultrafast', service_tier: 'ultrafast' }] as const
 const speedChat = sessionFixture({ session_id: 'speed-chat', model: 'gpt-6-astra', model_provider: 'openai-codex' })
 const renderSpeedChat = (status: Record<string, unknown>) => {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
+  const qc = testQueryClient({ staleTime: Infinity })
   vi.mocked(api.fetchSession).mockResolvedValue({ session: speedChat })
   vi.spyOn(api, 'fetchReasoning').mockResolvedValue(status)
   qc.setQueryData(keys.sessions.detail(speedChat.session_id), { session: speedChat })

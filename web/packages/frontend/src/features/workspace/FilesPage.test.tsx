@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider } from '@tanstack/react-query'
 import { ApiError } from '../../schemas/common'
 
 vi.mock('../../api/endpoints', () => ({
@@ -13,6 +13,7 @@ vi.mock('../toast/toast', () => ({ showToast: toast }))
 import * as api from '../../api/endpoints'
 import { FilesPage } from './FilesPage'
 import { requestOpenFile } from './openFileRequest'
+import { testQueryClient } from '../../test/fixtures'
 
 const tree = { source: 'workspace' as const, entries: [{ name: 'docs', path: 'docs', is_dir: true, workspace_sort_rank: 1 }, { name: 'a.txt', path: 'a.txt', is_dir: false, size: 3, workspace_sort_rank: 2 }, { name: 'b.txt', path: 'b.txt', is_dir: false, size: 3, workspace_sort_rank: 2 }] }
 const held = () => new Promise<never>(() => undefined)
@@ -20,7 +21,7 @@ const held = () => new Promise<never>(() => undefined)
 const row = (name: string) => new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(,|$)`)
 const names = () => screen.getAllByRole('treeitem').map((item) => item.getAttribute('aria-label')?.split(', ')[0])
 function renderFiles() {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+  const qc = testQueryClient()
   render(<QueryClientProvider client={qc}><FilesPage workspace="/w" sessionId="s1" active /></QueryClientProvider>)
   return qc
 }
@@ -75,7 +76,7 @@ it('appends the server page in order and starts over when opening a directory', 
 
 it('opens a transcript file at its line once when the workspace mounts late (TAL-2756)', async () => {
   vi.mocked(api.readFile).mockResolvedValue({ source: 'workspace', content: 'one\ntwo\nthree', binary: false, size: 13, preview: 'text', preview_too_large: false })
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const client = testQueryClient()
   const page = (workspace: string | undefined) => (
     <QueryClientProvider client={client}><FilesPage workspace={workspace} sessionId="late-workspace" active /></QueryClientProvider>
   )
@@ -435,7 +436,7 @@ describe('file tree keeps the server order (TAL-1303)', () => {
 describe('unsaved edits survive workspace and file navigation (TAL-1576)', () => {
   interface Props { workspace?: string | null; sessionId?: string; restored?: { seq: number; paths: string[]; workspace: string } | null }
   function renderAt(initial: Props = {}) {
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+    const qc = testQueryClient()
     const page = (props: Props) => <QueryClientProvider client={qc}><FilesPage workspace="/a" sessionId="s1" active {...props} /></QueryClientProvider>
     const view = render(page(initial))
     return (props: Props) => view.rerender(page({ ...initial, ...props }))

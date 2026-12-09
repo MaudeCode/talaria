@@ -15,8 +15,9 @@ import type { Message, Session } from '@maudecode/talaria-web-contracts'
 import type { ChatEvent } from '@maudecode/talaria-web-contracts'
 import { MessageSchema } from '@maudecode/talaria-web-contracts'
 import { stubAnimate } from '../../test/animate'
+import { testQueryClient } from '../../test/fixtures'
 import { toolText } from '../../i18n/toolText'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider } from '@tanstack/react-query'
 import { fetchAnchorScene } from '../../api/endpoints'
 
 vi.mock('../../api/endpoints', async (importOriginal) => ({ ...await importOriginal<typeof import('../../api/endpoints')>(), fetchAnchorScene: vi.fn() }))
@@ -826,7 +827,7 @@ describe('recovered worklog history', () => {
     vi.mocked(fetchAnchorScene).mockResolvedValue({ scene_ref: 'canonical-scene', start: 0, end: 2, total: 3, complete: true, rows: scene.activity_rows.slice(0, 2) })
     const shipped = { ...message, _anchor_activity_scene: { ...scene, activity_rows_offset: paginated ? 2 : 0, activity_scene_ref: 'canonical-scene', activity_rows: paginated ? scene.activity_rows.slice(2) : scene.activity_rows } } as Message
     const activity = persistedActivity(groupAssistantTurns(projectMessages([shipped]))[0]!)
-    const view = render(<QueryClientProvider client={new QueryClient()}><WorklogDisclosureProvider scope="profile/s"><TurnActivityView activity={activity} mode="compact_worklog" sessionId="abc123" /></WorklogDisclosureProvider></QueryClientProvider>)
+    const view = render(<QueryClientProvider client={testQueryClient()}><WorklogDisclosureProvider scope="profile/s"><TurnActivityView activity={activity} mode="compact_worklog" sessionId="abc123" /></WorklogDisclosureProvider></QueryClientProvider>)
     fireEvent.click(view.container.querySelector('.tool-worklog-summary')!)
     if (paginated) fireEvent.click(screen.getByRole('button', { name: 'Show 2 earlier steps' }))
     expect(await screen.findByText('Before tool.')).toBeInTheDocument()

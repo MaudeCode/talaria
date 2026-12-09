@@ -4,19 +4,20 @@ import { resolve } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider } from '@tanstack/react-query'
 import type { AgentBackupStatus } from '@maudecode/talaria-web-contracts'
 
 vi.mock('../../api/endpoints', () => ({ fetchAgentBackup: vi.fn(), createAgentBackup: vi.fn(), discardAgentBackup: vi.fn() }))
 import * as api from '../../api/endpoints'
 import { AgentBackupRow } from './AgentBackup'
+import { testQueryClient } from '../../test/fixtures'
 
 /** The shared statuses the server answers (contracts/fixtures/agent-backup.json). */
 const fixture = JSON.parse(readFileSync(resolve(import.meta.dirname, '../../../../../../contracts/fixtures/agent-backup.json'), 'utf8')) as Record<'idle' | 'running' | 'ready' | 'failed' | 'named_profile', AgentBackupStatus>
 
 function renderRow(status: AgentBackupStatus) {
   vi.mocked(api.fetchAgentBackup).mockResolvedValue(status)
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+  const qc = testQueryClient()
   render(<QueryClientProvider client={qc}><AgentBackupRow /></QueryClientProvider>)
 }
 const row = async (state: string) => { await waitFor(() => { expect(document.querySelector(`[data-agent-backup="${state}"]`)).not.toBeNull() }); return document.querySelector<HTMLElement>(`[data-agent-backup="${state}"]`)! }

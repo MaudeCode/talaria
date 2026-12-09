@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider } from '@tanstack/react-query'
 
 // Every endpoint stays pending unless a section needs its answer to show every static row.
 vi.mock('../../api/endpoints', async (importOriginal) => {
@@ -25,6 +25,7 @@ import { SettingsSection } from './SettingsSection'
 import { SETTINGS_INDEX, searchSettings, type SettingScope } from './settingsIndex'
 import { FIXED_TABS, NAV_ITEMS } from '../../shell/nav'
 import { renderRouted } from '../../test/router'
+import { testQueryClient } from '../../test/fixtures'
 
 /** Rows whose settings fields the server sends, so each conditional row shows. */
 const SETTINGS = {
@@ -76,7 +77,7 @@ it('indexes every Settings row once, each where it renders, under its group, in 
   const rendered: Record<string, string[]> = {}
   const placed: Record<string, string | null | undefined> = {}
   for (const { section, tab, page } of pages) {
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const qc = testQueryClient()
     qc.setQueryData(keys.settings, SETTINGS)
     const view = await renderRouted(<QueryClientProvider client={qc}><BootstrapContext.Provider value={DEFAULT_BOOTSTRAP}><SettingsSection section={section} tab={tab} page={page} /></BootstrapContext.Provider></QueryClientProvider>)
     const expected = SETTINGS_INDEX.filter((e) => e.section === section && e.tab === tab && e.page === page && !e.item)
@@ -142,7 +143,7 @@ it('keeps one home in the index for every row Chat, Navigation and Tools showed 
 
 it('opens a hidden row at the control that shows it, then at the row once it appears (TAL-2086)', async () => {
   localStorage.setItem(AUDIO_KEY, JSON.stringify(DEFAULT_AUDIO))
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const qc = testQueryClient()
   qc.setQueryData(keys.settings, SETTINGS)
   render(<QueryClientProvider client={qc}><BootstrapContext.Provider value={DEFAULT_BOOTSTRAP}><SettingsSection section="notifications" row="completionStart" visit="1" /></BootstrapContext.Provider></QueryClientProvider>)
   const quiet = await screen.findByRole('switch', { name: 'Quiet period' })

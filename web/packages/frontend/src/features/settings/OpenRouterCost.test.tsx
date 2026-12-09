@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider } from '@tanstack/react-query'
 import { ProviderCostHistorySchema } from '@maudecode/talaria-web-contracts'
 
 vi.mock('../../api/endpoints', () => ({ fetchOpenRouterCostHistory: vi.fn(), saveSettings: vi.fn() }))
@@ -13,6 +13,7 @@ import { keys } from '../../api/queryKeys'
 import { OpenRouterCost } from './OpenRouterCost'
 import { showToast } from '../toast/toast'
 import { ApiError } from '../../schemas/common'
+import { testQueryClient } from '../../test/fixtures'
 
 /** The server's real response for six seeded days plus today, with a $42.37 budget (pinned by the server test). */
 const fixture = ProviderCostHistorySchema.parse((JSON.parse(readFileSync(join(import.meta.dirname, '../../schemas/__fixtures__/live/provider_cost_history.json'), 'utf8')) as { body: unknown }).body)
@@ -20,7 +21,7 @@ const noBudget = { ...fixture, monthly_budget: null, budget_percent: null, budge
 const empty = { ...noBudget, snapshots: [{ date: '2026-09-28', used: 2.52, delta: null, bar_percent: 0 }], monthly_pace: null, has_enough_data: false }
 
 function renderCost() {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+  const qc = testQueryClient()
   render(<QueryClientProvider client={qc}><OpenRouterCost /></QueryClientProvider>)
 }
 
@@ -130,7 +131,7 @@ describe('OpenRouter cost card', () => {
   it('keeps a confirmed budget until a later read succeeds when the reread fails (TAL-1384)', async () => {
     vi.mocked(api.fetchOpenRouterCostHistory).mockResolvedValue(fixture)
     vi.mocked(api.saveSettings).mockResolvedValue({ provider_cost_budget: 7 })
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+    const qc = testQueryClient()
     render(<QueryClientProvider client={qc}><OpenRouterCost /></QueryClientProvider>)
     const input = await screen.findByLabelText('Monthly budget')
     vi.mocked(api.fetchOpenRouterCostHistory).mockRejectedValueOnce(new ApiError({ kind: 'network', path: '/api/provider/cost-history', message: 'Network down' }))
@@ -147,7 +148,7 @@ describe('OpenRouter cost card', () => {
     vi.mocked(api.fetchOpenRouterCostHistory).mockResolvedValue(fixture)
     vi.mocked(showToast).mockClear()
     vi.mocked(api.saveSettings).mockRejectedValue(new ApiError({ kind: 'network', path: '/api/settings', message: 'Network down' }))
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+    const qc = testQueryClient()
     render(<QueryClientProvider client={qc}><OpenRouterCost /></QueryClientProvider>)
     const input = await screen.findByLabelText('Monthly budget')
     vi.mocked(api.fetchOpenRouterCostHistory).mockRejectedValueOnce(new ApiError({ kind: 'network', path: '/api/provider/cost-history', message: 'Network down' }))

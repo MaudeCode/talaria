@@ -1,6 +1,6 @@
 import { act, render, screen } from '@testing-library/react'
 import { createMemoryHistory, createRootRoute, createRoute, createRouter, Outlet, RouterProvider } from '@tanstack/react-router'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { type QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { ComponentType } from 'react'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { keys } from '../api/queryKeys'
@@ -8,6 +8,7 @@ import { Sidebar } from './Sidebar'
 import { Titlebar } from './Titlebar'
 import { Tabbar } from './Tabbar'
 import { stubAnimate } from '../test/animate'
+import { testQueryClient } from '../test/fixtures'
 
 const { rendered } = vi.hoisted(() => ({ rendered: vi.fn() }))
 vi.mock('../i18n/useLocale', () => ({ useLocale: () => { rendered(); return 'en' } }))
@@ -25,7 +26,7 @@ beforeEach(() => {
 })
 
 async function setup(Component: ComponentType, settings: Record<string, unknown> = {}, seed?: (client: QueryClient) => void) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const client = testQueryClient()
   seed?.(client)
   client.setQueryData(keys.settings, { hidden_tabs: [], ...settings })
   const root = createRootRoute({ component: () => <QueryClientProvider client={client}><Component /><Outlet /></QueryClientProvider> })

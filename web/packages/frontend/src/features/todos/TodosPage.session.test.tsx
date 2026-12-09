@@ -1,9 +1,10 @@
 import { act, render, screen } from '@testing-library/react'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } from '@tanstack/react-router'
 import { afterEach, expect, it, vi } from 'vitest'
 import fixture from '../../../../../../contracts/fixtures/web-native-todos.json'
 import { keys } from '../../api/queryKeys'
+import { testQueryClient } from '../../test/fixtures'
 
 vi.mock('../../api/endpoints', () => ({ fetchSession: vi.fn(), fetchStreamStatus: vi.fn(), switchProfile: vi.fn(() => Promise.resolve({})), fetchBootstrap: vi.fn(async () => (await import('../../schemas/adapters/memory')).DEFAULT_BOOTSTRAP) }))
 vi.mock('../../api/sse', () => ({ SSE_CLOSED: 2, SSE_OPEN: 1, openSessionStream: vi.fn(() => ({ close: vi.fn(), readyState: () => 1 })), openChatStream: vi.fn() }))
@@ -20,7 +21,7 @@ afterEach(() => { resetConnectionsForTests(); vi.mocked(api.fetchSession).mockRe
 // TAL-1121: the real transcript query is the task list's only store, so every authoritative session replacement converges it.
 it('hydrates a cold session task list and clears it on an accepted clear and a profile switch', async () => {
   const sid = fixture.session.session_id
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const qc = testQueryClient()
   configureStream({ queryClient: qc })
   vi.mocked(api.fetchSession).mockResolvedValue({ session: fixture.session } as Awaited<ReturnType<typeof api.fetchSession>>)
   let refresh!: ReturnType<typeof useTranscript>['refresh']

@@ -4,19 +4,19 @@ import userEvent from '@testing-library/user-event'
 vi.mock(import('../../api/endpoints'), async (original) => ({ ...(await original()), updateSession: vi.fn(), ownerAction: vi.fn() }))
 vi.mock(import('../toast/toast'), async (original) => ({ ...(await original()), showToast: vi.fn() }))
 import * as api from '../../api/endpoints'
-import { sessionFixture } from '../../test/fixtures'
+import { sessionFixture, testQueryClient } from '../../test/fixtures'
 import { ApiError } from '../../schemas/common'
 import { teardownAll } from '../../stream/connection'
 import type { OwnerAttachment } from '@maudecode/talaria-web-contracts'
 import { chosenFields, useSessionUpdate } from './useSessionUpdate'
 import { showToast } from '../toast/toast'
 import { useResourceEffects } from '../sessions/useResourceMutation'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider } from '@tanstack/react-query'
 const refresh = vi.fn(() => Promise.resolve())
 const body = { model: 'contributor', model_provider: 'custom' }
 const nativeOwner: OwnerAttachment = { state: 'attached', reason: null, can_submit: true, can_interrupt: false, can_attach: false, restarting: false, revision: 8, execution_generation: 3, admissions: [], queued_input_count: 0 }
 const refusal = (token: string, message = 'This model may train on your conversation.') => new ApiError({ kind: 'http', status: 409, path: '/api/session/update', message, body: { error: message, type: 'model_confirmation_required', confirm_token: token, warnings: [{ kind: 'data_policy', title: 'Warning', model: 'contributor', provider: 'custom', message }] } })
-let client = new QueryClient()
+let client = testQueryClient()
 function Chat(props: { sid?: string; owner?: OwnerAttachment; change?: Parameters<typeof api.updateSession>[1]; ownerPayload?: { model: string; provider?: string; reasoning?: string } }) {
   return <QueryClientProvider client={client}><Picker {...props} /></QueryClientProvider>
 }
@@ -27,7 +27,7 @@ function Picker({ sid = 's1', owner, change = body, ownerPayload }: { sid?: stri
     <button onClick={() => { updateReasoning('low') }}>Pick level</button><button onClick={() => { updateReasoning(null) }}>Reset level</button>
     <output>{shown && 'reasoning_effort' in shown ? `shown:${String(shown.reasoning_effort)}` : ''}</output><span>{notice?.content}</span>{dialog}</>
 }
-beforeEach(() => { client = new QueryClient({ defaultOptions: { mutations: { retry: false } } }); vi.mocked(api.updateSession).mockReset(); vi.mocked(api.ownerAction).mockReset(); refresh.mockClear() })
+beforeEach(() => { client = testQueryClient(); vi.mocked(api.updateSession).mockReset(); vi.mocked(api.ownerAction).mockReset(); refresh.mockClear() })
 it('Cancel leaves the selection unchanged, Confirm sends the exact server token', async () => {
   vi.mocked(api.updateSession).mockRejectedValueOnce(refusal('one')).mockRejectedValueOnce(refusal('two')).mockResolvedValueOnce({ session: sessionFixture({ session_id: 's1', model: 'contributor' }) })
   render(<Chat />)

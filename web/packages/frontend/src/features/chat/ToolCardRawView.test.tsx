@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider } from '@tanstack/react-query'
 
 vi.mock('../../api/endpoints', () => ({ fetchToolResult: vi.fn(), fetchAnchorScene: vi.fn() }))
 vi.mock('../../lib/clipboard', () => ({ copyWithToast: vi.fn() }))
@@ -12,6 +12,7 @@ import { ToolCard, type ToolCardData } from './blocks/ToolCard'
 import { groupAssistantTurns, persistedActivity } from './turnActivity'
 import { projectMessages } from './useTranscript'
 import type { Message } from '@maudecode/talaria-web-contracts'
+import { testQueryClient } from '../../test/fixtures'
 
 afterEach(() => { cleanup(); localStorage.clear(); vi.mocked(api.fetchToolResult).mockReset(); vi.mocked(copyWithToast).mockReset() })
 
@@ -31,7 +32,7 @@ function renderTurn() {
   const rows = [listRow, { row_id: 'p', role: 'prose', text: 'Next.' }, bigRow, { row_id: 'q', role: 'prose', text: 'More.' }, memoryRow, readRow].map((row, order_index) => ({ ...row, order_index }))
   const message = { role: 'assistant', id: 'settled', content: '', _turn_id: 'turn', _anchor_activity_scene: { version: 'activity_scene_v1', terminal_state: 'completed', final_answer: 'Done.', expanded_by_default: true, activity_rows: rows } } as Message
   const activity = persistedActivity(groupAssistantTurns(projectMessages([message]))[0]!)
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const qc = testQueryClient()
   render(<QueryClientProvider client={qc}><WorklogDisclosureProvider scope="profile/sess-1"><TurnActivityView activity={activity} mode="compact_worklog" sessionId="sess-1" /></WorklogDisclosureProvider></QueryClientProvider>)
 }
 
@@ -96,7 +97,7 @@ describe('raw view and copy on an open tool row (TAL-2338)', () => {
 describe('the server\'s raw default (TAL-2341)', () => {
   it('follows `opens_raw` while the row stays mounted, until the reader picks a view', () => {
     const call: ToolCardData = { id: 'list', name: 'session_list', kind: 'session', target: '', args: { limit: 2 }, argsFields: [{ key: 'limit', value: '2', multiline: false }], rawArgs, rawResult, preview: null, done: true, isError: false, duration: null, costUsd: null, resultView: null, progress: null }
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const qc = testQueryClient()
     const ui = (c: ToolCardData) => <QueryClientProvider client={qc}><WorklogDisclosureProvider scope="profile/sess-1"><ToolCard call={c} sessionId="sess-1" /></WorklogDisclosureProvider></QueryClientProvider>
     const view = render(ui(call))
     open('list')

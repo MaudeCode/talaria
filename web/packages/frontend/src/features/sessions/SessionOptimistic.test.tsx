@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider } from '@tanstack/react-query'
 import type { ComponentProps, ReactNode } from 'react'
 import type { SessionRow } from '@maudecode/talaria-web-contracts'
 import { ApiError } from '../../schemas/common'
@@ -29,6 +29,7 @@ import { SessionListPanel } from './SessionListPanel'
 import { keys } from '../../api/queryKeys'
 import { teardownAll } from '../../stream/connection'
 import { useSaveSettings } from '../../app/settings'
+import { testQueryClient } from '../../test/fixtures'
 
 const now = Date.now() / 1000
 const row = (session_id: string, title: string, extra: Partial<SessionRow> = {}): SessionRow => ({
@@ -42,7 +43,7 @@ const shown = () => [...document.querySelectorAll('[data-sid]')].map((el) => el.
 const rowOf = (id: string) => document.querySelector<HTMLElement>(`[data-sid="${id}"]`)!
 
 async function panel() {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+  const qc = testQueryClient()
   render(<QueryClientProvider client={qc}><SessionListPanel /></QueryClientProvider>)
   await screen.findByText('Alpha')
   return qc
@@ -384,7 +385,7 @@ describe('an outside-chats switch hides its chats while its save is held (TAL-21
   }
   async function switched() {
     vi.mocked(api.fetchSessions).mockResolvedValue({ sessions: [alpha, telegram] } as never)
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+    const qc = testQueryClient()
     render(<QueryClientProvider client={qc}><SessionListPanel /><Switcher /></QueryClientProvider>)
     await screen.findByText('Telegram chat')
     await waitFor(() => expect(api.fetchSettings).toHaveBeenCalled())

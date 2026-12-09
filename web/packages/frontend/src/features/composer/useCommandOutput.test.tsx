@@ -1,16 +1,17 @@
 import { act, renderHook } from '@testing-library/react'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider } from '@tanstack/react-query'
 import { expect, it, vi } from 'vitest'
 import * as api from '../../api/endpoints'
 import { useCommandOutput } from './useCommandOutput'
 import { teardownAll } from '../../stream/connection'
+import { testQueryClient } from '../../test/fixtures'
 
 vi.mock('../../api/endpoints', () => ({ execCommand: vi.fn() }))
 
 it('cancels on replacement, dismissal, session/profile/server switch and unmount without replay', async () => {
   const calls: { signal: AbortSignal | undefined; finish: (result: { output: string }) => void }[] = []
   vi.mocked(api.execCommand).mockImplementation((_command, _sid, signal?: AbortSignal) => new Promise((finish) => { calls.push({ signal, finish }) }))
-  const client = new QueryClient()
+  const client = testQueryClient()
   const hook = renderHook(({ sid }) => useCommandOutput(sid), { initialProps: { sid: 'one' }, wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider> })
   let first!: Promise<void>
   await act(async () => { first = hook.result.current.run('/first'); await Promise.resolve() })

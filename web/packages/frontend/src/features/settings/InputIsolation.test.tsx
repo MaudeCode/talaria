@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { type QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } from '@tanstack/react-router'
 import type { ReactNode } from 'react'
 import { BootstrapContext, loadBootstrap } from '../../app/bootstrap'
@@ -80,11 +80,12 @@ import { SkillsPage } from '../skills/SkillsPage'
 import { McpSection } from './McpSection'
 import { PluginsSection } from './PluginsSection'
 import { PrivacySettings } from './PrivacySettings'
+import { testQueryClient } from '../../test/fixtures'
 
 const clients: QueryClient[] = []
 const unexpectedRequest = vi.fn<Transport>(() => Promise.reject(new Error('Unexpected HTTP request in input isolation test')))
 function mount(children: ReactNode) {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+  const qc = testQueryClient()
   clients.push(qc)
   const bootstrap = { ...DEFAULT_BOOTSTRAP, auth: { ...DEFAULT_BOOTSTRAP.auth, can_manage_server: true, passkey_feature_flag: true } }
   const ui = <QueryClientProvider client={qc}><BootstrapContext.Provider value={bootstrap}>{children}</BootstrapContext.Provider></QueryClientProvider>

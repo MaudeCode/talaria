@@ -1,6 +1,6 @@
-import { deferred, sessionFixture } from '../test/fixtures'
+import { deferred, sessionFixture, testQueryClient } from '../test/fixtures'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { QueryClient, QueryObserver } from '@tanstack/react-query'
+import { type QueryClient, QueryObserver } from '@tanstack/react-query'
 import ownerFixture from '../../../../../contracts/fixtures/gateway-owner.json'
 import { ChatStartResponseSchema } from '@maudecode/talaria-web-contracts'
 import { keys } from '../api/queryKeys'
@@ -48,7 +48,7 @@ describe('turn boundary cache invalidation (TAL-1210)', () => {
     opened.length = 0
     readyState = 1
     resetStreamStoreForTests()
-    qc = new QueryClient()
+    qc = testQueryClient()
     configureStream({ queryClient: qc })
     for (const key of cachedKeys) qc.setQueryData(key, {})
   })
@@ -129,7 +129,7 @@ describe('terminal cache handoff', () => {
   afterEach(() => resetConnectionsForTests())
 
   it.each(['done', 'cancel', 'apperror', 'error'])('installs %s without refetching, but reloads an incomplete terminal snapshot', async (event) => {
-    const qc = new QueryClient()
+    const qc = testQueryClient()
     configureStream({ queryClient: qc })
     const settled = sessionFixture({ session_id: SID, messages: [{ role: 'assistant', content: 'Settled' }] })
     const fetch = vi.fn(() => Promise.resolve({ session: settled }))
@@ -192,7 +192,7 @@ describe('stream attach cursor (TAL-316)', () => {
 
   // Rows the server saved between the detail read and the subscription are not in the cached detail.
   it.each([[undefined, true], [{ stream_id: 'run-a', seq: 0 }, false]] as const)('with transcript_seq %j, an opened attach rereads the session detail: %s', async (transcriptSeq, reread) => {
-    const qc = new QueryClient()
+    const qc = testQueryClient()
     configureStream({ queryClient: qc })
     qc.setQueryData(keys.sessions.detail(SID), { session: sessionFixture({ session_id: SID }) })
     await attachToStream(SID, 'run-a', transcriptSeq ? { transcript_seq: transcriptSeq } : {})
@@ -341,7 +341,7 @@ describe('navigation ownership and retention (TAL-1050)', () => {
   })
 
   it('converges a pruned stream on fresh detail and cannot settle or close its replacement', async () => {
-    const qc = new QueryClient()
+    const qc = testQueryClient()
     configureStream({ queryClient: qc })
     await attachToStream(SID, 'run-a')
     opened[0]!.onEvent(token('Partial'), 'run-a:1')
@@ -511,7 +511,7 @@ describe('pending admission and cancellation intent (TAL-1079)', () => {
   it.each([false, true])('settles no-stream ownership with embedded session=%s without an eager detail refresh', async (embedded) => {
     const session = sessionFixture({ session_id: SID, messages: [{ role: 'user', id: 1, content: 'First occurrence' }] })
     const detail = deferred<Awaited<ReturnType<typeof api.fetchSession>>>()
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const qc = testQueryClient()
     configureStream({ queryClient: qc })
     qc.setQueryData(keys.sessions.list({}), { sessions: [] })
     const observer = new QueryObserver(qc, { queryKey: keys.sessions.detail(SID), queryFn: () => api.fetchSession(SID, { messages: true, msg_limit: 120 }), initialData: { session: sessionFixture({ session_id: SID, messages: [] }) }, staleTime: Infinity })
@@ -543,7 +543,7 @@ describe('pending admission and cancellation intent (TAL-1079)', () => {
   it.each([false, true])('settles an owner voice stop without a new stream or retry, running=%s', async (running) => {
     const response = ChatStartResponseSchema.parse(ownerFixture.voice_stop_response)
     const sessionId = response.session_id!
-    const qc = new QueryClient()
+    const qc = testQueryClient()
     configureStream({ queryClient: qc })
     if (running) {
       await attachToStream(sessionId, 'run-a')

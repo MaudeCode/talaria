@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { type QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import type { BackgroundTask } from '@maudecode/talaria-web-contracts'
 import type { Session } from '@maudecode/talaria-web-contracts'
@@ -32,6 +32,7 @@ import { peekOpenCheckpointsRequest, requestOpenCheckpoints } from '../workspace
 import { useTranscript } from './useTranscript'
 import { setSidePanelOpen, useShellState } from '../../shell/useShellState'
 import todosFixture from '../../../../../../contracts/fixtures/web-native-todos.json'
+import { testQueryClient } from '../../test/fixtures'
 
 const agent = (overrides: Partial<BackgroundTask>): BackgroundTask => ({
   task_id: 'd', kind: 'delegation', status: 'running', title: 'Fix CI', started_at: 1, updated_at: Date.now() / 1000, completed_at: null,
@@ -47,7 +48,7 @@ function Panel({ workspace = '/repo', sessionId = 's1', open = true, todoState }
 beforeEach(() => {
   document.body.innerHTML = '<div id="rightpanelSlot"></div>'
   localStorage.clear()
-  qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  qc = testQueryClient()
   vi.mocked(api.fetchBackgroundTasks).mockReset().mockResolvedValue(tasks([]))
   vi.mocked(api.listDir).mockReset().mockResolvedValue({ source: 'workspace' as const, entries: [{ name: 'src', is_dir: true }, { name: 'README.md', size: 10 }] })
   vi.mocked(api.fetchGitInfo).mockReset().mockResolvedValue({ git: null })
@@ -58,7 +59,7 @@ beforeEach(() => {
 describe('chat side panel (TAL-373)', () => {
   it('opens on Agents when agents are running, and a later status change never moves the tab', async () => {
     // The app's stale time: the Agents page shown after the first answer reuses it rather than asking again.
-    qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 15_000 } } })
+    qc = testQueryClient({ staleTime: 15_000 })
     vi.mocked(api.fetchBackgroundTasks).mockResolvedValue(tasks([agent({ task_id: 'd1' })]))
     render(<Panel />)
     await waitFor(() => { expect(screen.getByRole('tab', { name: 'Agents' })).toHaveAttribute('aria-selected', 'true') })
@@ -80,7 +81,7 @@ describe('chat side panel (TAL-373)', () => {
   })
 
   it('asks again on every visit, even within the app\'s stale time, before picking the first page', async () => {
-    qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 15_000 } } })
+    qc = testQueryClient({ staleTime: 15_000 })
     qc.setQueryData(['sessions', 'background', 's1', 'agents'], tasks([agent({ task_id: 'd1' })]))
     vi.mocked(api.fetchBackgroundTasks).mockResolvedValue(tasks([agent({ task_id: 'd1' })]))
     render(<Panel />)
@@ -90,7 +91,7 @@ describe('chat side panel (TAL-373)', () => {
 
   it('asks for agents only once the panel opens, then picks the first page from that answer (TAL-1388)', async () => {
     // A snapshot still fresh from an earlier visit must not stand in for this visit's answer when the panel opens later.
-    qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 15_000 } } })
+    qc = testQueryClient({ staleTime: 15_000 })
     qc.setQueryData(['sessions', 'background', 's1', 'agents'], tasks([]))
     localStorage.setItem('talaria-right-panel-page', 'agents')
     vi.mocked(api.fetchBackgroundTasks).mockResolvedValue(tasks([agent({ task_id: 'd1' })]))
@@ -133,7 +134,7 @@ describe('chat side panel (TAL-373)', () => {
     unmount()
 
     vi.mocked(api.fetchBackgroundTasks).mockResolvedValue(tasks([], false))
-    qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    qc = testQueryClient()
     render(<Panel />)
     expect(await screen.findByText('The agent can’t report status right now.')).toBeInTheDocument()
     expect(screen.getByText('No agents have run in this chat.')).toBeInTheDocument()

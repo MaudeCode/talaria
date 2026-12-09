@@ -1,9 +1,9 @@
 import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SpeechVoice, SpeechVoices } from '@maudecode/talaria-web-contracts'
-import { deferred } from '../../test/fixtures'
+import { deferred, testQueryClient } from '../../test/fixtures'
 import { ApiError } from '../../schemas/common'
 
 vi.mock(import('../../api/endpoints'), async (importOriginal) => ({ ...(await importOriginal()), fetchSpeechVoice: vi.fn(), setSpeechVoice: vi.fn(), setSpeechKey: vi.fn(), searchSpeechVoices: vi.fn() }))
@@ -33,7 +33,7 @@ class FakeAudio {
 
 function renderGroup(view: SpeechVoice) {
   vi.mocked(api.fetchSpeechVoice).mockResolvedValue(view)
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const qc = testQueryClient()
   render(<QueryClientProvider client={qc}><AssistantVoiceGroup sample={<button type="button">Sample</button>} /></QueryClientProvider>)
 }
 

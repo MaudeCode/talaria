@@ -3,12 +3,12 @@ import { resolve } from 'node:path'
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryHistory, createRootRoute, createRoute, createRouter, Outlet, RouterProvider, useParams, useSearch } from '@tanstack/react-router'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { DecisionReview } from '@maudecode/talaria-web-contracts'
 import { DecisionsSearchSchema } from '../../schemas/url'
 import { ApiError } from '../../schemas/common'
-import { deferred } from '../../test/fixtures'
+import { deferred, testQueryClient } from '../../test/fixtures'
 
 vi.mock(import('../../api/endpoints'), async (original) => ({ ...await original(), fetchDecisionReview: vi.fn(), answerDecision: vi.fn(), submitDecisionReview: vi.fn() }))
 vi.mock(import('../../api/sse'), async (original) => ({ ...await original(), openSessionStream: vi.fn() }))
@@ -31,7 +31,7 @@ beforeEach(() => {
 
 async function mount(path: string, review: DecisionReview = openReview()) {
   vi.mocked(api.fetchDecisionReview).mockResolvedValue(review)
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+  const client = testQueryClient()
   const root = createRootRoute({ component: () => <QueryClientProvider client={client}><Outlet /></QueryClientProvider> })
   const page = createRoute({ getParentRoute: () => root, path: '/decisions/$reviewId', validateSearch: DecisionsSearchSchema, component: function Page() {
     const { reviewId } = useParams({ strict: false }) as { reviewId: string }
@@ -253,7 +253,7 @@ describe('decision review: answers (TAL-1964)', () => {
 
 describe('decision review transcript card (TAL-1964)', () => {
   it('shows the title, progress, status and an Open link, following the review as it changes', async () => {
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const client = testQueryClient()
     vi.mocked(api.fetchDecisionReview).mockResolvedValue(openReview())
     const root = createRootRoute({ component: () => <QueryClientProvider client={client}><DecisionReviewResult reference={{ review_id: ID, title: recorded.title, progress: { total: 3, answered: 0, deferred: 0, needs_review: 0 } }} /></QueryClientProvider> })
     const router = createRouter({ routeTree: root.addChildren([createRoute({ getParentRoute: () => root, path: '/decisions/$reviewId' })]), history: createMemoryHistory({ initialEntries: ['/'] }) })

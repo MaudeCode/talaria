@@ -1,9 +1,9 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider } from '@tanstack/react-query'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import * as api from '../../api/endpoints'
 import { PluginsSection } from './PluginsSection'
-import { deferred } from '../../test/fixtures'
+import { deferred, testQueryClient } from '../../test/fixtures'
 import { showToast } from '../toast/toast'
 
 vi.mock('../../api/endpoints', () => ({ fetchPlugins: vi.fn(), updatePlugin: vi.fn(), updateAllPlugins: vi.fn(), setPluginAutoUpdate: vi.fn(), fetchPluginCatalog: vi.fn() }))
@@ -12,7 +12,7 @@ vi.mock('../toast/toast', () => ({ showToast: vi.fn() }))
 beforeEach(() => vi.resetAllMocks())
 function setup(readOnly = false) {
   vi.mocked(api.fetchPlugins).mockResolvedValue({ read_only: readOnly, total: 2, plugins: [{ key: 'probe', name: 'Probe', update: { available: true } }, { key: 'legacy', name: 'Legacy' }] })
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+  const client = testQueryClient()
   render(<QueryClientProvider client={client}><PluginsSection /></QueryClientProvider>)
 }
 
@@ -67,7 +67,7 @@ it('keeps updates unavailable to read-only viewers and older Agent rows', async 
 describe('TAL-1914', () => {
   const plugins = (auto_update?: { auto_apply: boolean; check_hours: number; inactive_reason: 'no_gateway' | 'checks_off' | null }, read_only = false) => ({ read_only, total: 1, plugins: [{ key: 'probe', name: 'Probe' }], ...(auto_update ? { auto_update } : {}) })
   const show = () => {
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+    const client = testQueryClient()
     render(<QueryClientProvider client={client}><PluginsSection /></QueryClientProvider>)
   }
   const pending = { summary: { installed: 1, bundled: 0, enabled: 1, total: 1, updates: 1, updates_tone: 'warning' as const } }
@@ -194,7 +194,7 @@ it('TAL-2134: shows a blocked catalog update inside the dialog, beside its entry
   vi.mocked(api.fetchPlugins).mockResolvedValue({ total: 1, plugins: [{ key: 'catalog-key', name: 'Catalog key' }] })
   vi.mocked(api.fetchPluginCatalog).mockResolvedValue({ supported: true, total: 1, next_offset: null, entries: [{ ...entry, name: 'behind', installed_key: 'catalog-key', can_update: true }] })
   vi.mocked(api.updatePlugin).mockResolvedValue({ key: 'catalog-key', status: 'blocked', verdict: 'dangerous', findings: 'Agent scan: credential exfiltration' })
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+  const client = testQueryClient()
   render(<QueryClientProvider client={client}><PluginsSection /></QueryClientProvider>)
   fireEvent.click(await screen.findByRole('button', { name: 'Add plugin' }))
   const dialog = await screen.findByRole('dialog', { name: 'Add plugin' })

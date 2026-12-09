@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, render as rtlRender, fireEvent, waitFor } from '@testing-library/react'
 import { useState, type ReactElement } from 'react'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { type QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import terminalFixture from '../../../../../../contracts/fixtures/native-captured-command.json'
 
 const webStart = { ...terminalFixture.web_target, session_id: 's1', workspace: '/w' }
@@ -38,12 +38,13 @@ import { keys } from '../../api/queryKeys'
 import { useSaveSettings } from '../../app/settings'
 import { showToast } from '../toast/toast'
 import { TerminalPanel } from './TerminalPanel'
+import { testQueryClient } from '../../test/fixtures'
 
 const opened: string[] = []
 let queryClient: QueryClient
 /** The panel reads its screen-reader preference from confirmed settings; each test owns a fresh, already-loaded copy. */
 const render = (ui: ReactElement, settings: Record<string, unknown> = {}) => {
-  queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+  queryClient = testQueryClient()
   queryClient.setQueryData(keys.settings, settings)
   return rtlRender(ui, { wrapper: ({ children }) => <QueryClientProvider client={queryClient}>{children}</QueryClientProvider> })
 }

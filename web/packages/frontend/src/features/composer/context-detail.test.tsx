@@ -3,13 +3,14 @@ import { resolve } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { QueryClient, QueryClientProvider, focusManager, onlineManager } from '@tanstack/react-query'
+import { QueryClientProvider, focusManager, onlineManager } from '@tanstack/react-query'
 import type { ContextDetail } from '@maudecode/talaria-web-contracts'
 import { unavailableContextDetail } from '@maudecode/talaria-web-contracts'
 import { ContextRing, ContextRow } from './chips'
 import { fetchContextDetail } from '../../api/endpoints'
 import { keys } from '../../api/queryKeys'
 import { invalidateSessionQueries } from '../../api/sessionQueries'
+import { testQueryClient } from '../../test/fixtures'
 
 vi.mock('../../api/endpoints', () => ({ fetchContextDetail: vi.fn() }))
 const detail: ContextDetail = { ...unavailableContextDetail(), available: true, reason: null, source: 'local_estimate', estimated: true,
@@ -17,7 +18,7 @@ const detail: ContextDetail = { ...unavailableContextDetail(), available: true, 
   categories: [{ id: 'rules', tokens: 1000, percent: 0.390625, estimated: true }, { id: 'conversation', tokens: 0, percent: 0, estimated: true }],
   files: [{ label: 'AGENTS.md', characters: 4000, tokens: 1000, status: 'loaded', loaded: true }], last_turn_output_tokens: 12 }
 const props = { sessionId: 'context-chat', detailKey: 'owner-a', used: 3790, window: 256000, percent: 1 }
-const wrapper = (qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })) => {
+const wrapper = (qc = testQueryClient()) => {
   return ({ children }: { children: React.ReactNode }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider>
 }
 
@@ -115,7 +116,7 @@ describe('context details in the existing inspector', () => {
   it('reads once per opening: session refreshes, focus and reconnect leave the open inspector alone (TAL-1672)', async () => {
     vi.mocked(fetchContextDetail).mockResolvedValue(detail)
     vi.mocked(fetchContextDetail).mockClear()
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const qc = testQueryClient()
     render(<ContextRow {...props} />, { wrapper: wrapper(qc) })
     expect(await screen.findByText('AGENTS.md')).toBeVisible()
     // An id-less sessions_changed frame, the session's own refresh, a tab refocus and a reconnect.

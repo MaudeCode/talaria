@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { SkillRevisionsSchema, type SkillReplayJob, type SkillReplayPlan } from '@maudecode/talaria-web-contracts'
 import fixture from '../../../../../../contracts/fixtures/skill-revisions.json'
@@ -16,6 +16,7 @@ import { teardownAll } from '../../stream/connection'
 import { SkillsPage } from './SkillsPage'
 import { showToast } from '../toast/toast'
 import { loadBootstrap } from '../../app/bootstrap'
+import { testQueryClient } from '../../test/fixtures'
 
 vi.mock('../toast/toast', () => ({ showToast: vi.fn() }))
 vi.mock('../../app/bootstrap', async (original) => ({ ...await original<typeof import('../../app/bootstrap')>(), loadBootstrap: vi.fn(() => Promise.resolve()) }))
@@ -34,7 +35,7 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllGlobals() })
 
 function renderSkills() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+  const client = testQueryClient()
   render(<QueryClientProvider client={client}><SkillsPage /></QueryClientProvider>)
   return client
 }
@@ -137,7 +138,7 @@ it('sends the search and category to the server and renders its answer', async (
 })
 
 it('opens the skill a tool row links to (TAL-2326)', async () => {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const client = testQueryClient()
   render(<QueryClientProvider client={client}><SkillsPage initialSkill="demo" /></QueryClientProvider>)
   expect(await screen.findByLabelText('Skill content')).toHaveValue('Current editable content')
   expect(api.fetchSkillContent).toHaveBeenCalledWith('demo')
@@ -159,7 +160,7 @@ it('opens a linked file, returns to the skill and shows a binary asset by size',
 })
 
 async function openHistory() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const client = testQueryClient()
   render(<QueryClientProvider client={client}><SkillsPage /></QueryClientProvider>)
   await userEvent.click(await screen.findByRole('button', { name: /demo/ }))
   await screen.findByLabelText('Skill content')

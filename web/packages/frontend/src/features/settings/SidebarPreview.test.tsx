@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
+import { QueryClientProvider, useQuery } from '@tanstack/react-query'
 
 // Every endpoint but the settings read and write stays pending.
 vi.mock('../../api/endpoints', async (importOriginal) => {
@@ -17,7 +17,7 @@ import { ApiError } from '../../schemas/common'
 import { DEFAULT_BOOTSTRAP } from '../../schemas/adapters/memory'
 import { FIXED_TABS, NAV_ITEMS, SIDEBAR_MORE, SIDEBAR_PRIMARY, orderedNav } from '../../shell/nav'
 import { renderRouted } from '../../test/router'
-import { deferred } from '../../test/fixtures'
+import { deferred, testQueryClient } from '../../test/fixtures'
 import { showToast } from '../toast/toast'
 import { SettingsSection } from './SettingsSection'
 
@@ -44,7 +44,7 @@ function ChatList() {
 }
 
 async function renderNavigation(settings: Record<string, unknown>) {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+  const qc = testQueryClient()
   qc.setQueryData(keys.settings, settings)
   // The server keeps what it accepts, so a reread after a write returns it.
   let stored = { ...settings }

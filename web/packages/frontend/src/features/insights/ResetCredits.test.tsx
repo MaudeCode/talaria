@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider } from '@tanstack/react-query'
 import { ResetCreditRedemptionSchema, ResetCreditsSchema, type ResetCredit, type ResetCreditRedemption, type ResetCredits as Credits } from '@maudecode/talaria-web-contracts'
 import * as api from '../../api/endpoints'
 import { keys } from '../../api/queryKeys'
@@ -11,6 +11,7 @@ import { ProviderQuotasSchema } from '@maudecode/talaria-web-contracts'
 import { ProviderQuotaRows } from './ProviderQuotaRows'
 import { ResetCredits } from './ResetCredits'
 import { useProviderQuotas } from '../../lib/useProviderQuotas'
+import { testQueryClient } from '../../test/fixtures'
 
 vi.mock(import('../../api/endpoints'), async (importOriginal) => ({ ...(await importOriginal()), fetchResetCredits: vi.fn(), redeemResetCredit: vi.fn(), fetchProviderQuotas: vi.fn(), fetchOpenRouterCostHistory: vi.fn() }))
 
@@ -24,7 +25,7 @@ const USED = grant('rc_used', 'Full reset (Weekly + 5 hr)', ['session', 'weekly'
 const EXPIRED = grant('rc_expired', '5 hr reset', ['session'], '2029-12-01T00:00:00Z', { state: 'expired', redeemable: false })
 
 function setup(first: Credits) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const client = testQueryClient()
   const invalidate = vi.spyOn(client, 'invalidateQueries')
   const invalidated = { get keys() { return invalidate.mock.calls.map(([filters]) => filters?.queryKey) } }
   vi.mocked(api.fetchResetCredits).mockResolvedValue(first)
@@ -107,7 +108,7 @@ describe('ResetCredits (TAL-2681)', () => {
       { source_id: 'qsrc_codex', provider_id: 'openai-codex', provider_label: 'OpenAI Codex', account_label: 'work@example.test', status: 'unavailable', status_message: 'OpenAI Codex credential is unavailable.', windows: [], reset_credits: true },
     ] })
     const query = { data: quotas, isPending: false, isError: false, isFetching: false, error: null } as unknown as UseQueryResult<z.infer<typeof ProviderQuotasSchema>>
-    render(<QueryClientProvider client={new QueryClient()}><ProviderQuotaRows quotas={query} mode="used" onRefresh={vi.fn()} /></QueryClientProvider>)
+    render(<QueryClientProvider client={testQueryClient()}><ProviderQuotaRows quotas={query} mode="used" onRefresh={vi.fn()} /></QueryClientProvider>)
     const unavailable = document.querySelector('[data-section="insights-quotas-unavailable"]') as HTMLElement
     expect(await within(unavailable).findByText('Available 1')).toBeInTheDocument()
     expect(within(unavailable).getByRole('button', { name: 'Use reset' })).toBeEnabled()
@@ -124,7 +125,7 @@ describe('ResetCredits (TAL-2681)', () => {
       const { quotas: query, refresh } = useProviderQuotas()
       return <ProviderQuotaRows quotas={query} mode="used" onRefresh={() => { void refresh() }} />
     }
-    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><Insights /></QueryClientProvider>)
+    render(<QueryClientProvider client={testQueryClient()}><Insights /></QueryClientProvider>)
     await screen.findByText('Available 1')
     await userEvent.setup().click(screen.getByRole('button', { name: 'Refresh quotas' }))
     expect(await screen.findByText('Available 2')).toBeInTheDocument()

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useEffect } from 'react'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { focusManager, notifyManager, onlineManager, QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
+import { focusManager, notifyManager, onlineManager, type QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
 import type { UpdateNotification, UpdateNotifications } from '@maudecode/talaria-web-contracts'
 
 vi.mock('../../api/endpoints', () => ({
@@ -21,6 +21,7 @@ import { showRichToast } from '../toast/toast'
 import { UpdateNotificationCenterButton, UpdateNotificationProvider, useUpdateProgress, type UpdateProgress } from './UpdateNotificationCenter'
 import { ApiError } from '../../schemas/common'
 import { keys } from '../../api/queryKeys'
+import { testQueryClient } from '../../test/fixtures'
 
 type Step = UpdateNotification['steps'][number]
 const AGENT = ['Installing', 'Restarting Talaria Web', 'Restarting gateway', 'Agent responding']
@@ -55,7 +56,7 @@ function UpdateButton({ target }: { target: 'webui' | 'agent' }) {
 let qc: QueryClient
 /** Mounts the provider and waits for its first read, so each `serve` is a fresh read. */
 function mountProvider() {
-  qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+  qc = testQueryClient()
   return render(<QueryClientProvider client={qc}><UpdateNotificationProvider><UpdateButton target="webui" /><UpdateButton target="agent" /><UpdateNotificationCenterButton placement="titlebar" /></UpdateNotificationProvider></QueryClientProvider>)
 }
 async function renderProvider() {
@@ -276,7 +277,7 @@ describe('notification writes show their result at once (TAL-1179)', () => {
   async function open(rows: UpdateNotification[]) {
     server.rows = rows
     vi.mocked(api.fetchUpdateNotifications).mockImplementation(() => Promise.resolve({ ...list(), unread_count: rows.filter((row) => row.unread).length, clearable_count: rows.filter((row) => row.can_dismiss).length, can_clear: true }))
-    qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+    qc = testQueryClient()
     render(<QueryClientProvider client={qc}><UpdateNotificationProvider><UpdateNotificationCenterButton placement="sidebar" /></UpdateNotificationProvider></QueryClientProvider>)
     return screen.findByRole('button', { name: 'Notifications' })
   }
@@ -332,7 +333,7 @@ describe('adaptive notification polling (TAL-1246)', () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(0) })
   }
   async function mount() {
-    qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+    qc = testQueryClient()
     render(<QueryClientProvider client={qc}><UpdateNotificationProvider><Controls /></UpdateNotificationProvider></QueryClientProvider>)
     await advance()
     expect(api.fetchUpdateNotifications).toHaveBeenCalledOnce()
@@ -506,7 +507,7 @@ describe('update status after a server phase change (TAL-1525)', () => {
     }
     const web = (overrides: Partial<UpdateNotification>) => record({ id: '00000000-0000-4000-8000-000000000303', target: 'webui', title: 'Talaria Web update', ...overrides })
     server.rows = [web({ phase: 'restarting' })]
-    qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+    qc = testQueryClient()
     render(<QueryClientProvider client={qc}><UpdateNotificationProvider><Installed /></UpdateNotificationProvider></QueryClientProvider>)
     await screen.findByText('Installed web-v1.0.0')
     const readNotifications = async () => {

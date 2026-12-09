@@ -4,7 +4,7 @@ import { resolve } from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider } from '@tanstack/react-query'
 import { BootstrapContext } from '../../app/bootstrap'
 import { DEFAULT_BOOTSTRAP } from '../../schemas/adapters/memory'
 import { ApiError } from '../../schemas/common'
@@ -44,6 +44,7 @@ import { SystemSection } from './SystemSection'
 import { AccessSection } from './AccessSection'
 import { UpdatesCheckSchema, type UpdateTargetSchema } from '@maudecode/talaria-web-contracts'
 import type { z } from 'zod'
+import { testQueryClient } from '../../test/fixtures'
 
 /** A server-decided update target (TAL-559): the raw check fields plus the server's state and apply availability. */
 type Target = z.infer<typeof UpdateTargetSchema>
@@ -52,7 +53,7 @@ const current = target('up_to_date', 'up_to_date', { behind: 0 })
 const behind = (n: number) => target('commits_behind', 'available', { behind: n, can_apply: true, summary_available: true })
 
 function renderSystem() {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+  const qc = testQueryClient()
   render(<QueryClientProvider client={qc}><BootstrapContext.Provider value={DEFAULT_BOOTSTRAP}><SystemSection /></BootstrapContext.Provider></QueryClientProvider>)
   return qc
 }
@@ -81,7 +82,7 @@ describe('owner-only update switches (TAL-2160)', () => {
   it('disables Skip Agent updates for a session that cannot manage the server', async () => {
     settingsState = { ...SERVER_FIELDS, check_for_updates: true }
     vi.mocked(api.saveSettings).mockReset()
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+    const qc = testQueryClient()
     render(<QueryClientProvider client={qc}><BootstrapContext.Provider value={{ ...DEFAULT_BOOTSTRAP, auth: { ...DEFAULT_BOOTSTRAP.auth, can_manage_server: false } }}><SystemSection /></BootstrapContext.Provider></QueryClientProvider>)
     const control = await screen.findByRole('switch', { name: 'Skip Agent updates' })
     expect(control).toHaveAttribute('aria-disabled', 'true')
@@ -739,7 +740,7 @@ describe('Access passkeys (TAL-1179)', () => {
     let refuse!: (error: unknown) => void
     vi.mocked(api.passkeysList).mockResolvedValue({ credentials: [{ id: 'k1', label: 'Laptop' }, { id: 'k2', label: 'Phone' }] } as never)
     vi.mocked(api.passkeyDelete).mockReturnValue(new Promise((_, reject) => { refuse = reject }) as never)
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+    const qc = testQueryClient()
     const bootstrap = { ...DEFAULT_BOOTSTRAP, auth: { ...DEFAULT_BOOTSTRAP.auth, passkey_feature_flag: true } }
     render(<QueryClientProvider client={qc}><BootstrapContext.Provider value={bootstrap}><AccessSection /></BootstrapContext.Provider></QueryClientProvider>)
     await screen.findByText('Laptop')

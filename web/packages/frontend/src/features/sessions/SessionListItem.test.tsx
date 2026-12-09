@@ -1,7 +1,7 @@
 import { act, render, renderHook, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryHistory, createRootRoute, createRoute, createRouter, Outlet, RouterProvider, useParams } from '@tanstack/react-router'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider } from '@tanstack/react-query'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SessionRow } from '@maudecode/talaria-web-contracts'
 
@@ -10,6 +10,7 @@ vi.mock('./useNewChat', () => ({ useNewChat: () => vi.fn() }))
 import * as api from '../../api/endpoints'
 import { openMobileSidebar, useShellState } from '../../shell/useShellState'
 import { SessionListPanel } from './SessionListPanel'
+import { testQueryClient } from '../../test/fixtures'
 
 const now = Date.now() / 1000
 const row = (session_id: string, title: string): SessionRow => ({
@@ -24,7 +25,7 @@ beforeEach(() => {
 })
 
 async function setup(path = '/session/alpha') {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const client = testQueryClient()
   const opened = vi.fn()
   const root = createRootRoute({ component: () => <QueryClientProvider client={client}><SessionListPanel /><Outlet /></QueryClientProvider> })
   const session = createRoute({ getParentRoute: () => root, path: '/session/$sessionId', component: function Session() { const params: { sessionId?: string } = useParams({ strict: false }); opened(params.sessionId); return null } })

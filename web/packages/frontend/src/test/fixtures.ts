@@ -1,5 +1,5 @@
 import { createElement, type ReactNode } from 'react'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClient, QueryClientProvider, type DefaultOptions } from '@tanstack/react-query'
 import type { Session } from '@maudecode/talaria-web-contracts'
 
 /** A writable, synthetic server session; each test supplies its own identity and transcript. */
@@ -21,8 +21,17 @@ export function deferred<T>() {
   return { promise, resolve, reject }
 }
 
-/** A render wrapper with one fresh query client, for components whose writes go through the optimistic owner. */
-export function queryWrapper() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+/**
+ * The only query client tests construct: a fresh one per call, with retries off. `queries` adds or overrides query
+ * defaults for a test that depends on one (`staleTime`, `refetchOnWindowFocus`). The cache time stays TanStack's default:
+ * tests seed data with `setQueryData` before anything observes it and read it back after unmount.
+ */
+export function testQueryClient(queries: DefaultOptions['queries'] = {}): QueryClient {
+  return new QueryClient({ defaultOptions: { queries: { retry: false, ...queries }, mutations: { retry: false } } })
+}
+
+/** A render wrapper with its own `testQueryClient(queries)`, for components whose reads and writes go through queries. */
+export function queryWrapper(queries: DefaultOptions['queries'] = {}) {
+  const client = testQueryClient(queries)
   return ({ children }: { children: ReactNode }) => createElement(QueryClientProvider, { client }, children)
 }

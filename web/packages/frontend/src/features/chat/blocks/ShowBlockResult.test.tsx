@@ -3,7 +3,7 @@ import { resolve } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider } from '@tanstack/react-query'
 import type { ShowBlock } from '@maudecode/talaria-web-contracts'
 
 vi.mock('../../../api/endpoints', () => ({ fetchShowBlock: vi.fn() }))
@@ -11,6 +11,7 @@ vi.mock('../../../lib/clipboard', () => ({ copyWithToast: vi.fn() }))
 import * as api from '../../../api/endpoints'
 import { copyWithToast } from '../../../lib/clipboard'
 import { ShowBlockResult } from './ShowBlockResult'
+import { testQueryClient } from '../../../test/fixtures'
 
 /** The shared fixture both clients render (TAL-1968). */
 const fixture = JSON.parse(readFileSync(resolve(import.meta.dirname, '../../../../../../../contracts/fixtures/show.json'), 'utf8')) as Record<'chart' | 'chart_line' | 'html', ShowBlock> & { table: Extract<ShowBlock, { kind: 'table' }> }
@@ -19,7 +20,7 @@ afterEach(() => { cleanup(); vi.resetAllMocks() })
 
 async function mount(block: ShowBlock) {
   vi.mocked(api.fetchShowBlock).mockResolvedValue(block)
-  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><ShowBlockResult reference={{ block_id: block.block_id, kind: block.kind, title: block.title }} /></QueryClientProvider>)
+  render(<QueryClientProvider client={testQueryClient()}><ShowBlockResult reference={{ block_id: block.block_id, kind: block.kind, title: block.title }} /></QueryClientProvider>)
   const region = await screen.findByRole('region', { name: block.kind === 'file' && block.delivery ? 'Delivered' : 'Shown' })
   expect(region.querySelector(`[data-show-block="${block.block_id}"][data-kind="${block.kind}"]`)).not.toBeNull()
   return within(region)

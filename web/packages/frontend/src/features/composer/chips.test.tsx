@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryHistory, createRootRoute, createRoute, createRouter, Outlet, RouterProvider } from '@tanstack/react-router'
 
 // TAL-288: a plugin provider's group from the server catalog, listing a bare id another provider also lists.
@@ -79,6 +79,7 @@ import { Dialog } from '../../ui/Dialog'
 import { fetchExecutionModes, fetchModels, fetchProviderQuotas, fetchSettings, fetchToolsetsCatalog, saveSettings, setModelFavorite } from '../../api/endpoints'
 import { showErrorToast } from '../toast/errorToast'
 import { ApiError } from '../../schemas/common'
+import { testQueryClient } from '../../test/fixtures'
 
 // jsdom lays nothing out; the picker's scroller gets a height so the virtualized list renders its rows.
 const offsetHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetHeight')
@@ -86,7 +87,7 @@ beforeAll(() => { Object.defineProperty(HTMLElement.prototype, 'offsetHeight', {
 afterAll(() => { if (offsetHeight) Object.defineProperty(HTMLElement.prototype, 'offsetHeight', offsetHeight) })
 
 function renderChip(props: { model: string | null; optionId: string | null }, onChange = vi.fn()) {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const qc = testQueryClient()
   return render(<QueryClientProvider client={qc}><ModelChip {...props} onChange={onChange} /></QueryClientProvider>)
 }
 const picker = () => screen.findByRole('dialog', { name: 'Conversation model' })
@@ -116,7 +117,7 @@ describe('ModelChip', () => {
     ['the configured model, with its full name in the tooltip, when it answered', null, 'Claude Opus 4.7', 'Conversation model: Claude Opus 4.7'],
   ])('names %s (TAL-978)', async (_case, servedModel, label, title) => {
     catalog = COLON_CATALOG
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const qc = testQueryClient()
     render(<QueryClientProvider client={qc}><ModelChip model="claude-opus-4.7" optionId="claude-opus-4.7" servedModel={servedModel} onChange={vi.fn()} /></QueryClientProvider>)
     await waitFor(() => { expect(screen.getByRole('button')).toHaveAttribute('title', title); expect(screen.getByRole('button')).toHaveTextContent(label) })
     // The picker keeps the configured model ticked: it is what the next turn asks for.
@@ -294,7 +295,7 @@ describe('ModelChip', () => {
   // overflow panel's row share the policy.
   it.each([['footer chip', false], ['overflow row', true]])('a touch opening of the %s leaves search unfocused and the list in reach (TAL-1625)', async (_, row) => {
     catalog = COLON_CATALOG
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const qc = testQueryClient()
     render(<QueryClientProvider client={qc}><ModelChip model={null} optionId={null} row={row} onChange={vi.fn()} /></QueryClientProvider>)
     const user = userEvent.setup()
     await user.pointer({ keys: '[TouchA]', target: screen.getByRole('button') })
@@ -308,7 +309,7 @@ describe('ModelChip', () => {
 
   it('Escape after a touch opening closes only the picker inside a dialog and returns focus to the chip (TAL-1625)', async () => {
     catalog = COLON_CATALOG
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const qc = testQueryClient()
     render(<QueryClientProvider client={qc}><Dialog open onOpenChange={vi.fn()} title="Settings"><ModelChip model={null} optionId={null} onChange={vi.fn()} /></Dialog></QueryClientProvider>)
     const user = userEvent.setup()
     const trigger = within(screen.getByRole('dialog', { name: 'Settings' })).getByRole('button', { name: /Conversation model/ })
@@ -471,7 +472,7 @@ describe('ModelChip', () => {
 
 describe('ToolsetsChip (TAL-2096)', () => {
   const renderToolsets = (value: string[] | null, onChange = vi.fn()) => {
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const qc = testQueryClient()
     const view = render(<QueryClientProvider client={qc}><ToolsetsChip value={value} onChange={onChange} /></QueryClientProvider>)
     return { onChange, rerender: (next: string[] | null) => view.rerender(<QueryClientProvider client={qc}><ToolsetsChip value={next} onChange={onChange} /></QueryClientProvider>) }
   }
@@ -567,7 +568,7 @@ describe('ToolsetsChip (TAL-2096)', () => {
 
 describe('WorkspaceChip (TAL-303)', () => {
   const chip = async (props: { value: string; name?: string | null }) => {
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const qc = testQueryClient()
     render(<QueryClientProvider client={qc}><WorkspaceChip {...props} onChange={vi.fn()} /></QueryClientProvider>)
     // The chip enables once the registry has loaded.
     await waitFor(() => { expect(screen.getByRole('button')).toBeEnabled() })
@@ -591,7 +592,7 @@ describe('WorkspaceChip (TAL-303)', () => {
 it('shows an alert when the toolset catalog fails, and Retry loads it', async () => {
   const api = await import('../../api/endpoints')
   vi.mocked(api.fetchToolsetsCatalog).mockRejectedValueOnce(new Error('offline'))
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const qc = testQueryClient()
   render(<QueryClientProvider client={qc}><ToolsetsChip value={null} onChange={vi.fn()} /></QueryClientProvider>)
   await userEvent.click(screen.getByRole('button'))
   expect(await screen.findByRole('alert')).toHaveTextContent('Could not load toolsets.')
@@ -641,7 +642,7 @@ describe('ReasoningChip speed (TAL-1423)', () => {
 
 describe('ExecutionModeChip (TAL-1040)', () => {
   const renderMode = (props: Parameters<typeof ExecutionModeChip>[0]) => {
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const qc = testQueryClient()
     return render(<QueryClientProvider client={qc}><ExecutionModeChip {...props} /></QueryClientProvider>)
   }
 
@@ -701,7 +702,7 @@ describe('QuotaChip (TAL-2151, TAL-2513)', () => {
     catalog = PLUGIN_CATALOG
     vi.mocked(fetchSettings).mockResolvedValue({ quota_chip_window: 'most_constrained' })
     vi.mocked(fetchProviderQuotas).mockResolvedValue({ version: 1, computed_at: '2026-11-10T00:00:00Z', scope_id: 's', profile_id: 'default', active_provider: 'anthropic', requested_source_id: null, missing_source: false, sources: [], composer })
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const qc = testQueryClient()
     const root = createRootRoute({ component: () => <QueryClientProvider client={qc}><Outlet /></QueryClientProvider> })
     const chat = createRoute({ getParentRoute: () => root, path: '/session/$sessionId', component: () => <QuotaChip model="claude-sonnet-4-6" optionId="@fake-sub:claude-sonnet-4-6" row={row} /> })
     const provider = createRoute({ getParentRoute: () => root, path: '/settings/providers/$providerId', component: () => <p>provider page</p> })

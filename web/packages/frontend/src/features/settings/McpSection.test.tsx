@@ -5,7 +5,7 @@ import type { z } from 'zod'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider } from '@tanstack/react-query'
 
 // A stateful stand-in for the server: the PATCH flips config, and the next GET reports the server's new status.
 const enabled: Record<string, boolean> = { github: true }
@@ -22,9 +22,10 @@ import * as api from '../../api/endpoints'
 import { applyLocale } from '../../i18n/runtime'
 import { showToast } from '../toast/toast'
 import { McpSection } from './McpSection'
+import { testQueryClient } from '../../test/fixtures'
 
 function renderMcp() {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+  const qc = testQueryClient()
   render(<QueryClientProvider client={qc}><McpSection /></QueryClientProvider>)
 }
 

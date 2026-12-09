@@ -3,7 +3,7 @@ import { resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { notifyManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { notifyManager, type QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useSyncExternalStore, type ReactNode } from 'react'
 import { SessionsListSchema, type SessionRow } from '@maudecode/talaria-web-contracts'
 import { ApiError } from '../../schemas/common'
@@ -31,6 +31,7 @@ import { keys } from '../../api/queryKeys'
 import { groupSessionRows, relativeTime, SessionListItem, SessionListPanel } from './SessionListPanel'
 import { useSessionListStream } from './useSessionListStream'
 import { stubAnimate } from '../../test/animate'
+import { testQueryClient } from '../../test/fixtures'
 
 // Keep relative fixture timestamps on one local date, even just after midnight.
 const now = new Date().setHours(12, 0, 0, 0) / 1000
@@ -81,7 +82,7 @@ describe('sidebar list motion (TAL-1756)', () => {
   })
   afterEach(() => { motion.restore(); vi.restoreAllMocks(); vi.unstubAllGlobals(); notifyManager.setScheduler((callback) => setTimeout(callback, 0)) })
   const mount = async () => {
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+    const client = testQueryClient()
     render(<QueryClientProvider client={client}><SessionListPanel /></QueryClientProvider>)
     await screen.findByText('Other zebra')
     return client
@@ -230,7 +231,7 @@ describe('sidebar list motion (TAL-1756)', () => {
 
 describe('chat list settings (TAL-2153)', () => {
   const mount = async () => {
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const client = testQueryClient()
     // Settings are read before the panel mounts, so every row and menu renders with them.
     await client.query({ queryKey: keys.settings, queryFn: api.fetchSettings })
     render(<QueryClientProvider client={client}><SessionListPanel /></QueryClientProvider>)
@@ -261,7 +262,7 @@ describe('chat list settings (TAL-2153)', () => {
 })
 
 describe('SessionListPanel search (TAL-308, TAL-2184)', () => {
-  const mount = () => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><SessionListPanel /></QueryClientProvider>)
+  const mount = () => render(<QueryClientProvider client={testQueryClient()}><SessionListPanel /></QueryClientProvider>)
   const input = () => document.getElementById('sessionSearch') as HTMLInputElement
   const glass = () => screen.getByRole('button', { name: 'Search' })
   const isOpen = () => input().closest('.panel-search')!.hasAttribute('data-open')
@@ -339,7 +340,7 @@ describe('SessionListPanel search (TAL-308, TAL-2184)', () => {
   it('sends the selected project and source, then shows exactly the server result in its order', async () => {
     let answer: (value: unknown) => void = () => undefined
     vi.mocked(api.searchSessions).mockReturnValue(new Promise((resolve) => { answer = resolve }) as never)
-    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><SessionListPanel /></QueryClientProvider>)
+    render(<QueryClientProvider client={testQueryClient()}><SessionListPanel /></QueryClientProvider>)
     await pick('Proj')
     await userEvent.type(screen.getByRole('searchbox'), 'zebra')
     await waitFor(() => { expect(api.searchSessions).toHaveBeenLastCalledWith('zebra', { project_id: 'p1', sidebar_source: 'webui', include_archived: false }, 5, expect.any(AbortSignal)) })
@@ -354,7 +355,7 @@ describe('SessionListPanel search (TAL-308, TAL-2184)', () => {
 
   it('opens a content hit at its matched message and a title or metadata hit at the bottom (TAL-1922)', async () => {
     vi.mocked(api.searchSessions).mockResolvedValue({ sessions: [{ ...delta, match_type: 'content', match_preview: 'a zebra here', match_message_idx: 3, match_message_key: '3-user' }, { ...alpha, match_type: 'title' }, { ...other, match_type: 'metadata' }], sidebar_filtered: true, all_profiles: false, active_profile: 'default' })
-    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><SessionListPanel /></QueryClientProvider>)
+    render(<QueryClientProvider client={testQueryClient()}><SessionListPanel /></QueryClientProvider>)
     await userEvent.type(screen.getByRole('searchbox'), 'zebra')
     await waitFor(() => { expect(shown()).toEqual(['delta', 'alpha', 'other']) })
     const msg = (sid: string) => document.querySelector(`a[data-sid="${sid}"]`)?.getAttribute('data-msg')
@@ -376,7 +377,7 @@ describe('nested subagent rows (TAL-1151)', () => {
 
   it('renders the rows a parent lists in sidebar_children under it, for each tab and project the server lists', async () => {
     listTabs()
-    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><SessionListPanel /></QueryClientProvider>)
+    render(<QueryClientProvider client={testQueryClient()}><SessionListPanel /></QueryClientProvider>)
     await screen.findByText('Plan the release')
     expect(shown()).toEqual(['sub-orphan', 'web-parent', 'sub-web'])
     expect(nested()).toEqual(['sub-web'])
@@ -393,7 +394,7 @@ describe('nested subagent rows (TAL-1151)', () => {
   it('shows the server\'s source counts and takes an archived parent\'s nested rows off at once', async () => {
     listTabs()
     vi.mocked(api.archiveSession).mockReturnValue(new Promise(() => undefined) as never)
-    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><SessionListPanel /></QueryClientProvider>)
+    render(<QueryClientProvider client={testQueryClient()}><SessionListPanel /></QueryClientProvider>)
     await screen.findByText('Plan the release')
     await userEvent.click(screen.getByRole('button', { name: 'Archive' }))
     await waitFor(() => expect(api.archiveSession).toHaveBeenCalledWith('web-parent', true))
@@ -406,7 +407,7 @@ describe('nested subagent rows (TAL-1151)', () => {
   it('nests a search match only under a parent the server matched too', async () => {
     listTabs()
     vi.mocked(api.searchSessions).mockResolvedValue({ sessions: [{ ...child, match_type: 'title' }, { ...parent, match_type: 'title' }, { ...orphan, match_type: 'title' }], sidebar_filtered: true, all_profiles: false, active_profile: 'default' } as never)
-    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><SessionListPanel /></QueryClientProvider>)
+    render(<QueryClientProvider client={testQueryClient()}><SessionListPanel /></QueryClientProvider>)
     await screen.findByText('Plan the release')
     await userEvent.type(screen.getByRole('searchbox'), 'session')
     await waitFor(() => { expect(shown()).toEqual(['web-parent', 'sub-web', 'sub-orphan']) })
@@ -419,7 +420,7 @@ describe('source tabs read the server verdict (TAL-1863)', () => {
   const host = row('cli-host', 'CLI host', { is_cli_session: true, source_kind: 'cli', sidebar_source: 'cli', sort_ts: now - 200, sidebar_children: ['sub-nested'] })
   const nestedChild = row('sub-nested', 'Subagent Session', { ...subagent, sort_ts: now - 20, sidebar_parent_session_id: 'cli-host', sidebar_source: 'cli' })
   const orphanedChild = row('sub-orphaned', 'Subagent Session', { ...subagent, sort_ts: now - 10, sidebar_parent_session_id: null, sidebar_source: 'cli' })
-  const renderPanel = () => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><SessionListPanel /></QueryClientProvider>)
+  const renderPanel = () => render(<QueryClientProvider client={testQueryClient()}><SessionListPanel /></QueryClientProvider>)
 
   it('files a child of an unlisted CLI parent as a root in the CLI tab, with the count matching the rows', async () => {
     answer((params) => (params.sidebar_source === 'cli' ? [orphanedChild] : [other]), { webui_session_count: 1, cli_session_count: 1 })
@@ -450,7 +451,7 @@ describe('source tabs read the server verdict (TAL-1863)', () => {
 describe('sidebar search work (TAL-1390)', () => {
   it('debounces a burst into one request and aborts it when the next term settles', async () => {
     vi.mocked(api.searchSessions).mockReturnValue(new Promise(() => undefined))
-    const panel = render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><SessionListPanel /></QueryClientProvider>)
+    const panel = render(<QueryClientProvider client={testQueryClient()}><SessionListPanel /></QueryClientProvider>)
     await screen.findByText('Alpha zebra')
     vi.useFakeTimers()
     try {
@@ -477,7 +478,7 @@ describe('sidebar search work (TAL-1390)', () => {
     vi.mocked(api.searchSessions).mockImplementation((q) => q === 'zebra'
       ? Promise.resolve({ sessions: [{ ...delta, match_preview: 'server content preview', match_type: 'content' }], sidebar_filtered: true, all_profiles: false, active_profile: 'default' })
       : new Promise(() => undefined))
-    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><SessionListPanel /></QueryClientProvider>)
+    render(<QueryClientProvider client={testQueryClient()}><SessionListPanel /></QueryClientProvider>)
     await screen.findByText('Alpha zebra')
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'zebra' } })
     await waitFor(() => expect(shown()).toEqual(['delta']))
@@ -497,7 +498,7 @@ describe('sidebar search work (TAL-1390)', () => {
     vi.mocked(api.searchSessions).mockImplementation((q) => q === 'zebra'
       ? Promise.resolve({ sessions: [delta], sidebar_filtered: true, all_profiles: false, active_profile: 'default' })
       : q === 'alpha' ? pending : new Promise(() => undefined))
-    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><SessionListPanel /></QueryClientProvider>)
+    render(<QueryClientProvider client={testQueryClient()}><SessionListPanel /></QueryClientProvider>)
     await screen.findByText('Alpha zebra')
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'zebra' } })
     await waitFor(() => expect(shown()).toEqual(['delta']))
@@ -516,7 +517,7 @@ describe('sidebar search work (TAL-1390)', () => {
 
   it('drops retained matches when the project or source scope changes', async () => {
     vi.mocked(api.searchSessions).mockResolvedValueOnce({ sessions: [other], sidebar_filtered: true, all_profiles: false, active_profile: 'default' })
-    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><SessionListPanel /></QueryClientProvider>)
+    render(<QueryClientProvider client={testQueryClient()}><SessionListPanel /></QueryClientProvider>)
     await screen.findByText('Alpha zebra')
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'zebra' } })
     await waitFor(() => expect(shown()).toEqual(['other']))
@@ -530,7 +531,7 @@ describe('sidebar search work (TAL-1390)', () => {
   })
 
   it('does not render unchanged visible rows while typing', async () => {
-    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><SessionListPanel /></QueryClientProvider>)
+    render(<QueryClientProvider client={testQueryClient()}><SessionListPanel /></QueryClientProvider>)
     await screen.findAllByTitle('Proj')
     rowRender.mockClear()
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'a' } })
@@ -540,7 +541,7 @@ describe('sidebar search work (TAL-1390)', () => {
 })
 
 describe('SessionListPanel Agent storage notice (TAL-785)', () => {
-  const panel = () => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><SessionListPanel /></QueryClientProvider>)
+  const panel = () => render(<QueryClientProvider client={testQueryClient()}><SessionListPanel /></QueryClientProvider>)
 
   it('says damaged storage instead of an empty Agent history, with the server reason behind the help tip', async () => {
     vi.mocked(api.fetchSessions).mockResolvedValue({ sessions: [alpha], agent_storage: { state: 'corrupt', reason: 'state.db is damaged: database disk image is malformed.' } } as never)
@@ -657,7 +658,7 @@ describe('Scheduled and Webhook disclosures (TAL-1639)', () => {
   const recentCron = row('recent-cron', 'Recent cron', { source_kind: 'cron', sidebar_group: 'recent' })
   const listed = (sessions: SessionRow[], counts = { scheduled_session_count: 6, scheduled_sessions_truncated: true, webhook_session_count: 1, webhook_sessions_truncated: false }) =>
     vi.mocked(api.fetchSessions).mockResolvedValue({ sessions, ...counts } as never)
-  const panel = () => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><SessionListPanel /></QueryClientProvider>)
+  const panel = () => render(<QueryClientProvider client={testQueryClient()}><SessionListPanel /></QueryClientProvider>)
   // A collapsed group keeps its rows mounted but hidden.
   const visible = (scope = '') => [...document.querySelectorAll<HTMLElement>(`${scope} [data-sid]`)].filter((el) => el.closest<HTMLElement>('.session-date-body')?.style.display !== 'none').map((el) => el.dataset.sid)
 
@@ -717,7 +718,7 @@ describe('Scheduled and Webhook disclosures (TAL-1639)', () => {
 describe('session row renders (TAL-1211)', () => {
   it('renders only the changed row after a refetch changes one title', async () => {
     vi.mocked(api.fetchSessions).mockResolvedValue({ sessions: [alpha, delta, other] } as never)
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const qc = testQueryClient()
     const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider>
     // The authenticated layout owns the feed; the panel only renders its shared query cache.
     renderHook(useSessionListStream, { wrapper })
@@ -760,7 +761,7 @@ describe('optimistic session and project writes (TAL-1179)', () => {
     let answer!: (value: unknown) => void
     vi.mocked(api.fetchSessions).mockResolvedValue({ sessions: [alpha, other] } as never)
     vi.mocked(api.archiveSession).mockReturnValue(new Promise((resolve) => { answer = resolve }) as never)
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const qc = testQueryClient()
     render(<QueryClientProvider client={qc}><SessionListPanel /></QueryClientProvider>)
     await screen.findByText('Alpha zebra')
     await userEvent.click(screen.getAllByRole('button', { name: 'Archive' })[0]!)
@@ -778,7 +779,7 @@ describe('optimistic session and project writes (TAL-1179)', () => {
     let refuse!: (error: unknown) => void
     vi.mocked(api.fetchSessions).mockResolvedValue({ sessions: [alpha, other] } as never)
     vi.mocked(api.archiveSession).mockImplementation((id) => id === 'alpha' ? new Promise((_, reject) => { refuse = reject }) as never : new Promise(() => undefined) as never)
-    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><SessionListPanel /></QueryClientProvider>)
+    render(<QueryClientProvider client={testQueryClient()}><SessionListPanel /></QueryClientProvider>)
     await screen.findByText('Alpha zebra')
     const [first, second] = screen.getAllByRole('button', { name: 'Archive' })
     await userEvent.click(first!)
@@ -793,7 +794,7 @@ describe('optimistic session and project writes (TAL-1179)', () => {
     let answer!: (value: unknown) => void
     vi.spyOn(window, 'prompt').mockReturnValueOnce('Fresh project')
     vi.mocked(api.createProject).mockReturnValue(new Promise((resolve) => { answer = resolve }) as never)
-    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><SessionListPanel /></QueryClientProvider>)
+    render(<QueryClientProvider client={testQueryClient()}><SessionListPanel /></QueryClientProvider>)
     await screen.findByText('Alpha zebra')
     await userEvent.click(within(await openFilters()).getByRole('menuitem', { name: 'New project' }))
     await waitFor(() => expect(api.createProject).toHaveBeenCalledWith('Fresh project'))
@@ -809,7 +810,7 @@ describe('optimistic session and project writes (TAL-1179)', () => {
   it('removes the provisional project when creation is refused', async () => {
     vi.spyOn(window, 'prompt').mockReturnValueOnce('Taken')
     vi.mocked(api.createProject).mockRejectedValue(new ApiError({ kind: 'http', status: 400, path: '/x', message: 'Name taken' }))
-    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><SessionListPanel /></QueryClientProvider>)
+    render(<QueryClientProvider client={testQueryClient()}><SessionListPanel /></QueryClientProvider>)
     await screen.findByText('Alpha zebra')
     await userEvent.click(within(await openFilters()).getByRole('menuitem', { name: 'New project' }))
     await waitFor(() => expect(toast).toHaveBeenCalledWith('Name taken', 4000, 'error'))
@@ -819,7 +820,7 @@ describe('optimistic session and project writes (TAL-1179)', () => {
 })
 
 describe('Chats filter menu (TAL-1869)', () => {
-  const panel = () => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><SessionListPanel /></QueryClientProvider>)
+  const panel = () => render(<QueryClientProvider client={testQueryClient()}><SessionListPanel /></QueryClientProvider>)
   const detail = () => document.querySelector('[data-chats-detail]')
 
   it('replaces the tabs and chips with one trigger whose label and heading detail follow the filters', async () => {
@@ -871,7 +872,7 @@ describe('select mode (TAL-606)', () => {
     const many = Array.from({ length: 201 }, (_, i) => row(`s${i}`, `Chat ${i}`))
     answer(() => many, { webui_session_count: many.length, cli_session_count: 0 })
     vi.mocked(api.bulkSessions).mockReset().mockImplementation((_action, ids) => Promise.resolve({ results: ids.map((session_id) => ({ session_id, ok: true })) }))
-    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><SessionListPanel /></QueryClientProvider>)
+    render(<QueryClientProvider client={testQueryClient()}><SessionListPanel /></QueryClientProvider>)
     await screen.findByText('Chat 200')
     await userEvent.click(within(await openFilters()).getByRole('menuitem', { name: 'Select' }))
     await userEvent.click(screen.getByRole('button', { name: 'Select all' }))
@@ -885,7 +886,7 @@ describe('select mode (TAL-606)', () => {
   it('applies a bulk result only to the ids it sent, in the select session that sent them', async () => {
     const held: ((value: never) => void)[] = []
     vi.mocked(api.bulkSessions).mockReset().mockImplementation(() => new Promise((resolve) => { held.push(resolve) }))
-    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><SessionListPanel /></QueryClientProvider>)
+    render(<QueryClientProvider client={testQueryClient()}><SessionListPanel /></QueryClientProvider>)
     await screen.findByText('Other zebra')
     const enter = async () => { await userEvent.click(within(await openFilters()).getByRole('menuitem', { name: 'Select' })) }
     const box = (name: RegExp) => screen.getByRole('checkbox', { name })

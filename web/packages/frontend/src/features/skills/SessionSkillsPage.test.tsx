@@ -1,6 +1,6 @@
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { type QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { SessionSkillsSchema } from '@maudecode/talaria-web-contracts'
 import fixture from '../../../../../../contracts/fixtures/session-skills.json'
@@ -9,6 +9,7 @@ vi.mock('../../api/endpoints', () => ({ fetchSessionSkills: vi.fn(), fetchSkillC
 import * as api from '../../api/endpoints'
 import { keys } from '../../api/queryKeys'
 import { SessionSkillsPage } from './SessionSkillsPage'
+import { testQueryClient } from '../../test/fixtures'
 
 const used = SessionSkillsSchema.parse(fixture.used)
 let client: QueryClient
@@ -18,7 +19,7 @@ function Page({ sessionId = used.session_id, active = true }: { sessionId?: stri
 }
 
 beforeEach(() => {
-  client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  client = testQueryClient()
   vi.mocked(api.fetchSessionSkills).mockReset().mockResolvedValue(used)
   vi.mocked(api.fetchSkillContent).mockReset().mockImplementation((name) => Promise.resolve({ success: true, name, content: `# ${name} body`, linked_files: {} }))
 })
