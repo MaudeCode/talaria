@@ -13,7 +13,8 @@ test('recovery holds label cached quotas and the configured model truthfully', a
   let held = false
   await routeProviders(page, () => ({
     availability: held ? quotas.availability : undefined,
-    active_provider: 'anthropic', providers: [{ id: 'anthropic', display_name: 'Anthropic', has_key: true, configured: true, is_oauth: true, models: [], models_total: 0 }],
+    active_provider: 'anthropic', providers: [{ id: 'anthropic', display_name: 'Anthropic', has_key: true, configured: true, is_oauth: true, setup: 'cli', models: [], models_total: 0 }],
+    groups: [{ id: 'configured', provider_ids: ['anthropic'] }],
   }))
   await page.route('**/api/provider/quotas**', (route) => route.fulfill({ json: held ? quotas : { ...quotas, availability: undefined, sources: [] } }))
   await page.route('**/api/models', (route) => route.fulfill({ json: held ? models : { ...models, availability: undefined, groups: models.groups.map((g) => ({ ...g, availability: undefined })) } }))

@@ -58,7 +58,7 @@ test('native model allowance and quota views', async ({ page }, info) => {
   expect(await textIsUnclipped(included, '0.4× vs Hermes Base')).toBe(true)
   expect(await textIsUnclipped(page.getByRole('option', { name: 'Large model with a long catalog name (via Nous) · Large · Allowance exhausted', exact: true }), 'Allowance exhausted')).toBe(true)
   await page.keyboard.press('Escape')
-  await routeProviders(page, () => ({ active_provider: 'nous', providers: [{ id: 'nous', display_name: 'Nous', configured: true, has_key: true }] }))
+  await routeProviders(page, () => ({ active_provider: 'nous', providers: [{ id: 'nous', display_name: 'Nous', configured: true, has_key: true, setup: 'oauth' }], groups: [{ id: 'configured', provider_ids: ['nous'] }] }))
   let quotaPhase = 'fresh'
   await page.route('**/api/provider/quotas*', (route) => route.fulfill({ json: {
     version: 1, computed_at: '2026-01-01T00:00:00Z', scope_id: 'test-scope', profile_id: 'default', active_provider: 'nous', requested_source_id: null, missing_source: false,

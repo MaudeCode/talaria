@@ -1,6 +1,5 @@
 import { expect, sseFrame, test } from './fixtures'
-import { hydrateAnchorActivityScenes, withTurnIds } from '../../server/dist/sessions/anchor.js'
-import { redactSessionData } from '../../server/dist/redact.js'
+import { answeredTurns } from '../src/test/fixtures'
 
 test.use({ serviceWorkers: 'block' })
 
@@ -21,7 +20,7 @@ for (const shown of [true, false]) {
     await page.route('**/api/session?**', (route) => {
       const sid = new URL(route.request().url()).searchParams.get('session_id')
       if (sid === live) return route.fulfill({ json: { session: { session_id: live, title: 'Live', messages: [messages[0]], active_stream_id: `${live}-run`, is_streaming: true } } })
-      return route.fulfill({ json: { session: { session_id: sid, title: 'Release notes', messages: redactSessionData({ messages: hydrateAnchorActivityScenes(withTurnIds(messages), {}) }, true).messages } } })
+      return route.fulfill({ json: { session: { session_id: sid, title: 'Release notes', messages: answeredTurns(messages) } } })
     })
     await page.route('**/api/chat/stream/status?**', (route) => route.fulfill({ json: { active: true, blocking_stream_id: null, stream_id: `${live}-run`, replay_available: false } }))
     const stream = await liveStream(page, { open: () => 'event: hello\ndata: {}\n\n' })

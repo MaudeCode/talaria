@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import type { Page } from '@playwright/test'
 import { expect, settle, test } from './fixtures'
-import { updatesCheckView } from '../../server/dist/tools/updates.js'
+import { behindTarget, updateTarget, upToDateTarget } from '../src/test/fixtures'
 
 /** Each apply opens the Updating dialog; with no server record to follow it shows the server's answer. */
 async function closeUpdating(page: Page, name: string, text: string) {
@@ -21,9 +21,9 @@ test('automatic updates retain the selected channel and can apply a Stable npm u
     if (route.request().method() === 'POST') settings = { ...settings, ...route.request().postDataJSON() as Partial<typeof settings> }
     return route.fulfill({ json: settings })
   })
-  await page.route('**/api/updates/check', (route) => route.fulfill({ json: updatesCheckView({
-    webui: { behind: applied ? 0 : 1, install_kind: 'npm', no_git: true, manual_update: false }, agent: { behind: 0 },
-  }) }))
+  await page.route('**/api/updates/check', (route) => route.fulfill({ json: {
+    webui: applied ? upToDateTarget({ install_kind: 'npm', no_git: true, manual_update: false }) : behindTarget(1, { install_kind: 'npm', no_git: true, manual_update: false }), agent: upToDateTarget(),
+  } }))
   await page.route('**/api/updates/apply', (route) => {
     expect(route.request().postDataJSON()).toEqual({ target: 'webui', channel: 'stable', tab_id: expect.any(String) })
     applied = true
@@ -51,9 +51,9 @@ for (const initialWebBehind of [0, 1]) {
     let webBehind = initialWebBehind
     let agentBehind = 1
     const targets: string[] = []
-    await page.route('**/api/updates/check', (route) => route.fulfill({ json: updatesCheckView({
-      cached: false, webui: { behind: webBehind }, agent: { behind: agentBehind },
-    }) }))
+    await page.route('**/api/updates/check', (route) => route.fulfill({ json: {
+      cached: false, webui: webBehind ? behindTarget(webBehind) : upToDateTarget(), agent: agentBehind ? behindTarget(agentBehind, { figure_tone: 'warning' }) : upToDateTarget(),
+    } }))
     await page.route('**/api/updates/apply', (route) => {
       const body = route.request().postDataJSON() as { target: string; channel?: string }
       expect(body).toEqual(body.target === 'webui' ? { target: 'webui', channel: 'stable', tab_id: expect.any(String) } : { target: 'agent', agent_channel: 'stable', tab_id: expect.any(String) })
@@ -82,9 +82,9 @@ for (const initialWebBehind of [0, 1]) {
 test('Web updates: finish an incomplete release at the current source', async ({ page }, testInfo) => {
   let repair = true
   let applied = 0
-  await page.route('**/api/updates/check', (route) => route.fulfill({ json: updatesCheckView({
-    cached: false, webui: { behind: 0, metadata_repair: repair, current_sha: 'a'.repeat(40), latest_sha: 'a'.repeat(40) }, agent: { behind: 0 },
-  }) }))
+  await page.route('**/api/updates/check', (route) => route.fulfill({ json: {
+    cached: false, webui: updateTarget(repair ? 'finish' : 'up_to_date', repair ? 'available' : 'up_to_date', { behind: 0, can_apply: repair, metadata_repair: repair, current_sha: 'a'.repeat(40), latest_sha: 'a'.repeat(40) }), agent: upToDateTarget(),
+  } }))
   await page.route('**/api/updates/apply', (route) => {
     expect(route.request().method()).toBe('POST')
     expect(route.request().postDataJSON()).toEqual({ target: 'webui', channel: 'stable', tab_id: expect.any(String) })
@@ -115,10 +115,10 @@ test('Experimental uses the existing check and update buttons', async ({ page },
     }
     return route.fulfill({ json: { update_channel: channel, update_channels: ['stable', 'nightly', 'experimental'], check_for_updates: true, ignore_agent_updates: true } })
   })
-  await page.route('**/api/updates/check', (route) => route.fulfill({ json: updatesCheckView({
-    channel, cached: false, webui: { channel, branch: 'origin/main', release_based: false, behind,
-      current_sha: 'a'.repeat(40), latest_sha: 'b'.repeat(40) }, agent: { name: 'agent', behind: 0, ignored: true },
-  }) }))
+  await page.route('**/api/updates/check', (route) => route.fulfill({ json: {
+    channel, cached: false, webui: behind ? behindTarget(behind, { channel, branch: 'origin/main', release_based: false, current_sha: 'a'.repeat(40), latest_sha: 'b'.repeat(40) }) : upToDateTarget({ channel, branch: 'origin/main', release_based: false, current_sha: 'a'.repeat(40), latest_sha: 'b'.repeat(40) }),
+    agent: updateTarget('off', 'off', { name: 'agent', behind: 0, ignored: true }),
+  } }))
   await page.route('**/api/updates/apply', (route) => {
     expect(route.request().postDataJSON()).toEqual({ target: 'webui', channel: 'experimental', tab_id: expect.any(String) })
     applied += 1
@@ -148,9 +148,10 @@ test('ignoring Agent updates shows the server status and removes the Agent actio
     if (route.request().method() === 'POST') settings = { ...settings, ...route.request().postDataJSON() as Partial<typeof settings> }
     return route.fulfill({ json: settings })
   })
-  await page.route('**/api/updates/check', (route) => route.fulfill({ json: updatesCheckView({
-    cached: true, webui: { behind: 0 }, agent: settings.ignore_agent_updates ? { name: 'agent', behind: 0, ignored: true } : { behind: 2, release_based: true, current_version: 'abcdef012345', latest_version: 'v2026.10.1' },
-  }) }))
+  await page.route('**/api/updates/check', (route) => route.fulfill({ json: {
+    cached: true, webui: upToDateTarget(),
+    agent: settings.ignore_agent_updates ? updateTarget('off', 'off', { name: 'agent', behind: 0, ignored: true }) : updateTarget('release_ready', 'available', { behind: 2, release_based: true, current_version: 'abcdef012345', latest_version: 'v2026.10.1', can_apply: true, installed_unverified: true, target_version: 'v2026.10.1', summary_available: true, figure_tone: 'warning' }),
+  } }))
   await page.goto('/settings/system')
   await settle(page)
   const agent = page.getByRole('region', { name: 'Hermes Agent', exact: true })
@@ -169,7 +170,7 @@ test('ignoring Agent updates shows the server status and removes the Agent actio
 })
 
 test('Web updates: a failed check offers the manual install link', async ({ page }, testInfo) => {
-  await page.route('**/api/updates/check', (route) => route.fulfill({ json: updatesCheckView({ cached: false, webui: { behind: null, manual_update: true, error: 'Synthetic release access unavailable' }, agent: { behind: 0 } }) }))
+  await page.route('**/api/updates/check', (route) => route.fulfill({ json: { cached: false, webui: updateTarget('check_failed', 'check_failed', { behind: null, manual_update: true, manual_link: true, error: 'Synthetic release access unavailable' }), agent: upToDateTarget() } }))
   await page.goto('/settings/system')
   await settle(page)
   await expect(page.getByText('Talaria Web update check failed', { exact: true })).toBeVisible()
@@ -182,10 +183,10 @@ test('Web updates: a failed check offers the manual install link', async ({ page
 
 test('Summarize with AI opens a dialog with the server summary of one pending update (TAL-759)', async ({ page }, testInfo) => {
   const summaries: unknown[] = []
-  await page.route('**/api/updates/check', (route) => route.fulfill({ json: updatesCheckView({
-    cached: true, webui: { behind: 0 },
-    agent: { behind: 3, release_based: true, current_version: 'v2026.9.24', latest_version: 'v0.21.7', current_sha: 'a'.repeat(40), latest_sha: 'b'.repeat(40) },
-  }) }))
+  await page.route('**/api/updates/check', (route) => route.fulfill({ json: {
+    cached: true, webui: upToDateTarget(),
+    agent: updateTarget('release_ready', 'available', { behind: 3, release_based: true, current_version: 'v2026.9.24', latest_version: 'v0.21.7', current_sha: 'a'.repeat(40), latest_sha: 'b'.repeat(40), can_apply: true, target_version: 'v0.21.7', summary_available: true, figure_tone: 'warning' }),
+  } }))
   await page.route('**/api/updates/summary', (route) => {
     summaries.push(route.request().postDataJSON())
     return route.fulfill({ json: { ok: true, target: 'agent', current_version: 'v2026.9.24', target_version: 'v0.21.7', summary: '', generated_by: 'llm', source: 'release_notes', cached: false, summary_sections: [
@@ -219,8 +220,8 @@ test('Summarize with AI opens a dialog with the server summary of one pending up
 })
 
 test('older Stable releases fold behind one node and install by version (TAL-946)', async ({ page }, testInfo) => {
-  // The shared fixture is the server's own view (its server test re-derives it with updatesCheckView).
-  const fixture = updatesCheckView(JSON.parse(readFileSync(new URL('../../../../contracts/fixtures/updates-check.json', import.meta.url), 'utf8')) as Record<string, unknown>)
+  // The shared fixture is the server's own view: its server test proves updatesCheckView returns it unchanged.
+  const fixture = JSON.parse(readFileSync(new URL('../../../../contracts/fixtures/updates-check.json', import.meta.url), 'utf8')) as Record<string, unknown>
   const applied: unknown[] = []
   await page.route('**/api/updates/check', (route) => route.fulfill({ json: fixture }))
   await page.route('**/api/updates/apply', (route) => {
@@ -270,9 +271,9 @@ test('older Stable releases fold behind one node and install by version (TAL-946
 
 test('a Web update blocked by running chats offers Update anyway, and Cancel sends nothing (TAL-1629)', async ({ page }, testInfo) => {
   const bodies: Record<string, unknown>[] = []
-  await page.route('**/api/updates/check', (route) => route.fulfill({ json: updatesCheckView({
-    webui: { behind: bodies.length > 2 ? 0 : 1, install_kind: 'npm', no_git: true, manual_update: false }, agent: { behind: 0 },
-  }) }))
+  await page.route('**/api/updates/check', (route) => route.fulfill({ json: {
+    webui: bodies.length > 2 ? upToDateTarget({ install_kind: 'npm', no_git: true, manual_update: false }) : behindTarget(1, { install_kind: 'npm', no_git: true, manual_update: false }), agent: upToDateTarget(),
+  } }))
   await page.route('**/api/updates/apply', (route) => {
     const body = route.request().postDataJSON() as Record<string, unknown>
     bodies.push(body)
@@ -297,7 +298,7 @@ test('a Web update blocked by running chats offers Update anyway, and Cancel sen
 })
 
 test('a Web update that drops the installed Agent names the range, offers the newest supported version and confirms with the server message (TAL-2836)', async ({ page }, testInfo) => {
-  // The shared fixture is the server's own view (its server test re-derives it with updatesCheckView).
+  // The shared fixture is the server's own view: its server test proves updatesCheckView returns it unchanged.
   const fixture = JSON.parse(readFileSync(new URL('../../../../contracts/fixtures/web-update-agent-boundary.json', import.meta.url), 'utf8')) as Record<string, unknown>
   const message = 'Talaria Web 1.19.0 needs Hermes Agent v0.23.4–v0.23.6, and this server runs Hermes Agent v0.23.1. Update the Agent first, or update anyway.'
   const bodies: Record<string, unknown>[] = []

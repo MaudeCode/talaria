@@ -1,7 +1,6 @@
 import type { Locator, Page } from '@playwright/test'
 import { expect, hideClipboardApi, test } from './fixtures'
-import { hydrateAnchorActivityScenes, withTurnIds } from '../../server/dist/sessions/anchor.js'
-import { redactSessionData } from '../../server/dist/redact.js'
+import { answeredTurns } from '../src/test/fixtures'
 
 // talaria.test resolves here but is not localhost, so the browser treats it as http://<lan-ip>: a real insecure origin.
 test.use({ serviceWorkers: 'block', launchOptions: { args: ['--host-resolver-rules=MAP talaria.test 127.0.0.1'] } })
@@ -13,7 +12,7 @@ const CODE = 'print("copied over plain HTTP")'
 async function openAnswer(page: Page, url: string, content: string): Promise<Locator> {
   const messages = [{ role: 'user', id: 1, content: 'Show it' }, { role: 'assistant', id: 2, content }]
   await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: {
-    session_id: 'streamdown-copy', title: 'Show it', messages: redactSessionData({ messages: hydrateAnchorActivityScenes(withTurnIds(messages), {}) }, true).messages,
+    session_id: 'streamdown-copy', title: 'Show it', messages: answeredTurns(messages),
   } } }))
   await page.goto(`${url}/session/streamdown-copy`)
   return page.locator('[data-final-answer="1"]')

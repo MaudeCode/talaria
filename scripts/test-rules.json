@@ -451,6 +451,25 @@
       ],
       "message": "test-audit junk pattern: a spec carries no branch that only a one-off evidence run takes; take PR screenshots from the demo tour or an uncommitted local run (docs/testing.md)"
     },
+    "e2e-server-projection": {
+      "paths": [
+        "web/packages/frontend/e2e/"
+      ],
+      "patterns": [
+        "^(?!import\\s+type\\b).*?(?:\\bfrom\\s+|\\bimport\\s*\\(\\s*)['\"](?:\\.\\./)+server/dist/([\\w/.-]+?)\\.js['\"]"
+      ],
+      "ignoreValues": [
+        "projects",
+        "sessions/session",
+        "sessions/storage/json-documents",
+        "sidecar/fake",
+        "test/env-file",
+        "test/group-fixture",
+        "test/harness",
+        "test/office-fixtures"
+      ],
+      "message": "test-audit junk pattern: a browser test feeds the page a literal or a contract fixture its server test pins, never a response computed by server code; from server/dist load only the harness, the fake sidecar and real-server seeding (docs/testing.md)"
+    },
     "ready-fresh-page-capture": {
       "paths": [
         "web/packages/"

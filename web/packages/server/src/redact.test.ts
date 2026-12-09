@@ -926,6 +926,13 @@ describe('deferred tool bridges after reload (TAL-2316)', () => {
 })
 
 describe('redactSessionData', () => {
+  it('serves each worklog browser transcript exactly as the contract fixture records it', () => {
+    const fixture = JSON.parse(readFileSync(join(import.meta.dirname, '../../../../contracts/fixtures/worklog-sessions.json'), 'utf8')) as Record<string, { stored: Record<string, unknown>[]; messages: unknown[] }>
+    for (const [name, { stored, messages }] of Object.entries(fixture)) {
+      expect(redactSessionData({ messages: hydrateAnchorActivityScenes(withTurnIds(stored), {}) }, true).messages, name).toEqual(messages)
+    }
+  })
+
   it('keeps a phone number only in assistant reply text for a profile that opts in, never a key beside it (TAL-2651)', () => {
     // Synthetic: a reserved-for-fiction +1 555-01xx number and a GitHub-shaped key that was never issued.
     const phone = '+15550100123'

@@ -8,10 +8,11 @@ const URL = 'http://127.0.0.1:9/v1'
 const entry = { id: 'synthetic-local-model', label: 'Synthetic Local Model', provider_id: 'lmstudio' }
 
 test('adds a self-hosted provider, refreshes its models, and picks its model', async ({ page }, testInfo) => {
-  let lmstudio: Record<string, unknown> = { id: 'lmstudio', display_name: 'LM Studio', has_key: false, configured: false, configurable: true, is_self_hosted: true, key_source: 'none', key_source_kind: null, base_url: null, models: [], models_total: 0 }
+  let lmstudio: Record<string, unknown> & { id: string; setup: 'self_hosted' } = { id: 'lmstudio', display_name: 'LM Studio', has_key: false, configured: false, configurable: true, is_self_hosted: true, setup: 'self_hosted', key_source: 'none', key_source_kind: null, base_url: null, models: [], models_total: 0 }
   let active = 'anthropic'
-  const anthropic = { id: 'anthropic', display_name: 'Anthropic', has_key: true, configured: true, key_source: 'env_file', key_source_kind: 'env', models: [], models_total: 0 }
-  await routeProviders(page, () => ({ active_provider: active, providers: (active === 'lmstudio' ? [lmstudio, anthropic] : [anthropic, lmstudio]).map((p) => ({ ...p, is_active: p.id === active })) }))
+  const anthropic = { id: 'anthropic', display_name: 'Anthropic', has_key: true, configured: true, setup: 'key' as const, key_source: 'env_file', key_source_kind: 'env' as const, models: [], models_total: 0 }
+  await routeProviders(page, () => ({ active_provider: active, providers: (active === 'lmstudio' ? [lmstudio, anthropic] : [anthropic, lmstudio]).map((p) => ({ ...p, is_active: p.id === active })),
+    groups: active === 'lmstudio' ? [{ id: 'configured', provider_ids: ['lmstudio', 'anthropic'] }] : [{ id: 'configured', provider_ids: ['anthropic'] }, { id: 'available', provider_ids: ['lmstudio'] }] }))
   await page.route('**/api/providers/self-hosted', (route) => {
     lmstudio = { ...lmstudio, configured: true, base_url: URL, models: [entry], models_total: 1 }
     active = 'lmstudio'

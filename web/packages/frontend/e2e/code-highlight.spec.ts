@@ -4,9 +4,8 @@ import type { GatewaySnapshot } from '@maudecode/talaria-web-contracts'
 import { bootTestServer } from '../../server/dist/test/harness.js'
 import { FakeSidecar } from '../../server/dist/sidecar/fake.js'
 import type { StreamFrame } from '../../server/dist/sidecar/client.js'
-import { hydrateAnchorActivityScenes, withTurnIds } from '../../server/dist/sessions/anchor.js'
-import { redactSessionData } from '../../server/dist/redact.js'
 import { expect, test } from './fixtures'
+import { answeredTurns } from '../src/test/fixtures'
 import { openStateDb } from './server'
 
 test.use({ serviceWorkers: 'block' })
@@ -23,7 +22,7 @@ async function openFences(page: Page) {
     { role: 'assistant', id: 2, content: `\`\`\`ts\n${CODE}\n\`\`\`\n\n\`\`\`python\nprint("hi")\n\`\`\`\n\n\`\`\`json\n{"answer": 42}\n\`\`\`\n\n\`\`\`\nplain fence\nsecond line\n\`\`\`` },
   ]
   await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: {
-    session_id: 'code-highlight', title: 'Show some code', messages: redactSessionData({ messages: hydrateAnchorActivityScenes(withTurnIds(messages), {}) }, true).messages,
+    session_id: 'code-highlight', title: 'Show some code', messages: answeredTurns(messages),
   } } }))
   await page.goto('/session/code-highlight')
 }

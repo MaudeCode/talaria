@@ -1,6 +1,5 @@
 import { expect, test } from './fixtures'
-import { hydrateAnchorActivityScenes, withTurnIds } from '../../server/dist/sessions/anchor.js'
-import { redactSessionData } from '../../server/dist/redact.js'
+import { answeredTurns } from '../src/test/fixtures'
 
 test.use({ serviceWorkers: 'block' })
 
@@ -16,7 +15,7 @@ for (const shown of [true, false]) {
       { role: 'assistant', id: 4, content: 'The setting is off by default.', _turnDuration: 2.1, _usedModel: 'test-model', _turnUsage: { input_tokens: 820, output_tokens: 44, cache_read_tokens: 0, cache_write_tokens: 0, estimated_cost: null, cache_hit_percent: null } },
     ]
     await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: {
-      session_id: 'turn-usage', title: 'Release notes', messages: redactSessionData({ messages: hydrateAnchorActivityScenes(withTurnIds(messages), {}) }, true).messages,
+      session_id: 'turn-usage', title: 'Release notes', messages: answeredTurns(messages),
     } } }))
     await page.goto('/session/turn-usage')
     await expect(page.locator('[data-final-answer="1"]').last()).toContainText('The setting is off by default.')
