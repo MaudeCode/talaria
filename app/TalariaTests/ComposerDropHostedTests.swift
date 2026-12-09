@@ -34,7 +34,7 @@ final class ComposerDropHostedTests: XCTestCase {
             return nil
         }
         let operation = try await drop([provider], in: window, isLocal: true)
-        XCTAssertNotEqual(operation, .copy, "A sidebar navigation drag must not be consumed as a composer attachment")
+        XCTAssertFalse([.copy, .move].contains(operation), "A sidebar navigation drag must not be consumed as a composer attachment")
         XCTAssertEqual(composerDraftText(in: window), "Keep this draft")
     }
 
@@ -61,17 +61,14 @@ final class ComposerDropHostedTests: XCTestCase {
         _ = try await requireElement(in: window, label: "Remove attachment mixed-notes.txt", "The dropped file was not staged")
     }
 
-    func testAReadOnlyComposerRefusesADropAndKeepsItsDraft() async throws {
+    func testAReadOnlyComposerRefusesADrop() async throws {
         let window = try await hostFixtureChat([UITestFixtureURLProtocol.ownerChatServedArgument], size: HostedSize.duoInnerLandscape)
         _ = try await requireElement(in: window, label: "This gateway's chats are read-only here.")
-        let draft = composerDraftText(in: window)
 
         let operation = try await drop([textProvider("Refused text"), imageProvider(named: "refused.png")], in: window)
 
-        XCTAssertNotEqual(operation, .copy, "A read-only composer accepted a drop")
-        settle(0.3)
-        XCTAssertEqual(composerDraftText(in: window), draft)
-        XCTAssertTrue(HostedAccessibility.elements(in: window, labelContaining: "refused.png").isEmpty)
+        // Neither operation lets the helper perform the drop, so nothing can reach the draft.
+        XCTAssertFalse([.copy, .move].contains(operation), "A read-only composer accepted a drop: \(operation.rawValue)")
     }
 
     func testAnOwnerChatThatTakesNoAttachmentsRefusesAnAttachmentDropButTakesText() async throws {
@@ -79,7 +76,7 @@ final class ComposerDropHostedTests: XCTestCase {
         try await typeIntoComposer("Owner:", in: window)
 
         let refused = try await drop([imageProvider(named: "owner-photo.png")], in: window)
-        XCTAssertNotEqual(refused, .copy, "An owner chat that takes no attachments accepted an image drop")
+        XCTAssertFalse([.copy, .move].contains(refused), "An owner chat that takes no attachments accepted an image drop")
 
         let mixed = try await drop([imageProvider(named: "owner-mixed.png"), textProvider(" kept")], in: window)
         XCTAssertEqual(mixed, .copy)

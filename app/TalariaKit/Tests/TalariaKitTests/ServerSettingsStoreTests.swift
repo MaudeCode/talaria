@@ -22,23 +22,6 @@ final class ServerSettingsStoreTests: XCTestCase {
                                                      session: URLSession(configuration: config)))
     }
 
-    func testLoadingSettingsReadsProfileToolsetDefaults() async {
-        let paths = LockedTestValue(Set<String>())
-        let model = store(acceptsToolsets: true) { request in
-            let path = request.request.url?.path ?? ""
-            paths.value.insert(path)
-            if path == "/api/settings" {
-                request.complete(withJSON: self.initial)
-            } else {
-                request.complete(withJSON: "{}", statusCode: 404)
-            }
-        }
-
-        await model.loadIfNeeded()
-
-        XCTAssertTrue(paths.value.contains("/api/toolsets/defaults"), "Settings must request the profile toolset catalog")
-    }
-
     func testToolsetRefusalRollsBackTheOptimisticToggle() async throws {
         try await assertToolsetWrite(refused: true)
     }

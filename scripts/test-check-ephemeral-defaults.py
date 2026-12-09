@@ -17,24 +17,29 @@ class EphemeralDefaultsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="talaria-ephemeral-") as temporary:
             root = Path(temporary)
             for name, text in files.items():
-                path = root / ephemeral.TESTS / "TalariaKitTests" / name
+                path = root / name
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(text)
             return ephemeral.violations(root)
 
     def test_a_direct_suite_fails(self):
         # The app-group call after it must not excuse the one-line call before it.
-        found = self.check({"StoreTests.swift": """
+        found = self.check({"app/TalariaKit/Tests/TalariaKitTests/StoreTests.swift": """
 let defaults = try XCTUnwrap(UserDefaults(suiteName: "StoreTests.\\(UUID())"))
 let other = UserDefaults(suiteName: ProviderQuotaWidgetSnapshotStore.appGroupIdentifier)
 """})
         self.assertEqual(len(found), 1)
         self.assertTrue(found[0].startswith("app/TalariaKit/Tests/TalariaKitTests/StoreTests.swift:2:"), found)
 
+    def test_a_hosted_suite_fails(self):
+        found = self.check({"app/TalariaTests/AppLockHostedTests.swift": 'let defaults = UserDefaults(suiteName: "AppLockHostedTests")!\n'})
+        self.assertEqual(len(found), 1)
+        self.assertTrue(found[0].startswith("app/TalariaTests/AppLockHostedTests.swift:1:"), found)
+
     def test_the_helper_and_app_group_suites_pass(self):
         self.assertEqual(self.check({
-            "Support/EphemeralDefaults.swift": 'let defaults = UserDefaults(suiteName: suite)!\n',
-            "WidgetTests.swift": 'let shared = UserDefaults(\n    suiteName: TalariaShareDraft.appGroupIdentifier\n)\n',
+            "app/TalariaKit/Tests/TalariaKitTests/Support/EphemeralDefaults.swift": 'let defaults = UserDefaults(suiteName: suite)!\n',
+            "app/TalariaTests/WidgetTests.swift": 'let shared = UserDefaults(\n    suiteName: TalariaShareDraft.appGroupIdentifier\n)\n',
         }), [])
 
 

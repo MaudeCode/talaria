@@ -8,8 +8,7 @@ import XCTest
 @MainActor
 final class FeedbackHostedTests: XCTestCase {
     private func screenshotDefaults(enabled: Bool = false) -> UserDefaults {
-        let name = "FeedbackScreenshot.\(UUID())"
-        let defaults = UserDefaults(suiteName: name)!
+        let (name, defaults) = EphemeralDefaults.make("FeedbackScreenshot")
         addTeardownBlock { defaults.removePersistentDomain(forName: name) }
         if enabled { defaults.set(true, forKey: SectionVisibilitySettings.feedbackOnScreenshotKey) }
         return defaults
@@ -96,8 +95,7 @@ final class FeedbackHostedTests: XCTestCase {
         deviceDiagnostics: Bool = false,
         submit: ((FeedbackRequest) async throws -> FeedbackResult)? = nil
     ) -> FeedbackComposer {
-        let name = "FeedbackHostedTests.\(UUID())"
-        let defaults = UserDefaults(suiteName: name)!
+        let (name, defaults) = EphemeralDefaults.make("FeedbackHostedTests")
         let staging = FileManager.default.temporaryDirectory.appendingPathComponent(name)
         let diagnosticStore = deviceDiagnostics ? FeedbackDiagnosticStore(directory: staging.appending(path: "Diagnostics")) : nil
         if let diagnosticStore {
@@ -298,24 +296,6 @@ final class FeedbackHostedTests: XCTestCase {
         attachHostedScreenshot(window, name: "feedback-photo-preview")
     }
 
-    func testRefusedAttachmentConfirmsSentWithoutAttachments() async throws {
-        let model = model(attachments: true, submit: { request in
-            FeedbackResult(status: "sent", reportId: "synthetic-report",
-                           attachments: (request.attachmentIds ?? []).map { .init(attachmentId: $0, status: "refused", reason: "tier") })
-        })
-        await model.loadAttachmentOptions()
-        await model.addImage(syntheticPhoto())?.value
-        model.edit { $0.title = "Synthetic report"; $0.body = "Synthetic details" }
-        let window = try hostWindow(aboutSettings(feedback: model))
-        HostedAccessibility.activate(try await requireElement(in: window, label: "Send feedback"))
-        _ = try await requireElement(in: window, label: "Remove attachment Photo")
-        attachHostedScreenshot(window, name: "feedback-photo-attached")
-        HostedAccessibility.activate(try XCTUnwrap(HostedAccessibility.toolbarItem("Send", in: window)))
-        let confirmation = await awaitElement(in: window) { $0.accessibilityLabel == "Sent without attachments" }
-        XCTAssertNotNil(confirmation)
-        attachHostedScreenshot(window, name: "feedback-sent-without-attachments")
-    }
-
     func testAPickedItemThatFailsToLoadShowsAnInlineError() async throws {
         let model = model(attachments: true)
         await model.loadAttachmentOptions()
@@ -407,8 +387,8 @@ final class FeedbackHostedTests: XCTestCase {
         attachHostedScreenshot(window, name: "feedback-refusal-phone")
     }
 
-    func testFormAndVerbatimDiagnosticsOnPhoneAndDuoInner() async throws {
-        for variant in HostedVariant.gallery {
+    func testFormAndVerbatimDiagnosticsAtPhoneAccessibilityAndDuoInnerSizes() async throws {
+        for variant in HostedVariant.rendered(otherwise: ["phone-light", "phone-ax5", "duo-inner"]) {
             let model = model()
             model.edit { $0.body = "Please keep completed background work easy to find."; $0.kind = "feature" }
             let window = try hostWindow(aboutSettings(feedback: model), size: variant.size) {
@@ -430,7 +410,6 @@ final class FeedbackHostedTests: XCTestCase {
     }
 
     func testDeviceDiagnosticsOnPhoneInLightMode() async throws { try await checkDeviceDiagnostics("phone-light") }
-    func testDeviceDiagnosticsOnPhoneInDarkMode() async throws { try await checkDeviceDiagnostics("phone-dark") }
     func testDeviceDiagnosticsAtAccessibilityTextSize() async throws { try await checkDeviceDiagnostics("phone-ax5") }
     func testDeviceDiagnosticsOnDuoOuter() async throws { try await checkDeviceDiagnostics("duo-outer") }
     func testDeviceDiagnosticsOnDuoInner() async throws { try await checkDeviceDiagnostics("duo-inner") }

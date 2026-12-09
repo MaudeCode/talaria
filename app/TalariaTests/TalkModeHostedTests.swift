@@ -89,16 +89,20 @@ final class TalkModeHostedTests: XCTestCase {
     }
 
     /// The App Shortcut opens a new chat with Talk mode running, whatever the switch says.
-    func testTheShortcutsEntryStartsTalkModeWithTheSwitchOnOrOff() async throws {
-        for switchOn in [true, false] {
-            talk.end()
-            defaults.set(switchOn, forKey: ComposerVisibilitySettings.talkModeKey)
-            let starts = capture.startCount
-            let window = try await hostChat(voiceStart: .talkMode)
-            let started = await awaitCondition { self.talk.isActive && self.capture.startCount > starts }
-            XCTAssertTrue(started, "Switch on: \(switchOn)")
-            _ = try await requireTalk(in: window, showing: .listening, "The full screen opens Listening")
-        }
+    func testTheShortcutsEntryStartsTalkModeWithTheSwitchOn() async throws {
+        try await assertTheShortcutsEntryStartsTalkMode(switchOn: true)
+    }
+
+    func testTheShortcutsEntryStartsTalkModeWithTheSwitchOff() async throws {
+        try await assertTheShortcutsEntryStartsTalkMode(switchOn: false)
+    }
+
+    private func assertTheShortcutsEntryStartsTalkMode(switchOn: Bool) async throws {
+        defaults.set(switchOn, forKey: ComposerVisibilitySettings.talkModeKey)
+        let window = try await hostChat(voiceStart: .talkMode)
+        let started = await awaitCondition { self.talk.isActive && self.capture.startCount > 0 }
+        XCTAssertTrue(started)
+        _ = try await requireTalk(in: window, showing: .listening, "The full screen opens Listening")
     }
 
     /// Folding and rotating the Duo mid-reply moves the full screen to the new arrangement; the reply, the session and

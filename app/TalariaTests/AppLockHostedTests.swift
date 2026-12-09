@@ -27,8 +27,8 @@ final class AppLockHostedTests: XCTestCase {
     override func setUp() async throws {
         _ = HostedAccessibility.enableAutomation
         scene = try HostedScene.current()
-        let name = "AppLockHostedTests.\(UUID())"
-        defaults = UserDefaults(suiteName: name)
+        let (name, suiteDefaults) = EphemeralDefaults.make("AppLockHostedTests")
+        defaults = suiteDefaults
         addTeardownBlock { [scene] in
             UserDefaults().removePersistentDomain(forName: name)
             // Every observer of the host's scene, the App's own presenter included, returns to the truth.

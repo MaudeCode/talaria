@@ -126,7 +126,7 @@ final class StreamHostedTests: XCTestCase {
         let stop = try await requireElement(in: window, label: "Stop response")
         HostedAccessibility.activate(stop)
 
-        let stopped = await awaitNoElement(in: window, timeout: 5, where: label("Stop response"))
+        let stopped = await awaitNoElement(in: window, where: label("Stop response"))
         XCTAssertTrue(stopped)
         _ = try await requireElement(in: window, label: "Stopped")
         XCTAssertNotNil(HostedAccessibility.element(in: window, label: "Run the deterministic fixture"))
@@ -151,7 +151,7 @@ final class StreamHostedTests: XCTestCase {
 
         let ending = Date()
         HostedAccessibility.activate(try await requireElement(in: window, label: "Stop response"))
-        let stopped = await awaitNoElement(in: window, timeout: 5, where: label("Stop response"))
+        let stopped = await awaitNoElement(in: window, where: label("Stop response"))
         XCTAssertTrue(stopped)
         let acknowledged = await awaitCondition { stamps.contains { $0 >= ending } }
         XCTAssertTrue(acknowledged, "The run that ended on screen was never acknowledged; stamps \(stamps), ended \(ending)")
@@ -227,8 +227,9 @@ final class StreamHostedTests: XCTestCase {
         ((view as? UITextField).map { $0.isSecureTextEntry ? [$0] : [] } ?? []) + view.subviews.flatMap(secureFields(in:))
     }
 
-    /// The chevrons page through the clarification without submitting an answer (TAL-367).
-    func testBatchClarificationChevronsPageWithoutSubmitting() async throws {
+    /// The chevrons page between the clarification's questions (TAL-367). TalariaKit's ClarificationTests owns that
+    /// paging never submits.
+    func testBatchClarificationChevronsPageBetweenQuestions() async throws {
         let window = try await hostFixtureChat(["--ui-test-chat-batch-clarification"])
         _ = try await requireElement(in: window, label: "What sounds best for a quiet evening?")
         HostedAccessibility.activate(try await requireElement(in: window, label: "Next question"))
@@ -271,7 +272,7 @@ final class StreamHostedTests: XCTestCase {
         XCTAssertEqual(empty, "")
         try await typeIntoComposer("Temporary fixture answer", in: window)
         HostedAccessibility.activate(try await requireElement(in: window, label: "Submit clarification"))
-        let answered = await awaitNoElement(in: window, timeout: 5, where: label("Clarification Required"))
+        let answered = await awaitNoElement(in: window, where: label("Clarification Required"))
         XCTAssertTrue(answered)
         _ = try await requireElement(in: window, label: "Agent received: Temporary fixture answer")
         let restored = await composerText(in: window)
@@ -307,7 +308,7 @@ final class StreamHostedTests: XCTestCase {
         let save = await awaitElement(in: window) { HostedAccessibility.identifier(of: $0) == "vault-prompt-submit" && self.isEnabled($0) }
         HostedAccessibility.activate(try XCTUnwrap(save, "Save never enabled"))
 
-        let closed = await awaitNoElement(in: window, timeout: 5, where: label("Set Up example"))
+        let closed = await awaitNoElement(in: window, where: label("Set Up example"))
         XCTAssertTrue(closed)
         _ = try await requireElement(in: window, label: "Agent setup: Saved EXAMPLE_API_KEY")
         attachHostedScreenshot(window, name: "skill-secret-saved")
@@ -371,7 +372,7 @@ final class StreamHostedTests: XCTestCase {
         _ = try await requireElement(in: window, "The run's title never arrived", where: labelHasPrefix("Deterministic Stream Complete"))
         XCTAssertNil(HostedAccessibility.element(in: window, label: "Clarification Required"))
         XCTAssertNil(HostedAccessibility.element(in: window, label: "/interrupt is my answer"))
-        let settled = await awaitNoElement(in: window, timeout: 5, where: label("Stop response"))
+        let settled = await awaitNoElement(in: window, where: label("Stop response"))
         XCTAssertTrue(settled)
         window.isHidden = true
 
@@ -409,7 +410,7 @@ final class StreamHostedTests: XCTestCase {
         XCTAssertNotNil(HostedAccessibility.element(in: reopened, label: "Diff truncated"))
         let collapsingRow = try await requireElement(in: reopened, where: labelContaining("Edited src/app.ts, Completed"))
         HostedAccessibility.activate(collapsingRow)
-        let collapsed = await awaitNoElement(in: reopened, timeout: 5, where: label("+run(2)"))
+        let collapsed = await awaitNoElement(in: reopened, where: label("+run(2)"))
         XCTAssertTrue(collapsed)
     }
 }

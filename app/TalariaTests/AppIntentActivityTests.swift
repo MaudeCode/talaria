@@ -17,9 +17,9 @@ final class AppIntentActivityTests: XCTestCase {
         originalMakeClient = TalariaStatusIntent.makeClient
         originalAppLock = TalariaStatusIntent.appLock
         originalConfirm = RespondToApprovalByVoiceIntent.confirm
-        let lockName = "AppIntentActivityTests.\(UUID())"
+        let (lockName, lockDefaults) = EphemeralDefaults.make("AppIntentActivityTests")
         addTeardownBlock { UserDefaults().removePersistentDomain(forName: lockName) }
-        TalariaStatusIntent.appLock = AppLockModel(defaults: try XCTUnwrap(UserDefaults(suiteName: lockName)))
+        TalariaStatusIntent.appLock = AppLockModel(defaults: lockDefaults)
         RespondToApprovalByVoiceIntent.confirm = { [unowned self] _, command in confirmations.append(command) }
     }
 

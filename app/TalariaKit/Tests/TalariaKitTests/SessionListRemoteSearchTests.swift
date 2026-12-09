@@ -288,6 +288,57 @@ extension SessionListMutationTests {
         XCTAssertNil(viewModel.contentMatchPreview(for: withPreview, searchText: ""))
     }
 
+    /// Opening a search hit lands on its matched message only for a content hit that carries the message's index;
+    /// every other hit opens at the latest message.
+    @MainActor
+    func testOnlyAnIndexedContentHitLandsOnItsMatchedMessage() async throws {
+        let viewModel = try makeViewModel { request in
+            switch request.url?.path {
+            case "/api/sessions":
+                return apiTestJSONResponse("""
+                {"sessions": [
+                  {"session_id": "title-hit", "title": "Needle planning", "archived": false},
+                  {"session_id": "metadata-hit", "title": "Budget", "archived": false},
+                  {"session_id": "unindexed", "title": "Roadmap", "archived": false},
+                  {"session_id": "indexed", "title": "Notes", "archived": false}
+                ]}
+                """, for: request)
+            case "/api/sessions/search":
+                return apiTestJSONResponse("""
+                {"sessions": [
+                  {"session_id": "title-hit", "match_type": "title", "match_message_idx": 3},
+                  {"session_id": "metadata-hit", "match_type": "metadata", "match_message_idx": 4},
+                  {"session_id": "unindexed", "match_type": "content"},
+                  {"session_id": "indexed", "match_type": "content", "match_message_idx": 1874}
+                ], "query": "needle", "count": 4}
+                """, for: request)
+            default:
+                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
+                throw URLError(.badURL)
+            }
+        }
+        await viewModel.load()
+        await viewModel.searchSessions(query: "needle", debounceNanoseconds: 0)
+        let sessions = Dictionary(
+            uniqueKeysWithValues: viewModel.visibleSessions(searchText: "needle", selectedProjectID: nil)
+                .map { ($0.sessionId ?? "", $0) }
+        )
+
+        let rows: [(name: String, sessionID: String, expected: Int?)] = [
+            ("title hit", "title-hit", nil),
+            ("metadata hit", "metadata-hit", nil),
+            ("content hit without an index", "unindexed", nil),
+            ("content hit with an index", "indexed", 1874),
+        ]
+        for row in rows {
+            let session = try XCTUnwrap(sessions[row.sessionID], row.name)
+            XCTAssertEqual(
+                viewModel.contentMatchMessageIndex(for: session, searchText: "needle", selectedProjectID: nil),
+                row.expected, row.name
+            )
+        }
+    }
+
     @MainActor
     func testContentMatchPreviewsClearWhenTheSearchFails() async throws {
         var searchCount = 0

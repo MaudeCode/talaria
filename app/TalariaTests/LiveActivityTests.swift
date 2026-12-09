@@ -5,39 +5,6 @@ import XCTest
 // The members of LiveActivityTests that need the App host; the rest run in TalariaKitTests (TAL-399).
 @MainActor
 final class LiveActivityTests: XCTestCase {
-    func testRelayDeviceRegistrationSendsTheUpdateAlertPreference() async throws {
-        let defaults = UserDefaults.ephemeral("RelayDeviceRegistration")
-        defaults.set("0123456789abcdef", forKey: TalariaRelayNotifications.pushTokenKey)
-
-        let requests = LockedTestValue<[[String: Bool]]>([])
-        let scope = MockURLProtocol.register { request in
-            guard request.httpMethod == "PUT", request.url?.path == "/v1/devices/update-test" else {
-                return apiTestJSONResponse("{}", statusCode: 404, for: request)
-            }
-            let data = try XCTUnwrap(apiTestBodyData(from: request))
-            let body = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
-            requests.value.append(try XCTUnwrap(body["preferences"] as? [String: Bool]))
-            return apiTestJSONResponse(#"{"ok":true}"#, for: request)
-        }
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [MockURLProtocol.self]
-        configuration.httpAdditionalHeaders = [MockURLProtocol.scopeHeader: scope]
-        let session = URLSession(configuration: configuration)
-        defer { session.finishTasksAndInvalidate() }
-        let client = TalariaRelayClient(credentials: TalariaRelayCredentials(
-            baseURL: URL(string: "https://relay.test")!, deviceID: "update-test", userID: "test-user",
-            appleUserID: "test-apple-id", sessionToken: "test-token", expiresAt: .distantFuture
-        ), session: session)
-
-        try await client.configureDevice(defaults: defaults)
-        defaults.set(true, forKey: "talariaRelay.updateAvailableAlertsEnabled")
-        try await client.configureDevice(defaults: defaults)
-
-        XCTAssertEqual(requests.value.map { $0["notifyOnUpdateAvailable"] }, [false, true])
-        XCTAssertEqual(requests.value.map { $0["notificationsEnabled"] }, [false, true],
-                       "Update alerts also work when the other alert families are off")
-    }
-
     func testFullExcerptSkipsNormalizationAndActivityUpdatesForTwoThousandTokens() async throws {
         try await assertFullExcerptSkipsFurtherTokens(
             initialToken: String(repeating: "a", count: 141), tailToken: " more",
@@ -73,7 +40,7 @@ final class LiveActivityTests: XCTestCase {
             publisherURL: URL(string: "https://fixture.example")!
         )
         manager.update(.token(initialToken))
-        await fulfillment(of: [excerptDelivered], timeout: 5)
+        await fulfillment(of: [excerptDelivered], timeout: 10)
         let fullState = try XCTUnwrap(manager.currentState)
         if let expectedExcerpt { XCTAssertEqual(fullState.responseExcerpt, expectedExcerpt) }
         XCTAssertTrue(fullState.responseExcerpt.hasSuffix("..."))
@@ -114,7 +81,7 @@ final class LiveActivityTests: XCTestCase {
         XCTAssertEqual(updates.count, 1, "A timestamp-only change must not push an update")
         clock += 1
         manager.update(.sessionTitle("Heartbeat"))
-        await fulfillment(of: [refreshed], timeout: 5)
+        await fulfillment(of: [refreshed], timeout: 10)
         XCTAssertEqual(updates.count, 2)
         XCTAssertEqual(updates.last?.updatedAt, clock)
     }
@@ -188,7 +155,7 @@ final class LiveActivityTests: XCTestCase {
         XCTAssertEqual(manager.currentState?.currentActivity, "Processing result")
         waitingForResume = true
         manager.update(.token(" invisible tail"))
-        await fulfillment(of: [resumed], timeout: 5)
+        await fulfillment(of: [resumed], timeout: 10)
         waitingForResume = false
         XCTAssertEqual(manager.currentState?.currentActivity, "Writing response")
         XCTAssertEqual(updates.last?.responseExcerpt, excerpt)
@@ -612,7 +579,7 @@ final class LiveActivityTests: XCTestCase {
         let fixture = try ApprovalAnswerFixture(in: self)
 
         async let deny = RespondToApprovalIntent(publisherID: ApprovalAnswerFixture.publisher, sessionID: "s1", approvalHeadID: "head-s1", answer: .deny).perform()
-        let denying = await awaitCondition(timeout: 5) { fixture.run.isDenying == true }
+        let denying = await awaitCondition { fixture.run.isDenying == true }
         XCTAssertTrue(denying)
         XCTAssertEqual(fixture.aggregate.rows.map(\.isDenying), [true, nil], "Only the denied session's row")
         let actions = try XCTUnwrap(LiveActivityRowActions(state: fixture.run, publisherID: ApprovalAnswerFixture.publisher))
@@ -646,7 +613,7 @@ final class LiveActivityTests: XCTestCase {
         let waiting = fixture.run
 
         async let deny = RespondToApprovalIntent(publisherID: ApprovalAnswerFixture.publisher, sessionID: "s1", approvalHeadID: "head-s1", answer: .deny).perform()
-        let denying = await awaitCondition(timeout: 5) { fixture.run.isDenying == true }
+        let denying = await awaitCondition { fixture.run.isDenying == true }
         XCTAssertTrue(denying)
         await fixture.awaitDenyWindow(in: self)
         _ = try await UndoDenialIntent(publisherID: ApprovalAnswerFixture.publisher, sessionID: "s1").perform()
@@ -666,7 +633,7 @@ final class LiveActivityTests: XCTestCase {
 
         // s1's answer reaches the server and waits there while s2 is answered in full.
         async let first = RespondToApprovalIntent(publisherID: ApprovalAnswerFixture.publisher, sessionID: "s1", approvalHeadID: "head-s1", answer: .allow).perform()
-        let reached = await awaitCondition(timeout: 5) { fixture.requests.value.contains { $0["session_id"] == "s1" } }
+        let reached = await awaitCondition { fixture.requests.value.contains { $0["session_id"] == "s1" } }
         XCTAssertTrue(reached)
         _ = try await RespondToApprovalIntent(publisherID: ApprovalAnswerFixture.publisher, sessionID: "s2", approvalHeadID: "head-s2", answer: .allow).perform()
         fixture.releaseHeldRespond()
@@ -813,19 +780,19 @@ final class ApprovalAnswerFixture {
         configuration.httpAdditionalHeaders = [MockURLProtocol.scopeHeader: scope]
         let client = APIClient(baseURL: URL(string: Self.publisher)!, session: URLSession(configuration: configuration))
         self.client = client
-        let lockName = "ApprovalAnswerFixture.\(UUID())"
+        let (lockName, lockDefaults) = EphemeralDefaults.make("ApprovalAnswerFixture")
         test.addTeardownBlock { UserDefaults().removePersistentDomain(forName: lockName) }
         let original = LiveActivityApprovalResponder.shared
         test.addTeardownBlock { @MainActor in LiveActivityApprovalResponder.shared = original }
-        let denialsName = "ApprovalAnswerFixture.denials.\(UUID())"
+        let (denialsName, denialsDefaults) = EphemeralDefaults.make("ApprovalAnswerFixture.denials")
         test.addTeardownBlock { UserDefaults().removePersistentDomain(forName: denialsName) }
         let originalDenials = DeferredDenial.shared
         test.addTeardownBlock { @MainActor in DeferredDenial.shared = originalDenials }
-        DeferredDenial.shared = DeferredDenial(defaults: try XCTUnwrap(UserDefaults(suiteName: denialsName)), clock: clock, effects: .app)
+        DeferredDenial.shared = DeferredDenial(defaults: denialsDefaults, clock: clock, effects: .app)
         LiveActivityApprovalResponder.shared = LiveActivityApprovalResponder(
             makeClient: { TalariaRelayClient.originIdentifier($0 ?? activeServer ?? "") == Self.publisher ? client : nil },
             activeServer: { activeServer },
-            appLock: AppLockModel(defaults: try XCTUnwrap(UserDefaults(suiteName: lockName))),
+            appLock: AppLockModel(defaults: lockDefaults),
             display: .init(
                 runs: { [unowned self] in
                     showsActivities ? [.init(id: "run", publisherID: Self.publisher, state: readsLag ? readRun : run)] : []

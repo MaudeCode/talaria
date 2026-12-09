@@ -30,6 +30,16 @@
       ],
       "message": "test-audit clock: wait on the event or drive a controlled clock, never a fixed sleep (docs/testing.md)"
     },
+    "clock-short-wait": {
+      "paths": [
+        "app/TalariaTests/",
+        "app/TalariaKit/Tests/"
+      ],
+      "patterns": [
+        "\\b(?:awaitCondition|awaitElement|awaitNoElement|requireElement\\w*|pollUntil|waitUntil)\\([^\\n]*?\\btimeout:\\s*(?:\\.seconds\\(\\s*)?(?:0*\\.\\d+|[0-9](?:\\.\\d+)?)\\s*[,)]"
+      ],
+      "message": "test-audit clock: call the wait helper without timeout:; its default is the shared 10 s ceiling, and a shorter deadline fails a loaded runner on work that is correct when slow (docs/testing.md)"
+    },
     "clock-shell-sleep": {
       "paths": [
         "app/ci/"
@@ -306,6 +316,19 @@
         "pattern": "\\blet fixture = try FixtureApp\\("
       },
       "message": "test-audit oversized: put each hosted scenario that boots a new app fixture in its own test case (docs/testing.md)"
+    },
+    "hosted-pose-round-trip": {
+      "paths": [
+        "app/TalariaTests/"
+      ],
+      "patterns": [
+        "^\\s*for\\s+\\(?(?:closed|landscape)\\b[^\\n]*\\bin\\s+\\["
+      ],
+      "nearby": {
+        "lines": 4,
+        "pattern": "\\b(?:fold|foldDuo|rotateDuoOuter)\\("
+      },
+      "message": "test-audit oversized: test each pose change in its own case that starts in the opposite pose and changes it once (docs/testing.md)"
     },
     "leak-pasteboard": {
       "paths": [

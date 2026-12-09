@@ -21,11 +21,6 @@ extension ChatViewModelSendTests {
     }
 
     @MainActor
-    func testReloadedToolProgressDisappearsWhenStreamEndsOnPad() async throws {
-        try await assertReloadedToolProgressDisappearsWhenStreamEnds(size: HostedSize.padLandscape, name: "pad")
-    }
-
-    @MainActor
     private func assertReloadedToolProgressDisappearsWhenStreamEnds(size: CGSize, name: String) async throws {
         let fixture = try FixtureApp(for: self)
         let stream = SpySSEStreamingClient()

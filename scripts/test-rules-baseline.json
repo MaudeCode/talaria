@@ -1,5 +1,14 @@
 {
   "counts": {
+    "clock-short-wait": {
+      "app/TalariaTests/ChatHostedTests.swift": 2,
+      "app/TalariaTests/ChatStreamTickPerformanceTests.swift": 1,
+      "app/TalariaTests/DuoOuterLandscapeHostedTests.swift": 1,
+      "app/TalariaTests/FeedbackHostedTests.swift": 2,
+      "app/TalariaTests/HostedView.swift": 3,
+      "app/TalariaTests/InsightsHostedTests.swift": 1,
+      "app/TalariaTests/SessionListHostedTests.swift": 2
+    },
     "leak-bare-root": {
       "app/TalariaTests/WhatsNewHostedTests.swift": 1
     },

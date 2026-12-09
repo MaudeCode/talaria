@@ -55,25 +55,6 @@ final class AppIntentNewChatInProfileTests: XCTestCase {
         )
     }
 
-    func testCacheRoundTripsProfilesAsEntities() throws {
-        let cache = ProfileEntityCache(defaults: .ephemeral("shortcut-profile-labels"))
-
-        let profiles = try APIClient.responseDecoder().decode(ProfilesResponse.self, from: Data(#"""
-            {"profiles":[
-              {"name":"default","model":"gpt","provider":"openai","model_label":"GPT","provider_label":"OpenAI"},
-              {"name":"dev","model":"gpt","provider":"openai"}
-            ]}
-            """#.utf8))
-        cache.save(try XCTUnwrap(profiles.profiles))
-
-        let loaded = cache.loadEntities()
-        XCTAssertEqual(loaded.map(\.id), ["default", "dev"])
-        XCTAssertEqual(loaded.first?.name, String(localized: "Default"))
-        XCTAssertEqual(loaded.first?.subtitle, "GPT · OpenAI")
-        XCTAssertEqual(loaded.last?.name, "dev")
-        XCTAssertNil(loaded.last?.subtitle)
-    }
-
     func testBotChatPickerKeepsTheServerProfileListWhenACanonicalChatIsMissing() throws {
         let cache = ProfileEntityCache(defaults: .ephemeral("bot-chat-widget-profiles"))
         let publisher = "https://widget.example.test/talaria"
@@ -107,8 +88,7 @@ final class AppIntentNewChatInProfileTests: XCTestCase {
     /// A `ProfileEntityCache` backed by a throwaway `UserDefaults` suite so tests never touch
     /// the real app-group cache.
     private func makeIsolatedCache() -> (ProfileEntityCache, String, UserDefaults) {
-        let suite = "test.profileentitycache.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
+        let (suite, defaults) = EphemeralDefaults.make("test.profileentitycache")
         return (ProfileEntityCache(defaults: defaults), suite, defaults)
     }
 }

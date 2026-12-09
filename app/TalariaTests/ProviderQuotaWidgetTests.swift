@@ -396,8 +396,7 @@ final class ProviderQuotaWidgetTests: XCTestCase {
     }
 
     func testWidgetProfilesCaptureProviderIconVisibilityAndStyle() throws {
-        let suite = "ProviderQuotaWidgetProfiles.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let (suite, defaults) = EphemeralDefaults.make("ProviderQuotaWidgetProfiles")
         defer { defaults.removePersistentDomain(forName: suite) }
         defaults.set(false, forKey: ProviderQuotaWidgetAppearanceSettings.showsProviderIconKey)
         defaults.set(
@@ -420,8 +419,7 @@ final class ProviderQuotaWidgetTests: XCTestCase {
     }
 
     func testPresentationRendersServerUrgencyAndAnOldServerStaysNeutral() throws {
-        let suite = "ProviderQuotaServerUrgency.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let (suite, defaults) = EphemeralDefaults.make("ProviderQuotaServerUrgency")
         defer { defaults.removePersistentDomain(forName: suite) }
         func source(urgency: String) throws -> ProviderQuotaWidgetSource {
             let decoder = JSONDecoder()
@@ -656,8 +654,7 @@ final class ProviderQuotaWidgetTests: XCTestCase {
     }
 
     func testWidgetProfileCRUDDefaultApplyAndDelete() throws {
-        let suite = "ProviderQuotaProfiles.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let (suite, defaults) = EphemeralDefaults.make("ProviderQuotaProfiles")
         defer { defaults.removePersistentDomain(forName: suite) }
         defaults.set(ProviderQuotaWidgetArcColor.blue.rawValue, forKey: ProviderQuotaWidgetArcColor.storageKey)
         let profile = try XCTUnwrap(

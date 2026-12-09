@@ -195,6 +195,40 @@ final class ServerUpdateModelTests: APIClientTestCase {
         XCTAssertEqual(model.updateTargets?.webuiUpdateState, .upToDate)
     }
 
+    /// A poll can show the record waiting for confirmation before the apply request returns; the confirmation it
+    /// returns then closes the Updating sheet, so the Settings alert is not covered.
+    @MainActor
+    func testAConfirmationSeenBeforeTheApplyRequestReturnsClosesTheSheet() async throws {
+        var inbox = try XCTUnwrap(JSONSerialization.jsonObject(with: sharedContractFixture("update-notifications")) as? [String: Any])
+        let progress = try XCTUnwrap(JSONSerialization.jsonObject(with: sharedContractFixture("update-progress")) as? [String: [String: Any]])
+        var confirming = try XCTUnwrap(progress["installing"])
+        confirming.merge(["phase": "awaiting_confirmation", "active": false, "presents_dialog": false, "dialog_close": "close"]) { $1 }
+        inbox["notifications"] = []
+        inbox["tab_update"] = confirming
+        let inboxJSON = String(decoding: try JSONSerialization.data(withJSONObject: inbox), as: UTF8.self)
+        let apply = DeferredRequests()
+        let client = deferredClient { request in
+            switch request.request.url?.path {
+            case "/api/updates/apply": _ = apply.append(request)
+            case "/api/update-notifications": request.complete(withJSON: inboxJSON)
+            default:
+                XCTFail("Unexpected request: \(request.request)")
+                request.complete(withJSON: "{}", statusCode: 404)
+            }
+        }
+        let updates = UpdateNotificationCenterViewModel(server: client.baseURL, client: client)
+        let model = ServerUpdateModel(client: client)
+        let updating = Task { await model.apply(notifications: updates) }
+        defer { updating.cancel() }
+        try await pollUntil { apply.count == 1 }
+        await updates.refresh()
+        XCTAssertEqual(updates.updating?.phase, "awaiting_confirmation")
+
+        apply.request(at: 0).complete(withJSON: #"{"ok":false,"confirmation_required":true,"candidate_revision":"abc1234","message":"Confirm this revision."}"#)
+        await updating.value
+        XCTAssertNil(updates.updating, "The confirmation the request returned closes the sheet")
+    }
+
     @MainActor
     func testUnverifiedUpdateOffersCloseAfterTheTrackingDeadline() async {
         let client = deferredClient { request in

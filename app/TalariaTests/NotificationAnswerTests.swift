@@ -31,7 +31,7 @@ final class NotificationAnswerTests: XCTestCase {
         let completed = expectation(description: "answer completion")
         let delegate: UNUserNotificationCenterDelegate = TalariaAppDelegate()
         delegate.userNotificationCenter?(.current(), didReceive: response) { completed.fulfill() }
-        await fulfillment(of: [completed], timeout: 5)
+        await fulfillment(of: [completed], timeout: 10)
 
         XCTAssertEqual(fixture.requests.value, [["session_id": "s1", "choice": "once", "approval_id": "approval-s1"]])
     }
@@ -65,7 +65,7 @@ final class NotificationAnswerTests: XCTestCase {
         let userInfo = ["sessionId": "s1", "publisherId": ApprovalAnswerFixture.publisher, "approvalHeadId": "head-s1"]
 
         async let deny: Void = XCTUnwrap(NotificationAnswer(actionIdentifier: "deny", userText: nil, userInfo: userInfo)).respond()
-        let shown = await awaitCondition(timeout: 5) { !posted.value.isEmpty }
+        let shown = await awaitCondition { !posted.value.isEmpty }
         XCTAssertTrue(shown)
         let banner = try XCTUnwrap(posted.value.first)
         XCTAssertEqual(banner.content.title, "Denied · Undo")
@@ -95,7 +95,7 @@ final class NotificationAnswerTests: XCTestCase {
         let userInfo = ["sessionId": "s3", "publisherId": ApprovalAnswerFixture.publisher, "approvalHeadId": "head-s3"]
 
         async let deny: Void = XCTUnwrap(NotificationAnswer(actionIdentifier: "deny", userText: nil, userInfo: userInfo)).respond()
-        let shown = await awaitCondition(timeout: 5) { !posted.value.isEmpty }
+        let shown = await awaitCondition { !posted.value.isEmpty }
         XCTAssertTrue(shown, "Without a visible Undo on the activity, the banner offers it")
         XCTAssertEqual(posted.value.first?.content.title, "Denied · Undo")
         await fixture.advancePastTheDenyWindow(in: self)
@@ -248,11 +248,11 @@ final class NotificationAnswerTests: XCTestCase {
         configuration.protocolClasses = [MockURLProtocol.self]
         configuration.httpAdditionalHeaders = [MockURLProtocol.scopeHeader: MockURLProtocol.register(handler)]
         let client = APIClient(baseURL: URL(string: ApprovalAnswerFixture.publisher)!, session: URLSession(configuration: configuration))
-        let lockName = "NotificationAnswerTests.\(UUID())"
+        let (lockName, lockDefaults) = EphemeralDefaults.make("NotificationAnswerTests")
         addTeardownBlock { UserDefaults().removePersistentDomain(forName: lockName) }
         return LiveActivityApprovalResponder(
             makeClient: { _ in client }, activeServer: { ApprovalAnswerFixture.publisher },
-            appLock: AppLockModel(defaults: try XCTUnwrap(UserDefaults(suiteName: lockName))),
+            appLock: AppLockModel(defaults: lockDefaults),
             display: display
         )
     }
@@ -475,7 +475,7 @@ final class NotificationAnswerTests: XCTestCase {
 
         let options = await TalariaAppDelegate().userNotificationCenter(.current(), willPresent: notification)
 
-        await fulfillment(of: [refreshed], timeout: 5)
+        await fulfillment(of: [refreshed], timeout: 10)
         XCTAssertEqual(options, [])
     }
 
@@ -492,7 +492,7 @@ final class NotificationAnswerTests: XCTestCase {
             XCTAssertTrue(Thread.isMainThread, "UIKit requires the tap completion on main")
             completed.fulfill()
         }
-        await fulfillment(of: [completed], timeout: 5)
+        await fulfillment(of: [completed], timeout: 10)
     }
 
     func testTapCompletesAfterOpeningItsSession() async throws {

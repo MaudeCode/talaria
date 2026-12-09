@@ -92,12 +92,6 @@ final class AppIntentNewChatInProfileTests: XCTestCase {
         XCTAssertEqual(NewChatRequest(profileName: "dev").profileName, "dev")
     }
 
-    func testNewChatRequestVoiceAndProfileAreIndependent() {
-        let request = NewChatRequest(profileName: "dev")
-        XCTAssertNil(request.voiceStart)
-        XCTAssertEqual(request.profileName, "dev")
-    }
-
     // MARK: - Intent
 
     // MARK: - ProfileEntity mapping
@@ -117,6 +111,25 @@ final class AppIntentNewChatInProfileTests: XCTestCase {
         XCTAssertTrue(cache.save([dev, prod]), "a new profile is a change")
         XCTAssertTrue(cache.save([]), "clearing a populated cache is a change")
         XCTAssertFalse(cache.save([]), "clearing an already-empty cache is not a change")
+    }
+
+    func testCacheRoundTripsProfilesWithTheirDisplayNameAndSubtitle() throws {
+        let cache = ProfileEntityCache(defaults: .ephemeral("shortcut-profile-labels"))
+
+        let profiles = try APIClient.responseDecoder().decode(ProfilesResponse.self, from: Data(#"""
+            {"profiles":[
+              {"name":"default","model":"gpt","provider":"openai","model_label":"GPT","provider_label":"OpenAI"},
+              {"name":"dev","model":"gpt","provider":"openai"}
+            ]}
+            """#.utf8))
+        cache.save(try XCTUnwrap(profiles.profiles))
+
+        let loaded = cache.loadProfiles()
+        XCTAssertEqual(loaded.map(\.id), ["default", "dev"])
+        XCTAssertEqual(loaded.first?.name, String(localized: "Default"))
+        XCTAssertEqual(loaded.first?.subtitle, "GPT · OpenAI")
+        XCTAssertEqual(loaded.last?.name, "dev")
+        XCTAssertNil(loaded.last?.subtitle)
     }
 
     func testLegacyShortcutCacheKeepsProfileIdentityWithoutShowingRawIDs() throws {
