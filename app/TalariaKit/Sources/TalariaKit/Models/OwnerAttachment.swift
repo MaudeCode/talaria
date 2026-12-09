@@ -44,8 +44,8 @@ public struct OwnerAttachment: Codable, Equatable, Sendable {
     }
     /// Queued and outcome-unknown inputs, oldest first.
     public let admissions: [OwnerAdmission]
-    /// TAL-1531: how many inputs `admissions` shows, as the server counts them. Nil from a server older than the field.
-    public let queuedInputCount: Int?
+    /// TAL-1531: how many inputs `admissions` shows, as the server counts them.
+    public let queuedInputCount: Int
     /// TAL-1321: the owner's open connection operation. Null when it holds none; absent when the server read no owner
     /// snapshot, which says nothing either way. Outside `CodingKeys`, so the offline copy never holds it.
     public let connection: ConnectorOperationView?
@@ -62,7 +62,7 @@ public struct OwnerAttachment: Codable, Equatable, Sendable {
         case connection
     }
 
-    public init(state: String, reason: String? = nil, canSubmit: Bool, canInterrupt: Bool, canAttach: Bool, admissions: [OwnerAdmission] = [], queuedInputCount: Int? = nil, revision: Int? = nil, executionGeneration: Int? = nil) {
+    public init(state: String, reason: String? = nil, canSubmit: Bool, canInterrupt: Bool, canAttach: Bool, admissions: [OwnerAdmission] = [], queuedInputCount: Int = 0, revision: Int? = nil, executionGeneration: Int? = nil) {
         self.state = state
         self.reason = reason
         self.canSubmit = canSubmit
@@ -94,7 +94,7 @@ public struct OwnerAttachment: Codable, Equatable, Sendable {
         modelChange = try? container.decodeIfPresent(ModelChange.self, forKey: .modelChange)
         reasoningControl = try? container.decodeIfPresent(ReasoningControl.self, forKey: .reasoningControl)
         admissions = container.decodeLossyArrayIfPresent(OwnerAdmission.self, forKey: .admissions) ?? []
-        queuedInputCount = container.decodeLossyIntIfPresent(forKey: .queuedInputCount).flatMap { $0 >= 0 ? $0 : nil }
+        queuedInputCount = max(container.decodeLossyIntIfPresent(forKey: .queuedInputCount) ?? 0, 0)
         let live = try decoder.container(keyedBy: LiveCodingKeys.self)
         statesConnection = live.contains(.connection)
         connection = try? live.decodeIfPresent(ConnectorOperationView.self, forKey: .connection)
