@@ -17,7 +17,7 @@ import types
 import urllib.error
 
 import pytest
-from conftest import AGENT_DIR, AGENT_PYTHON, SidecarProcess, isolated_env, requires_agent
+from conftest import AGENT_DIR, AGENT_PYTHON, SidecarProcess, fake_module, isolated_env, requires_agent
 from talaria_sidecar import SIDECAR_RPC_VERSION
 from talaria_sidecar.methods import usage
 
@@ -293,7 +293,7 @@ def test_balance_and_pool_resolve_keys_inside_profile_scope(tmp_path, monkeypatc
         finally:
             active = False
 
-    config = types.ModuleType("hermes_cli.config")
+    config = fake_module(monkeypatch, "hermes_cli.config")
 
     def get_env(name):
         assert active, "credential lookup escaped the profile's scope"
@@ -301,8 +301,6 @@ def test_balance_and_pool_resolve_keys_inside_profile_scope(tmp_path, monkeypatc
         return resolved if name == "OPENROUTER_API_KEY" else "op://v/missing/f"
 
     config.get_env_value_prefer_dotenv = get_env
-    monkeypatch.setitem(sys.modules, "hermes_cli", types.ModuleType("hermes_cli"))
-    monkeypatch.setitem(sys.modules, "hermes_cli.config", config)
     monkeypatch.setattr(usage, "scoped_home", scope)
     monkeypatch.setattr(usage, "_pool", lambda provider: (None, [types.SimpleNamespace(id="work", runtime_api_key="sk-synthetic-scoped")]))
     requests = _stub_http(monkeypatch, {"data": {"usage": 3, "limit": 100}})
@@ -399,8 +397,7 @@ print(json.dumps({'seen': seen, 'requests': requests, 'revisions': revisions}))
 
 def test_an_agent_without_the_scoped_resolver_never_reads_the_ambient_key(monkeypatch):
     """An older Agent still loads; without its profile-scoped resolver the read fails rather than use the launch env."""
-    monkeypatch.setitem(sys.modules, "hermes_cli", types.ModuleType("hermes_cli"))
-    monkeypatch.setitem(sys.modules, "hermes_cli.config", types.ModuleType("hermes_cli.config"))
+    fake_module(monkeypatch, "hermes_cli.config")
     monkeypatch.setenv("OPENROUTER_API_KEY", "sk-launch-must-not-leak")
     requests = _stub_http(monkeypatch, {})
     with pytest.raises(ImportError):

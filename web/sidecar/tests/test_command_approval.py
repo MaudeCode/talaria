@@ -1,19 +1,19 @@
 """Approval selection and choice policy, once with Agent boundary fakes."""
 
 import contextlib
-import sys
 import threading
-from types import ModuleType, SimpleNamespace
+from types import SimpleNamespace
 
 import pytest
 
+from conftest import fake_module
 from talaria_sidecar.errors import RpcError
 from talaria_sidecar.methods import Registry, chat
 
 
 @pytest.fixture
 def approvals(monkeypatch):
-    api = ModuleType("tools.approval")
+    api = fake_module(monkeypatch, "tools.approval")
     api.session_grants = []
     api.saved = []
     api.permanent = {"old *"}
@@ -34,10 +34,6 @@ def approvals(monkeypatch):
         return len(targets)
 
     api.resolve_gateway_approval = resolve
-    tools = ModuleType("tools")
-    tools.approval = api
-    monkeypatch.setitem(sys.modules, "tools", tools)
-    monkeypatch.setitem(sys.modules, "tools.approval", api)
     monkeypatch.setattr(chat, "scoped_home", contextlib.nullcontext)
     registry = Registry(SimpleNamespace(load=lambda: None, ensure_current=lambda: None))
     chat.register(registry)

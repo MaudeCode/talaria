@@ -1,34 +1,25 @@
 """Offer projection delegates policy and never provisions an identity."""
-import sys
-from types import ModuleType, SimpleNamespace
+from types import SimpleNamespace
 
 import pytest
 
+from conftest import fake_module
 from talaria_sidecar.methods import connectors
 
 
 @pytest.fixture
 def native(monkeypatch):
     api = SimpleNamespace(state={"auth_method": "anonymous", "anon_token": "private-guest-token"}, eligible=True, due=0, claims=[])
-    package = ModuleType("hermes_cli")
-    anon = ModuleType("hermes_cli.anon_auth")
-    anon.current_nous_state = lambda: api.state
-    anon.is_guest_state = lambda value: value is not None and value.get("auth_method") == "anonymous"
-    offer = ModuleType("hermes_cli.free_tier_offer")
-    offer.CONNECTOR = "connector"
-    offer._eligible = lambda kind: api.eligible
-    offer.offer_due_in = lambda kind: api.due
+    fake_module(monkeypatch, "hermes_cli.anon_auth", current_nous_state=lambda: api.state,
+                is_guest_state=lambda value: value is not None and value.get("auth_method") == "anonymous")
     def claim(kind):
         api.claims.append(kind)
         if api.due != 0:
             return False
         api.due = None
         return True
-    offer.claim_offer = claim
-    package.anon_auth, package.free_tier_offer = anon, offer
-    for name, module in [("hermes_cli", package), ("hermes_cli.anon_auth", anon), ("hermes_cli.free_tier_offer", offer)]:
-        monkeypatch.setitem(sys.modules, name, module)
-    api.offer = offer
+    api.offer = fake_module(monkeypatch, "hermes_cli.free_tier_offer", CONNECTOR="connector", _eligible=lambda kind: api.eligible,
+                            offer_due_in=lambda kind: api.due, claim_offer=claim)
     return api
 
 

@@ -10,11 +10,11 @@ from __future__ import annotations
 import importlib
 import logging
 import sys
-import types
 from types import SimpleNamespace
 
 import pytest
 
+from conftest import fake_module
 from talaria_sidecar import __main__ as main
 
 
@@ -48,7 +48,7 @@ def startup(monkeypatch, tmp_path):
     monkeypatch.setattr(main, "RpcServer", Server)
 
     def install(**helpers):
-        module = types.ModuleType("hermes_cli.resource_limits")
+        module = {}
         for name, outcome in helpers.items():
             def helper(_name=name, _outcome=outcome):
                 assert str(agent_dir) in sys.path, "the Agent checkout must be importable before its helper runs"
@@ -56,11 +56,8 @@ def startup(monkeypatch, tmp_path):
                 if isinstance(_outcome, Exception):
                     raise _outcome
                 return _outcome
-            setattr(module, name, helper)
-        package = types.ModuleType("hermes_cli")
-        package.resource_limits = module
-        monkeypatch.setitem(sys.modules, "hermes_cli", package)
-        monkeypatch.setitem(sys.modules, "hermes_cli.resource_limits", module)
+            module[name] = helper
+        fake_module(monkeypatch, "hermes_cli.resource_limits", **module)
 
     return SimpleNamespace(events=events, install=install)
 

@@ -8,14 +8,12 @@ from __future__ import annotations
 import json
 import queue
 import sqlite3
-import threading
 import time
 from contextlib import closing
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-from conftest import SidecarProcess, requires_agent
+from conftest import FakeModel, SidecarProcess, answer_completion, requires_agent, serve_model
 
 pytestmark = requires_agent
 
@@ -37,18 +35,10 @@ def register(ctx):
 '''
 
 
-class _Stub(BaseHTTPRequestHandler):
+class _Stub(FakeModel):
     """Answers a ``stuck`` user turn with one ``wedge`` call, and everything else with text."""
 
-    def log_message(self, *args):  # noqa: D102 - quiet
-        pass
-
-    def do_GET(self):  # noqa: N802 - model probes: no metadata
-        self.send_response(404)
-        self.end_headers()
-
-    def do_POST(self):  # noqa: N802
-        body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+    def answer(self, body: dict) -> None:
         messages = body.get("messages", [])
         last = messages[-1] if messages else {}
         if last.get("role") == "user" and "stuck" in json.dumps(last.get("content")):
@@ -59,29 +49,21 @@ class _Stub(BaseHTTPRequestHandler):
             delta, finish = {"role": "assistant", "content": None, "tool_calls": [call]}, "tool_calls"
         else:
             delta, finish = {"role": "assistant", "content": "pong"}, "stop"
-        self.send_response(200)
-        self.send_header("Content-Type", "text/event-stream")
-        self.end_headers()
-        for chunk_delta, chunk_finish in ((delta, None), ({}, finish)):
-            chunk = {"id": "c1", "object": "chat.completion.chunk", "created": 0, "model": "stub", "choices": [{"index": 0, "delta": chunk_delta, "finish_reason": chunk_finish}]}
-            self.wfile.write(f"data: {json.dumps(chunk)}\n\n".encode())
-        self.wfile.write(b"data: [DONE]\n\n")
+        answer_completion(self, [delta], finish)
 
 
 @pytest.fixture
 def home(hermes_home):
-    server = ThreadingHTTPServer(("127.0.0.1", 0), _Stub)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
     plugin = hermes_home / "plugins" / "wedge"
     plugin.mkdir(parents=True)
     (plugin / "plugin.yaml").write_text("name: wedge\nversion: 0.0.1\n")
     (plugin / "__init__.py").write_text(_PLUGIN)
-    (hermes_home / "config.yaml").write_text(
-        f"model:\n  provider: custom\n  default: stub-model\n  base_url: http://127.0.0.1:{server.server_address[1]}/v1\n  api_key: sk-stub\n"
-        "plugins:\n  isolation: in_process\n  enabled: [wedge]\n")
-    yield hermes_home
-    (hermes_home / "release").write_text("1")
-    server.shutdown()
+    with serve_model(_Stub) as url:
+        (hermes_home / "config.yaml").write_text(
+            f"model:\n  provider: custom\n  default: stub-model\n  base_url: {url}\n  api_key: sk-stub\n"
+            "plugins:\n  isolation: in_process\n  enabled: [wedge]\n")
+        yield hermes_home
+        (hermes_home / "release").write_text("1")
 
 
 class _Mux:

@@ -8,13 +8,11 @@ import json
 import sqlite3
 import subprocess
 import textwrap
-import threading
 from contextlib import closing
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-from conftest import AGENT_DIR, AGENT_PYTHON, SidecarProcess, isolated_env, requires_agent
+from conftest import AGENT_DIR, AGENT_PYTHON, FakeModel, SidecarProcess, answer_completion, isolated_env, requires_agent, serve_model
 
 pytestmark = requires_agent
 
@@ -23,42 +21,19 @@ pytestmark = requires_agent
 _REFUSED_ASK = "The refused ask"
 
 
-class _Stub(BaseHTTPRequestHandler):
-    def log_message(self, *args):  # noqa: D102 - quiet
-        pass
-
-    def do_GET(self):  # noqa: N802 - model probes: no metadata
-        self.send_response(404)
-        self.end_headers()
-
-    def do_POST(self):  # noqa: N802
-        body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+class _Stub(FakeModel):
+    def answer(self, body: dict) -> None:
         refused = _REFUSED_ASK in json.dumps(body.get("messages"))
         reply, finish_reason = ("", "content_filter") if refused else ("pong", "stop")
-        if body.get("stream"):
-            self.send_response(200)
-            self.send_header("Content-Type", "text/event-stream")
-            self.end_headers()
-            for delta, finish in (({"role": "assistant", "content": reply}, None), ({}, finish_reason)):
-                chunk = {"id": "c1", "object": "chat.completion.chunk", "created": 0, "model": "stub", "choices": [{"index": 0, "delta": delta, "finish_reason": finish}]}
-                self.wfile.write(f"data: {json.dumps(chunk)}\n\n".encode())
-            self.wfile.write(b"data: [DONE]\n\n")
-            return
-        payload = {"id": "c1", "object": "chat.completion", "created": 0, "model": "stub", "choices": [{"index": 0, "message": {"role": "assistant", "content": reply}, "finish_reason": finish_reason}], "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2}}
-        data = json.dumps(payload).encode()
-        self.send_response(200)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(data)))
-        self.end_headers()
-        self.wfile.write(data)
+        stream = bool(body.get("stream"))
+        answer_completion(self, [{"role": "assistant", "content": reply}], finish_reason, stream=stream,
+                          usage=None if stream else {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2})
 
 
 @pytest.fixture
 def llm():
-    server = ThreadingHTTPServer(("127.0.0.1", 0), _Stub)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    yield f"http://127.0.0.1:{server.server_address[1]}/v1"
-    server.shutdown()
+    with serve_model(_Stub) as url:
+        yield url
 
 
 @pytest.fixture

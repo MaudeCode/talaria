@@ -11,7 +11,7 @@ import sys
 
 import pytest
 
-from conftest import AGENT_DIR, AGENT_PYTHON, SidecarProcess, assert_matches, isolated_env, requires_agent
+from conftest import AGENT_DIR, AGENT_PYTHON, SidecarProcess, assert_matches, fake_module, isolated_env, requires_agent
 from connectors_portal import Portal, seed_identity, serve
 from scenarios import SCENARIOS, UNEXERCISED
 from talaria_sidecar import SIDECAR_RPC_VERSION
@@ -298,13 +298,9 @@ def test_profile_reads_fail_closed_without_a_yaml_parser(tmp_path: pathlib.Path,
 
 
 def test_yaml_parser_prefers_the_agent_module_and_falls_back_to_pyyaml(monkeypatch: pytest.MonkeyPatch) -> None:
-    from types import SimpleNamespace
-
     from talaria_sidecar.methods.config import yaml_parser
 
-    agent_yaml, pyyaml = SimpleNamespace(name="hermes_yaml"), SimpleNamespace(name="yaml")
-    monkeypatch.setitem(sys.modules, "hermes_yaml", agent_yaml)
-    monkeypatch.setitem(sys.modules, "yaml", pyyaml)
+    agent_yaml, pyyaml = fake_module(monkeypatch, "hermes_yaml"), fake_module(monkeypatch, "yaml")
     assert yaml_parser() is agent_yaml
     monkeypatch.setitem(sys.modules, "hermes_yaml", None)
     assert yaml_parser() is pyyaml

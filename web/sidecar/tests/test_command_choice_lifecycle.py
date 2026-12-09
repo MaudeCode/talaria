@@ -4,13 +4,13 @@ import contextvars
 import json
 import io
 import queue
-import sys
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 
 import pytest
 
+from conftest import fake_module
 from talaria_sidecar.methods import Registry, chat, commands
 from talaria_sidecar.rpc import CallContext, RpcServer
 
@@ -27,9 +27,8 @@ def bridge(monkeypatch, tmp_path):
         finally:
             asker.reset(token)
 
-    monkeypatch.setitem(sys.modules, 'hermes_cli', SimpleNamespace())
-    monkeypatch.setitem(sys.modules, 'hermes_cli.plugin_choices', SimpleNamespace(
-        bind_asker=bind, clarify_asker=lambda callback: lambda: callback([{'qid': 'q0', 'question': 'Same question?', 'choices': ['one', 'two']}])) )
+    fake_module(monkeypatch, 'hermes_cli.plugin_choices',
+        bind_asker=bind, clarify_asker=lambda callback: lambda: callback([{'qid': 'q0', 'question': 'Same question?', 'choices': ['one', 'two']}]))
     monkeypatch.setattr(commands, 'scoped_home', lambda home: contextlib.nullcontext())
     monkeypatch.setattr(chat, '_turn_identity', lambda *a: contextlib.nullcontext())
     monkeypatch.setattr(chat, '_clarify_timeout', lambda params: 5)

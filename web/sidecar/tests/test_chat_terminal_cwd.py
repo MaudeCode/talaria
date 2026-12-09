@@ -8,12 +8,10 @@ import io
 import json
 import os
 import pathlib
-import sys
-import types
 
 import pytest
 
-from conftest import OneToolCallModel, SidecarProcess, requires_agent, serve_model
+from conftest import OneToolCallModel, SidecarProcess, fake_module, requires_agent, serve_model
 from talaria_sidecar.methods import chat
 
 
@@ -86,12 +84,8 @@ def test_a_chats_terminal_directory_survives_a_restart_and_stays_its_own(hermes_
 def records(monkeypatch) -> dict:
     """The Agent terminal tool's per-session cwd record, as a dict."""
     store: dict = {}
-    tool = types.ModuleType("tools.terminal_tool")
-    tool.record_session_cwd = lambda key, cwd: store.__setitem__(key, cwd)
-    tool.get_session_cwd = lambda key: store.get(key)
-    tool.clear_session_cwd = lambda key: store.pop(key, None)
-    monkeypatch.setitem(sys.modules, "tools", types.ModuleType("tools"))
-    monkeypatch.setitem(sys.modules, "tools.terminal_tool", tool)
+    fake_module(monkeypatch, "tools.terminal_tool", record_session_cwd=lambda key, cwd: store.__setitem__(key, cwd),
+                get_session_cwd=lambda key: store.get(key), clear_session_cwd=lambda key: store.pop(key, None))
     return store
 
 

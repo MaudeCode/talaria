@@ -4,11 +4,10 @@ from __future__ import annotations
 
 import json
 import pathlib
-import sys
-import types
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 
+from conftest import fake_module
 from talaria_sidecar.methods import usage
 from talaria_sidecar.rpc import plain
 
@@ -42,11 +41,8 @@ AVAILABLE_FIXTURE = pathlib.Path(__file__).parent / "fixtures" / "usage_account_
 
 
 def _fake_agent(monkeypatch, snapshot):
-    module = types.ModuleType("agent.account_usage")
-    module.fetch_account_usage = lambda provider, base_url=None, api_key=None: snapshot
-    module._USAGE_FETCHERS = {"anthropic": None, "openai-codex": None}
-    monkeypatch.setitem(sys.modules, "agent", types.ModuleType("agent"))
-    monkeypatch.setitem(sys.modules, "agent.account_usage", module)
+    fake_module(monkeypatch, "agent.account_usage", fetch_account_usage=lambda provider, base_url=None, api_key=None: snapshot,
+                _USAGE_FETCHERS={"anthropic": None, "openai-codex": None})
 
 
 def test_account_reads_available_from_the_snapshot_property(monkeypatch):

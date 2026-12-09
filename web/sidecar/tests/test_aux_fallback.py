@@ -7,11 +7,11 @@ from __future__ import annotations
 import contextlib
 import sys
 import threading
-import types
 from types import SimpleNamespace
 
 import pytest
 
+from conftest import fake_module
 from talaria_sidecar.errors import Cancelled, RpcError
 from talaria_sidecar.methods import aux, chat, providers
 
@@ -36,13 +36,8 @@ class Ctx:
 
 
 def _install_aux_module(monkeypatch, factory):
-    module = types.ModuleType("agent.auxiliary_client")
-    module.get_text_auxiliary_client = factory
-    module._resolve_task_provider_model = lambda task: ("auto", None, None, None, None)
-    package = types.ModuleType("agent")
-    package.auxiliary_client = module
-    monkeypatch.setitem(sys.modules, "agent", package)
-    monkeypatch.setitem(sys.modules, "agent.auxiliary_client", module)
+    fake_module(monkeypatch, "agent.auxiliary_client", get_text_auxiliary_client=factory,
+                _resolve_task_provider_model=lambda task: ("auto", None, None, None, None))
 
 
 def _patch(monkeypatch, factory):
@@ -267,13 +262,9 @@ def test_private_auxiliary_history_is_refused_on_a_legacy_agent_before_dispatch(
 
 
 def _privacy_capability(monkeypatch):
-    metadata = types.ModuleType("agent.message_metadata")
-    metadata.DATA_USE = "data_use"
-    metadata.data_use_requirement = lambda rows: frozenset(r for row in rows for r in row.get("data_use", []))
-    monkeypatch.setitem(sys.modules, "agent.message_metadata", metadata)
-    providers = types.ModuleType("providers")
-    providers.get_provider_profile = lambda name: SimpleNamespace(build_extra_body=lambda **kw: {"provider": {"data_collection": "deny", **({"zdr": True} if "zero_retention" in kw["data_use"] else {})}} if name == "nous" else {})
-    monkeypatch.setitem(sys.modules, "providers", providers)
+    fake_module(monkeypatch, "agent.message_metadata", DATA_USE="data_use",
+                data_use_requirement=lambda rows: frozenset(r for row in rows for r in row.get("data_use", [])))
+    fake_module(monkeypatch, "providers", get_provider_profile=lambda name: SimpleNamespace(build_extra_body=lambda **kw: {"provider": {"data_collection": "deny", **({"zdr": True} if "zero_retention" in kw["data_use"] else {})}} if name == "nous" else {}))
     module = sys.modules["agent.auxiliary_client"]
     module._resolve_task_provider_model = lambda task: ("nous", "aux-model", None, None, None)
     module.resolve_provider_client = lambda provider, **kwargs: module.get_text_auxiliary_client("title_generation", main_runtime=kwargs.get("main_runtime"))

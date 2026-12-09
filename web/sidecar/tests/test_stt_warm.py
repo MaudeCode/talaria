@@ -3,10 +3,9 @@
 from __future__ import annotations
 
 import contextlib
-import sys
 import types
 
-from conftest import SidecarProcess, requires_agent
+from conftest import SidecarProcess, fake_module, requires_agent
 from talaria_sidecar import home as home_module
 from talaria_sidecar.methods import Registry, stt
 
@@ -29,9 +28,7 @@ def _call(methods: dict, name: str, home) -> dict | None:
 
 
 def _install_lease(monkeypatch, warm) -> None:
-    module = types.ModuleType("tools.stt_lease")
-    module.warm_stt_provider = warm
-    monkeypatch.setitem(sys.modules, "tools.stt_lease", module)
+    fake_module(monkeypatch, "tools.stt_lease", warm_stt_provider=warm)
 
 
 def test_warm_runs_the_agent_warmer_under_the_profile_home(monkeypatch, tmp_path) -> None:

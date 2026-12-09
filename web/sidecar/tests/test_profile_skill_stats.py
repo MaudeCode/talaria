@@ -5,10 +5,8 @@ from __future__ import annotations
 import json
 import re
 import shutil
-import sys
 import threading
 import time
-import types
 from collections import OrderedDict
 from contextlib import nullcontext
 from importlib.machinery import ModuleSpec
@@ -16,6 +14,7 @@ from pathlib import Path
 
 import pytest
 
+from conftest import fake_module
 from talaria_sidecar.methods import agent_imports, config, profiles, write_approval
 
 
@@ -75,20 +74,14 @@ class _Agent:
 @pytest.fixture
 def agent(monkeypatch: pytest.MonkeyPatch) -> _Agent:
     fake = _Agent()
-    utils = types.ModuleType("agent.skill_utils")
-    utils.iter_skill_index_files = fake.iter_skill_index_files
-    utils.parse_frontmatter = fake.parse_frontmatter
-    utils.skill_matches_platform = fake.skill_matches_platform
-    utils.parse_config_string_list = lambda value: [part.strip() for part in value.split(",")]
-    cli = types.ModuleType("hermes_cli.profiles")
-    cli._read_config_model = lambda home: (None, None)
-    cli._PROFILE_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
-    yaml = types.ModuleType("hermes_yaml")
-    yaml.safe_load = json.loads  # the synthetic config.yaml files are JSON, which is YAML
-    for name, module in (("agent", types.ModuleType("agent")), ("agent.skill_utils", utils), ("hermes_cli", types.ModuleType("hermes_cli")),
-                         ("hermes_cli.profiles", cli), ("hermes_yaml", yaml)):
-        module.__spec__ = ModuleSpec(name, None)
-        monkeypatch.setitem(sys.modules, name, module)
+    for name, attrs in (("agent", {}), ("agent.skill_utils", dict(
+            iter_skill_index_files=fake.iter_skill_index_files, parse_frontmatter=fake.parse_frontmatter,
+            skill_matches_platform=fake.skill_matches_platform,
+            parse_config_string_list=lambda value: [part.strip() for part in value.split(",")])),
+            ("hermes_cli", {}), ("hermes_cli.profiles", dict(_read_config_model=lambda home: (None, None),
+                                                             _PROFILE_ID_RE=re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$"))),
+            ("hermes_yaml", dict(safe_load=json.loads))):  # the synthetic config.yaml files are JSON, which is YAML
+        fake_module(monkeypatch, name, __spec__=ModuleSpec(name, None), **attrs)
     real_read = Path.read_text
 
     def read_text(path: Path, *args, **kwargs):
@@ -285,10 +278,8 @@ def test_memory_approvals_and_import_previews_keep_the_count(tmp_path: Path, age
 def test_an_invalidated_walk_never_publishes(tmp_path: Path, agent: _Agent, monkeypatch: pytest.MonkeyPatch) -> None:
     """A walk held across profile deletion and recreation returns to its caller but is not cached for the new profile."""
     methods = _methods()
-    chat = types.ModuleType("talaria_sidecar.methods.chat")
-    chat.release_profile_agents = lambda home: nullcontext()
-    chat.forget_profile_hooks = lambda home: None
-    monkeypatch.setitem(sys.modules, "talaria_sidecar.methods.chat", chat)
+    fake_module(monkeypatch, "talaria_sidecar.methods.chat", release_profile_agents=lambda home: nullcontext(),
+                forget_profile_hooks=lambda home: None)
     # The Agent's lifecycle helpers are replaced; the handlers' cache invalidation is what runs for real.
     monkeypatch.setattr(profiles, "delete_profile", lambda base, name: shutil.rmtree(base / "profiles" / name))
     monkeypatch.setattr(profiles, "create_profile", lambda base, name, **kw: ((base / "profiles" / name).mkdir() or base / "profiles" / name, None))

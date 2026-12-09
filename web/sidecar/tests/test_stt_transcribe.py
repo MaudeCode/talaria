@@ -9,12 +9,10 @@ from __future__ import annotations
 import base64
 import json
 import pathlib
-import sys
-from types import ModuleType
 
 import pytest
 
-from conftest import SidecarProcess, requires_agent
+from conftest import SidecarProcess, fake_module, requires_agent
 from talaria_sidecar.errors import RpcError
 from talaria_sidecar.methods import stt
 
@@ -92,11 +90,7 @@ def test_transcribe_reports_a_clean_empty_command_provider_run_as_no_speech(herm
 
 
 def _agent_transcribing(monkeypatch, result):
-    tools = ModuleType("tools")
-    transcription = ModuleType("tools.transcription_tools")
-    transcription.transcribe_audio = lambda path: result
-    monkeypatch.setitem(sys.modules, "tools", tools)
-    monkeypatch.setitem(sys.modules, "tools.transcription_tools", transcription)
+    fake_module(monkeypatch, "tools.transcription_tools", transcribe_audio=lambda path: result)
 
 
 @pytest.mark.parametrize("error", [

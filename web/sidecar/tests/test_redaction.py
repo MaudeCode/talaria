@@ -2,10 +2,10 @@
 import io
 import json
 import sys
-import types
 
 import pytest
 
+from conftest import fake_module
 from talaria_sidecar.methods import Registry
 from talaria_sidecar.methods.redaction import register
 from talaria_sidecar.rpc import RpcServer
@@ -13,9 +13,8 @@ from talaria_sidecar.rpc import RpcServer
 
 @pytest.mark.parametrize('exit_path', ['result', 'stream', 'snapshot', 'error'])
 def test_policy_precedes_the_first_affected_rpc_output(monkeypatch, exit_path):
-    module = types.SimpleNamespace(_PREFIX_RE=object(), _plugin_patterns=lambda: module.patterns,
-                                   _extract_literal_prefix=lambda p: 'acme_', patterns=[])
-    monkeypatch.setitem(sys.modules, 'agent.redact', module)
+    module = fake_module(monkeypatch, 'agent.redact', _PREFIX_RE=object(), _plugin_patterns=lambda: module.patterns,
+                         _extract_literal_prefix=lambda p: 'acme_', patterns=[])
     registry = Registry(None)
     register(registry)
     output = io.BytesIO()
@@ -54,9 +53,9 @@ def test_policy_without_an_imported_agent_or_registry_is_empty(monkeypatch):
     register(registry)
     output = io.BytesIO()
     server = RpcServer(registry.methods, stdout=output)
-    for module in (None, types.SimpleNamespace(_PREFIX_RE=object())):
+    for module in (None, {'_PREFIX_RE': object()}):
         if module is not None:
-            monkeypatch.setitem(sys.modules, 'agent.redact', module)
+            fake_module(monkeypatch, 'agent.redact', **module)
         output.seek(0)
         output.truncate()
         server._dispatch({'id': 1, 'method': 'redaction.policy'})

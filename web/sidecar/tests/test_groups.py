@@ -3,12 +3,11 @@ import asyncio
 from contextlib import asynccontextmanager
 from pathlib import Path
 import subprocess
-import sys
 from types import SimpleNamespace
 
 import pytest
 
-from conftest import AGENT_DIR, AGENT_PYTHON, SIDECAR_ROOT, isolated_env, requires_agent
+from conftest import AGENT_DIR, AGENT_PYTHON, SIDECAR_ROOT, fake_module, isolated_env, requires_agent
 
 
 @requires_agent
@@ -77,7 +76,7 @@ def _group_rpc(monkeypatch, method, value):
     @asynccontextmanager
     async def connect(*_args, **_kwargs):
         yield Client(), None
-    monkeypatch.setitem(sys.modules, "hermes_cli.gateway_client", SimpleNamespace(GatewayRPCError=RuntimeError))
+    fake_module(monkeypatch, "hermes_cli.gateway_client", GatewayRPCError=RuntimeError)
     monkeypatch.setattr(module, "_connect", connect)
     monkeypatch.setattr(module, "_owner_refusal", lambda *_: None)
     return module, calls

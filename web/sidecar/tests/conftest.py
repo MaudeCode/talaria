@@ -8,6 +8,7 @@ Tests never touch ``~/.hermes``, nor test against its Agent.
 
 from __future__ import annotations
 
+import importlib.machinery
 import json
 import os
 import pathlib
@@ -276,10 +277,10 @@ def answer_completion(handler: BaseHTTPRequestHandler, deltas: list[dict], finis
             handler.wfile.flush()
 
 
-class OneToolCallModel(BaseHTTPRequestHandler):
-    """An OpenAI-compatible model that answers the first request with ``first_call(body)``, then with text."""
+class FakeModel(BaseHTTPRequestHandler):
+    """An OpenAI-compatible model for ``serve_model``: quiet, no metadata, and each request answered by ``answer(body)``."""
 
-    def first_call(self, body: dict) -> dict:
+    def answer(self, body: dict) -> None:
         raise NotImplementedError
 
     def log_message(self, *args):  # noqa: D102 - quiet
@@ -290,7 +291,16 @@ class OneToolCallModel(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_POST(self):  # noqa: N802
-        body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+        self.answer(json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}"))
+
+
+class OneToolCallModel(FakeModel):
+    """An OpenAI-compatible model that answers the first request with ``first_call(body)``, then with text."""
+
+    def first_call(self, body: dict) -> dict:
+        raise NotImplementedError
+
+    def answer(self, body: dict) -> None:
         answered = any(m.get("role") == "tool" for m in body.get("messages", []))
         delta, finish = ({"role": "assistant", "content": "done"}, "stop") if answered else (
             {"role": "assistant", "content": None, "tool_calls": [{"index": 0, "id": "call_1", "type": "function", "function": self.first_call(body)}]}, "tool_calls")
@@ -299,7 +309,7 @@ class OneToolCallModel(BaseHTTPRequestHandler):
 
 
 @contextmanager
-def serve_model(handler: type[OneToolCallModel]):
+def serve_model(handler: type[FakeModel]):
     """Serve ``handler`` on a free local port; yields its OpenAI-compatible base URL."""
     server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -359,12 +369,28 @@ def hermes_home(tmp_path: pathlib.Path) -> pathlib.Path:
     return home
 
 
+def fake_module(monkeypatch: pytest.MonkeyPatch, name: str, /, **attrs) -> types.ModuleType:
+    """Install a stand-in module ``name`` holding ``attrs`` for one test. A missing parent package is registered, and each
+    parent gets its child as an attribute, as an import would; ``monkeypatch`` undoes all of it after the test."""
+    module = child = types.ModuleType(name)
+    vars(module).update(attrs)
+    monkeypatch.setitem(sys.modules, name, module)
+    while "." in name:
+        name, _, leaf = name.rpartition(".")
+        parent = sys.modules.get(name)
+        if parent is None:
+            parent = types.ModuleType(name)
+            parent.__path__ = []
+            parent.__spec__ = importlib.machinery.ModuleSpec(name, None, is_package=True)
+            monkeypatch.setitem(sys.modules, name, parent)
+        monkeypatch.setattr(parent, leaf, child, raising=False)
+        child = parent
+    return module
+
+
 def stub_agent_cli(monkeypatch: pytest.MonkeyPatch) -> None:
     """Stand in for the ``hermes_cli`` package and the native model catalog ``AgentRuntime.load`` imports before run_agent."""
-    package = types.ModuleType("hermes_cli")
-    package.__path__ = []
-    monkeypatch.setitem(sys.modules, "hermes_cli", package)
-    monkeypatch.setitem(sys.modules, "hermes_cli.models", types.ModuleType("hermes_cli.models"))
+    fake_module(monkeypatch, "hermes_cli.models")
 
 
 @pytest.fixture

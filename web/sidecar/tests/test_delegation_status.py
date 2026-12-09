@@ -6,12 +6,11 @@ import json
 import os
 import pathlib
 import sqlite3
-import sys
-import types
 from contextlib import closing
 
 import pytest
 
+from conftest import fake_module
 from talaria_sidecar.methods import process
 
 LIVE = ("running", "stalling", "finalizing")
@@ -43,18 +42,12 @@ def _no_agent_registries(monkeypatch):
 
 def _live_registry(monkeypatch, answer):
     """The Agent's in-process registry probe, answering ``answer`` (or raising it)."""
-    module = types.ModuleType("tools.async_delegation")
-
     def has_live_for_session(**kwargs):
         if isinstance(answer, BaseException):
             raise answer
         return answer(kwargs) if callable(answer) else answer
 
-    module.has_live_for_session = has_live_for_session
-    tools = sys.modules.get("tools") or types.ModuleType("tools")
-    monkeypatch.setitem(sys.modules, "tools", tools)
-    monkeypatch.setitem(sys.modules, "tools.async_delegation", module)
-    monkeypatch.setattr(tools, "async_delegation", module, raising=False)
+    fake_module(monkeypatch, "tools.async_delegation", has_live_for_session=has_live_for_session)
 
 
 @pytest.mark.parametrize("state", LIVE)

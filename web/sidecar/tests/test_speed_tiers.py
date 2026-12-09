@@ -1,18 +1,12 @@
 """Speed eligibility is the Agent resolver's decision."""
-import sys
-from types import ModuleType
-
 import pytest
+
+from conftest import fake_module
 from talaria_sidecar.speed import supported_speed_tiers
 
 
 def install_models(monkeypatch, resolver):
-    package = ModuleType('hermes_cli')
-    models = ModuleType('hermes_cli.models')
-    models.resolve_fast_mode_overrides = resolver
-    package.models = models
-    monkeypatch.setitem(sys.modules, 'hermes_cli', package)
-    monkeypatch.setitem(sys.modules, 'hermes_cli.models', models)
+    fake_module(monkeypatch, 'hermes_cli.models', resolve_fast_mode_overrides=resolver)
 
 
 def test_a_speed_override_is_offered_as_the_fast_tier(monkeypatch):
@@ -36,12 +30,7 @@ def test_resolver_errors_are_not_mistaken_for_missing_capability(monkeypatch):
 
 
 def install_codex_tiers(monkeypatch, offered):
-    package = ModuleType('agent')
-    tiers = ModuleType('agent.codex_service_tiers')
-    tiers.ultrafast_offered = offered
-    package.codex_service_tiers = tiers
-    monkeypatch.setitem(sys.modules, 'agent', package)
-    monkeypatch.setitem(sys.modules, 'agent.codex_service_tiers', tiers)
+    fake_module(monkeypatch, 'agent.codex_service_tiers', ultrafast_offered=offered)
 
 
 @pytest.mark.parametrize('offered, expected', [

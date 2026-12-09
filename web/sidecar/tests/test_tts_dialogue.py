@@ -6,12 +6,12 @@ and TLS context on a real local socket are ``test_tts_compatibility``'s.
 """
 import json
 import queue
-import sys
 import threading
 import types
 
 import pytest
 
+from conftest import fake_module
 from talaria_sidecar.errors import Cancelled, RpcError
 from talaria_sidecar.methods import build_methods
 
@@ -78,15 +78,11 @@ def dialogue(monkeypatch, tmp_path):
     """Fake Agent tts config and key resolver, a fake socket per connect, and a runner for the stream call."""
     state = {'config': {'provider': 'elevenlabs', 'elevenlabs': {'voice_id': 'voice-a', 'model_id': 'eleven_v4_turbo'}},
              'env': {'ELEVENLABS_API_KEY': SECRET}, 'connects': [], 'clock': Clock()}
-    tool = types.ModuleType('tools.tts_tool')
+    tool = fake_module(monkeypatch, 'tools.tts_tool')
     tool._load_tts_config = lambda: state['config']
     tool._get_provider = lambda config: (config.get('provider') or 'edge').lower().strip()
     tool._resolve_provider_key = lambda env_var, provider: state['env'].get(env_var, '')
-    setup = types.ModuleType('hermes_cli.setup_tts')
-    setup._TTS_API_KEY_PROVIDERS = {'elevenlabs': (('ELEVENLABS_API_KEY',), 'ELEVENLABS_API_KEY', '', '', '')}
-    for name, module in (('tools', types.ModuleType('tools')), ('tools.tts_tool', tool),
-                         ('hermes_cli', types.ModuleType('hermes_cli')), ('hermes_cli.setup_tts', setup)):
-        monkeypatch.setitem(sys.modules, name, module)
+    fake_module(monkeypatch, 'hermes_cli.setup_tts', _TTS_API_KEY_PROVIDERS={'elevenlabs': (('ELEVENLABS_API_KEY',), 'ELEVENLABS_API_KEY', '', '', '')})
     from talaria_sidecar.methods import tts_dialogue
 
     def connect(url, key):

@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import AGENT_DIR, AGENT_PYTHON, SidecarProcess, isolated_env, requires_agent
+from conftest import AGENT_DIR, AGENT_PYTHON, SidecarProcess, fake_module, isolated_env, requires_agent
 from talaria_sidecar.errors import InvalidParams
 from talaria_sidecar.methods import gateway
 
@@ -158,13 +158,10 @@ def _host_cli(tmp_path, *, serves_after_host: bool = True, root_exit: int = 0):
 
 def _agent_profiles(monkeypatch, root: Path) -> None:
     """Stand-in Agent profile helpers for ``root``: its homes name themselves, and a named profile's child env pins its home."""
-    constants = types.ModuleType("hermes_constants")
-    constants.profile_name_for_home = lambda home: "default" if Path(home) == root else Path(home).name if Path(home).parent == root / "profiles" else None
-    monkeypatch.setitem(sys.modules, "hermes_constants", constants)
-    monkeypatch.setitem(sys.modules, "hermes_cli", types.ModuleType("hermes_cli"))
-    web = types.ModuleType("hermes_cli.web_server_gateway")
-    web._profile_action_environment = lambda argv: {**os.environ, "HERMES_HOME": str(root if argv[1] == "default" else root / "profiles" / argv[1])}
-    monkeypatch.setitem(sys.modules, "hermes_cli.web_server_gateway", web)
+    fake_module(monkeypatch, "hermes_constants",
+                profile_name_for_home=lambda home: "default" if Path(home) == root else Path(home).name if Path(home).parent == root / "profiles" else None)
+    fake_module(monkeypatch, "hermes_cli.web_server_gateway",
+                _profile_action_environment=lambda argv: {**os.environ, "HERMES_HOME": str(root if argv[1] == "default" else root / "profiles" / argv[1])})
 
 
 def _calls(calls) -> list[str]:

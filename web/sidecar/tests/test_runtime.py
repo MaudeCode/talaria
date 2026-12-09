@@ -8,7 +8,7 @@ import hashlib
 import json
 import pytest
 
-from conftest import AGENT_DIR, SidecarProcess, assert_matches, requires_agent, stub_agent_cli
+from conftest import AGENT_DIR, SidecarProcess, assert_matches, fake_module, requires_agent, stub_agent_cli
 from talaria_sidecar import SIDECAR_RPC_VERSION
 from talaria_sidecar.runtime import read_pin
 
@@ -509,14 +509,11 @@ def test_config_reads_survive_agent_import_failure(tmp_path, hermes_home) -> Non
 
 
 def _load_with_site_packages(tmp_path, monkeypatch, site_packages):
-    import sys
-    import types
-
     from talaria_sidecar.runtime import AgentRuntime
 
     site_packages.mkdir(parents=True)
     monkeypatch.syspath_prepend(str(site_packages))
-    monkeypatch.setitem(sys.modules, "run_agent", types.SimpleNamespace(AIAgent=object))
+    fake_module(monkeypatch, "run_agent", AIAgent=object)
     stub_agent_cli(monkeypatch)
     runtime = AgentRuntime(tmp_path / "home", None)
     runtime.load()
@@ -633,15 +630,13 @@ def test_a_moved_agent_module_falls_back_only_when_its_canonical_module_is_absen
     ("legacy", "tools.mcp_tool_lifecycle"),
 ])
 def test_mcp_shutdown_uses_the_installed_agent_lifecycle(monkeypatch, layout, module_name):
-    from types import SimpleNamespace
-
     from talaria_sidecar.runtime import agent_mcp
 
     # On consolidated Agent the legacy path has no lifecycle module. On split Agent, the generated shim must stay unused.
     for candidate in ("tools.mcp.runtime", "tools.mcp.lifecycle", "tools.mcp_tool_lifecycle"):
         monkeypatch.setitem(sys.modules, candidate, None)
     shutdowns = []
-    monkeypatch.setitem(sys.modules, module_name, SimpleNamespace(shutdown_mcp_servers=shutdowns.append))
+    fake_module(monkeypatch, module_name, shutdown_mcp_servers=shutdowns.append)
 
     agent_mcp("lifecycle").shutdown_mcp_servers("profile")
 

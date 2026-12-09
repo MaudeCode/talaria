@@ -2,12 +2,10 @@
 
 import json
 import subprocess
-import sys
-from types import ModuleType
 
 import pytest
 
-from conftest import AGENT_DIR, AGENT_PYTHON, isolated_env, requires_agent
+from conftest import AGENT_DIR, AGENT_PYTHON, fake_module, isolated_env, requires_agent
 from talaria_sidecar.methods.process import format_notification
 
 
@@ -29,8 +27,5 @@ print(json.dumps(format_process_notification(json.loads(sys.argv[2]))))
 
 @pytest.mark.parametrize("kind", ["watch_match", "watch_disabled", "watch_overflow_tripped", "watch_overflow_released"])
 def test_other_progress_notices_use_the_agent_formatter(monkeypatch, kind):
-    module = ModuleType("tools.process_registry")
-    module.format_process_notification = lambda event: f"Agent notice: {event['type']}"
-    monkeypatch.setitem(sys.modules, "tools", ModuleType("tools"))
-    monkeypatch.setitem(sys.modules, "tools.process_registry", module)
+    fake_module(monkeypatch, "tools.process_registry", format_process_notification=lambda event: f"Agent notice: {event['type']}")
     assert format_notification({"type": kind}) == f"Agent notice: {kind}"

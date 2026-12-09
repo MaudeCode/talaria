@@ -4,11 +4,11 @@ import hashlib
 import json
 from pathlib import Path
 import sqlite3
-import sys
-from types import ModuleType, SimpleNamespace
+from types import SimpleNamespace
 
 import pytest
 
+from conftest import fake_module
 from talaria_sidecar.errors import InvalidParams
 from talaria_sidecar.methods import build_methods
 from talaria_sidecar.methods.plugin_catalog import reviewed_importer
@@ -232,10 +232,7 @@ def importer_admission(imports, monkeypatch):
                          'hermes_cli.plugins_manifest': {'requires_hermes_error': lambda _: None},
                          'hermes_cli.web_server_dashboard': {'_plugin_enable_sets_here': lambda: ({'agent-importers'}, set())},
                          'pm': {}, 'pm.workspace': {'enabled_plugin_dirs': lambda: {plugins / 'agent-importers'}}}.items():
-        module = ModuleType(name)
-        module.__path__ = []
-        module.__dict__.update(values)
-        monkeypatch.setitem(sys.modules, name, module)
+        fake_module(monkeypatch, name, __path__=[], **values)
     read = []
     monkeypatch.setattr(i.subject.plugin_catalog, '_agent', lambda: (source, pc, native))
     monkeypatch.setattr(dashboard_plugins, '_supported', lambda: True)
@@ -297,11 +294,10 @@ def test_import_preview_catalog_cache_limit(imports, importer_admission, monkeyp
     monkeypatch.setattr(Path, 'read_text', read_manifest)
     importer, sync, _, _ = imports.native_importer(imports.target)
     package = '_talaria_reviewed_agent_importers'
-    monkeypatch.setitem(sys.modules, package, ModuleType(package))
-    monkeypatch.setitem(sys.modules, package + '.importer', SimpleNamespace(AgentImporter=importer))
-    monkeypatch.setitem(sys.modules, package + '.sync', sync)
+    fake_module(monkeypatch, package + '.importer', AgentImporter=importer)
+    fake_module(monkeypatch, package + '.sync', **vars(sync))
     for bot in ('grok_bot', 'openbot'):
-        monkeypatch.setitem(sys.modules, f'{package}.{bot}', ModuleType(f'{package}.{bot}'))
+        fake_module(monkeypatch, f'{package}.{bot}')
 
     result = imports.call('preview', agent='cursor')
 

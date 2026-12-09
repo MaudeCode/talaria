@@ -15,6 +15,7 @@ from unittest.mock import Mock
 
 import pytest
 
+from conftest import fake_module
 from talaria_sidecar.errors import InvalidParams, RpcError
 from talaria_sidecar.methods import Registry, chat, profiles
 from talaria_sidecar.methods import runtime as runtime_methods
@@ -64,12 +65,11 @@ def _setup(monkeypatch):
 
 def _reviews(monkeypatch) -> None:
     """TAL-897: the Agent's background-review canceller, recording which session's agent it reached and why."""
-    module = types.ModuleType("agent.background_review")
-    module.cancel_background_review_for_live_turn = lambda agent, *, message, tool_reason: EVENTS.append(("cancel_review", agent.kwargs["session_id"], message))
-    # The Agent admits a run token only while no unfinished review holds the slot.
-    module.prepare_background_review_run = lambda agent: None if (r := getattr(agent, "_background_review_run", None)) is not None and not r.request_done.is_set() else object()
-    monkeypatch.setitem(sys.modules, "agent", types.ModuleType("agent"))
-    monkeypatch.setitem(sys.modules, "agent.background_review", module)
+    fake_module(
+        monkeypatch, "agent.background_review",
+        cancel_background_review_for_live_turn=lambda agent, *, message, tool_reason: EVENTS.append(("cancel_review", agent.kwargs["session_id"], message)),
+        # The Agent admits a run token only while no unfinished review holds the slot.
+        prepare_background_review_run=lambda agent: None if (r := getattr(agent, "_background_review_run", None)) is not None and not r.request_done.is_set() else object())
 
 
 def _cancels(count: int = 0) -> list[tuple]:
@@ -238,7 +238,7 @@ def test_mcp_refresh_retains_the_whole_snapshot_across_eviction(monkeypatch, tmp
                 raise RuntimeError("refresh failed")
 
     monkeypatch.setattr(chat, "_release_agent", release_agent)
-    monkeypatch.setitem(sys.modules, agent_mcp_name("tool_snapshot"), types.SimpleNamespace(refresh_agent_mcp_tools=refresh))
+    fake_module(monkeypatch, agent_mcp_name("tool_snapshot"), refresh_agent_mcp_tools=refresh)
     worker = threading.Thread(target=chat.refresh_profile_agents_mcp_tools, args=(tmp_path,))
     worker.start()
     try:
@@ -271,7 +271,7 @@ def test_profile_deletion_refuses_while_a_cached_agent_is_refreshing(monkeypatch
         released.append(agent)
         return Mock(name="release", failed=False, is_alive=lambda: False, join=lambda timeout: None)
 
-    monkeypatch.setitem(sys.modules, agent_mcp_name("tool_snapshot"), types.SimpleNamespace(refresh_agent_mcp_tools=refresh))
+    fake_module(monkeypatch, agent_mcp_name("tool_snapshot"), refresh_agent_mcp_tools=refresh)
     monkeypatch.setattr(chat, "_release_agent", release_agent)
     monkeypatch.setattr(chat, "_cancel_background_reviews", lambda *args: [])
     monkeypatch.setattr(chat, "_PROFILE_RELEASE_TIMEOUT", 0)

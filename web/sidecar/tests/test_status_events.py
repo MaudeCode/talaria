@@ -8,12 +8,11 @@ import importlib
 import json
 import subprocess
 import sys
-import types
 from types import SimpleNamespace
 
 import pytest
 
-from conftest import AGENT_DIR, AGENT_PYTHON, isolated_env, requires_agent
+from conftest import AGENT_DIR, AGENT_PYTHON, fake_module, isolated_env, requires_agent
 from test_chat_turn import Ctx, FakeAgent, _params, _patch
 from talaria_sidecar.methods import chat
 from talaria_sidecar.methods.chat import _status_events
@@ -74,14 +73,8 @@ class CompactionProgressText(str):
 def _stand_in_compaction_classifier(monkeypatch) -> None:
     """The Agent's ``agent.conversation_compression.compaction_status_kind`` for tests without the Agent's dependencies:
     only a marked lifecycle line is compaction progress."""
-    if "agent" not in sys.modules:
-        package = types.ModuleType("agent")
-        package.__path__ = []
-        monkeypatch.setitem(sys.modules, "agent", package)
-    compression = types.ModuleType("agent.conversation_compression")
-    compression.compaction_status_kind = lambda kind, text: (
-        "compacting" if kind == "lifecycle" and isinstance(text, CompactionProgressText) and text.strip() else str(kind))
-    monkeypatch.setitem(sys.modules, "agent.conversation_compression", compression)
+    fake_module(monkeypatch, "agent.conversation_compression", compaction_status_kind=lambda kind, text: (
+        "compacting" if kind == "lifecycle" and isinstance(text, CompactionProgressText) and text.strip() else str(kind)))
 
 
 @pytest.mark.parametrize(("kind", "message", "expected"), CASES, ids=[message[:48] for _kind, message, _expected in CASES])

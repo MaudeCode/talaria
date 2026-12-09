@@ -2,11 +2,10 @@
 from contextlib import nullcontext
 import json
 from pathlib import Path
-import sys
 import threading
 from types import SimpleNamespace
 
-from conftest import SidecarProcess, assert_matches, requires_agent, run_store_script
+from conftest import SidecarProcess, assert_matches, fake_module, requires_agent, run_store_script
 from talaria_sidecar import agent_store
 from talaria_sidecar.methods import Registry, chat
 from talaria_sidecar.runtime import agent_mcp_name
@@ -22,9 +21,9 @@ def test_resident_context_read_uses_existing_agent_without_provider_or_build(tmp
         assert selected is agent and messages == agent._session_messages
         calls.append('compute')
         return dict(raw)
-    monkeypatch.setitem(sys.modules, 'agent.context_breakdown', SimpleNamespace(compute_session_context_breakdown=compute))
-    monkeypatch.setitem(sys.modules, 'agent.context_file_sources', SimpleNamespace(context_file_sources_for_agent=lambda a: raw['context_files']))
-    monkeypatch.setitem(sys.modules, 'agent.context_pin', SimpleNamespace(agent_context_marker=lambda a: 'fallback'))
+    fake_module(monkeypatch, 'agent.context_breakdown', compute_session_context_breakdown=compute)
+    fake_module(monkeypatch, 'agent.context_file_sources', context_file_sources_for_agent=lambda a: raw['context_files'])
+    fake_module(monkeypatch, 'agent.context_pin', agent_context_marker=lambda a: 'fallback')
     monkeypatch.setattr(chat, '_agent_class', lambda: (_ for _ in ()).throw(AssertionError('must not build')))
     monkeypatch.setattr(chat, '_AGENT_CACHE', {'resident': (agent, 'signature', tmp_path)})
     registry = Registry(None)
@@ -74,8 +73,8 @@ def test_resident_context_read_drops_an_evicted_agent_and_releases_its_pin(tmp_p
         assert (agent, tmp_path) in chat._COMMITTING
         chat._AGENT_CACHE.clear()
         return {'categories': [{'id': 'conversation', 'tokens': 0}]}
-    monkeypatch.setitem(sys.modules, 'agent.context_breakdown', SimpleNamespace(compute_session_context_breakdown=compute))
-    monkeypatch.setitem(sys.modules, 'agent.context_file_sources', SimpleNamespace(context_file_sources_for_agent=lambda a: []))
+    fake_module(monkeypatch, 'agent.context_breakdown', compute_session_context_breakdown=compute)
+    fake_module(monkeypatch, 'agent.context_file_sources', context_file_sources_for_agent=lambda a: [])
     registry = Registry(None)
     chat.register(registry)
     result = registry.methods['chat.context_detail'](None, {'profile_home': str(tmp_path), 'session_id': 'resident', 'model': 'fixture-model', 'model_provider': 'fixture'})
@@ -92,8 +91,8 @@ def test_resident_context_read_drops_compression_during_measurement(tmp_path, mo
     def compute(*args):
         comp.compression_count += 1
         return {'categories': [{'id': 'conversation', 'tokens': 0}]}
-    monkeypatch.setitem(sys.modules, 'agent.context_breakdown', SimpleNamespace(compute_session_context_breakdown=compute))
-    monkeypatch.setitem(sys.modules, 'agent.context_file_sources', SimpleNamespace(context_file_sources_for_agent=lambda a: []))
+    fake_module(monkeypatch, 'agent.context_breakdown', compute_session_context_breakdown=compute)
+    fake_module(monkeypatch, 'agent.context_file_sources', context_file_sources_for_agent=lambda a: [])
     registry = Registry(None)
     chat.register(registry)
     result = registry.methods['chat.context_detail'](None, {'profile_home': str(tmp_path), 'session_id': 'resident', 'model': 'fixture-model', 'model_provider': 'fixture'})
@@ -157,8 +156,8 @@ def _stored_read(tmp_path, monkeypatch, *, session_db):
 def test_a_failed_stored_read_exposes_no_diagnostics(tmp_path, monkeypatch):
     def broken(*a, **k):
         raise RuntimeError('/private/synthetic-secret')
-    monkeypatch.setitem(sys.modules, 'agent.context_breakdown', SimpleNamespace(stored_context_breakdown=lambda *a: {}))
-    monkeypatch.setitem(sys.modules, agent_mcp_name("tool_snapshot"), SimpleNamespace(pinned_tool_defs=lambda pin: []))
+    fake_module(monkeypatch, 'agent.context_breakdown', stored_context_breakdown=lambda *a: {})
+    fake_module(monkeypatch, agent_mcp_name("tool_snapshot"), pinned_tool_defs=lambda pin: [])
     result = _stored_read(tmp_path, monkeypatch, session_db=broken)
     assert result['reason'] == 'unavailable' and 'private' not in str(result)
 
@@ -170,8 +169,8 @@ def test_stored_reads_past_the_limit_are_refused_without_holding_a_call_slot(tmp
         entered.release()
         release.wait(10)
         raise RuntimeError('synthetic read end')
-    monkeypatch.setitem(sys.modules, 'agent.context_breakdown', SimpleNamespace(stored_context_breakdown=lambda *a: {}))
-    monkeypatch.setitem(sys.modules, agent_mcp_name("tool_snapshot"), SimpleNamespace(pinned_tool_defs=lambda pin: []))
+    fake_module(monkeypatch, 'agent.context_breakdown', stored_context_breakdown=lambda *a: {})
+    fake_module(monkeypatch, agent_mcp_name("tool_snapshot"), pinned_tool_defs=lambda pin: [])
     workers = [threading.Thread(target=_stored_read, args=(tmp_path, monkeypatch), kwargs={'session_db': blocked}) for _ in range(4)]
     release_after_refusal = threading.Timer(2, release.set)
     try:

@@ -3,24 +3,18 @@ import json
 import sys
 from contextlib import nullcontext
 from pathlib import Path
-from types import ModuleType, SimpleNamespace
+from types import SimpleNamespace
 
-from conftest import load_schema, validate
+from conftest import fake_module, load_schema, validate
 from talaria_sidecar.methods import Registry, providers
 
 
 def install_models(monkeypatch, answer):
-    package = ModuleType('hermes_cli')
-    models = ModuleType('hermes_cli.models')
-
     class CuratedFallbackModels(list):
         pass
 
-    models.CuratedFallbackModels = CuratedFallbackModels
-    models.provider_model_ids = lambda provider, *, force_refresh=False: answer(CuratedFallbackModels)
-    package.models = models
-    monkeypatch.setitem(sys.modules, 'hermes_cli', package)
-    monkeypatch.setitem(sys.modules, 'hermes_cli.models', models)
+    fake_module(monkeypatch, 'hermes_cli.models', CuratedFallbackModels=CuratedFallbackModels,
+                provider_model_ids=lambda provider, *, force_refresh=False: answer(CuratedFallbackModels))
     monkeypatch.setattr(providers, '_unavailable_plugin', lambda provider_id: False)
 
 
@@ -89,13 +83,9 @@ def test_window_comparison_drops_invalid_multipliers_and_requires_a_named_basis(
 
 
 def install_plan_inventory(monkeypatch, rows, *, fresh=True):
-    inventory = ModuleType('hermes_cli.inventory')
-    usage = ModuleType('hermes_cli.model_picker_usage')
-    inventory.load_picker_context = lambda: None
-    inventory.build_model_options_payload = lambda context, **kwargs: {'providers': rows}
-    usage.nous_picker_usage = lambda: object() if fresh else None
-    monkeypatch.setitem(sys.modules, 'hermes_cli.inventory', inventory)
-    monkeypatch.setitem(sys.modules, 'hermes_cli.model_picker_usage', usage)
+    fake_module(monkeypatch, 'hermes_cli.inventory', load_picker_context=lambda: None,
+                build_model_options_payload=lambda context, **kwargs: {'providers': rows})
+    fake_module(monkeypatch, 'hermes_cli.model_picker_usage', nous_picker_usage=lambda: object() if fresh else None)
 
 
 def test_pending_native_entitlement_is_unknown_not_unavailable(monkeypatch):
@@ -109,10 +99,8 @@ def test_pending_native_entitlement_is_unknown_not_unavailable(monkeypatch):
 
 def test_direct_usage_carries_native_gauge_and_omits_missing_capability(monkeypatch):
     from talaria_sidecar.methods import chat
-    native = ModuleType('gateway.session_usage')
     gauge = {'id': 'day', 'label': 'Today', 'used_bp': 8000, 'resets_at_ms': None}
-    native.plan_gauge = lambda agent: gauge
-    monkeypatch.setitem(sys.modules, 'gateway.session_usage', native)
+    native = fake_module(monkeypatch, 'gateway.session_usage', plan_gauge=lambda agent: gauge)
     agent = SimpleNamespace(session_prompt_tokens=42)
     assert chat._usage(agent)['plan_gauge'] == gauge
     assert chat._usage(agent)['prompt_tokens'] == 42

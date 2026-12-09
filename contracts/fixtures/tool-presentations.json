@@ -1,312 +1,75 @@
 {
-  "a2a_call": {
-    "kind": "unknown",
-    "presentation": "generic"
-  },
-  "a2a_discover": {
-    "kind": "unknown",
-    "presentation": "generic"
-  },
-  "a2a_history": {
-    "kind": "unknown",
-    "presentation": "generic"
-  },
-  "a2a_list": {
-    "kind": "list",
-    "presentation": "generic"
-  },
-  "a2a_orchestrate": {
-    "kind": "unknown",
-    "presentation": "generic"
-  },
-  "annotate_preview": {
-    "kind": "unknown",
-    "presentation": "generic"
-  },
-  "browser_cdp": {
-    "kind": "browser",
-    "presentation": "rows",
-    "verb": "send"
-  },
-  "browser_dialog": {
-    "kind": "browser",
-    "presentation": "rows",
-    "verb": "answer"
-  },
-  "browser_exec": {
-    "kind": "browser",
-    "presentation": "code",
-    "verb": "run"
-  },
-  "browser_vault": {
-    "kind": "browser",
-    "presentation": "rows"
-  },
-  "clarify": {
-    "kind": "question",
-    "presentation": "clarify"
-  },
-  "close_terminal": {
-    "kind": "shell",
-    "presentation": "generic"
-  },
-  "computer_use": {
-    "kind": "computer",
-    "presentation": "rows"
-  },
-  "cronjob_manage": {
-    "kind": "schedule",
-    "presentation": "rows"
-  },
-  "delegate_task": {
-    "kind": "delegate",
-    "presentation": "delegate"
-  },
-  "desktop_preview": {
-    "kind": "unknown",
-    "presentation": "generic"
-  },
-  "desktop_project": {
-    "kind": "unknown",
-    "presentation": "generic"
-  },
-  "discord": {
-    "kind": "unknown",
-    "presentation": "generic"
-  },
-  "discord_admin": {
-    "kind": "unknown",
-    "presentation": "generic"
-  },
-  "drive_preview": {
-    "kind": "unknown",
-    "presentation": "generic"
-  },
-  "execute_code": {
-    "kind": "shell",
-    "presentation": "terminal"
-  },
-  "feishu_doc_read": {
-    "kind": "read",
-    "presentation": "generic"
-  },
-  "feishu_drive_add_comment": {
-    "kind": "unknown",
-    "presentation": "generic"
-  },
-  "feishu_drive_list_comment_replies": {
-    "kind": "list",
-    "presentation": "generic"
-  },
-  "feishu_drive_list_comments": {
-    "kind": "list",
-    "presentation": "generic"
-  },
-  "feishu_drive_reply_comment": {
-    "kind": "unknown",
-    "presentation": "generic"
-  },
-  "focus_pane": {
-    "kind": "unknown",
-    "presentation": "generic"
-  },
-  "gui_tour": {
-    "kind": "unknown",
-    "presentation": "generic"
-  },
-  "image_generate": {
-    "kind": "image",
-    "presentation": "media"
-  },
-  "kanban_attach": {
-    "kind": "kanban",
-    "presentation": "rows",
-    "verb": "update"
-  },
-  "kanban_attach_url": {
-    "kind": "kanban",
-    "presentation": "rows",
-    "verb": "update"
-  },
-  "kanban_attachments": {
-    "kind": "kanban",
-    "presentation": "rows",
-    "verb": "view"
-  },
-  "kanban_block": {
-    "kind": "kanban",
-    "presentation": "rows",
-    "verb": "block"
-  },
-  "kanban_comment": {
-    "kind": "kanban",
-    "presentation": "rows",
-    "verb": "comment"
-  },
-  "kanban_complete": {
-    "kind": "kanban",
-    "presentation": "rows",
-    "verb": "complete"
-  },
-  "kanban_create": {
-    "kind": "kanban",
-    "presentation": "rows",
-    "verb": "create"
-  },
-  "kanban_heartbeat": {
-    "kind": "kanban",
-    "presentation": "rows",
-    "verb": "update"
-  },
-  "kanban_link": {
-    "kind": "kanban",
-    "presentation": "rows",
-    "verb": "update"
-  },
-  "kanban_list": {
-    "kind": "kanban",
-    "presentation": "rows",
-    "verb": "list"
-  },
-  "kanban_request_changes": {
-    "kind": "kanban",
-    "presentation": "rows",
-    "verb": "update"
-  },
-  "kanban_request_review": {
-    "kind": "kanban",
-    "presentation": "rows",
-    "verb": "update"
-  },
-  "kanban_schedule": {
-    "kind": "kanban",
-    "presentation": "rows",
-    "verb": "update"
-  },
-  "kanban_show": {
-    "kind": "kanban",
-    "presentation": "rows",
-    "verb": "view"
-  },
-  "kanban_unblock": {
-    "kind": "kanban",
-    "presentation": "rows",
-    "verb": "update"
-  },
-  "manage_catalog": {
-    "kind": "unknown",
-    "presentation": "generic"
-  },
-  "manage_connections": {
-    "kind": "connection",
-    "presentation": "rows"
-  },
-  "memory": {
-    "kind": "memory",
-    "presentation": "rows"
-  },
-  "patch": {
-    "kind": "write",
-    "presentation": "diff"
-  },
-  "process_manage": {
-    "kind": "shell",
-    "presentation": "terminal"
-  },
-  "react_to_message": {
-    "kind": "unknown",
-    "presentation": "generic"
-  },
-  "read_file": {
-    "kind": "read",
-    "presentation": "file_excerpt"
-  },
-  "read_terminal": {
-    "kind": "shell",
-    "presentation": "generic"
-  },
-  "read_window_below": {
-    "kind": "read",
-    "presentation": "generic"
-  },
-  "search_files": {
-    "kind": "search",
-    "presentation": "matches"
-  },
-  "session_search": {
-    "kind": "session",
-    "presentation": "rows"
-  },
-  "set_theme": {
-    "kind": "unknown",
-    "presentation": "generic"
-  },
-  "setup_beat": {
-    "kind": "unknown",
-    "presentation": "generic"
-  },
-  "show_tip": {
-    "kind": "unknown",
-    "presentation": "generic"
-  },
-  "skill_manage": {
-    "kind": "skill",
-    "presentation": "rows"
-  },
-  "skill_view": {
-    "kind": "skill",
-    "presentation": "rows"
-  },
-  "skills_list": {
-    "kind": "skill",
-    "presentation": "rows"
-  },
-  "terminal": {
-    "kind": "shell",
-    "presentation": "terminal"
-  },
-  "text_to_speech": {
-    "kind": "audio",
-    "presentation": "media"
-  },
-  "todo_list": {
-    "kind": "todo",
-    "presentation": "todo"
-  },
-  "video_analyze": {
-    "kind": "video_analysis",
-    "presentation": "analysis"
-  },
-  "video_generate": {
-    "kind": "video",
-    "presentation": "media"
-  },
-  "vision_analyze": {
-    "kind": "image_analysis",
-    "presentation": "analysis"
-  },
-  "web_extract": {
-    "kind": "web",
-    "presentation": "pages"
-  },
-  "web_search": {
-    "kind": "web",
-    "presentation": "links"
-  },
-  "write_file": {
-    "kind": "write",
-    "presentation": "diff"
-  },
-  "x_search": {
-    "kind": "search",
-    "presentation": "links"
-  },
-  "xai_video_edit": {
-    "kind": "video",
-    "presentation": "media"
-  },
-  "xai_video_extend": {
-    "kind": "video",
-    "presentation": "media"
-  }
+  "a2a_call": {"kind":"unknown","presentation":"generic"},
+  "a2a_discover": {"kind":"unknown","presentation":"generic"},
+  "a2a_history": {"kind":"unknown","presentation":"generic"},
+  "a2a_list": {"kind":"list","presentation":"generic"},
+  "a2a_orchestrate": {"kind":"unknown","presentation":"generic"},
+  "annotate_preview": {"kind":"unknown","presentation":"generic"},
+  "browser_cdp": {"kind":"browser","presentation":"rows","verb":"send"},
+  "browser_dialog": {"kind":"browser","presentation":"rows","verb":"answer"},
+  "browser_exec": {"kind":"browser","presentation":"code","verb":"run"},
+  "browser_vault": {"kind":"browser","presentation":"rows"},
+  "clarify": {"kind":"question","presentation":"clarify"},
+  "close_terminal": {"kind":"shell","presentation":"generic"},
+  "computer_use": {"kind":"computer","presentation":"rows"},
+  "cronjob_manage": {"kind":"schedule","presentation":"rows"},
+  "delegate_task": {"kind":"delegate","presentation":"delegate"},
+  "desktop_preview": {"kind":"unknown","presentation":"generic"},
+  "desktop_project": {"kind":"unknown","presentation":"generic"},
+  "discord": {"kind":"unknown","presentation":"generic"},
+  "discord_admin": {"kind":"unknown","presentation":"generic"},
+  "drive_preview": {"kind":"unknown","presentation":"generic"},
+  "execute_code": {"kind":"shell","presentation":"terminal"},
+  "feishu_doc_read": {"kind":"read","presentation":"generic"},
+  "feishu_drive_add_comment": {"kind":"unknown","presentation":"generic"},
+  "feishu_drive_list_comment_replies": {"kind":"list","presentation":"generic"},
+  "feishu_drive_list_comments": {"kind":"list","presentation":"generic"},
+  "feishu_drive_reply_comment": {"kind":"unknown","presentation":"generic"},
+  "focus_pane": {"kind":"unknown","presentation":"generic"},
+  "gui_tour": {"kind":"unknown","presentation":"generic"},
+  "image_generate": {"kind":"image","presentation":"media"},
+  "kanban_attach": {"kind":"kanban","presentation":"rows","verb":"update"},
+  "kanban_attach_url": {"kind":"kanban","presentation":"rows","verb":"update"},
+  "kanban_attachments": {"kind":"kanban","presentation":"rows","verb":"view"},
+  "kanban_block": {"kind":"kanban","presentation":"rows","verb":"block"},
+  "kanban_comment": {"kind":"kanban","presentation":"rows","verb":"comment"},
+  "kanban_complete": {"kind":"kanban","presentation":"rows","verb":"complete"},
+  "kanban_create": {"kind":"kanban","presentation":"rows","verb":"create"},
+  "kanban_heartbeat": {"kind":"kanban","presentation":"rows","verb":"update"},
+  "kanban_link": {"kind":"kanban","presentation":"rows","verb":"update"},
+  "kanban_list": {"kind":"kanban","presentation":"rows","verb":"list"},
+  "kanban_request_changes": {"kind":"kanban","presentation":"rows","verb":"update"},
+  "kanban_request_review": {"kind":"kanban","presentation":"rows","verb":"update"},
+  "kanban_schedule": {"kind":"kanban","presentation":"rows","verb":"update"},
+  "kanban_show": {"kind":"kanban","presentation":"rows","verb":"view"},
+  "kanban_unblock": {"kind":"kanban","presentation":"rows","verb":"update"},
+  "manage_catalog": {"kind":"unknown","presentation":"generic"},
+  "manage_connections": {"kind":"connection","presentation":"rows"},
+  "memory": {"kind":"memory","presentation":"rows"},
+  "patch": {"kind":"write","presentation":"diff"},
+  "process_manage": {"kind":"shell","presentation":"terminal"},
+  "react_to_message": {"kind":"unknown","presentation":"generic"},
+  "read_file": {"kind":"read","presentation":"file_excerpt"},
+  "read_terminal": {"kind":"shell","presentation":"generic"},
+  "read_window_below": {"kind":"read","presentation":"generic"},
+  "search_files": {"kind":"search","presentation":"matches"},
+  "session_search": {"kind":"session","presentation":"rows"},
+  "set_theme": {"kind":"unknown","presentation":"generic"},
+  "setup_beat": {"kind":"unknown","presentation":"generic"},
+  "show_tip": {"kind":"unknown","presentation":"generic"},
+  "skill_manage": {"kind":"skill","presentation":"rows"},
+  "skill_view": {"kind":"skill","presentation":"rows"},
+  "skills_list": {"kind":"skill","presentation":"rows"},
+  "terminal": {"kind":"shell","presentation":"terminal"},
+  "text_to_speech": {"kind":"audio","presentation":"media"},
+  "todo_list": {"kind":"todo","presentation":"todo"},
+  "video_analyze": {"kind":"video_analysis","presentation":"analysis"},
+  "video_generate": {"kind":"video","presentation":"media"},
+  "vision_analyze": {"kind":"image_analysis","presentation":"analysis"},
+  "web_extract": {"kind":"web","presentation":"pages"},
+  "web_search": {"kind":"web","presentation":"links"},
+  "write_file": {"kind":"write","presentation":"diff"},
+  "x_search": {"kind":"search","presentation":"links"},
+  "xai_video_edit": {"kind":"video","presentation":"media"},
+  "xai_video_extend": {"kind":"video","presentation":"media"}
 }

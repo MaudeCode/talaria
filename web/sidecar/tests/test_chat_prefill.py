@@ -5,46 +5,28 @@ OpenAI-compatible endpoint that records each request."""
 from __future__ import annotations
 
 import json
-import threading
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-from conftest import SidecarProcess, requires_agent
+from conftest import FakeModel, SidecarProcess, answer_completion, requires_agent, serve_model
 
 pytestmark = requires_agent
 
 
-class _Recorder(BaseHTTPRequestHandler):
+class _Recorder(FakeModel):
     requests: list[list[tuple[str, str]]] = []
 
-    def log_message(self, *args):  # noqa: D102 - quiet
-        pass
-
-    def do_GET(self):  # noqa: N802 - model probes: no metadata
-        self.send_response(404)
-        self.end_headers()
-
-    def do_POST(self):  # noqa: N802
-        body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+    def answer(self, body: dict) -> None:
         if self.path.endswith("/chat/completions"):  # not the Ollama ``/api/show`` probe
             _Recorder.requests.append([(m.get("role"), m.get("content")) for m in body.get("messages", []) if m.get("role") != "system"])
-        self.send_response(200)
-        self.send_header("Content-Type", "text/event-stream")
-        self.end_headers()
-        for delta, finish in (({"role": "assistant", "content": "pong"}, None), ({}, "stop")):
-            chunk = {"id": "c1", "object": "chat.completion.chunk", "created": 0, "model": "stub", "choices": [{"index": 0, "delta": delta, "finish_reason": finish}]}
-            self.wfile.write(f"data: {json.dumps(chunk)}\n\n".encode())
-        self.wfile.write(b"data: [DONE]\n\n")
+        answer_completion(self, [{"role": "assistant", "content": "pong"}], "stop")
 
 
 @pytest.fixture
 def llm():
     _Recorder.requests = []
-    server = ThreadingHTTPServer(("127.0.0.1", 0), _Recorder)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    yield f"http://127.0.0.1:{server.server_address[1]}/v1"
-    server.shutdown()
+    with serve_model(_Recorder) as url:
+        yield url
 
 
 def _sent(proc: SidecarProcess, home, text: str) -> list[list[tuple[str, str]]]:

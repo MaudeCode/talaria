@@ -4,12 +4,12 @@ import contextlib
 import hashlib
 import json
 import os
-import sys
 from pathlib import Path
 from types import SimpleNamespace as NS
 
 import pytest
 
+from conftest import fake_module
 from talaria_sidecar.errors import InvalidParams
 from talaria_sidecar.methods import build_methods, meshy
 
@@ -218,7 +218,7 @@ def test_admits_the_catalog_install_and_refuses_another_revision_or_changed_byte
         (root / rel).write_bytes(body)
     monkeypatch.setattr(meshy, '_SOURCES', {rel: hashlib.sha256(body).hexdigest() for rel, body in files.items()})
     metadata = {'meshy': {'revision': CATALOG_PIN, 'catalog': {'name': 'meshy', 'sha': CATALOG_PIN}}}
-    monkeypatch.setitem(sys.modules, 'hermes_cli', NS(plugins_cmd=NS(_read_install_metadata=lambda: metadata)))
+    fake_module(monkeypatch, 'hermes_cli.plugins_cmd', _read_install_metadata=lambda: metadata)
     plugin = {'name': 'meshy', 'enabled': True, 'source': 'user', '_dir': str(root / 'dashboard'), '_asset_anchor': str(native.home)}
     monkeypatch.setattr(meshy.host, '_plugins', lambda selected: [plugin] if selected == native.home else [])
     monkeypatch.setattr(meshy, '_producer', REVIEWED_ADMISSION)

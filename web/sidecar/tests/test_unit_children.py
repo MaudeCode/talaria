@@ -3,12 +3,11 @@
 from __future__ import annotations
 
 import json
-import sys
-from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
 
+from conftest import fake_module
 from talaria_sidecar.methods.process import unit_children
 
 UNIT = {"delegation_id": "call-1-2", "goals": ["Write tests", "Run tests"], "dispatched_at": 100.0, "completed_at": None}
@@ -76,6 +75,6 @@ def test_stored_goal_decodes_once(monkeypatch, stored, expected) -> None:
             return content
 
     decoder = Mock(side_effect=decode)
-    monkeypatch.setitem(sys.modules, "session_rules.turns", SimpleNamespace(decode_content=decoder))
+    fake_module(monkeypatch, "session_rules.turns", decode_content=decoder)
     assert _goal_text(stored) == expected
     decoder.assert_called_once_with(stored)

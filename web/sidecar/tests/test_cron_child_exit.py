@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import contextlib
 import os
-import sys
 import time
 import types
 
+from conftest import fake_module
 from talaria_sidecar.methods import cron
 from test_cron_fire_claim import _stub_attempt_ledger
 
@@ -30,8 +30,7 @@ def test_a_child_that_exits_without_a_result_fails_the_run_before_its_deadline(m
     monkeypatch.setattr(cron, "_jobs", lambda: jobs)
     monkeypatch.setattr(cron, "_child_main", _die)
     monkeypatch.setattr(cron, "_result_timeout", lambda job: 30.0)
-    monkeypatch.setitem(sys.modules, "cron", types.ModuleType("cron"))
-    monkeypatch.setitem(sys.modules, "cron.scheduler", types.ModuleType("cron.scheduler"))
+    fake_module(monkeypatch, "cron.scheduler")
     _stub_attempt_ledger(monkeypatch)
     monkeypatch.setitem(cron._RUNNING, "job-1", time.time())
 

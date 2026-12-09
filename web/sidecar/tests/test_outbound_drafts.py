@@ -3,11 +3,11 @@ import contextlib
 import json
 import sqlite3
 import hashlib
-import sys
 from types import SimpleNamespace as NS
 
 import pytest
 
+from conftest import fake_module
 from talaria_sidecar.errors import RpcError
 from talaria_sidecar.methods import build_methods, outbound_drafts as drafts
 
@@ -153,7 +153,7 @@ def test_registration_requires_reviewed_native_source_identity_and_current_profi
     (root / 'store.py').write_bytes(b'synthetic reviewed producer')
     monkeypatch.setattr(drafts, '_SOURCES', {'store.py': hashlib.sha256(b'synthetic reviewed producer').hexdigest()})
     metadata = {'draft-cards': {'revision': drafts._PIN, 'catalog': {'name': 'draft-cards', 'sha': drafts._PIN}}}
-    monkeypatch.setitem(sys.modules, 'hermes_cli', NS(plugins_cmd=NS(_read_install_metadata=lambda: metadata)))
+    fake_module(monkeypatch, 'hermes_cli.plugins_cmd', _read_install_metadata=lambda: metadata)
     plugin = {'name': 'draft-cards', 'enabled': True, 'source': 'user', '_dir': str(root / 'dashboard'), '_asset_anchor': str(home)}
     monkeypatch.setattr(drafts.dashboard_plugins, '_plugins', lambda selected: [plugin] if selected == home else [])
     assert drafts._producer(home) == drafts._PIN

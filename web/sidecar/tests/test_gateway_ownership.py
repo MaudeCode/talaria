@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pytest
 
+from conftest import fake_module
 from talaria_sidecar import agent_services as services
 from talaria_sidecar.methods import gateway
 
@@ -32,19 +33,10 @@ def agent(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
             raise state.raises
         return state.runtimes.get(pid_path.parent)
 
-    status = types.ModuleType("gateway.status")
-    status.get_running_pid_identity_strict = runtime
-    package = types.ModuleType("gateway")
-    package.status = status
-    pause = types.ModuleType("hermes_cli.update_cmd_posix_pause")
-    cli = types.ModuleType("hermes_cli")
-    cli.update_cmd_posix_pause = pause
-    constants = types.ModuleType("hermes_constants")
-    constants.PROFILE_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
-    constants.profile_name_for_home = lambda home: state.selector
-    for name, module in {"gateway": package, "gateway.status": status, "hermes_cli": cli, "hermes_cli.update_cmd_posix_pause": pause,
-                         "hermes_constants": constants}.items():
-        monkeypatch.setitem(sys.modules, name, module)
+    fake_module(monkeypatch, "gateway.status", get_running_pid_identity_strict=runtime)
+    pause = fake_module(monkeypatch, "hermes_cli.update_cmd_posix_pause")
+    fake_module(monkeypatch, "hermes_constants", PROFILE_ID_RE=re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$"),
+                profile_name_for_home=lambda home: state.selector)
     monkeypatch.setattr(services, "_gateway_home_matches", lambda home, runtime, used: used is pause and state.verified)
     monkeypatch.setattr(services, "listener_state", lambda pid, port: state.listeners.get(pid, "none") if port == 8642 else "none")
     state.occupied = set()

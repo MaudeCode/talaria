@@ -4,12 +4,11 @@
 import asyncio
 import json
 from contextlib import asynccontextmanager
-import sys
 from types import SimpleNamespace
 
 import pytest
 
-from conftest import SIDECAR_ROOT, assert_matches
+from conftest import SIDECAR_ROOT, assert_matches, fake_module
 
 ROW = {"delivery_id": "d1", "target": "scout", "target_handle": "@scout", "state": "waiting_on_you", "since": 1700000000.5,
        "preview": "Find the Q3 numbers", "waiting_on": "clarify"}
@@ -41,7 +40,7 @@ def _owner(monkeypatch, tmp_path, answer, *, state="ready"):
         calls.append(("connect", home))
         yield Client(), None
 
-    monkeypatch.setitem(sys.modules, "hermes_cli.gateway_client", SimpleNamespace(GatewayRPCError=RPCError))
+    fake_module(monkeypatch, "hermes_cli.gateway_client", GatewayRPCError=RPCError)
     monkeypatch.setattr(module, "canonical_bot_chat", lambda home: homes.get(home))
     monkeypatch.setattr(module, "_connect", connect)
     monkeypatch.setattr(module, "_owner_refusal", lambda *_: None)

@@ -8,7 +8,7 @@ import time
 
 import pytest
 
-from conftest import AGENT_DIR, AGENT_PYTHON, SIDECAR_ROOT, SidecarProcess, isolated_env, requires_agent
+from conftest import AGENT_DIR, AGENT_PYTHON, SIDECAR_ROOT, SidecarProcess, fake_module, isolated_env, requires_agent
 
 CRON_REFUSAL = json.loads((Path(__file__).resolve().parents[3] / "contracts/fixtures/native-cron-refusal.json").read_text())
 SUPPORTED_REVISIONS = [release["sourceRevision"] for release in json.loads((SIDECAR_ROOT / "agent_support.json").read_text())["releases"]]
@@ -274,7 +274,6 @@ def test_an_owner_without_the_stored_read_reports_the_lost_resume(native_owner_s
 def native_owner_stub(tmp_path, monkeypatch):
     import asyncio
     from contextlib import asynccontextmanager
-    import sys
     from types import SimpleNamespace
     from talaria_sidecar.methods import gateway_sessions as adapter
 
@@ -378,9 +377,9 @@ def native_owner_stub(tmp_path, monkeypatch):
         for frame in owner.frames:
             queue.put_nowait(frame)
         yield SimpleNamespace(rpc=rpc), queue
-    monkeypatch.setitem(sys.modules, "hermes_cli.gateway_client", SimpleNamespace(GatewayRPCError=RuntimeError, GatewayClientError=ConnectionError))
+    fake_module(monkeypatch, "hermes_cli.gateway_client", GatewayRPCError=RuntimeError, GatewayClientError=ConnectionError)
     # The Agent's redactor leaves these key-free launch lines as they are; test_connectors.py proves the real one masks a key.
-    monkeypatch.setitem(sys.modules, "agent.redact", SimpleNamespace(redact_sensitive_text=lambda text, force: text))
+    fake_module(monkeypatch, "agent.redact", redact_sensitive_text=lambda text, force: text)
     monkeypatch.setattr(adapter, "_connect", connect)
     owner.control_refusal = adapter._control_refusal
     monkeypatch.setattr(adapter, "_control_refusal", lambda *args: None)
@@ -1723,14 +1722,13 @@ def owner_transports(tmp_path, monkeypatch):
     """The adapter's real discovery and connector seams (TAL-1977) over a recorded local runtime and bridge."""
     import asyncio
     from contextlib import asynccontextmanager, nullcontext
-    import sys
     from types import SimpleNamespace
     from talaria_sidecar import gateway_bridge
     from talaria_sidecar.methods import gateway_sessions as adapter
 
     used = []
     local = SimpleNamespace(state="ready", reason_code=None, endpoint=SimpleNamespace(profile_id="local"))
-    runtime = SimpleNamespace(
+    fake_module(monkeypatch, "hermes_cli.gateway_runtime",
         GatewayDiscovery=lambda state, endpoint=None, reason_code=None: SimpleNamespace(state=state, endpoint=endpoint, reason_code=reason_code),
         discover_gateway_endpoint=lambda home: used.append(("local-discovery", home)) or local,
         attachable=lambda found: found.endpoint is not None and found.state in {"ready", "draining"})
@@ -1739,11 +1737,8 @@ def owner_transports(tmp_path, monkeypatch):
     async def connect_gateway(endpoint, **kw):
         used.append(("local-attach", endpoint, kw))
         yield SimpleNamespace(events=asyncio.Queue(), websocket=None)
-    client = SimpleNamespace(GatewayClientError=ConnectionError, connect_gateway=connect_gateway)
-    monkeypatch.setitem(sys.modules, "hermes_cli", SimpleNamespace(gateway_runtime=runtime, gateway_client=client))
-    monkeypatch.setitem(sys.modules, "hermes_cli.gateway_runtime", runtime)
-    monkeypatch.setitem(sys.modules, "hermes_cli.gateway_client", client)
-    monkeypatch.setitem(sys.modules, "hermes_constants", SimpleNamespace(get_hermes_home=lambda: tmp_path))
+    fake_module(monkeypatch, "hermes_cli.gateway_client", GatewayClientError=ConnectionError, connect_gateway=connect_gateway)
+    fake_module(monkeypatch, "hermes_constants", get_hermes_home=lambda: tmp_path)
     monkeypatch.setattr(adapter, "scoped_home", lambda home: nullcontext())
 
     state = SimpleNamespace(used=used, bridge=None, bridged=None, adapter=adapter, home=tmp_path.resolve())

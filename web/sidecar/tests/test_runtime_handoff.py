@@ -1,10 +1,10 @@
 """Runtime lifetime owns the native free-tier worker, never status/OAuth reads."""
 import sys
-from types import ModuleType, SimpleNamespace
+from types import SimpleNamespace
 
 import pytest
 
-from conftest import stub_agent_cli
+from conftest import fake_module, stub_agent_cli
 from talaria_sidecar.runtime import AgentIncompatible, AgentRuntime, AgentRuntimeStale
 
 
@@ -12,11 +12,10 @@ from talaria_sidecar.runtime import AgentIncompatible, AgentRuntime, AgentRuntim
 def native(tmp_path, monkeypatch):
     events = []
     thread = SimpleNamespace(is_alive=lambda: True)
-    worker = SimpleNamespace(start_worker=lambda: (events.append("start"), thread)[1],
-                             stop_worker=lambda timeout: events.append(("stop", timeout)))
-    monkeypatch.setitem(sys.modules, "run_agent", SimpleNamespace(AIAgent=object))
+    fake_module(monkeypatch, "run_agent", AIAgent=object)
     stub_agent_cli(monkeypatch)
-    monkeypatch.setitem(sys.modules, "hermes_cli.guest_handoff", worker)
+    worker = fake_module(monkeypatch, "hermes_cli.guest_handoff", start_worker=lambda: (events.append("start"), thread)[1],
+                         stop_worker=lambda timeout: events.append(("stop", timeout)))
     return AgentRuntime(tmp_path / "home"), worker, events
 
 
@@ -216,13 +215,8 @@ def test_profile_tick_drains_each_named_profile_owning_an_active_record(tmp_path
             raise TimeoutError("records lock busy")
         drained.append(scope[-1])
 
-    profiles = ModuleType("hermes_cli.profiles")
-    profiles._PROFILE_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
-    constants = ModuleType("hermes_constants")
-    constants.hermes_home_key = lambda path: str(Path(path).resolve())
-    monkeypatch.setitem(sys.modules, "hermes_cli", ModuleType("hermes_cli"))
-    monkeypatch.setitem(sys.modules, "hermes_cli.profiles", profiles)
-    monkeypatch.setitem(sys.modules, "hermes_constants", constants)
+    fake_module(monkeypatch, "hermes_cli.profiles", _PROFILE_ID_RE=re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$"))
+    fake_module(monkeypatch, "hermes_constants", hermes_home_key=lambda path: str(Path(path).resolve()))
     monkeypatch.setattr(home, "_PROCESS_HOME", base)
     monkeypatch.setattr(home, "scoped_home", scoped_home)
     native = SimpleNamespace(_load=lambda path: {"records": records}, _records_path=lambda: tmp_path / "records", drain=drain)

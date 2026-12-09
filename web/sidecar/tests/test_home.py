@@ -14,14 +14,12 @@ from pathlib import Path
 
 import pytest
 
-from conftest import AGENT_DIR, AGENT_PYTHON, isolated_env, requires_agent
+from conftest import AGENT_DIR, AGENT_PYTHON, fake_module, isolated_env, requires_agent
 from talaria_sidecar import home as home_module
 from talaria_sidecar.errors import RpcError
 
 
-def _fake_secret_scope(calls: list) -> types.ModuleType:
-    module = types.ModuleType("agent.secret_scope")
-
+def _fake_secret_scope(monkeypatch, calls: list) -> types.ModuleType:
     def build_profile_secret_scope(hermes_home):
         env = Path(hermes_home) / ".env"
         secrets = {}
@@ -38,25 +36,19 @@ def _fake_secret_scope(calls: list) -> types.ModuleType:
     def reset_secret_scope(token):
         calls.append(("reset-scope", token))
 
-    module.build_profile_secret_scope = build_profile_secret_scope
-    module.set_secret_scope = set_secret_scope
-    module.reset_secret_scope = reset_secret_scope
-    module.is_multiplex_active = lambda: False
-    return module
+    return fake_module(monkeypatch, "agent.secret_scope", build_profile_secret_scope=build_profile_secret_scope,
+                       set_secret_scope=set_secret_scope, reset_secret_scope=reset_secret_scope, is_multiplex_active=lambda: False)
 
 
 @pytest.fixture
 def scope_calls(monkeypatch):
     calls: list = []
-    agent = types.ModuleType("agent")
-    agent.secret_scope = _fake_secret_scope(calls)
-    env_loader = types.ModuleType("hermes_cli.env_loader")
-    env_loader.hydrate_profile_secret_sources = lambda home: calls.append(("hydrate", Path(home)))
-    launch_policy = types.ModuleType("tui_gateway.launch_profile_policy")
-    launch_policy.activate_multi_profile_hosting = lambda: calls.append(("activate", True))
-    launch_policy.launch_secret_scope = lambda home: calls.append(("launch-scope", Path(home))) or agent.secret_scope.build_profile_secret_scope(home)
-    launch_policy.launch_terminal_env = lambda: pytest.fail("the launch env is frozen only once multiplexing is active")
-    terminal = types.ModuleType("tools.terminal_scope")
+    secret_scope = _fake_secret_scope(monkeypatch, calls)
+    fake_module(monkeypatch, "hermes_cli.env_loader", hydrate_profile_secret_sources=lambda home: calls.append(("hydrate", Path(home))))
+    fake_module(monkeypatch, "tui_gateway.launch_profile_policy",
+                activate_multi_profile_hosting=lambda: calls.append(("activate", True)),
+                launch_secret_scope=lambda home: calls.append(("launch-scope", Path(home))) or secret_scope.build_profile_secret_scope(home),
+                launch_terminal_env=lambda: pytest.fail("the launch env is frozen only once multiplexing is active"))
 
     class Unavailable(Exception):
         pass
@@ -65,22 +57,14 @@ def scope_calls(monkeypatch):
         def __init__(self, reason):
             self.reason = reason
 
-    terminal.build_profile_terminal_scope = lambda home, env_overlay=None: calls.append(("terminal", Path(home), env_overlay)) or {}
-    terminal.set_terminal_scope = lambda policy: "terminal-token"
-    terminal.reset_terminal_scope = lambda token: calls.append(("reset-terminal", token))
-    terminal.TerminalPolicyUnavailable = Unavailable
-    terminal.TerminalPolicyRefusal = Refusal
-    constants = types.ModuleType("hermes_constants")
-    constants.set_hermes_home_override = lambda home: calls.append(("home", Path(home))) or "home-token"
-    constants.reset_hermes_home_override = lambda token: calls.append(("reset-home", token))
-    monkeypatch.setitem(sys.modules, "hermes_constants", constants)
+    fake_module(monkeypatch, "tools.terminal_scope",
+                build_profile_terminal_scope=lambda home, env_overlay=None: calls.append(("terminal", Path(home), env_overlay)) or {},
+                set_terminal_scope=lambda policy: "terminal-token", reset_terminal_scope=lambda token: calls.append(("reset-terminal", token)),
+                TerminalPolicyUnavailable=Unavailable, TerminalPolicyRefusal=Refusal)
+    fake_module(monkeypatch, "hermes_constants", set_hermes_home_override=lambda home: calls.append(("home", Path(home))) or "home-token",
+                reset_hermes_home_override=lambda token: calls.append(("reset-home", token)))
     monkeypatch.setattr(home_module, "_recover_processes", lambda home: None)
     monkeypatch.setattr(home_module, "_SCOPE_CACHE", {})
-    monkeypatch.setitem(sys.modules, "agent", agent)
-    monkeypatch.setitem(sys.modules, "agent.secret_scope", agent.secret_scope)
-    monkeypatch.setitem(sys.modules, "hermes_cli.env_loader", env_loader)
-    monkeypatch.setitem(sys.modules, "tui_gateway.launch_profile_policy", launch_policy)
-    monkeypatch.setitem(sys.modules, "tools.terminal_scope", terminal)
     return calls
 
 
@@ -124,11 +108,8 @@ def test_profile_scope_can_skip_process_recovery(tmp_path, monkeypatch, scope_ca
     monkeypatch.setattr(home_module, '_PROCESS_HOME', root)
     calls = []
     monkeypatch.setattr(home_module, '_recover_processes', lambda home: calls.append(home))
-    constants = types.ModuleType('hermes_constants')
-    if context_local:
-        constants.set_hermes_home_override = lambda home: home
-        constants.reset_hermes_home_override = lambda token: None
-    monkeypatch.setitem(sys.modules, 'hermes_constants', constants)
+    fake_module(monkeypatch, 'hermes_constants', **(
+        {'set_hermes_home_override': lambda home: home, 'reset_hermes_home_override': lambda token: None} if context_local else {}))
     with home_module.scoped_home(root, load_plugins=False, recover_processes=False):
         assert calls == []
     with home_module.scoped_home(root):
@@ -181,12 +162,8 @@ def cached_scopes(tmp_path, monkeypatch, scope_calls):
     external, managed = {}, {}
     sources = sys.modules["hermes_cli.env_loader"]
     sources.get_secret_source_values = lambda home: dict(external)
-    managed_module = types.ModuleType("hermes_cli.managed_scope")
-    managed_module.load_managed_env = lambda: dict(managed)
-    gateway = types.ModuleType("gateway.config_loader")
-    gateway.bridged_allow_all_users = lambda: None
-    monkeypatch.setitem(sys.modules, "hermes_cli.managed_scope", managed_module)
-    monkeypatch.setitem(sys.modules, "gateway.config_loader", gateway)
+    fake_module(monkeypatch, "hermes_cli.managed_scope", load_managed_env=lambda: dict(managed))
+    fake_module(monkeypatch, "gateway.config_loader", bridged_allow_all_users=lambda: None)
     secrets = sys.modules["agent.secret_scope"]
     build_secrets = secrets.build_profile_secret_scope
 
@@ -246,9 +223,7 @@ def test_scope_cache_preserves_dashboard_plugin_loading_refusal(tmp_path, monkey
     home = tmp_path / "dashboard"
     home.mkdir()
     (home / ".env").write_text("KEY=file\n")
-    plugins = types.ModuleType("hermes_cli.plugins")
-    plugins.discover_plugins = lambda: pytest.fail("dashboard scope must not load user plugins")
-    monkeypatch.setitem(sys.modules, "hermes_cli.plugins", plugins)
+    fake_module(monkeypatch, "hermes_cli.plugins", discover_plugins=lambda: pytest.fail("dashboard scope must not load user plugins"))
     sys.modules["hermes_cli.env_loader"].hydrate_profile_secret_sources = lambda home: pytest.fail("dashboard scope must not hydrate user secret sources")
     for _ in range(2):
         with home_module.scoped_home(home, load_plugins=False):
@@ -328,11 +303,8 @@ def test_concurrent_scope_entries_share_one_build(tmp_path, monkeypatch, cached_
     home = tmp_path / "work"
     home.mkdir()
     (home / "config.yaml").write_text('{"TERMINAL_ENV": "ssh"}')
-    constants = types.ModuleType("hermes_constants")
     active_home = ContextVar("test-home", default=None)
-    constants.set_hermes_home_override = active_home.set
-    constants.reset_hermes_home_override = active_home.reset
-    monkeypatch.setitem(sys.modules, "hermes_constants", constants)
+    fake_module(monkeypatch, "hermes_constants", set_hermes_home_override=active_home.set, reset_hermes_home_override=active_home.reset)
     barrier = threading.Barrier(4, timeout=10)
     errors = []
 
@@ -536,9 +508,7 @@ def test_runtime_env_waits_for_a_launch_policy_import_in_flight(tmp_path, monkey
         "import threading\nimport _tal525_gate\n_tal525_gate.started.set()\n_tal525_gate.release.wait(10)\n"
         "_lock = threading.Lock()\n_snapshot = {'OPENAI_API_KEY': 'sk-launch', 'KEPT': 'kept'}\n"
     )
-    gate = types.ModuleType("_tal525_gate")
-    gate.started, gate.release = threading.Event(), threading.Event()
-    monkeypatch.setitem(sys.modules, "_tal525_gate", gate)
+    gate = fake_module(monkeypatch, "_tal525_gate", started=threading.Event(), release=threading.Event())
     monkeypatch.syspath_prepend(str(tmp_path))
     for name in ("tui_gateway", "tui_gateway.launch_profile_policy"):
         monkeypatch.delitem(sys.modules, name, raising=False)
@@ -632,11 +602,9 @@ print(json.dumps(seen))
 
 
 def test_read_only_home_binding_does_not_hydrate_credentials_or_initialize_runtime(tmp_path, monkeypatch):
-    constants = types.ModuleType('hermes_constants')
     override = ContextVar('read-only-home', default=None)
-    constants.set_hermes_home_override = lambda home: override.set(home)
-    constants.reset_hermes_home_override = lambda token: override.reset(token)
-    monkeypatch.setitem(sys.modules, 'hermes_constants', constants)
+    fake_module(monkeypatch, 'hermes_constants', set_hermes_home_override=lambda home: override.set(home),
+                reset_hermes_home_override=lambda token: override.reset(token))
     monkeypatch.setattr(home_module, '_secret_scope', lambda *a, **kw: pytest.fail('Read-only inspection hydrated credentials'))
     monkeypatch.setattr(home_module, '_terminal_scope', lambda *a, **kw: pytest.fail('Read-only inspection initialized terminal defaults'))
     monkeypatch.setattr(home_module, '_recover_processes', lambda *a: pytest.fail('Read-only inspection recovered processes'))

@@ -4,12 +4,11 @@ from __future__ import annotations
 from contextlib import nullcontext
 import json
 import subprocess
-import sys
-from types import ModuleType, SimpleNamespace
+from types import SimpleNamespace
 
 import pytest
 
-from conftest import AGENT_DIR, AGENT_PYTHON, isolated_env, requires_agent
+from conftest import AGENT_DIR, AGENT_PYTHON, fake_module, isolated_env, requires_agent
 from talaria_sidecar.methods import Registry, chat, providers
 
 # Runs on the Agent interpreter with the real resolver and compressor; only its network lookups are stubbed.
@@ -61,8 +60,7 @@ def test_live_agent_and_lookup_report_the_agents_marker(tmp_path) -> None:
 def test_a_marker_that_raises_or_answers_empty_gives_null(monkeypatch) -> None:
     def boom(_agent):
         raise RuntimeError("synthetic")
-    module = ModuleType("agent.context_pin")
-    monkeypatch.setitem(sys.modules, "agent.context_pin", module)
+    module = fake_module(monkeypatch, "agent.context_pin")
     agent = SimpleNamespace(context_compressor=SimpleNamespace(context_length=1))
     for marker in (boom, lambda _agent: ""):
         module.agent_context_marker = marker
@@ -136,17 +134,10 @@ def _fail(exc):
     (_fail(SystemExit("synthetic config backend outage")), "lab", ""),
 ], ids=["main-route", "same-provider", "other-route", "credential-source", "raises", "backend-exit"])
 def test_lookup_sends_only_the_agents_main_endpoint_selection(monkeypatch, selector, provider, expected) -> None:
-    custom = ModuleType("hermes_cli.runtime_provider_custom")
-    custom.main_endpoint_key_for = selector
-    config = ModuleType("hermes_cli.config")
-    config.load_config = lambda: {"model": {"provider": "lab", "base_url": "https://lab.invalid/v1"}}
+    fake_module(monkeypatch, "hermes_cli.runtime_provider_custom", main_endpoint_key_for=selector)
+    fake_module(monkeypatch, "hermes_cli.config", load_config=lambda: {"model": {"provider": "lab", "base_url": "https://lab.invalid/v1"}})
     recorded = []
-    metadata = ModuleType("agent.model_metadata")
-    metadata.get_model_context_length = lambda model, **kw: recorded.append(kw) or 123456
-    for name, module in {"hermes_cli": ModuleType("hermes_cli"), "hermes_cli.config": config,
-                         "hermes_cli.runtime_provider_custom": custom, "agent": ModuleType("agent"),
-                         "agent.model_metadata": metadata}.items():
-        monkeypatch.setitem(sys.modules, name, module)
+    fake_module(monkeypatch, "agent.model_metadata", get_model_context_length=lambda model, **kw: recorded.append(kw) or 123456)
     monkeypatch.setattr(providers, "scoped_home", lambda *a: nullcontext())
     monkeypatch.setattr(providers, "context_window_source", lambda *a, **kw: None)
     registry = Registry(SimpleNamespace(load=lambda: None, ensure_current=lambda: None))
