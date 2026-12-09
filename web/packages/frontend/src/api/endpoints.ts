@@ -60,12 +60,12 @@ export const passkeyDelete = (id: string) => orpc().auth.passkeyDelete({ id })
 
 // Settings, profiles, models
 export const fetchSettings = () => orpc().settings.get()
-export const saveSettings = (patch: Record<string, unknown>) => orpc().settings.save(patch)
+export const saveSettings = (patch: Parameters<ReturnType<typeof orpc>['settings']['save']>[0]) => orpc().settings.save(patch)
 export const checkExternalLink = (url: string) => orpc().settings.linkCheck({ url })
 export const fetchProfiles = () => orpc().profiles.list()
 export const fetchActiveProfile = () => orpc().profiles.active()
 export const switchProfile = (name: string) => orpc().profiles.switch({ name })
-export const createProfile = (body: Record<string, unknown>) => orpc().profiles.create(body)
+export const createProfile = (body: Parameters<ReturnType<typeof orpc>['profiles']['create']>[0]) => orpc().profiles.create(body)
 export const deleteProfile = (name: string) => orpc().profiles.delete({ name })
 export const updateProfile = (body: { name: string; display_name?: string; description?: string }) => orpc().profiles.update(body)
 export const fetchModels = (freshness?: 'session_visit', q = '') => orpc().models.list({ ...(freshness ? { freshness } : {}), ...(q ? { q } : {}) })
@@ -158,7 +158,7 @@ export const archiveSession = (session_id: SessionId, archived: boolean) => orpc
 export const moveSession = (session_id: SessionId, project_id: string | null) => orpc().session.move({ session_id, project_id })
 export const duplicateSession = (session_id: SessionId) => orpc().session.duplicate({ session_id })
 /** Creates a session from a JSON export's document; the server validates `messages` and the workspace. */
-export const importSession = (doc: Record<string, unknown>) => orpc().session.import(doc)
+export const importSession = (doc: Parameters<ReturnType<typeof orpc>['session']['import']>[0]) => orpc().session.import(doc)
 /** `keep_count`: number of messages (absolute, from the start of the session) to copy or keep; omit to fork the whole conversation. */
 export const branchSession = (session_id: SessionId, keep_count?: number) => orpc().session.branch({ session_id, ...(keep_count !== undefined ? { keep_count } : {}) })
 /** TAL-929: a cut of more than one user turn answers `confirm_required` and changes nothing until resent with its `confirm_token`. */
@@ -317,16 +317,13 @@ export const fetchMemory = (workspace?: string) => orpc().memory.get(workspace ?
 export const writeMemory = (body: { section: 'memory' | 'user' | 'soul'; content: string; revision: string; profile?: string | undefined }) => orpc().memory.write(body)
 export const fetchCronContextSources = (input: { profile?: string; editing_job_id?: string; exclude_job_id?: string; selected_refs?: string[] }) => orpc().crons.contextSources(input)
 export const fetchCrons = (allProfiles = false) => orpc().crons.list({ ...(allProfiles ? { all_profiles: '1' } : {}), tab_id: tabId })
-export const cronAction = (action: 'create' | 'update' | 'delete' | 'run' | 'stop' | 'pause' | 'resume', body: Record<string, unknown>) => {
-  const c = orpc().crons
-  if (action === 'create') return c.create(body)
-  if (action === 'update') return c.update(body)
-  if (action === 'delete') return c.delete(body)
-  if (action === 'run') return c.runNow(body)
-  if (action === 'stop') return c.cancel(body)
-  if (action === 'pause') return c.pause(body)
-  return c.resume(body)
-}
+/** Each task action's route; its body is that route's contract input. */
+const CRON_ROUTES = { create: 'create', update: 'update', delete: 'delete', run: 'runNow', stop: 'cancel', pause: 'pause', resume: 'resume' } as const
+type CronRoutes = ReturnType<typeof orpc>['crons']
+type CronAction = keyof typeof CRON_ROUTES
+type CronActionBody<A extends CronAction> = Parameters<CronRoutes[(typeof CRON_ROUTES)[A]]>[0]
+export const cronAction = <A extends CronAction>(action: A, body: CronActionBody<A>) =>
+  (orpc().crons[CRON_ROUTES[action]] as (input: CronActionBody<A>) => ReturnType<CronRoutes[(typeof CRON_ROUTES)[A]]>)(body)
 export const fetchCronHistory = (job_id: string, limit = 50, job_store?: string) => orpc().crons.history({ job_id, limit: String(limit), job_store })
 export const fetchCronRun = (job_id: string, filename: string, job_store?: string) => orpc().crons.run({ job_id, filename, job_store })
 export const fetchCronBlueprints = () => orpc().crons.blueprints()
@@ -340,18 +337,17 @@ const onBoard = (board: string | undefined, params: Record<string, string | bool
 export const fetchKanbanBoard = (board: string | undefined, params: Record<string, string | boolean | undefined> = {}) => orpc().kanban.board(onBoard(board, params))
 export const fetchKanbanInspection = (board: string | undefined, params: Record<string, string | boolean | undefined> = {}) => orpc().kanban.inspection(onBoard(board, params))
 export const switchKanbanBoard = (slug: string) => orpc().kanban.switchBoard({ slug })
+type KanbanRoutes = ReturnType<typeof orpc>['kanban']
 /** The real task action set: `patch`, `comments`, `block`, `unblock`, `dispatch` (archive is `patch {status: 'archived'}`). */
-export const kanbanTaskAction = (board: string | undefined, id: string | number, action: 'patch' | 'comments' | 'block' | 'unblock' | 'dispatch', body: Record<string, unknown>) => {
-  const k = orpc().kanban
-  const task_id = String(id)
-  const input = { task_id, ...body, ...onBoard(board) }
-  if (action === 'comments') return k.comment(input)
-  if (action === 'block') return k.block(input)
-  if (action === 'unblock') return k.unblock(input)
-  if (action === 'dispatch') return k.dispatch(onBoard(board))
-  return k.patch(input)
+const KANBAN_TASK_ROUTES = { patch: 'patch', comments: 'comment', block: 'block', unblock: 'unblock', dispatch: 'dispatch' } as const
+type KanbanTaskAction = keyof typeof KANBAN_TASK_ROUTES
+/** A task action's body: its route's contract input without the task and board this wrapper adds; `dispatch` takes none. */
+type KanbanTaskBody<A extends KanbanTaskAction> = A extends 'dispatch' ? Record<string, never> : Omit<Parameters<KanbanRoutes[(typeof KANBAN_TASK_ROUTES)[A]]>[0], 'task_id' | 'board'>
+export const kanbanTaskAction = <A extends KanbanTaskAction>(board: string | undefined, id: string | number, action: A, body: KanbanTaskBody<A>) => {
+  const input = action === 'dispatch' ? onBoard(board) : { task_id: String(id), ...body, ...onBoard(board) }
+  return (orpc().kanban[KANBAN_TASK_ROUTES[action]] as (input: object) => ReturnType<KanbanRoutes[(typeof KANBAN_TASK_ROUTES)[A]]>)(input)
 }
-export const createKanbanTask = (board: string | undefined, body: Record<string, unknown>) => orpc().kanban.createTask({ ...body, ...onBoard(board) })
+export const createKanbanTask = (board: string | undefined, body: Parameters<KanbanRoutes['createTask']>[0]) => orpc().kanban.createTask({ ...body, ...onBoard(board) })
 export const fetchKanbanTaskLog = (board: string | undefined, id: string | number) => orpc().kanban.taskLog({ task_id: String(id), ...onBoard(board) })
 export const fetchKanbanTask = (board: string | undefined, id: string | number) => orpc().kanban.task({ task_id: String(id), ...onBoard(board) })
 export const fetchKanbanStats = (board: string | undefined) => orpc().kanban.stats(onBoard(board))
@@ -367,21 +363,20 @@ export interface InsightsQuery { days: number; start?: string | undefined; end?:
 export const fetchInsights = ({ days, start, end }: InsightsQuery) => orpc().insights({ days: String(days), ...(start === undefined ? {} : { start }), ...(end === undefined ? {} : { end }) })
 export const fetchLogs = (file: string, tail: number, q?: string, level?: 'warning' | 'error') => orpc().logs({ file, tail: String(tail), fallback: 'agent', ...(q ? { q } : {}), ...(level ? { level } : {}) })
 export const fetchOnboarding = () => orpc().onboarding.status(undefined, { signal: timeout(45_000) })
-export const onboardingSetup = (body: Record<string, unknown>) => orpc().onboarding.setup(body, { signal: timeout(60_000) })
-export const onboardingProbe = (body: Record<string, unknown>) => orpc().onboarding.probe(body, { signal: timeout(60_000) })
-export const onboardingComplete = (body: Record<string, unknown> = {}) => orpc().onboarding.complete(body)
+type OnboardingRoutes = ReturnType<typeof orpc>['onboarding']
+export const onboardingSetup = (body: Parameters<OnboardingRoutes['setup']>[0]) => orpc().onboarding.setup(body, { signal: timeout(60_000) })
+export const onboardingProbe = (body: Parameters<OnboardingRoutes['probe']>[0]) => orpc().onboarding.probe(body, { signal: timeout(60_000) })
+export const onboardingComplete = (body: NonNullable<Parameters<OnboardingRoutes['complete']>[0]> = {}) => orpc().onboarding.complete(body)
 export const onboardingOauthStart = (provider: string) => orpc().onboarding.oauthStart({ provider }, { signal: timeout(60_000) })
 export const onboardingOauthPoll = (flowId: string) => orpc().onboarding.oauthPoll({ flow_id: flowId })
 export const onboardingOauthCancel = (flowId: string) => orpc().onboarding.oauthCancel({ flow_id: flowId })
 export const fetchExtensionRegistry = (q = '') => orpc().extensions.registry(q ? { q } : {}, { signal: timeout(45_000) })
-export const extensionAction = (action: 'install' | 'uninstall' | 'toggle' | 'sidecar-proxy-consent', body: Record<string, unknown>) => {
-  const e = orpc().extensions
-  const opts = { signal: timeout(120_000) }
-  if (action === 'install') return e.install(body, opts)
-  if (action === 'uninstall') return e.uninstall(body, opts)
-  if (action === 'toggle') return e.toggle(body, opts)
-  return e.consent(body, opts)
-}
+/** Each extension action's route; its body is that route's contract input. */
+const EXTENSION_ROUTES = { install: 'install', uninstall: 'uninstall', toggle: 'toggle', 'sidecar-proxy-consent': 'consent' } as const
+type ExtensionRoutes = ReturnType<typeof orpc>['extensions']
+type ExtensionAction = keyof typeof EXTENSION_ROUTES
+export const extensionAction = <A extends ExtensionAction>(action: A, body: Parameters<ExtensionRoutes[(typeof EXTENSION_ROUTES)[A]]>[0]) =>
+  (orpc().extensions[EXTENSION_ROUTES[action]] as (input: typeof body, options: { signal: AbortSignal }) => ReturnType<ExtensionRoutes[(typeof EXTENSION_ROUTES)[A]]>)(body, { signal: timeout(120_000) })
 export const fetchDashboardStatus = () => orpc().ops.dashboard()
 export const fetchAgentHealth = () => orpc().ops.agent()
 export const restartAgent = () => orpc().ops.restart({}, { signal: timeout(120_000) })
@@ -415,7 +410,7 @@ export const setPluginEnabled = (key: string, enabled: boolean) => orpc().plugin
 export const fetchPlugins = (q = '') => orpc().plugins(q ? { q } : {})
 export const fetchPluginCatalog = (query = '', offset = 0) => orpc().pluginCatalog({ query, offset, limit: 20 })
 export const installPlugin = (name: string, consent_token?: string) => orpc().pluginInstall({ name, ...(consent_token ? { consent_token } : {}) }, { signal: new AbortController().signal })
-export const savePluginSettings = (key: string, values: Record<string, unknown>, secrets: Record<string, string>) => orpc().pluginSettings({ key, values, secrets })
+export const savePluginSettings = (key: string, values: Parameters<ReturnType<typeof orpc>['pluginSettings']>[0]['values'], secrets: Record<string, string>) => orpc().pluginSettings({ key, values, secrets })
 export const pluginOauthRedirect = (flowId: string, url: string) => orpc().pluginOAuthRedirect({ flow_id: flowId, url })
 export const pluginOauthLogout = (key: string, id: string) => orpc().pluginOAuthLogout({ key, id })
 export const setPluginIdleTaskPaused = (key: string, task: string, paused: boolean) => orpc().pluginIdleTask({ key, task, paused })

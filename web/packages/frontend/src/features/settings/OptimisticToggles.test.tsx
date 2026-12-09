@@ -314,7 +314,7 @@ it('uninstalls an extension at once and flips its sidecar consent at once', asyn
   await userEvent.click(within(alpha).getByRole('button', { name: 'Show details' }))
   await userEvent.click(within(alpha).getByRole('switch', { name: /Allow the proxied sidecar/ }))
   expect(within(alpha).getByRole('switch', { name: /Allow the proxied sidecar/ })).toBeChecked()
-  expect(api.extensionAction).toHaveBeenCalledWith('sidecar-proxy-consent', { id: 'alpha', consent: true })
+  expect(api.extensionAction).toHaveBeenCalledWith('sidecar-proxy-consent', { id: 'alpha', approved: true })
   await userEvent.click(within(alpha).getByRole('button', { name: 'Extension actions' }))
   await userEvent.click(await screen.findByRole('menuitem', { name: 'Uninstall' }))
   await userEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Uninstall' }))

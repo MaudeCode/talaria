@@ -678,7 +678,7 @@ describe('TAL-1851: pinned board tabs', () => {
     await waitFor(() => expect(screen.queryByRole('tab', { name: 'Default' })).toBeNull())
     expect(toast).toHaveBeenCalledWith('Pins refused', 4000, 'error')
 
-    vi.mocked(api.saveSettings).mockImplementation(patch => { confirmed.pinned = patch.kanban_pinned_boards as string[]; return Promise.resolve({}) })
+    vi.mocked(api.saveSettings).mockImplementation(patch => { confirmed.pinned = patch.kanban_pinned_boards ?? []; return Promise.resolve({}) })
     await userEvent.click(screen.getByRole('button', { name: 'Board actions' }))
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Pin board' }))
     await waitFor(() => expect(confirmed.pinned).toEqual(['other', 'default']))
