@@ -1,15 +1,16 @@
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { FakeSidecar } from '../sidecar/fake.js'
 import { AgentConfig, ConfigUnavailable } from './agent-config.js'
+import { tempDir } from '../test/temp-dir.js'
 
 type Json = Record<string, unknown>
 
 describe('config path override (review round 39)', () => {
   it('HERMES_CONFIG_PATH is the file the sidecar reads, writes, and the server fingerprints', async () => {
-    const home = mkdtempSync(join(tmpdir(), 'talaria-cfg-'))
+    const home = tempDir('talaria-cfg-')
     const override = join(home, 'managed', 'override.yaml')
     mkdirSync(join(home, 'managed'))
     writeFileSync(override, 'webui_oidc:\n  issuer: https://idp.example\n')
@@ -24,13 +25,12 @@ describe('config path override (review round 39)', () => {
     await config.update(home, (c) => { c.max_tokens = 1 })
     expect(seen).toEqual([override, override])
     expect(new AgentConfig({ sidecar: () => sidecar, env: { HERMES_CONFIG_PATH: '~/x.yaml' } }).path(home)).toBe(join(homedir(), 'x.yaml'))
-    rmSync(home, { recursive: true, force: true })
   })
 })
 
 describe('config file readability and shared-override locking (review round 40)', () => {
   it.skipIf(process.getuid?.() === 0)('an unreadable config.yaml is unavailable, never an empty config', async () => {
-    const home = mkdtempSync(join(tmpdir(), 'talaria-cfg-'))
+    const home = tempDir('talaria-cfg-')
     const dir = join(home, 'locked')
     mkdirSync(dir)
     writeFileSync(join(dir, 'config.yaml'), 'webui_oidc:\n  issuer: https://idp.example\n')
@@ -50,7 +50,7 @@ describe('config file readability and shared-override locking (review round 40)'
   })
 
   it('updates from different homes that share an HERMES_CONFIG_PATH override serialise on the file', async () => {
-    const root = mkdtempSync(join(tmpdir(), 'talaria-cfg-'))
+    const root = tempDir('talaria-cfg-')
     const override = join(root, 'shared.yaml')
     writeFileSync(override, '# 0\n')
     let stored: Json = {}
@@ -70,13 +70,12 @@ describe('config file readability and shared-override locking (review round 40)'
     expect(stored).toEqual({ from_a: 1, from_b: 1 })
     config.invalidate(join(root, 'a'))
     expect(config.peek(join(root, 'b'))).toBeNull()
-    rmSync(root, { recursive: true, force: true })
   })
 })
 
 describe('config snapshot fingerprint (review round 15)', () => {
   it('a config.yaml replaced during the read is re-read, and reported unavailable if it keeps changing', async () => {
-    const home = mkdtempSync(join(tmpdir(), 'talaria-cfg-'))
+    const home = tempDir('talaria-cfg-')
     writeFileSync(join(home, 'config.yaml'), 'terminal:\n  backend: local\n')
     let calls = 0
     const sidecar = new FakeSidecar()
@@ -97,6 +96,5 @@ describe('config snapshot fingerprint (review round 15)', () => {
     config.invalidate()
     await expect(config.read(home)).rejects.toThrow(/changed while it was being read/)
     expect(config.peek(home)).toBeNull()
-    rmSync(home, { recursive: true, force: true })
   })
 })

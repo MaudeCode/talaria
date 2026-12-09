@@ -1,15 +1,15 @@
 /** TAL-1745: the JSON backend's recovery diagnosis reads and parses each document once. */
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
 import { diagnoseJson } from './json-recovery.js'
+import { tempDir } from '../../test/temp-dir.js'
 
 let dir = ''
-afterEach(() => { vi.restoreAllMocks(); rmSync(dir, { recursive: true, force: true }) })
+afterEach(() => { vi.restoreAllMocks() })
 
 it('parses each live, backup, and index document once', async () => {
-  dir = mkdtempSync(join(tmpdir(), 'talaria-json-recovery-'))
+  dir = tempDir('talaria-json-recovery-')
   const docs: Record<string, unknown> = {
     'shrunk.json': { session_id: 'shrunk', messages: [{ role: 'user', content: 'live' }] },
     'shrunk.json.bak': { session_id: 'shrunk', messages: [{ role: 'user', content: 'a' }, { role: 'user', content: 'b' }] },

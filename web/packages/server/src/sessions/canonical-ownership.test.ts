@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { bootTestServer, type TestServer, openStateDb } from '../test/harness.js'
+import { bootTestServer, type TestServer, openStateDb, post, json, chatResult } from '../test/harness.js'
 import { FakeSidecar } from '../sidecar/fake.js'
 import type { SidecarParams, SidecarResult } from '@maudecode/talaria-web-contracts'
 import { Session } from './session.js'
@@ -15,8 +15,6 @@ useJsonStorage()
 const fixture = JSON.parse(readFileSync(new URL('../test/fixtures/canonical-ownership.json', import.meta.url), 'utf8')) as {
   sessions: Record<string, string>; diagnostic: Record<string, string>; schema: string[]; inserts: string[]
 }
-const json = async (res: Response): Promise<Record<string, unknown>> => await res.json() as Record<string, unknown>
-const post = (s: TestServer, path: string, body: unknown): Promise<Response> => s.get(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
 
 describe('canonical Agent ownership (TAL-1036)', () => {
   let s: TestServer
@@ -42,11 +40,8 @@ describe('canonical Agent ownership (TAL-1036)', () => {
   const adopt = (sid: string): void => {
     for (const sql of fixture.inserts.filter((sql) => sql.startsWith('INSERT INTO "state_meta"') && sql.includes(sid))) db.exec(sql)
   }
-  const completed = (sid: string, message: SidecarParams<'chat.start'>['user_message']): SidecarResult<'chat.start'> => ({
-    status: 'completed', messages: [{ role: 'user', content: message }, { role: 'assistant', content: 'done' }], final_response: 'done', error: null,
-    failed: false, partial: false, compression_exhausted: false, tool_limit_reached: false, max_iterations_summary_request: '',
-    usage: { prompt_tokens: 1, completion_tokens: 1, cache_read_tokens: 0, cache_write_tokens: 0, estimated_cost_usd: null }, context: { context_length: 1000 },
-    model: 'fixture', provider: 'custom', compressed: false, agent_session_id: sid, token_sent: true, pending_steer: '', live_tool_calls: [],
+  const completed = (sid: string, message: SidecarParams<'chat.start'>['user_message']): SidecarResult<'chat.start'> => chatResult([{ role: 'user', content: message }, { role: 'assistant', content: 'done' }], {
+    usage: { prompt_tokens: 1, completion_tokens: 1, cache_read_tokens: 0, cache_write_tokens: 0, estimated_cost_usd: null }, context: { context_length: 1000 }, model: 'fixture', provider: 'custom', agent_session_id: sid,
   })
   const cache = async (sid: string): Promise<Session> => {
     const session = new Session({ session_id: sid, title: 'Saved conversation', source_tag: 'cli', messages: [{ role: 'user', content: 'earlier question' }, { role: 'assistant', content: 'earlier answer' }] }, { workspace: s.workspace, model: 'fixture' })

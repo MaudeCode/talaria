@@ -1,9 +1,8 @@
 /** Anchored file helpers: descriptor-relative walks refuse symlinked components at every depth (Python `openat`). */
 import { spawnSync } from 'node:child_process'
-import { chmodSync, closeSync, existsSync, fstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { chmodSync, closeSync, existsSync, fstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
 // Lets a test act between the walk's lstat of an entry and its descent into it.
 const afterLstat = vi.hoisted(() => ({ hook: null as ((path: string) => void) | null }))
@@ -37,21 +36,21 @@ vi.mock('node:fs', async (importOriginal) => {
 })
 
 import { dirSignature, directoryOpenPolicy, FileExistsError, listDir, makeAnchoredDir, NotFoundError, openAnchoredCreateFd, openAnchoredFd, openAnchoredWriteFd, PathTraversalError, readFileContent, readFileContentAsync, renameAnchored, replaceAnchoredFile, rmtreeAnchored, serializeEntriesForBrowser, unlinkAnchored, withAnchoredDir, withPinnedRoot } from './fs.js'
+import { tempDir } from '../test/temp-dir.js'
 
 describe('anchored walk', () => {
   let root = ''
   let outside = ''
   beforeAll(() => {
     // Callers pass resolved targets; the root here is already real so joined paths stay under it lexically.
-    root = realpathSync(mkdtempSync(join(tmpdir(), 'anchored-root-')))
-    outside = realpathSync(mkdtempSync(join(tmpdir(), 'anchored-outside-')))
+    root = realpathSync(tempDir('anchored-root-'))
+    outside = realpathSync(tempDir('anchored-outside-'))
     mkdirSync(join(root, 'a', 'b'), { recursive: true })
     writeFileSync(join(root, 'a', 'b', 'f.txt'), 'inside')
     writeFileSync(join(outside, 'secret.txt'), 'outside')
     symlinkSync(outside, join(root, 'link-dir'))
     symlinkSync(join(outside, 'secret.txt'), join(root, 'a', 'link-file'))
   })
-  afterAll(() => { rmSync(root, { recursive: true, force: true }); rmSync(outside, { recursive: true, force: true }) })
   afterEach(() => { vi.restoreAllMocks(); afterLstat.hook = null; afterChmod.hook = null; aroundOpen.before = null })
 
   it.each([
@@ -111,7 +110,7 @@ describe('anchored walk', () => {
     })
 
     it('refuses once the resolved root itself has been swapped for an outside symlink', async () => {
-      const base = realpathSync(mkdtempSync(join(tmpdir(), 'anchored-swap-')))
+      const base = realpathSync(tempDir('anchored-swap-'))
       try {
         const ws = join(base, 'ws')
         mkdirSync(ws)
@@ -122,7 +121,6 @@ describe('anchored walk', () => {
         symlinkSync(outside, ws)
         await expect(readFileContentAsync(ws, 'f.txt')).rejects.toBeInstanceOf(PathTraversalError)
       } finally {
-        rmSync(base, { recursive: true, force: true })
         rmSync(join(outside, 'f.txt'), { force: true })
       }
     })
@@ -431,8 +429,7 @@ describe('anchored walk', () => {
 
 describe('root acquisition', () => {
   let base = ''
-  beforeAll(() => { base = realpathSync(mkdtempSync(join(tmpdir(), 'anchored-acquire-'))) })
-  afterAll(() => { rmSync(base, { recursive: true, force: true }) })
+  beforeAll(() => { base = realpathSync(tempDir('anchored-acquire-')) })
   afterEach(() => { beforeOpen.hook = null })
 
   /** `<case>/anc/ws` is the approved root; `<case>/evil/ws` mirrors it outside, and an ancestor swap points `anc` at `evil`. */
@@ -539,24 +536,20 @@ describe('directory open policy', () => {
 
 describe('dir_signature parity', () => {
   it('hashes a listing exactly as the Python `dir_signature` did (bare integer mtime_ns, sorted compact JSON)', () => {
-    const ws = mkdtempSync(join(tmpdir(), 'talaria-sig-'))
-    try {
-      writeFileSync(join(ws, 'é name.txt'), 'x')
-      mkdirSync(join(ws, 'sub'))
-      const entries = listDir(ws, '.')
-      const ours = dirSignature(ws, '.', entries)
-      const py = spawnSync('python3', ['-c', `
+    const ws = tempDir('talaria-sig-')
+    writeFileSync(join(ws, 'é name.txt'), 'x')
+    mkdirSync(join(ws, 'sub'))
+    const entries = listDir(ws, '.')
+    const ours = dirSignature(ws, '.', entries)
+    const py = spawnSync('python3', ['-c', `
 import json, sys, hashlib
 entries = json.loads(sys.stdin.read())
 payload = [{'name': e.get('name'), 'path': e.get('path'), 'type': e.get('type'), 'is_dir': e.get('is_dir'), 'size': e.get('size'), 'mtime_ns': e.get('mtime_ns'), 'target': e.get('target'), 'target_outside_workspace': e.get('target_outside_workspace')} for e in entries]
 raw = json.dumps(payload, sort_keys=True, separators=(',', ':'), ensure_ascii=False)
 print(hashlib.sha256(raw.encode('utf-8')).hexdigest())`], { encoding: 'utf8', input: JSON.stringify(entries.map((e) => ({ ...e, mtime_ns: e.mtime_ns === null || e.mtime_ns === undefined ? null : `\u0000${e.mtime_ns.toString()}\u0000`, birthtime_ns: undefined }))).replaceAll(/"\\u0000(\d+)\\u0000"/g, '$1') })
-      expect(py.status).toBe(0)
-      expect(ours).toBe(py.stdout.trim())
-      // The browser payload carries the timestamps as decimal strings, as Python did.
-      expect(typeof serializeEntriesForBrowser(entries)[0]?.mtime_ns).toBe('string')
-    } finally {
-      rmSync(ws, { recursive: true, force: true })
-    }
+    expect(py.status).toBe(0)
+    expect(ours).toBe(py.stdout.trim())
+    // The browser payload carries the timestamps as decimal strings, as Python did.
+    expect(typeof serializeEntriesForBrowser(entries)[0]?.mtime_ns).toBe('string')
   })
 })

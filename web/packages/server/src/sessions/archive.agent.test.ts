@@ -1,10 +1,10 @@
 /** Real Agent emitter/plugin delivery is the boundary a FakeSidecar cannot establish. */
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import { SidecarClient } from '../sidecar/client.js'
 import { bootTestServer } from '../test/harness.js'
+import { tempDir } from '../test/temp-dir.js'
 
 const agentDir = process.env.TALARIA_WEB_AGENT_DIR ?? ''
 const python = process.env.TALARIA_WEB_PYTHON ?? join(agentDir, 'venv/bin/python')
@@ -12,8 +12,7 @@ const emitter = join(agentDir, 'hermes_state_common.py')
 const supported = existsSync(python) && existsSync(emitter) && readFileSync(emitter, 'utf8').includes('def emit_session_deleted')
 
 it.skipIf(!supported)('a committed archive delivers one profile plugin event without finalization or database writes', async () => {
-  const home = mkdtempSync(join(tmpdir(), 'talaria-archive-plugin-'))
-  onTestFinished(() => { rmSync(home, { recursive: true, force: true }) })
+  const home = tempDir('talaria-archive-plugin-')
   const profile = join(home, 'profiles', 'archiving')
   const plugin = join(profile, 'plugins', 'archive-test')
   mkdirSync(plugin, { recursive: true })

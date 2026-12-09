@@ -4,8 +4,7 @@
  */
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join, sep } from 'node:path'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 // These tests own a synthetic host prefix even when CI itself runs in a container; `host.container` fakes one.
@@ -29,6 +28,7 @@ import {
   parseGitFetchProgress, REPOSITORY_URL, runGit, sanitizeGitDiagnostic, UpdateService, updatesCheckView, updateTargetView, waitUntilRestartSafe, type BuildRun, type GetJson, type GitOutcome, type GitRun, type PublishedRelease, type ReleaseIdentity, type RestartBlockers, type UpdateProgress, type UpdateServiceDeps,
 } from './updates.js'
 import type { UpdateNotificationScope } from './update-notifications.js'
+import { tempDir } from '../test/temp-dir.js'
 
 /** TAL-2841: an update's published records, one per distinct step list, as the job reports each event in order. */
 function followUpdate(store: UpdateNotificationStore, scope: UpdateNotificationScope, id: string) {
@@ -70,7 +70,7 @@ const cleanup = async (): Promise<void> => {
 afterEach(async () => { await cleanup(); vi.unstubAllGlobals() })
 /** One event-loop turn: drains every microtask chain a synchronous call started, so absent work that needs no I/O has had its chance to run. */
 const macrotask = (): Promise<void> => new Promise((resolve) => { setImmediate(resolve) })
-const tmp = (): string => { const d = mkdtempSync(join(tmpdir(), 'talaria-updates-')); dirs.push(d); return d }
+const tmp = (): string => { const d = tempDir('talaria-updates-'); dirs.push(d); return d }
 const git = (cwd: string, ...args: string[]): string => execFileSync('git', ['-c', 'commit.gpgsign=false', '-c', 'tag.gpgsign=false', '-C', cwd, ...args], { encoding: 'utf8', env: { ...process.env, ...GIT_ENV }, stdio: ['ignore', 'pipe', 'pipe'] }).trim()
 const write = (path: string, text: string): void => { mkdirSync(join(path, '..'), { recursive: true }); writeFileSync(path, text) }
 const readStamp = (client: string): Dict | null => (existsSync(join(client, 'web/_release.json')) ? (JSON.parse(readFileSync(join(client, 'web/_release.json'), 'utf8')) as Dict) : null)

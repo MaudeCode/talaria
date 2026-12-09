@@ -1,12 +1,12 @@
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { workspaceRename } from '../api/sessions-router.js'
 import { ConfigUnavailable } from '../config/agent-config.js'
 import { JsonDocuments } from '../sessions/storage/json-documents.js'
-import { bootTestServer } from '../test/harness.js'
+import { bootTestServer, post } from '../test/harness.js'
 import { folderBrowse, isBlockedSystemPath, isBlockedWorkspacePath, WorkspaceRegistry, type WorkspaceDeps } from './workspaces.js'
+import { tempDir } from '../test/temp-dir.js'
 
 const realpathProbes = vi.hoisted(() => [] as string[])
 
@@ -20,12 +20,8 @@ vi.mock('node:fs', async (original) => {
   return { ...fs, realpathSync: Object.assign(record(fs.realpathSync as (path: string) => string), { native: record(fs.realpathSync.native as (path: string) => string) }) }
 })
 
-const roots: string[] = []
-afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }) })
-
 function fixture(profile = 'default') {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'talaria-workspaces-')))
-  roots.push(root)
+  const root = realpathSync(tempDir('talaria-workspaces-'))
   const home = join(root, 'home')
   const state = join(root, 'state')
   const profileHome = (name: string): string => name === 'default' ? home : join(home, '.hermes', 'profiles', name)
@@ -135,8 +131,7 @@ describe('blocked system paths (TAL-1725)', () => {
   })
 
   it('lists 500 blocked symlinks without re-resolving the system paths per entry', async () => {
-    const workspace = realpathSync(mkdtempSync(join(tmpdir(), 'talaria-blocked-links-')))
-    roots.push(workspace)
+    const workspace = realpathSync(tempDir('talaria-blocked-links-'))
     for (let i = 0; i < 500; i += 1) symlinkSync('/usr/share', join(workspace, `link-${i}`))
     vi.resetModules()
     const { listDir } = await import('./fs.js')
@@ -193,7 +188,7 @@ describe('workspace registry config availability (TAL-730)', () => {
 
 describe('default workspace behind a symlink (TAL-2098)', () => {
   it('ships the settings default workspace in the same spelling as its workspace list entry', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'talaria-ws-link-'))
+    const dir = tempDir('talaria-ws-link-')
     const real = join(dir, 'real')
     mkdirSync(real)
     const link = join(dir, 'link')
@@ -206,12 +201,10 @@ describe('default workspace behind a symlink (TAL-2098)', () => {
       expect(settings.default_workspace).toBe(realpathSync(link))
     } finally {
       await s.close()
-      rmSync(dir, { recursive: true, force: true })
     }
   })
 })
 
-const post = (s: Awaited<ReturnType<typeof bootTestServer>>, path: string, body: unknown) => s.get(path, { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' } })
 
 describe('workspace registry mutations', () => {
   it('persists both overlapping renames of different workspaces', async () => {
@@ -330,7 +323,7 @@ describe('workspace list row fields (TAL-2141)', () => {
   interface Entry { path: string; is_default?: boolean; exists?: boolean; display_path?: string; chat_count?: number }
 
   it('marks the symlinked default, flags a missing folder, writes home as ~ and counts chats', async () => {
-    const home = realpathSync(mkdtempSync(join(tmpdir(), 'talaria-ws-home-')))
+    const home = realpathSync(tempDir('talaria-ws-home-'))
     vi.stubEnv('HOME', home)
     const real = join(home, 'real')
     const link = join(home, 'link')
@@ -357,7 +350,6 @@ describe('workspace list row fields (TAL-2141)', () => {
     } finally {
       await s.close()
       vi.unstubAllEnvs()
-      rmSync(home, { recursive: true, force: true })
     }
   })
 })

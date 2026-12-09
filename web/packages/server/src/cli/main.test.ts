@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { expect, it, vi } from 'vitest'
 import type { RuntimeDescribe } from '@maudecode/talaria-web-contracts'
@@ -87,9 +86,10 @@ vi.mock('../server.js', async (original) => {
 })
 
 import { main } from './main.js'
+import { tempDir } from '../test/temp-dir.js'
 
 it('serves auth and refuses chat while the sidecar handshake is pending', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'talaria-main-test-'))
+  const root = tempDir('talaria-main-test-')
   trial.state = join(root, 'state')
   mkdirSync(trial.state)
   const fake = new FakeSidecar({ status: 'starting' })
@@ -137,14 +137,13 @@ it('serves auth and refuses chat while the sidecar handshake is pending', async 
     })
     vi.unstubAllEnvs()
     vi.restoreAllMocks()
-    rmSync(root, { recursive: true, force: true })
   }
   expect(failure).toBeUndefined()
   void serving
 })
 
 it('closes its sidecar and rejects with the fatal exit code when the listener refuses an unauthenticated bind (TAL-2197)', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'talaria-main-test-'))
+  const root = tempDir('talaria-main-test-')
   trial.state = join(root, 'state')
   mkdirSync(trial.state)
   trial.host = '0.0.0.0'
@@ -164,6 +163,5 @@ it('closes its sidecar and rejects with the fatal exit code when the listener re
     trial.host = '127.0.0.1'
     vi.unstubAllEnvs()
     vi.restoreAllMocks()
-    rmSync(root, { recursive: true, force: true })
   }
 })

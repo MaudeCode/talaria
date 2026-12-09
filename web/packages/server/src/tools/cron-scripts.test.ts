@@ -1,9 +1,9 @@
 import { execFileSync } from 'node:child_process'
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { chmodSync, mkdirSync, realpathSync, renameSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DESCRIPTION_BYTES, listCronScripts } from './cron-scripts.js'
+import { tempDir } from '../test/temp-dir.js'
 
 /** Descriptors still open, bytes read per open (descriptor numbers are reused), and a hook run after each async `realpath`. */
 const io = vi.hoisted(() => ({ open: new Map<number, number>(), reads: [] as number[], afterRealpath: null as ((path: string) => void) | null }))
@@ -26,7 +26,7 @@ describe('listCronScripts', () => {
   let home = ''
   let scripts = ''
   beforeEach(() => {
-    home = realpathSync(mkdtempSync(join(tmpdir(), 'talaria-cron-scripts-')))
+    home = realpathSync(tempDir('talaria-cron-scripts-'))
     scripts = join(home, 'scripts')
     io.open.clear()
     io.reads = []
@@ -35,7 +35,6 @@ describe('listCronScripts', () => {
   afterEach(() => {
     chmodSync(home, 0o700)
     if (statSync(scripts, { throwIfNoEntry: false })) chmodSync(scripts, 0o700)
-    rmSync(home, { recursive: true, force: true })
   })
 
   it('lists .py and .sh regular files one level deep with the name a job script takes, and nothing else', async () => {

@@ -1,7 +1,6 @@
 import { createServer, get, type IncomingMessage, type ServerResponse } from 'node:http'
 import { EventEmitter } from 'node:events'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { AddressInfo } from 'node:net'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
@@ -11,9 +10,10 @@ import { bootTestServer, parseSseChunk, type SseFrame, type TestServer } from '.
 import { AgentConfig } from '../config/agent-config.js'
 import { FakeSidecar } from '../sidecar/fake.js'
 import * as fileStats from '../fs/stat.js'
+import { tempDir } from '../test/temp-dir.js'
 
 it('bounds config reads across busy subscribers and refreshes reasoning on the heartbeat cadence', async () => {
-  const home = mkdtempSync(join(tmpdir(), 'talaria-sse-policy-'))
+  const home = tempDir('talaria-sse-policy-')
   const sidecar = new FakeSidecar()
   const agentConfig = new AgentConfig({ sidecar: () => sidecar, env: {} })
   const path = join(home, 'config.yaml')
@@ -64,7 +64,6 @@ it('bounds config reads across busy subscribers and refreshes reasoning on the h
     peek.mockRestore()
     stat.mockRestore()
     vi.useRealTimers()
-    rmSync(home, { recursive: true, force: true })
   }
 })
 

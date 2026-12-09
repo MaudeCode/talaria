@@ -3,16 +3,15 @@ import { jsonJournal } from '../test/storage.js'
 import { JsonJournal } from './storage/json-journal.js'
 import { JsonDocuments } from './storage/json-documents.js'
 import { sessionPath, sessionDirectory } from '../test/storage.js'
-import { settler } from '../test/turns.js'
-import { appendFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync, existsSync } from 'node:fs'
+import { settler, runTurn } from '../test/turns.js'
+import { appendFileSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync, existsSync } from 'node:fs'
 import { once } from 'node:events'
-import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { SIDECAR_RPC_VERSION, type RuntimeDescribe, type SidecarResult } from '@maudecode/talaria-web-contracts'
 import { FakeSidecar } from '../sidecar/fake.js'
 import { SidecarError } from '../sidecar/client.js'
-import { bootTestServer, type TestServer } from '../test/harness.js'
+import { bootTestServer, type TestServer, post, json } from '../test/harness.js'
 import { CompletionDrain, formatWakeupPrompt } from './completions.js'
 import { nextItem, StreamRegistry, type SessionChannels } from './streams.js'
 import { HygieneTicker, rotateWebuiLog, webuiLogPaths } from '../tools/hygiene.js'
@@ -21,12 +20,11 @@ import { agentHealth, forgetGatewayProbes, processStartTime, remoteGatewayBaseUr
 import { str } from '../util.js'
 import { withBackgroundUpdates, batchUpdate, recordBackgroundUpdate } from './background-updates.js'
 import { HeldWakeups } from './wakeup-pause.js'
+import { tempDir } from '../test/temp-dir.js'
 
 useJsonStorage()
 
 type Json = Record<string, unknown>
-const json = async (res: Response): Promise<Json> => (await res.json()) as Json
-const post = (s: TestServer, path: string, body: unknown): Promise<Response> => s.get(path, { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' } })
 const completed = (text: string) => ({ status: 'completed' as const, messages: [{ role: 'user', content: 'x' }, { role: 'assistant', content: text }], final_response: text, error: null, failed: false, partial: false, compression_exhausted: false, tool_limit_reached: false, max_iterations_summary_request: '', usage: { prompt_tokens: 1, completion_tokens: 1, cache_read_tokens: 0, cache_write_tokens: 0, estimated_cost_usd: 0 }, context: { context_length: 1000 }, model: 'm', provider: 'p', compressed: false, agent_session_id: 'x', token_sent: true, pending_steer: '', live_tool_calls: [] })
 
 describe('background completion drain', () => {
@@ -686,18 +684,16 @@ describe('process notifications follow the owning profile (TAL-933, TAL-907)', (
   })
 
   it("honours HERMES_BACKGROUND_NOTIFICATIONS from the owning profile's .env over the server environment", async () => {
-    const root = mkdtempSync(join(tmpdir(), 'tal907-'))
-    try {
-      mkdirSync(join(root, 'b'))
-      // The Agent's dotenv load expands references against the file's earlier values, then the environment.
-      for (const dotenv of ['HERMES_BACKGROUND_NOTIFICATIONS=off', 'MODE=off\nHERMES_BACKGROUND_NOTIFICATIONS=${MODE}', 'HERMES_BACKGROUND_NOTIFICATIONS="${UNSET:-off}"', 'HERMES_BACKGROUND_NOTIFICATIONS=${SHELL_MODE}']) {
-        writeFileSync(join(root, 'b', '.env'), `${dotenv}\n`)
-        const { sid, drain, starts } = await setup({ [`${root}/b`]: notifications('all') }, { root, env: { HERMES_BACKGROUND_NOTIFICATIONS: 'all', SHELL_MODE: 'off' } })
-        expect(await drain.processOne(exit(sid, 'proc_profile_env', false))).toBe(true)
-        expect(starts, dotenv).toEqual([])
-        drain.stop()
-      }
-    } finally { rmSync(root, { recursive: true, force: true }) }
+    const root = tempDir('tal907-')
+    mkdirSync(join(root, 'b'))
+    // The Agent's dotenv load expands references against the file's earlier values, then the environment.
+    for (const dotenv of ['HERMES_BACKGROUND_NOTIFICATIONS=off', 'MODE=off\nHERMES_BACKGROUND_NOTIFICATIONS=${MODE}', 'HERMES_BACKGROUND_NOTIFICATIONS="${UNSET:-off}"', 'HERMES_BACKGROUND_NOTIFICATIONS=${SHELL_MODE}']) {
+      writeFileSync(join(root, 'b', '.env'), `${dotenv}\n`)
+      const { sid, drain, starts } = await setup({ [`${root}/b`]: notifications('all') }, { root, env: { HERMES_BACKGROUND_NOTIFICATIONS: 'all', SHELL_MODE: 'off' } })
+      expect(await drain.processOne(exit(sid, 'proc_profile_env', false))).toBe(true)
+      expect(starts, dotenv).toEqual([])
+      drain.stop()
+    }
   })
 
   it('reads a session without a profile from the root profile, not the active one', async () => {
@@ -937,8 +933,7 @@ describe('background wakeups carry their update metadata (TAL-371)', () => {
   it('never silences or marks a reply the user asked for', async () => {
     const sid = await newSid()
     sidecar.respond('chat.start', (params) => ({ ...completed('NO_REPLY'), messages: [{ role: 'user', content: str(params.user_message) }, { role: 'assistant', content: 'NO_REPLY' }] }))
-    const start = await json(await post(s, '/api/chat/start', { session_id: sid, message: 'say NO_REPLY' }))
-    await s.sse(`/api/chat/stream?stream_id=${String(start.stream_id)}`, (f) => f.event === 'stream_end')
+    await runTurn(s, sid, 'say NO_REPLY')
     const messages = ((await json(await s.get(`/api/session?session_id=${sid}&messages=1`))).session as Json).messages as Json[]
     const answer = messages.findLast((m) => m.role === 'assistant')
     expect(answer?.content).toBe('NO_REPLY')
@@ -1307,56 +1302,50 @@ describe('hygiene tick', () => {
   })
 
   it('yields the event loop while rotating a far-oversized log and keeps only its newest 32 MiB', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'talaria-hygiene-'))
-    try {
-      const log = join(dir, 'bootstrap-8787.log')
-      const mib = 1024 * 1024
-      const fixture = Buffer.alloc(100 * mib)
-      for (let i = 0; i < 100; i += 1) fixture.fill(i, i * mib, (i + 1) * mib)
-      writeFileSync(log, fixture)
-      let turns = 0
-      let rotating = true
-      const spin = (): void => { turns += 1; if (rotating) setImmediate(spin) }
-      setImmediate(spin)
-      const rotated = await rotateWebuiLog([log], 32 * mib, () => undefined)
-      const turnsDuringCopy = turns
-      rotating = false
-      expect(turnsDuringCopy, 'the copy must not block the event loop').toBeGreaterThan(10)
-      expect(rotated).toBe(true)
-      expect(statSync(log).size).toBe(0)
-      expect(readFileSync(`${log}.1`).equals(fixture.subarray(-32 * mib))).toBe(true)
-    } finally { rmSync(dir, { recursive: true, force: true }) }
+    const dir = tempDir('talaria-hygiene-')
+    const log = join(dir, 'bootstrap-8787.log')
+    const mib = 1024 * 1024
+    const fixture = Buffer.alloc(100 * mib)
+    for (let i = 0; i < 100; i += 1) fixture.fill(i, i * mib, (i + 1) * mib)
+    writeFileSync(log, fixture)
+    let turns = 0
+    let rotating = true
+    const spin = (): void => { turns += 1; if (rotating) setImmediate(spin) }
+    setImmediate(spin)
+    const rotated = await rotateWebuiLog([log], 32 * mib, () => undefined)
+    const turnsDuringCopy = turns
+    rotating = false
+    expect(turnsDuringCopy, 'the copy must not block the event loop').toBeGreaterThan(10)
+    expect(rotated).toBe(true)
+    expect(statSync(log).size).toBe(0)
+    expect(readFileSync(`${log}.1`).equals(fixture.subarray(-32 * mib))).toBe(true)
   })
 
   it('keeps every line written while the log rotates', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'talaria-hygiene-'))
-    try {
-      const log = join(dir, 'bootstrap-8787.log')
-      writeFileSync(log, 'x'.repeat(2048) + '\n')
-      let written = 0
-      let rotating = true
-      const write = (): void => { written += 1; appendFileSync(log, `line ${String(written)}\n`); if (rotating) setImmediate(write) }
-      setImmediate(write)
-      await rotateWebuiLog([log], 1024, () => undefined)
-      rotating = false
-      await new Promise<void>((resolve) => setImmediate(resolve))
-      const kept = `${readFileSync(`${log}.1`, 'utf8')}${readFileSync(log, 'utf8')}`.split('\n').filter((line) => line.startsWith('line '))
-      expect(written).toBeGreaterThan(0)
-      expect(kept).toEqual(Array.from({ length: written }, (_, i) => `line ${String(i + 1)}`))
-    } finally { rmSync(dir, { recursive: true, force: true }) }
+    const dir = tempDir('talaria-hygiene-')
+    const log = join(dir, 'bootstrap-8787.log')
+    writeFileSync(log, 'x'.repeat(2048) + '\n')
+    let written = 0
+    let rotating = true
+    const write = (): void => { written += 1; appendFileSync(log, `line ${String(written)}\n`); if (rotating) setImmediate(write) }
+    setImmediate(write)
+    await rotateWebuiLog([log], 1024, () => undefined)
+    rotating = false
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    const kept = `${readFileSync(`${log}.1`, 'utf8')}${readFileSync(log, 'utf8')}`.split('\n').filter((line) => line.startsWith('line '))
+    expect(written).toBeGreaterThan(0)
+    expect(kept).toEqual(Array.from({ length: written }, (_, i) => `line ${String(i + 1)}`))
   })
 
   it('starts one log rotation at a time across overlapping ticks', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'talaria-hygiene-'))
-    try {
-      writeFileSync(join(dir, 'bootstrap-0.log'), 'x'.repeat(2048))
-      const log: string[] = []
-      const ticker = new HygieneTicker({ env: { TALARIA_WEB_LOG_MAX_BYTES: '1024' }, stateDir: dir, port: () => 0, journal: new JsonJournal(dir), now: () => 1000, log: (line) => { log.push(line) } })
-      await Promise.all([ticker.tick(), ticker.tick()])
-      await ticker.stop()
-      expect(log.filter((line) => line.includes('Rotated the WebUI log'))).toHaveLength(1)
-      expect(statSync(join(dir, 'bootstrap-0.log.1')).size).toBe(2048)
-    } finally { rmSync(dir, { recursive: true, force: true }) }
+    const dir = tempDir('talaria-hygiene-')
+    writeFileSync(join(dir, 'bootstrap-0.log'), 'x'.repeat(2048))
+    const log: string[] = []
+    const ticker = new HygieneTicker({ env: { TALARIA_WEB_LOG_MAX_BYTES: '1024' }, stateDir: dir, port: () => 0, journal: new JsonJournal(dir), now: () => 1000, log: (line) => { log.push(line) } })
+    await Promise.all([ticker.tick(), ticker.tick()])
+    await ticker.stop()
+    expect(log.filter((line) => line.includes('Rotated the WebUI log'))).toHaveLength(1)
+    expect(statSync(join(dir, 'bootstrap-0.log.1')).size).toBe(2048)
   })
 })
 
@@ -1375,9 +1364,6 @@ describe('run-journal retention sweep', () => {
   const tree = (dir: string): string[] => readdirSync(dir, { recursive: true, withFileTypes: true }).filter((d) => d.isFile()).map((d) => { const p = join(d.parentPath, d.name); return `${p}:${String(statSync(p).size)}:${String(statSync(p).mtimeMs)}` }).sort()
   const ticker = (journal: JsonJournal, clock: { now: number }, log: string[] = []) =>
     new HygieneTicker({ env: {}, stateDir: journal.sessionDir, port: () => 0, journal, now: () => clock.now, log: (line) => log.push(line) })
-  const dirs: string[] = []
-  const tempDir = (): string => { const dir = mkdtempSync(join(tmpdir(), 'talaria-retention-')); dirs.push(dir); return dir }
-  afterAll(() => { for (const dir of dirs) rmSync(dir, { recursive: true, force: true }) })
   const gated = () => {
     let release!: () => void
     const gate = new Promise<void>((resolve) => { release = resolve })
@@ -1455,7 +1441,7 @@ describe('run-journal retention sweep', () => {
   })
 
   it('runs one sweep at a time, recovers after a failure, and stops on shutdown', async () => {
-    const journal = new JsonJournal(tempDir())
+    const journal = new JsonJournal(tempDir('talaria-retention-'))
     for (let r = 0; r < 5; r += 1) (await writeRun(journal, 'sess', `run${String(r)}`, { mtime: old + r }))
     const clock = { now: Date.now() / 1000 }
     const log: string[] = []
@@ -1496,7 +1482,7 @@ describe('run-journal retention sweep', () => {
   })
 
   it('drains asynchronous hygiene sweeps on stop and logs their failures', async () => {
-    const journal = new JsonJournal(tempDir())
+    const journal = new JsonJournal(tempDir('talaria-retention-'))
     const log: string[] = []
     let reject!: (error: Error) => void
     const gate = new Promise<void>((_, fail) => { reject = fail })
@@ -1521,7 +1507,7 @@ describe('run-journal retention sweep', () => {
   })
 
   it('never compacts a journal that gains a writer or changes while the sweep yields', async () => {
-    const journal = new JsonJournal(tempDir(), keepRecent(1))
+    const journal = new JsonJournal(tempDir('talaria-retention-'), keepRecent(1))
     const paths = await Promise.all(['run0', 'run1', 'run2', 'run3', 'run4'].map(async (r, i) => (await writeRun(journal, 'sess', r, { mtime: old + i }))))
     const [activated, appended, replaced, pruned, newest] = paths as [string, string, string, string, string]
     let writer: Awaited<ReturnType<JsonJournal['writer']>> | null = null
@@ -1554,7 +1540,7 @@ describe('run-journal retention sweep', () => {
   })
 
   it('stops during the metadata pass before parsing any journal', async () => {
-    const journal = new JsonJournal(tempDir(), keepRecent(1))
+    const journal = new JsonJournal(tempDir('talaria-retention-'), keepRecent(1))
     for (let r = 0; r < 6; r += 1) (await writeRun(journal, 'sess', `run${String(r)}`, { mtime: old + r }))
     const controller = new AbortController()
     // The abort lands on the next loop turn, while the sweep is listing and stat-ing the session's journals.

@@ -1,13 +1,13 @@
 /** TAL-1245: the Logs tail reads backward in bounded chunks, matches the whole-window split it replaced, and always closes its descriptor. */
 import { execFileSync } from 'node:child_process'
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import type { FileHandle } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { HttpFailure } from '../sessions/service.js'
 import { bootTestServer, type TestServer } from '../test/harness.js'
 import { logCatalog, readLogTail } from './health.js'
+import { tempDir } from '../test/temp-dir.js'
 
 /** Bytes read and descriptors opened/closed by `readLogTail`, with an optional gate that holds the next read. */
 const io = vi.hoisted(() => ({ bytes: 0, opened: 0, closed: 0, hold: null as Promise<void> | null, held: null as (() => void) | null, fail: null as Error | null, cap: Infinity }))
@@ -89,12 +89,11 @@ describe('readLogTail', () => {
   let home = ''
   let log = ''
   beforeEach(() => {
-    home = mkdtempSync(join(tmpdir(), 'talaria-logs-'))
+    home = tempDir('talaria-logs-')
     mkdirSync(join(home, 'logs'))
     log = join(home, 'logs', 'agent.log')
     Object.assign(io, { bytes: 0, opened: 0, closed: 0, hold: null, held: null, fail: null, cap: Infinity })
   })
-  afterEach(() => { rmSync(home, { recursive: true, force: true }) })
 
   const tailOf = async (tail: number, file = 'agent') => (await readLogTail(logCatalog(home, null), { file, tail: String(tail) })) as { lines: string[]; truncated: boolean; total_bytes: number; mtime: number | null; hint: string; tail: number; file: string }
   const check = async (content: Buffer, tail: number) => {

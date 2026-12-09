@@ -4,15 +4,14 @@
  */
 import { createServer, type IncomingMessage, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { chmodSync, linkSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { chmodSync, linkSync, mkdirSync, realpathSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { FakeSidecar } from '../sidecar/fake.js'
-import { bootTestServer, type TestServer } from '../test/harness.js'
+import { bootTestServer, type TestServer, json } from '../test/harness.js'
+import { tempDir } from '../test/temp-dir.js'
 
 type Json = Record<string, unknown>
-const json = async (res: Response): Promise<Json> => (await res.json()) as Json
 const NOTE_ID = 'abc123def4567890'
 
 function write(path: string, text = '# Synthetic\n'): string {
@@ -48,11 +47,10 @@ describe('notes and wiki routes', () => {
     await new Promise((done) => joplin.close(done))
   })
   beforeEach(() => {
-    tmp = realpathSync(mkdtempSync(join(tmpdir(), 'talaria-notes-wiki-')))
+    tmp = realpathSync(tempDir('talaria-notes-wiki-'))
     seen.length = 0
   })
   afterEach(() => {
-    rmSync(tmp, { recursive: true, force: true })
     Reflect.deleteProperty(s.deps.config.env, 'TALARIA_WEB_EXTERNAL_NOTES_SOURCES')
     Reflect.deleteProperty(s.deps.config.env, 'WIKI_PATH')
     configs.clear()

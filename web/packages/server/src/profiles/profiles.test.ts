@@ -3,16 +3,16 @@ import { initializeStore, useJsonStorage } from '../test/storage.js'
  * Profiles across one server: visibility, profile-home escapes, per-profile workspaces and skills, the deletion
  * lifecycle, and profile-scoped session routes.
  */
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { SidecarError } from '../sidecar/client.js'
 import { FakeSidecar } from '../sidecar/fake.js'
-import { bootTestServer, freshCronListingsPerTest, type TestServer } from '../test/harness.js'
+import { bootTestServer, freshCronListingsPerTest, type TestServer, post, json } from '../test/harness.js'
 import { ProfileService, splitProviderModel } from './profiles.js'
 import { str } from '../util.js'
 import { writeEnvFile } from '../test/env-file.js'
+import { tempDir } from '../test/temp-dir.js'
 
 /** Holds a sidecar handler open: `entered` resolves once the RPC is dispatched, and `release` is safe at any time. */
 function parkHandler(): { entered: Promise<void>; park: () => Promise<void>; release: () => void } {
@@ -26,8 +26,6 @@ function parkHandler(): { entered: Promise<void>; park: () => Promise<void>; rel
 useJsonStorage()
 
 type Json = Record<string, unknown>
-const post = (s: TestServer, path: string, body: unknown, headers: Record<string, string> = {}): Promise<Response> => s.get(path, { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json', ...headers } })
-const json = async (res: Response): Promise<Json> => (await res.json()) as Json
 const row = (name: string, extra: Json = {}): Json => ({ name, path: '', is_default: false, gateway_running: false, model: null, provider: null, has_env: false, visible: true, skill_count: 0, enabled_skills: 0, total_skills: 0, ...extra })
 
 describe('profiles, crons, workspaces, skills, and sessions across profiles', () => {
@@ -79,7 +77,7 @@ describe('profiles, crons, workspaces, skills, and sessions across profiles', ()
   })
 
   it('a profiles/<name> symlink that escapes the profiles root is refused on switch and never used as a home', async () => {
-    const outside = mkdtempSync(join(tmpdir(), 'talaria-escape-'))
+    const outside = tempDir('talaria-escape-')
     writeFileSync(join(outside, 'config.yaml'), '# outside\n')
     symlinkSync(outside, join(s.state, 'profiles', 'escape'))
     symlinkSync(join(outside, 'missing'), join(s.state, 'profiles', 'dangling'))
@@ -102,7 +100,6 @@ describe('profiles, crons, workspaces, skills, and sessions across profiles', ()
       expect((await post(s, '/api/profile/switch', { name: 'inside' })).status).toBe(200)
     } finally {
       for (const name of ['escape', 'dangling', 'inside']) rmSync(join(s.state, 'profiles', name), { force: true })
-      rmSync(outside, { recursive: true, force: true })
     }
   })
 
@@ -113,7 +110,7 @@ describe('profiles, crons, workspaces, skills, and sessions across profiles', ()
     const switched = await post(s, '/api/profile/switch', { name: 'turncoat' })
     const cookie = (switched.headers.get('set-cookie') ?? '').split(';')[0] ?? ''
     expect(cookie).toMatch(/^hermes_profile=turncoat/)
-    const outside = mkdtempSync(join(tmpdir(), 'talaria-escape-'))
+    const outside = tempDir('talaria-escape-')
     rmSync(home, { recursive: true, force: true })
     symlinkSync(outside, home)
     try {
@@ -125,7 +122,6 @@ describe('profiles, crons, workspaces, skills, and sessions across profiles', ()
       expect((await json(await s.get('/api/profile/active'))).name).toBe('default')
     } finally {
       rmSync(home, { force: true })
-      rmSync(outside, { recursive: true, force: true })
     }
   })
 
@@ -138,7 +134,7 @@ describe('profiles, crons, workspaces, skills, and sessions across profiles', ()
     const session = (await json(created)).session as Json
     expect(session.profile).toBe('drifter')
     const sid = String(session.session_id)
-    const outside = mkdtempSync(join(tmpdir(), 'talaria-escape-'))
+    const outside = tempDir('talaria-escape-')
     rmSync(home, { recursive: true, force: true })
     symlinkSync(outside, home)
     const homes: string[] = []
@@ -152,7 +148,6 @@ describe('profiles, crons, workspaces, skills, and sessions across profiles', ()
       expect(s.deps.completions.deferredCount(sid)).toBe(1)
     } finally {
       rmSync(home, { force: true })
-      rmSync(outside, { recursive: true, force: true })
     }
   })
 

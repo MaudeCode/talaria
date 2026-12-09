@@ -1,10 +1,11 @@
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs'
-import { homedir, tmpdir } from 'node:os'
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it, onTestFinished } from 'vitest'
 import { SidecarClient } from '../sidecar/client.js'
 import { bootTestServer, type TestServer } from '../test/harness.js'
+import { tempDir } from '../test/temp-dir.js'
 
 const agentDir = process.env.TALARIA_WEB_AGENT_DIR ?? resolve(homedir(), '.hermes/hermes-agent')
 const python = process.env.TALARIA_WEB_PYTHON ?? [resolve(agentDir, 'venv/bin/python'), resolve(agentDir, '.venv/bin/python')].find((p) => existsSync(p)) ?? ''
@@ -52,7 +53,7 @@ describe.skipIf(!agentLocksEnv)('provider key writes against the pinned Agent (T
   afterEach(async () => { await s?.close(); await client?.close(); s = null; client = null })
 
   it('keeps a key saved while the Agent rewrites the same .env', async () => {
-    const home = mkdtempSync(join(tmpdir(), 'talaria-env-write-'))
+    const home = tempDir('talaria-env-write-')
     writeFileSync(join(home, '.env'), 'EXISTING=1\n', { mode: 0o600 })
     const attempts = join(home, 'lock-attempts')
     const hooks = join(home, 'sidecar-hooks')

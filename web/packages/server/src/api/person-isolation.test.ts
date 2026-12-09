@@ -3,15 +3,15 @@
  * identities against one disposable server; each sees only their own sessions, an unowned (legacy) session reaches
  * only an owner, and nothing a client sends can name a different person.
  */
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, realpathSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it, onTestFinished } from 'vitest'
 import type { SidecarParams, SidecarResultInput } from '@maudecode/talaria-web-contracts'
 import type { SidecarReply } from '../sidecar/server-methods.js'
 import { FakeSidecar } from '../sidecar/fake.js'
-import { bootTestServer, type SseFrame, type TestServer } from '../test/harness.js'
+import { bootTestServer, type SseFrame, type TestServer, chatResult } from '../test/harness.js'
 import { attached, bootOwnerAttachment, sid as ownedSid, snapshot } from '../test/gateway-owner.js'
+import { tempDir } from '../test/temp-dir.js'
 
 const ISSUER = 'https://identity.invalid'
 const OIDC_ENV = { TALARIA_WEB_OIDC_ISSUER: ISSUER, TALARIA_WEB_OIDC_CLIENT_ID: 'synthetic-client', TALARIA_WEB_OIDC_ALLOW_CLAIM: 'email_verified', TALARIA_WEB_OIDC_ALLOW_VALUES: 'true', TALARIA_WEB_OIDC_OWNER_CLAIM: 'groups', TALARIA_WEB_OIDC_OWNER_VALUES: 'admins' }
@@ -19,10 +19,7 @@ const OIDC_ENV = { TALARIA_WEB_OIDC_ISSUER: ISSUER, TALARIA_WEB_OIDC_CLIENT_ID: 
 interface Client { headers: Record<string, string>; cookie: string }
 interface AuthStatusBody { person_isolation?: { version: number; enabled: boolean }; person?: { id: string; display_name: string } | null }
 
-const turnResult = (params: SidecarParams<'chat.start'>): SidecarResultInput<'chat.start'> => ({
-  status: 'completed', messages: [...params.conversation_history, { role: 'user', content: params.user_message }, { role: 'assistant', content: 'answer' }], final_response: 'answer', error: null, failed: false, partial: false, compression_exhausted: false, tool_limit_reached: false, max_iterations_summary_request: '',
-  usage: { prompt_tokens: 1, completion_tokens: 1, cache_read_tokens: 0, cache_write_tokens: 0, estimated_cost_usd: 0 }, context: { context_length: 200000 }, model: 'test-model', provider: 'test', compressed: false, agent_session_id: 'synthetic', token_sent: true, pending_steer: '', live_tool_calls: [],
-})
+const turnResult = (params: SidecarParams<'chat.start'>): SidecarResultInput<'chat.start'> => chatResult([...params.conversation_history, { role: 'user', content: params.user_message }, { role: 'assistant', content: 'answer' }], { agent_session_id: 'synthetic' })
 
 let s: TestServer | null = null
 afterEach(async () => { await s?.close(); s = null })
@@ -82,8 +79,7 @@ async function status(server: TestServer, client: Client): Promise<AuthStatusBod
 describe('workspace authority from the request', () => {
   /** A server whose workspace rules see a disposable `$HOME`, which only the server owner may work in (TAL-2200). */
   async function bootWithHome(isolation: boolean): Promise<{ server: TestServer; home: string }> {
-    const home = realpathSync(mkdtempSync(join(tmpdir(), 'talaria-person-home-')))
-    onTestFinished(() => { rmSync(home, { recursive: true, force: true }) })
+    const home = realpathSync(tempDir('talaria-person-home-'))
     s = await bootTestServer({
       home,
       env: { ...OIDC_ENV, ...(isolation ? { TALARIA_WEB_PERSON_ISOLATION: '1' } : {}) },
@@ -121,8 +117,7 @@ describe('workspace authority from the request', () => {
   })
 
   it('refuses a native workspace mutation outside every allowed root to a non-owner and dispatches the owner\'s', async () => {
-    const home = realpathSync(mkdtempSync(join(tmpdir(), 'talaria-person-home-')))
-    onTestFinished(() => { rmSync(home, { recursive: true, force: true }) })
+    const home = realpathSync(tempDir('talaria-person-home-'))
     const outside = join(home, 'project')
     mkdirSync(outside)
     const attachment = await bootOwnerAttachment({ home, env: OIDC_ENV, deps: (deps) => { deps.oidc.sessionBindingIsCurrent = () => Promise.resolve(true) } })
@@ -140,8 +135,7 @@ describe('workspace authority from the request', () => {
   })
 
   it.each([false, true])('lets an ordinary chat turn register a folder outside every root only for the server owner (%s)', async (serverOwner) => {
-    const home = realpathSync(mkdtempSync(join(tmpdir(), 'talaria-person-home-')))
-    onTestFinished(() => { rmSync(home, { recursive: true, force: true }) })
+    const home = realpathSync(tempDir('talaria-person-home-'))
     const outside = join(home, 'project')
     mkdirSync(outside)
     const sidecar = new FakeSidecar()

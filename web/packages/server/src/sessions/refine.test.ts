@@ -4,11 +4,9 @@
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { FakeSidecar } from '../sidecar/fake.js'
-import { bootTestServer, type TestServer } from '../test/harness.js'
+import { bootTestServer, type TestServer, post, json } from '../test/harness.js'
 
 type Json = Record<string, unknown>
-const post = (s: TestServer, path: string, body: unknown): Promise<Response> => s.get(path, { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' } })
-const json = async (res: Response): Promise<Json> => (await res.json()) as Json
 
 const TRANSCRIPT: Json[] = [
   { role: 'user', content: 'deploy with the blue script', timestamp: 1 },

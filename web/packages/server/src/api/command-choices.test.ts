@@ -1,7 +1,7 @@
 import { afterEach, expect, it } from 'vitest'
 import { FakeSidecar } from '../sidecar/fake.js'
 import { SidecarError } from '../sidecar/client.js'
-import { bootTestServer, cookieHeader, type TestServer } from '../test/harness.js'
+import { bootTestServer, cookieHeader, type TestServer, post } from '../test/harness.js'
 
 let server: TestServer | undefined
 afterEach(async () => { await server?.close() })
@@ -101,7 +101,6 @@ it('announces a command prompt on the chat stream of a turn running beside it (T
   const sidecar = new FakeSidecar()
   const s = server = await bootTestServer({ sidecar })
   const sid = (await s.deps.sessions.create({ title: 'Prompt beside a turn' })).session_id
-  const post = (path: string, body: unknown) => s.get(path, { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' } })
   let endTurn!: () => void
   const turnHeld = new Promise<void>((resolve) => { endTurn = resolve })
   let finishCommand!: () => void
@@ -116,14 +115,14 @@ it('announces a command prompt on the chat stream of a turn running beside it (T
     await commandHeld
     return { output: 'done', source: 'plugin' }
   })
-  const start = await post('/api/chat/start', { session_id: sid, message: 'hello' })
+  const start = await post(s, '/api/chat/start', { session_id: sid, message: 'hello' })
   const streamId = (await start.json() as { stream_id: string }).stream_id
   // Read live from the first frame: a replay withholds a prompt once its run has ended.
   let attached!: () => void
   const live = new Promise<void>((resolve) => { attached = resolve })
   const read = s.sse(`/api/chat/stream?stream_id=${streamId}`, (f) => { attached(); return f.event === 'done' })
   await live
-  const command = post('/api/commands/exec', { session_id: sid, command: '/probe-choice' })
+  const command = post(s, '/api/commands/exec', { session_id: sid, command: '/probe-choice' })
   try {
     await expect.poll(() => s.deps.pending.clarifyPending(sid).pending_count).toBe(1)
     endTurn()

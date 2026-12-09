@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { FakeSidecar } from '../sidecar/fake.js'
 import { SidecarError } from '../sidecar/client.js'
 import { applyMemoryCompaction } from '../tools/memory.js'
-import { bootTestServer, type TestServer } from '../test/harness.js'
+import { bootTestServer, type TestServer, post } from '../test/harness.js'
 
 let s: TestServer
 let sidecar: FakeSidecar
@@ -14,12 +14,11 @@ let file: string
 let now: number
 const original = 'Prefers concise answers.\n§\nPrefers brief answers.'
 const compacted = 'Prefers concise answers.'
-const post = (path: string, body: unknown) => s.get(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
 const preview = async () => {
   const memory = await (await s.get('/api/memory')).json() as { memory_revision: string }
-  return post('/api/memory/compaction/preview', { section: 'memory', revision: memory.memory_revision })
+  return post(s, '/api/memory/compaction/preview', { section: 'memory', revision: memory.memory_revision })
 }
-const apply = (receipt: string) => post('/api/memory/compaction/apply', { receipt })
+const apply = (receipt: string) => post(s, '/api/memory/compaction/apply', { receipt })
 beforeEach(async () => {
   now = 1_800_000_000
   sidecar = new FakeSidecar()
@@ -164,7 +163,7 @@ it('compacts the user profile through the same receipt and write gate without ch
   const userFile = join(s.state, 'memories/USER.md')
   writeFileSync(userFile, original)
   const loaded = await (await s.get('/api/memory')).json() as { user_revision: string }
-  const response = await post('/api/memory/compaction/preview', { section: 'user', revision: loaded.user_revision })
+  const response = await post(s, '/api/memory/compaction/preview', { section: 'user', revision: loaded.user_revision })
   expect(response.status).toBe(200)
   const p = await response.json() as { section: string; receipt: string }
   expect(p.section).toBe('user')

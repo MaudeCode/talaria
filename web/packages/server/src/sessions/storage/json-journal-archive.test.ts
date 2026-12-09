@@ -1,5 +1,4 @@
 import * as fs from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import * as zlib from 'node:zlib'
 import * as fsp from 'node:fs/promises'
@@ -9,6 +8,7 @@ import { sessionRunReferences } from '../../tools/hygiene.js'
 import { JournalArchiveError, JsonJournal, JsonJournalWriter } from './json-journal.js'
 import { StagedFile } from './json-journal-archive.js'
 import { keepRecent } from '../../test/storage.js'
+import { tempDir } from '../../test/temp-dir.js'
 
 vi.mock('node:fs', async (original) => {
   const real = await original<typeof fs>()
@@ -24,10 +24,8 @@ vi.mock('node:zlib', async (original) => {
 })
 
 const DAY = 86400
-const dirs: string[] = []
 const journals: JsonJournal[] = []
-const fixture = (dir = fs.mkdtempSync(join(tmpdir(), 'talaria-archive-'))): JsonJournal => {
-  if (!dirs.includes(dir)) dirs.push(dir)
+const fixture = (dir = tempDir('talaria-archive-')): JsonJournal => {
   const journal = new JsonJournal(dir, keepRecent(0))
   journals.push(journal)
   return journal
@@ -38,7 +36,6 @@ afterEach(async () => {
   vi.mocked(fsp.open).mockReset().mockImplementation((await vi.importActual<typeof fsp>('node:fs/promises')).open)
   vi.mocked(zlib.createGzip).mockReset().mockImplementation((await vi.importActual<typeof zlib>('node:zlib')).createGzip)
   for (const journal of journals.splice(0)) await journal.close()
-  for (const dir of dirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true })
 })
 
 /** Large Unicode text with the raw separators a line splitter other than `\n` would break on. */
@@ -332,7 +329,7 @@ describe('retention budgets and protection', () => {
   }
 
   it('leaves files untouched with retention disabled', async () => {
-    const dir = fs.mkdtempSync(join(tmpdir(), 'talaria-archive-'))
+    const dir = tempDir('talaria-archive-')
     const journal = fixture(dir)
     await runs(journal, 'session', 5)
     const before = fs.readdirSync(dir, { recursive: true }).sort()
@@ -348,8 +345,7 @@ describe('retention budgets and protection', () => {
     vi.doMock('node:fs', () => ({ ...real, constants }))
     try {
       const { JsonJournal: Unsafe } = await import('./json-journal.js')
-      const dir = fs.mkdtempSync(join(tmpdir(), 'talaria-archive-'))
-      dirs.push(dir)
+      const dir = tempDir('talaria-archive-')
       const journal = new Unsafe(dir, keepRecent(0))
       await writeRun(journal, 'session', 'run')
       expect(await journal.pruneSettled({ now: Date.now() / 1000, retentionSeconds: 1 })).toMatchObject({ pruned: 0 })

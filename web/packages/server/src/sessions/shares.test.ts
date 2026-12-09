@@ -1,11 +1,11 @@
 /** Public share snapshots embed only images read through the anchored walk from an allowed root. */
-import { chmodSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { chmodSync, linkSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { Session } from './session.js'
 import { buildShareSnapshot, embedShareMedia, shareMediaPaths } from './shares.js'
 import { LocalBlobStore } from './storage/blobs.js'
+import { tempDir } from '../test/temp-dir.js'
 
 /** One-shot hook: right after `fstatSync` samples the armed file's inode, append `bytes` to that same file. */
 const grow = vi.hoisted(() => ({ path: '', ino: 0, bytes: 0 }))
@@ -50,8 +50,8 @@ describe('embedShareMedia', () => {
   let root = ''
   let outside = ''
   beforeAll(() => {
-    root = realpathSync(mkdtempSync(join(tmpdir(), 'share-root-')))
-    outside = realpathSync(mkdtempSync(join(tmpdir(), 'share-outside-')))
+    root = realpathSync(tempDir('share-root-'))
+    outside = realpathSync(tempDir('share-outside-'))
     writeFileSync(join(root, 'inside.png'), png)
     writeFileSync(join(outside, 'private.png'), png)
     symlinkSync(join(outside, 'private.png'), join(root, 'leaf-link.png'))
@@ -60,7 +60,6 @@ describe('embedShareMedia', () => {
     writeFileSync(join(root, 'sub', 'not-an-image.png'), 'text')
     linkSync(join(outside, 'private.png'), join(root, 'hard-link.png'))
   })
-  afterAll(() => { rmSync(root, { recursive: true, force: true }); rmSync(outside, { recursive: true, force: true }) })
 
   it('embeds a real image under the root and omits symlinked leaves, symlinked parents, hard links, absolute outside paths, and fakes', () => {
     const embed = (ref: string): string => embedShareMedia(`see MEDIA:${ref} here`, [root], root)
@@ -92,30 +91,26 @@ describe('embedShareMedia', () => {
 
 describe('share attachment reach (TAL-2205)', () => {
   it('embeds the shared session\'s own attachments and workspace images, never another session\'s', () => {
-    const home = realpathSync(mkdtempSync(join(tmpdir(), 'share-reach-')))
-    try {
-      const attachments = join(home, '.hermes', 'webui', 'attachments')
-      const workspace = join(home, 'ws')
-      const image = (path: string, marker: string): string => {
-        mkdirSync(dirname(path), { recursive: true })
-        const bytes = Buffer.concat([png, Buffer.from(marker)])
-        writeFileSync(path, bytes)
-        return bytes.toString('base64')
-      }
-      const own = image(join(attachments, 'session-a', 'image.png'), 'synthetic-session-a')
-      const other = image(join(attachments, 'session-b', 'image.png'), 'synthetic-session-b')
-      const chart = image(join(workspace, 'chart.png'), 'synthetic-workspace')
-      const session = new Session({ session_id: 'session-a', title: 'Reach', messages: [] }, { workspace, model: null })
-      const refs = ['~/.hermes/webui/attachments/session-b/image.png', join(attachments, 'session-b', 'image.png'), join(attachments, 'session-a', 'image.png'), 'chart.png']
-      const rows = refs.map((ref, i) => ({ role: i % 2 ? 'assistant' : 'user', content: `see MEDIA:${ref} here` }))
-      const text = JSON.stringify(buildShareSnapshot(session, rows, { hermesHome: join(home, '.hermes'), attachmentRoot: attachments, home }))
-      expect(text).not.toContain(other)
-      expect(text.match(/Local attachment omitted/g)).toHaveLength(2)
-      expect(text).toContain(own)
-      expect(text).toContain(chart)
-    } finally {
-      rmSync(home, { recursive: true, force: true })
+    const home = realpathSync(tempDir('share-reach-'))
+    const attachments = join(home, '.hermes', 'webui', 'attachments')
+    const workspace = join(home, 'ws')
+    const image = (path: string, marker: string): string => {
+      mkdirSync(dirname(path), { recursive: true })
+      const bytes = Buffer.concat([png, Buffer.from(marker)])
+      writeFileSync(path, bytes)
+      return bytes.toString('base64')
     }
+    const own = image(join(attachments, 'session-a', 'image.png'), 'synthetic-session-a')
+    const other = image(join(attachments, 'session-b', 'image.png'), 'synthetic-session-b')
+    const chart = image(join(workspace, 'chart.png'), 'synthetic-workspace')
+    const session = new Session({ session_id: 'session-a', title: 'Reach', messages: [] }, { workspace, model: null })
+    const refs = ['~/.hermes/webui/attachments/session-b/image.png', join(attachments, 'session-b', 'image.png'), join(attachments, 'session-a', 'image.png'), 'chart.png']
+    const rows = refs.map((ref, i) => ({ role: i % 2 ? 'assistant' : 'user', content: `see MEDIA:${ref} here` }))
+    const text = JSON.stringify(buildShareSnapshot(session, rows, { hermesHome: join(home, '.hermes'), attachmentRoot: attachments, home }))
+    expect(text).not.toContain(other)
+    expect(text.match(/Local attachment omitted/g)).toHaveLength(2)
+    expect(text).toContain(own)
+    expect(text).toContain(chart)
   })
 })
 
@@ -126,8 +121,8 @@ describe('buildShareSnapshot lookup failures', () => {
   let workspace = ''
   let attachments = ''
   beforeAll(() => {
-    workspace = realpathSync(mkdtempSync(join(tmpdir(), 'share-ws-')))
-    attachments = realpathSync(mkdtempSync(join(tmpdir(), 'share-att-')))
+    workspace = realpathSync(tempDir('share-ws-'))
+    attachments = realpathSync(tempDir('share-att-'))
     mkdirSync(join(workspace, 'sub'))
     writeFileSync(join(workspace, 'sub', 'image.png'), png)
     // TAL-2205: the later root is the shared session's own attachment folder.
@@ -137,8 +132,6 @@ describe('buildShareSnapshot lookup failures', () => {
   })
   afterAll(() => {
     Object.assign(fault, { path: '', code: '' })
-    rmSync(workspace, { recursive: true, force: true })
-    rmSync(attachments, { recursive: true, force: true })
   })
   const share = (ref: string): string => {
     fault.open.clear()
@@ -199,10 +192,9 @@ describe('buildShareSnapshot inline data', () => {
   }
   let root = ''
   beforeAll(() => {
-    root = realpathSync(mkdtempSync(join(tmpdir(), 'share-inline-')))
+    root = realpathSync(tempDir('share-inline-'))
     writeFileSync(join(root, 'chart.png'), png)
   })
-  afterAll(() => { rmSync(root, { recursive: true, force: true }) })
   const snapshot = (content: string, title = 'Inline data') => buildShareSnapshot(
     new Session({ title, messages: [] }, { workspace: root, model: null }),
     [{ role: 'user', content }],
@@ -313,8 +305,7 @@ describe('public share root acquisition', () => {
   let base = ''
   const inside = Buffer.concat([png, Buffer.from('synthetic-inside')])
   const outsidePrivate = Buffer.concat([png, Buffer.from('synthetic-outside-private')])
-  beforeAll(() => { base = realpathSync(mkdtempSync(join(tmpdir(), 'share-acquire-'))) })
-  afterAll(() => { rmSync(base, { recursive: true, force: true }) })
+  beforeAll(() => { base = realpathSync(tempDir('share-acquire-')) })
 
   /** `<base>/<case>/anc/ws/pic.png` is the approved image; `<base>/<case>/evil/ws/pic.png` mirrors it outside every root, and `evil/ws/swap/pic.png` mirrors the session's attachment folder. */
   function layout(name: string): { dir: string; ws: string; attach: string } {

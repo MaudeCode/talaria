@@ -1,9 +1,8 @@
-import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 import { stateDbSessionRead, stateDbTailToolContent } from './state-db.js'
+import { tempDir } from '../test/temp-dir.js'
 
 const prefix = '\0json:'
 const fixtures = [
@@ -28,10 +27,9 @@ describe('Agent state.db content decoding', () => {
   let dir: string
   let path: string
   beforeEach(() => {
-    dir = mkdtempSync(join(tmpdir(), 'state-db-content-'))
+    dir = tempDir('state-db-content-')
     path = join(dir, 'state.db')
   })
-  afterEach(() => { rmSync(dir, { recursive: true, force: true }) })
 
   it.each(fixtures)('reads $name through session projection and the tool tail', ({ stored, decoded }) => {
     const db = new DatabaseSync(path)

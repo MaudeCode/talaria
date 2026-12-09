@@ -1,12 +1,12 @@
 /** LLM wiki allowlist cache, path resolution, and the identity rechecks that close swaps after the allowlist snapshot (TAL-264). */
 import * as fs from 'node:fs'
-import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { mkdirSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import * as fsp from 'node:fs/promises'
-import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { HttpFailure } from '../sessions/service.js'
 import { resolveWikiLocation, WikiPages, type WikiLocation } from './wiki.js'
+import { tempDir } from '../test/temp-dir.js'
 
 vi.mock('node:fs', { spy: true })
 vi.mock('node:fs/promises', { spy: true })
@@ -31,11 +31,10 @@ describe('LLM wiki', () => {
   let wiki = ''
   let at: WikiLocation
   beforeEach(() => {
-    tmp = realpathSync(mkdtempSync(join(tmpdir(), 'talaria-wiki-')))
+    tmp = realpathSync(tempDir('talaria-wiki-'))
     wiki = join(tmp, 'wiki')
     at = { path: wiki, source: 'WIKI_PATH', configured: true }
   })
-  afterEach(() => { rmSync(tmp, { recursive: true, force: true }) })
 
   describe('allowlist cache', () => {
     const listed = async (pages: WikiPages): Promise<string[]> => [...(await pages.pageFiles(wiki)).keys()]

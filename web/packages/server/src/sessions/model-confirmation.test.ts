@@ -1,10 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { bootTestServer, type TestServer } from '../test/harness.js'
+import { bootTestServer, type TestServer, post } from '../test/harness.js'
 import { FakeSidecar } from '../sidecar/fake.js'
 
 const servers: TestServer[] = []
 afterEach(async () => { for (const s of servers.splice(0)) await s.close() })
-const post = (s: TestServer, path: string, body: unknown) => s.get(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
 const warning = { kind: 'data_policy', title: 'Data-Training Tier Warning', model: 'contributor', provider: 'custom', message: 'This model may use your conversation for training.' }
 async function setup() {
   const sidecar = new FakeSidecar()

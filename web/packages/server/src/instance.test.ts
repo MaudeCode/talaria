@@ -1,13 +1,11 @@
-import { mkdtempSync, realpathSync, rmSync, statSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { realpathSync, statSync } from 'node:fs'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { loadInstanceId } from './instance.js'
+import { tempDir } from './test/temp-dir.js'
 
 describe('loadInstanceId (TAL-2663)', () => {
-  const dirs: string[] = []
-  const stateDir = (): string => { const dir = realpathSync(mkdtempSync(join(tmpdir(), 'talaria-instance-'))); dirs.push(dir); return dir }
-  afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }) })
+  const stateDir = (): string => realpathSync(tempDir('talaria-instance-'))
 
   it('mints a private ID once and returns it on every later start from the same state directory', () => {
     const dir = stateDir()

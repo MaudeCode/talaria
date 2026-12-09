@@ -1,18 +1,17 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, realpathSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { bootTestServer, type TestServer } from '../test/harness.js'
 import { docx, pptx, xlsx } from '../test/office-fixtures.js'
 import { previewGrantRoot, previewUrl, readFilePreview } from './preview.js'
+import { tempDir } from '../test/temp-dir.js'
 
 const PASSWORD = 'preview frame password'
 const PREVIEW_CSP = "sandbox allow-scripts allow-popups; default-src 'self' 'unsafe-inline' data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'"
 
 describe('workspace file preview policy', () => {
   let workspace: string
-  beforeAll(() => { workspace = realpathSync(mkdtempSync(join(tmpdir(), 'talaria-preview-'))) })
-  afterAll(() => { rmSync(workspace, { recursive: true, force: true }) })
+  beforeAll(() => { workspace = realpathSync(tempDir('talaria-preview-')) })
 
   it('classifies Office, iWork and RTF files as documents while leaving ZIP binary', async () => {
     const zipBytes = Buffer.from([0x50, 0x4b, 0x03, 0x04, 0])

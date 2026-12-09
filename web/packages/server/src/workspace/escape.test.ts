@@ -1,10 +1,10 @@
 /** Escape grants refuse system directories when minted and on every use below the grant root (TAL-2218). */
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { EscapeGrants } from './escape.js'
 import { docx } from '../test/office-fixtures.js'
+import { tempDir } from '../test/temp-dir.js'
 
 const blocked = vi.hoisted(() => ({ dir: '' }))
 // A test-owned directory stands in for a system directory below a grantable parent, as /private/etc sits below
@@ -23,7 +23,7 @@ describe('EscapeGrants system directories', () => {
   const grants = (): EscapeGrants => new EscapeGrants(() => Date.now() / 1000)
 
   beforeEach(() => {
-    base = realpathSync(mkdtempSync(join(tmpdir(), 'talaria-escape-system-')))
+    base = realpathSync(tempDir('talaria-escape-system-'))
     ws = join(base, 'ws')
     outside = join(base, 'outside')
     mkdirSync(ws)
@@ -36,7 +36,6 @@ describe('EscapeGrants system directories', () => {
   })
   afterEach(() => {
     blocked.dir = ''
-    rmSync(base, { recursive: true, force: true })
   })
 
   it('refuses to mint a grant for a link to the filesystem root', () => {

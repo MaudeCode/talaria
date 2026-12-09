@@ -1,23 +1,21 @@
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer, type AddressInfo } from 'node:net'
 import { EventEmitter } from 'node:events'
-import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import * as atomic from '../fs/atomic.js'
 import { loadStartupEnv } from './dotenv.js'
 import { CONFIG_EXIT_CODE, DUPLICATE_SIGNAL_MS, RESTART_EXIT_CODE, RUN_DRAIN_MS, RUN_SETTLE_MS, supervise, watchRetirement, WORKER_SHUTDOWN_MS, STOP_GRACE_MS } from './supervise.js'
+import { tempDir } from '../test/temp-dir.js'
 
 const STOP_SIGNALS = ['SIGTERM', 'SIGINT', 'SIGHUP'] as const
 const baseline = new Map(STOP_SIGNALS.map((signal) => [signal, process.listenerCount(signal)]))
-const roots: string[] = []
 // Test-owned processes only, killed by exact PID.
 const owned: number[] = []
 afterEach(() => {
   vi.restoreAllMocks()
   for (const pid of owned.splice(0)) if (alive(pid)) process.kill(pid, 'SIGKILL')
-  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true })
   // Every supervisor run removes its signal handlers once its worker exits.
   for (const signal of STOP_SIGNALS) expect(process.listenerCount(signal)).toBe(baseline.get(signal))
 })
@@ -47,8 +45,7 @@ function bindable(port: number): Promise<boolean> {
 }
 
 function tempRoot(prefix: string): string {
-  const root = mkdtempSync(join(tmpdir(), prefix))
-  roots.push(root)
+  const root = tempDir(prefix)
   return root
 }
 
@@ -57,8 +54,7 @@ const DIST_SUPERVISE = join(import.meta.dirname, '../../dist/cli/supervise.js')
 const DIST_BIN = join(import.meta.dirname, '../../dist/bin/talaria-web.js')
 
 function fixture(mode: 'before-ready' | 'after-ready' | 'no-marker' | 'restored-crash' | 'retry' | 'newer-update' | 'restored-restart' | 'config-refused') {
-  const root = mkdtempSync(join(tmpdir(), 'talaria-supervise-'))
-  roots.push(root)
+  const root = tempDir('talaria-supervise-')
   const packageRoot = join(root, '@maudecode/talaria-web')
   const previous = join(dirname(packageRoot), '.talaria-web-previous')
   const failed = join(dirname(packageRoot), '.talaria-web-failed')
@@ -183,8 +179,7 @@ describe('self-update startup rollback', () => {
 
 describe('supervisor worker environment', () => {
   it('respawns the worker, marked TALARIA_WEB_WORKER=1, only on the restart exit code', async () => {
-    const root = mkdtempSync(join(tmpdir(), 'talaria-supervise-restart-'))
-    roots.push(root)
+    const root = tempDir('talaria-supervise-restart-')
     const marker = join(root, 'restarted')
     const script = `const fs=require('node:fs');if(process.env.TALARIA_WEB_WORKER!=='1')process.exit(9);if(fs.existsSync(${JSON.stringify(marker)}))process.exit(3);fs.writeFileSync(${JSON.stringify(marker)},'');process.exit(${String(RESTART_EXIT_CODE)})`
     const lines: string[] = []
@@ -193,8 +188,7 @@ describe('supervisor worker environment', () => {
   })
 
   it.each(['rotated', 'deleted'] as const)('reloads a %s home credential after restart while preserving operator variables', async (change) => {
-    const root = mkdtempSync(join(tmpdir(), 'talaria-supervise-env-'))
-    roots.push(root)
+    const root = tempDir('talaria-supervise-env-')
     const home = join(root, 'home')
     const webRoot = join(root, 'web')
     const observed = join(root, 'observed.json')

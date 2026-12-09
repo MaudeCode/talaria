@@ -1,11 +1,11 @@
 /** TAL-1627: the lifecycle capability's decision matrix, against a fake ownership probe and a disposable state directory. */
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { chmodSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { GatewayLifecycle } from '@maudecode/talaria-web-contracts'
 import { FakeSidecar } from '../sidecar/fake.js'
 import { gatewayLifecycle, loopbackEndpoint, type GatewayLifecycleDeps } from './gateway-lifecycle.js'
+import { tempDir } from '../test/temp-dir.js'
 
 type Probe = 'owned' | 'foreign' | 'unbound' | 'stopped' | 'unverified'
 const MANAGED: GatewayLifecycle = { managed: true, reason: 'local_gateway', start_command: null }
@@ -18,7 +18,7 @@ const dirs: string[] = []
 afterEach(() => { for (const d of dirs.splice(0)) { chmodSync(d, 0o700); rmSync(d, { recursive: true, force: true }) } })
 
 function setup(url: string | null, probe: { state: Probe | Error; start_command?: string | null } = { state: 'owned' }) {
-  const state = mkdtempSync(join(tmpdir(), 'talaria-lifecycle-'))
+  const state = tempDir('talaria-lifecycle-')
   dirs.push(state)
   const home = join(state, 'home')
   const work = join(state, 'home', 'profiles', 'work')

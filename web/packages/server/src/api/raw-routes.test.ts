@@ -2,20 +2,19 @@ import { spawnSync } from 'node:child_process'
 import { readZip } from '../workspace/unzip.js'
 import { collectFolder, folderZipMaxBytes, folderZipMaxFiles } from './raw-routes.js'
 import { loopTurnsDuring } from '../test/sync-fs.js'
-import { homedir, tmpdir } from 'node:os'
-import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { readdirSync, rmSync } from 'node:fs'
 import { appendFileSync, chmodSync, closeSync, existsSync, ftruncateSync, linkSync, mkdirSync, openSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
-import { bootTestServer, type TestServer } from '../test/harness.js'
+import { bootTestServer, type TestServer, post, json } from '../test/harness.js'
 import { FakeSidecar } from '../sidecar/fake.js'
 import { SidecarError } from '../sidecar/client.js'
 import { WORKTREE_RETAIN_RETRY_MS } from '../sessions/service.js'
 import { useJsonStorage } from '../test/storage.js'
+import { tempDir } from '../test/temp-dir.js'
 
 type Json = Record<string, unknown>
-const post = (s: TestServer, path: string, body: unknown): Promise<Response> => s.get(path, { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' } })
-const json = async (res: Response): Promise<Json> => (await res.json()) as Json
 
 async function newSession(s: TestServer, workspace: string): Promise<string> {
   const res = await post(s, '/api/session/new', { workspace })
@@ -37,10 +36,8 @@ describe('raw byte routes', () => {
     writeFileSync(join(ws, 'docs', 'a.txt'), 'alpha\n')
     writeFileSync(join(ws, 'docs', 'b.txt'), 'beta\n')
   })
-  const outsideDirs: string[] = []
   afterAll(async () => {
     await s.close()
-    for (const d of outsideDirs) rmSync(d, { recursive: true, force: true })
   })
 
   it('serves raw workspace files uncached and unvalidated, with ranges and download/inline dispositions', async () => {
@@ -374,8 +371,7 @@ describe('raw byte routes', () => {
     // A session's assistant MEDIA: token grants a path outside the roots (but never a user-authored one).
     // Anything under HERMES_HOME or the private temp root is already allowed; ~/.cache is outside every root.
     mkdirSync(join(homedir(), '.cache'), { recursive: true })
-    const outside = mkdtempSync(join(homedir(), '.cache', 'talaria-media-test-'))
-    outsideDirs.push(outside)
+    const outside = tempDir('talaria-media-test-', join(homedir(), '.cache'))
     writeFileSync(join(outside, 'shot.png'), 'png')
     const session = (await s.deps.sessionStore.get(sid))
     session.messages = [{ role: 'user', content: `MEDIA:${join(outside, 'shot.png')}` }]
@@ -411,8 +407,7 @@ describe('raw byte routes', () => {
     }
     function outsideFiles(...names: string[]): string[] {
       mkdirSync(join(homedir(), '.cache'), { recursive: true })
-      const dir = mkdtempSync(join(homedir(), '.cache', 'talaria-media-test-'))
-      outsideDirs.push(dir)
+      const dir = tempDir('talaria-media-test-', join(homedir(), '.cache'))
       return names.map((name) => { writeFileSync(join(dir, name), 'png'); return join(dir, name) })
     }
     /** Whether each storage read of `id` from here on was metadata-only. */
@@ -851,29 +846,25 @@ describe('TAL-1254: a restarted sidecar retains the worktree chats before it is 
 
 describe('folder download walk (TAL-1699)', () => {
   it('yields the event loop while walking a 5,000-file folder and lists the files in walk order', async () => {
-    const root = realpathSync(mkdtempSync(join(tmpdir(), 'talaria-folder-walk-')))
-    try {
-      for (let d = 0; d < 50; d += 1) {
-        mkdirSync(join(root, `d${String(d)}`, 'nested'), { recursive: true })
-        for (let f = 0; f < 50; f += 1) {
-          writeFileSync(join(root, `d${String(d)}`, `f${String(f)}.txt`), 'x'.repeat(f))
-          writeFileSync(join(root, `d${String(d)}`, 'nested', `n${String(f)}.txt`), 'y')
-        }
+    const root = realpathSync(tempDir('talaria-folder-walk-'))
+    for (let d = 0; d < 50; d += 1) {
+      mkdirSync(join(root, `d${String(d)}`, 'nested'), { recursive: true })
+      for (let f = 0; f < 50; f += 1) {
+        writeFileSync(join(root, `d${String(d)}`, `f${String(f)}.txt`), 'x'.repeat(f))
+        writeFileSync(join(root, `d${String(d)}`, 'nested', `n${String(f)}.txt`), 'y')
       }
-      // Each directory lists its files in directory order, then descends into its subdirectories in that order.
-      const expected: [string, string, number][] = []
-      const walk = (dir: string): void => {
-        const entries = readdirSync(dir, { withFileTypes: true })
-        for (const e of entries) if (e.isFile()) expected.push([join(dir, e.name), relative(root, join(dir, e.name)), readFileSync(join(dir, e.name)).length])
-        for (const e of entries) if (e.isDirectory()) walk(join(dir, e.name))
-      }
-      walk(root)
-      expect(expected).toHaveLength(5000)
-      const { value, turns } = await loopTurnsDuring(() => collectFolder(root, root, 1024 * 1024 * 1024, 50_000))
-      expect(turns).toBeGreaterThan(10)
-      expect(value).toEqual({ files: expected, total: expected.reduce((sum, [, , size]) => sum + size, 0), limit: null })
-    } finally {
-      rmSync(root, { recursive: true, force: true })
     }
+    // Each directory lists its files in directory order, then descends into its subdirectories in that order.
+    const expected: [string, string, number][] = []
+    const walk = (dir: string): void => {
+      const entries = readdirSync(dir, { withFileTypes: true })
+      for (const e of entries) if (e.isFile()) expected.push([join(dir, e.name), relative(root, join(dir, e.name)), readFileSync(join(dir, e.name)).length])
+      for (const e of entries) if (e.isDirectory()) walk(join(dir, e.name))
+    }
+    walk(root)
+    expect(expected).toHaveLength(5000)
+    const { value, turns } = await loopTurnsDuring(() => collectFolder(root, root, 1024 * 1024 * 1024, 50_000))
+    expect(turns).toBeGreaterThan(10)
+    expect(value).toEqual({ files: expected, total: expected.reduce((sum, [, , size]) => sum + size, 0), limit: null })
   })
 })

@@ -1,12 +1,11 @@
 import { createServer, IncomingMessage, request, ServerResponse } from 'node:http'
 import { Socket } from 'node:net'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { brotliDecompressSync, gunzipSync } from 'node:zlib'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { BootstrapSchema, AuthStatusSchema, HealthSchema } from '@maudecode/talaria-web-contracts'
-import { bootTestServer, cookieHeader, WEB_ROOT, type TestServer } from './test/harness.js'
+import { bootTestServer, cookieHeader, WEB_ROOT, type TestServer, post, json } from './test/harness.js'
 import { FakeSidecar } from './sidecar/fake.js'
 import { RequestContext } from './http/context.js'
 import { AssetCache, SpaShell } from './spa.js'
@@ -16,11 +15,10 @@ import { initializeStore, useJsonStorage } from './test/storage.js'
 import { JsonDocuments } from './sessions/storage/json-documents.js'
 import { os } from '@orpc/server'
 import { z } from 'zod'
+import { tempDir } from './test/temp-dir.js'
 
 const DIST_INDEX = resolve(WEB_ROOT, 'static/dist/index.html')
 type Json = Record<string, unknown>
-const post = (s: TestServer, path: string, body: unknown, headers: Record<string, string> = {}): Promise<Response> => s.get(path, { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json', ...headers } })
-const json = async (res: Response): Promise<Json> => (await res.json()) as Json
 
 describe('open server (no auth)', () => {
   let s: TestServer
@@ -309,7 +307,7 @@ describe('open server (no auth)', () => {
     })
 
     it('serves synthetic cold assets with gzip, ETag, MIME, replacement and path checks', async () => {
-      const root = mkdtempSync(join(tmpdir(), 'talaria-static-'))
+      const root = tempDir('talaria-static-')
       mkdirSync(join(root, 'dist', 'assets'), { recursive: true })
       const bundle = 'console.log("cold");\n'.repeat(50_000)
       writeFileSync(join(root, 'dist', 'assets', 'app-cold.js'), bundle)
@@ -347,12 +345,11 @@ describe('open server (no auth)', () => {
         expect(await synthetic.rawStatus('/assets/%2e%2e/%2e%2e/mark.svg')).toBe(404)
       } finally {
         await synthetic.close()
-        rmSync(root, { recursive: true, force: true })
       }
     })
 
     it('negotiates brotli, gzip and identity under one ETag, and revalidates any of them', async () => {
-      const root = mkdtempSync(join(tmpdir(), 'talaria-static-encoding-'))
+      const root = tempDir('talaria-static-encoding-')
       mkdirSync(join(root, 'assets'), { recursive: true })
       const bundle = Buffer.from('console.log("encoded");\n'.repeat(1_000))
       writeFileSync(join(root, 'assets', 'app-hash.js'), bundle)
@@ -392,12 +389,11 @@ describe('open server (no auth)', () => {
         expect(etags.size).toBe(1)
       } finally {
         await synthetic.close()
-        rmSync(root, { recursive: true, force: true })
       }
     })
 
     it('never marks fingerprinted static files immutable while an update applies or awaits its restart', async () => {
-      const root = mkdtempSync(join(tmpdir(), 'talaria-static-update-'))
+      const root = tempDir('talaria-static-update-')
       writeFileSync(join(root, 'brand.svg'), 'first')
       const synthetic = await bootTestServer({ deps: (deps) => { deps.staticFiles = new AssetCache(root) } })
       const lifecycle = synthetic.deps.updates as unknown as { applying: boolean; autoRestartScheduled: boolean }
@@ -428,7 +424,6 @@ describe('open server (no auth)', () => {
       } finally {
         Object.assign(lifecycle, { applying: false, autoRestartScheduled: false })
         await synthetic.close()
-        rmSync(root, { recursive: true, force: true })
       }
     })
   })
@@ -781,11 +776,10 @@ describe('trusted-header auth on an isolated profile instance', () => {
   let base = ''
   let home = ''
   beforeAll(() => {
-    base = mkdtempSync(join(tmpdir(), 'talaria-isolated-auth-'))
+    base = tempDir('talaria-isolated-auth-')
     home = join(base, 'profiles', 'alice')
     mkdirSync(home, { recursive: true })
   })
-  afterAll(() => { rmSync(base, { recursive: true, force: true }) })
   const boot = (env: Record<string, string> = {}) => bootTestServer({ env: { TALARIA_WEB_ISOLATED_PROFILE: '1', HERMES_HOME: home, TALARIA_WEB_TRUSTED_AUTH_HEADER: 'X-Remote-User', TALARIA_WEB_TRUSTED_GROUPS_HEADER: 'X-Remote-Groups', ...env } })
 
   // `/api/crons` answers 503 without a sidecar; admission only means the gate let the request through.
@@ -1020,7 +1014,7 @@ describe('per-request costs (TAL-1727)', () => {
   })
 
   it('serves the favicon from the asset cache: one read, then a 304, then 404 once it is gone', async () => {
-    const root = mkdtempSync(join(tmpdir(), 'talaria-favicon-'))
+    const root = tempDir('talaria-favicon-')
     mkdirSync(join(root, 'brand'))
     const icon = join(root, 'brand', 'favicon.ico')
     // A fixed size and mtime keep the file's signature, so only a re-read could serve the replaced bytes.
@@ -1044,7 +1038,6 @@ describe('per-request costs (TAL-1727)', () => {
       expect((await s.get('/favicon.ico')).status).toBe(404)
     } finally {
       await s.close()
-      rmSync(root, { recursive: true, force: true })
     }
   })
 })

@@ -1,5 +1,3 @@
-import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -13,6 +11,7 @@ import { markerKind, mergeSessionMessagesAppendOnly, stateDbSeenId } from './mer
 import { stateDbSessionRead, stateDbSessionTailRead } from './state-db.js'
 import { stripPublicInternalFields } from '../redact.js'
 import { truncateContextForDisplayKeep } from './service.js'
+import { tempDir } from '../test/temp-dir.js'
 
 describe('released Agent compaction replay identity (TAL-783)', () => {
   let dir: string
@@ -28,10 +27,10 @@ describe('released Agent compaction replay identity (TAL-783)', () => {
     return read()
   }
   beforeEach(() => {
-    dir = mkdtempSync(join(tmpdir(), 'compaction-replay-')); path = join(dir, 'state.db')
+    dir = tempDir('compaction-replay-'); path = join(dir, 'state.db')
     db = openStateDb(path); load('compacted')
   })
-  afterEach(() => { db.close(); rmSync(dir, { recursive: true, force: true }) })
+  afterEach(() => { db.close() })
 
   it.each(['compacted', 'twiceCompacted'] as const)('adds only the summary after %s, preserving the model-facing replay', (stage) => {
     const rows = load(stage)
@@ -183,11 +182,11 @@ describe('released Agent compaction replay identity (TAL-783)', () => {
 describe('released Agent kept-message compaction carrier', () => {
   let dir: string, path: string, db: DatabaseSync
   beforeEach(() => {
-    dir = mkdtempSync(join(tmpdir(), 'compaction-carrier-'))
+    dir = tempDir('compaction-carrier-')
     path = join(dir, 'state.db'); db = openStateDb(path)
     db.exec([...carrier.schema, ...carrier.snapshots.compacted].join('\n'))
   })
-  afterEach(() => { db.close(); rmSync(dir, { recursive: true, force: true }) })
+  afterEach(() => { db.close() })
   it.each([undefined, null, 4])('shows each reply once and one compaction card with seen ID %s', (seenId) => {
     const read = stateDbSessionRead(path, carrier.sessionId)
     expect(read.ok).toBe(true)
@@ -286,8 +285,8 @@ describe('micro-compacted user turns read as the originals the Agent displays (T
     insert.run(5, sid, 'assistant', 'answer', 1002, 1, 0, 3, Buffer.from('answer'), null, 'uid-a', null)
   }
   let dir: string, path: string, db: DatabaseSync
-  beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'micro-compaction-')); path = join(dir, 'state.db'); db = openStateDb(path) })
-  afterEach(() => { db.close(); rmSync(dir, { recursive: true, force: true }) })
+  beforeEach(() => { dir = tempDir('micro-compaction-'); path = join(dir, 'state.db'); db = openStateDb(path) })
+  afterEach(() => { db.close() })
   const contents = (rows: Record<string, unknown>[]): unknown[] => rows.map((m) => m.content)
 
   it('shows q0 and q1 as separate user rows, no merged row, and the carried tail once', () => {
@@ -378,12 +377,12 @@ describe('a compacted tool result reads as its archived original (TAL-1808)', ()
     ['an in-place prune keeps the slot of its archive', 'UPDATE messages SET display_order = 3 WHERE id = 8'],
     ['the earlier archive is model-only', `UPDATE messages SET display_metadata = '{"model_only":true}' WHERE id = 3`],
   ])('keeps the stub when %s', (_, change) => {
-    const dir = mkdtempSync(join(tmpdir(), 'compaction-tool-stub-')), path = join(dir, 'state.db'), db = openStateDb(path)
+    const dir = tempDir('compaction-tool-stub-'), path = join(dir, 'state.db'), db = openStateDb(path)
     try {
       seed(db, 'compacted')
       db.exec(change)
       expect(toolContents(stateDbSessionRead(path, sid, { display: true }).rows)).toEqual([toolStub.stub])
-    } finally { db.close(); rmSync(dir, { recursive: true, force: true }) }
+    } finally { db.close() }
   })
 })
 
@@ -395,10 +394,10 @@ describe('a re-stated in-flight request reads once, as typed, on a detached impo
   const text = (m: Record<string, unknown>): string => JSON.stringify(m.content)
   let dir: string, path: string, db: DatabaseSync
   beforeEach(() => {
-    dir = mkdtempSync(join(tmpdir(), 'compaction-restatement-')); path = join(dir, 'state.db')
+    dir = tempDir('compaction-restatement-'); path = join(dir, 'state.db')
     db = openStateDb(path); db.exec([...restatement.schema, ...restatement.inserts].join('\n'))
   })
-  afterEach(() => { db.close(); rmSync(dir, { recursive: true, force: true }) })
+  afterEach(() => { db.close() })
   const display = (sid: string) => stateDbSessionRead(path, sid, { display: true }).rows
 
   it('shows each request once as typed beside each handoff on the API, while the model keeps the frame', async () => {

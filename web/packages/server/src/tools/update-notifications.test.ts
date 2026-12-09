@@ -1,21 +1,18 @@
 import { initializeStore } from '../test/storage.js'
 import { JsonDocuments } from '../sessions/storage/json-documents.js'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { tmpdir } from 'node:os'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { bootTestServer, type TestServer } from '../test/harness.js'
 import { fakeRelay } from '../test/notifications.js'
 import { UpdateNotificationSchema } from '@maudecode/talaria-web-contracts'
 import { describeRestartBlockers, UpdateNotificationStore, type UpdateNotificationScope } from './update-notifications.js'
 import { gatewayDrainDetail } from './updates.js'
 import type { PersonAccess } from '../auth/person.js'
-
-const roots: string[] = []
-const temp = () => { const path = mkdtempSync(join(tmpdir(), 'talaria-notifications-')); roots.push(path); return path }
+import { tempDir } from '../test/temp-dir.js'
+const temp = () => tempDir('talaria-notifications-')
 const alice: UpdateNotificationScope = { owner: 'oidc:alice', profile: 'work', serverOwner: true }
 
-afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }) })
 
 describe('available update delivery to Relay', () => {
   const release = (version: string) => ({ state: 'release_ready', can_apply: true, target_version: version })

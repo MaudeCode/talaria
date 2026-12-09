@@ -1,12 +1,11 @@
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { bootTestServer, type TestServer } from '../test/harness.js'
+import { bootTestServer, type TestServer, post } from '../test/harness.js'
 import { FakeSidecar } from '../sidecar/fake.js'
 
 const servers: TestServer[] = []
 afterEach(async () => { for (const s of servers.splice(0)) await s.close() })
-const post = (s: TestServer, path: string, body: unknown) => s.get(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
 const parsed = (fields: Record<string, unknown>) => ({ target: '', provider: null, reset: false, reasoning: null, errors: [], unsupported_flags: [], ...fields })
 
 async function setup(model: unknown = { default: 'profile-model', provider: 'profile-provider' }) {

@@ -1,19 +1,16 @@
 import { initializeStore } from '../test/storage.js'
 import { JsonDocuments } from '../sessions/storage/json-documents.js'
 /** TAL-953: the post-update gateway restart waits for a synthetic gateway's `active_agents` to drain. */
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { Dict } from '../config/agent-config.js'
 import type { GatewayLifecycle } from '@maudecode/talaria-web-contracts'
 import { GatewayRestartQueue, NOT_CONTROLLED } from './gateway-restart.js'
 import { gatewayRestartBlockers, liveGateways } from './health.js'
 import { GATEWAY_RESTART_NOW, UpdateNotificationStore, type UpdateNotificationScope } from './update-notifications.js'
 import { bootTestServer } from '../test/harness.js'
-
-const dirs: string[] = []
-afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }) })
+import { tempDir } from '../test/temp-dir.js'
 const OWNER: UpdateNotificationScope = { owner: 'local-owner', profile: 'default', serverOwner: true }
 const NOW = Date.parse('2026-10-13T12:00:00Z') / 1000
 const stamp = (offsetS = 0): string => new Date((NOW + offsetS) * 1000).toISOString()
@@ -39,8 +36,7 @@ const RESTART_NOW = { id: expect.stringMatching(/^restart_gateway_now-[a-f0-9]{1
  * A Hermes home with a synthetic gateway, a notification store, and a queue whose polls advance only on `tick()`. The
  * default restart replaces the gateway process (TAL-1138), and the Agent runtime reports ready unless `ready.now` is false.
  */
-async function setup(stateDir = mkdtempSync(join(tmpdir(), 'talaria-gateway-restart-')), restart?: (interrupt: boolean) => Promise<Dict>, updating = { now: false }, probe: () => void = () => undefined) {
-  dirs.push(stateDir)
+async function setup(stateDir = tempDir('talaria-gateway-restart-'), restart?: (interrupt: boolean) => Promise<Dict>, updating = { now: false }, probe: () => void = () => undefined) {
   const home = join(stateDir, 'home')
   let last: { pid?: number | null; gateway_state?: string; active_agents?: number; updated_at?: string } = {}
   const gateway = (state: { pid?: number | null; gateway_state?: string; active_agents?: number; updated_at?: string } = {}): void => {

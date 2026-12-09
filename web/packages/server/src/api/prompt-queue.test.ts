@@ -1,8 +1,6 @@
-import { mkdtempSync, realpathSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { afterEach, expect, it, onTestFinished } from 'vitest'
-import { bootTestServer, type TestServer } from '../test/harness.js'
+import { realpathSync } from 'node:fs'
+import { afterEach, expect, it } from 'vitest'
+import { bootTestServer, type TestServer, chatResult } from '../test/harness.js'
 
 useJsonStorage()
 
@@ -34,11 +32,9 @@ import { FakeSidecar } from '../sidecar/fake.js'
 import { useJsonStorage } from '../test/storage.js'
 import { JsonDocuments } from '../sessions/storage/json-documents.js'
 import { PromptQueues } from '../sessions/prompt-queues.js'
+import { tempDir } from '../test/temp-dir.js'
 
-const completed = (params: SidecarParams<'chat.start'>): SidecarResultInput<'chat.start'> => ({
-  status: 'completed', messages: [...params.conversation_history, { role: 'user', content: params.user_message }, { role: 'assistant', content: 'answer' }], final_response: 'answer', error: null, failed: false, partial: false, compression_exhausted: false, tool_limit_reached: false, max_iterations_summary_request: '',
-  usage: { prompt_tokens: 1, completion_tokens: 1, cache_read_tokens: 0, cache_write_tokens: 0, estimated_cost_usd: 0 }, context: { context_length: 200000 }, model: 'test-model', provider: 'test', compressed: false, agent_session_id: 'synthetic', token_sent: true, pending_steer: '', live_tool_calls: [],
-})
+const completed = (params: SidecarParams<'chat.start'>): SidecarResultInput<'chat.start'> => chatResult([...params.conversation_history, { role: 'user', content: params.user_message }, { role: 'assistant', content: 'answer' }], { agent_session_id: 'synthetic' })
 const post = (path: string, body: unknown) => server!.get(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
 async function setup() {
   const sidecar = new FakeSidecar()
@@ -184,8 +180,7 @@ it('reconciles restart and lost-ACK claims without replaying uncertain admission
 })
 
 it('refuses a detached queue card in a workspace only the server owner may use, without starting its turn', async () => {
-  const home = realpathSync(mkdtempSync(join(tmpdir(), 'talaria-queue-home-')))
-  onTestFinished(() => { rmSync(home, { recursive: true, force: true }) })
+  const home = realpathSync(tempDir('talaria-queue-home-'))
   const sidecar = new FakeSidecar()
   sidecar.respond('chat.start', completed)
   server = await bootTestServer({ sidecar, home, env: { TALARIA_WEB_PASSWORD: 'synthetic-password' } })

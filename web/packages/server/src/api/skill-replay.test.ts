@@ -1,11 +1,9 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { mkdtempSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 import { bootTestServer, type TestServer } from '../test/harness.js'
 import { FakeSidecar } from '../sidecar/fake.js'
 import { SidecarError } from '../sidecar/client.js'
 import type { SidecarParams, SidecarResult, SkillReplayJob } from '@maudecode/talaria-web-contracts'
+import { tempDir } from '../test/temp-dir.js'
 
 const servers: TestServer[] = []
 afterEach(async () => { await Promise.all(servers.splice(0).map((s) => s.close())) })
@@ -157,7 +155,7 @@ it('binds poll and cancel to the admitting owner and profile', async () => {
 })
 
 it('reconciles a restart without resending: the sent call is unknown and the rest are skipped', async () => {
-  const state = mkdtempSync(join(tmpdir(), 'talaria-replay-restart-'))
+  const state = tempDir('talaria-replay-restart-')
   const before = new FakeSidecar()
   before.respond('skills.replay_plan', () => plan())
   before.respond('skills.replay_case', () => new Promise(() => undefined))

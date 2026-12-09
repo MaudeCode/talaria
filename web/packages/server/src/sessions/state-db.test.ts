@@ -1,13 +1,12 @@
 import { OUTSIDE_SOURCE_SETTING_KEYS } from '@maudecode/talaria-web-contracts'
 import { sessionPath, useJsonStorage } from '../test/storage.js'
 import { spawn } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { chmodSync, existsSync, mkdirSync, realpathSync, renameSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { Worker } from 'node:worker_threads'
 import { DatabaseSync } from 'node:sqlite'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
-import { bootTestServer, type SseFrame, type TestServer, openStateDb } from '../test/harness.js'
+import { bootTestServer, type SseFrame, type TestServer, openStateDb, json, chatResult } from '../test/harness.js'
 import { FakeSidecar } from '../sidecar/fake.js'
 import type { SidecarResult } from '@maudecode/talaria-web-contracts'
 import { SessionSchema } from '@maudecode/talaria-web-contracts'
@@ -21,11 +20,11 @@ import cronSchema from '../test/fixtures/cron-sessions.json' with { type: 'json'
 import { CLI_VISIBLE_SESSION_LIMIT, type CliSessionRead } from './cli-sessions.js'
 import { GatewayWatcher, type GatewaySubscriber } from './gateway-watcher.js'
 import { capRecentCliSessions, mergeCliSidebarMetadata, withOwnerLocks } from './list.js'
+import { tempDir } from '../test/temp-dir.js'
 
 useJsonStorage()
 
 type Json = Record<string, unknown>
-const json = async (res: Response): Promise<Json> => (await res.json()) as Json
 
 /** Opens a feed; `opened` resolves at its first frame, which each gateway feed writes only after it subscribed to the watcher. */
 function feed(s: TestServer, path: string, until: (frame: SseFrame) => boolean, opts: { headers?: Record<string, string>; timeoutMs: number }): { frames: Promise<SseFrame[]>; opened: Promise<void> } {
@@ -183,8 +182,7 @@ describe('absorbed durable identity (TAL-1019)', () => {
 
 describe('agentSessionRowsExisting probes', () => {
   let dir = ''
-  beforeAll(() => { dir = realpathSync(mkdtempSync(join(tmpdir(), 'talaria-probes-'))) })
-  afterAll(() => { rmSync(dir, { recursive: true, force: true }) })
+  beforeAll(() => { dir = realpathSync(tempDir('talaria-probes-')) })
 
   it('a missing state.db reports every probed id as present', () => {
     expect(agentSessionRowsExisting(join(dir, 'missing', 'state.db'), ['a', 'b'])).toEqual(new Set(['a', 'b']))
@@ -213,8 +211,7 @@ describe('agentSessionRowsExisting probes', () => {
 
 describe('latestCronSessionInfo', () => {
   let dir: string
-  beforeAll(() => { dir = realpathSync(mkdtempSync(join(tmpdir(), 'cron-sessions-'))) })
-  afterAll(() => { rmSync(dir, { recursive: true, force: true }) })
+  beforeAll(() => { dir = realpathSync(tempDir('cron-sessions-')) })
 
   it('merges v0.22.3 scheduler admissions with legacy runs by start time', () => {
     const path = join(dir, 'admissions.db')
@@ -286,8 +283,7 @@ describe('latestCronSessionInfo', () => {
 
 describe('reads during another process\'s DELETE-journal commit (TAL-890)', () => {
   let dir: string
-  beforeAll(() => { dir = realpathSync(mkdtempSync(join(tmpdir(), 'state-db-commit-'))) })
-  afterAll(() => { rmSync(dir, { recursive: true, force: true }) })
+  beforeAll(() => { dir = realpathSync(tempDir('state-db-commit-')) })
 
   /** Whether another connection holds a lock that keeps readers out of `path` right now. */
   function readersLockedOut(path: string): boolean {
@@ -956,7 +952,7 @@ describe('legacy Desktop sidecars without a provable owner row (TAL-1562)', () =
   })
 
   it('never proves a foreign profile\'s row gone from the pinned state.db in isolated mode', async () => {
-    const base = realpathSync(mkdtempSync(join(tmpdir(), 'talaria-isolated-desktop-')))
+    const base = realpathSync(tempDir('talaria-isolated-desktop-'))
     const home = join(base, 'profiles', 'alice')
     createStateDb(join(home, 'state.db')).close()
     const s = await bootTestServer({ env: { TALARIA_WEB_ISOLATED_PROFILE: '1', HERMES_HOME: home } })
@@ -966,7 +962,7 @@ describe('legacy Desktop sidecars without a provable owner row (TAL-1562)', () =
       await listed(s, '/api/sessions?all_profiles=1')
       expect(existsSync(sessionPath(s.deps.sessionStore, own))).toBe(false)
       expect(existsSync(sessionPath(s.deps.sessionStore, foreign))).toBe(true)
-    } finally { await s.close(); rmSync(base, { recursive: true, force: true }) }
+    } finally { await s.close() }
   })
 })
 
@@ -982,11 +978,7 @@ describe('claiming a CLI session for WebUI (TAL-256)', () => {
   })
   afterAll(async () => { db.close(); await s.close() })
 
-  const finished = (params: Record<string, unknown>, sid: string): SidecarResult<'chat.start'> => ({
-    status: 'completed', messages: [{ role: 'user', content: str(params.user_message) }, { role: 'assistant', content: 'continued' }], final_response: 'continued', error: null, failed: false, partial: false, compression_exhausted: false, tool_limit_reached: false, max_iterations_summary_request: '',
-    usage: { prompt_tokens: 1, completion_tokens: 1, cache_read_tokens: 0, cache_write_tokens: 0, estimated_cost_usd: 0 }, context: { context_length: 1000 }, model: 'm', provider: 'p', compressed: false,
-    agent_session_id: sid, token_sent: true, pending_steer: '', live_tool_calls: [],
-  })
+  const finished = (params: Record<string, unknown>, sid: string): SidecarResult<'chat.start'> => chatResult([{ role: 'user', content: str(params.user_message) }, { role: 'assistant', content: 'continued' }], { context: { context_length: 1000 }, model: 'm', provider: 'p', agent_session_id: sid })
   const send = async (sid: string): Promise<void> => {
     const res = await post('/api/chat/start', { session_id: sid, message: 'carry on' })
     expect(res.status).toBe(200)
@@ -1182,8 +1174,7 @@ describe('Kanban worker sessions (TAL-793)', () => {
 })
 
 describe('indexed sidebar window (TAL-1163)', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'tal-1163-'))
-  afterAll(() => { rmSync(dir, { recursive: true, force: true }) })
+  const dir = tempDir('tal-1163-')
   const interactive: ReadRowsOptions = { limit: 5, excludeSources: ['cron', 'webhook', 'kanban'] }
   const cron: ReadRowsOptions = { limit: 5, excludeSources: null, includeSources: ['cron'] }
   /** Every fourth session is cron; each heartbeat lags its latest message by up to 60 s, so heartbeat order differs from message order. */
@@ -1253,8 +1244,7 @@ describe('indexed sidebar window (TAL-1163)', () => {
 })
 
 describe('remaining indexed readers (TAL-1188)', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'tal-1188-plans-'))
-  afterAll(() => { rmSync(dir, { recursive: true, force: true }) })
+  const dir = tempDir('tal-1188-plans-')
 
   it('bounds cron result batches, uses the source index, and retains infrequent jobs', () => {
     const path = join(dir, 'cron.db')
@@ -1339,8 +1329,7 @@ describe('remaining indexed readers (TAL-1188)', () => {
 describe('session lineage report', () => {
   let dir: string
   let n = 0
-  beforeAll(() => { dir = realpathSync(mkdtempSync(join(tmpdir(), 'lineage-report-'))) })
-  afterAll(() => { rmSync(dir, { recursive: true, force: true }) })
+  beforeAll(() => { dir = realpathSync(tempDir('lineage-report-')) })
 
   /** The Agent's `sessions` columns, including `session_source` for forks; rows are inserted in the order given. */
   function lineageDb(path: string, rows: { id: string; parent?: string; started_at: number; ended_at?: number; end_reason?: string; source?: string; session_source?: string }[]): string {

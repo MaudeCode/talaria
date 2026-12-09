@@ -1,11 +1,11 @@
 import { execFile, spawnSync, type ChildProcess } from 'node:child_process'
 import { closeSync, existsSync, futimesSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, realpathSync, rmSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterAll, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { Session } from '../sessions/session.js'
 import { removeWorktreeForSession, worktreeStatusForSession } from './worktrees.js'
 import { GitRunner } from './git.js'
+import { tempDir } from '../test/temp-dir.js'
 
 vi.mock('node:child_process', async (original) => {
   const childProcess = await original<typeof import('node:child_process')>()
@@ -16,8 +16,7 @@ vi.mock('node:fs', async (original) => {
   return { ...fs, mkdtempSync: vi.fn(fs.mkdtempSync), openSync: vi.fn(fs.openSync), readSync: vi.fn(fs.readSync), rmSync: vi.fn(fs.rmSync), writeFileSync: vi.fn(fs.writeFileSync) }
 })
 
-const root = realpathSync(mkdtempSync(join(tmpdir(), 'talaria-worktrees-')))
-afterAll(() => { rmSync(root, { recursive: true, force: true }) })
+const root = realpathSync(tempDir('talaria-worktrees-'))
 
 function git(cwd: string, ...args: string[]): string {
   const r = spawnSync('git', args, { cwd, encoding: 'utf8', env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.com', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.com', GIT_CONFIG_GLOBAL: '/dev/null' } })

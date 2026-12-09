@@ -7,15 +7,13 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import type { SidecarParams, SidecarResult } from '@maudecode/talaria-web-contracts'
 import { FakeSidecar } from '../sidecar/fake.js'
 import { SidecarError } from '../sidecar/client.js'
-import { bootTestServer, type SseFrame, type TestServer } from '../test/harness.js'
+import { bootTestServer, type SseFrame, type TestServer, post, json, chatResult } from '../test/harness.js'
 import { str } from '../util.js'
 import { isCompactionRow } from './merge.js'
 
 type Json = Record<string, unknown>
 type ChatResult = SidecarResult<'chat.start'>
 type ChatContext = ChatResult['context']
-const post = (s: TestServer, path: string, body: unknown): Promise<Response> => s.get(path, { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' } })
-const json = async (res: Response): Promise<Json> => (await res.json()) as Json
 
 const ORIGINAL: Json[] = [
   { role: 'user', content: 'one', timestamp: 1 },
@@ -33,10 +31,8 @@ const compressed = (params: SidecarParams<'chat.compress'>): SidecarResult<'chat
   }
 }
 
-const reply = (params: SidecarParams<'chat.start'>, context: ChatContext = {}): ChatResult => ({
-  status: 'completed', messages: [...params.conversation_history, { role: 'user', content: str(params.user_message) }, { role: 'assistant', content: `answer to ${str(params.user_message)}` }], final_response: 'ok', error: null, failed: false, partial: false,
-  compression_exhausted: false, tool_limit_reached: false, max_iterations_summary_request: '', usage: { prompt_tokens: 120, completion_tokens: 30, cache_read_tokens: 0, cache_write_tokens: 0, estimated_cost_usd: 0.001 },
-  context: { context_length: 2000, last_prompt_tokens: 150, ...context }, model: 'test-model', provider: 'test', compressed: false, agent_session_id: params.session_id, token_sent: true, pending_steer: '', live_tool_calls: [],
+const reply = (params: SidecarParams<'chat.start'>, context: ChatContext = {}): ChatResult => chatResult([...params.conversation_history, { role: 'user', content: str(params.user_message) }, { role: 'assistant', content: `answer to ${str(params.user_message)}` }], {
+  final_response: 'ok', usage: { prompt_tokens: 120, completion_tokens: 30, cache_read_tokens: 0, cache_write_tokens: 0, estimated_cost_usd: 0.001 }, context: { context_length: 2000, last_prompt_tokens: 150, ...context }, agent_session_id: params.session_id,
 })
 
 const contents = (rows: unknown[]): unknown[] => rows.map((m) => (m as Json).content)

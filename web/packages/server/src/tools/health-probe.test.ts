@@ -1,11 +1,11 @@
 /** TAL-1707: what the per-tab `ops.agent` poll and the gateway restart waits cost, and when they read the Gateway afresh. */
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FakeSidecar } from '../sidecar/fake.js'
 import { bootTestServer } from '../test/harness.js'
 import { liveGateways } from './health.js'
+import { tempDir } from '../test/temp-dir.js'
 
 const io = vi.hoisted(() => ({ spawns: 0, lstart: '', reads: [] as string[] }))
 
@@ -37,9 +37,7 @@ const STARTED_MS = 1_700_000_000_000
 const OTHER_START_MS = STARTED_MS + 3_600_000
 const startTime = (ms: number) => Math.round(ms / 10)
 const reads = (file: string) => io.reads.filter((name) => name === file).length
-
-const dirs: string[] = []
-afterEach(() => { vi.restoreAllMocks(); for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }) })
+afterEach(() => { vi.restoreAllMocks() })
 beforeEach(() => { io.spawns = 0; io.reads = []; io.lstart = new Date(STARTED_MS).toString() })
 
 /** The record the Agent writes for a gateway; `tag` changes its size the way a rewrite changes its signature. */
@@ -69,7 +67,7 @@ describe('the ops.agent gateway probe (TAL-1707)', () => {
 })
 
 describe('the gateway restart waits (TAL-1707)', () => {
-  const home = () => { const dir = mkdtempSync(join(tmpdir(), `talaria-${basename(import.meta.filename, '.ts')}-`)); dirs.push(dir); return dir }
+  const home = () => tempDir(`talaria-${basename(import.meta.filename, '.ts')}-`)
 
   it('read the pid record every poll and spawn ps once, until a rewritten record re-probes', async () => {
     const dir = home()

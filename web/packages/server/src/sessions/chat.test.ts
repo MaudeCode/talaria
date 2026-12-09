@@ -1,12 +1,11 @@
 import { filterAsync } from '../util.js'
 import { sessionPath, sessionDirectory, useJsonStorage } from '../test/storage.js'
-import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs'
+import { existsSync, linkSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { tmpdir } from 'node:os'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FakeSidecar } from '../sidecar/fake.js'
 import { SidecarError } from '../sidecar/client.js'
-import { bootTestServer, type SseFrame, type TestServer, openStateDb } from '../test/harness.js'
+import { bootTestServer, type SseFrame, type TestServer, openStateDb, post, json, chatResult } from '../test/harness.js'
 import type { SidecarResult } from '@maudecode/talaria-web-contracts'
 import { str } from '../util.js'
 import { sanitizeMessagesForApi } from './merge.js'
@@ -14,15 +13,14 @@ import { UNSETTLED_TODO_KEY } from './todo.js'
 import { Session } from './session.js'
 import { SessionService } from './service.js'
 import { JsonJournalWriter } from './storage/json-journal.js'
-import { settler } from '../test/turns.js'
+import { settler, runTurn } from '../test/turns.js'
+import { tempDir } from '../test/temp-dir.js'
 
 useJsonStorage()
 
 type ChatResult = SidecarResult<'chat.start'>
 
 type Json = Record<string, unknown>
-const post = (s: TestServer, path: string, body: unknown): Promise<Response> => s.get(path, { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' } })
-const json = async (res: Response): Promise<Json> => (await res.json()) as Json
 
 async function newSession(s: TestServer): Promise<string> {
   const res = await post(s, '/api/session/new', {})
@@ -30,11 +28,7 @@ async function newSession(s: TestServer): Promise<string> {
   return String(((await json(res)).session as Json).session_id)
 }
 
-const completed = (messages: Json[], extra: Partial<ChatResult> = {}): ChatResult => ({
-  status: 'completed', messages, final_response: messages.at(-1)?.role === 'assistant' ? str(messages.at(-1)?.content) : '', error: null, failed: false, partial: false, compression_exhausted: false, tool_limit_reached: false, max_iterations_summary_request: '',
-  usage: { prompt_tokens: 120, completion_tokens: 30, cache_read_tokens: 0, cache_write_tokens: 0, estimated_cost_usd: 0.001 }, context: { context_length: 200000 }, model: 'test-model', provider: 'test', compressed: false,
-  agent_session_id: 'x', token_sent: true, pending_steer: '', live_tool_calls: [], ...extra,
-})
+const completed = (messages: Json[], extra: Partial<ChatResult> = {}): ChatResult => chatResult(messages, { usage: { prompt_tokens: 120, completion_tokens: 30, cache_read_tokens: 0, cache_write_tokens: 0, estimated_cost_usd: 0.001 }, ...extra })
 
 const eventNames = (frames: SseFrame[]): string[] => frames.map((f) => f.event)
 /** A promise the test resolves from a fake or spy, so a wait ends on the event itself under the suite's own timeout. */
@@ -98,8 +92,7 @@ describe('chat turns through the sidecar', () => {
         return shape === 'whole' ? completed([...params.conversation_history, ...fresh]) : completed(fresh, { history_prefix_len: params.conversation_history.length })
       })
       for (const message of ['first', 'second']) {
-        const start = await json(await post(s, '/api/chat/start', { session_id: sid, message }))
-        await s.sse(`/api/chat/stream?stream_id=${String(start.stream_id)}`, (f) => f.event === 'stream_end')
+        await runTurn(s, sid, message)
       }
       const { messages, context_messages } = await s.deps.sessionStore.get(sid)
       // Each turn stamps its own stream id and clock on the rows it settled.
@@ -175,8 +168,7 @@ describe('chat turns through the sidecar', () => {
         for (const frame of frames) emit(frame as never)
         return completed([{ role: 'user', content: 'go' }, { role: 'assistant', content: 'ok' }])
       })
-      const start = await json(await post(s, '/api/chat/start', { session_id: sid, message: 'go' }))
-      const events = await s.sse(`/api/chat/stream?stream_id=${String(start.stream_id)}`, (f) => f.event === 'stream_end')
+      const { frames: events } = await runTurn(s, sid, 'go')
       expect(((events.find((f) => f.event === 'done')?.data as Json).session as Json).notices).toEqual([])
       expect(events.filter((f) => f.event === 'notices')).toEqual([])
       expect(((await json(await s.get(`/api/session?session_id=${sid}`))).session as Json).notices).toEqual([])
@@ -340,8 +332,7 @@ describe('chat turns through the sidecar', () => {
         if (end === 'token' || end === 'reasoning') emit({ event: end, data: { text: 'ok' } })
         return completed([{ role: 'assistant', content: 'ok' }])
       })
-      const start = await json(await post(s, '/api/chat/start', { session_id: sid, message: end }))
-      const frames = await s.sse(`/api/chat/stream?stream_id=${String(start.stream_id)}`, (f) => f.event === 'stream_end')
+      const { frames } = await runTurn(s, sid, end)
       const statuses = frames.filter((f) => f.event === 'run_status').map((f) => (f.data as Json).status as Json | null)
       expect(statuses.filter((v) => v?.phase === 'prompt_reading').map((v) => v?.progress_percent)).toEqual([0, 42, 100, 0, 100, null])
       expect(statuses.at(-1)).toBeNull()
@@ -414,8 +405,7 @@ describe('chat turns through the sidecar', () => {
         for (const frame of frames) emit(frame as never)
         return completed([{ role: 'user', content: message }, { role: 'assistant', content: 'ok' }])
       })
-      const start = await json(await post(s, '/api/chat/start', { session_id: sid, message }))
-      const sse = await s.sse(`/api/chat/stream?stream_id=${String(start.stream_id)}`, (f) => f.event === 'stream_end')
+      const { frames: sse } = await runTurn(s, sid, message)
       return sse.filter((f) => ['rate_limit_wait', 'token', 'done'].includes(f.event)).map((f) => ({ event: f.event, ...(f.event === 'rate_limit_wait' ? { data: f.data } : {}) }))
     }
     const wait = { event: 'rate_limit_wait', data: { session_id: sid, wait: { provider: 'openrouter', provider_label: 'OpenRouter', until, until_kind: 'reset' } } }
@@ -663,12 +653,10 @@ describe('chat turns through the sidecar', () => {
       ] : [{ role: 'assistant', content: 'An unrelated reply.' }]),
     ]))
 
-    const spoken = await json(await post(s, '/api/chat/start', { session_id: sid, message: 'voice question', voice_turn: true }))
-    const frames = await s.sse(`/api/chat/stream?stream_id=${String(spoken.stream_id)}`, (f) => f.event === 'stream_end')
+    const { start: spoken, frames } = await runTurn(s, sid, 'voice question', { body: { voice_turn: true } })
     const done = ((frames.find((f) => f.event === 'done')?.data as Json).session as Json).messages as Json[]
 
-    const typed = await json(await post(s, '/api/chat/start', { session_id: sid, message: 'typed follow-up' }))
-    await s.sse(`/api/chat/stream?stream_id=${String(typed.stream_id)}`, (f) => f.event === 'stream_end')
+    await runTurn(s, sid, 'typed follow-up')
     const detail = ((await json(await s.get(`/api/session?session_id=${sid}`))).session as Json).messages as Json[]
 
     for (const messages of [done, detail]) {
@@ -684,8 +672,7 @@ describe('chat turns through the sidecar', () => {
       for (const text of ['[an', 'gry] How dare', ' you! [la', 'ughs]']) emit({ event: 'token', data: { text } })
       return completed([...params.conversation_history, { role: 'user', content: str(params.user_message) }, { role: 'assistant', content: '[angry] How dare you! [laughs]' }])
     })
-    const start = await json(await post(s, '/api/chat/start', { session_id: sid, message: 'say it', voice_turn: true }))
-    const frames = await s.sse(`/api/chat/stream?stream_id=${String(start.stream_id)}`, (f) => f.event === 'stream_end')
+    const { frames } = await runTurn(s, sid, 'say it', { body: { voice_turn: true } })
     const tokens = frames.filter((f) => f.event === 'token').map((f) => f.data as Json)
     expect(tokens.map((t) => t.text).join('')).toBe('How dare you!')
     expect(tokens.filter((t) => 'speech_text' in t)).toEqual([])
@@ -812,8 +799,7 @@ describe('chat turns through the sidecar', () => {
       return { ...result, usage: { ...result.usage, ...(onPlan ? { plan_gauge: gauge } : {}) } }
     })
     for (const expected of [gauge, null]) {
-      const start = await json(await post(s, '/api/chat/start', { session_id: sid, message: 'synthetic plan request' }))
-      const frames = await s.sse(`/api/chat/stream?stream_id=${String(start.stream_id)}`, (f) => f.event === 'stream_end')
+      const { start, frames } = await runTurn(s, sid, 'synthetic plan request')
       expect((frames.find((f) => f.event === 'done')?.data as Json).usage).toMatchObject({ plan_gauge: expected })
       s.deps.sessionStore.sessions.delete(sid)
       const detail = (await json(await s.get(`/api/session?session_id=${sid}`))).session as Json
@@ -1097,8 +1083,7 @@ describe('chat turns through the sidecar', () => {
       context: { context_length: 128_000, context_window_source: 'fallback', last_prompt_tokens: 64_000, threshold_tokens: 100_000 },
     }))
     sidecar.respond('aux.complete', () => ({ model: 'aux', text: 'Title: "Ring"', usage: null }))
-    const start = await json(await post(s, '/api/chat/start', { session_id: sid, message: 'fill the ring' }))
-    const frames = await s.sse(`/api/chat/stream?stream_id=${String(start.stream_id)}`, (f) => f.event === 'stream_end')
+    const { frames } = await runTurn(s, sid, 'fill the ring')
     const done = frames.find((f) => f.event === 'done')?.data as Json
     // The shared fixture's populated example is this session: every consumer decodes the same figures.
     const example = (JSON.parse(readFileSync(join(import.meta.dirname, '../../../../../contracts/fixtures/web-session.json'), 'utf8')) as { context_usage_sessions: { populated: Json } }).context_usage_sessions.populated
@@ -1439,8 +1424,7 @@ describe('chat turns through the sidecar', () => {
       ])
     })
     sidecar.respond('aux.complete', () => ({ model: 'aux', text: 'Title: "Port check"', usage: null }))
-    const start = await json(await post(s, '/api/chat/start', { session_id: sid, message: 'which port?' }))
-    const frames = await s.sse(`/api/chat/stream?stream_id=${String(start.stream_id)}`, (f) => f.event === 'stream_end')
+    const { frames } = await runTurn(s, sid, 'which port?')
     const settled = ((frames.find((f) => f.event === 'done')?.data as Json).session as Json).messages as Json[]
     const detail = ((await json(await s.get(`/api/session?session_id=${sid}`))).session as Json).messages as Json[]
     for (const messages of [settled, detail]) {
@@ -1469,8 +1453,7 @@ describe('chat turns through the sidecar', () => {
       { role: 'user', content: str(params.user_message) }, { role: 'assistant', content: raw, reasoning_content: 'rc', reasoning: 'rc' },
     ]))
     sidecar.respond('aux.complete', () => ({ model: 'aux', text: 'Title: "Thinking"', usage: null }))
-    const start = await json(await post(s, '/api/chat/start', { session_id: sid, message: 'think' }))
-    const frames = await s.sse(`/api/chat/stream?stream_id=${String(start.stream_id)}`, (f) => f.event === 'stream_end')
+    const { frames } = await runTurn(s, sid, 'think')
     const done = ((frames.find((f) => f.event === 'done')?.data as Json).session as Json).messages as Json[]
     const shape = (messages: Json[]) => messages.filter((m) => m.role === 'assistant').map((m) => ({ content: m.content, reasoning: m.reasoning, rc: m.reasoning_content, answer: (m._anchor_activity_scene as Json).final_answer }))
     const expected = [{ content: 'Old answer', reasoning: 'old plan', rc: undefined, answer: 'Old answer' }, { content: 'Answer', reasoning: 'rc\n\nplan', rc: undefined, answer: 'Answer' }]
@@ -1493,8 +1476,7 @@ describe('chat turns through the sidecar', () => {
       { role: 'tool', tool_call_id: 'l1', content: 'x' },
     ], { tool_limit_reached: true, final_response: 'Tool budget exhausted; here is the saved explanation.' }))
     sidecar.respond('aux.complete', () => ({ model: 'aux', text: 'Title: "Limited"', usage: null }))
-    const start = await json(await post(s, '/api/chat/start', { session_id: sid, message: 'loop' }))
-    const frames = await s.sse(`/api/chat/stream?stream_id=${String(start.stream_id)}`, (f) => f.event === 'stream_end')
+    const { frames } = await runTurn(s, sid, 'loop')
     const done = frames.find((f) => f.event === 'done')?.data as Json
     expect(done.terminal_state).toBe('tool_limit_reached')
     const detail = ((await json(await s.get(`/api/session?session_id=${sid}`))).session as Json).messages as Json[]
@@ -1511,8 +1493,7 @@ describe('chat turns through the sidecar', () => {
     const reply = `**Here MEDIA:${join(ws, 'shot.png')} done**\n\n- ![song](${join(ws, 'song.mp3')})\n\n> ![outside](/etc/outside.png) MEDIA:${denied}\n\n\`open MEDIA:${join(ws, 'shot.png')}\``
     sidecar.respond('chat.start', (params) => completed([{ role: 'user', content: str(params.user_message) }, { role: 'assistant', content: reply }]))
     sidecar.respond('aux.complete', () => ({ model: 'aux', text: 'Title: "Media"', usage: null }))
-    const start = await json(await post(s, '/api/chat/start', { session_id: sid, message: 'show me' }))
-    const frames = await s.sse(`/api/chat/stream?stream_id=${String(start.stream_id)}`, (f) => f.event === 'stream_end')
+    const { frames } = await runTurn(s, sid, 'show me')
     const url = (path: string): string => `./api/media?${new URLSearchParams({ path, session_id: sid }).toString()}`
     const display = `**Here ![shot.png](${url(join(ws, 'shot.png'))}) done**\n\n- [song](${url(join(ws, 'song.mp3'))})\n\n> ![outside](/etc/outside.png) MEDIA:${denied}\n\n\`open MEDIA:${join(ws, 'shot.png')}\``
     const media = [
@@ -1565,8 +1546,7 @@ describe('chat turns through the sidecar', () => {
     writeFileSync(join(workspace, 'other-report.html'), '<p>Different folder</p>')
     const reply = `MEDIA:${report} MEDIA:${large}`
     sidecar.respond('chat.start', (params) => completed([{ role: 'user', content: str(params.user_message) }, { role: 'assistant', content: reply }]))
-    const start = await json(await post(s, '/api/chat/start', { session_id: sid, message: 'Render a report' }))
-    const frames = await s.sse(`/api/chat/stream?stream_id=${String(start.stream_id)}`, (f) => f.event === 'stream_end')
+    const { frames } = await runTurn(s, sid, 'Render a report')
     const messages = ((frames.find((f) => f.event === 'done')?.data as Json).session as Json).messages as Json[]
     const media = messages.find((message) => message.role === 'assistant')?._media as Json[]
     expect(media[0]).toMatchObject({ name: 'chat-report.htm', kind: 'html', preview_url: expect.any(String) as unknown })
@@ -1605,8 +1585,7 @@ describe('chat turns through the sidecar', () => {
     const sid = await newSession(s), replyA = 'a'.repeat(6500)
     sidecar.respond('aux.complete', () => ({ model: 'aux', text: 'Title: "Lifecycle"', usage: null }))
     sidecar.respond('chat.start', () => completed([{ role: 'user', content: 'A' }, { role: 'assistant', content: replyA }]))
-    const first = await json(await post(s, '/api/chat/start', { session_id: sid, message: 'A' }))
-    await s.sse(`/api/chat/stream?stream_id=${String(first.stream_id)}`, (f) => f.event === 'stream_end')
+    await runTurn(s, sid, 'A')
     const session = await s.deps.sessionStore.get(sid), prior = structuredClone(session.messages)
     const check = (messages: Json[], settled = false) => {
       const a = messages.find((m) => m.content === replyA)
@@ -1938,8 +1917,7 @@ describe('chat turns through the sidecar', () => {
     sidecar.respond('aux.complete', () => ({ model: 'aux', text: 'I think Docker Permissions is a good title', usage: null }))
     const titleFrames: Json[] = []
     const turn = async (message: string): Promise<void> => {
-      const start = await json(await post(s, '/api/chat/start', { session_id: sid, message }))
-      const frames = await s.sse(`/api/chat/stream?stream_id=${String(start.stream_id)}`, (f) => f.event === 'stream_end')
+      const { frames } = await runTurn(s, sid, message)
       for (const f of frames) if (f.event === 'title' || f.event === 'title_status') titleFrames.push({ event: f.event, ...(f.data as Json) })
     }
     turns.deps.titleRefreshEvery = () => 2
@@ -2077,8 +2055,7 @@ describe('chat turns through the sidecar', () => {
       try {
         const sid = await newSession(s)
         const before = sidecar.calls.filter((c) => c.method === 'aux.complete').length
-        const start = await json(await post(s, '/api/chat/start', { session_id: sid, message: 'how should we roll out the tenant migration' }))
-        const frames = await s.sse(`/api/chat/stream?stream_id=${String(start.stream_id)}`, (f) => f.event === 'stream_end')
+        const { frames } = await runTurn(s, sid, 'how should we roll out the tenant migration')
         expect(sidecar.calls.filter((c) => c.method === 'aux.complete').length, `config=${JSON.stringify(config)}`).toBe(before)
         expect(frames.find((f) => f.event === 'title_status')?.data as Json).toMatchObject({ status: 'skipped', reason })
         expect(eventNames(frames)).not.toContain('title')
@@ -2099,8 +2076,7 @@ describe('chat turns through the sidecar', () => {
     const sid = await newSession(s)
     const turn = async (word: string): Promise<{ frames: SseFrame[]; auxCalls: number }> => {
       const before = sidecar.calls.filter((c) => c.method === 'aux.complete').length
-      const start = await json(await post(s, '/api/chat/start', { session_id: sid, message: `plan the rollout step ${word}` }))
-      const frames = await s.sse(`/api/chat/stream?stream_id=${String(start.stream_id)}`, (f) => f.event === 'stream_end')
+      const { frames } = await runTurn(s, sid, `plan the rollout step ${word}`)
       return { frames, auxCalls: sidecar.calls.filter((c) => c.method === 'aux.complete').length - before }
     }
     const title = async (): Promise<unknown> => ((await json(await s.get(`/api/session?session_id=${sid}`))).session as Json).title
@@ -2346,8 +2322,7 @@ describe('chat turns through the sidecar', () => {
     const sid = await newSession(s)
     sidecar.respond('chat.start', () => { throw new SidecarError(message, { condition: 'provider_name_ambiguous' }) })
     sidecar.respond('aux.complete', () => { throw new SidecarError(message, { condition: 'provider_name_ambiguous' }) })
-    const start = await json(await post(s, '/api/chat/start', { session_id: sid, message: 'clean up' }))
-    const frames = await s.sse(`/api/chat/stream?stream_id=${String(start.stream_id)}&replay=1`, (f) => f.event === 'stream_end')
+    const { frames } = await runTurn(s, sid, 'clean up', { query: '&replay=1' })
     expect(frames.find((f) => f.event === 'apperror')?.data).toMatchObject({
       type: 'provider_name_ambiguous', message, terminal_state: 'error',
     })
@@ -3834,8 +3809,7 @@ describe('chat turns through the sidecar', () => {
       emit({ event: 'token', data: { text: 'Done.' } })
       return completed([{ role: 'user', content: str(params.user_message) }, { role: 'assistant', content: 'Testing. Done.' }])
     })
-    const start = await json(await post(s, '/api/chat/start', { session_id: sid, message: 'test' }))
-    const frames = await s.sse(`/api/chat/stream?stream_id=${String(start.stream_id)}`, (f) => f.event === 'stream_end')
+    const { start, frames } = await runTurn(s, sid, 'test')
     const running = { kind: 'shell', target: 'npm test', done: false }
     expect(frames.filter((f) => f.event === 'run_status').map((f) => (f.data as Json).status)).toEqual([
       { phase: 'working' },
@@ -4002,8 +3976,7 @@ describe('chat turns through the sidecar', () => {
     expect(pushes).toEqual([true, false])
     // Every turn start re-pushes the local flag, so a restarted sidecar never keeps a stale enable.
     sidecar.respond('chat.start', (params) => completed([{ role: 'user', content: str(params.user_message) }, { role: 'assistant', content: 'ok' }]))
-    const start = await json(await post(s, '/api/chat/start', { session_id: sid, message: 'go' }))
-    await s.sse(`/api/chat/stream?stream_id=${String(start.stream_id)}`, (f) => f.event === 'stream_end')
+    await runTurn(s, sid, 'go')
     expect(pushes).toEqual([true, false, false])
   })
 
@@ -4207,8 +4180,7 @@ describe('chat turns through the sidecar', () => {
     db.close()
     let history: { role: string; content: string }[] = []
     sidecar.respond('chat.start', (params) => { history = params.conversation_history as { role: string; content: string }[]; return completed([...history, { role: 'user', content: str(params.user_message) }, { role: 'assistant', content: 'ok' }]) })
-    const start = await json(await post(s, '/api/chat/start', { session_id: sid, message: 'and now?' }))
-    await s.sse(`/api/chat/stream?stream_id=${String(start.stream_id)}`, (f) => f.event === 'stream_end')
+    await runTurn(s, sid, 'and now?')
     expect(history.map((m) => m.content)).toEqual(['from web', 'web reply', 'asked in the CLI', 'answered in the CLI'])
   })
 
@@ -4223,8 +4195,7 @@ describe('chat turns through the sidecar', () => {
       return completed([...history, user, { role: 'assistant', content: 'ok', api_content: '' }, { role: 'user', content: 'and?' }, { role: 'assistant', content: '', reasoning: 'use postgres', api_content: 'use postgres' }])
     })
     for (const message of ['what did we decide?', 'and then?']) {
-      const start = await json(await post(s, '/api/chat/start', { session_id: sid, message }))
-      await s.sse(`/api/chat/stream?stream_id=${String(start.stream_id)}`, (f) => f.event === 'stream_end')
+      await runTurn(s, sid, message)
     }
     expect(history.map((m) => m.role)).toEqual(['user', 'assistant', 'user', 'assistant'])
     expect(history[0]?.api_content).toBe(recall)
@@ -4240,8 +4211,7 @@ describe('chat turns through the sidecar', () => {
     await s.deps.sessionStore.save(session)
     let history: Json[] = []
     sidecar.respond('chat.start', (params) => { history = params.conversation_history; return completed([...history, { role: 'user', content: str(params.user_message) }, { role: 'assistant', content: 'ok' }]) })
-    const start = await json(await post(s, '/api/chat/start', { session_id: sid, message: 'and the cron?' }))
-    await s.sse(`/api/chat/stream?stream_id=${String(start.stream_id)}`, (f) => f.event === 'stream_end')
+    await runTurn(s, sid, 'and the cron?')
     expect(history.map((m) => [m.content, m.timestamp])).toEqual([['checking in', 6000.25], ['all good', 6001.5]])
   })
 
@@ -4381,8 +4351,7 @@ describe('chat turns through the sidecar', () => {
       { role: 'user', content: request },
     ], { tool_limit_reached: true, final_response: closure, max_iterations_summary_request: request }))
     sidecar.respond('aux.complete', () => ({ model: 'aux', text: 'Title: "Limited"', usage: null }))
-    const start = await json(await post(s, '/api/chat/start', { session_id: sid, message: 'loop forever' }))
-    const frames = await s.sse(`/api/chat/stream?stream_id=${String(start.stream_id)}`, (f) => f.event === 'stream_end')
+    const { frames } = await runTurn(s, sid, 'loop forever')
     const done = frames.find((f) => f.event === 'done')?.data as Json
     expect(done.terminal_reason).toBe('max_iterations')
     expect(done.terminal_state).toBe('tool_limit_reached')
@@ -4404,8 +4373,7 @@ describe('chat turns through the sidecar', () => {
     const request = 'Please summarize what you found.'
     sidecar.respond('aux.complete', () => ({ model: 'aux', text: 'Title: "Typed"', usage: null }))
     const send = async (message: string): Promise<void> => {
-      const start = await json(await post(s, '/api/chat/start', { session_id: sid, message }))
-      await s.sse(`/api/chat/stream?stream_id=${String(start.stream_id)}`, (f) => f.event === 'stream_end')
+      await runTurn(s, sid, message)
     }
     // The user's own row carries exactly the Agent's text (as one from a CLI continuation does, without the workspace prefix).
     sidecar.respond('chat.start', (params) => completed([...params.conversation_history, { role: 'user', content: request }, { role: 'assistant', content: 'Sure.' }], { max_iterations_summary_request: request }))
@@ -4437,8 +4405,7 @@ describe('chat turns through the sidecar', () => {
     sidecar.respond('aux.complete', () => ({ model: 'aux', text: 'Title: "Read"', usage: null }))
     // A stand-in estimator: one token per content character.
     sidecar.respond('models.estimate_tokens', (params) => ({ tokens: (params.messages as Json[]).reduce((n, m) => n + str(m.content).length, 0) }))
-    const start = await json(await post(s, '/api/chat/start', { session_id: sid, message: 'read the log' }))
-    const frames = await s.sse(`/api/chat/stream?stream_id=${String(start.stream_id)}`, (f) => f.event === 'stream_end')
+    const { frames } = await runTurn(s, sid, 'read the log')
     expect(eventNames(frames)).toContain('compressed')
     const stored = (await s.deps.sessionStore.get(sid))
     // The model context holds the pruned tool output, with the same tool-limit settlement as the transcript.
@@ -4471,8 +4438,7 @@ describe('chat turns through the sidecar', () => {
     sidecar.respond('aux.complete', () => ({ model: 'aux', text: 'Title: "Shot"', usage: null }))
     // A stand-in estimator: one token per serialized character, so the image's bytes count.
     sidecar.respond('models.estimate_tokens', (params) => ({ tokens: JSON.stringify(params.messages).length }))
-    const start = await json(await post(s, '/api/chat/start', { session_id: sid, message: 'look' }))
-    await s.sse(`/api/chat/stream?stream_id=${String(start.stream_id)}`, (f) => f.event === 'stream_end')
+    await runTurn(s, sid, 'look')
     const stored = (await s.deps.sessionStore.get(sid))
     const stripped = JSON.stringify({ type: 'image_url', image_url: { url: screenshot } }).length - JSON.stringify({ type: 'text', text: '[screenshot]' }).length
     expect(stored.post_compression_context_tokens_estimate).toBe(5000 - stripped)
@@ -4486,8 +4452,7 @@ describe('chat turns through the sidecar', () => {
       const sid = await newSession(s)
       sidecar.respond('aux.complete', () => ({ model: 'aux', text: 'Title: "Plan"', usage: null }))
       sidecar.respond('chat.start', (params) => completed([...params.conversation_history, { role: 'user', content: str(params.user_message) }, { role: 'assistant', content: 'Here is the plan.' }]))
-      const first = await json(await post(s, '/api/chat/start', { session_id: sid, message: 'make a plan' }))
-      await s.sse(`/api/chat/stream?stream_id=${String(first.stream_id)}`, (f) => f.event === 'stream_end')
+      await runTurn(s, sid, 'make a plan')
       // The next turn compresses the earlier exchange into the Agent's summary marker.
       sidecar.respond('chat.start', (params) => {
         const rows: Json[] = [
@@ -4497,8 +4462,7 @@ describe('chat turns through the sidecar', () => {
         ]
         return completed(rows, { compressed: true, context_messages: rows, post_compression_context_tokens_estimate: 1234, context: { context_length: 200000, threshold_tokens: 100000, last_prompt_tokens: 150000 } })
       })
-      const start = await json(await post(s, '/api/chat/start', { session_id: sid, message: 'continue' }))
-      const frames = await s.sse(`/api/chat/stream?stream_id=${String(start.stream_id)}`, (f) => f.event === 'stream_end')
+      const { frames } = await runTurn(s, sid, 'continue')
       const stored = (await s.deps.sessionStore.get(sid))
       // The anchor is the last visible row before this turn: the earlier answer.
       expect(stored.compression_anchor_visible_idx).toBe(1)
@@ -4515,8 +4479,7 @@ describe('chat turns through the sidecar', () => {
       // The row stays in place through the next turn, and the model never receives it.
       let history: Json[] = []
       sidecar.respond('chat.start', (params) => { history = params.conversation_history; return completed([...params.conversation_history, { role: 'user', content: str(params.user_message) }, { role: 'assistant', content: 'Done.' }]) })
-      const next = await json(await post(s, '/api/chat/start', { session_id: sid, message: 'finish' }))
-      await s.sse(`/api/chat/stream?stream_id=${String(next.stream_id)}`, (f) => f.event === 'stream_end')
+      await runTurn(s, sid, 'finish')
       expect(history.some((m) => m.role === 'marker')).toBe(false)
       const detail = ((await json(await s.get(`/api/session?session_id=${sid}`))).session as Json).messages
       expect(shown(detail)).toEqual([['user', 'make a plan'], ['assistant', 'Here is the plan.'], compaction, ['user', 'continue'], ['assistant', 'Continuing.'], ['user', 'finish'], ['assistant', 'Done.']])
@@ -4631,8 +4594,7 @@ describe('stale cross-provider session models at chat start (TAL-542)', () => {
       return completed([{ role: 'user', content: 'hi' }, { role: 'assistant', content: 'ok' }])
     })
     try {
-      const started = await json(await post(s, '/api/chat/start', { session_id: await newSession(s), message: 'hi' }))
-      const frames = await s.sse(`/api/chat/stream?stream_id=${String(started.stream_id)}`, (f) => f.event === 'stream_end')
+      const { frames } = await runTurn(s, await newSession(s), 'hi')
       expect(frames.find((f) => f.event === 'rate_limit_wait')?.data).toMatchObject({ wait: { provider: 'custom:acme-gateway', provider_label: 'Acme Gateway' } })
     } finally {
       sidecar.respond('chat.start', (params, emit) => { seen = params; emit({ event: 'token', data: { text: 'ok' } }); return completed([{ role: 'user', content: 'hi' }, { role: 'assistant', content: 'ok' }]) })
@@ -4965,7 +4927,7 @@ describe('the compression span on the session (TAL-1006)', () => {
 
 describe('pinned-list model repair for a root session under another active profile (TAL-1132)', () => {
   it.each([null, 'default'])('repairs a %s-profile session from the root config, never the active profile\'s', async (profile) => {
-    const base = realpathSync(mkdtempSync(join(tmpdir(), 'talaria-pinned-root-')))
+    const base = realpathSync(tempDir('talaria-pinned-root-'))
     writeFileSync(join(base, 'active_profile'), 'work\n')
     writeFileSync(join(base, 'config.yaml'), '# root\n')
     const workHome = join(base, 'profiles', 'work')
@@ -4987,7 +4949,6 @@ describe('pinned-list model repair for a root session under another active profi
       expect(server.deps.sessions.turnModel(session)).toEqual(['lab-root', 'custom:lab', true])
     } finally {
       await server.close()
-      rmSync(base, { recursive: true, force: true })
     }
   })
 })
@@ -5142,8 +5103,7 @@ describe('reasoning replay across turns (TAL-927)', () => {
       return completed([...params.conversation_history, user, { ...assistant, reasoning: 'thought', reasoning_details: details, codex_reasoning_items: items }])
     })
     const turn = async (message: string): Promise<void> => {
-      const start = await json(await post(s, '/api/chat/start', { session_id: sid, message }))
-      await s.sse(`/api/chat/stream?stream_id=${String(start.stream_id)}`, (f) => f.event === 'stream_end')
+      await runTurn(s, sid, message)
     }
     await turn('first')
     // A CLI turn lands only in state.db.
@@ -5186,8 +5146,7 @@ describe('reasoning replay across turns (TAL-927)', () => {
       ])
     })
     const turn = async (message: string): Promise<void> => {
-      const start = await json(await post(s, '/api/chat/start', { session_id: sid, message }))
-      await s.sse(`/api/chat/stream?stream_id=${String(start.stream_id)}`, (f) => f.event === 'stream_end')
+      await runTurn(s, sid, message)
     }
     await turn('first')
     await turn('second')

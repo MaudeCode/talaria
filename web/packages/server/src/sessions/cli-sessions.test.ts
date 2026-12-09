@@ -1,5 +1,4 @@
-import { mkdtempSync, rmSync, statSync, utimesSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { rmSync, statSync, utimesSync } from 'node:fs'
 import { join } from 'node:path'
 import { Worker } from 'node:worker_threads'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -8,6 +7,7 @@ import { CliSessionSource } from './cli-sessions.js'
 import { Session } from './session.js'
 import { cheapChangeFingerprint, type StateDbWorkerRequest } from './state-db.js'
 import { GatewayWatcher } from './gateway-watcher.js'
+import { tempDir } from '../test/temp-dir.js'
 
 describe('batched sidebar reads and targeted lookup cache', () => {
   let server: TestServer
@@ -19,7 +19,7 @@ describe('batched sidebar reads and targeted lookup cache', () => {
   const ops = (): string[] => calls.mock.calls.map(([request]) => (request as StateDbWorkerRequest).op)
   beforeEach(async () => {
     server = await bootTestServer()
-    home = mkdtempSync(join(tmpdir(), 'cli-batches-'))
+    home = tempDir('cli-batches-')
     path = join(home, 'state.db')
     const db = openStateDb(path)
     db.exec(`CREATE TABLE sessions (id TEXT PRIMARY KEY, source TEXT, started_at REAL, title TEXT, model TEXT, message_count INTEGER);
@@ -37,7 +37,7 @@ describe('batched sidebar reads and targeted lookup cache', () => {
       profilesMatch: server.deps.profilesMatch, now: () => now, log: () => undefined })
     calls.mockClear()
   })
-  afterEach(async () => { await server.close(); rmSync(home, { recursive: true, force: true }) })
+  afterEach(async () => { await server.close() })
 
   it('crosses the worker boundary once for the four sidebar queries and storage', async () => {
     const read = await source.read('default')

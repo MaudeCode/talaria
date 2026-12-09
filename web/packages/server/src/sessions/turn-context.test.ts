@@ -1,14 +1,11 @@
-import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 import { BACKGROUND_TURN_PROMPT } from './background-updates.js'
 import { AUDIO_TAG_PROMPT, webuiEphemeralSystemPrompt, workspaceSystemMessage } from './turn-context.js'
+import { tempDir } from '../test/temp-dir.js'
 
 describe('session ID prompt caching (TAL-757)', () => {
   let hermesHome: string
-  beforeEach(() => { hermesHome = mkdtempSync(join(tmpdir(), 'talaria-turn-context-')) })
-  afterEach(() => { rmSync(hermesHome, { recursive: true, force: true }) })
+  beforeEach(() => { hermesHome = tempDir('talaria-turn-context-') })
   const prompt = (sessionId: string, config: Record<string, unknown> = {}, background = false): string => webuiEphemeralSystemPrompt({ config, personalityPrompt: 'Review carefully.', sessionId, profile: 'review', workspace: '/workspace', hermesHome, homeDisplay: '~/.hermes', background })
 
   it.each([false, true])('shares the complete default prompt between new chats, background=%s', (background) => {

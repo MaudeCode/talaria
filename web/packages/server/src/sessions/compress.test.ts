@@ -8,7 +8,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import type { SidecarParams, SidecarResult } from '@maudecode/talaria-web-contracts'
 import { FakeSidecar } from '../sidecar/fake.js'
 import { SidecarError } from '../sidecar/client.js'
-import { bootTestServer, type TestServer } from '../test/harness.js'
+import { bootTestServer, type TestServer, post, json } from '../test/harness.js'
 import { COMPRESSION_JOB_TTL_SECONDS, CompressionJobs, type CompressionJob } from './compress.js'
 import { Session } from './session.js'
 
@@ -16,8 +16,6 @@ useJsonStorage()
 
 type Json = Record<string, unknown>
 type CompressResult = SidecarResult<'chat.compress'>
-const post = (s: TestServer, path: string, body: unknown): Promise<Response> => s.get(path, { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' } })
-const json = async (res: Response): Promise<Json> => (await res.json()) as Json
 
 const ORIGINAL: Json[] = [
   { role: 'user', content: 'one', timestamp: 1 },

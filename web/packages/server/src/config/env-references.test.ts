@@ -1,17 +1,15 @@
 /** TAL-1833: `${VAR}` references stay raw on disk; model and workspace readers use the Agent's resolution of them. */
-import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { mkdirSync, utimesSync, writeFileSync } from 'node:fs'
 import { createServer as createHttpServer } from 'node:http'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { SidecarLike } from '../sidecar/client.js'
 import { FakeSidecar } from '../sidecar/fake.js'
-import { bootTestServer, type TestServer } from '../test/harness.js'
+import { bootTestServer, type TestServer, post, json } from '../test/harness.js'
 import { AgentConfig } from './agent-config.js'
+import { tempDir } from '../test/temp-dir.js'
 
 type Json = Record<string, unknown>
-const post = (s: TestServer, path: string, body: unknown): Promise<Response> => s.get(path, { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' } })
-const json = async (res: Response): Promise<Json> => (await res.json()) as Json
 
 describe('config.yaml env references', () => {
   let s: TestServer | undefined
@@ -89,11 +87,10 @@ describe('config.yaml env references', () => {
   })
 
   it('workspace resolution follows the resolved paths', async () => {
-    const workspace = mkdtempSync(join(tmpdir(), 'talaria-env-ref-'))
+    const workspace = tempDir('talaria-env-ref-')
     const { server } = await boot({ workspace: '${SYNTH_DIR}', terminal: { backend: 'ssh', cwd: '${SYNTH_REMOTE}' } }, { workspace, terminal: { backend: 'ssh', cwd: '/srv/synth' } })
     expect(server.deps.workspaces.remoteTerminalCwd(null)).toBe('/srv/synth')
     expect(server.deps.workspaces.profileConfigDefaultWorkspace(null)).toBe(workspace)
-    rmSync(workspace, { recursive: true, force: true })
   })
 
   it.each([
@@ -216,10 +213,8 @@ describe('config.yaml env references', () => {
 })
 
 describe('AgentConfig resolved view', () => {
-  const tempDir = (): string => mkdtempSync(join(tmpdir(), 'talaria-env-ref-'))
-
   it('re-resolves when the profile .env changes, because .env is an input of the expansion', async () => {
-    const home = tempDir()
+    const home = tempDir('talaria-env-ref-')
     writeFileSync(join(home, 'config.yaml'), 'model: ${SYNTH_MODEL}\n')
     let value = '${SYNTH_MODEL}'
     const sidecar = new FakeSidecar()
@@ -230,11 +225,10 @@ describe('AgentConfig resolved view', () => {
     writeFileSync(join(home, '.env'), 'SYNTH_MODEL=claude-sonnet-4-6\n')
     expect(config.peekResolved(home)).toBeNull()
     await vi.waitFor(() => { expect(config.peekResolved(home)?.model).toBe('claude-sonnet-4-6') })
-    rmSync(home, { recursive: true, force: true })
   })
 
   it('homes sharing an HERMES_CONFIG_PATH override never share a resolution', async () => {
-    const root = tempDir()
+    const root = tempDir('talaria-env-ref-')
     const [a, b] = [join(root, 'a'), join(root, 'b')]
     mkdirSync(a)
     mkdirSync(b)
@@ -246,6 +240,5 @@ describe('AgentConfig resolved view', () => {
     expect((await config.readResolved(a)).model).toBe('model-a')
     expect((await config.readResolved(b)).model).toBeUndefined()
     expect(config.peekResolved(a)?.model).toBe('model-a')
-    rmSync(root, { recursive: true, force: true })
   })
 })

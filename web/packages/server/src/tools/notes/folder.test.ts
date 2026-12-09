@@ -1,18 +1,17 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, realpathSync, utimesSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { WikiPages, type WikiEntry } from '../wiki.js'
 import { FOLDER_RULE, folderSource } from './folder.js'
 import { NotesSourceError } from './source.js'
+import { tempDir } from '../../test/temp-dir.js'
 
 describe('Markdown-folder notes source', () => {
   let root = ''
-  afterEach(() => { rmSync(root, { recursive: true, force: true }) })
 
   /** A vault of pages at fixed mtimes, read through a reader that logs each listing and page read; `hold` stalls listings until its release. */
   function vault(pages: Record<string, [text: string, mtime: number]>): { log: string[]; reader: WikiPages; hold: () => () => void } {
-    root = realpathSync(mkdtempSync(join(tmpdir(), 'talaria-notes-folder-')))
+    root = realpathSync(tempDir('talaria-notes-folder-'))
     for (const [rel, [text, mtime]] of Object.entries(pages)) {
       writeFileSync(join(root, rel), text)
       utimesSync(join(root, rel), mtime, mtime)
@@ -39,7 +38,7 @@ describe('Markdown-folder notes source', () => {
   }
 
   it('never reads into logseq/bak, so its backups spend none of the walk budget', async () => {
-    root = realpathSync(mkdtempSync(join(tmpdir(), 'talaria-notes-folder-')))
+    root = realpathSync(tempDir('talaria-notes-folder-'))
     const write = (rel: string): void => { mkdirSync(dirname(join(root, rel)), { recursive: true }); writeFileSync(join(root, rel), 'alpha') }
     write('pages/current.md')
     for (let i = 0; i < 20; i++) write(`logseq/bak/old-${String(i)}.md`)

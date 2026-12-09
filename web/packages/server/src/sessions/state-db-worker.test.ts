@@ -1,10 +1,9 @@
 import { sessionDirectory, useJsonStorage } from '../test/storage.js'
-import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { Worker } from 'node:worker_threads'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
-import { bootTestServer, type TestServer, openStateDb } from '../test/harness.js'
+import { bootTestServer, type TestServer, openStateDb, chatResult, post } from '../test/harness.js'
 import type { SidecarResult } from '@maudecode/talaria-web-contracts'
 import { FakeSidecar } from '../sidecar/fake.js'
 import { str } from '../util.js'
@@ -13,6 +12,7 @@ import { GatewayWatcher } from './gateway-watcher.js'
 import { Session } from './session.js'
 import { StartupTiming, startupTimingScope, timingKey } from '../startup-timing.js'
 import { agentSessionRowsExistingAsync, crashStateDbWorkerForTests, readImportableAgentSessionRowsAsync, setStateDbReadDelayForTests, stateDbSessionReadAsync, stateDbSessionSourcesAsync, stopStateDbWorker, type StateDbWorkerReply, type StateDbWorkerRequest } from './state-db.js'
+import { tempDir } from '../test/temp-dir.js'
 
 useJsonStorage()
 
@@ -61,12 +61,11 @@ describe('independent state.db worker lanes (TAL-1189)', () => {
   let dbPath: string
   const sessionRow = (): Promise<Json | null> => stateDbSessionReadAsync(null, 'stateDbSessionRow', dbPath, 'lane-session')
   beforeAll(() => {
-    dir = mkdtempSync(join(tmpdir(), 'talaria-state-db-lanes-'))
+    dir = tempDir('talaria-state-db-lanes-')
     dbPath = join(dir, 'state.db')
     seedStateDb(dbPath, [{ id: 'lane-session', source: 'cli', at: 1000 }])
   })
   afterEach(async () => { setStateDbReadDelayForTests(0); await stopStateDbWorker() })
-  afterAll(() => { rmSync(dir, { recursive: true, force: true }) })
 
   it('resolves a single-session row before an already queued slow listing', async () => {
     // Warm both lanes so startup scheduling cannot determine the completion order.
@@ -195,7 +194,6 @@ describe('admission authority queue isolation (TAL-1437)', () => {
   })
   afterEach(async () => { await stopStateDbWorker() })
   afterAll(async () => { await s.close() })
-  const post = (path: string, body: Json) => s.get(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
 
   it('admits a real chat start before releasing an unrelated sidebar batch', async () => {
     const hold = holdWorkerRead((r) => r.op === 'rowBatches')
@@ -203,7 +201,7 @@ describe('admission authority queue isolation (TAL-1437)', () => {
     let response: Promise<Response> | undefined
     try {
       await hold.entered()
-      response = post('/api/chat/start', { session_id: 'authority-web', message: 'hello' })
+      response = post(s, '/api/chat/start', { session_id: 'authority-web', message: 'hello' })
       expect(await Promise.race([response.then(() => 'admitted'), hold.blocked])).toBe('admitted')
       const res = await response
       expect(res.status, await res.clone().text()).toBe(200)
@@ -293,7 +291,7 @@ describe('admission authority queue isolation (TAL-1437)', () => {
     let response: Promise<Response> | undefined
     try {
       await hold.entered()
-      response = post('/api/session/new', {})
+      response = post(s, '/api/session/new', {})
       expect(await Promise.race([response.then(() => 'created'), hold.blocked])).toBe('created')
       const res = await response
       expect(res.status).toBe(200)
@@ -302,7 +300,7 @@ describe('admission authority queue isolation (TAL-1437)', () => {
       expect(await s.deps.sessionStore.get(String(session.session_id))).toBeDefined()
       expect((await s.deps.sessionStore.readIndexEntries()).some((r) => r.session_id === session.session_id)).toBe(false)
       hold.release()
-      const send = await post('/api/chat/start', { session_id: session.session_id, message: 'first message' })
+      const send = await post(s, '/api/chat/start', { session_id: session.session_id, message: 'first message' })
       expect(send.status, await send.clone().text()).toBe(200)
       await s.deps.turns.finished(String((await send.json() as Json).stream_id))
       expect((await s.deps.sessionStore.readIndexEntries()).some((r) => r.session_id === session.session_id)).toBe(true)
@@ -665,12 +663,7 @@ describe('transcript state.db reads off the event loop (TAL-1162)', () => {
   let s: TestServer
   let sidecar: FakeSidecar
   let dbPath: string
-  const post = (path: string, body: Json): Promise<Response> => s.get(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
-  const completedTurn = (messages: Json[]): SidecarResult<'chat.start'> => ({
-    status: 'completed', messages, final_response: str(messages.at(-1)?.content), error: null, failed: false, partial: false, compression_exhausted: false, tool_limit_reached: false, max_iterations_summary_request: '',
-    usage: { prompt_tokens: 10, completion_tokens: 5, cache_read_tokens: 0, cache_write_tokens: 0, estimated_cost_usd: null }, context: {}, model: 'test-model', provider: 'test', compressed: false,
-    agent_session_id: 'x', token_sent: true, pending_steer: '', live_tool_calls: [],
-  })
+  const completedTurn = (messages: Json[]): SidecarResult<'chat.start'> => chatResult(messages, { final_response: str(messages.at(-1)?.content), usage: { prompt_tokens: 10, completion_tokens: 5, cache_read_tokens: 0, cache_write_tokens: 0, estimated_cost_usd: null }, context: {} })
   /** Rows a CLI or the turn's Agent commits to state.db for `sid`. */
   const commit = (sid: string, rows: [string, string, number][]): void => {
     const db = openStateDb(dbPath)
@@ -694,7 +687,7 @@ describe('transcript state.db reads off the event loop (TAL-1162)', () => {
       commit(sid, [['user', message, 9000], ['assistant', `${message} answered`, 9001]])
       return completedTurn([...params.conversation_history, { role: 'user', content: str(params.user_message) }, { role: 'assistant', content: `${message} answered` }])
     })
-    const res = await post('/api/chat/start', { session_id: sid, message })
+    const res = await post(s, '/api/chat/start', { session_id: sid, message })
     const start = (await res.json()) as Json
     await s.sse(`/api/chat/stream?stream_id=${String(start.stream_id)}`, (f) => f.event === 'stream_end')
     return [res.status, (await contents(`/api/session?session_id=${sid}`)).at(-1)]
@@ -728,7 +721,7 @@ describe('transcript state.db reads off the event loop (TAL-1162)', () => {
       emit({ event: 'token', data: { text: 'partial' } })
       opts.signal?.addEventListener('abort', () => { resolve({ ...completedTurn([{ role: 'user', content: str(params.user_message) }]), status: 'cancelled' }) })
     }))
-    const streamId = String(((await (await post('/api/chat/start', { session_id: 'web-cancel', message: 'stop me' })).json()) as Json).stream_id)
+    const streamId = String(((await (await post(s, '/api/chat/start', { session_id: 'web-cancel', message: 'stop me' })).json()) as Json).stream_id)
     await s.sse(`/api/chat/stream?stream_id=${streamId}`, (f) => f.event === 'token')
     expect(await opensDuring(s, dbPath, async () => {
       await s.get(`/api/chat/cancel?stream_id=${streamId}`)
@@ -754,7 +747,7 @@ describe('transcript state.db reads off the event loop (TAL-1162)', () => {
     const stop = new Promise<void>((resolve) => { stopped = resolve })
     const mark = vi.spyOn(cancelled, 'add').mockImplementation((id) => { const out = markCancelled(id); stopped(); return out })
     try {
-      const streamId = String(((await (await post('/api/chat/start', { session_id: 'web-stop', message: 'halt' })).json()) as Json).stream_id)
+      const streamId = String(((await (await post(s, '/api/chat/start', { session_id: 'web-stop', message: 'halt' })).json()) as Json).stream_id)
       await reading
       const cancel = s.get(`/api/chat/cancel?stream_id=${streamId}`)
       await stop
@@ -793,7 +786,7 @@ describe('transcript state.db reads off the event loop (TAL-1162)', () => {
     // The turn's settlement read is held until the Stop has settled.
     const read = vi.spyOn(s.deps.sessions, 'settlementRead').mockImplementationOnce(async (session) => { entered(); await held; return settlementRead(session) })
     try {
-      const streamId = String(((await (await post('/api/chat/start', { session_id: 'web-late-stop', message: 'late' })).json()) as Json).stream_id)
+      const streamId = String(((await (await post(s, '/api/chat/start', { session_id: 'web-late-stop', message: 'late' })).json()) as Json).stream_id)
       await holding
       await s.get(`/api/chat/cancel?stream_id=${streamId}`)
       release()
@@ -819,7 +812,7 @@ describe('transcript state.db reads off the event loop (TAL-1162)', () => {
         resolve(completedTurn([...params.conversation_history, { role: 'user', content: str(params.user_message) }, { role: 'assistant', content: 'settling answered' }]))
       }
     }))
-    const streamId = String(((await (await post('/api/chat/start', { session_id: sid, message: 'settle' })).json()) as Json).stream_id)
+    const streamId = String(((await (await post(s, '/api/chat/start', { session_id: sid, message: 'settle' })).json()) as Json).stream_id)
     await s.sse(`/api/chat/stream?stream_id=${streamId}`, (f) => f.event === 'token')
     const stateDbRows = s.deps.sessions.stateDbRows.bind(s.deps.sessions)
     let release = (): void => undefined

@@ -3,17 +3,11 @@ import { join } from 'node:path'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import type { SidecarResult } from '@maudecode/talaria-web-contracts'
 import { FakeSidecar } from '../sidecar/fake.js'
-import { bootTestServer, type TestServer } from '../test/harness.js'
+import { bootTestServer, type TestServer, post, json, chatResult } from '../test/harness.js'
 import { str } from '../util.js'
 
 type Json = Record<string, unknown>
-const post = (s: TestServer, path: string, body: unknown, headers: Record<string, string> = {}): Promise<Response> => s.get(path, { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json', ...headers } })
-const json = async (res: Response): Promise<Json> => (await res.json()) as Json
-const completed = (messages: Json[]): SidecarResult<'chat.start'> => ({
-  status: 'completed', messages, final_response: str(messages.at(-1)?.content), error: null, failed: false, partial: false, compression_exhausted: false, tool_limit_reached: false, max_iterations_summary_request: '',
-  usage: { prompt_tokens: 1, completion_tokens: 1, cache_read_tokens: 0, cache_write_tokens: 0, estimated_cost_usd: 0 }, context: { context_length: 200000 }, model: 'claude-sonnet-4-6', provider: 'anthropic', compressed: false,
-  agent_session_id: 'x', token_sent: true, pending_steer: '', live_tool_calls: [],
-})
+const completed = (messages: Json[]): SidecarResult<'chat.start'> => chatResult(messages, { final_response: str(messages.at(-1)?.content), model: 'claude-sonnet-4-6', provider: 'anthropic' })
 
 /** TAL-1647: a direct chat's reasoning effort is its own; the profile default seeds new chats and settles legacy ones. */
 describe('per-chat reasoning effort', () => {

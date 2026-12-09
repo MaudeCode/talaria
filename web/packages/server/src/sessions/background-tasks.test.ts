@@ -1,20 +1,16 @@
 import { testSessionDocuments } from '../test/storage.js'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { BackgroundActivity, BackgroundTaskStore, backgroundLink, delegationReceipt, delegationStatus, dispatchedDelegationIds, eventReceipt, startsBackgroundWork, taskView } from './background-tasks.js'
 import type { SidecarLike } from '../sidecar/client.js'
 import type { DocumentBackend } from './storage/backend.js'
 import { bootTestServer } from '../test/harness.js'
-
-const dirs: string[] = []
-const tempDir = (): string => { const d = mkdtempSync(join(tmpdir(), 'bg-tasks-')); dirs.push(d); return d }
-afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }) })
+import { tempDir } from '../test/temp-dir.js'
 
 describe('background task records (TAL-372)', () => {
   it('survive a restart: a new store over the same directory reads the same records and results', async () => {
-    const dir = tempDir()
+    const dir = tempDir('bg-tasks-')
     const changes: string[] = []
     const first = new BackgroundTaskStore(testSessionDocuments(dir), () => 100, (sid) => { changes.push(sid) })
     await first.update('sess-1', [{ task_id: 'bg1', kind: 'background_command', status: 'running', title: 'summarize', started_at: 90 }])
@@ -27,7 +23,7 @@ describe('background task records (TAL-372)', () => {
   })
 
   it('read a receipt an older server marked legacy_reported: it lists, dismisses and returns its result', async () => {
-    const dir = tempDir()
+    const dir = tempDir('bg-tasks-')
     mkdirSync(join(dir, '_background'))
     writeFileSync(join(dir, '_background', 'sess-1.json'), JSON.stringify({ version: 1, tasks: [{ task_id: 'bg1', kind: 'background_command', status: 'completed', title: 'summarize', started_at: 90, updated_at: 100, completed_at: 100, exit_code: null, agents: null, result: 'the answer', agent_result: false, stream_id: null, dismissed_at: null, legacy_reported: true }] }))
     const activity = new BackgroundActivity({ store: new BackgroundTaskStore(testSessionDocuments(dir), () => 200), sidecar: () => null, profileHome: () => dir, liveStream: () => false, now: () => 200, log: () => undefined })
@@ -39,7 +35,7 @@ describe('background task records (TAL-372)', () => {
 
   it('settle once: a later report never reopens or changes a finished record, and an unchanged report writes nothing', async () => {
     const changes: string[] = []
-    const store = new BackgroundTaskStore(testSessionDocuments(tempDir()), () => 100, (sid) => { changes.push(sid) })
+    const store = new BackgroundTaskStore(testSessionDocuments(tempDir('bg-tasks-')), () => 100, (sid) => { changes.push(sid) })
     await store.update('s', [{ task_id: 'd1', kind: 'delegation', status: 'running', title: 'Check logs' }])
     await store.update('s', [{ task_id: 'd1', kind: 'delegation', status: 'failed' }])
     await store.update('s', [{ task_id: 'd1', kind: 'delegation', status: 'running' }, { task_id: 'd1', kind: 'delegation', status: 'completed', result: 'late detail' }])
@@ -58,7 +54,7 @@ describe('background task records (TAL-372)', () => {
 
   it('keep running work when pruning old history', async () => {
     let clock = 0
-    const store = new BackgroundTaskStore(testSessionDocuments(tempDir()), () => ++clock)
+    const store = new BackgroundTaskStore(testSessionDocuments(tempDir('bg-tasks-')), () => ++clock)
     await store.update('s', [{ task_id: 'live', kind: 'process', status: 'running', title: 'server' }])
     for (let i = 0; i < 205; i++) (await store.update('s', [{ task_id: `p${i}`, kind: 'process', status: 'completed', title: 'x' }], { notify: false }))
     const ids = (await store.list('s')).map((r) => r.task_id)
@@ -71,13 +67,13 @@ describe('background task records (TAL-372)', () => {
     const clipped = '{"status": "dispatched", "mode": "background", "count": 3, "delegation_id": "call-1", "goals": ["Docs", "Tes'
     expect(dispatchedDelegationIds(clipped)).toEqual(['call-1'])
     expect(dispatchedDelegationIds('{"status": "completed", "delegation_id": "x"}')).toEqual([])
-    const store = new BackgroundTaskStore(testSessionDocuments(tempDir()), () => 1)
+    const store = new BackgroundTaskStore(testSessionDocuments(tempDir('bg-tasks-')), () => 1)
     await store.update('s', [{ task_id: 'call-1-1', kind: 'delegation', status: 'attention', agents: { total: 1, completed: 0, failed: 0, running: 1 } }, { task_id: 'call-10', kind: 'delegation', status: 'running' }])
     expect(backgroundLink(['call-1'], (await store.list('s')))).toEqual({ task_ids: ['call-1-1'], status: 'attention', agents: { total: 1, completed: 0, failed: 0, running: 1 }, agents_detail: [{ task_id: 'call-1-1', goal: '', status: 'attention' }] })
   })
 
   it('list each subagent of a delegation row by goal, with its status, seconds and summary as each finishes (TAL-2333)', async () => {
-    const store = new BackgroundTaskStore(testSessionDocuments(tempDir()), () => 100)
+    const store = new BackgroundTaskStore(testSessionDocuments(tempDir('bg-tasks-')), () => 100)
     const row = (id: string, state: string, goals: string[], results: { status: string; summary: string; duration: number | null }[] = []) =>
       delegationReceipt({ delegation_id: id, state, dispatched_at: 10, completed_at: state === 'running' ? null : 40, updated_at: 40, goals, child_statuses: results.map((r) => r.status), child_results: results, has_result: state !== 'running', live_status: null }, 100)
     await store.update('s', [row('call-1-2', 'running', ['Write tests\nwith fixtures']), row('call-1-1', 'running', ['Write docs'])])
@@ -96,7 +92,7 @@ describe('background task records (TAL-372)', () => {
   })
 
   it('let anyone dismiss work nobody can confirm, which then leaves the card until it is confirmed running again', async () => {
-    const store = new BackgroundTaskStore(testSessionDocuments(tempDir()), () => 5)
+    const store = new BackgroundTaskStore(testSessionDocuments(tempDir('bg-tasks-')), () => 5)
     await store.update('s', [{ task_id: 'proc_lost', kind: 'process', status: 'running', title: 'server' }])
     const lost = (await store.get('s', 'proc_lost'))!
     expect(taskView(lost, { unconfirmed: true })).toMatchObject({ status: 'unknown', pinned: true, dismissible: true })
@@ -106,7 +102,7 @@ describe('background task records (TAL-372)', () => {
   })
 
   it('keep a matched watch in attention while the process runs, and clear a recovered agent stall', async () => {
-    const store = new BackgroundTaskStore(testSessionDocuments(tempDir()), () => 1)
+    const store = new BackgroundTaskStore(testSessionDocuments(tempDir('bg-tasks-')), () => 1)
     await store.update('s', [{ task_id: 'proc_w', kind: 'process', status: 'running', title: 'tail log' }])
     await store.update('s', [{ task_id: 'proc_w', kind: 'process', status: 'attention' }])
     await store.update('s', [{ task_id: 'proc_w', kind: 'process', status: 'running' }])
@@ -118,7 +114,7 @@ describe('background task records (TAL-372)', () => {
   })
 
   it('keep the child sessions a delegation ran once seen, through completion and a restart, exposing only safe ids (TAL-494)', async () => {
-    const dir = tempDir()
+    const dir = tempDir('bg-tasks-')
     const store = new BackgroundTaskStore(testSessionDocuments(dir), () => 1)
     await store.update('s', [{ task_id: 'call-1-2', kind: 'delegation', status: 'running', children: [{ goal: 'Write tests', session_id: 'child-1' }] }])
     // The Agent forgets a finished child's id: the completion and a later report name none, or only another one.
@@ -142,7 +138,7 @@ describe('background task records (TAL-372)', () => {
   })
 
   it('give a running process its latest output line, redacted and capped, and none once it ends (TAL-2340)', async () => {
-    const dir = tempDir()
+    const dir = tempDir('bg-tasks-')
     const process = (id: string, exited: boolean, tail: string) => ({ process_id: id, session_key: 's', command: 'npm test', started_at: 90, exited, exited_at: exited ? 99 : null, exit_code: exited ? 0 : null, completion_reason: exited ? 'exited' : '', watched: false, output_tail: tail })
     const secret = 'sk-proj-' + 'a'.repeat(40)
     const sidecar = { call: () => Promise.resolve({ delegations: [], processes: [
@@ -164,7 +160,7 @@ describe('background task records (TAL-372)', () => {
   })
 
   it('refresh a session one Agent read at a time, reading once more after a burst (TAL-1305)', async () => {
-    const dir = tempDir()
+    const dir = tempDir('bg-tasks-')
     const gates: (() => void)[] = []
     const sidecar = { call: () => new Promise((resolve) => { gates.push(() => { resolve({ delegations: [], processes: [] }) }) }) } as unknown as SidecarLike
     const activity = new BackgroundActivity({ store: new BackgroundTaskStore(testSessionDocuments(dir), () => 200), sidecar: () => sidecar, profileHome: () => dir, liveStream: () => false, now: () => 200, log: () => undefined })
@@ -183,7 +179,7 @@ describe('background task records (TAL-372)', () => {
   })
 
   it('leave the records as they are when a refresh cannot reach the Agent (TAL-1305)', async () => {
-    const dir = tempDir()
+    const dir = tempDir('bg-tasks-')
     let changes = 0
     const store = new BackgroundTaskStore(testSessionDocuments(dir), () => 200, () => { changes += 1 })
     await store.update('s', [{ task_id: 'd1', kind: 'delegation', status: 'running', title: 'Check logs' }])
@@ -206,7 +202,7 @@ describe('background task records (TAL-372)', () => {
   it('retry a refresh that could not reach the Agent a few times, so the work it started still shows (TAL-1305)', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout'] })
     try {
-      const dir = tempDir()
+      const dir = tempDir('bg-tasks-')
       let changes = 0
       const store = new BackgroundTaskStore(testSessionDocuments(dir), () => 200, () => { changes += 1 })
       const unit = { delegation_id: 'd1', origin_ui_session_id: 's', state: 'running', dispatched_at: 10, completed_at: null, updated_at: 11, goals: ['Check logs'], child_statuses: [], has_result: false, live_status: 'running' }
@@ -229,7 +225,7 @@ describe('background task records (TAL-372)', () => {
 })
 
 it('can_stop requires confirmed session-owned running Agent work (TAL-1172)', async () => {
-  const store = new BackgroundTaskStore(testSessionDocuments(tempDir()), () => 200)
+  const store = new BackgroundTaskStore(testSessionDocuments(tempDir('bg-tasks-')), () => 200)
   await store.update('s', [{ task_id: 'bg1', kind: 'background_command', status: 'running', stream_id: 'stream' }])
   const process = (id: string, owner: string, exited = false) => ({ process_id: id, session_key: owner, command: 'test', started_at: 1, exited, exited_at: exited ? 10 : null, exit_code: null, completion_reason: '', watched: false })
   const delegation = (id: string, owner: string, live: string | null) => ({ delegation_id: id, origin_ui_session_id: owner, state: 'running', dispatched_at: 1, completed_at: null, updated_at: 1, goals: ['review'], child_statuses: [], has_result: false, live_status: live })
@@ -247,7 +243,7 @@ it('can_stop requires confirmed session-owned running Agent work (TAL-1172)', as
 
 
 it('does not recreate deleted background receipts when an earlier Agent read finishes (TAL-1520)', async () => {
-  const store = new BackgroundTaskStore(testSessionDocuments(tempDir()), () => 100)
+  const store = new BackgroundTaskStore(testSessionDocuments(tempDir('bg-tasks-')), () => 100)
   await store.update('session', [{ task_id: 'proc_old', kind: 'process', status: 'running' }])
   let release!: () => void
   const sidecar = { call: () => new Promise((resolve) => { release = () => { resolve({ delegations: [], processes: [{ process_id: 'proc_old', session_key: 'session', command: 'Synthetic', started_at: 90, exited: false, exited_at: null, exit_code: null, completion_reason: '', watched: false }] }) } }) } as unknown as SidecarLike
@@ -293,7 +289,7 @@ describe('background receipt cache (TAL-1299)', () => {
   const seeded = async (dir: string, receipts: Parameters<BackgroundTaskStore['update']>[1]): Promise<void> => { await new BackgroundTaskStore(testSessionDocuments(dir), () => 100).update('s', receipts) }
 
   it('keeps a committed update or mark when an older cold read finishes after it', async () => {
-    const dir = tempDir()
+    const dir = tempDir('bg-tasks-')
     await seeded(dir, [{ task_id: 'bg1', kind: 'background_command', status: 'running', title: 'summarize' }])
     const reads = controlledReads(testSessionDocuments(dir))
     const store = new BackgroundTaskStore(reads.backend, () => 200)
@@ -317,7 +313,7 @@ describe('background receipt cache (TAL-1299)', () => {
   })
 
   it('does not let a read held across an evict or delete repopulate obsolete receipts', async () => {
-    const dir = tempDir()
+    const dir = tempDir('bg-tasks-')
     await seeded(dir, [{ task_id: 'bg1', kind: 'background_command', status: 'running', title: 'summarize' }])
     const reads = controlledReads(testSessionDocuments(dir))
     const store = new BackgroundTaskStore(reads.backend, () => 200)
@@ -341,7 +337,7 @@ describe('background receipt cache (TAL-1299)', () => {
   })
 
   it('retries storage after a transient read failure instead of caching it as empty', async () => {
-    const dir = tempDir()
+    const dir = tempDir('bg-tasks-')
     await seeded(dir, [{ task_id: 'bg1', kind: 'background_command', status: 'completed', result: 'the answer' }])
     const reads = controlledReads(testSessionDocuments(dir))
     const store = new BackgroundTaskStore(reads.backend, () => 200)
@@ -351,7 +347,7 @@ describe('background receipt cache (TAL-1299)', () => {
   })
 
   it('caches successful reads, empty ones included, and keeps no read state after failure or supersession', async () => {
-    const dir = tempDir()
+    const dir = tempDir('bg-tasks-')
     const reads = controlledReads(testSessionDocuments(dir))
     const store = new BackgroundTaskStore(reads.backend, () => 200)
     expect(await store.list('empty')).toEqual([])
@@ -400,7 +396,7 @@ describe('delegation summary (TAL-1579)', () => {
 
 describe('recent background sessions (TAL-1722)', () => {
   it('keep receipts for at most 64 sessions in memory and list live or recently finished sessions without reading storage', async () => {
-    const docs = testSessionDocuments(tempDir())
+    const docs = testSessionDocuments(tempDir('bg-tasks-'))
     let reads = 0
     const counted: DocumentBackend = {
       get: (namespace, key, opts) => { reads += 1; return docs.get(namespace, key, opts) },
@@ -425,7 +421,7 @@ describe('recent background sessions (TAL-1722)', () => {
   })
 
   it('retry a receipt read that failed while first listing storage', async () => {
-    const dir = tempDir()
+    const dir = tempDir('bg-tasks-')
     await new BackgroundTaskStore(testSessionDocuments(dir), () => 100).update('live', [{ task_id: 'bg', kind: 'background_command', status: 'running', title: 'still going' }])
     const reads = controlledReads(testSessionDocuments(dir))
     const store = new BackgroundTaskStore(reads.backend, () => 200)

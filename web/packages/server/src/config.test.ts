@@ -1,15 +1,15 @@
-import { existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { tmpdir } from 'node:os'
 import { resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { loadConfig, migrateLegacyWebEnv, platformDefaultHermesHome, type Env } from './config.js'
 import { loadStartupEnv } from './cli/dotenv.js'
 import { CONFIG_EXIT_CODE } from './cli/supervise.js'
+import { tempDir } from './test/temp-dir.js'
 
 let home: string
-beforeEach(() => { home = mkdtempSync(resolve(tmpdir(), 'talaria-config-')) })
-afterEach(() => { vi.restoreAllMocks(); rmSync(home, { recursive: true, force: true }) })
+beforeEach(() => { home = tempDir('talaria-config-') })
+afterEach(() => { vi.restoreAllMocks() })
 
 it('reads listener and child-process settings from the Talaria Web environment', () => {
   const env = { TALARIA_WEB_HOST: '127.0.0.2', TALARIA_WEB_PORT: '9876', TALARIA_WEB_STATE_DIR: resolve(home, 'state') }

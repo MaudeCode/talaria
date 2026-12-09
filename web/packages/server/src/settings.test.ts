@@ -1,14 +1,14 @@
 import { JsonDocuments } from './sessions/storage/json-documents.js'
-import { mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { RevisionConflict, type DocumentBackend } from './sessions/storage/backend.js'
 import { QUOTA_THRESHOLD_DEFAULTS, SettingsStore, sidebarQuotaProjection } from './settings.js'
+import { tempDir } from './test/temp-dir.js'
 
 let dir: string
-beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'talaria-settings-')) })
-afterEach(() => { vi.restoreAllMocks(); rmSync(dir, { recursive: true, force: true }) })
+beforeEach(() => { dir = tempDir('talaria-settings-') })
+afterEach(() => { vi.restoreAllMocks() })
 
 function store(env: Record<string, string> = {}, documents: DocumentBackend = new JsonDocuments(dir)): SettingsStore {
   const s = new SettingsStore({ documents, env, stateDir: dir, defaultWorkspace: join(dir, 'workspace'), botName: 'Hermes' })

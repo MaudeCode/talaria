@@ -1,8 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { createServer } from 'node:http'
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
 // The registry and global prefix are disposable fixtures, independent of the CI host's container markers.
@@ -11,9 +10,10 @@ vi.mock('node:fs', async (original) => {
   return { ...fs, existsSync: (path: import('node:fs').PathLike) => ['/run/.containerenv', '/.dockerenv', '/.within_container'].includes(String(path)) ? false : fs.existsSync(path) }
 })
 import { applyWebUpdate, runGit, runPackageNpm, type BuildRun, type GetJson } from './updates.js'
+import { tempDir } from '../test/temp-dir.js'
 
 it('uses real npm to upgrade a global package and its dependencies while preserving the existing bin links', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'talaria-npm-update-'))
+  const root = tempDir('talaria-npm-update-')
   const registry = createServer()
   try {
     const pin = { 'x-talaria': { version: '1.0.0', sourceRevision: 'a'.repeat(40) }, services: { 'hermes-agent': { image: `docker.io/nousresearch/hermes-agent@sha256:${'b'.repeat(64)}` } } }
@@ -88,6 +88,5 @@ it('uses real npm to upgrade a global package and its dependencies while preserv
   } finally {
     registry.closeAllConnections()
     await new Promise<void>((resolve) => { registry.close(() => { resolve() }) })
-    rmSync(root, { recursive: true, force: true })
   }
 }, 45_000)

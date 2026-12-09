@@ -1,15 +1,11 @@
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { chmodSync, existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { afterEach, expect, it } from 'vitest'
+import { expect, it } from 'vitest'
 import { ensureSpawnHelperExecutable } from './terminal.js'
-
-const dirs: string[] = []
-afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }) })
+import { tempDir } from '../test/temp-dir.js'
 
 function ptyRoot(mode: number | null): { root: string; helper: string } {
-  const root = mkdtempSync(join(tmpdir(), 'talaria-node-pty-'))
-  dirs.push(root)
+  const root = tempDir('talaria-node-pty-')
   const helper = join(root, 'prebuilds', 'darwin-arm64', 'spawn-helper')
   if (mode !== null) {
     mkdirSync(join(helper, '..'), { recursive: true })

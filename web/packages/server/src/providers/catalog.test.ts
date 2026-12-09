@@ -1,7 +1,6 @@
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { tmpdir } from 'node:os'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AgentConfig, parseProviderQualifiedModel } from '../config/agent-config.js'
 import { FakeSidecar } from '../sidecar/fake.js'
@@ -12,6 +11,7 @@ import { OAUTH_PROVIDERS, PROVIDER_MODELS } from './tables.js'
 import { writeEnvFile } from '../test/env-file.js'
 import { QUOTA_THRESHOLD_DEFAULTS } from '../settings.js'
 import { SIDECAR_METHODS, type SidecarResult } from '@maudecode/talaria-web-contracts'
+import { tempDir } from '../test/temp-dir.js'
 
 type Json = Record<string, unknown>
 interface Entry { id: string; provider_id?: string; bare_id?: string }
@@ -23,7 +23,7 @@ describe('shared admission catalog discovery (TAL-1196)', () => {
   let catalog: ProviderCatalog
   let clock: number
   beforeEach(() => {
-    home = mkdtempSync(join(tmpdir(), 'talaria-admission-catalog-'))
+    home = tempDir('talaria-admission-catalog-')
     clock = 1_800_000_000
     writeFileSync(join(home, 'config.yaml'), '# synthetic config\n')
     sidecar = new FakeSidecar()
@@ -38,7 +38,6 @@ describe('shared admission catalog discovery (TAL-1196)', () => {
     sidecar.respond('providers.model_ids', (p) => ({ provider: p.provider, model_ids: p.provider === 'deepseek' ? ['ds-model'] : [] }))
     catalog = new ProviderCatalog({ sidecar: () => sidecar, config: new AgentConfig({ sidecar: () => sidecar, env: {} }), env: {}, now: () => clock, log: () => undefined, costBudget: () => null, isRootProfileHome: () => true })
   })
-  afterEach(() => { rmSync(home, { recursive: true, force: true }) })
 
   it('shares a held build across concurrent repair, complete catalog and picker reads', async () => {
     let release!: () => void
@@ -254,7 +253,7 @@ describe('bounded picker pool limits (TAL-1222)', () => {
   beforeEach(() => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-10-21T12:00:00Z'))
-    home = mkdtempSync(join(tmpdir(), 'talaria-picker-limits-'))
+    home = tempDir('talaria-picker-limits-')
     writeFileSync(join(home, 'config.yaml'), '# synthetic configuration\n')
     sidecar = new FakeSidecar()
     sidecar.respond('config.get', (p) => ({ path: join(p.profile_home, 'config.yaml'), exists: true, config: { model: { provider: 'ollama', default: 'llama3.2' }, providers: { ollama: { base_url: 'http://ollama.test/v1', models: ['llama3.2'] } } } }))
@@ -267,7 +266,6 @@ describe('bounded picker pool limits (TAL-1222)', () => {
 
   afterEach(() => {
     vi.useRealTimers()
-    rmSync(home, { recursive: true, force: true })
   })
 
   it('stamps each picker group with its provider icon (TAL-1858)', async () => {
@@ -352,12 +350,10 @@ describe('bounded picker pool limits (TAL-1222)', () => {
 
   it('isolates homes and discards cached and in-flight limits after credentials change', async () => {
     expect(group(await picker())?.limit).toBeDefined()
-    const otherHome = mkdtempSync(join(tmpdir(), 'talaria-picker-other-'))
-    try {
-      sidecar.respond('usage.limits', () => ({ limits: {} }))
-      expect(group(await catalog.pickerModels(otherHome, 'other'))?.limit).toBeUndefined()
-      expect(calls()).toBe(2)
-    } finally { rmSync(otherHome, { recursive: true, force: true }) }
+    const otherHome = tempDir('talaria-picker-other-')
+    sidecar.respond('usage.limits', () => ({ limits: {} }))
+    expect(group(await catalog.pickerModels(otherHome, 'other'))?.limit).toBeUndefined()
+    expect(calls()).toBe(2)
     let resolve!: (value: SidecarResult<'usage.limits'>) => void
     sidecar.respond('usage.limits', () => new Promise((done) => { resolve = done }))
     writeFileSync(join(home, 'auth.json'), '{"account":"new"}')
@@ -379,72 +375,68 @@ describe.each([
   ['commandcode', 'COMMANDCODE_API_KEY', []],
 ] as const)('profile-scoped usage credentials (TAL-932): %s', (provider, envVar, aliases) => {
   it.each(['op://v/i/f', '', 'sk-synthetic-plain'])('routes quota, pool and cost reads with configured key %s', async (key) => {
-    const home = mkdtempSync(join(tmpdir(), 'talaria-usage-'))
-    try {
-      writeFileSync(join(home, 'config.yaml'), '# synthetic configuration\n')
-      writeEnvFile(join(home, '.env'), { [envVar]: key, ...Object.fromEntries(aliases.map((name) => [name, key.startsWith('op://') ? 'sk-lower-priority-alias' : null])) })
-      const sidecar = new FakeSidecar()
-      sidecar.respond('config.get', (p) => ({ path: join(p.profile_home, 'config.yaml'), exists: true, config: { model: { provider: 'anthropic' }, providers: { ollama: { base_url: 'http://ollama.test/v1', models: ['legacy-model'] }, ...(key.startsWith('op://') ? { [provider]: { api_key: 'sk-lower-priority-config' } } : {}) } } }))
-      let revision = 'account-a'
-      let liveIds = ['account-a-model']
-      sidecar.respond('usage.pool_providers', (p) => ({ providers: [], keys: p.key_envs?.[provider] ? { [provider]: { present: true, revision } } : {} }))
-      sidecar.respond('usage.pool', (p) => ({ entries: [], has_api_key: p.provider === provider }))
-      sidecar.respond('usage.balance', () => ({
-        status: 'ok', http_status: null, label: 'Synthetic',
-        quota: provider === 'openrouter' ? { usage: 3, limit: 100, limit_remaining: 97 } : null,
-        is_available: provider === 'deepseek' ? true : null,
-        balances: provider === 'deepseek' ? [{ currency: 'USD', total: 97, granted: null, topped_up: 97 }] : [],
-        windows: provider === 'opencode-go' || provider === 'commandcode' ? [{ key: 'rolling', used_percent: 3, reset_at: '2030-01-01T00:00:00Z', rate_limited: false, used: null, limit: null }] : [], credits_remaining: null,
-      }))
-      sidecar.respond('providers.model_ids', (p) => ({ provider: p.provider, model_ids: p.provider === provider ? liveIds : [] }))
-      const config = new AgentConfig({ sidecar: () => sidecar, env: {} })
-      let clock = 1_800_000_000
-      const catalog = new ProviderCatalog({ sidecar: () => sidecar, config, env: {}, now: () => clock, log: () => undefined, costBudget: () => null, isRootProfileHome: () => true })
-      expect(await catalog.quota(home, provider)).toMatchObject({ status: 'available' })
-      if (provider === 'openrouter') expect(await catalog.costHistory(home, 'openrouter', 30)).toMatchObject({ status: 'available' })
-      expect((await catalog.providers(home)).providers.find((p) => p.id === provider)).toMatchObject({ has_key: true, configured: true, is_oauth: false })
-      expect((await catalog.models(home)).groups.some((g) => g.provider_id === provider)).toBe(true)
-      const quotas = await catalog.quotas(home, 'synthetic')
-      expect((quotas.sources as Json[]).find((s) => s.provider_id === provider)).toMatchObject({ status: 'available' })
-      // TAL-2135: the card list's configured count; one day of OpenRouter usage has no delta yet, so no month's spend.
-      const configured = (await catalog.providers(home)).providers.filter((p) => p.configured === true).length
-      expect(quotas.summary).toMatchObject({ connected: configured, spend_month: null, spend_currency: null, default_provider_name: 'Anthropic' })
-      expect((await catalog.quotas(home, 'synthetic', { sourceId: 'qsrc_none' })).summary).toBeUndefined()
-      const calls = sidecar.calls.filter((c) => (c.method === 'usage.balance' || c.method === 'usage.pool') && (c.params as Json).provider === provider)
-      expect(calls.some((c) => c.method === 'usage.pool')).toBe(true)
-      const expected = key.startsWith('sk-') ? { api_key: key } : { env_vars: [envVar, ...aliases] }
-      for (const call of calls) {
-        expect(call.params).toMatchObject(expected)
-        expect(JSON.stringify(call.params)).not.toContain('op://')
-        if (!key.startsWith('sk-')) expect(call.params).not.toHaveProperty('api_key')
-      }
-      for (const matches of [true, false]) {
-        clock += 30
-        sidecar.respond('usage.pool', (p) => ({ has_api_key: p.provider === provider, entries: p.provider === provider ? [{ credential_id: 'work', label: 'Work', status: 'available', unavailable_reason: null, retry_after: null, matches_api_key: matches }] : [] }))
-        const sources = (await catalog.quotas(home, 'synthetic')).sources as Json[]
-        const providerSources = sources.filter((s) => s.provider_id === provider)
-        expect(providerSources).toHaveLength(matches ? 1 : 2)
-        expect(providerSources.every((s) => s.status === 'available')).toBe(true)
-      }
-      if (!key.startsWith('sk-')) {
-        revision = 'account-b'
-        liveIds = ['account-b-model']
-        await catalog.warmSessionModelRepair(home)
-        expect(catalog.sessionModelRepair(home, 'account-b-model', 'ollama')).toEqual(['account-b-model', provider])
-        expect(catalog.sessionModelRepair(home, 'account-a-model', 'ollama')).toBeNull()
-        revision = 'account-c'
-        liveIds = ['account-c-model']
-        await catalog.warmModelOptions(home)
-        expect(catalog.modelOptionFor(home, 'account-c-model', provider)).toBe(`@${provider}:account-c-model`)
-        revision = 'account-d'
-        liveIds = ['account-d-model']
-        expect(await catalog.liveModelIds(home, provider)).toEqual(['account-d-model'])
-        sidecar.respond('usage.pool_providers', () => { throw new Error('synthetic secret source unavailable') })
-        await catalog.warmSessionModelRepair(home)
-        expect(catalog.sessionModelRepair(home, 'account-d-model', 'ollama')).toBeNull()
-      }
-    } finally {
-      rmSync(home, { recursive: true, force: true })
+    const home = tempDir('talaria-usage-')
+    writeFileSync(join(home, 'config.yaml'), '# synthetic configuration\n')
+    writeEnvFile(join(home, '.env'), { [envVar]: key, ...Object.fromEntries(aliases.map((name) => [name, key.startsWith('op://') ? 'sk-lower-priority-alias' : null])) })
+    const sidecar = new FakeSidecar()
+    sidecar.respond('config.get', (p) => ({ path: join(p.profile_home, 'config.yaml'), exists: true, config: { model: { provider: 'anthropic' }, providers: { ollama: { base_url: 'http://ollama.test/v1', models: ['legacy-model'] }, ...(key.startsWith('op://') ? { [provider]: { api_key: 'sk-lower-priority-config' } } : {}) } } }))
+    let revision = 'account-a'
+    let liveIds = ['account-a-model']
+    sidecar.respond('usage.pool_providers', (p) => ({ providers: [], keys: p.key_envs?.[provider] ? { [provider]: { present: true, revision } } : {} }))
+    sidecar.respond('usage.pool', (p) => ({ entries: [], has_api_key: p.provider === provider }))
+    sidecar.respond('usage.balance', () => ({
+      status: 'ok', http_status: null, label: 'Synthetic',
+      quota: provider === 'openrouter' ? { usage: 3, limit: 100, limit_remaining: 97 } : null,
+      is_available: provider === 'deepseek' ? true : null,
+      balances: provider === 'deepseek' ? [{ currency: 'USD', total: 97, granted: null, topped_up: 97 }] : [],
+      windows: provider === 'opencode-go' || provider === 'commandcode' ? [{ key: 'rolling', used_percent: 3, reset_at: '2030-01-01T00:00:00Z', rate_limited: false, used: null, limit: null }] : [], credits_remaining: null,
+    }))
+    sidecar.respond('providers.model_ids', (p) => ({ provider: p.provider, model_ids: p.provider === provider ? liveIds : [] }))
+    const config = new AgentConfig({ sidecar: () => sidecar, env: {} })
+    let clock = 1_800_000_000
+    const catalog = new ProviderCatalog({ sidecar: () => sidecar, config, env: {}, now: () => clock, log: () => undefined, costBudget: () => null, isRootProfileHome: () => true })
+    expect(await catalog.quota(home, provider)).toMatchObject({ status: 'available' })
+    if (provider === 'openrouter') expect(await catalog.costHistory(home, 'openrouter', 30)).toMatchObject({ status: 'available' })
+    expect((await catalog.providers(home)).providers.find((p) => p.id === provider)).toMatchObject({ has_key: true, configured: true, is_oauth: false })
+    expect((await catalog.models(home)).groups.some((g) => g.provider_id === provider)).toBe(true)
+    const quotas = await catalog.quotas(home, 'synthetic')
+    expect((quotas.sources as Json[]).find((s) => s.provider_id === provider)).toMatchObject({ status: 'available' })
+    // TAL-2135: the card list's configured count; one day of OpenRouter usage has no delta yet, so no month's spend.
+    const configured = (await catalog.providers(home)).providers.filter((p) => p.configured === true).length
+    expect(quotas.summary).toMatchObject({ connected: configured, spend_month: null, spend_currency: null, default_provider_name: 'Anthropic' })
+    expect((await catalog.quotas(home, 'synthetic', { sourceId: 'qsrc_none' })).summary).toBeUndefined()
+    const calls = sidecar.calls.filter((c) => (c.method === 'usage.balance' || c.method === 'usage.pool') && (c.params as Json).provider === provider)
+    expect(calls.some((c) => c.method === 'usage.pool')).toBe(true)
+    const expected = key.startsWith('sk-') ? { api_key: key } : { env_vars: [envVar, ...aliases] }
+    for (const call of calls) {
+      expect(call.params).toMatchObject(expected)
+      expect(JSON.stringify(call.params)).not.toContain('op://')
+      if (!key.startsWith('sk-')) expect(call.params).not.toHaveProperty('api_key')
+    }
+    for (const matches of [true, false]) {
+      clock += 30
+      sidecar.respond('usage.pool', (p) => ({ has_api_key: p.provider === provider, entries: p.provider === provider ? [{ credential_id: 'work', label: 'Work', status: 'available', unavailable_reason: null, retry_after: null, matches_api_key: matches }] : [] }))
+      const sources = (await catalog.quotas(home, 'synthetic')).sources as Json[]
+      const providerSources = sources.filter((s) => s.provider_id === provider)
+      expect(providerSources).toHaveLength(matches ? 1 : 2)
+      expect(providerSources.every((s) => s.status === 'available')).toBe(true)
+    }
+    if (!key.startsWith('sk-')) {
+      revision = 'account-b'
+      liveIds = ['account-b-model']
+      await catalog.warmSessionModelRepair(home)
+      expect(catalog.sessionModelRepair(home, 'account-b-model', 'ollama')).toEqual(['account-b-model', provider])
+      expect(catalog.sessionModelRepair(home, 'account-a-model', 'ollama')).toBeNull()
+      revision = 'account-c'
+      liveIds = ['account-c-model']
+      await catalog.warmModelOptions(home)
+      expect(catalog.modelOptionFor(home, 'account-c-model', provider)).toBe(`@${provider}:account-c-model`)
+      revision = 'account-d'
+      liveIds = ['account-d-model']
+      expect(await catalog.liveModelIds(home, provider)).toEqual(['account-d-model'])
+      sidecar.respond('usage.pool_providers', () => { throw new Error('synthetic secret source unavailable') })
+      await catalog.warmSessionModelRepair(home)
+      expect(catalog.sessionModelRepair(home, 'account-d-model', 'ollama')).toBeNull()
     }
   })
 })
@@ -586,7 +578,7 @@ describe('pinned-list repair against a profile catalog (TAL-1132)', () => {
   let catalog: ProviderCatalog
   let config: Json
   beforeEach(() => {
-    home = mkdtempSync(join(tmpdir(), 'talaria-pinned-repair-'))
+    home = tempDir('talaria-pinned-repair-')
     writeFileSync(join(home, 'config.yaml'), '# synthetic config\n')
     config = { model: { provider: 'anthropic', default: 'claude-sonnet-4' }, custom_providers: [{ name: 'Lab', base_url: 'http://lab.invalid/v1', api_key: 'sk-lab-12345678', model: 'lab-b', models: ['lab-a', 'lab-b'] }] }
     sidecar = new FakeSidecar()
@@ -598,7 +590,6 @@ describe('pinned-list repair against a profile catalog (TAL-1132)', () => {
     sidecar.respond('providers.model_ids', (p) => ({ provider: p.provider, model_ids: [] }))
     catalog = new ProviderCatalog({ sidecar: () => sidecar, config: new AgentConfig({ sidecar: () => sidecar, env: {} }), env: {}, now: () => 1_800_000_000, log: () => undefined, costBudget: () => null, isRootProfileHome: () => true })
   })
-  afterEach(() => { rmSync(home, { recursive: true, force: true }) })
 
   it('keeps the pair while config.yaml changed since the catalog was built', async () => {
     await catalog.warmSessionModelRepair(home)
@@ -620,33 +611,29 @@ describe('pinned-list repair against a profile catalog (TAL-1132)', () => {
 
 describe('live model ids without a sidecar (TAL-542)', () => {
   it('never lets ids fetched under another source confirm a repair while the sidecar is down', async () => {
-    const home = mkdtempSync(join(tmpdir(), 'talaria-catalog-'))
-    try {
-      let sidecar: FakeSidecar | null = new FakeSidecar()
-      const config = { model: { provider: 'anthropic', default: 'claude-sonnet-4' }, providers: { ollama: { base_url: 'http://ollama.test/v1', models: ['llama3.2'] }, deepseek: { api_key: 'sk-deepseek-12345' } } }
-      sidecar.respond('config.get', (p) => ({ path: join(p.profile_home, 'config.yaml'), exists: true, config }))
-      sidecar.respond('providers.auth_status', (p) => ({ status: { logged_in: false, provider: p.provider ?? '' } }))
-      sidecar.respond('plugins.providers', () => ({ providers: [] }))
-      sidecar.respond('providers.model_ids', (p) => ({ provider: p.provider, model_ids: p.provider === 'deepseek' ? ['ds-old'] : [] }))
-      writeFileSync(join(home, 'config.yaml'), '# cfg\n')
-      const agentConfig = new AgentConfig({ sidecar: () => sidecar, env: {} })
-      const catalog = new ProviderCatalog({ sidecar: () => sidecar, config: agentConfig, env: {}, now: () => 1_800_000_000, log: () => undefined, costBudget: () => null, isRootProfileHome: () => true })
-      await catalog.warmSessionModelRepair(home)
-      expect(catalog.sessionModelRepair(home, 'ds-old', 'ollama')).toEqual(['ds-old', 'deepseek'])
-      // The credential changes in .env while the sidecar is down: the cached ids belong to the old one.
-      writeFileSync(join(home, '.env'), 'DEEPSEEK_API_KEY=sk-deepseek-67890\n')
-      sidecar = null
-      await catalog.warmSessionModelRepair(home)
-      expect(catalog.sessionModelRepair(home, 'ds-old', 'ollama')).toBeNull()
-    } finally {
-      rmSync(home, { recursive: true, force: true })
-    }
+    const home = tempDir('talaria-catalog-')
+    let sidecar: FakeSidecar | null = new FakeSidecar()
+    const config = { model: { provider: 'anthropic', default: 'claude-sonnet-4' }, providers: { ollama: { base_url: 'http://ollama.test/v1', models: ['llama3.2'] }, deepseek: { api_key: 'sk-deepseek-12345' } } }
+    sidecar.respond('config.get', (p) => ({ path: join(p.profile_home, 'config.yaml'), exists: true, config }))
+    sidecar.respond('providers.auth_status', (p) => ({ status: { logged_in: false, provider: p.provider ?? '' } }))
+    sidecar.respond('plugins.providers', () => ({ providers: [] }))
+    sidecar.respond('providers.model_ids', (p) => ({ provider: p.provider, model_ids: p.provider === 'deepseek' ? ['ds-old'] : [] }))
+    writeFileSync(join(home, 'config.yaml'), '# cfg\n')
+    const agentConfig = new AgentConfig({ sidecar: () => sidecar, env: {} })
+    const catalog = new ProviderCatalog({ sidecar: () => sidecar, config: agentConfig, env: {}, now: () => 1_800_000_000, log: () => undefined, costBudget: () => null, isRootProfileHome: () => true })
+    await catalog.warmSessionModelRepair(home)
+    expect(catalog.sessionModelRepair(home, 'ds-old', 'ollama')).toEqual(['ds-old', 'deepseek'])
+    // The credential changes in .env while the sidecar is down: the cached ids belong to the old one.
+    writeFileSync(join(home, '.env'), 'DEEPSEEK_API_KEY=sk-deepseek-67890\n')
+    sidecar = null
+    await catalog.warmSessionModelRepair(home)
+    expect(catalog.sessionModelRepair(home, 'ds-old', 'ollama')).toBeNull()
   })
 })
 
 describe('curated and fallback model lists (TAL-799)', () => {
   const setup = (config: Json, modelIds: (provider: string) => { model_ids: string[]; fallback?: boolean }) => {
-    const home = mkdtempSync(join(tmpdir(), 'talaria-catalog-'))
+    const home = tempDir('talaria-catalog-')
     let clock = 1_800_000_000
     const sidecar = new FakeSidecar()
     sidecar.respond('config.get', (p) => ({ path: join(p.profile_home, 'config.yaml'), exists: true, config }))
@@ -668,19 +655,17 @@ describe('curated and fallback model lists (TAL-799)', () => {
         'custom:mirror': { api: 'https://mirror.test/v1', api_key: 'sk-synthetic-mirror', models: ['vendor/shared', 'vendor/new'] },
       },
     }, (provider) => ({ model_ids: provider === 'openrouter' ? live : [] }))
-    try {
-      const before = await catalog.settingsModelPicker(home, 'default', {})
-      expect(before.default_option_id).toBe('@openrouter:vendor/shared')
-      live = ['vendor/shared', 'vendor/new']
-      await catalog.liveModelIds(home, 'openrouter', { force: true })
-      const after = await catalog.settingsModelPicker(home, 'default', { live: 'true' })
-      const active = after.groups.find((group) => group.provider_id === 'openrouter')!
-      expect(active.models.find((model) => model.bare_id === 'vendor/shared')?.id, 'A live refresh must retain the selected catalog option ID').toBe(before.default_option_id)
-      expect(after.default_option_id).toBe(before.default_option_id)
-      expect(active.models.find((model) => model.bare_id === 'vendor/new')?.id).toBe('@openrouter:vendor/new')
-      const ids = after.groups.flatMap((group) => group.models.map((model) => model.id))
-      expect(new Set(ids).size).toBe(ids.length)
-    } finally { rmSync(home, { recursive: true, force: true }) }
+    const before = await catalog.settingsModelPicker(home, 'default', {})
+    expect(before.default_option_id).toBe('@openrouter:vendor/shared')
+    live = ['vendor/shared', 'vendor/new']
+    await catalog.liveModelIds(home, 'openrouter', { force: true })
+    const after = await catalog.settingsModelPicker(home, 'default', { live: 'true' })
+    const active = after.groups.find((group) => group.provider_id === 'openrouter')!
+    expect(active.models.find((model) => model.bare_id === 'vendor/shared')?.id, 'A live refresh must retain the selected catalog option ID').toBe(before.default_option_id)
+    expect(after.default_option_id).toBe(before.default_option_id)
+    expect(active.models.find((model) => model.bare_id === 'vendor/new')?.id).toBe('@openrouter:vendor/new')
+    const ids = after.groups.flatMap((group) => group.models.map((model) => model.id))
+    expect(new Set(ids).size).toBe(ids.length)
   })
 
   it('lists the Agent\'s curated ids for a provider without credentials, and never repairs onto them', async () => {
@@ -688,14 +673,10 @@ describe('curated and fallback model lists (TAL-799)', () => {
       { model: { provider: 'anthropic', default: 'claude-fable-5.1' }, providers: { ollama: { base_url: 'http://ollama.test/v1', models: ['llama3.2'] } } },
       (provider) => (provider === 'anthropic' ? { model_ids: ['claude-fable-5.1', 'claude-opus-5-5'], fallback: true } : { model_ids: [] }),
     )
-    try {
-      const groups = (await catalog.models(home)).groups
-      expect(groups.find((g) => g.provider_id === 'anthropic')?.models.map((m) => m.id)).toEqual(['claude-fable-5.1', 'claude-opus-5-5'])
-      await catalog.warmSessionModelRepair(home)
-      expect(catalog.sessionModelRepair(home, 'claude-opus-5-5', 'ollama')).toBeNull()
-    } finally {
-      rmSync(home, { recursive: true, force: true })
-    }
+    const groups = (await catalog.models(home)).groups
+    expect(groups.find((g) => g.provider_id === 'anthropic')?.models.map((m) => m.id)).toEqual(['claude-fable-5.1', 'claude-opus-5-5'])
+    await catalog.warmSessionModelRepair(home)
+    expect(catalog.sessionModelRepair(home, 'claude-opus-5-5', 'ollama')).toBeNull()
   })
 
   it('keeps an Agent fallback list unconfirmed and looks the catalog up again after the short TTL', async () => {
@@ -704,26 +685,22 @@ describe('curated and fallback model lists (TAL-799)', () => {
       { model: { provider: 'anthropic', default: 'claude-sonnet-4' }, providers: { ollama: { base_url: 'http://ollama.test/v1', models: ['llama3.2'] }, deepseek: { api_key: 'sk-deepseek-12345' } } },
       (provider) => (provider === 'deepseek' ? { model_ids: ['ds-curated'], fallback } : { model_ids: [] }),
     )
-    try {
-      await catalog.warmSessionModelRepair(home)
-      expect(catalog.sessionModelRepair(home, 'ds-curated', 'ollama')).toBeNull()
-      expect(await catalog.liveModels(home, 'deepseek')).toMatchObject({ source: 'fallback', count: 1 })
-      const first = lookups('deepseek')
-      // Within the short TTL a rebuilt catalog reuses the fallback answer and still does not trust it.
-      tick(31)
-      await catalog.warmSessionModelRepair(home)
-      expect(lookups('deepseek')).toBe(first)
-      expect(catalog.sessionModelRepair(home, 'ds-curated', 'ollama')).toBeNull()
-      // Past it, the next build asks again; a live answer confirms the group.
-      fallback = false
-      tick(31)
-      await catalog.warmSessionModelRepair(home)
-      expect(lookups('deepseek')).toBe(first + 1)
-      expect(catalog.sessionModelRepair(home, 'ds-curated', 'ollama')).toEqual(['ds-curated', 'deepseek'])
-      expect(await catalog.liveModels(home, 'deepseek')).toMatchObject({ source: 'live', count: 1 })
-    } finally {
-      rmSync(home, { recursive: true, force: true })
-    }
+    await catalog.warmSessionModelRepair(home)
+    expect(catalog.sessionModelRepair(home, 'ds-curated', 'ollama')).toBeNull()
+    expect(await catalog.liveModels(home, 'deepseek')).toMatchObject({ source: 'fallback', count: 1 })
+    const first = lookups('deepseek')
+    // Within the short TTL a rebuilt catalog reuses the fallback answer and still does not trust it.
+    tick(31)
+    await catalog.warmSessionModelRepair(home)
+    expect(lookups('deepseek')).toBe(first)
+    expect(catalog.sessionModelRepair(home, 'ds-curated', 'ollama')).toBeNull()
+    // Past it, the next build asks again; a live answer confirms the group.
+    fallback = false
+    tick(31)
+    await catalog.warmSessionModelRepair(home)
+    expect(lookups('deepseek')).toBe(first + 1)
+    expect(catalog.sessionModelRepair(home, 'ds-curated', 'ollama')).toEqual(['ds-curated', 'deepseek'])
+    expect(await catalog.liveModels(home, 'deepseek')).toMatchObject({ source: 'live', count: 1 })
   })
 
   // TAL-981: setup cards for providers without credentials follow the picker, not the frozen tables.
@@ -731,19 +708,15 @@ describe('curated and fallback model lists (TAL-799)', () => {
 
   it('lists the Agent\'s curated ids on an unkeyed provider card, keeping the static table without a sidecar', async () => {
     const { home, catalog } = setup(unkeyed, (provider) => (provider === 'anthropic' ? { model_ids: ['claude-fable-5.1', 'claude-opus-5-5', 'claude-haiku-5-5'], fallback: true } : { model_ids: [] }))
-    try {
-      const card = (await catalog.providers(home)).providers.find((p) => p.id === 'anthropic')!
-      expect(card).toMatchObject({ has_key: false, configured: false, models_total: 3 })
-      expect((card.models as Entry[]).map((m) => m.id)).toEqual(['claude-fable-5.1', 'claude-opus-5-5', 'claude-haiku-5-5'])
-      const sidecar = new FakeSidecar()
-      sidecar.respond('config.get', (p) => ({ path: join(p.profile_home, 'config.yaml'), exists: true, config: unkeyed }))
-      const offline = new ProviderCatalog({ sidecar: () => null, config: new AgentConfig({ sidecar: () => sidecar, env: {} }), env: {}, now: () => 1_800_000_000, log: () => undefined, costBudget: () => null, isRootProfileHome: () => true })
-      const fallback = (await offline.providers(home)).providers.find((p) => p.id === 'anthropic')!
-      expect((fallback.models as Entry[]).map((m) => m.id)).toEqual(PROVIDER_MODELS.anthropic!.map((m) => m.id))
-      expect(fallback.models_total).toBe(PROVIDER_MODELS.anthropic!.length)
-    } finally {
-      rmSync(home, { recursive: true, force: true })
-    }
+    const card = (await catalog.providers(home)).providers.find((p) => p.id === 'anthropic')!
+    expect(card).toMatchObject({ has_key: false, configured: false, models_total: 3 })
+    expect((card.models as Entry[]).map((m) => m.id)).toEqual(['claude-fable-5.1', 'claude-opus-5-5', 'claude-haiku-5-5'])
+    const sidecar = new FakeSidecar()
+    sidecar.respond('config.get', (p) => ({ path: join(p.profile_home, 'config.yaml'), exists: true, config: unkeyed }))
+    const offline = new ProviderCatalog({ sidecar: () => null, config: new AgentConfig({ sidecar: () => sidecar, env: {} }), env: {}, now: () => 1_800_000_000, log: () => undefined, costBudget: () => null, isRootProfileHome: () => true })
+    const fallback = (await offline.providers(home)).providers.find((p) => p.id === 'anthropic')!
+    expect((fallback.models as Entry[]).map((m) => m.id)).toEqual(PROVIDER_MODELS.anthropic!.map((m) => m.id))
+    expect(fallback.models_total).toBe(PROVIDER_MODELS.anthropic!.length)
   })
 
   it('starts every unconfigured card\'s lookup before any answers', async () => {
@@ -764,49 +737,41 @@ describe('curated and fallback model lists (TAL-799)', () => {
     const held = new Promise<void>((resolve) => { release = resolve })
     let started = 0
     const { home, catalog, sidecar } = setup(unkeyed, () => ({ model_ids: [] }))
+    sidecar.respond('providers.model_ids', async (p) => { started += 1; await held; return { provider: p.provider, model_ids: [] } })
+    const cards = catalog.providers(home)
     try {
-      sidecar.respond('providers.model_ids', async (p) => { started += 1; await held; return { provider: p.provider, model_ids: [] } })
-      const cards = catalog.providers(home)
-      try {
-        await vi.waitFor(() => { expect(started).toBe(expected) })
-      } finally { release() }
-      await cards
-    } finally {
-      rmSync(home, { recursive: true, force: true })
-    }
+      await vi.waitFor(() => { expect(started).toBe(expected) })
+    } finally { release() }
+    await cards
   })
 })
 
 describe('keyless self-hosted providers (TAL-570)', () => {
   it('count an endpoint as configured, list its live models, and refresh them', async () => {
-    const home = mkdtempSync(join(tmpdir(), 'talaria-catalog-'))
-    try {
-      let ids = ['qwen3', 'llama3.2']
-      const sidecar = new FakeSidecar()
-      const config = { model: { provider: 'lmstudio', default: 'qwen3', base_url: 'http://gpu-box:1234/v1' }, providers: { lmstudio: { base_url: 'http://gpu-box:1234/v1' } } }
-      sidecar.respond('config.get', (p) => ({ path: join(p.profile_home, 'config.yaml'), exists: true, config }))
-      sidecar.respond('providers.auth_status', (p) => ({ status: { logged_in: false, provider: p.provider ?? '' } }))
-      sidecar.respond('plugins.providers', () => ({ providers: [] }))
-      sidecar.respond('providers.model_ids', (p) => ({ provider: p.provider, model_ids: p.provider === 'lmstudio' ? ids : [] }))
-      writeFileSync(join(home, 'config.yaml'), '# cfg\n')
-      const catalog = new ProviderCatalog({ sidecar: () => sidecar, config: new AgentConfig({ sidecar: () => sidecar, env: {} }), env: {}, now: () => 1_800_000_000, log: () => undefined, costBudget: () => null, isRootProfileHome: () => true })
-      const row = async (id: string) => (await catalog.providers(home)).providers.find((p) => p.id === id)!
-      expect(await row('lmstudio')).toMatchObject({ has_key: false, configured: true, models_total: 2 })
-      // Ollama has no endpoint configured here, so it stays unconfigured.
-      expect(await row('ollama')).toMatchObject({ has_key: false, configured: false })
-      expect((await catalog.models(home)).groups.find((g) => g.provider_id === 'lmstudio')?.models.map((m) => m.id)).toEqual(expect.arrayContaining(['qwen3', 'llama3.2']))
-      ids = ['qwen3', 'llama3.2', 'gemma3']
-      catalog.invalidate(home, 'lmstudio')
-      expect(await row('lmstudio')).toMatchObject({ models_total: 3 })
-    } finally {
-      rmSync(home, { recursive: true, force: true })
-    }
+    const home = tempDir('talaria-catalog-')
+    let ids = ['qwen3', 'llama3.2']
+    const sidecar = new FakeSidecar()
+    const config = { model: { provider: 'lmstudio', default: 'qwen3', base_url: 'http://gpu-box:1234/v1' }, providers: { lmstudio: { base_url: 'http://gpu-box:1234/v1' } } }
+    sidecar.respond('config.get', (p) => ({ path: join(p.profile_home, 'config.yaml'), exists: true, config }))
+    sidecar.respond('providers.auth_status', (p) => ({ status: { logged_in: false, provider: p.provider ?? '' } }))
+    sidecar.respond('plugins.providers', () => ({ providers: [] }))
+    sidecar.respond('providers.model_ids', (p) => ({ provider: p.provider, model_ids: p.provider === 'lmstudio' ? ids : [] }))
+    writeFileSync(join(home, 'config.yaml'), '# cfg\n')
+    const catalog = new ProviderCatalog({ sidecar: () => sidecar, config: new AgentConfig({ sidecar: () => sidecar, env: {} }), env: {}, now: () => 1_800_000_000, log: () => undefined, costBudget: () => null, isRootProfileHome: () => true })
+    const row = async (id: string) => (await catalog.providers(home)).providers.find((p) => p.id === id)!
+    expect(await row('lmstudio')).toMatchObject({ has_key: false, configured: true, models_total: 2 })
+    // Ollama has no endpoint configured here, so it stays unconfigured.
+    expect(await row('ollama')).toMatchObject({ has_key: false, configured: false })
+    expect((await catalog.models(home)).groups.find((g) => g.provider_id === 'lmstudio')?.models.map((m) => m.id)).toEqual(expect.arrayContaining(['qwen3', 'llama3.2']))
+    ids = ['qwen3', 'llama3.2', 'gemma3']
+    catalog.invalidate(home, 'lmstudio')
+    expect(await row('lmstudio')).toMatchObject({ models_total: 3 })
   })
 })
 
 describe('model_catalog.excluded_providers (TAL-911)', () => {
   const pickerFor = async (modelCatalog: unknown, model: Json = { provider: 'gemini', default: 'gemini-2.5-flash' }) => {
-    const home = mkdtempSync(join(tmpdir(), 'talaria-catalog-'))
+    const home = tempDir('talaria-catalog-')
     const sidecar = new FakeSidecar()
     const config = {
       model,
@@ -819,14 +784,10 @@ describe('model_catalog.excluded_providers (TAL-911)', () => {
     sidecar.respond('providers.model_ids', (p) => ({ provider: p.provider, model_ids: [], fallback: true }))
     writeFileSync(join(home, 'config.yaml'), '# cfg\n')
     const catalog = new ProviderCatalog({ sidecar: () => sidecar, config: new AgentConfig({ sidecar: () => sidecar, env: {} }), env: {}, now: () => 1_800_000_000, log: () => undefined, costBudget: () => null, isRootProfileHome: () => true })
-    try {
-      const built = await catalog.models(home)
-      const groups = built.groups.map((g) => g.provider_id)
-      const entries = built.groups.flatMap((g) => g.models)
-      return { groups, entries, geminiOption: catalog.modelOptionFor(home, 'gemini-2.5-flash', 'gemini'), anthropicOption: catalog.modelOptionFor(home, 'claude-sonnet-4.6', 'anthropic') }
-    } finally {
-      rmSync(home, { recursive: true, force: true })
-    }
+    const built = await catalog.models(home)
+    const groups = built.groups.map((g) => g.provider_id)
+    const entries = built.groups.flatMap((g) => g.models)
+    return { groups, entries, geminiOption: catalog.modelOptionFor(home, 'gemini-2.5-flash', 'gemini'), anthropicOption: catalog.modelOptionFor(home, 'claude-sonnet-4.6', 'anthropic') }
   }
 
   it('drops excluded providers from the picker case-insensitively, the active one included', async () => {
@@ -860,44 +821,40 @@ describe('model_catalog.excluded_providers (TAL-911)', () => {
 
 describe('live model ids after an Agent account switch (TAL-542)', () => {
   it('re-reads live ids when the Agent\'s sign-in store changes', async () => {
-    const home = mkdtempSync(join(tmpdir(), 'talaria-catalog-'))
-    try {
-      let clock = 1_800_000_000
-      let ids = ['cp-a']
-      const sidecar = new FakeSidecar()
-      const config = { model: { provider: 'anthropic', default: 'claude-sonnet-4' }, providers: { ollama: { base_url: 'http://ollama.test/v1', models: ['llama3.2'] } } }
-      sidecar.respond('config.get', (p) => ({ path: join(p.profile_home, 'config.yaml'), exists: true, config }))
-      sidecar.respond('providers.auth_status', (p) => ({ status: { logged_in: p.provider === 'xai-oauth', provider: p.provider ?? '' } }))
-      sidecar.respond('plugins.providers', () => ({ providers: [] }))
-      sidecar.respond('providers.model_ids', (p) => ({ provider: p.provider, model_ids: p.provider === 'xai-oauth' ? ids : [] }))
-      writeFileSync(join(home, 'config.yaml'), '# cfg\n')
-      writeFileSync(join(home, 'auth.json'), '{"account":"a"}\n')
-      const catalog = new ProviderCatalog({ sidecar: () => sidecar, config: new AgentConfig({ sidecar: () => sidecar, env: {} }), env: {}, now: () => clock, log: () => undefined, costBudget: () => null, isRootProfileHome: () => true })
-      await catalog.warmSessionModelRepair(home)
-      expect(catalog.sessionModelRepair(home, 'cp-a', 'ollama')).toEqual(['cp-a', 'xai-oauth'])
-      // `hermes` switches the xAI account: only auth.json changes, and the new account lists other models.
-      ids = ['cp-b']
-      writeFileSync(join(home, 'auth.json'), '{"account":"bb"}\n')
-      clock += 1
-      await catalog.warmSessionModelRepair(home)
-      expect(catalog.sessionModelRepair(home, 'cp-a', 'ollama')).toBeNull()
-      expect(catalog.sessionModelRepair(home, 'cp-b', 'ollama')).toEqual(['cp-b', 'xai-oauth'])
-      // A sign-in change while the catalog is being built makes that build stale; the warm-up rebuilds it.
-      let edits = 0
-      sidecar.respond('plugins.providers', () => { if (edits++ === 0) { ids = ['cp-c']; writeFileSync(join(home, 'auth.json'), '{"account":"ccc"}\n') } return { providers: [] } })
-      clock += 1
-      writeFileSync(join(home, '.env'), 'TRIGGER_REBUILD=1\n')
-      await catalog.warmSessionModelRepair(home)
-      expect(catalog.sessionModelRepair(home, 'cp-c', 'ollama')).toEqual(['cp-c', 'xai-oauth'])
-    } finally {
-      rmSync(home, { recursive: true, force: true })
-    }
+    const home = tempDir('talaria-catalog-')
+    let clock = 1_800_000_000
+    let ids = ['cp-a']
+    const sidecar = new FakeSidecar()
+    const config = { model: { provider: 'anthropic', default: 'claude-sonnet-4' }, providers: { ollama: { base_url: 'http://ollama.test/v1', models: ['llama3.2'] } } }
+    sidecar.respond('config.get', (p) => ({ path: join(p.profile_home, 'config.yaml'), exists: true, config }))
+    sidecar.respond('providers.auth_status', (p) => ({ status: { logged_in: p.provider === 'xai-oauth', provider: p.provider ?? '' } }))
+    sidecar.respond('plugins.providers', () => ({ providers: [] }))
+    sidecar.respond('providers.model_ids', (p) => ({ provider: p.provider, model_ids: p.provider === 'xai-oauth' ? ids : [] }))
+    writeFileSync(join(home, 'config.yaml'), '# cfg\n')
+    writeFileSync(join(home, 'auth.json'), '{"account":"a"}\n')
+    const catalog = new ProviderCatalog({ sidecar: () => sidecar, config: new AgentConfig({ sidecar: () => sidecar, env: {} }), env: {}, now: () => clock, log: () => undefined, costBudget: () => null, isRootProfileHome: () => true })
+    await catalog.warmSessionModelRepair(home)
+    expect(catalog.sessionModelRepair(home, 'cp-a', 'ollama')).toEqual(['cp-a', 'xai-oauth'])
+    // `hermes` switches the xAI account: only auth.json changes, and the new account lists other models.
+    ids = ['cp-b']
+    writeFileSync(join(home, 'auth.json'), '{"account":"bb"}\n')
+    clock += 1
+    await catalog.warmSessionModelRepair(home)
+    expect(catalog.sessionModelRepair(home, 'cp-a', 'ollama')).toBeNull()
+    expect(catalog.sessionModelRepair(home, 'cp-b', 'ollama')).toEqual(['cp-b', 'xai-oauth'])
+    // A sign-in change while the catalog is being built makes that build stale; the warm-up rebuilds it.
+    let edits = 0
+    sidecar.respond('plugins.providers', () => { if (edits++ === 0) { ids = ['cp-c']; writeFileSync(join(home, 'auth.json'), '{"account":"ccc"}\n') } return { providers: [] } })
+    clock += 1
+    writeFileSync(join(home, '.env'), 'TRIGGER_REBUILD=1\n')
+    await catalog.warmSessionModelRepair(home)
+    expect(catalog.sessionModelRepair(home, 'cp-c', 'ollama')).toEqual(['cp-c', 'xai-oauth'])
   })
 })
 
 describe('long provider model lists (TAL-1864)', () => {
   it('lists every model in catalog order with no overflow split or count label, and the live list keeps them all', async () => {
-    const home = mkdtempSync(join(tmpdir(), 'talaria-catalog-'))
+    const home = tempDir('talaria-catalog-')
     const sidecar = new FakeSidecar()
     const ids = Array.from({ length: 40 }, (_, i) => `vendor/model-${String(i + 1).padStart(2, '0')}`)
     const config = { model: { provider: 'openrouter', default: 'vendor/model-30' }, providers: { openrouter: { api_key: 'sk-or-12345678' }, nous: { api_key: 'nous-12345678' } } }
@@ -907,25 +864,21 @@ describe('long provider model lists (TAL-1864)', () => {
     sidecar.respond('providers.model_ids', (p) => ({ provider: p.provider, model_ids: p.provider === 'openrouter' || p.provider === 'nous' ? ids : [] }))
     writeFileSync(join(home, 'config.yaml'), '# cfg\n')
     const catalog = new ProviderCatalog({ sidecar: () => sidecar, config: new AgentConfig({ sidecar: () => sidecar, env: {} }), env: {}, now: () => 1_800_000_000, log: () => undefined, costBudget: () => null, isRootProfileHome: () => true })
-    try {
-      const built = await catalog.models(home)
-      for (const pid of ['openrouter', 'nous']) {
-        const group = built.groups.find((g) => g.provider_id === pid)!
-        expect(group.models.map((m) => m.bare_id)).toEqual(ids)
-        expect(group).not.toHaveProperty('extra_models')
-        expect(group.provider).not.toMatch(/\d+ of \d+/)
-      }
-      const live = await catalog.liveModels(home, 'openrouter')
-      expect((live.models as ModelEntry[]).map((m) => m.bare_id)).toEqual(ids)
-    } finally {
-      rmSync(home, { recursive: true, force: true })
+    const built = await catalog.models(home)
+    for (const pid of ['openrouter', 'nous']) {
+      const group = built.groups.find((g) => g.provider_id === pid)!
+      expect(group.models.map((m) => m.bare_id)).toEqual(ids)
+      expect(group).not.toHaveProperty('extra_models')
+      expect(group.provider).not.toMatch(/\d+ of \d+/)
     }
+    const live = await catalog.liveModels(home, 'openrouter')
+    expect((live.models as ModelEntry[]).map((m) => m.bare_id)).toEqual(ids)
   })
 })
 
 describe('natural model order (TAL-1130)', () => {
   it('sorts whole custom groups by bare id in natural order on every response and keeps built-in order', async () => {
-    const home = mkdtempSync(join(tmpdir(), 'talaria-catalog-'))
+    const home = tempDir('talaria-catalog-')
     const sidecar = new FakeSidecar()
     // Insertion order a gateway returns; a namespace stays part of the id, and a twin routed to another group keeps its route.
     const gateway = ['model-10', 'Model-2', 'model-1', 'acme/zeta', 'model-01', 'model-٣', '@custom:other:model-1']
@@ -951,20 +904,16 @@ describe('natural model order (TAL-1130)', () => {
       { id: '@custom:gateway:model-10', bare_id: 'model-10', provider_id: 'custom:gateway' },
     ]
     const route = (entries: ModelEntry[]) => entries.map(({ id, bare_id, provider_id }) => ({ id, bare_id, provider_id }))
-    try {
-      const built = await catalog.models(home)
-      const group = (pid: string): ModelEntry[] => built.groups.find((g) => g.provider_id === pid)!.models
-      expect(route(group('custom:gateway'))).toEqual(sorted)
-      expect(group('anthropic').map((m) => m.id)).toEqual(['claude-z', 'claude-10', 'claude-2'])
-      expect(group('deepseek').map((m) => m.bare_id)).toEqual(['ds-10', 'ds-2'])
-      const card = (await catalog.providers(home)).providers.find((p) => p.id === 'custom:gateway')!
-      expect((card.models as ModelEntry[]).map((m) => m.bare_id)).toEqual(sorted.map((m) => m.bare_id))
-      const live = await catalog.liveModels(home, 'custom:gateway')
-      expect(route(live.models as ModelEntry[]).map((m) => m.bare_id)).toEqual(sorted.map((m) => m.bare_id))
-      expect(((await catalog.liveModels(home, 'deepseek')).models as ModelEntry[]).map((m) => m.bare_id)).toEqual(['ds-10', 'ds-2'])
-    } finally {
-      rmSync(home, { recursive: true, force: true })
-    }
+    const built = await catalog.models(home)
+    const group = (pid: string): ModelEntry[] => built.groups.find((g) => g.provider_id === pid)!.models
+    expect(route(group('custom:gateway'))).toEqual(sorted)
+    expect(group('anthropic').map((m) => m.id)).toEqual(['claude-z', 'claude-10', 'claude-2'])
+    expect(group('deepseek').map((m) => m.bare_id)).toEqual(['ds-10', 'ds-2'])
+    const card = (await catalog.providers(home)).providers.find((p) => p.id === 'custom:gateway')!
+    expect((card.models as ModelEntry[]).map((m) => m.bare_id)).toEqual(sorted.map((m) => m.bare_id))
+    const live = await catalog.liveModels(home, 'custom:gateway')
+    expect(route(live.models as ModelEntry[]).map((m) => m.bare_id)).toEqual(sorted.map((m) => m.bare_id))
+    expect(((await catalog.liveModels(home, 'deepseek')).models as ModelEntry[]).map((m) => m.bare_id)).toEqual(['ds-10', 'ds-2'])
   })
 })
 
@@ -1089,59 +1038,55 @@ describe('OpenCode Go key refusals (TAL-2188)', () => {
   const ok = { status: 'ok' as const, http_status: null, label: null, quota: null, is_available: null, balances: [], windows: [{ key: 'rolling' as const, used_percent: 3, reset_at: '2030-01-01T00:00:00Z', rate_limited: false }] }
 
   it('names an expired key through the available pool account that holds it, keeps it on stale and targeted reads, and recovers on a replacement', async () => {
-    const home = mkdtempSync(join(tmpdir(), 'talaria-expired-key-'))
-    try {
-      writeFileSync(join(home, 'config.yaml'), '# synthetic configuration\n')
-      writeEnvFile(join(home, '.env'), { OPENCODE_GO_API_KEY: 'sk-synthetic-expired' })
-      let balance: Json = ok
-      let poolDown = false
-      const sidecar = new FakeSidecar()
-      sidecar.respond('config.get', (p) => ({ path: join(p.profile_home, 'config.yaml'), exists: true, config: { model: { provider: 'opencode-go' } } }))
-      sidecar.respond('usage.pool_providers', () => ({ providers: ['opencode-go'], keys: {} }))
-      sidecar.respond('usage.pool', (p) => {
-        if (poolDown) throw new Error('synthetic pool outage')
-        return { has_api_key: true, entries: p.provider === 'opencode-go' ? [{ credential_id: 'work', label: 'Work', status: 'available', unavailable_reason: null, retry_after: null, matches_api_key: true }] : [] }
-      })
-      sidecar.respond('usage.balance', () => balance as never)
-      sidecar.respond('providers.model_ids', (p) => ({ provider: p.provider, model_ids: [] }))
-      let clock = 1_800_000_000
-      const catalog = new ProviderCatalog({ sidecar: () => sidecar, config: new AgentConfig({ sidecar: () => sidecar, env: {} }), env: {}, now: () => clock, log: () => undefined, costBudget: () => null, isRootProfileHome: () => true })
-      const rows = async (opts: { sourceId?: string; refresh?: boolean } = {}) => ((await catalog.quotas(home, 'synthetic', { refresh: true, ...opts })).sources as Json[]).filter((s) => s.provider_id === 'opencode-go')
-      const [confirmed] = await rows()
-      expect(confirmed).toMatchObject({ account_label: 'Work', status: 'available' })
-      const id = confirmed!.source_id as string
+    const home = tempDir('talaria-expired-key-')
+    writeFileSync(join(home, 'config.yaml'), '# synthetic configuration\n')
+    writeEnvFile(join(home, '.env'), { OPENCODE_GO_API_KEY: 'sk-synthetic-expired' })
+    let balance: Json = ok
+    let poolDown = false
+    const sidecar = new FakeSidecar()
+    sidecar.respond('config.get', (p) => ({ path: join(p.profile_home, 'config.yaml'), exists: true, config: { model: { provider: 'opencode-go' } } }))
+    sidecar.respond('usage.pool_providers', () => ({ providers: ['opencode-go'], keys: {} }))
+    sidecar.respond('usage.pool', (p) => {
+      if (poolDown) throw new Error('synthetic pool outage')
+      return { has_api_key: true, entries: p.provider === 'opencode-go' ? [{ credential_id: 'work', label: 'Work', status: 'available', unavailable_reason: null, retry_after: null, matches_api_key: true }] : [] }
+    })
+    sidecar.respond('usage.balance', () => balance as never)
+    sidecar.respond('providers.model_ids', (p) => ({ provider: p.provider, model_ids: [] }))
+    let clock = 1_800_000_000
+    const catalog = new ProviderCatalog({ sidecar: () => sidecar, config: new AgentConfig({ sidecar: () => sidecar, env: {} }), env: {}, now: () => clock, log: () => undefined, costBudget: () => null, isRootProfileHome: () => true })
+    const rows = async (opts: { sourceId?: string; refresh?: boolean } = {}) => ((await catalog.quotas(home, 'synthetic', { refresh: true, ...opts })).sources as Json[]).filter((s) => s.provider_id === 'opencode-go')
+    const [confirmed] = await rows()
+    expect(confirmed).toMatchObject({ account_label: 'Work', status: 'available' })
+    const id = confirmed!.source_id as string
 
-      balance = refusal(401, 'api_key_expired')
-      clock += 100
-      expect(await catalog.quota(home, 'opencode-go')).toMatchObject({ ok: false, status: 'invalid_key', message: expired })
-      const refused = { source_id: id, status: 'invalid_key', status_message: expired, display_level: 'unavailable' }
-      expect(await rows()).toEqual([expect.objectContaining(refused)])
-      expect(await rows({ sourceId: id })).toEqual([expect.objectContaining(refused)])
-      // An unconfirmed pool keeps the source and its actionable reason, never the generic stale caption.
-      poolDown = true
-      clock += 100
-      expect(await rows()).toEqual([expect.objectContaining(refused)])
-      expect(await rows({ sourceId: id })).toEqual([expect.objectContaining(refused)])
-      expect((await catalog.cachedQuotaSources(home, 'synthetic'))?.filter((s) => s.provider_id === 'opencode-go')).toEqual([expect.objectContaining(refused)])
+    balance = refusal(401, 'api_key_expired')
+    clock += 100
+    expect(await catalog.quota(home, 'opencode-go')).toMatchObject({ ok: false, status: 'invalid_key', message: expired })
+    const refused = { source_id: id, status: 'invalid_key', status_message: expired, display_level: 'unavailable' }
+    expect(await rows()).toEqual([expect.objectContaining(refused)])
+    expect(await rows({ sourceId: id })).toEqual([expect.objectContaining(refused)])
+    // An unconfirmed pool keeps the source and its actionable reason, never the generic stale caption.
+    poolDown = true
+    clock += 100
+    expect(await rows()).toEqual([expect.objectContaining(refused)])
+    expect(await rows({ sourceId: id })).toEqual([expect.objectContaining(refused)])
+    expect((await catalog.cachedQuotaSources(home, 'synthetic'))?.filter((s) => s.provider_id === 'opencode-go')).toEqual([expect.objectContaining(refused)])
 
-      poolDown = false
-      for (const [read, status, message] of [
-        [refusal(401), 'invalid_key', 'OpenCode Go rejected the configured API key.'],
-        [refusal(403), 'unavailable', 'OpenCode Go account limits require an active subscription.'],
-        [refusal(503), 'unavailable', 'OpenCode Go account limits are temporarily unavailable.'],
-        [{ ...refusal(0), status: 'unavailable', http_status: null }, 'unavailable', 'OpenCode Go account limits are temporarily unavailable.'],
-        [{ ...refusal(0), status: 'no_key', http_status: null }, 'no_key', 'OpenCode Go account limits need an API key configured on the server.'],
-      ] as const) {
-        balance = read
-        clock += 100
-        expect(await catalog.quota(home, 'opencode-go'), message).toMatchObject({ ok: false, status, message })
-      }
-      balance = ok
+    poolDown = false
+    for (const [read, status, message] of [
+      [refusal(401), 'invalid_key', 'OpenCode Go rejected the configured API key.'],
+      [refusal(403), 'unavailable', 'OpenCode Go account limits require an active subscription.'],
+      [refusal(503), 'unavailable', 'OpenCode Go account limits are temporarily unavailable.'],
+      [{ ...refusal(0), status: 'unavailable', http_status: null }, 'unavailable', 'OpenCode Go account limits are temporarily unavailable.'],
+      [{ ...refusal(0), status: 'no_key', http_status: null }, 'no_key', 'OpenCode Go account limits need an API key configured on the server.'],
+    ] as const) {
+      balance = read
       clock += 100
-      expect(await rows()).toEqual([expect.objectContaining({ source_id: id, status: 'available' })])
-    } finally {
-      rmSync(home, { recursive: true, force: true })
+      expect(await catalog.quota(home, 'opencode-go'), message).toMatchObject({ ok: false, status, message })
     }
+    balance = ok
+    clock += 100
+    expect(await rows()).toEqual([expect.objectContaining({ source_id: id, status: 'available' })])
   })
 })
 
@@ -1156,23 +1101,19 @@ describe('CommandCode account limits (TAL-1657)', () => {
   const entry = (credential_id: string, status: 'available' | 'exhausted', matches_api_key: boolean) => ({ credential_id, label: credential_id, status, unavailable_reason: status === 'available' ? null : 'Synthetic cooldown.', retry_after: null, matches_api_key })
 
   async function withCatalog(test: (ctx: { catalog: ProviderCatalog; sidecar: FakeSidecar; home: string; state: { balance: Balance; pool: ReturnType<typeof entry>[] } }) => Promise<void>): Promise<void> {
-    const home = mkdtempSync(join(tmpdir(), 'talaria-commandcode-'))
-    try {
-      writeFileSync(join(home, 'config.yaml'), '# synthetic configuration\n')
-      writeEnvFile(join(home, '.env'), { COMMANDCODE_API_KEY: 'sk-synthetic-commandcode' })
-      const state = { balance: read(), pool: [] as ReturnType<typeof entry>[] }
-      const sidecar = new FakeSidecar()
-      sidecar.respond('config.get', (p) => ({ path: join(p.profile_home, 'config.yaml'), exists: true, config: { model: { provider: 'commandcode' } } }))
-      sidecar.respond('plugins.providers', () => ({ providers: [{ name: 'commandcode-anthropic', display_name: 'CommandCode (Anthropic)', auth_type: 'api_key', setup: 'ready' }] }))
-      sidecar.respond('usage.pool_providers', () => ({ providers: state.pool.length ? ['commandcode'] : [], keys: {} }))
-      sidecar.respond('usage.pool', (p) => ({ has_api_key: true, entries: p.provider === 'commandcode' ? state.pool : [] }))
-      sidecar.respond('usage.balance', () => state.balance)
-      sidecar.respond('providers.model_ids', (p) => ({ provider: p.provider, model_ids: [] }))
-      const catalog = new ProviderCatalog({ sidecar: () => sidecar, config: new AgentConfig({ sidecar: () => sidecar, env: {} }), env: {}, now: () => 1_893_456_000, log: () => undefined, costBudget: () => null, isRootProfileHome: () => true })
-      await test({ catalog, sidecar, home, state })
-    } finally {
-      rmSync(home, { recursive: true, force: true })
-    }
+    const home = tempDir('talaria-commandcode-')
+    writeFileSync(join(home, 'config.yaml'), '# synthetic configuration\n')
+    writeEnvFile(join(home, '.env'), { COMMANDCODE_API_KEY: 'sk-synthetic-commandcode' })
+    const state = { balance: read(), pool: [] as ReturnType<typeof entry>[] }
+    const sidecar = new FakeSidecar()
+    sidecar.respond('config.get', (p) => ({ path: join(p.profile_home, 'config.yaml'), exists: true, config: { model: { provider: 'commandcode' } } }))
+    sidecar.respond('plugins.providers', () => ({ providers: [{ name: 'commandcode-anthropic', display_name: 'CommandCode (Anthropic)', auth_type: 'api_key', setup: 'ready' }] }))
+    sidecar.respond('usage.pool_providers', () => ({ providers: state.pool.length ? ['commandcode'] : [], keys: {} }))
+    sidecar.respond('usage.pool', (p) => ({ has_api_key: true, entries: p.provider === 'commandcode' ? state.pool : [] }))
+    sidecar.respond('usage.balance', () => state.balance)
+    sidecar.respond('providers.model_ids', (p) => ({ provider: p.provider, model_ids: [] }))
+    const catalog = new ProviderCatalog({ sidecar: () => sidecar, config: new AgentConfig({ sidecar: () => sidecar, env: {} }), env: {}, now: () => 1_893_456_000, log: () => undefined, costBudget: () => null, isRootProfileHome: () => true })
+    await test({ catalog, sidecar, home, state })
   }
 
   it.each(['commandcode', 'commandcode-anthropic'])('reads %s windows and remaining credits from the shared account with its own key', (provider) => withCatalog(async ({ catalog, sidecar, home }) => {
@@ -1215,27 +1156,23 @@ describe('CommandCode account limits (TAL-1657)', () => {
 
 describe('OpenRouter cost history arithmetic (TAL-1655)', () => {
   it('reports no pace when finite daily usage sums past the largest number', async () => {
-    const home = mkdtempSync(join(tmpdir(), 'talaria-cost-overflow-'))
-    try {
-      writeFileSync(join(home, 'config.yaml'), '# synthetic configuration\n')
-      writeEnvFile(join(home, '.env'), { OPENROUTER_API_KEY: 'sk-synthetic-cost' })
-      mkdirSync(join(home, 'cost-snapshots'))
-      // 1_800_000_000 is 2027-01-15 UTC; the deltas are 1e308, 1e307 (a reset) and 1e308, each finite, their sum not.
-      const snapshots = [{ date: '2027-01-12', used: 0, limit: null }, { date: '2027-01-13', used: 1e308, limit: null }, { date: '2027-01-14', used: 1e307, limit: null }]
-      writeFileSync(join(home, 'cost-snapshots', 'openrouter.json'), JSON.stringify({ provider: 'openrouter', snapshots }))
-      const sidecar = new FakeSidecar()
-      sidecar.respond('config.get', (p) => ({ path: join(p.profile_home, 'config.yaml'), exists: true, config: { model: { provider: 'openrouter' } } }))
-      sidecar.respond('usage.pool_providers', () => ({ providers: [], keys: {} }))
-      sidecar.respond('usage.balance', () => ({ status: 'ok', http_status: null, label: null, quota: { usage: 1.1e308, limit: null, limit_remaining: null }, is_available: null, balances: [], windows: [] }))
-      const catalog = new ProviderCatalog({ sidecar: () => sidecar, config: new AgentConfig({ sidecar: () => sidecar, env: {} }), env: {}, now: () => 1_800_000_000, log: () => undefined, costBudget: () => 50, isRootProfileHome: () => true })
-      const history = await catalog.costHistory(home, 'openrouter', 30)
-      expect(history).toMatchObject({ status: 'available', monthly_pace: null, budget_percent: null, budget_level: null, has_enough_data: true })
-      const rows = history.snapshots as Json[]
-      expect(rows.map((r) => r.delta)).toEqual([null, 1e308, 1e307, 1e308])
-      for (const row of rows) expect(Number.isFinite(row.bar_percent)).toBe(true)
-    } finally {
-      rmSync(home, { recursive: true, force: true })
-    }
+    const home = tempDir('talaria-cost-overflow-')
+    writeFileSync(join(home, 'config.yaml'), '# synthetic configuration\n')
+    writeEnvFile(join(home, '.env'), { OPENROUTER_API_KEY: 'sk-synthetic-cost' })
+    mkdirSync(join(home, 'cost-snapshots'))
+    // 1_800_000_000 is 2027-01-15 UTC; the deltas are 1e308, 1e307 (a reset) and 1e308, each finite, their sum not.
+    const snapshots = [{ date: '2027-01-12', used: 0, limit: null }, { date: '2027-01-13', used: 1e308, limit: null }, { date: '2027-01-14', used: 1e307, limit: null }]
+    writeFileSync(join(home, 'cost-snapshots', 'openrouter.json'), JSON.stringify({ provider: 'openrouter', snapshots }))
+    const sidecar = new FakeSidecar()
+    sidecar.respond('config.get', (p) => ({ path: join(p.profile_home, 'config.yaml'), exists: true, config: { model: { provider: 'openrouter' } } }))
+    sidecar.respond('usage.pool_providers', () => ({ providers: [], keys: {} }))
+    sidecar.respond('usage.balance', () => ({ status: 'ok', http_status: null, label: null, quota: { usage: 1.1e308, limit: null, limit_remaining: null }, is_available: null, balances: [], windows: [] }))
+    const catalog = new ProviderCatalog({ sidecar: () => sidecar, config: new AgentConfig({ sidecar: () => sidecar, env: {} }), env: {}, now: () => 1_800_000_000, log: () => undefined, costBudget: () => 50, isRootProfileHome: () => true })
+    const history = await catalog.costHistory(home, 'openrouter', 30)
+    expect(history).toMatchObject({ status: 'available', monthly_pace: null, budget_percent: null, budget_level: null, has_enough_data: true })
+    const rows = history.snapshots as Json[]
+    expect(rows.map((r) => r.delta)).toEqual([null, 1e308, 1e307, 1e308])
+    for (const row of rows) expect(Number.isFinite(row.bar_percent)).toBe(true)
   })
 })
 
@@ -1355,48 +1292,40 @@ describe('Settings › Providers figures (TAL-2135)', () => {
   })
 
   it('names the provider the default model routes to, as the model catalog resolves it', async () => {
-    const home = mkdtempSync(join(tmpdir(), 'talaria-default-'))
-    try {
-      writeFileSync(join(home, 'config.yaml'), '# synthetic configuration\n')
-      writeEnvFile(join(home, '.env'), { OPENROUTER_API_KEY: 'sk-synthetic-plain', ANTHROPIC_API_KEY: 'sk-ant-synthetic' })
-      const sidecar = new FakeSidecar()
-      sidecar.respond('config.get', (p) => ({ path: join(p.profile_home, 'config.yaml'), exists: true, config: { model: { provider: 'anthropic', default: '@openrouter:openai/gpt-5.5' } } }))
-      sidecar.respond('usage.pool_providers', () => ({ providers: [], keys: {} }))
-      sidecar.respond('usage.pool', () => ({ entries: [], has_api_key: true }))
-      sidecar.respond('usage.balance', () => ({ status: 'http_error', http_status: 503, label: null, quota: null, is_available: null, balances: [], windows: [] }))
-      sidecar.respond('providers.model_ids', (p) => ({ provider: p.provider, model_ids: [] }))
-      const catalog = new ProviderCatalog({ sidecar: () => sidecar, config: new AgentConfig({ sidecar: () => sidecar, env: {} }), env: {}, now: () => 1_800_000_000, log: () => undefined, costBudget: () => null, isRootProfileHome: () => true })
-      expect((await catalog.models(home)).default_provider_id).toBe('openrouter')
-      expect((await catalog.quotas(home, 'synthetic')).summary).toMatchObject({ default_provider_name: 'OpenRouter' })
-    } finally {
-      rmSync(home, { recursive: true, force: true })
-    }
+    const home = tempDir('talaria-default-')
+    writeFileSync(join(home, 'config.yaml'), '# synthetic configuration\n')
+    writeEnvFile(join(home, '.env'), { OPENROUTER_API_KEY: 'sk-synthetic-plain', ANTHROPIC_API_KEY: 'sk-ant-synthetic' })
+    const sidecar = new FakeSidecar()
+    sidecar.respond('config.get', (p) => ({ path: join(p.profile_home, 'config.yaml'), exists: true, config: { model: { provider: 'anthropic', default: '@openrouter:openai/gpt-5.5' } } }))
+    sidecar.respond('usage.pool_providers', () => ({ providers: [], keys: {} }))
+    sidecar.respond('usage.pool', () => ({ entries: [], has_api_key: true }))
+    sidecar.respond('usage.balance', () => ({ status: 'http_error', http_status: 503, label: null, quota: null, is_available: null, balances: [], windows: [] }))
+    sidecar.respond('providers.model_ids', (p) => ({ provider: p.provider, model_ids: [] }))
+    const catalog = new ProviderCatalog({ sidecar: () => sidecar, config: new AgentConfig({ sidecar: () => sidecar, env: {} }), env: {}, now: () => 1_800_000_000, log: () => undefined, costBudget: () => null, isRootProfileHome: () => true })
+    expect((await catalog.models(home)).default_provider_id).toBe('openrouter')
+    expect((await catalog.quotas(home, 'synthetic')).summary).toMatchObject({ default_provider_name: 'OpenRouter' })
   })
 
   it('sums only this month\'s daily deltas from the cost snapshots', async () => {
-    const home = mkdtempSync(join(tmpdir(), 'talaria-spend-'))
-    try {
-      writeFileSync(join(home, 'config.yaml'), '# synthetic configuration\n')
-      writeEnvFile(join(home, '.env'), { OPENROUTER_API_KEY: 'sk-synthetic-plain' })
-      mkdirSync(join(home, 'cost-snapshots'))
-      // 2027-01-15: Dec 31 → Jan 1 spent 2, then 1.5 and 0.9 more; the December day before stays out.
-      writeFileSync(join(home, 'cost-snapshots', 'openrouter.json'), JSON.stringify({ snapshots: [
-        { date: '2026-12-30', used: 5, limit: 100 }, { date: '2026-12-31', used: 8, limit: 100 }, { date: '2027-01-01', used: 10, limit: 100 }, { date: '2027-01-02', used: 11.5, limit: 100 }, { date: '2027-01-15', used: 12.4, limit: 100 },
-      ] }))
-      const sidecar = new FakeSidecar()
-      sidecar.respond('config.get', (p) => ({ path: join(p.profile_home, 'config.yaml'), exists: true, config: { model: { provider: 'openrouter' } } }))
-      sidecar.respond('usage.pool_providers', () => ({ providers: [], keys: {} }))
-      sidecar.respond('usage.pool', () => ({ entries: [], has_api_key: true }))
-      sidecar.respond('usage.balance', () => ({ status: 'http_error', http_status: 503, label: null, quota: null, is_available: null, balances: [], windows: [] }))
-      sidecar.respond('providers.model_ids', (p) => ({ provider: p.provider, model_ids: [] }))
-      const catalog = new ProviderCatalog({ sidecar: () => sidecar, config: new AgentConfig({ sidecar: () => sidecar, env: {} }), env: {}, now: () => Date.UTC(2027, 0, 15, 12) / 1000, log: () => undefined, costBudget: () => null, isRootProfileHome: () => true })
-      expect((await catalog.quotas(home, 'synthetic')).summary).toMatchObject({ spend_month: 4.4, spend_currency: 'USD', default_provider_name: 'OpenRouter' })
-      // The newest day with a known spend is the one a provider row captions.
-      // TAL-2479: the largest known spend is the peak a spend chart names.
-      expect(await catalog.costHistory(home, 'openrouter', 30)).toMatchObject({ latest_day: { date: '2027-01-15', spend: 0.9 }, peak_day: { date: '2026-12-31', spend: 3 } })
-    } finally {
-      rmSync(home, { recursive: true, force: true })
-    }
+    const home = tempDir('talaria-spend-')
+    writeFileSync(join(home, 'config.yaml'), '# synthetic configuration\n')
+    writeEnvFile(join(home, '.env'), { OPENROUTER_API_KEY: 'sk-synthetic-plain' })
+    mkdirSync(join(home, 'cost-snapshots'))
+    // 2027-01-15: Dec 31 → Jan 1 spent 2, then 1.5 and 0.9 more; the December day before stays out.
+    writeFileSync(join(home, 'cost-snapshots', 'openrouter.json'), JSON.stringify({ snapshots: [
+      { date: '2026-12-30', used: 5, limit: 100 }, { date: '2026-12-31', used: 8, limit: 100 }, { date: '2027-01-01', used: 10, limit: 100 }, { date: '2027-01-02', used: 11.5, limit: 100 }, { date: '2027-01-15', used: 12.4, limit: 100 },
+    ] }))
+    const sidecar = new FakeSidecar()
+    sidecar.respond('config.get', (p) => ({ path: join(p.profile_home, 'config.yaml'), exists: true, config: { model: { provider: 'openrouter' } } }))
+    sidecar.respond('usage.pool_providers', () => ({ providers: [], keys: {} }))
+    sidecar.respond('usage.pool', () => ({ entries: [], has_api_key: true }))
+    sidecar.respond('usage.balance', () => ({ status: 'http_error', http_status: 503, label: null, quota: null, is_available: null, balances: [], windows: [] }))
+    sidecar.respond('providers.model_ids', (p) => ({ provider: p.provider, model_ids: [] }))
+    const catalog = new ProviderCatalog({ sidecar: () => sidecar, config: new AgentConfig({ sidecar: () => sidecar, env: {} }), env: {}, now: () => Date.UTC(2027, 0, 15, 12) / 1000, log: () => undefined, costBudget: () => null, isRootProfileHome: () => true })
+    expect((await catalog.quotas(home, 'synthetic')).summary).toMatchObject({ spend_month: 4.4, spend_currency: 'USD', default_provider_name: 'OpenRouter' })
+    // The newest day with a known spend is the one a provider row captions.
+    // TAL-2479: the largest known spend is the peak a spend chart names.
+    expect(await catalog.costHistory(home, 'openrouter', 30)).toMatchObject({ latest_day: { date: '2027-01-15', spend: 0.9 }, peak_day: { date: '2026-12-31', spend: 3 } })
   })
 })
 

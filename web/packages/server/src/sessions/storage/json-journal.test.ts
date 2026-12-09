@@ -1,12 +1,12 @@
 import * as fs from 'node:fs'
 import * as fsp from 'node:fs/promises'
-import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { RUN_SUMMARY_MAX_BYTES, RUN_SUMMARY_MAX_ROWS, summaryFromTail } from '../journal.js'
 import { JsonJournal } from './json-journal.js'
 import { bootTestServer, type TestServer } from '../../test/harness.js'
 import { jsonJournal, keepRecent, useJsonStorage } from '../../test/storage.js'
+import { tempDir } from '../../test/temp-dir.js'
 
 vi.mock('node:fs', async (original) => {
   const real = await original<typeof fs>()
@@ -19,7 +19,7 @@ vi.mock('node:fs/promises', async (original) => {
 
 const journals: JsonJournal[] = []
 function fixture(): JsonJournal {
-  const journal = new JsonJournal(fs.mkdtempSync(join(tmpdir(), 'talaria-journal-lookup-')), keepRecent(0))
+  const journal = new JsonJournal(tempDir('talaria-journal-lookup-'), keepRecent(0))
   journals.push(journal)
   return journal
 }

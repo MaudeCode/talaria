@@ -1,6 +1,5 @@
 import * as fs from 'node:fs'
 import * as fsp from 'node:fs/promises'
-import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Message } from '../session.js'
@@ -8,6 +7,7 @@ import type { SessionChange } from './backend.js'
 import { runSessionBackendConformance } from './conformance.js'
 import { JsonlStorage } from './jsonl.js'
 import { sessionSearchTerms } from './search-text.js'
+import { tempDir } from '../../test/temp-dir.js'
 
 vi.mock('node:fs/promises', async (original) => {
   const real = await original<typeof fsp>()
@@ -22,21 +22,18 @@ function storage(stateDir: string): JsonlStorage {
 const failNextCommit = (): void => { vi.mocked(fsp.rename).mockImplementationOnce((_from, to) => Promise.reject(new Error(`injected crash before renaming onto ${String(to)}`))) }
 
 runSessionBackendConformance('JSONL', () => {
-  const stateDir = fs.mkdtempSync(join(tmpdir(), 'talaria-jsonl-conformance-'))
-  return { storage: storage(stateDir), failNextWrite: failNextCommit, cleanup: () => { fs.rmSync(stateDir, { recursive: true, force: true }) } }
+  const stateDir = tempDir('talaria-jsonl-conformance-')
+  return { storage: storage(stateDir), failNextWrite: failNextCommit, cleanup: () => undefined }
 })
 
 const opened: JsonlStorage[] = []
-const dirs: string[] = []
 afterEach(async () => {
   vi.mocked(fsp.open).mockImplementation(realOpen)
   vi.mocked(fsp.rename).mockReset().mockImplementation((await vi.importActual<typeof fsp>('node:fs/promises')).rename)
   for (const store of opened.splice(0)) await store.close()
-  for (const dir of dirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true })
 })
 function fixture() {
-  const stateDir = fs.mkdtempSync(join(tmpdir(), 'talaria-jsonl-'))
-  dirs.push(stateDir)
+  const stateDir = tempDir('talaria-jsonl-')
   /** A store over the same files, as a server restarted after the crash opens them. */
   const open = (): JsonlStorage => { const store = storage(stateDir); opened.push(store); return store }
   return { stateDir, open, session: join(stateDir, 'sessions-jsonl', 'chat') }
