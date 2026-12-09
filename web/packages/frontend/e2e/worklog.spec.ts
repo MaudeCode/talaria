@@ -1,6 +1,5 @@
-import { createServer, type ServerResponse } from 'node:http'
 import type { Locator, Page } from '@playwright/test'
-import { expect, test } from './fixtures'
+import { expect, sseFrame, test } from './fixtures'
 import { deferred } from '../src/test/fixtures'
 import { REVEAL_MS } from '../src/lib/motion'
 import { hydrateAnchorActivityScenes, withTurnIds } from '../../server/dist/sessions/anchor.js'
@@ -69,7 +68,7 @@ test('expanded worklog and tool details are visually readable', async ({ page },
 })
 
 for (const limited of [false, true]) {
-test(`live tool batches settle once: ${limited ? 'tool limit' : 'completed'}`, async ({ page }, testInfo) => {
+test(`live tool batches settle once: ${limited ? 'tool limit' : 'completed'}`, async ({ page, liveStream }, testInfo) => {
   const sid = 'worklog-live'
   const closing = limited ? 'Tool budget exhausted; saved closing explanation.' : 'All files checked.'
   let finished = false
@@ -100,17 +99,7 @@ test(`live tool batches settle once: ${limited ? 'tool limit' : 'completed'}`, a
     ['tool_complete', { id: 'c', name: 'read_file', result_view: { text: 'C contents' } }],
     ['reasoning', { text: 'Verifying the second batch.', titles: ['Verifying results'] }],
   ])
-  let stream: ServerResponse | undefined
-  const server = createServer((_request, response) => {
-    stream = response
-    response.writeHead(200, { 'Content-Type': 'text/event-stream', 'Access-Control-Allow-Origin': process.env.HERMES_E2E_BASE_URL!, 'Access-Control-Allow-Credentials': 'true' })
-    response.write(events.map(([event, data], i) => `id: worklog-run:${i + 1}\nevent: ${event}\ndata: ${JSON.stringify(data)}\n\n`).join(''))
-  })
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
-  const address = server.address()
-  if (!address || typeof address === 'string') throw new Error('Missing fixture port')
-  await page.route('**/api/chat/stream?**', (route) => route.continue({ url: `http://127.0.0.1:${address.port}/stream` }))
-  try {
+  const live = await liveStream(page, { open: () => events.map(([event, data], i) => sseFrame(event, data, `worklog-run:${i + 1}`)).join('') })
   await page.goto(`/session/${sid}`)
   const outer = page.locator('.live-turn > .assistant-turn-blocks > .activity')
   // Live work is inline with no turn-level "Working" disclosure; the status is a pill docked above the composer.
@@ -190,7 +179,7 @@ test(`live tool batches settle once: ${limited ? 'tool limit' : 'completed'}`, a
   expect(order).toEqual(['First pass', 'a', 'Second pass', 'b', 'c'])
   await group.locator(':scope > button').click()
   finished = true
-  stream?.write(`id: worklog-run:${events.length + 1}\nevent: done\ndata: ${JSON.stringify({ session: { session_id: sid, title: 'Inspect the files', messages: asServer(messages) }, terminal_state: limited ? 'tool_limit_reached' : 'completed' })}\n\n`)
+  live.send(sseFrame('done', { session: { session_id: sid, title: 'Inspect the files', messages: asServer(messages) }, terminal_state: limited ? 'tool_limit_reached' : 'completed' }, `worklog-run:${events.length + 1}`))
   await expect(page.locator('.live-turn')).toHaveCount(0)
   await expect(page.locator('.assistant-turn')).toHaveCount(1)
   if (limited) await expect(page.getByRole('status').filter({ hasText: 'Tool limit reached' })).toBeVisible()
@@ -211,15 +200,11 @@ test(`live tool batches settle once: ${limited ? 'tool limit' : 'completed'}`, a
   await expect(groups.nth(1)).toContainText('Read files')
   await page.reload()
   await expect(settled).toHaveAttribute('aria-expanded', 'true')
-  } finally {
-    server.closeAllConnections()
-    await new Promise<void>((resolve) => server.close(() => resolve()))
-  }
 })
 
 }
 
-test('a thinking card opened while live stays open when its turn settles and after reload (TAL-1175)', async ({ page }, testInfo) => {
+test('a thinking card opened while live stays open when its turn settles and after reload (TAL-1175)', async ({ page, liveStream }, testInfo) => {
   const sid = 'thinking-settle'
   let finished = false
   const messages = [
@@ -239,45 +224,31 @@ test('a thinking card opened while live stays open when its turn settles and aft
     ['reasoning', { text: 'Checking what came back.', disclosure_key: 'thinking-run:reasoning:1' }],
     ['token', { text: 'a.txt holds A.' }],
   ]
-  let stream: ServerResponse | undefined
-  const server = createServer((_request, response) => {
-    stream = response
-    response.writeHead(200, { 'Content-Type': 'text/event-stream', 'Access-Control-Allow-Origin': process.env.HERMES_E2E_BASE_URL!, 'Access-Control-Allow-Credentials': 'true' })
-    response.write(events.map(([event, data], i) => `id: thinking-run:${i + 1}\nevent: ${event}\ndata: ${JSON.stringify(data)}\n\n`).join(''))
-  })
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
-  const address = server.address()
-  if (!address || typeof address === 'string') throw new Error('Missing fixture port')
-  await page.route('**/api/chat/stream?**', (route) => route.continue({ url: `http://127.0.0.1:${address.port}/stream` }))
-  try {
-    await page.goto(`/session/${sid}`)
-    const cards = page.locator('.thinking-card-header')
-    await expect(page.locator('.live-turn .thinking-card-header')).toHaveCount(2)
-    await page.locator('.live-turn .thinking-card-header').first().click()
-    await expect(cards.first()).toHaveAttribute('aria-expanded', 'true')
-    await expect(page.getByText('Planning the read of a.txt.', { exact: true })).toBeVisible()
-    await page.screenshot({ path: testInfo.outputPath(`thinking-live-open-${testInfo.project.name}.png`), fullPage: true })
+  const live = await liveStream(page, { open: () => events.map(([event, data], i) => sseFrame(event, data, `thinking-run:${i + 1}`)).join('') })
+  await page.goto(`/session/${sid}`)
+  const cards = page.locator('.thinking-card-header')
+  await expect(page.locator('.live-turn .thinking-card-header')).toHaveCount(2)
+  await page.locator('.live-turn .thinking-card-header').first().click()
+  await expect(cards.first()).toHaveAttribute('aria-expanded', 'true')
+  await expect(page.getByText('Planning the read of a.txt.', { exact: true })).toBeVisible()
+  await page.screenshot({ path: testInfo.outputPath(`thinking-live-open-${testInfo.project.name}.png`), fullPage: true })
 
-    finished = true
-    stream?.write(`id: thinking-run:${events.length + 1}\nevent: done\ndata: ${JSON.stringify({ session: { session_id: sid, title: 'Read a.txt', messages: asServer(messages) }, terminal_state: 'completed' })}\n\n`)
-    await expect(page.locator('.live-turn')).toHaveCount(0)
-    const worked = page.locator('.assistant-turn > .assistant-turn-blocks > .activity > button')
-    await worked.click()
-    await expect(cards).toHaveCount(2)
-    await expect(cards.first()).toHaveAttribute('aria-expanded', 'true')
-    await expect(cards.nth(1)).toHaveAttribute('aria-expanded', 'false')
-    await expect(page.getByText('Planning the read of a.txt.', { exact: true })).toBeVisible()
-    await page.screenshot({ path: testInfo.outputPath(`thinking-settled-open-${testInfo.project.name}.png`), fullPage: true })
-    await page.reload()
-    await expect(cards.first()).toHaveAttribute('aria-expanded', 'true')
-    await expect(cards.nth(1)).toHaveAttribute('aria-expanded', 'false')
-  } finally {
-    server.closeAllConnections()
-    await new Promise<void>((resolve) => server.close(() => resolve()))
-  }
+  finished = true
+  live.send(sseFrame('done', { session: { session_id: sid, title: 'Read a.txt', messages: asServer(messages) }, terminal_state: 'completed' }, `thinking-run:${events.length + 1}`))
+  await expect(page.locator('.live-turn')).toHaveCount(0)
+  const worked = page.locator('.assistant-turn > .assistant-turn-blocks > .activity > button')
+  await worked.click()
+  await expect(cards).toHaveCount(2)
+  await expect(cards.first()).toHaveAttribute('aria-expanded', 'true')
+  await expect(cards.nth(1)).toHaveAttribute('aria-expanded', 'false')
+  await expect(page.getByText('Planning the read of a.txt.', { exact: true })).toBeVisible()
+  await page.screenshot({ path: testInfo.outputPath(`thinking-settled-open-${testInfo.project.name}.png`), fullPage: true })
+  await page.reload()
+  await expect(cards.first()).toHaveAttribute('aria-expanded', 'true')
+  await expect(cards.nth(1)).toHaveAttribute('aria-expanded', 'false')
 })
 
-test('a credential in a tool command never reaches the page, live or settled', async ({ page }) => {
+test('a credential in a tool command never reaches the page, live or settled', async ({ page, liveStream }) => {
   const sid = 'tool-secret'
   const token = 'synthetic-bearer-0123456789abcdef'
   const command = `curl -H "Authorization: Bearer ${token}" https://example.test`
@@ -296,16 +267,7 @@ test('a credential in a tool command never reaches the page, live or settled', a
     ['tool', publicToolFrame({ id: 'curl', name: 'terminal', args: { command } }, true)],
     ['tool_complete', publicToolFrame({ id: 'curl', name: 'terminal', args: { command }, preview: 'ok' }, true)],
   ]
-  let stream: ServerResponse | undefined
-  const server = createServer((_request, response) => {
-    stream = response
-    response.writeHead(200, { 'Content-Type': 'text/event-stream', 'Access-Control-Allow-Origin': process.env.HERMES_E2E_BASE_URL!, 'Access-Control-Allow-Credentials': 'true' })
-    response.write(events.map(([event, data], i) => `id: secret-run:${i + 1}\nevent: ${event}\ndata: ${JSON.stringify(data)}\n\n`).join(''))
-  })
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
-  const address = server.address()
-  if (!address || typeof address === 'string') throw new Error('Missing fixture port')
-  await page.route('**/api/chat/stream?**', (route) => route.continue({ url: `http://127.0.0.1:${address.port}/stream` }))
+  const live = await liveStream(page, { open: () => events.map(([event, data], i) => sseFrame(event, data, `secret-run:${i + 1}`)).join('') })
   try {
     await page.goto(`/session/${sid}`)
     const card = page.locator('[data-tool-id="curl"]')
@@ -315,7 +277,7 @@ test('a credential in a tool command never reaches the page, live or settled', a
     await expect(card.locator('.tool-card-args')).toContainText('synthe...cdef')
     expect(await page.content()).not.toContain(token)
     finished = true
-    stream?.write(`id: secret-run:${events.length + 1}\nevent: done\ndata: ${JSON.stringify({ session: { session_id: sid, title: 'Secret', messages: asServer(messages) }, terminal_state: 'completed' })}\n\n`)
+    live.send(sseFrame('done', { session: { session_id: sid, title: 'Secret', messages: asServer(messages) }, terminal_state: 'completed' }, `secret-run:${events.length + 1}`))
     await expect(page.locator('.live-turn')).toHaveCount(0)
     await page.locator('.assistant-turn > .assistant-turn-blocks > .activity > button').click()
     const settled = page.locator('[data-tool-id="curl"]')
@@ -326,8 +288,6 @@ test('a credential in a tool command never reaches the page, live or settled', a
     expect(await page.content()).not.toContain(token)
   } finally {
     await page.close()
-    server.closeAllConnections()
-    await new Promise<void>((resolve) => server.close(() => resolve()))
   }
 })
 
@@ -416,67 +376,53 @@ test('transcript loading sheen uses stepped timing in the built cascade', async 
   await expect(page.getByTestId('transcript-skeleton')).toHaveCount(0)
 })
 
-test('live status animations use the built cascade and keep readable glyphs', async ({ page }) => {
+test('live status animations use the built cascade and keep readable glyphs', async ({ page, liveStream }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' })
   await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: { session_id: 'live-label', title: 'Live label', messages: [{ role: 'user', id: 1, content: 'Hello' }], active_stream_id: 'label-run', pending_started_at: Date.now() / 1000 - 75 } } }))
   await page.route('**/api/chat/stream/status?**', (route) => route.fulfill({ json: { active: true, stream_id: 'label-run', replay_available: true } }))
-  let stream: ServerResponse | undefined
-  const server = createServer((_request, response) => {
-    stream = response
-    response.writeHead(200, { 'Content-Type': 'text/event-stream', 'Access-Control-Allow-Origin': process.env.HERMES_E2E_BASE_URL!, 'Access-Control-Allow-Credentials': 'true' })
-    response.write(`id: label-run:1\nevent: server_turn_started\ndata: ${JSON.stringify({ session_id: 'live-label', stream_id: 'label-run', user_message_id: 1 })}\n\n`)
+  const live = await liveStream(page, { open: () => sseFrame('server_turn_started', { session_id: 'live-label', stream_id: 'label-run', user_message_id: 1 }, 'label-run:1') })
+  await page.goto('/session/live-label')
+  const label = page.locator('.live-run-label')
+  await expect(label).toHaveText('Working')
+  // Opened mid-run, the clock counts from the server's run start, not from 0:00 (TAL-922).
+  await expect(page.locator('.live-run-elapsed')).toHaveText('1m')
+  await expect(label).toHaveCSS('animation-name', 'reasoning-title-glow')
+  // background-clip:text paints only inside the box, so it must span the font's full ascent and descent.
+  const { box, glyphs } = await label.evaluate((el) => {
+    const style = getComputedStyle(el)
+    const ctx = document.createElement('canvas').getContext('2d')!
+    ctx.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`
+    const m = ctx.measureText(el.textContent ?? '')
+    return { box: el.getBoundingClientRect().height, glyphs: m.fontBoundingBoxAscent + m.fontBoundingBoxDescent }
   })
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
-  const address = server.address()
-  if (!address || typeof address === 'string') throw new Error('Missing fixture port')
-  await page.route('**/api/chat/stream?**', (route) => route.continue({ url: `http://127.0.0.1:${address.port}/stream` }))
-  try {
-    await page.goto('/session/live-label')
-    const label = page.locator('.live-run-label')
-    await expect(label).toHaveText('Working')
-    // Opened mid-run, the clock counts from the server's run start, not from 0:00 (TAL-922).
-    await expect(page.locator('.live-run-elapsed')).toHaveText('1m')
-    await expect(label).toHaveCSS('animation-name', 'reasoning-title-glow')
-    // background-clip:text paints only inside the box, so it must span the font's full ascent and descent.
-    const { box, glyphs } = await label.evaluate((el) => {
-      const style = getComputedStyle(el)
-      const ctx = document.createElement('canvas').getContext('2d')!
-      ctx.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`
-      const m = ctx.measureText(el.textContent ?? '')
-      return { box: el.getBoundingClientRect().height, glyphs: m.fontBoundingBoxAscent + m.fontBoundingBoxDescent }
-    })
-    expect(box).toBeGreaterThanOrEqual(glyphs)
-    await expect(label).toHaveCSS('animation-timing-function', 'steps(30)')
-    stream!.write(`id: label-run:2\nevent: reasoning\ndata: ${JSON.stringify({ text: 'Checking files.', group_id: 'group:0' })}\n\n`)
-    const thinking = page.locator('.thinking-card-label')
-    await expect(thinking).toBeVisible()
-    await expect(thinking).toHaveCSS('animation-timing-function', 'steps(30)')
-    stream!.write(`id: label-run:3\nevent: tool\ndata: ${JSON.stringify({ id: 'inspect', name: 'terminal', args: { command: 'ls' }, group_id: 'group:0' })}\n\n`)
-    await page.getByRole('button', { name: 'Running a tool', exact: true }).click()
-    const dot = page.locator('.tool-card-running-dot')
-    await expect(dot).toBeVisible()
-    await expect(page.locator('.tool-card-running .tool-card-name-label')).toHaveCSS('animation-timing-function', 'steps(30)')
-    await expect(dot).toHaveCSS('animation-name', 'none')
-    expect(await dot.evaluate((el) => getComputedStyle(el, '::after').animationName)).toBe('wlpulse')
-    // Inspect the browser's resolved animation effects, including the pseudo-element, after bundling and cascade.
-    const animations = await page.evaluate(() => document.getAnimations().filter((animation): animation is CSSAnimation => animation instanceof CSSAnimation && ['reasoning-title-glow', 'laurel-leaf', 'wlpulse'].includes(animation.animationName))
-      .map((animation) => ({ name: animation.animationName, properties: animation.effect instanceof KeyframeEffect ? [...new Set(animation.effect.getKeyframes().flatMap(Object.keys))] : [] })))
-    for (const name of ['reasoning-title-glow', 'laurel-leaf', 'wlpulse']) expect(animations.some((animation) => animation.name === name)).toBe(true)
-    for (const animation of animations) expect(animation.properties).not.toContain('boxShadow')
-    const pulse = animations.filter((animation) => animation.name === 'wlpulse')
-    expect(pulse).toHaveLength(1)
-    expect(pulse[0]!.properties.filter((property) => !['offset', 'computedOffset', 'easing', 'composite'].includes(property)).sort()).toEqual(['opacity', 'transform'])
-    await page.emulateMedia({ reducedMotion: 'reduce' })
-    await expect(label).toHaveCSS('animation-name', 'none')
-    await expect(page.locator('.laurel-leaf').first()).toHaveCSS('animation-name', 'none')
-    expect(await dot.evaluate((el) => ({ animation: getComputedStyle(el, '::after').animationName, opacity: getComputedStyle(el, '::after').opacity }))).toEqual({ animation: 'none', opacity: '0' })
-  } finally {
-    server.closeAllConnections()
-    await new Promise<void>((resolve) => server.close(() => resolve()))
-  }
+  expect(box).toBeGreaterThanOrEqual(glyphs)
+  await expect(label).toHaveCSS('animation-timing-function', 'steps(30)')
+  live.send(sseFrame('reasoning', { text: 'Checking files.', group_id: 'group:0' }, 'label-run:2'))
+  const thinking = page.locator('.thinking-card-label')
+  await expect(thinking).toBeVisible()
+  await expect(thinking).toHaveCSS('animation-timing-function', 'steps(30)')
+  live.send(sseFrame('tool', { id: 'inspect', name: 'terminal', args: { command: 'ls' }, group_id: 'group:0' }, 'label-run:3'))
+  await page.getByRole('button', { name: 'Running a tool', exact: true }).click()
+  const dot = page.locator('.tool-card-running-dot')
+  await expect(dot).toBeVisible()
+  await expect(page.locator('.tool-card-running .tool-card-name-label')).toHaveCSS('animation-timing-function', 'steps(30)')
+  await expect(dot).toHaveCSS('animation-name', 'none')
+  expect(await dot.evaluate((el) => getComputedStyle(el, '::after').animationName)).toBe('wlpulse')
+  // Inspect the browser's resolved animation effects, including the pseudo-element, after bundling and cascade.
+  const animations = await page.evaluate(() => document.getAnimations().filter((animation): animation is CSSAnimation => animation instanceof CSSAnimation && ['reasoning-title-glow', 'laurel-leaf', 'wlpulse'].includes(animation.animationName))
+    .map((animation) => ({ name: animation.animationName, properties: animation.effect instanceof KeyframeEffect ? [...new Set(animation.effect.getKeyframes().flatMap(Object.keys))] : [] })))
+  for (const name of ['reasoning-title-glow', 'laurel-leaf', 'wlpulse']) expect(animations.some((animation) => animation.name === name)).toBe(true)
+  for (const animation of animations) expect(animation.properties).not.toContain('boxShadow')
+  const pulse = animations.filter((animation) => animation.name === 'wlpulse')
+  expect(pulse).toHaveLength(1)
+  expect(pulse[0]!.properties.filter((property) => !['offset', 'computedOffset', 'easing', 'composite'].includes(property)).sort()).toEqual(['opacity', 'transform'])
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await expect(label).toHaveCSS('animation-name', 'none')
+  await expect(page.locator('.laurel-leaf').first()).toHaveCSS('animation-name', 'none')
+  expect(await dot.evaluate((el) => ({ animation: getComputedStyle(el, '::after').animationName, opacity: getComputedStyle(el, '::after').opacity }))).toEqual({ animation: 'none', opacity: '0' })
 })
 
-test('streaming and settlement keep a pinned transcript steady', async ({ page }, testInfo) => {
+test('streaming and settlement keep a pinned transcript steady', async ({ page, liveStream }, testInfo) => {
   test.skip(testInfo.project.name !== 'desktop', 'frame sampling needs one stable viewport')
   await page.emulateMedia({ reducedMotion: 'no-preference' })
   const sid = 'steady'
@@ -493,18 +439,10 @@ test('streaming and settlement keep a pinned transcript steady', async ({ page }
   let finished = false
   await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: { session_id: sid, title: 'Steady', messages: finished ? asServer(messages) : asServer([...history, messages[history.length]]), active_stream_id: finished ? null : 'steady-run' } } }))
   await page.route('**/api/chat/stream/status?**', (route) => route.fulfill({ json: { active: true, stream_id: 'steady-run', replay_available: true } }))
-  let stream: ServerResponse | undefined
   let seq = 0
-  const send = (event: string, data: Record<string, unknown>) => stream?.write(`id: steady-run:${++seq}\nevent: ${event}\ndata: ${JSON.stringify(data)}\n\n`)
-  const server = createServer((_request, response) => {
-    stream = response
-    response.writeHead(200, { 'Content-Type': 'text/event-stream', 'Access-Control-Allow-Origin': process.env.HERMES_E2E_BASE_URL!, 'Access-Control-Allow-Credentials': 'true' })
-    send('server_turn_started', { session_id: sid, stream_id: 'steady-run', user_message_id: 1 })
-  })
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
-  const address = server.address()
-  if (!address || typeof address === 'string') throw new Error('Missing fixture port')
-  await page.route('**/api/chat/stream?**', (route) => route.continue({ url: `http://127.0.0.1:${address.port}/stream` }))
+  const frame = (event: string, data: Record<string, unknown>) => sseFrame(event, data, `steady-run:${++seq}`)
+  const live = await liveStream(page, { open: () => frame('server_turn_started', { session_id: sid, stream_id: 'steady-run', user_message_id: 1 }) })
+  const send = (event: string, data: Record<string, unknown>) => live.send(frame(event, data))
   try {
     // TAL-2274: E2E_CPU_THROTTLE=<rate> slows the page's CPU, as a loaded CI runner does, to check that frame sampling holds.
     if (process.env.E2E_CPU_THROTTLE) await (await page.context().newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: Number(process.env.E2E_CPU_THROTTLE) })
@@ -585,12 +523,10 @@ test('streaming and settlement keep a pinned transcript steady', async ({ page }
     }
   } finally {
     await page.close()
-    server.closeAllConnections()
-    await new Promise<void>((resolve) => server.close(() => resolve()))
   }
 })
 
-test('a sent message lands at its own height while a pinned transcript keeps its end in view (TAL-1753)', async ({ page }, testInfo) => {
+test('a sent message lands at its own height while a pinned transcript keeps its end in view (TAL-1753)', async ({ page, liveStream }, testInfo) => {
   test.skip(testInfo.project.name !== 'desktop', 'frame sampling needs one stable viewport')
   await page.emulateMedia({ reducedMotion: 'no-preference' })
   const sid = 'landing'
@@ -604,87 +540,65 @@ test('a sent message lands at its own height while a pinned transcript keeps its
   await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: { session_id: sid, title: 'Landing', messages: asServer(history), active_stream_id: running ? 'landing-run' : null } } }))
   await page.route('**/api/chat/stream/status?**', (route) => route.fulfill({ json: { active: running, stream_id: 'landing-run', replay_available: true } }))
   // The pending row shows before the page opens its stream; frames are written only once it is connected.
-  const connected = deferred<ServerResponse>()
-  const server = createServer((_request, response) => {
-    response.writeHead(200, { 'Content-Type': 'text/event-stream', 'Access-Control-Allow-Origin': process.env.HERMES_E2E_BASE_URL!, 'Access-Control-Allow-Credentials': 'true' })
-    response.write(`id: landing-run:1\nevent: server_turn_started\ndata: ${JSON.stringify({ session_id: sid, stream_id: 'landing-run', turn_id: 'landing-run', user_message_id: 200 })}\n\n`)
-    connected.resolve(response)
-  })
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
-  const address = server.address()
-  if (!address || typeof address === 'string') throw new Error('Missing fixture port')
-  await page.route('**/api/chat/stream?**', (route) => route.continue({ url: `http://127.0.0.1:${address.port}/stream` }))
+  const connected = deferred<URL>()
+  const live = await liveStream(page, { open: (request) => {
+    connected.resolve(request)
+    return sseFrame('server_turn_started', { session_id: sid, stream_id: 'landing-run', turn_id: 'landing-run', user_message_id: 200 }, 'landing-run:1')
+  } })
   await page.route('**/api/chat/start', (route) => { running = true; return route.fulfill({ json: { stream_id: 'landing-run', session_id: sid, turn_id: 'landing-run', user_message_id: 200 } }) })
-  try {
-    await page.goto(`/session/${sid}`)
-    await expect(page.getByText('Earlier question 6', { exact: true })).toBeVisible()
-    // Sampled after each frame's layout, follow and paint. A message posted from a frame callback usually runs once the
-    // frame is drawn, but a task already queued, such as the React commit for a streamed row, can run first. Reading
-    // scrollHeight then forces layout of a commit nobody has seen, before the ResizeObserver follow has run for it. So a
-    // sample is skipped when the DOM changed after its frame callback; the next frame draws that change with its follow.
-    await page.evaluate(() => {
-      const w = window as unknown as { samples: { below: number; user: number }[] }
-      w.samples = []
-      const scroller = document.getElementById('messages')!
-      let undrawn = false
-      new MutationObserver(() => { undrawn = true }).observe(scroller, { subtree: true, childList: true, characterData: true, attributes: true })
-      const channel = new MessageChannel()
-      channel.port1.onmessage = () => {
-        const user = document.querySelector('[data-live-user]')
-        if (user && !undrawn) w.samples.push({ below: scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight, user: user.getBoundingClientRect().height })
-      }
-      const tick = () => { undrawn = false; channel.port2.postMessage(0); requestAnimationFrame(tick) }
-      requestAnimationFrame(tick)
-    })
-    await page.locator('#msg').fill(question)
-    await page.locator('#btnSend').click()
-    await expect(page.locator('[data-live-user]')).toBeVisible()
-    const stream = await connected.promise
-    stream.write(`id: landing-run:2\nevent: tool\ndata: ${JSON.stringify({ id: 'a', name: 'read_file', args: { path: 'login.spec.ts' } })}\n\n`)
-    await expect(page.locator('.live-turn [data-tool-id="a"]')).toBeVisible()
-    await motionSettled(page)
-    const samples = await page.evaluate(() => (window as unknown as { samples: { below: number; user: number }[] }).samples)
-    const heights = samples.map((sample) => Math.round(sample.user))
-    const final = heights.at(-1)!
-    // The row opens through several heights to its own, never past it and never snapping back.
-    expect(new Set(heights).size).toBeGreaterThanOrEqual(3)
-    expect(heights.every((height, i) => i === 0 || height >= heights[i - 1]!)).toBe(true)
-    expect(Math.max(...heights)).toBe(final)
-    // Every drawn frame keeps the pinned transcript at its end while the message and the tool row open.
-    expect(Math.max(...samples.map((sample) => sample.below))).toBeLessThanOrEqual(2)
-  } finally {
-    server.closeAllConnections()
-    await new Promise<void>((resolve) => server.close(() => resolve()))
-  }
+  await page.goto(`/session/${sid}`)
+  await expect(page.getByText('Earlier question 6', { exact: true })).toBeVisible()
+  // Sampled after each frame's layout, follow and paint. A message posted from a frame callback usually runs once the
+  // frame is drawn, but a task already queued, such as the React commit for a streamed row, can run first. Reading
+  // scrollHeight then forces layout of a commit nobody has seen, before the ResizeObserver follow has run for it. So a
+  // sample is skipped when the DOM changed after its frame callback; the next frame draws that change with its follow.
+  await page.evaluate(() => {
+    const w = window as unknown as { samples: { below: number; user: number }[] }
+    w.samples = []
+    const scroller = document.getElementById('messages')!
+    let undrawn = false
+    new MutationObserver(() => { undrawn = true }).observe(scroller, { subtree: true, childList: true, characterData: true, attributes: true })
+    const channel = new MessageChannel()
+    channel.port1.onmessage = () => {
+      const user = document.querySelector('[data-live-user]')
+      if (user && !undrawn) w.samples.push({ below: scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight, user: user.getBoundingClientRect().height })
+    }
+    const tick = () => { undrawn = false; channel.port2.postMessage(0); requestAnimationFrame(tick) }
+    requestAnimationFrame(tick)
+  })
+  await page.locator('#msg').fill(question)
+  await page.locator('#btnSend').click()
+  await expect(page.locator('[data-live-user]')).toBeVisible()
+  await connected.promise
+  live.send(sseFrame('tool', { id: 'a', name: 'read_file', args: { path: 'login.spec.ts' } }, 'landing-run:2'))
+  await expect(page.locator('.live-turn [data-tool-id="a"]')).toBeVisible()
+  await motionSettled(page)
+  const samples = await page.evaluate(() => (window as unknown as { samples: { below: number; user: number }[] }).samples)
+  const heights = samples.map((sample) => Math.round(sample.user))
+  const final = heights.at(-1)!
+  // The row opens through several heights to its own, never past it and never snapping back.
+  expect(new Set(heights).size).toBeGreaterThanOrEqual(3)
+  expect(heights.every((height, i) => i === 0 || height >= heights[i - 1]!)).toBe(true)
+  expect(Math.max(...heights)).toBe(final)
+  // Every drawn frame keeps the pinned transcript at its end while the message and the tool row open.
+  expect(Math.max(...samples.map((sample) => sample.below))).toBeLessThanOrEqual(2)
 })
 
-test('a draft typed mid-turn gets a steer arrow beside Stop (TAL-428)', async ({ page }, testInfo) => {
+test('a draft typed mid-turn gets a steer arrow beside Stop (TAL-428)', async ({ page, liveStream }, testInfo) => {
   const sid = 'busy-send'
   await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: { session_id: sid, title: 'Busy send', messages: [{ role: 'user', id: 1, content: 'Inspect the files', _turn_id: 'busy-run' }], active_stream_id: 'busy-run' } } }))
   await page.route('**/api/chat/stream/status?**', (route) => route.fulfill({ json: { active: true, stream_id: 'busy-run', replay_available: true } }))
-  const server = createServer((_request, response) => {
-    response.writeHead(200, { 'Content-Type': 'text/event-stream', 'Access-Control-Allow-Origin': process.env.HERMES_E2E_BASE_URL!, 'Access-Control-Allow-Credentials': 'true' })
-    response.write(`id: busy-run:1\nevent: server_turn_started\ndata: ${JSON.stringify({ session_id: sid, stream_id: 'busy-run', user_message_id: 1 })}\n\n`)
-  })
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
-  const address = server.address()
-  if (!address || typeof address === 'string') throw new Error('Missing fixture port')
-  await page.route('**/api/chat/stream?**', (route) => route.continue({ url: `http://127.0.0.1:${address.port}/stream` }))
-  try {
-    await page.goto(`/session/${sid}`)
-    const stop = page.getByRole('button', { name: 'Stop response' })
-    const steer = page.getByRole('button', { name: 'Steer current response' })
-    await expect(stop).toBeVisible()
-    await expect(steer).toHaveCount(0)
-    await page.locator('#msg').fill('Check b.txt too')
-    await expect(steer).toBeVisible()
-    // Stop stays put and the arrow sits to its right, both inside the composer.
-    const [s, a, box] = await Promise.all([stop.boundingBox(), steer.boundingBox(), page.locator('#composerBox').boundingBox()])
-    expect(a!.x).toBeGreaterThanOrEqual(s!.x + s!.width)
-    expect(a!.x + a!.width).toBeLessThanOrEqual(box!.x + box!.width)
-    await page.locator('#composerWrap').screenshot({ path: testInfo.outputPath(`busy-send-${testInfo.project.name}.png`) })
-  } finally {
-    server.closeAllConnections()
-    await new Promise<void>((resolve) => server.close(() => resolve()))
-  }
+  await liveStream(page, { open: () => sseFrame('server_turn_started', { session_id: sid, stream_id: 'busy-run', user_message_id: 1 }, 'busy-run:1') })
+  await page.goto(`/session/${sid}`)
+  const stop = page.getByRole('button', { name: 'Stop response' })
+  const steer = page.getByRole('button', { name: 'Steer current response' })
+  await expect(stop).toBeVisible()
+  await expect(steer).toHaveCount(0)
+  await page.locator('#msg').fill('Check b.txt too')
+  await expect(steer).toBeVisible()
+  // Stop stays put and the arrow sits to its right, both inside the composer.
+  const [s, a, box] = await Promise.all([stop.boundingBox(), steer.boundingBox(), page.locator('#composerBox').boundingBox()])
+  expect(a!.x).toBeGreaterThanOrEqual(s!.x + s!.width)
+  expect(a!.x + a!.width).toBeLessThanOrEqual(box!.x + box!.width)
+  await page.locator('#composerWrap').screenshot({ path: testInfo.outputPath(`busy-send-${testInfo.project.name}.png`) })
 })

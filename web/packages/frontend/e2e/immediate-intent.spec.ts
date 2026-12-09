@@ -1,7 +1,6 @@
-import { createServer, type ServerResponse } from 'node:http'
 import { readFileSync } from 'node:fs'
 import { mkdir } from 'node:fs/promises'
-import { expect, test } from './fixtures'
+import { expect, sseFrame, test } from './fixtures'
 import { deferred, sessionFixture } from '../src/test/fixtures'
 import type { Attachment, Message } from '@maudecode/talaria-web-contracts'
 
@@ -53,16 +52,7 @@ test('existing and identical sends show one pending occurrence before admission'
   await expect(page.locator('#msg')).toHaveValue('New draft survives')
 })
 
-test('interrupt queues immediately and waits for confirmed worker release', async ({ page }, info) => {
-  let stream: ServerResponse | undefined
-  const server = createServer((_req, response) => {
-    response.writeHead(200, { 'Content-Type': 'text/event-stream', 'Access-Control-Allow-Origin': process.env.HERMES_E2E_BASE_URL!, 'Access-Control-Allow-Credentials': 'true' })
-    response.write('event: token\ndata: {"text":"Inspecting the request."}\n\n')
-    stream = response
-  })
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
-  const address = server.address()
-  if (!address || typeof address === 'string') throw new Error('Fixture listener missing')
+test('interrupt queues immediately and waits for confirmed worker release', async ({ page, liveStream }, info) => {
   let running = true
   let blocked = true
   let polls = 0
@@ -70,7 +60,7 @@ test('interrupt queues immediately and waits for confirmed worker release', asyn
   const cancel = hold()
   await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: { ...snapshot(), ...(running ? { active_stream_id: 'intent-run', is_streaming: true } : {}) } } }))
   await page.route('**/api/chat/stream/status?**', (route) => { polls++; return route.fulfill({ json: { active: running, stream_id: 'intent-run', blocking_stream_id: blocked ? 'intent-run' : null, replay_available: false } }) })
-  await page.route('**/api/chat/stream?**', (route) => route.continue({ url: `http://127.0.0.1:${address.port}` }))
+  const live = await liveStream(page, { open: () => 'event: token\ndata: {"text":"Inspecting the request."}\n\n' })
   await page.route('**/api/chat/cancel', async (route) => { await cancel.promise; await route.fulfill({ json: { ok: true, cancelled: true } }) })
   await page.route('**/api/chat/start', async (route) => { starts++; await route.fulfill({ json: { status: 'suppressed' } }) })
   try {
@@ -90,7 +80,7 @@ test('interrupt queues immediately and waits for confirmed worker release', asyn
     await expect(page.locator('#btnStop')).toBeDisabled()
     await evidence(page, 'stop', info.project.name)
     running = false
-    stream!.write(`event: cancel\ndata: ${JSON.stringify({ session: snapshot(), terminal_state: 'interrupted' })}\n\n`)
+    live.send(sseFrame('cancel', { session: snapshot(), terminal_state: 'interrupted' }))
     const previous = polls
     cancel.resolve()
     await expect.poll(() => polls).toBeGreaterThan(previous)
@@ -101,9 +91,6 @@ test('interrupt queues immediately and waits for confirmed worker release', asyn
     await expect(page.locator('[data-notice="queue"]')).toHaveCount(0)
   } finally {
     cancel.resolve()
-    stream?.end()
-    server.closeAllConnections()
-    await new Promise<void>((resolve) => server.close(() => resolve()))
   }
 })
 

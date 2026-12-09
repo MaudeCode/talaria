@@ -1,6 +1,5 @@
-import { createServer, type ServerResponse } from 'node:http'
 import type { Page, Route } from '@playwright/test'
-import { expect, hold, showTitlebarProfile, test } from './fixtures'
+import { expect, hold, showTitlebarProfile, sseFrame, test } from './fixtures'
 
 test.use({ serviceWorkers: 'block' })
 
@@ -195,37 +194,30 @@ test('a manual compression still running when the session opens shows and clears
 /** TAL-1006: the Agent's automatic compression shows in the live status chip with its time since the server's start,
  *  never in the transcript. TAL-1282: the server's `compressing` frame and its `run_status` phase are one operation, so
  *  the whole page, screen-reader regions included, says "Compressing context" exactly once. */
-test('an automatic compression shows once, in the live status chip, until the server closes it', async ({ page }, testInfo) => {
+test('an automatic compression shows once, in the live status chip, until the server closes it', async ({ page, liveStream }, testInfo) => {
   const sid = 'auto-compress'
   const streamId = `${sid}-run`
   const attaching = hold()
-  let stream = null as ServerResponse | null
   let seq = 0
-  const send = (event: string, data: unknown) => { stream!.write(`id: ${streamId}:${String(++seq)}\nevent: ${event}\ndata: ${JSON.stringify(data)}\n\n`) }
+  const frame = (event: string, data: unknown) => sseFrame(event, data, `${streamId}:${String(++seq)}`)
+  const send = (event: string, data: unknown) => { live.send(frame(event, data)) }
   // What the server's publish boundary sends for one open compression span (turn.ts `put`).
   const compressing = (startedAt: number) => {
     send('compressing', { session_id: sid, message: 'Compressing context', started_at: startedAt })
     send('run_status', { session_id: sid, status: { phase: 'compressing' } })
   }
   const occurrences = (text: string) => page.evaluate((t) => document.body.textContent.split(t).length - 1, text)
-  const server = createServer((request, response) => {
-    // Only the page's stream: a local port probe must not become the stream the frames go to.
-    if (!request.url?.includes('stream_id=')) return void response.writeHead(404).end()
-    response.writeHead(200, { 'Content-Type': 'text/event-stream', 'Access-Control-Allow-Origin': process.env.HERMES_E2E_BASE_URL!, 'Access-Control-Allow-Credentials': 'true' })
-    stream = response
-    send('reasoning', { text: 'Thinking about it' })
-  })
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
-  const address = server.address()
-  if (!address || typeof address === 'string') throw new Error('Missing fixture port')
+  const isStream = (request: URL) => request.searchParams.has('stream_id')
   await page.route('**/api/session?**', (route) => {
     const id = new URL(route.request().url()).searchParams.get('session_id')
     return route.fulfill({ json: { session: id === sid ? { session_id: sid, title: 'Long session', messages: transcript(sid, 2).concat({ role: 'user', id: 5, content: 'Keep going' }), active_stream_id: streamId, is_streaming: true } : { session_id: id, title: 'Other', messages: transcript(id ?? 'other', 1) } } })
   })
   await page.route('**/api/chat/stream/status?**', (route) => route.fulfill({ json: { active: true, stream_id: streamId, replay_available: false } }))
+  // Only the page's stream: a local port probe must not become the stream the frames go to.
+  const live = await liveStream(page, { open: (request) => isStream(request) ? frame('reasoning', { text: 'Thinking about it' }) : null })
   await page.route('**/api/chat/stream?**', async (route) => {
     await attaching.gate
-    await route.continue({ url: `http://127.0.0.1:${String(address.port)}${new URL(route.request().url()).search}` })
+    await route.fallback()
   })
   await page.route('**/api/session/draft', (route) => route.fulfill({ json: { ok: true } }))
   try {
@@ -233,10 +225,10 @@ test('an automatic compression shows once, in the live status chip, until the se
     const pill = page.locator('.composer-notices .live-run-status')
     await expect(pill).toContainText('Working')
     await expectChipsCentred(page)
-    expect(stream).toBeNull()
+    expect(live.requests.find(isStream) ?? null).toBeNull()
     attaching.release()
     // Working can render while EventSource is still connecting.
-    await expect.poll(() => stream).not.toBeNull()
+    await expect.poll(() => live.requests.find(isStream) ?? null).not.toBeNull()
     const startedAt = Date.now() / 1000 - 75
     compressing(startedAt)
     // Both frames have rendered once the pill reads the server's phase.
@@ -266,9 +258,6 @@ test('an automatic compression shows once, in the live status chip, until the se
     await expect.poll(() => occurrences('Compressing context')).toBe(0)
   } finally {
     attaching.release()
-    stream?.end()
-    server.closeAllConnections()
-    await new Promise<void>((resolve) => server.close(() => { resolve() }))
   }
 })
 
@@ -474,55 +463,41 @@ test('a draft typed with an IME just before a reload comes back (TAL-278)', asyn
 })
 
 for (const size of ['default', 'xlarge'] as const) {
-  test(`hover and focus never change the composer's text size or layout: ${size} (TAL-249)`, async ({ page }, testInfo) => {
+  test(`hover and focus never change the composer's text size or layout: ${size} (TAL-249)`, async ({ page, liveStream }, testInfo) => {
     test.skip(testInfo.project.name !== 'desktop', 'hover needs a fine pointer')
     if (size !== 'default') await page.addInitScript((s) => { localStorage.setItem('hermes-font-size', s) }, size)
-    const streams: ServerResponse[] = []
-    const server = createServer((_request, response) => {
-      response.writeHead(200, { 'Content-Type': 'text/event-stream', 'Access-Control-Allow-Origin': process.env.HERMES_E2E_BASE_URL!, 'Access-Control-Allow-Credentials': 'true' })
-      response.write(`id: type-run:1\nevent: token\ndata: ${JSON.stringify({ text: 'Working.' })}\n\n`)
-      streams.push(response)
-    })
-    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
-    const address = server.address()
-    if (!address || typeof address === 'string') throw new Error('Missing fixture port')
     await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: { session_id: 'type', title: 'Type', messages: transcript('type', 1), active_stream_id: 'type-run', is_streaming: true } } }))
     await page.route('**/api/chat/stream/status?**', (route) => route.fulfill({ json: { active: true, stream_id: 'type-run', replay_available: false } }))
-    await page.route('**/api/chat/stream?**', (route) => route.continue({ url: `http://127.0.0.1:${String(address.port)}${new URL(route.request().url()).search}` }))
+    await liveStream(page, { open: () => sseFrame('token', { text: 'Working.' }, 'type-run:1') })
     await page.route('**/api/session/draft', (route) => route.fulfill({ json: { ok: true } }))
-    try {
-      await page.goto('/session/type')
-      const msg = page.locator('#msg')
-      await expect(msg).toHaveAttribute('placeholder', /^Enter = steer \| /)
-      const measure = () => msg.evaluate((el) => {
-        const style = getComputedStyle(el)
-        const placeholder = getComputedStyle(el, '::placeholder')
-        return {
-          fontSize: style.fontSize, lineHeight: style.lineHeight, padding: style.padding,
-          placeholderFontSize: placeholder.fontSize, placeholderLineHeight: placeholder.lineHeight,
-          height: el.getBoundingClientRect().height,
-          footerTop: document.querySelector('.composer-footer')!.getBoundingClientRect().top,
-          cardHeight: document.getElementById('composerBox')!.getBoundingClientRect().height,
-        }
-      })
-      // The text-size setting owns the size; default follows the skin's composer token.
-      const intended = size === 'xlarge' ? '20px' : await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--composer-font-size').trim())
-      for (const draft of ['', 'Check the backup logs too']) {
-        await msg.fill(draft)
-        await msg.blur()
-        await page.mouse.move(0, 0)
-        const rest = await measure()
-        expect(rest.fontSize).toBe(intended)
-        await msg.hover()
-        expect(await measure(), `hover, draft ${JSON.stringify(draft)}`).toEqual(rest)
-        await msg.focus()
-        expect(await measure(), `hover and focus, draft ${JSON.stringify(draft)}`).toEqual(rest)
-        await page.mouse.move(0, 0)
-        expect(await measure(), `focus, draft ${JSON.stringify(draft)}`).toEqual(rest)
+    await page.goto('/session/type')
+    const msg = page.locator('#msg')
+    await expect(msg).toHaveAttribute('placeholder', /^Enter = steer \| /)
+    const measure = () => msg.evaluate((el) => {
+      const style = getComputedStyle(el)
+      const placeholder = getComputedStyle(el, '::placeholder')
+      return {
+        fontSize: style.fontSize, lineHeight: style.lineHeight, padding: style.padding,
+        placeholderFontSize: placeholder.fontSize, placeholderLineHeight: placeholder.lineHeight,
+        height: el.getBoundingClientRect().height,
+        footerTop: document.querySelector('.composer-footer')!.getBoundingClientRect().top,
+        cardHeight: document.getElementById('composerBox')!.getBoundingClientRect().height,
       }
-    } finally {
-      for (const response of streams) response.end()
-      await new Promise<void>((resolve) => server.close(() => { resolve() }))
+    })
+    // The text-size setting owns the size; default follows the skin's composer token.
+    const intended = size === 'xlarge' ? '20px' : await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--composer-font-size').trim())
+    for (const draft of ['', 'Check the backup logs too']) {
+      await msg.fill(draft)
+      await msg.blur()
+      await page.mouse.move(0, 0)
+      const rest = await measure()
+      expect(rest.fontSize).toBe(intended)
+      await msg.hover()
+      expect(await measure(), `hover, draft ${JSON.stringify(draft)}`).toEqual(rest)
+      await msg.focus()
+      expect(await measure(), `hover and focus, draft ${JSON.stringify(draft)}`).toEqual(rest)
+      await page.mouse.move(0, 0)
+      expect(await measure(), `focus, draft ${JSON.stringify(draft)}`).toEqual(rest)
     }
   })
 }
@@ -562,20 +537,11 @@ test('the slash palette stays below the header and keeps the active row in view 
 
 /** TAL-1078: a running turn and its queue float as separate chips a gap above the card, inside the measured dock. */
 for (const size of ['default', 'xlarge'] as const) {
-  test(`the run status and the queue float as separate chips over the composer: ${size} text (TAL-1078)`, async ({ page }, testInfo) => {
+  test(`the run status and the queue float as separate chips over the composer: ${size} text (TAL-1078)`, async ({ page, liveStream }, testInfo) => {
     const sid = `chips-${size}`
     const streamId = `${sid}-run`
     const running = true
     const starts: string[] = []
-    let stream = null as ServerResponse | null
-    const server = createServer((_request, response) => {
-      response.writeHead(200, { 'Content-Type': 'text/event-stream', 'Access-Control-Allow-Origin': process.env.HERMES_E2E_BASE_URL!, 'Access-Control-Allow-Credentials': 'true' })
-      response.write(`id: ${streamId}:1\nevent: token\ndata: ${JSON.stringify({ text: 'Working.' })}\n\n`)
-      stream = response
-    })
-    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
-    const address = server.address()
-    if (!address || typeof address === 'string') throw new Error('Missing fixture port')
     const queued = ['Check the backup logs too', 'Then summarize what changed'].map((text, i) => ({ id: `q${String(i)}`, text, attachments: [], request: { profile: 'default' } }))
     await page.addInitScript(({ id, entries, font }) => {
       localStorage.setItem(`hermes-queue:${id}`, JSON.stringify(entries))
@@ -584,76 +550,70 @@ for (const size of ['default', 'xlarge'] as const) {
     const session = () => ({ session_id: sid, title: 'Chips', messages: transcript(sid, 12), ...(running ? { active_stream_id: streamId, is_streaming: true } : {}) })
     await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: session() } }))
     await page.route('**/api/chat/stream/status?**', (route) => route.fulfill({ json: { active: running, stream_id: streamId, replay_available: false } }))
-    await page.route('**/api/chat/stream?**', (route) => route.continue({ url: `http://127.0.0.1:${String(address.port)}${new URL(route.request().url()).search}` }))
+    await liveStream(page, { open: () => sseFrame('token', { text: 'Working.' }, `${streamId}:1`) })
     await page.route('**/api/chat/start', async (route) => { starts.push((route.request().postDataJSON() as { message: string }).message); await route.fulfill({ json: { status: 'suppressed' } }) })
     await page.route('**/api/session/draft', (route) => route.fulfill({ json: { ok: true } }))
-    try {
-      await page.goto(`/session/${sid}`)
-      const live = page.locator('.composer-notices [data-notice="live"]')
-      const queue = page.locator('.composer-notices [data-notice="queue"]')
-      await expect(live).toContainText('Working')
-      await expect(queue).toHaveText('2 queued')
-      await expect(page.locator('.queue-card')).toHaveCount(0)
-      await page.locator('#msg').fill('Draft kept')
+    await page.goto(`/session/${sid}`)
+    const live = page.locator('.composer-notices [data-notice="live"]')
+    const queue = page.locator('.composer-notices [data-notice="queue"]')
+    await expect(live).toContainText('Working')
+    await expect(queue).toHaveText('2 queued')
+    await expect(page.locator('.queue-card')).toHaveCount(0)
+    await page.locator('#msg').fill('Draft kept')
 
-      // One shared pill (TAL-1300, after the App's StatusChipGroup): adjacent segments on one row, a visible gap above
-      // the card, inside its width and the viewport; the dock's measured height (the transcript's bottom inset) covers
-      // them, and a following transcript still shows its end.
-      const card = await box(page, '#composerBox')
-      const chips = [await live.boundingBox(), await queue.boundingBox()].map((b) => b!)
-      const [a, b] = chips as [NonNullable<typeof chips[0]>, NonNullable<typeof chips[0]>]
-      expect(Math.abs(b.x - (a.x + a.width))).toBeLessThan(1)
-      expect(Math.abs(b.y - a.y)).toBeLessThan(1)
-      await expect(page.locator('.composer-notices')).toHaveClass(/\bis-grouped\b/)
-      await expect(live).toHaveCSS('border-top-color', 'rgba(0, 0, 0, 0)')
-      await expect(page.locator('.composer-notices')).not.toHaveCSS('border-top-color', 'rgba(0, 0, 0, 0)')
-      const viewport = page.viewportSize()!
-      for (const chip of chips) {
-        expect(card.y - (chip.y + chip.height)).toBeGreaterThanOrEqual(4)
-        expect(chip.x).toBeGreaterThanOrEqual(card.x - 1)
-        expect(chip.x + chip.width).toBeLessThanOrEqual(Math.min(card.x + card.width, viewport.width) + 1)
-      }
-      await expectChipsCentred(page)
-      const dock = await box(page, '.composer-dock')
-      expect(dock.y).toBeLessThanOrEqual(Math.min(a.y, b.y))
-      await expect.poll(() => page.locator('.chat-stage').evaluate((el) => el.style.getPropertyValue('--composer-h'))).toBe(`${String(Math.round(dock.height))}px`)
-      await expect.poll(() => distance(page)).toBeLessThan(2)
-      if (process.env.TAL1078_SHOTS) await page.screenshot({ path: `${process.env.TAL1078_SHOTS}/chips-${size}-${testInfo.project.name}.png` })
-
-      // The run status opens nothing; the queue chip opens its editor in a dialog and Escape returns to the chip.
-      await expect(live.getByRole('button')).toHaveCount(0)
-      await queue.getByRole('button', { name: '2 queued' }).click()
-      const dialog = page.getByRole('dialog', { name: '2 queued' })
-      await expect(dialog.locator('.queue-card-list > *')).toHaveText(['Check the backup logs too', 'Then summarize what changed'])
-      if (process.env.TAL1078_SHOTS) await page.screenshot({ path: `${process.env.TAL1078_SHOTS}/queue-dialog-${size}-${testInfo.project.name}.png` })
-      await page.keyboard.press('Escape')
-      await expect(dialog).toHaveCount(0)
-      await expect(queue.getByRole('button')).toBeFocused()
-      expect(starts).toEqual([])
-      await expect(page.locator('#msg')).toHaveValue('Draft kept')
-
-      // A reader in the history keeps their place while the queue empties from its dialog, which then closes onto the
-      // composer since its chip is gone.
-      await page.locator('#messages').evaluate((el) => { el.scrollTop = 200 })
-      await expect.poll(() => distance(page)).toBeGreaterThan(100)
-      // Rows measured on the way up resize the transcript once; record the place after that settles.
-      let last = -1
-      await expect.poll(async () => { const now = await page.locator('#messages').evaluate((el) => el.scrollHeight); const stable = now === last; last = now; return stable }, { intervals: [300] }).toBe(true)
-      const top = await page.locator('#messages').evaluate((el) => el.scrollTop)
-      await queue.getByRole('button').click()
-      for (const text of ['Check the backup logs too', 'Then summarize what changed']) await page.getByRole('dialog').locator('li', { hasText: text }).getByRole('button', { name: 'Cancel queued message' }).click()
-      await expect(page.getByRole('dialog')).toHaveCount(0)
-      await expect(queue).toHaveCount(0)
-      await expect(page.locator('#msg')).toBeFocused()
-      await expect(page.locator('#msg')).toHaveValue('Draft kept')
-      await expect(live).toContainText('Working')
-      expect(Math.abs(await page.locator('#messages').evaluate((el) => el.scrollTop) - top)).toBeLessThan(2)
-      expect(starts).toEqual([])
-    } finally {
-      stream?.end()
-      server.closeAllConnections()
-      await new Promise<void>((resolve) => server.close(() => { resolve() }))
+    // One shared pill (TAL-1300, after the App's StatusChipGroup): adjacent segments on one row, a visible gap above
+    // the card, inside its width and the viewport; the dock's measured height (the transcript's bottom inset) covers
+    // them, and a following transcript still shows its end.
+    const card = await box(page, '#composerBox')
+    const chips = [await live.boundingBox(), await queue.boundingBox()].map((b) => b!)
+    const [a, b] = chips as [NonNullable<typeof chips[0]>, NonNullable<typeof chips[0]>]
+    expect(Math.abs(b.x - (a.x + a.width))).toBeLessThan(1)
+    expect(Math.abs(b.y - a.y)).toBeLessThan(1)
+    await expect(page.locator('.composer-notices')).toHaveClass(/\bis-grouped\b/)
+    await expect(live).toHaveCSS('border-top-color', 'rgba(0, 0, 0, 0)')
+    await expect(page.locator('.composer-notices')).not.toHaveCSS('border-top-color', 'rgba(0, 0, 0, 0)')
+    const viewport = page.viewportSize()!
+    for (const chip of chips) {
+      expect(card.y - (chip.y + chip.height)).toBeGreaterThanOrEqual(4)
+      expect(chip.x).toBeGreaterThanOrEqual(card.x - 1)
+      expect(chip.x + chip.width).toBeLessThanOrEqual(Math.min(card.x + card.width, viewport.width) + 1)
     }
+    await expectChipsCentred(page)
+    const dock = await box(page, '.composer-dock')
+    expect(dock.y).toBeLessThanOrEqual(Math.min(a.y, b.y))
+    await expect.poll(() => page.locator('.chat-stage').evaluate((el) => el.style.getPropertyValue('--composer-h'))).toBe(`${String(Math.round(dock.height))}px`)
+    await expect.poll(() => distance(page)).toBeLessThan(2)
+    if (process.env.TAL1078_SHOTS) await page.screenshot({ path: `${process.env.TAL1078_SHOTS}/chips-${size}-${testInfo.project.name}.png` })
+
+    // The run status opens nothing; the queue chip opens its editor in a dialog and Escape returns to the chip.
+    await expect(live.getByRole('button')).toHaveCount(0)
+    await queue.getByRole('button', { name: '2 queued' }).click()
+    const dialog = page.getByRole('dialog', { name: '2 queued' })
+    await expect(dialog.locator('.queue-card-list > *')).toHaveText(['Check the backup logs too', 'Then summarize what changed'])
+    if (process.env.TAL1078_SHOTS) await page.screenshot({ path: `${process.env.TAL1078_SHOTS}/queue-dialog-${size}-${testInfo.project.name}.png` })
+    await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
+    await expect(queue.getByRole('button')).toBeFocused()
+    expect(starts).toEqual([])
+    await expect(page.locator('#msg')).toHaveValue('Draft kept')
+
+    // A reader in the history keeps their place while the queue empties from its dialog, which then closes onto the
+    // composer since its chip is gone.
+    await page.locator('#messages').evaluate((el) => { el.scrollTop = 200 })
+    await expect.poll(() => distance(page)).toBeGreaterThan(100)
+    // Rows measured on the way up resize the transcript once; record the place after that settles.
+    let last = -1
+    await expect.poll(async () => { const now = await page.locator('#messages').evaluate((el) => el.scrollHeight); const stable = now === last; last = now; return stable }, { intervals: [300] }).toBe(true)
+    const top = await page.locator('#messages').evaluate((el) => el.scrollTop)
+    await queue.getByRole('button').click()
+    for (const text of ['Check the backup logs too', 'Then summarize what changed']) await page.getByRole('dialog').locator('li', { hasText: text }).getByRole('button', { name: 'Cancel queued message' }).click()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(queue).toHaveCount(0)
+    await expect(page.locator('#msg')).toBeFocused()
+    await expect(page.locator('#msg')).toHaveValue('Draft kept')
+    await expect(live).toContainText('Working')
+    expect(Math.abs(await page.locator('#messages').evaluate((el) => el.scrollTop) - top)).toBeLessThan(2)
+    expect(starts).toEqual([])
   })
 }
 

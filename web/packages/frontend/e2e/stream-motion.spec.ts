@@ -1,6 +1,5 @@
 import { writeFileSync } from 'node:fs'
-import { createServer, type ServerResponse } from 'node:http'
-import { DUO_VIEWPORTS, expect, test } from './fixtures'
+import { DUO_VIEWPORTS, expect, sseFrame, test } from './fixtures'
 
 test.use({ serviceWorkers: 'block', reducedMotion: 'no-preference', video: 'on' })
 
@@ -8,20 +7,12 @@ const CHUNKS = ['Use fake timers, ', 'then pin the system time ', 'before each t
 
 // Browser ownership: real Streamdown CSS, WAAPI layout, and pre-paint transcript following.
 for (const style of ['on', 'off', 'reduced'] as const) {
-  test(`streamed words and height follow the ${style} style`, async ({ page }, info) => {
+  test(`streamed words and height follow the ${style} style`, async ({ page, liveStream }, info) => {
     const sid = 'stream-motion', run = 'stream-motion-run'
     if (style === 'reduced') await page.emulateMedia({ reducedMotion: 'reduce' })
-    const streams: ServerResponse[] = []
-    const server = createServer((_request, response) => {
-      response.writeHead(200, { 'Content-Type': 'text/event-stream', 'Access-Control-Allow-Origin': process.env.HERMES_E2E_BASE_URL!, 'Access-Control-Allow-Credentials': 'true' })
-      response.write(': connected\n\n')
-      streams.push(response)
-    })
-    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
-    const address = server.address()
-    if (!address || typeof address === 'string') throw new Error('Missing stream fixture port')
+    const stream = await liveStream(page, { open: () => ': connected\n\n' })
     let sequence = 0
-    const emit = (event: string, data: unknown) => { for (const response of streams) response.write(`id: ${run}:${String(++sequence)}\nevent: ${event}\ndata: ${JSON.stringify(data)}\n\n`) }
+    const emit = (event: string, data: unknown) => { stream.send(sseFrame(event, data, `${run}:${String(++sequence)}`)) }
     const send = (text: string) => emit('token', { text })
     await page.route('**/api/settings', async (route) => {
       const response = await route.fetch()
@@ -32,14 +23,13 @@ for (const style of ['on', 'off', 'reduced'] as const) {
       messages: [{ role: 'user', id: 1, content: 'Earlier context' }, { role: 'assistant', id: 2, content: 'Earlier context.\n\n'.repeat(35) }, { role: 'user', id: 3, content: 'How do I freeze the clock in Vitest?' }],
     } } }))
     await page.route('**/api/chat/stream/status?**', (route) => route.fulfill({ json: { active: true, stream_id: run, replay_available: false } }))
-    await page.route('**/api/chat/stream?**', (route) => route.continue({ url: `http://127.0.0.1:${String(address.port)}${new URL(route.request().url()).search}` }))
     const shot = async (name: string) => {
       await page.evaluate(() => Promise.all(document.getAnimations().filter((animation) => animation.effect?.getTiming().iterations !== Infinity).map((animation) => animation.finished.catch(() => undefined))))
       await page.screenshot({ path: info.outputPath(`${name}.png`) })
     }
     try {
       await page.goto(`/session/${sid}`)
-      await expect.poll(() => streams.length).toBeGreaterThan(0)
+      await expect.poll(() => stream.requests.length).toBeGreaterThan(0)
       await page.evaluate(() => {
         const samples: { height: number; gap: number; animated: boolean; blur: boolean }[] = []
         const state = { samples, frame: 0 }
@@ -130,17 +120,15 @@ for (const style of ['on', 'off', 'reduced'] as const) {
         await page.goto('/settings/appearance')
         await page.locator('#main [data-theme-val="light"]').click()
         await expect(page.locator('html')).not.toHaveClass(/\bdark\b/)
-        const connections = streams.length
+        const connections = stream.requests.length
         await page.goto(`/session/${sid}`)
-        await expect.poll(() => streams.length).toBeGreaterThan(connections)
+        await expect.poll(() => stream.requests.length).toBeGreaterThan(connections)
         send(CHUNKS.join(''))
         await expect(page.locator('[data-live] .hermes-prose').last()).toContainText('moves them.')
         await shot('light')
       }
     } finally {
       await page.goto('about:blank')
-      for (const response of streams) response.end()
-      await new Promise<void>((resolve) => server.close(() => resolve()))
     }
   })
 }

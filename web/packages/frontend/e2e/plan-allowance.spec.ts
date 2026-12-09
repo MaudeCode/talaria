@@ -1,6 +1,5 @@
 import type { Locator } from '@playwright/test'
-import { createServer, type ServerResponse } from 'node:http'
-import { expect, settle, test } from './fixtures'
+import { expect, settle, sseFrame, test } from './fixtures'
 import { routeProviders } from './providers'
 
 test.use({ serviceWorkers: 'block' })
@@ -107,46 +106,32 @@ test('native model allowance and quota views', async ({ page }, info) => {
   await expect(list.getByText('Other', { exact: true })).toBeVisible()
 })
 
-test('run allowance follows the current stream and clears on replacement', async ({ page }, info) => {
+test('run allowance follows the current stream and clears on replacement', async ({ page, liveStream }, info) => {
   const sid = 'allowance-run'
   const streamId = 'allowance-stream'
-  let stream = null as ServerResponse | null
   let seq = 0
-  const server = createServer((_request, response) => {
-    response.writeHead(200, { 'Content-Type': 'text/event-stream', 'Access-Control-Allow-Origin': process.env.HERMES_E2E_BASE_URL!, 'Access-Control-Allow-Credentials': 'true' })
-    stream = response
-    response.write('event: hello\ndata: {}\n\n')
-  })
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
-  const address = server.address()
-  if (!address || typeof address === 'string') throw new Error('Missing fixture port')
   await page.route('**/api/session?**', (route) => {
     const requested = new URL(route.request().url()).searchParams.get('session_id')
     return route.fulfill({ json: { session: { session_id: requested, title: 'Plan usage', messages: [], active_stream_id: requested === sid ? streamId : null, is_streaming: requested === sid, run_status: { phase: 'working' } } } })
   })
   await page.route('**/api/chat/stream/status?**', (route) => route.fulfill({ json: { active: true, blocking_stream_id: null, stream_id: streamId, replay_available: false } }))
-  await page.route('**/api/chat/stream?**', (route) => route.continue({ url: `http://127.0.0.1:${String(address.port)}${new URL(route.request().url()).search}` }))
+  const live = await liveStream(page, { open: () => 'event: hello\ndata: {}\n\n' })
   await page.route('**/api/list?**', (route) => route.fulfill({ json: { path: '.', entries: [] } }))
   await page.route('**/api/git-info?**', (route) => route.fulfill({ json: { git: { is_git: false } } }))
-  const meter = (plan_gauge: unknown) => stream!.write(`id: ${streamId}:${String(++seq)}\nevent: metering\ndata: ${JSON.stringify({ usage: { input_tokens: 100, output_tokens: 20, cache_read_tokens: 0, cache_write_tokens: 0, estimated_cost: null, plan_gauge } })}\n\n`)
-  try {
-    await page.goto(`/session/${sid}`)
-    const pill = page.locator('.composer-notices .live-run-status')
-    await expect(pill).toContainText('Working')
-    if (info.project.name === 'desktop') await page.getByRole('button', { name: 'Show workspace panel' }).click()
-    await expect.poll(() => stream !== null).toBe(true)
-    await page.screenshot({ animations: 'disabled', path: info.outputPath('before-run.png') })
-    meter({ id: 'day', label: 'Today', used_bp: 8300, resets_at_ms: null })
-    await expect(pill).toContainText('Today: 83% used')
-    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-    await page.screenshot({ animations: 'disabled', path: info.outputPath('after-run.png') })
-    meter(null)
-    await expect(pill).not.toContainText('Today: 83% used')
-    await page.goto('/session/another-account')
-    await expect(pill).toHaveCount(0)
-    await expect(page.locator('[data-plan-gauge]')).toHaveCount(0)
-  } finally {
-    stream?.end()
-    await new Promise<void>((resolve) => server.close(() => { resolve() }))
-  }
+  const meter = (plan_gauge: unknown) => live.send(sseFrame('metering', { usage: { input_tokens: 100, output_tokens: 20, cache_read_tokens: 0, cache_write_tokens: 0, estimated_cost: null, plan_gauge } }, `${streamId}:${String(++seq)}`))
+  await page.goto(`/session/${sid}`)
+  const pill = page.locator('.composer-notices .live-run-status')
+  await expect(pill).toContainText('Working')
+  if (info.project.name === 'desktop') await page.getByRole('button', { name: 'Show workspace panel' }).click()
+  await expect.poll(() => live.requests.length > 0).toBe(true)
+  await page.screenshot({ animations: 'disabled', path: info.outputPath('before-run.png') })
+  meter({ id: 'day', label: 'Today', used_bp: 8300, resets_at_ms: null })
+  await expect(pill).toContainText('Today: 83% used')
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await page.screenshot({ animations: 'disabled', path: info.outputPath('after-run.png') })
+  meter(null)
+  await expect(pill).not.toContainText('Today: 83% used')
+  await page.goto('/session/another-account')
+  await expect(pill).toHaveCount(0)
+  await expect(page.locator('[data-plan-gauge]')).toHaveCount(0)
 })

@@ -1,6 +1,5 @@
-import { createServer, type ServerResponse } from 'node:http'
 import type { Page } from '@playwright/test'
-import { expect, settle, test } from './fixtures'
+import { expect, settle, sseFrame, test, type StartLiveStream } from './fixtures'
 
 test.use({ serviceWorkers: 'block' })
 
@@ -21,10 +20,10 @@ async function recordSpeech(page: Page) {
   return () => page.evaluate(() => (window as unknown as { spoken: string[] }).spoken)
 }
 
-test('enabling speech shows Read aloud, and auto-read speaks a new reply', async ({ page }, testInfo) => {
+test('enabling speech shows Read aloud, and auto-read speaks a new reply', async ({ page, liveStream }, testInfo) => {
   const spoken = await recordSpeech(page)
   const answer = 'All three services are healthy.'
-  const fixture = await watchReply([page], { session: 'speech', turn: 'speech-run', stream: 'speech-run' })
+  const fixture = await watchReply([page], liveStream, { session: 'speech', turn: 'speech-run', stream: 'speech-run' })
   try {
     await page.goto('/settings/speech')
     await settle(page)
@@ -45,47 +44,36 @@ test('enabling speech shows Read aloud, and auto-read speaks a new reply', async
     await expect.poll(spoken).toEqual([answer, answer])
     await page.screenshot({ path: testInfo.outputPath('speech-read-aloud.png'), fullPage: true })
   } finally {
-    fixture.close()
     await page.request.post('/api/settings', { data: { tts_enabled: false, tts_auto_read: false } })
   }
 })
 
 /** Real storage and real hook, with only the speech device and server turn transport replaced. */
-async function watchReply(pages: Page[], { session = 'shared-speech', turn = 'stable-turn', stream = 'speech-stream', root = '' } = {}) {
+async function watchReply(pages: Page[], liveStream: StartLiveStream, { session = 'shared-speech', turn = 'stable-turn', stream = 'speech-stream', root = '' } = {}) {
   const question = { role: 'user', id: 1, content: 'Check the services', _turn_id: turn }
   const reply = { role: 'assistant', id: 2, content: 'All three services are healthy.', _turn_id: turn }
   let finished = false
-  const responses = new Set<ServerResponse>()
-  const server = createServer((request, response) => {
-    responses.add(response)
-    response.on('close', () => responses.delete(response))
-    response.writeHead(200, { 'Content-Type': 'text/event-stream', 'Access-Control-Allow-Origin': request.headers.origin ?? '*', 'Access-Control-Allow-Credentials': 'true' })
-    response.write(`id: ${stream}:1\nevent: server_turn_started\ndata: ${JSON.stringify({ session_id: session, stream_id: stream, turn_id: turn, user_message_id: 1 })}\n\n`)
-  })
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
-  const address = server.address()
-  if (!address || typeof address === 'string') throw new Error('Missing speech fixture port')
+  const live = await liveStream(pages, { open: () => sseFrame('server_turn_started', { session_id: session, stream_id: stream, turn_id: turn, user_message_id: 1 }, `${stream}:1`) })
   for (const page of pages) {
     await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: { session_id: session, title: 'Speech', messages: finished ? [question, reply] : [question], active_stream_id: finished ? null : stream } } }))
     await page.route('**/api/chat/stream/status?**', (route) => route.fulfill({ json: { active: !finished, stream_id: stream, replay_available: true } }))
-    await page.route('**/api/chat/stream?**', (route) => route.continue({ url: `http://127.0.0.1:${address.port}/stream` }))
   }
   return {
     async open() {
       finished = false
+      const opened = live.requests.length
       await Promise.all(pages.map((page) => page.goto(`${root}/session/${session}`)))
       for (const page of pages) await expect(page.locator('.live-run-status')).toBeVisible()
-      await expect.poll(() => responses.size).toBe(pages.length)
+      await expect.poll(() => live.requests.length - opened).toBe(pages.length)
     },
     async finish() {
       finished = true
-      for (const response of responses) response.write(`id: ${stream}:2\nevent: done\ndata: ${JSON.stringify({ session: { session_id: session, title: 'Speech', messages: [question, reply] } })}\n\n`)
+      live.send(sseFrame('done', { session: { session_id: session, title: 'Speech', messages: [question, reply] } }, `${stream}:2`))
       for (const page of pages) {
         await expect(page.locator('.live-turn')).toHaveCount(0)
         await expect(page.getByRole('button', { name: 'Read aloud', exact: true })).toBeVisible()
       }
     },
-    close() { for (const response of responses) response.end(); server.closeAllConnections(); server.close() },
   }
 }
 
@@ -108,11 +96,11 @@ async function storedClaims(page: Page): Promise<string[]> {
   }))
 }
 
-test('two tabs claim one automatic reply, retain the attempt across reload, and allow manual reads', async ({ page, context }, testInfo) => {
+test('two tabs claim one automatic reply, retain the attempt across reload, and allow manual reads', async ({ page, context, liveStream }, testInfo) => {
   const other = await context.newPage()
   const speech = [await recordSpeech(page), await recordSpeech(other)]
   const total = async () => (await Promise.all(speech.map((read) => read()))).flat()
-  const fixture = await watchReply([page, other])
+  const fixture = await watchReply([page, other], liveStream)
   await enableAutoRead(page)
   try {
     await fixture.open()
@@ -133,14 +121,13 @@ test('two tabs claim one automatic reply, retain the attempt across reload, and 
     await page.screenshot({ path: testInfo.outputPath('auto-read-after.png'), fullPage: true })
     await other.screenshot({ path: testInfo.outputPath('auto-read-other-tab.png'), fullPage: true })
   } finally {
-    fixture.close()
     await other.close()
     await page.request.post('/api/settings', { data: { tts_enabled: false, tts_auto_read: false } })
   }
 })
 
 for (const failure of ['unavailable', 'abort'] as const) {
-  test(`automatic speech fails closed on storage ${failure}, manual speech remains available`, async ({ page }) => {
+  test(`automatic speech fails closed on storage ${failure}, manual speech remains available`, async ({ page, liveStream }) => {
     const speech = await recordSpeech(page)
     await page.addInitScript((mode) => {
       if (mode === 'unavailable') Object.defineProperty(window, 'indexedDB', { get: () => { throw new Error('Storage denied') } })
@@ -155,7 +142,7 @@ for (const failure of ['unavailable', 'abort'] as const) {
         }
       }
     }, failure)
-    const fixture = await watchReply([page])
+    const fixture = await watchReply([page], liveStream)
     await enableAutoRead(page)
     try {
       await fixture.open()
@@ -166,13 +153,12 @@ for (const failure of ['unavailable', 'abort'] as const) {
       await page.getByRole('button', { name: 'Read aloud', exact: true }).click()
       await expect.poll(speech).toEqual(['All three services are healthy.'])
     } finally {
-      fixture.close()
       await page.request.post('/api/settings', { data: { tts_enabled: false, tts_auto_read: false } })
     }
   })
 }
 
-test('claims isolate account, profile, session, turn and server identities and bound retention', async ({ page }) => {
+test('claims isolate account, profile, session, turn and server identities and bound retention', async ({ page, liveStream }) => {
   const speech = await recordSpeech(page)
   let user = 'synthetic-reader', profile = 'default'
   await page.route('**/api/bootstrap', async (route) => {
@@ -193,12 +179,10 @@ test('claims isolate account, profile, session, turn and server identities and b
     ]
     for (const identity of cases) {
       user = identity.user; profile = identity.profile
-      const fixture = await watchReply([page], identity)
-      try {
-        await fixture.open()
-        await fixture.finish()
-        await expect.poll(speech).toEqual(['All three services are healthy.'])
-      } finally { fixture.close() }
+      const fixture = await watchReply([page], liveStream, identity)
+      await fixture.open()
+      await fixture.finish()
+      await expect.poll(speech).toEqual(['All three services are healthy.'])
     }
     expect(await storedClaims(page)).toHaveLength(cases.length)
     // Fill the real store, then drive one more actual automatic reply through the hook.
@@ -212,28 +196,24 @@ test('claims isolate account, profile, session, turn and server identities and b
       }
       request.onerror = () => reject(new Error('Could not open claims', { cause: request.error }))
     }))
-    const fixture = await watchReply([page], { turn: 'after-retention' })
-    try {
-      await fixture.open()
-      await fixture.finish()
-      await expect.poll(speech).toEqual(['All three services are healthy.'])
-      const claims = await storedClaims(page)
-      expect(claims).toHaveLength(1024)
-      expect(claims).not.toContain('old-0')
-      expect(claims.some((claim) => claim.includes('after-retention'))).toBe(true)
-    } finally { fixture.close() }
+    const fixture = await watchReply([page], liveStream, { turn: 'after-retention' })
+    await fixture.open()
+    await fixture.finish()
+    await expect.poll(speech).toEqual(['All three services are healthy.'])
+    const claims = await storedClaims(page)
+    expect(claims).toHaveLength(1024)
+    expect(claims).not.toContain('old-0')
+    expect(claims.some((claim) => claim.includes('after-retention'))).toBe(true)
     // A distinct server origin owns a distinct browser storage partition.
     const origin = new URL(process.env.HERMES_E2E_BASE_URL!)
     origin.hostname = 'localhost'
     await page.goto(origin.href)
     expect(await page.evaluate(async () => (await indexedDB.databases()).some((db) => db.name === 'talaria-auto-read'))).toBe(false)
-    const otherServer = await watchReply([page], { session: 'identity-speech', turn: 'one', root: origin.origin })
-    try {
-      await otherServer.open()
-      await otherServer.finish()
-      await expect.poll(speech).toEqual(['All three services are healthy.'])
-      expect(await storedClaims(page)).toHaveLength(1)
-    } finally { otherServer.close() }
+    const otherServer = await watchReply([page], liveStream, { session: 'identity-speech', turn: 'one', root: origin.origin })
+    await otherServer.open()
+    await otherServer.finish()
+    await expect.poll(speech).toEqual(['All three services are healthy.'])
+    expect(await storedClaims(page)).toHaveLength(1)
   } finally {
     await page.request.post(`${process.env.HERMES_E2E_BASE_URL!}/api/settings`, { data: { tts_enabled: false, tts_auto_read: false } })
   }

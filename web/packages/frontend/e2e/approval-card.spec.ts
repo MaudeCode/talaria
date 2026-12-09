@@ -1,9 +1,8 @@
-import { createServer, type ServerResponse } from 'node:http'
 import type { Locator } from '@playwright/test'
-import { expect, expectPromptReachable, test as base } from './fixtures'
+import { expect, expectPromptReachable, sseFrame, test as base } from './fixtures'
 
 const test = base.extend<{ approval: { send: (event: string, data: unknown) => void; responses: { choice: string }[] } }>({
-  approval: async ({ page }, runFixture) => {
+  approval: async ({ page, liveStream }, runFixture) => {
     const sid = 'approval-dismiss'
     await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: {
       session_id: sid, title: 'Clean the build', active_stream_id: 'approval-run', is_streaming: true, read_only: false, can_branch: true, can_pin: true, can_archive: true, can_delete: true, can_rename: true, can_move: true, can_duplicate: true, can_share: true,
@@ -19,26 +18,12 @@ const test = base.extend<{ approval: { send: (event: string, data: unknown) => v
       responses.push(route.request().postDataJSON())
       await route.fulfill({ json: { ok: true } })
     })
-    const streams: ServerResponse[] = []
     let seq = 0
-    const send = (event: string, data: unknown) => { seq += 1; for (const r of streams) r.write(`id: approval-run:${String(seq)}\nevent: ${event}\ndata: ${JSON.stringify(data)}\n\n`) }
-    const server = createServer((_request, response) => {
-      response.writeHead(200, { 'Content-Type': 'text/event-stream', 'Access-Control-Allow-Origin': process.env.HERMES_E2E_BASE_URL!, 'Access-Control-Allow-Credentials': 'true' })
-      response.write(`id: approval-run:${String(++seq)}\nevent: token\ndata: ${JSON.stringify({ text: 'Cleaning up.' })}\n\n`)
-      streams.push(response)
-    })
-    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
-    const address = server.address()
-    if (!address || typeof address === 'string') throw new Error('Missing fixture port')
-    await page.route('**/api/chat/stream?**', (route) => route.continue({ url: `http://127.0.0.1:${String(address.port)}${new URL(route.request().url()).search}` }))
-    try {
-      await page.goto(`/session/${sid}`)
-      await expect.poll(() => streams.length).toBeGreaterThan(0)
-      await runFixture({ send, responses })
-    } finally {
-      for (const response of streams) response.end()
-      await new Promise<void>((resolve) => server.close(() => { resolve() }))
-    }
+    const live = await liveStream(page, { open: () => sseFrame('token', { text: 'Cleaning up.' }, `approval-run:${String(++seq)}`) })
+    const send = (event: string, data: unknown) => { seq += 1; live.send(sseFrame(event, data, `approval-run:${String(seq)}`)) }
+    await page.goto(`/session/${sid}`)
+    await expect.poll(() => live.requests.length).toBeGreaterThan(0)
+    await runFixture({ send, responses })
   },
 })
 

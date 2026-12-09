@@ -3,8 +3,7 @@ import type { GatewaySnapshot } from '@maudecode/talaria-web-contracts'
 import { bootTestServer } from '../../server/dist/test/harness.js'
 import { FakeSidecar } from '../../server/dist/sidecar/fake.js'
 import type { StreamFrame } from '../../server/dist/sidecar/client.js'
-import { createServer, type ServerResponse } from 'node:http'
-import { expect, test } from './fixtures'
+import { expect, sseFrame, test } from './fixtures'
 import { openStateDb } from './server'
 
 test.use({ serviceWorkers: 'block' })
@@ -14,7 +13,7 @@ const pending = { key: 'mcp_discovery_pending', level: 'info', text: 'Some tools
 const credits = { key: 'credits.usage_band', level: 'info', text: "You've used 90% of your Nous credits.", expires_at: null }
 
 /** TAL-803: the session's Agent notices sit in the composer's status tab; the server's `notices` event replaces them live. */
-test('shows the session\'s Agent notices and follows the server\'s live list', async ({ page }, testInfo) => {
+test('shows the session\'s Agent notices and follows the server\'s live list', async ({ page, liveStream }, testInfo) => {
   const sid = 'agent-notices'
   let notices = [memory]
   let releaseInitial!: () => void
@@ -22,7 +21,7 @@ test('shows the session\'s Agent notices and follows the server\'s live list', a
   // A late session-feed initial frame refetches detail after the live notice clear.
   await page.route('**/api/session/stream?**', async (route) => {
     await initial
-    await route.fulfill({ headers: { 'content-type': 'text/event-stream' }, body: `event: initial\ndata: ${JSON.stringify({ session_id: sid })}\n\n` })
+    await route.fulfill({ headers: { 'content-type': 'text/event-stream' }, body: sseFrame('initial', { session_id: sid }) })
   })
   await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: {
     session_id: sid, title: 'Plan the week', active_stream_id: 'notice-run', is_streaming: true, read_only: false, can_branch: true, can_pin: true, can_archive: true, can_delete: true, can_rename: true, can_move: true, can_duplicate: true, can_share: true,
@@ -30,22 +29,13 @@ test('shows the session\'s Agent notices and follows the server\'s live list', a
     notices,
   } } }))
   await page.route('**/api/chat/stream/status?**', (route) => route.fulfill({ json: { active: true, stream_id: 'notice-run', replay_available: false } }))
-  const streams: ServerResponse[] = []
   let seq = 0
+  const live = await liveStream(page, { open: () => sseFrame('token', { text: 'Looking at your calendar.' }, `notice-run:${String(++seq)}`) })
   const send = (event: 'notices', data: { session_id: string; notices: typeof notices }) => {
     notices = data.notices
     seq += 1
-    for (const r of streams) if (!r.destroyed && !r.writableEnded) r.write(`id: notice-run:${String(seq)}\nevent: ${event}\ndata: ${JSON.stringify(data)}\n\n`)
+    live.send(sseFrame(event, data, `notice-run:${String(seq)}`))
   }
-  const server = createServer((_request, response) => {
-    response.writeHead(200, { 'Content-Type': 'text/event-stream', 'Access-Control-Allow-Origin': process.env.HERMES_E2E_BASE_URL!, 'Access-Control-Allow-Credentials': 'true' })
-    response.write(`id: notice-run:${String(++seq)}\nevent: token\ndata: ${JSON.stringify({ text: 'Looking at your calendar.' })}\n\n`)
-    streams.push(response)
-  })
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
-  const address = server.address()
-  if (!address || typeof address === 'string') throw new Error('Missing fixture port')
-  await page.route('**/api/chat/stream?**', (route) => route.continue({ url: `http://127.0.0.1:${String(address.port)}${new URL(route.request().url()).search}` }))
   try {
     await page.goto(`/session/${sid}`)
     const tab = (text: string) => page.locator('#composerWrap').getByText(text)
@@ -74,8 +64,6 @@ test('shows the session\'s Agent notices and follows the server\'s live list', a
     await expect(tab(credits.text)).toHaveCount(0)
   } finally {
     releaseInitial()
-    for (const response of streams) response.end()
-    await new Promise<void>((resolve) => server.close(() => { resolve() }))
   }
 })
 

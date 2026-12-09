@@ -1,3 +1,4 @@
+import { createServer, type ServerResponse } from 'node:http'
 import { test as base, expect, type ConsoleMessage, type Locator, type Page, type Route } from '@playwright/test'
 
 /** Console errors and page exceptions fail the test; the allowlist is deliberately tiny. */
@@ -40,7 +41,73 @@ function freshConnection(route: Route): void {
   route.fetch = (options = {}) => fetch({ ...options, headers: { ...(options.headers ?? route.request().headers()), connection: 'close' } })
 }
 
-export const test = base.extend<{ errors: string[]; shellMocks: undefined }>({
+export interface LiveStreamOptions {
+  /** The page requests the stand-in answers, each with its own path and query. Default: the chat run stream. */
+  urls?: RouteUrl[]
+  /** The frames a new connection gets first; `null` turns the request away with a 404. */
+  open?: (request: URL) => string | null | undefined
+}
+
+/** A stand-in SSE server the page's live streams reach, held open until the test writes or ends them. */
+export interface LiveStream {
+  /** Every request the stand-in took, in order, with the page's own path and query. */
+  readonly requests: URL[]
+  /** Writes `frame` to each open connection whose request `to` matches, by default every open one. */
+  send(frame: string, to?: (request: URL) => boolean): void
+  /** Ends each open connection `to` matches, after writing `frame` when given. */
+  end(frame?: string, to?: (request: URL) => boolean): void
+  /** How many connections `to` matches are open now, by default all of them. */
+  connected(to?: (request: URL) => boolean): number
+}
+
+/** The `liveStream` fixture: starts a stand-in for `targets` (a page, a context, or several). */
+export type StartLiveStream = (targets: Pick<Page, 'route'> | Pick<Page, 'route'>[], options?: LiveStreamOptions) => Promise<LiveStream>
+
+/** One SSE frame: `event` with `data` as JSON, after `id` when given. */
+export const sseFrame = (event: string, data: unknown, id?: string) => `${id === undefined ? '' : `id: ${id}\n`}event: ${event}\ndata: ${JSON.stringify(data)}\n\n`
+
+/** Starts a stand-in on its own port and routes `targets`' matching requests to it (`liveStream` fixture). */
+async function startLiveStream(targets: Pick<Page, 'route'> | Pick<Page, 'route'>[], { urls = ['**/api/chat/stream?**'], open }: LiveStreamOptions = {}) {
+  const requests: URL[] = []
+  const connections = new Map<ServerResponse, URL>()
+  const server = createServer((incoming, response) => {
+    const request = new URL(incoming.url ?? '/', 'http://stand-in')
+    requests.push(request)
+    const first = open?.(request)
+    if (first === null) return void response.writeHead(404).end()
+    // The page's own origin: a spec may load the app from `localhost` as well as the base URL.
+    response.writeHead(200, { 'Content-Type': 'text/event-stream', 'Access-Control-Allow-Origin': incoming.headers.origin ?? new URL(process.env.HERMES_E2E_BASE_URL!).origin, 'Access-Control-Allow-Credentials': 'true' })
+    connections.set(response, request)
+    response.on('close', () => connections.delete(response))
+    if (first) response.write(first)
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const address = server.address()
+  if (!address || typeof address === 'string') throw new Error('Missing live stream port')
+  for (const target of Array.isArray(targets) ? targets : [targets]) {
+    for (const url of urls) {
+      await target.route(url, (route) => {
+        const { pathname, search } = new URL(route.request().url())
+        return route.continue({ url: `http://127.0.0.1:${String(address.port)}${pathname}${search}` })
+      })
+    }
+  }
+  const matching = (to: (request: URL) => boolean) => [...connections].filter(([, request]) => to(request)).map(([response]) => response)
+  const stream: LiveStream = {
+    requests,
+    send: (frame, to = () => true) => { for (const response of matching(to)) response.write(frame) },
+    end: (frame, to = () => true) => { for (const response of matching(to)) response.end(frame) },
+    connected: (to = () => true) => matching(to).length,
+  }
+  const close = async () => {
+    stream.end()
+    server.closeAllConnections()
+    await new Promise<void>((resolve) => server.close(() => { resolve() }))
+  }
+  return { stream, close }
+}
+
+export const test = base.extend<{ errors: string[]; shellMocks: undefined; liveStream: StartLiveStream }>({
   /**
    * A spec that mocks a shell read keeps reading it through its mock: once it routes one, every bootstrap the page gets
    * drops `shell`, including one a spec's own `/api/bootstrap` route fulfills from `route.fetch()`. Every page and
@@ -103,6 +170,21 @@ export const test = base.extend<{ errors: string[]; shellMocks: undefined }>({
     await use(errors)
     expect(errors, 'no console errors or uncaught exceptions').toEqual([])
   }, { auto: true }],
+  /**
+   * `liveStream(page, options)` starts a stand-in SSE server for this test alone. Teardown ends its connections and closes
+   * it whether the test passed or threw, before `errors` checks the console, so no port outlives the test.
+   */
+  liveStream: async ({ errors }, provide) => {
+    // Depending on `errors` makes Playwright tear this fixture down first, so a stand-in's close runs before the console check.
+    void errors
+    const started: (() => Promise<void>)[] = []
+    await provide(async (targets, options) => {
+      const { stream, close } = await startLiveStream(targets, options)
+      started.push(close)
+      return stream
+    })
+    await Promise.all(started.map((close) => close()))
+  },
 })
 
 export { expect }

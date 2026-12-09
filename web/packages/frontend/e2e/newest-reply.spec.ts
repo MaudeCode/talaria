@@ -1,6 +1,5 @@
-import { createServer } from 'node:http'
 import type { Page } from '@playwright/test'
-import { expect, test } from './fixtures'
+import { expect, sseFrame, test } from './fixtures'
 
 test.use({ serviceWorkers: 'block' })
 
@@ -8,11 +7,10 @@ const answer = (letter: string) => `## Report ${letter}\n\n${(`Paragraph ${lette
 const scene = (text: string, excerpt?: string) => ({ version: 'activity_scene_v1', activity_rows: [], final_answer: text, ...(excerpt ? { final_answer_excerpt: excerpt } : {}) })
 const distance = (page: Page) => page.locator('#messages').evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight)
 
-for (const follows of [false, true]) test(`newest reply transfers its excerpt at settlement and preserves ${follows ? 'bottom follow' : 'the reader'} (TAL-1114)`, async ({ page }, testInfo) => {
+for (const follows of [false, true]) test(`newest reply transfers its excerpt at settlement and preserves ${follows ? 'bottom follow' : 'the reader'} (TAL-1114)`, async ({ page, liveStream }, testInfo) => {
   const a = answer('A'), b = answer('B'), sid = 'excerpt-lifecycle'
   const excerptA = a.slice(0, a.lastIndexOf('\n\n', 3000)).trimEnd()
   let settled = false
-  let finish: () => void = () => undefined
   const rows = () => [
     { role: 'user', id: 1, content: 'Question A', _turn_id: 'A' },
     { role: 'assistant', id: 2, content: a, _turn_id: 'A', _anchor_activity_scene: scene(a, settled ? excerptA : undefined), ...(settled ? { _display_truncated: true, _display_excerpt: excerptA } : {}) },
@@ -22,18 +20,8 @@ for (const follows of [false, true]) test(`newest reply transfers its excerpt at
   const session = () => ({ session_id: sid, title: 'Excerpt lifecycle', messages: rows(), active_stream_id: settled ? null : 'B' })
   await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: session() } }))
   await page.route('**/api/chat/stream/status?**', (route) => route.fulfill({ json: { active: !settled, stream_id: 'B', replay_available: true } }))
-  const event = (name: string, data: unknown) => `event: ${name}\ndata: ${JSON.stringify(data)}\n\n`
   // A disposable HTTP stream gives the browser real token and terminal chunks under explicit test control.
-  const streamServer = createServer((_request, response) => {
-    response.writeHead(200, { 'content-type': 'text/event-stream', 'access-control-allow-origin': new URL(process.env.HERMES_E2E_BASE_URL!).origin, 'access-control-allow-credentials': 'true' })
-    response.write(event('server_turn_started', { session_id: sid, stream_id: 'B', user_message_id: 3 }) + event('token', { text: b }))
-    finish = () => { response.end(event('done', { session: session() }) + event('stream_end', {})) }
-  })
-  await new Promise<void>((resolve) => { streamServer.listen(0, '127.0.0.1', resolve) })
-  const address = streamServer.address()
-  if (!address || typeof address === 'string') throw new Error('Missing synthetic stream address')
-  await page.route('**/api/chat/stream?**', (route) => route.continue({ url: `http://127.0.0.1:${address.port}/stream` }))
-  try {
+  const live = await liveStream(page, { open: () => sseFrame('server_turn_started', { session_id: sid, stream_id: 'B', user_message_id: 3 }) + sseFrame('token', { text: b }) })
   await page.goto(`/session/${sid}`)
   const old = page.locator('[data-message-key="2"]'), prompt = page.locator('[data-message-key="3"]')
   await expect(old).toContainText('Report A')
@@ -50,7 +38,7 @@ for (const follows of [false, true]) test(`newest reply transfers its excerpt at
   }
   const before = await prompt.evaluate((el) => el.getBoundingClientRect().top)
   await page.screenshot({ path: testInfo.outputPath(`before-${follows ? 'follow' : 'reader'}.png`) })
-  settled = true; finish()
+  settled = true; live.end(sseFrame('done', { session: session() }) + sseFrame('stream_end', {}))
   await expect(old.locator('.msg-collapse-toggle')).toBeVisible()
   await expect(page.locator('[data-message-key="4"] .msg-collapse-toggle')).toHaveCount(0)
   if (follows) await expect.poll(() => distance(page)).toBeLessThan(3)
@@ -64,8 +52,4 @@ for (const follows of [false, true]) test(`newest reply transfers its excerpt at
   await expect(old.locator('.msg-collapse-toggle')).toHaveText('Show full message')
   await expect(page.locator('[data-message-key="4"]')).toContainText('Report B')
   await expect(page.locator('[data-message-key="4"] .msg-collapse-toggle')).toHaveCount(0)
-  } finally {
-    streamServer.closeAllConnections()
-    await new Promise<void>((resolve, reject) => { streamServer.close((error) => { if (error) reject(error); else resolve() }) })
-  }
 })

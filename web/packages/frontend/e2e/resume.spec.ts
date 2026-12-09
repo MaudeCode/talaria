@@ -1,10 +1,9 @@
-import { createServer, type ServerResponse } from 'node:http'
-import { expect, painted, test } from './fixtures'
+import { expect, painted, sseFrame, test } from './fixtures'
 
 test.use({ serviceWorkers: 'block' })
 
 /** A reload mid-run resumes from the server's transcript cursor and renders each segment of the running turn once (TAL-316). */
-test('reloading a running session renders its turn once from the transcript cursor', async ({ page }) => {
+test('reloading a running session renders its turn once from the transcript cursor', async ({ page, liveStream }) => {
   const sid = 'resume-fixture'
   // The server leaves the running turn's output to the journal replay: the transcript ends at the turn's prompt.
   await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: {
@@ -18,19 +17,10 @@ test('reloading a running session renders its turn once from the transcript curs
     ['tool_complete', { id: 't1', name: 'read_file', result_view: { text: 'A' } }],
     ['token', { text: 'Checked once.' }],
   ]
-  const requests: string[] = []
-  const open: ServerResponse[] = []
-  const server = createServer((request, response) => {
-    requests.push(request.url ?? '')
-    open.push(response)
-    const afterSeq = Number(new URL(request.url ?? '', 'http://x').searchParams.get('after_seq') ?? journal.length)
-    response.writeHead(200, { 'Content-Type': 'text/event-stream', 'Access-Control-Allow-Origin': process.env.HERMES_E2E_BASE_URL!, 'Access-Control-Allow-Credentials': 'true' })
-    response.write(journal.map(([event, data], i) => (i + 1 > afterSeq ? `id: resume-run:${i + 1}\nevent: ${event}\ndata: ${JSON.stringify(data)}\n\n` : '')).join(''))
-  })
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
-  const address = server.address()
-  if (!address || typeof address === 'string') throw new Error('Missing fixture port')
-  await page.route('**/api/chat/stream?**', (route) => route.continue({ url: `http://127.0.0.1:${address.port}${new URL(route.request().url()).search}` }))
+  const { requests } = await liveStream(page, { open: (request) => {
+    const afterSeq = Number(request.searchParams.get('after_seq') ?? journal.length)
+    return journal.map(([event, data], i) => (i + 1 > afterSeq ? sseFrame(event, data, `resume-run:${i + 1}`) : '')).join('')
+  } })
   const once = async (): Promise<void> => {
     const turn = page.locator('.live-turn')
     await expect(turn).toContainText('Checked once.')
@@ -39,23 +29,18 @@ test('reloading a running session renders its turn once from the transcript curs
     expect(text.split('Checked once.').length - 1).toBe(1)
     await expect(page.locator('[data-tool-id="t1"]')).toHaveCount(1)
   }
-  try {
-    await page.goto(`/session/${sid}`)
-    await once()
-    await page.reload()
-    await once()
-    expect(requests.map((url) => new URL(url, 'http://x').searchParams.get('after_seq'))).toEqual(['0', '0'])
-  } finally {
-    for (const response of open) response.end()
-    await new Promise<void>((resolve) => server.close(() => { resolve() }))
-  }
+  await page.goto(`/session/${sid}`)
+  await once()
+  await page.reload()
+  await once()
+  expect(requests.map((url) => new URL(url, 'http://x').searchParams.get('after_seq'))).toEqual(['0', '0'])
 })
 
 /**
  * A run whose journal cannot replay it keeps its persisted rows: the live turn attaches at the live tail (TAL-2644), so it
  * neither hides them nor repeats the frames the run buffered before the reload.
  */
-test('a running session without a transcript cursor keeps its persisted output visible, then only live frames', async ({ page }) => {
+test('a running session without a transcript cursor keeps its persisted output visible, then only live frames', async ({ page, liveStream }) => {
   const sid = 'resume-degraded'
   await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: {
     session_id: sid, title: 'Read the file', active_stream_id: 'degraded-run', transcript_seq: null,
@@ -65,33 +50,17 @@ test('a running session without a transcript cursor keeps its persisted output v
     ],
   } } }))
   await page.route('**/api/chat/stream/status?**', (route) => route.fulfill({ json: { active: true, stream_id: 'degraded-run', replay_available: false } }))
-  const requests: string[] = []
-  const open: ServerResponse[] = []
-  const server = createServer((request, response) => {
-    requests.push(request.url ?? '')
-    open.push(response)
-    response.writeHead(200, { 'Content-Type': 'text/event-stream', 'Access-Control-Allow-Origin': process.env.HERMES_E2E_BASE_URL!, 'Access-Control-Allow-Credentials': 'true' })
-    response.write(`: connected\n\nevent: token\ndata: ${JSON.stringify({ text: 'Live after attach.' })}\n\n`)
-  })
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
-  const address = server.address()
-  if (!address || typeof address === 'string') throw new Error('Missing fixture port')
-  await page.route('**/api/chat/stream?**', (route) => route.continue({ url: `http://127.0.0.1:${address.port}${new URL(route.request().url()).search}` }))
-  try {
-    await page.goto(`/session/${sid}`)
-    await expect.poll(() => requests.length).toBeGreaterThan(0)
-    const attach = new URL(requests[0]!, 'http://x').searchParams
-    expect([attach.get('tail'), attach.get('after_seq')]).toEqual(['1', null])
-    await expect(page.locator('.live-turn')).toContainText('Live after attach.')
-    await expect(page.getByText('Persisted before the journal failed.')).toHaveCount(1)
-  } finally {
-    for (const response of open) response.end()
-    await new Promise<void>((resolve) => server.close(() => { resolve() }))
-  }
+  const { requests } = await liveStream(page, { open: () => `: connected\n\nevent: token\ndata: ${JSON.stringify({ text: 'Live after attach.' })}\n\n` })
+  await page.goto(`/session/${sid}`)
+  await expect.poll(() => requests.length).toBeGreaterThan(0)
+  const attach = new URL(requests[0]!, 'http://x').searchParams
+  expect([attach.get('tail'), attach.get('after_seq')]).toEqual(['1', null])
+  await expect(page.locator('.live-turn')).toContainText('Live after attach.')
+  await expect(page.getByText('Persisted before the journal failed.')).toHaveCount(1)
 })
 
 /** The server's detail carries a running turn's deferred prompt as its user row, so reopening keeps it before the activity (TAL-368). */
-test('reopening a running session keeps its pending prompt before the activity, once', async ({ page }) => {
+test('reopening a running session keeps its pending prompt before the activity, once', async ({ page, liveStream }) => {
   const sid = 'pending-prompt-fixture'
   await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: {
     session_id: sid, title: 'Pending prompt', active_stream_id: 'pending-run', transcript_seq: { stream_id: 'pending-run', seq: 0 },
@@ -103,16 +72,7 @@ test('reopening a running session keeps its pending prompt before the activity, 
     ],
   } } }))
   await page.route('**/api/chat/stream/status?**', (route) => route.fulfill({ json: { active: true, stream_id: 'pending-run', replay_available: true } }))
-  const open: ServerResponse[] = []
-  const server = createServer((_request, response) => {
-    open.push(response)
-    response.writeHead(200, { 'Content-Type': 'text/event-stream', 'Access-Control-Allow-Origin': process.env.HERMES_E2E_BASE_URL!, 'Access-Control-Allow-Credentials': 'true' })
-    response.write(`id: pending-run:1\nevent: token\ndata: ${JSON.stringify({ text: 'Agent is still working.' })}\n\n`)
-  })
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
-  const address = server.address()
-  if (!address || typeof address === 'string') throw new Error('Missing fixture port')
-  await page.route('**/api/chat/stream?**', (route) => route.continue({ url: `http://127.0.0.1:${address.port}${new URL(route.request().url()).search}` }))
+  await liveStream(page, { open: () => sseFrame('token', { text: 'Agent is still working.' }, 'pending-run:1') })
   const promptOnceBeforeActivity = async (): Promise<void> => {
     await expect(page.locator('.live-turn')).toContainText('Agent is still working.')
     await expect(page.getByText('Unique pending follow-up')).toBeVisible()
@@ -120,19 +80,14 @@ test('reopening a running session keeps its pending prompt before the activity, 
     const [prompt, activity] = await Promise.all([page.getByText('Unique pending follow-up').boundingBox(), page.locator('.live-turn').boundingBox()])
     expect(prompt!.y).toBeLessThan(activity!.y)
   }
-  try {
-    await page.goto(`/session/${sid}`)
-    await promptOnceBeforeActivity()
-    await page.reload()
-    await promptOnceBeforeActivity()
-  } finally {
-    for (const response of open) response.end()
-    await new Promise<void>((resolve) => server.close(() => { resolve() }))
-  }
+  await page.goto(`/session/${sid}`)
+  await promptOnceBeforeActivity()
+  await page.reload()
+  await promptOnceBeforeActivity()
 })
 
 /** Real hook/router/HTTP SSE regression for passive navigation, including first paint before both delayed replies. */
-test('navigation keeps a live scene and requests only its unseen suffix (TAL-1050)', async ({ page }, testInfo) => {
+test('navigation keeps a live scene and requests only its unseen suffix (TAL-1050)', async ({ page, liveStream }, testInfo) => {
   const sid = 'navigation-fixture-a'
   const run = 'navigation-run-a'
   let detailReads = 0
@@ -165,24 +120,16 @@ test('navigation keeps a live scene and requests only its unseen suffix (TAL-105
     ['tool', { id: 'navigation-tool', name: 'read_file', kind: 'read', target: 'fixture.txt' }],
     ['tool_complete', { id: 'navigation-tool', name: 'read_file', result_view: { text: 'Fixture contents' } }],
   ]
-  const requests: URL[] = []
-  const connections: ServerResponse[] = []
-  const server = createServer((request, response) => {
-    const url = new URL(request.url ?? '/', 'http://fixture')
-    connections.push(response)
-    const seq = Number(url.searchParams.get('after_seq') ?? journal.length)
-    response.writeHead(200, { 'Content-Type': 'text/event-stream', 'Access-Control-Allow-Origin': process.env.HERMES_E2E_BASE_URL!, 'Access-Control-Allow-Credentials': 'true' })
+  await liveStream(page, { open: (request) => {
+    const seq = Number(request.searchParams.get('after_seq') ?? journal.length)
     // Include the cursor boundary to prove identity-based overlap handling as well as suffix resume.
-    response.write(': connected\n\n' + journal.map(([event, data], index) => index + 1 >= Math.max(1, seq) ? `id: ${run}:${index + 1}\nevent: ${event}\ndata: ${JSON.stringify(data)}\n\n` : '').join(''))
-  })
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
-  const address = server.address()
-  if (!address || typeof address === 'string') throw new Error('Missing fixture port')
-  // A stream request counts when the page sends it, before it reaches the fixture.
+    return ': connected\n\n' + journal.map(([event, data], index) => index + 1 >= Math.max(1, seq) ? sseFrame(event, data, `${run}:${index + 1}`) : '').join('')
+  } })
+  const requests: URL[] = []
+  // A stream request counts when the page sends it, before it reaches the stand-in.
   await page.route('**/api/chat/stream?**', (route) => {
-    const url = new URL(route.request().url())
-    requests.push(url)
-    return route.continue({ url: `http://127.0.0.1:${address.port}${url.search}` })
+    requests.push(new URL(route.request().url()))
+    return route.fallback()
   })
   const enter = async (id: string) => {
     await page.evaluate((path) => { history.pushState({}, '', path); dispatchEvent(new PopStateEvent('popstate')) }, `/session/${id}`)
@@ -234,8 +181,5 @@ test('navigation keeps a live scene and requests only its unseen suffix (TAL-105
     releaseDetail()
     releaseStatus()
     await page.goto('about:blank')
-    for (const response of connections) response.end()
-    server.closeAllConnections()
-    await new Promise<void>((resolve) => server.close(() => { resolve() }))
   }
 })
