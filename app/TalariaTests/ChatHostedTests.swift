@@ -46,11 +46,9 @@ final class ChatHostedTests: XCTestCase {
             [ChatMessage(role: "assistant", content: "Cached reply", timestamp: 1, messageId: "cached-reply")],
             serverURL: server, sessionID: sessionID, in: fixture.cache.mainContext
         )
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [MockURLProtocol.self]
-        configuration.httpAdditionalHeaders = [MockURLProtocol.scopeHeader: MockURLProtocol.register { _ in
+        let configuration = URLSessionConfiguration.mocked { _ in
             throw URLError(.notConnectedToInternet)
-        }]
+        }
         let client = APIClient(baseURL: server, session: URLSession(configuration: configuration))
         let model = fixture.chatViewModel(session, client: client)
         await model.loadMessages(modelContext: fixture.cache.mainContext)
@@ -994,9 +992,7 @@ final class ChatHostedTests: XCTestCase {
         let fixture = try FixtureApp(for: self)
         let server = UITestFixtureEnvironment.serverURL
         let session = SessionSummary(sessionId: "owner-model-refusal", title: "Owner model refusal")
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [MockURLProtocol.self]
-        configuration.httpAdditionalHeaders = [MockURLProtocol.scopeHeader: MockURLProtocol.register { request in
+        let configuration = URLSessionConfiguration.mocked { request in
             guard request.url?.path == "/api/session" else { throw URLError(.badURL) }
             return apiTestJSONResponse(#"""
             {"session":{"session_id":"owner-model-refusal","model":"old-model","messages":[],"read_only":true,
@@ -1004,7 +1000,7 @@ final class ChatHostedTests: XCTestCase {
                 "revision":3,"execution_generation":1,"admissions":[],
                 "model_change":{"state":"refused","message":"The Agent refused the model change."}}}}
             """#, for: request)
-        }]
+        }
         let client = APIClient(baseURL: server, session: URLSession(configuration: configuration))
         let model = fixture.chatViewModel(session, client: client)
         await model.loadMessages()

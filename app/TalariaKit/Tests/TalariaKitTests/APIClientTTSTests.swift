@@ -64,8 +64,7 @@ final class APIClientTTSTests: APIClientTestCase {
     func testSpeechStreamRefusalsFallBackAndNothingToSpeakIsEmpty() async throws {
         for (status, expectsEmpty) in [(204, true), (409, false), (503, false), (429, false), (404, false)] {
             let client = makeClient { request in
-                let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!
-                return (response, Data(#"{"error": "no", "code": "speech_stream_unsupported"}"#.utf8))
+                return apiTestJSONResponse(#"{"error": "no", "code": "speech_stream_unsupported"}"#, statusCode: status, for: request)
             }
             switch try await client.openSpeechStream(sessionID: "session-1", turnID: "spoken-turn") {
             case .empty: XCTAssertTrue(expectsEmpty, "\(status)")

@@ -255,6 +255,16 @@ final class SpyChatLiveActivityManager: AgentLiveActivityManaging {
         let publisherURL: URL
     }
 
+    struct Start: Equatable {
+        var sessionID: String
+        var sessionTitle: String
+        var streamID: String?
+        var startedAt: Date = .distantPast
+
+        /// The start without its time, for tests that do not control the clock.
+        var undated: Start { Start(sessionID: sessionID, sessionTitle: sessionTitle, streamID: streamID) }
+    }
+
     struct End: Equatable {
         let status: AgentRunActivityStatus
         let activity: String
@@ -262,7 +272,11 @@ final class SpyChatLiveActivityManager: AgentLiveActivityManaging {
     }
 
     private(set) var aggregateArms: [AggregateArm] = []
+    private(set) var starts: [Start] = []
+    private(set) var updates: [AgentLiveActivityEvent] = []
+    private(set) var markStaleCount = 0
     private(set) var ends: [End] = []
+    private(set) var orphanedEnds: [(streamID: String, status: AgentRunActivityStatus)] = []
 
     func armAggregateForLocalWork(sessionID: String, sessionTitle: String, publisherURL: URL) {
         aggregateArms.append(AggregateArm(
@@ -275,15 +289,20 @@ final class SpyChatLiveActivityManager: AgentLiveActivityManaging {
     func start(sessionID: String, sessionTitle: String, streamID: String?, publisherURL: URL, startedAt: Date) {
         currentSessionID = sessionID
         currentStreamID = streamID
+        starts.append(Start(sessionID: sessionID, sessionTitle: sessionTitle, streamID: streamID, startedAt: startedAt))
     }
 
-    private(set) var updates: [AgentLiveActivityEvent] = []
     func update(_ event: AgentLiveActivityEvent) { updates.append(event) }
 
-    func markStale() {}
+    func markStale() { markStaleCount += 1 }
 
     func end(status: AgentRunActivityStatus, activity: String, errorSummary: String?) {
         ends.append(End(status: status, activity: activity, errorSummary: errorSummary))
+    }
+
+    func endOrphanedActivity(streamID: String, status: AgentRunActivityStatus, activity: String) async -> Bool {
+        orphanedEnds.append((streamID, status))
+        return true
     }
 
     struct Talk: Equatable {
@@ -469,6 +488,7 @@ final class SpySSEStreamingClient: SSEStreamingClient {
     private(set) var stopCount = 0
     private(set) var lastEventID: String?
     private var onEvent: (@MainActor (SSEEvent) -> Void)?
+    private var lastStartedOnEvent: (@MainActor (SSEEvent) -> Void)?
     var automaticallyFlushPendingStreamingContent = true
     var flushPendingStreamingContent: (() -> Void)?
     var eventsOnStart: [SSEEvent] = []
@@ -477,6 +497,7 @@ final class SpySSEStreamingClient: SSEStreamingClient {
         startedURLs.append(url)
         lastEventID = nil
         self.onEvent = onEvent
+        lastStartedOnEvent = onEvent
         if !eventsOnStart.isEmpty {
             MainActor.assumeIsolated {
                 for event in eventsOnStart {
@@ -492,6 +513,13 @@ final class SpySSEStreamingClient: SSEStreamingClient {
     func stop() {
         stopCount += 1
         onEvent = nil
+    }
+
+    /// Delivers an event that a real connection still had in flight when the
+    /// caller tore the run down.
+    @MainActor
+    func emitAfterStop(_ event: SSEEvent) {
+        lastStartedOnEvent?(event)
     }
 
     @MainActor

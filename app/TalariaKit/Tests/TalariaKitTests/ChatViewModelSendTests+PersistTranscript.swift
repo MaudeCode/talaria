@@ -114,10 +114,7 @@ extension ChatViewModelSendTests {
     func testLeavingAChatMidRunSavesThePartialAnswerForTheNextOpen() async throws {
         let context = try makeContext()
         let streamClient = SpySSEStreamingClient()
-        let viewModel = try makeViewModel(streamClient: streamClient) { request in
-            XCTAssertEqual(request.url?.path, "/api/chat/start")
-            return apiTestJSONResponse(#"{"session_id": "session-abc", "stream_id": "stream-123"}"#, for: request)
-        }
+        let viewModel = try makeViewModel(streamClient: streamClient, handler: expectRequest(path: "/api/chat/start", reply: #"{"session_id": "session-abc", "stream_id": "stream-123"}"#))
         let didStart = await viewModel.sendMessage("Plan the launch")
         XCTAssertTrue(didStart)
         streamClient.emit(.token("Step one: "), lastEventID: "stream-123:1")
@@ -246,23 +243,14 @@ extension ChatViewModelSendTests {
             let initial = try Self.toolHeavyRecentSessionJSON()
             let replacement = #"{"session":{"session_id":"session-abc","_messages_offset":0,"_messages_truncated":false,"messages":[{"role":"user","content":"Kept prompt","message_id":"kept-user","_display":"row"},{"role":"assistant","content":"Replacement answer","message_id":"kept-answer","_display":"row"}]}}"#
             let reads = LockedCounter()
-            let model = try makeViewModel { request in
-                switch request.url?.path {
-                case "/api/session":
-                    return apiTestJSONResponse(reads.increment() == 1 ? initial : replacement, for: request)
-                case "/api/session/compress/start":
-                    return apiTestJSONResponse(replacement.replacingOccurrences(of: #"{"session":"#, with: #"{"ok":true,"status":"done","session":"#), for: request)
-                case "/api/session/truncate":
-                    return apiTestJSONResponse(replacement, for: request)
-                case "/api/session/retry":
-                    return apiTestJSONResponse(#"{"ok":true,"last_user_text":"Retry the prompt"}"#, for: request)
-                case "/api/chat/start":
-                    return apiTestJSONResponse(#"{"session_id":"session-abc","stream_id":"stream-replacement"}"#, for: request)
-                default:
-                    XCTFail("Unexpected request: \(request.url?.path ?? "nil")")
-                    throw URLError(.badURL)
-                }
-            }
+            let routes: TestRoutes = [
+                "/api/session": .json(reads.increment() == 1 ? initial : replacement),
+                "/api/session/compress/start": .json(replacement.replacingOccurrences(of: #"{"session":"#, with: #"{"ok":true,"status":"done","session":"#)),
+                "/api/session/truncate": .json(replacement),
+                "/api/session/retry": .json(#"{"ok":true,"last_user_text":"Retry the prompt"}"#),
+                "/api/chat/start": .json(#"{"session_id":"session-abc","stream_id":"stream-replacement"}"#),
+            ]
+            let model = try makeViewModel(handler: routes.handle)
             await model.loadMessages(modelContext: context)
             XCTAssertEqual(model.messagesOffset, 200)
             switch mutation {
@@ -299,8 +287,7 @@ extension ChatViewModelSendTests {
         await first.loadMessages(modelContext: context)
         let reopened = try makeViewModel { request in
             if request.url?.path == "/api/session" {
-                let response = HTTPURLResponse(url: request.url!, statusCode: 400, httpVersion: nil, headerFields: nil)!
-                return (response, Data(#"{"error":"Synthetic rejected load"}"#.utf8))
+                return apiTestJSONResponse(#"{"error":"Synthetic rejected load"}"#, statusCode: 400, for: request)
             }
             return apiTestJSONResponse(#"{"session_id":"session-abc","stream_id":"stream-after-rejection"}"#, for: request)
         }

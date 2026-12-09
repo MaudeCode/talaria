@@ -302,21 +302,20 @@ final class ConfigurationSyncTests: XCTestCase {
 
     func testRestoreOnSecondDeviceSignsInWithSyncedPassword() async throws {
         let store = InMemoryConfigurationSyncStore()
-        let deviceA = try await makeDevice(store: store)
-        await deviceA.authManager.configure(
-            serverURLString: serverA,
-            password: "pw-a",
-            customHeaders: [CustomHeader(name: "X-Proxy", value: "token-a")]
-        )
-        deviceA.authManager.updateServerIdentity(
-            try XCTUnwrap(deviceA.authManager.servers.first),
-            displayName: "Alpha",
-            initials: "AL",
-            headerLogoColorHex: "#112233"
-        )
-        deviceA.authManager.flushServerIdentityEdits()
-        deviceA.coordinator.signInWithApple(userID: "apple-user-1")
-        await deviceA.coordinator.enableSync()
+        let deviceA = try await makeSyncedDevice(store: store) { device in
+            await device.authManager.configure(
+                serverURLString: serverA,
+                password: "pw-a",
+                customHeaders: [CustomHeader(name: "X-Proxy", value: "token-a")]
+            )
+            device.authManager.updateServerIdentity(
+                try XCTUnwrap(device.authManager.servers.first),
+                displayName: "Alpha",
+                initials: "AL",
+                headerLogoColorHex: "#112233"
+            )
+            device.authManager.flushServerIdentityEdits()
+        }
 
         XCTAssertEqual(deviceA.coordinator.status, .synced(fixedNow))
         XCTAssertEqual(store.records.values.filter { $0.type == .serverSetup }.count, 1)
@@ -344,19 +343,16 @@ final class ConfigurationSyncTests: XCTestCase {
 
     func testRestoreKeepsHeadersAndPasswordsScopedPerServer() async throws {
         let store = InMemoryConfigurationSyncStore()
-        let deviceA = try await makeDevice(store: store)
-        await deviceA.authManager.configure(
-            serverURLString: serverA, password: "pw-a", customHeaders: [CustomHeader(name: "X-A", value: "a")]
-        )
-        _ = await deviceA.authManager.addServer(
-            serverURLString: serverB, password: "pw-b", customHeaders: [CustomHeader(name: "X-B", value: "b")]
-        )
-        deviceA.coordinator.signInWithApple(userID: "apple-user-1")
-        await deviceA.coordinator.enableSync()
+        let deviceA = try await makeSyncedDevice(store: store) { device in
+            await device.authManager.configure(
+                serverURLString: serverA, password: "pw-a", customHeaders: [CustomHeader(name: "X-A", value: "a")]
+            )
+            _ = await device.authManager.addServer(
+                serverURLString: serverB, password: "pw-b", customHeaders: [CustomHeader(name: "X-B", value: "b")]
+            )
+        }
 
-        let deviceB = try await makeDevice(store: store)
-        deviceB.coordinator.signInWithApple(userID: "apple-user-1")
-        await deviceB.coordinator.enableSync()
+        let deviceB = try await makeSyncedDevice(store: store)
 
         XCTAssertEqual(deviceB.authManager.servers.map(\.id), [serverA, serverB], "Order is synced too.")
         XCTAssertEqual(deviceB.keychain.scopedValue(.serverPassword, scope: serverA), "pw-a")
@@ -373,15 +369,12 @@ final class ConfigurationSyncTests: XCTestCase {
 
     func testEditsAndRemovalsConvergeAcrossDevices() async throws {
         let store = InMemoryConfigurationSyncStore()
-        let deviceA = try await makeDevice(store: store)
-        await deviceA.authManager.configure(serverURLString: serverA, password: "pw-a")
-        _ = await deviceA.authManager.addServer(serverURLString: serverB, password: "pw-b")
-        deviceA.coordinator.signInWithApple(userID: "apple-user-1")
-        await deviceA.coordinator.enableSync()
+        let deviceA = try await makeSyncedDevice(store: store) { device in
+            await device.authManager.configure(serverURLString: serverA, password: "pw-a")
+            _ = await device.authManager.addServer(serverURLString: serverB, password: "pw-b")
+        }
 
-        let deviceB = try await makeDevice(store: store)
-        deviceB.coordinator.signInWithApple(userID: "apple-user-1")
-        await deviceB.coordinator.enableSync()
+        let deviceB = try await makeSyncedDevice(store: store)
         XCTAssertEqual(deviceB.authManager.servers.count, 2)
 
         // Edit on A, remove on A, then B converges without duplicates.
@@ -407,16 +400,15 @@ final class ConfigurationSyncTests: XCTestCase {
 
     func testPreferencesSyncOnlyAllowlistedKeys() async throws {
         let store = InMemoryConfigurationSyncStore()
-        let deviceA = try await makeDevice(store: store)
-        await deviceA.authManager.configure(serverURLString: serverA, password: "pw-a")
-        deviceA.standardDefaults.set(AppTheme.dark.rawValue, forKey: AppTheme.storageKey)
-        deviceA.standardDefaults.set(false, forKey: SectionVisibilitySettings.kanbanKey)
-        deviceA.standardDefaults.set(true, forKey: "sectionVisibility.sidebarFeedback")
-        deviceA.standardDefaults.set(true, forKey: ResponseCompletionNotifications.hasRequestedPermissionKey)
-        deviceA.standardDefaults.set("apns-token", forKey: TalariaRelayNotifications.pushTokenKey)
-        deviceA.appGroupDefaults.set(ProviderQuotaWidgetArcWeight.allCases.last?.rawValue, forKey: ProviderQuotaWidgetArcWeight.storageKey)
-        deviceA.coordinator.signInWithApple(userID: "apple-user-1")
-        await deviceA.coordinator.enableSync()
+        let deviceA = try await makeSyncedDevice(store: store) { device in
+            await device.authManager.configure(serverURLString: serverA, password: "pw-a")
+            device.standardDefaults.set(AppTheme.dark.rawValue, forKey: AppTheme.storageKey)
+            device.standardDefaults.set(false, forKey: SectionVisibilitySettings.kanbanKey)
+            device.standardDefaults.set(true, forKey: "sectionVisibility.sidebarFeedback")
+            device.standardDefaults.set(true, forKey: ResponseCompletionNotifications.hasRequestedPermissionKey)
+            device.standardDefaults.set("apns-token", forKey: TalariaRelayNotifications.pushTokenKey)
+            device.appGroupDefaults.set(ProviderQuotaWidgetArcWeight.allCases.last?.rawValue, forKey: ProviderQuotaWidgetArcWeight.storageKey)
+        }
 
         let record = try XCTUnwrap(store.records[ConfigurationSyncRecord.preferencesRecordName])
         let preferences = try ConfigurationSyncCodec.decoder().decode(SyncedPreferences.self, from: record.payload)
@@ -426,9 +418,7 @@ final class ConfigurationSyncTests: XCTestCase {
         XCTAssertNil(preferences.values[ResponseCompletionNotifications.hasRequestedPermissionKey])
         XCTAssertNil(preferences.values[TalariaRelayNotifications.pushTokenKey])
 
-        let deviceB = try await makeDevice(store: store)
-        deviceB.coordinator.signInWithApple(userID: "apple-user-1")
-        await deviceB.coordinator.enableSync()
+        let deviceB = try await makeSyncedDevice(store: store)
 
         XCTAssertEqual(deviceB.standardDefaults.string(forKey: AppTheme.storageKey), AppTheme.dark.rawValue)
         XCTAssertEqual(deviceB.standardDefaults.object(forKey: SectionVisibilitySettings.kanbanKey) as? Bool, false)
@@ -443,13 +433,10 @@ final class ConfigurationSyncTests: XCTestCase {
 
     func testPasswordChangedBeforePullingRemoteEditIsNotOverwritten() async throws {
         let store = InMemoryConfigurationSyncStore()
-        let deviceA = try await makeDevice(store: store)
-        await deviceA.authManager.configure(serverURLString: serverA, password: "pw-old")
-        deviceA.coordinator.signInWithApple(userID: "apple-user-1")
-        await deviceA.coordinator.enableSync()
-        let deviceB = try await makeDevice(store: store)
-        deviceB.coordinator.signInWithApple(userID: "apple-user-1")
-        await deviceB.coordinator.enableSync()
+        let deviceA = try await makeSyncedDevice(store: store) { device in
+            await device.authManager.configure(serverURLString: serverA, password: "pw-old")
+        }
+        let deviceB = try await makeSyncedDevice(store: store)
 
         // A pushes a newer identity edit; B then changes the password before pulling it.
         deviceA.now.advance(by: 30)
@@ -473,12 +460,8 @@ final class ConfigurationSyncTests: XCTestCase {
 
     func testPendingLocalPreferenceEditSurvivesOlderRemoteRecord() async throws {
         let store = InMemoryConfigurationSyncStore()
-        let deviceA = try await makeDevice(store: store)
-        deviceA.coordinator.signInWithApple(userID: "apple-user-1")
-        await deviceA.coordinator.enableSync()
-        let deviceB = try await makeDevice(store: store)
-        deviceB.coordinator.signInWithApple(userID: "apple-user-1")
-        await deviceB.coordinator.enableSync()
+        let deviceA = try await makeSyncedDevice(store: store)
+        let deviceB = try await makeSyncedDevice(store: store)
 
         // A pushes dark; B chose light later and pulls before its own push.
         deviceA.now.advance(by: 30)
@@ -496,15 +479,13 @@ final class ConfigurationSyncTests: XCTestCase {
 
     func testRegistryWriteFailureDoesNotAdvanceSyncBookkeeping() async throws {
         let store = InMemoryConfigurationSyncStore()
-        let deviceA = try await makeDevice(store: store)
-        await deviceA.authManager.configure(serverURLString: serverA, password: "pw-a")
-        deviceA.coordinator.signInWithApple(userID: "apple-user-1")
-        await deviceA.coordinator.enableSync()
+        let deviceA = try await makeSyncedDevice(store: store) { device in
+            await device.authManager.configure(serverURLString: serverA, password: "pw-a")
+        }
 
-        let deviceB = try await makeDevice(store: store)
-        deviceB.keychain.saveErrors[.servers] = URLError(.cannotWriteToFile)
-        deviceB.coordinator.signInWithApple(userID: "apple-user-1")
-        await deviceB.coordinator.enableSync()
+        let deviceB = try await makeSyncedDevice(store: store) { device in
+            device.keychain.saveErrors[.servers] = URLError(.cannotWriteToFile)
+        }
 
         guard case .failed = deviceB.coordinator.status else {
             return XCTFail("Expected a failed status, got \(deviceB.coordinator.status)")
@@ -541,13 +522,10 @@ final class ConfigurationSyncTests: XCTestCase {
 
     func testClearedPreferencePropagatesAsRemoval() async throws {
         let store = InMemoryConfigurationSyncStore()
-        let deviceA = try await makeDevice(store: store)
-        deviceA.standardDefaults.set(AppTheme.dark.rawValue, forKey: AppTheme.storageKey)
-        deviceA.coordinator.signInWithApple(userID: "apple-user-1")
-        await deviceA.coordinator.enableSync()
-        let deviceB = try await makeDevice(store: store)
-        deviceB.coordinator.signInWithApple(userID: "apple-user-1")
-        await deviceB.coordinator.enableSync()
+        let deviceA = try await makeSyncedDevice(store: store) { device in
+            device.standardDefaults.set(AppTheme.dark.rawValue, forKey: AppTheme.storageKey)
+        }
+        let deviceB = try await makeSyncedDevice(store: store)
         XCTAssertEqual(deviceB.standardDefaults.string(forKey: AppTheme.storageKey), AppTheme.dark.rawValue)
 
         deviceA.now.advance(by: 30)
@@ -679,13 +657,10 @@ final class ConfigurationSyncTests: XCTestCase {
 
     func testEditsMadeWhileSyncIsOffSurviveReenabling() async throws {
         let store = InMemoryConfigurationSyncStore()
-        let deviceA = try await makeDevice(store: store)
-        await deviceA.authManager.configure(serverURLString: serverA, password: "pw-old")
-        deviceA.coordinator.signInWithApple(userID: "apple-user-1")
-        await deviceA.coordinator.enableSync()
-        let deviceB = try await makeDevice(store: store)
-        deviceB.coordinator.signInWithApple(userID: "apple-user-1")
-        await deviceB.coordinator.enableSync()
+        let deviceA = try await makeSyncedDevice(store: store) { device in
+            await device.authManager.configure(serverURLString: serverA, password: "pw-old")
+        }
+        let deviceB = try await makeSyncedDevice(store: store)
 
         // B turns sync off, changes the password, and turns sync back on after
         // A pushed an unrelated edit.
@@ -792,14 +767,11 @@ final class ConfigurationSyncTests: XCTestCase {
 
     func testRemoteDeletionIsReconciledAfterChangeTokenExpires() async throws {
         let store = InMemoryConfigurationSyncStore()
-        let deviceA = try await makeDevice(store: store)
-        await deviceA.authManager.configure(serverURLString: serverA, password: "pw-a")
-        _ = await deviceA.authManager.addServer(serverURLString: serverB, password: "pw-b")
-        deviceA.coordinator.signInWithApple(userID: "apple-user-1")
-        await deviceA.coordinator.enableSync()
-        let deviceB = try await makeDevice(store: store)
-        deviceB.coordinator.signInWithApple(userID: "apple-user-1")
-        await deviceB.coordinator.enableSync()
+        let deviceA = try await makeSyncedDevice(store: store) { device in
+            await device.authManager.configure(serverURLString: serverA, password: "pw-a")
+            _ = await device.authManager.addServer(serverURLString: serverB, password: "pw-b")
+        }
+        let deviceB = try await makeSyncedDevice(store: store)
         XCTAssertEqual(deviceB.authManager.servers.count, 2)
 
         let removed = try XCTUnwrap(deviceA.authManager.servers.first { $0.id == serverB })
@@ -817,17 +789,15 @@ final class ConfigurationSyncTests: XCTestCase {
 
     func testFailedHeaderWriteRollsBackThePartialRemoteApply() async throws {
         let store = InMemoryConfigurationSyncStore()
-        let deviceA = try await makeDevice(store: store)
-        await deviceA.authManager.configure(
-            serverURLString: serverA, password: "pw-a", customHeaders: [CustomHeader(name: "X-A", value: "a")]
-        )
-        deviceA.coordinator.signInWithApple(userID: "apple-user-1")
-        await deviceA.coordinator.enableSync()
+        let deviceA = try await makeSyncedDevice(store: store) { device in
+            await device.authManager.configure(
+                serverURLString: serverA, password: "pw-a", customHeaders: [CustomHeader(name: "X-A", value: "a")]
+            )
+        }
 
-        let deviceB = try await makeDevice(store: store)
-        deviceB.keychain.saveErrors[.customHeaders] = URLError(.cannotWriteToFile)
-        deviceB.coordinator.signInWithApple(userID: "apple-user-1")
-        await deviceB.coordinator.enableSync()
+        let deviceB = try await makeSyncedDevice(store: store) { device in
+            device.keychain.saveErrors[.customHeaders] = URLError(.cannotWriteToFile)
+        }
 
         guard case .failed = deviceB.coordinator.status else {
             return XCTFail("Expected a failed status, got \(deviceB.coordinator.status)")
@@ -869,18 +839,16 @@ final class ConfigurationSyncTests: XCTestCase {
 
     func testFailureOnLaterServerRollsBackTheWholeBatch() async throws {
         let store = InMemoryConfigurationSyncStore()
-        let deviceA = try await makeDevice(store: store)
-        await deviceA.authManager.configure(serverURLString: serverA, password: "pw-a")
-        _ = await deviceA.authManager.addServer(serverURLString: serverB, password: "pw-b")
-        deviceA.coordinator.signInWithApple(userID: "apple-user-1")
-        await deviceA.coordinator.enableSync()
+        let deviceA = try await makeSyncedDevice(store: store) { device in
+            await device.authManager.configure(serverURLString: serverA, password: "pw-a")
+            _ = await device.authManager.addServer(serverURLString: serverB, password: "pw-b")
+        }
 
-        let deviceB = try await makeDevice(store: store)
-        // The password write for every server fails, so the second server's
-        // failure must also undo the first one's registry row.
-        deviceB.keychain.saveErrors[.serverPassword] = URLError(.cannotWriteToFile)
-        deviceB.coordinator.signInWithApple(userID: "apple-user-1")
-        await deviceB.coordinator.enableSync()
+        let deviceB = try await makeSyncedDevice(store: store) { device in
+            // The password write for every server fails, so the second server's
+            // failure must also undo the first one's registry row.
+            device.keychain.saveErrors[.serverPassword] = URLError(.cannotWriteToFile)
+        }
 
         XCTAssertTrue(deviceB.authManager.servers.isEmpty)
         XCTAssertTrue(deviceB.coordinator.state.recordNames.isEmpty)
@@ -1100,6 +1068,19 @@ final class ConfigurationSyncTests: XCTestCase {
             now: clock,
             appleCredentialStatus: credentialStatus
         )
+    }
+
+    /// A device signed in to configuration sync as the shared test Apple user, after
+    /// `prepare` gave it the local state the test starts from (TAL-3015).
+    private func makeSyncedDevice(
+        store: InMemoryConfigurationSyncStore,
+        prepare: @MainActor (Device) async throws -> Void = { _ in }
+    ) async throws -> Device {
+        let device = try await makeDevice(store: store)
+        try await prepare(device)
+        device.coordinator.signInWithApple(userID: "apple-user-1")
+        await device.coordinator.enableSync()
+        return device
     }
 
     private func makeSetup(

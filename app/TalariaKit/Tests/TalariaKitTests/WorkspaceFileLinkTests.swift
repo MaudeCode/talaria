@@ -187,13 +187,7 @@ final class WorkspaceFileLinkPreviewTests: APIClientTestCase {
             XCTAssertEqual(request.url?.path, "/api/file")
             let components = URLComponents(url: try XCTUnwrap(request.url), resolvingAgainstBaseURL: false)
             XCTAssertEqual(components?.queryItems?.first(where: { $0.name == "path" })?.value, "shared/escape.txt")
-            let response = HTTPURLResponse(
-                url: try XCTUnwrap(request.url),
-                statusCode: 404,
-                httpVersion: nil,
-                headerFields: ["Content-Type": "application/json"]
-            )
-            return (try XCTUnwrap(response), Data(#"{"error":"Path traversal blocked: shared/escape.txt"}"#.utf8))
+            return apiTestJSONResponse(#"{"error":"Path traversal blocked: shared/escape.txt"}"#, statusCode: 404, for: request)
         }
         let viewModel = try FilePreviewViewModel(
             session: makeFilePreviewSession(),
@@ -215,13 +209,7 @@ final class WorkspaceFileLinkPreviewTests: APIClientTestCase {
     @MainActor
     func testDeniedReadKeepsTheServerRefusal() async throws {
         let client = makeClient { request in
-            let response = HTTPURLResponse(
-                url: try XCTUnwrap(request.url),
-                statusCode: 403,
-                httpVersion: nil,
-                headerFields: ["Content-Type": "application/json"]
-            )
-            return (try XCTUnwrap(response), Data(#"{"error":"forbidden"}"#.utf8))
+            return apiTestJSONResponse(#"{"error":"forbidden"}"#, statusCode: 403, for: request)
         }
         let viewModel = try FilePreviewViewModel(
             session: makeFilePreviewSession(),

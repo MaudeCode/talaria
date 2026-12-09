@@ -21,7 +21,7 @@ final class ContractReadinessTests: APIClientTestCase {
             } else {
                 json = "{}"
             }
-            return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!, Data(json.utf8))
+            return apiTestJSONResponse(json, for: request)
         }
         let catalogs = CronJobEditorCatalogs(client: client, includesBlueprints: true)
         await catalogs.load()
@@ -55,10 +55,10 @@ final class ContractReadinessTests: APIClientTestCase {
     func testBlueprintFillFailureKeepsSlotsForCorrection() async throws {
         let client = makeClient { request in
             if request.url!.path == "/api/cron/blueprints/fill" {
-                return (HTTPURLResponse(url: request.url!, statusCode: 400, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!, Data(#"{"error":"invalid time"}"#.utf8))
+                return apiTestJSONResponse(#"{"error":"invalid time"}"#, statusCode: 400, for: request)
             }
             let root = try JSONSerialization.jsonObject(with: sharedContractFixture("cron-blueprints")) as! [String: Any]
-            return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!, try JSONSerialization.data(withJSONObject: root["catalog"]!))
+            return apiTestJSONResponse(try JSONSerialization.data(withJSONObject: root["catalog"]!), for: request)
         }
         let catalogs = CronJobEditorCatalogs(client: client, includesBlueprints: true)
         await catalogs.load()
@@ -581,9 +581,7 @@ final class SharedContractTests: XCTestCase {
     }
 
     private func session(_ handler: @escaping MockURLProtocol.Handler) -> URLSession {
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [MockURLProtocol.self]
-        configuration.httpAdditionalHeaders = [MockURLProtocol.scopeHeader: MockURLProtocol.register(handler)]
+        let configuration = URLSessionConfiguration.mocked(handler)
         return URLSession(configuration: configuration)
     }
 
@@ -591,7 +589,7 @@ final class SharedContractTests: XCTestCase {
         let data = try fixture("web-session")
         let session = session { request in
             XCTAssertEqual(request.url?.path, "/api/session")
-            return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, data)
+            return apiTestJSONResponse(data, for: request)
         }
         defer { session.invalidateAndCancel() }
         let client = APIClient(baseURL: URL(string: "https://contract.example")!, session: session)
@@ -1511,7 +1509,7 @@ final class SharedContractTests: XCTestCase {
     func testSharedWebSessionRendersServerBuiltTurnScenes() async throws {
         let data = try fixture("web-session")
         let session = session { request in
-            (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, data)
+            apiTestJSONResponse(data, for: request)
         }
         defer { session.invalidateAndCancel() }
         let client = APIClient(baseURL: URL(string: "https://contract.example")!, session: session)
@@ -1605,14 +1603,13 @@ final class SharedContractTests: XCTestCase {
             if request.httpMethod == "PUT" {
                 let body = try XCTUnwrap(apiTestBodyData(from: request))
                 XCTAssertEqual(try JSONSerialization.jsonObject(with: body) as? NSDictionary, registration)
-                return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, Data("{}".utf8))
+                return apiTestJSONResponse("{}", for: request)
             }
             XCTAssertEqual(request.url?.path, "/v1/activity-snapshot")
             XCTAssertEqual(request.value(forHTTPHeaderField: "X-Talaria-Device-Id"), "contract-device")
             let includesWaitingCount = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems?
                 .contains(URLQueryItem(name: "includeWaitingCount", value: "true")) == true
-            return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!,
-                    includesWaitingCount ? badgeSnapshot : snapshot)
+            return apiTestJSONResponse(includesWaitingCount ? badgeSnapshot : snapshot, for: request)
         }
         defer { session.invalidateAndCancel() }
         let credentials = TalariaRelayCredentials(

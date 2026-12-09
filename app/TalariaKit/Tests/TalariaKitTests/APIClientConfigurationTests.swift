@@ -43,24 +43,17 @@ final class APIClientConfigurationTests: APIClientTestCase {
     }
 
     func testSaveDefaultModelBuildsExpectedBodyAndDecodesResponse() async throws {
-        let client = makeClient { request in
-            XCTAssertEqual(request.url?.path, "/api/default-model")
-            XCTAssertEqual(request.httpMethod, "POST")
-
-            let data = try XCTUnwrap(apiTestBodyData(from: request))
-            let body = try JSONSerialization.jsonObject(with: data) as? [String: Any]
-            XCTAssertEqual(body?["model"] as? String, "claude-sonnet-4")
-            XCTAssertNil(body?["modelId"])
+        let client = makeClient(handler: expectRequest(method: "POST", path: "/api/default-model", body: { body in
+            XCTAssertEqual(body["model"] as? String, "claude-sonnet-4")
+            XCTAssertNil(body["modelId"])
             // A providerless save keeps the bare {model} body.
-            XCTAssertNil(body?["provider"])
-
-            return apiTestJSONResponse("""
+            XCTAssertNil(body["provider"])
+        }, reply: """
             {
               "ok": true,
               "model": "claude-sonnet-4"
             }
-            """, for: request)
-        }
+            """))
 
         let response = try await client.saveDefaultModel(model: "claude-sonnet-4")
 
@@ -72,22 +65,15 @@ final class APIClientConfigurationTests: APIClientTestCase {
     /// `{model, provider}` atomically and resolves slash-qualified ids like
     /// `anthropic/...` through the named provider's route.
     func testSaveDefaultModelSendsTheRowProviderWhenKnown() async throws {
-        let client = makeClient { request in
-            XCTAssertEqual(request.url?.path, "/api/default-model")
-            XCTAssertEqual(request.httpMethod, "POST")
-
-            let data = try XCTUnwrap(apiTestBodyData(from: request))
-            let body = try JSONSerialization.jsonObject(with: data) as? [String: Any]
-            XCTAssertEqual(body?["model"] as? String, "deepseek/deepseek-chat-v3:free")
-            XCTAssertEqual(body?["provider"] as? String, "openrouter")
-
-            return apiTestJSONResponse("""
+        let client = makeClient(handler: expectRequest(method: "POST", path: "/api/default-model", body: { body in
+            XCTAssertEqual(body["model"] as? String, "deepseek/deepseek-chat-v3:free")
+            XCTAssertEqual(body["provider"] as? String, "openrouter")
+        }, reply: """
             {
               "ok": true,
               "model": "deepseek/deepseek-chat-v3:free"
             }
-            """, for: request)
-        }
+            """))
 
         let response = try await client.saveDefaultModel(
             model: "deepseek/deepseek-chat-v3:free",
@@ -99,11 +85,7 @@ final class APIClientConfigurationTests: APIClientTestCase {
     }
 
     func testCommandsBuildsExpectedPathAndDecodesTolerantMetadata() async throws {
-        let client = makeClient { request in
-            XCTAssertEqual(request.url?.path, "/api/commands")
-            XCTAssertEqual(request.httpMethod, "GET")
-
-            return apiTestJSONResponse("""
+        let client = makeClient(handler: expectRequest(method: "GET", path: "/api/commands", reply: """
             {
               "commands": [
                 {
@@ -122,8 +104,7 @@ final class APIClientConfigurationTests: APIClientTestCase {
                 }
               ]
             }
-            """, for: request)
-        }
+            """))
 
         let response = try await client.commands()
 
@@ -136,20 +117,14 @@ final class APIClientConfigurationTests: APIClientTestCase {
     }
 
     func testUpdateSessionModelBuildsExpectedBodyAndDecodesResponse() async throws {
-        let client = makeClient { request in
-            XCTAssertEqual(request.url?.path, "/api/session/update")
-            XCTAssertEqual(request.httpMethod, "POST")
-
-            let data = try XCTUnwrap(apiTestBodyData(from: request))
-            let body = try JSONSerialization.jsonObject(with: data) as? [String: Any]
-            XCTAssertEqual(body?["session_id"] as? String, "session-abc")
-            XCTAssertEqual(body?["workspace"] as? String, "/tmp/workspace")
-            XCTAssertEqual(body?["model"] as? String, "@openai:gpt-5.5")
-            XCTAssertEqual(body?["model_provider"] as? String, "openai")
-            XCTAssertNil(body?["sessionId"])
-            XCTAssertNil(body?["modelProvider"])
-
-            return apiTestJSONResponse("""
+        let client = makeClient(handler: expectRequest(method: "POST", path: "/api/session/update", body: { body in
+            XCTAssertEqual(body["session_id"] as? String, "session-abc")
+            XCTAssertEqual(body["workspace"] as? String, "/tmp/workspace")
+            XCTAssertEqual(body["model"] as? String, "@openai:gpt-5.5")
+            XCTAssertEqual(body["model_provider"] as? String, "openai")
+            XCTAssertNil(body["sessionId"])
+            XCTAssertNil(body["modelProvider"])
+        }, reply: """
             {
               "session": {
                 "session_id": "session-abc",
@@ -158,8 +133,7 @@ final class APIClientConfigurationTests: APIClientTestCase {
                 "model_provider": "openai"
               }
             }
-            """, for: request)
-        }
+            """))
 
         let response = try await client.updateSession(
             id: "session-abc",
@@ -226,22 +200,15 @@ final class APIClientConfigurationTests: APIClientTestCase {
     }
 
     func testSaveReasoningEffortBuildsExpectedBodyAndDecodesResponse() async throws {
-        let client = makeClient { request in
-            XCTAssertEqual(request.url?.path, "/api/reasoning")
-            XCTAssertEqual(request.httpMethod, "POST")
-
-            let data = try XCTUnwrap(apiTestBodyData(from: request))
-            let body = try JSONSerialization.jsonObject(with: data) as? [String: Any]
-            XCTAssertEqual(body?["effort"] as? String, "xhigh")
-            XCTAssertNil(body?["session_id"], "Explicit profile settings remain unscoped")
-
-            return apiTestJSONResponse("""
+        let client = makeClient(handler: expectRequest(method: "POST", path: "/api/reasoning", body: { body in
+            XCTAssertEqual(body["effort"] as? String, "xhigh")
+            XCTAssertNil(body["session_id"], "Explicit profile settings remain unscoped")
+        }, reply: """
             {
               "ok": true,
               "reasoning_effort": "xhigh"
             }
-            """, for: request)
-        }
+            """))
 
         let response = try await client.saveReasoningEffort("xhigh", sessionID: nil)
 
@@ -322,23 +289,16 @@ final class APIClientConfigurationTests: APIClientTestCase {
     }
 
     func testSaveReasoningDisplayBuildsExpectedBodyAndDecodesResponse() async throws {
-        let client = makeClient { request in
-            XCTAssertEqual(request.url?.path, "/api/reasoning")
-            XCTAssertEqual(request.httpMethod, "POST")
-
-            let data = try XCTUnwrap(apiTestBodyData(from: request))
-            let body = try JSONSerialization.jsonObject(with: data) as? [String: Any]
-            XCTAssertEqual(body?["display"] as? String, "hide")
-            XCTAssertNil(body?["effort"])
-
-            return apiTestJSONResponse("""
+        let client = makeClient(handler: expectRequest(method: "POST", path: "/api/reasoning", body: { body in
+            XCTAssertEqual(body["display"] as? String, "hide")
+            XCTAssertNil(body["effort"])
+        }, reply: """
             {
               "ok": true,
               "show_reasoning": false,
               "reasoning_effort": "medium"
             }
-            """, for: request)
-        }
+            """))
 
         let response = try await client.saveReasoningDisplay("hide")
 
@@ -348,11 +308,7 @@ final class APIClientConfigurationTests: APIClientTestCase {
     }
 
     func testPersonalitiesBuildsExpectedPathAndDecodesResponse() async throws {
-        let client = makeClient { request in
-            XCTAssertEqual(request.url?.path, "/api/personalities")
-            XCTAssertEqual(request.httpMethod, "GET")
-
-            return apiTestJSONResponse("""
+        let client = makeClient(handler: expectRequest(method: "GET", path: "/api/personalities", reply: """
             {
               "personalities": [
                 {
@@ -365,8 +321,7 @@ final class APIClientConfigurationTests: APIClientTestCase {
                 }
               ]
             }
-            """, for: request)
-        }
+            """))
 
         let response = try await client.personalities()
 
@@ -377,24 +332,17 @@ final class APIClientConfigurationTests: APIClientTestCase {
     }
 
     func testSetPersonalityBuildsExpectedBodyAndDecodesResponse() async throws {
-        let client = makeClient { request in
-            XCTAssertEqual(request.url?.path, "/api/personality/set")
-            XCTAssertEqual(request.httpMethod, "POST")
-
-            let data = try XCTUnwrap(apiTestBodyData(from: request))
-            let body = try JSONSerialization.jsonObject(with: data) as? [String: Any]
-            XCTAssertEqual(body?["session_id"] as? String, "session-abc")
-            XCTAssertEqual(body?["name"] as? String, "mentor")
-            XCTAssertNil(body?["sessionId"])
-
-            return apiTestJSONResponse("""
+        let client = makeClient(handler: expectRequest(method: "POST", path: "/api/personality/set", body: { body in
+            XCTAssertEqual(body["session_id"] as? String, "session-abc")
+            XCTAssertEqual(body["name"] as? String, "mentor")
+            XCTAssertNil(body["sessionId"])
+        }, reply: """
             {
               "ok": true,
               "personality": "mentor",
               "prompt": "Be direct."
             }
-            """, for: request)
-        }
+            """))
 
         let response = try await client.setPersonality(sessionID: "session-abc", name: "mentor")
 
@@ -404,22 +352,15 @@ final class APIClientConfigurationTests: APIClientTestCase {
     }
 
     func testClearPersonalitySendsEmptyName() async throws {
-        let client = makeClient { request in
-            XCTAssertEqual(request.url?.path, "/api/personality/set")
-            XCTAssertEqual(request.httpMethod, "POST")
-
-            let data = try XCTUnwrap(apiTestBodyData(from: request))
-            let body = try JSONSerialization.jsonObject(with: data) as? [String: Any]
-            XCTAssertEqual(body?["session_id"] as? String, "session-abc")
-            XCTAssertEqual(body?["name"] as? String, "")
-
-            return apiTestJSONResponse("""
+        let client = makeClient(handler: expectRequest(method: "POST", path: "/api/personality/set", body: { body in
+            XCTAssertEqual(body["session_id"] as? String, "session-abc")
+            XCTAssertEqual(body["name"] as? String, "")
+        }, reply: """
             {
               "ok": true,
               "personality": null
             }
-            """, for: request)
-        }
+            """))
 
         let response = try await client.setPersonality(sessionID: "session-abc", name: "")
 
@@ -428,11 +369,7 @@ final class APIClientConfigurationTests: APIClientTestCase {
     }
 
     func testProfilesBuildsExpectedPathAndDecodesResponse() async throws {
-        let client = makeClient { request in
-            XCTAssertEqual(request.url?.path, "/api/profiles")
-            XCTAssertEqual(request.httpMethod, "GET")
-
-            return apiTestJSONResponse("""
+        let client = makeClient(handler: expectRequest(method: "GET", path: "/api/profiles", reply: """
             {
               "active": "default",
               "profiles": [
@@ -449,8 +386,7 @@ final class APIClientConfigurationTests: APIClientTestCase {
               ],
               "single_profile_mode": true
             }
-            """, for: request)
-        }
+            """))
 
         let response = try await client.profiles()
 
@@ -660,19 +596,13 @@ final class APIClientConfigurationTests: APIClientTestCase {
     }
 
     func testCreateProfileBuildsExpectedBodyAndDecodesResponse() async throws {
-        let client = makeClient { request in
-            XCTAssertEqual(request.url?.path, "/api/profile/create")
-            XCTAssertEqual(request.httpMethod, "POST")
-
-            let data = try XCTUnwrap(apiTestBodyData(from: request))
-            let body = try JSONSerialization.jsonObject(with: data) as? [String: Any]
-            XCTAssertEqual(body?["name"] as? String, "research")
-            XCTAssertEqual(body?["clone_config"] as? Bool, false)
+        let client = makeClient(handler: expectRequest(method: "POST", path: "/api/profile/create", body: { body in
+            XCTAssertEqual(body["name"] as? String, "research")
+            XCTAssertEqual(body["clone_config"] as? Bool, false)
             // Optional fields must be omitted, not sent as null (the server
             // treats presence as intent).
-            XCTAssertEqual(body?.count, 2)
-
-            return apiTestJSONResponse("""
+            XCTAssertEqual(body.count, 2)
+        }, reply: """
             {
               "ok": true,
               "profile": {
@@ -681,8 +611,7 @@ final class APIClientConfigurationTests: APIClientTestCase {
                 "is_default": false
               }
             }
-            """, for: request)
-        }
+            """))
 
         let response = try await client.createProfile(name: "research")
 
@@ -692,22 +621,15 @@ final class APIClientConfigurationTests: APIClientTestCase {
     }
 
     func testCreateProfileSendsOptionalFieldsWithSnakeCaseKeys() async throws {
-        let client = makeClient { request in
-            XCTAssertEqual(request.url?.path, "/api/profile/create")
-            XCTAssertEqual(request.httpMethod, "POST")
-
-            let data = try XCTUnwrap(apiTestBodyData(from: request))
-            let body = try JSONSerialization.jsonObject(with: data) as? [String: Any]
-            XCTAssertEqual(body?["name"] as? String, "research")
-            XCTAssertEqual(body?["clone_config"] as? Bool, true)
-            XCTAssertEqual(body?["default_model"] as? String, "claude-sonnet-4-5")
-            XCTAssertEqual(body?["model_provider"] as? String, "anthropic")
-            XCTAssertEqual(body?["base_url"] as? String, "http://localhost:11434")
-            XCTAssertEqual(body?["api_key"] as? String, "sk-test")
-            XCTAssertEqual(body?.count, 6)
-
-            return apiTestJSONResponse(#"{"ok": true}"#, for: request)
-        }
+        let client = makeClient(handler: expectRequest(method: "POST", path: "/api/profile/create", body: { body in
+            XCTAssertEqual(body["name"] as? String, "research")
+            XCTAssertEqual(body["clone_config"] as? Bool, true)
+            XCTAssertEqual(body["default_model"] as? String, "claude-sonnet-4-5")
+            XCTAssertEqual(body["model_provider"] as? String, "anthropic")
+            XCTAssertEqual(body["base_url"] as? String, "http://localhost:11434")
+            XCTAssertEqual(body["api_key"] as? String, "sk-test")
+            XCTAssertEqual(body.count, 6)
+        }, reply: #"{"ok": true}"#))
 
         let response = try await client.createProfile(
             name: "research",
@@ -799,18 +721,13 @@ final class APIClientConfigurationTests: APIClientTestCase {
     }
 
     func testSettingsBuildsExpectedPathAndDecodesServerVersion() async throws {
-        let client = makeClient { request in
-            XCTAssertEqual(request.url?.path, "/api/settings")
-            XCTAssertEqual(request.httpMethod, "GET")
-
-            return apiTestJSONResponse("""
+        let client = makeClient(handler: expectRequest(method: "GET", path: "/api/settings", reply: """
             {
               "bot_name": "Hermes",
               "webui_version": "v0.50.253",
               "theme": "system"
             }
-            """, for: request)
-        }
+            """))
 
         let response = try await client.settings()
 

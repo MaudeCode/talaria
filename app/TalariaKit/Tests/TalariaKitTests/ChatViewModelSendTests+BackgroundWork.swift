@@ -9,39 +9,38 @@ extension ChatViewModelSendTests {
         var taskReads = 0
         var notFound = 0
         var dismissed: [String] = []
-        /// Every request path, in order: background work reads only the routes the server ships.
-        var paths: [String] = []
+        /// The fake server, whose request log shows background work reads only the routes the server ships.
+        var routes: TestRoutes?
+        var paths: [String] { routes?.paths ?? [] }
         /// The tasks route answers 404, as for a session the server does not serve.
         var tasksRouteMissing = false
     }
 
     private func backgroundViewModel(_ log: BackgroundLog) throws -> ChatViewModel {
-        try makeViewModel(
-            sessionSummary: try makeSession(),
-            pollingIntervals: ChatPollingIntervals(approvalNanoseconds: 1_000_000_000, clarificationNanoseconds: 1_000_000_000, backgroundNanoseconds: 1_000_000)
-        ) { request in
-            log.paths.append(request.url?.path ?? "")
-            switch request.url?.path ?? "" {
-            case "/api/background":
-                return apiTestJSONResponse(#"{"ok":true,"task_id":"task-1","stream_id":"stream-bg","session_id":"background-1"}"#, for: request)
-            case "/api/background/tasks":
+        let routes = TestRoutes([
+            "/api/background": .json(#"{"ok":true,"task_id":"task-1","stream_id":"stream-bg","session_id":"background-1"}"#),
+            "/api/background/tasks": .reply { request in
                 log.taskReads += 1
                 if log.tasksRouteMissing {
                     log.notFound += 1
                     return apiTestJSONResponse(#"{"error":"not found"}"#, statusCode: 404, for: request)
                 }
                 return apiTestJSONResponse(log.tasks, for: request)
-            case "/api/background/result":
-                return apiTestJSONResponse(#"{"task_id":"task-1","text":"All tests pass."}"#, for: request)
-            case "/api/background/dismiss":
+            },
+            "/api/background/result": .json(#"{"task_id":"task-1","text":"All tests pass."}"#),
+            "/api/background/dismiss": .reply { request in
                 if let data = apiTestBodyData(from: request), let body = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let id = body["task_id"] as? String {
                     log.dismissed.append(id)
                 }
                 return apiTestJSONResponse(#"{"ok":true,"task":{"task_id":"task-1","kind":"background_command","status":"completed","title":"audit tests","pinned":false,"dismissible":false}}"#, for: request)
-            default:
-                return apiTestJSONResponse(#"{}"#, for: request)
-            }
-        }
+            },
+        ], fallback: .json("{}"))
+        log.routes = routes
+        return try makeViewModel(
+            sessionSummary: try makeSession(),
+            pollingIntervals: ChatPollingIntervals(approvalNanoseconds: 1_000_000_000, clarificationNanoseconds: 1_000_000_000, backgroundNanoseconds: 1_000_000),
+            handler: routes.handle
+        )
     }
 
     func testAFinishedBackgroundTaskIsNeverADeviceLocalAssistantMessage() async throws {

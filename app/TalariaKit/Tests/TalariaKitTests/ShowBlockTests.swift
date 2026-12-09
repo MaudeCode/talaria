@@ -10,16 +10,11 @@ final class ShowBlockTests: XCTestCase {
     }
 
     private func block(_ key: String) async throws -> (ShowBlock, APIClient) {
-        let host = "show-\(UUID().uuidString).test"
         let body = try Self.fixture(key)
-        DeferredMockURLProtocol.setOnRequest({ request in
+        let client = deferredClient(path: "/talaria") { request in
             XCTAssertEqual(request.request.url?.path.hasPrefix("/talaria/api/show/sb_"), true)
             request.complete(withJSON: body)
-        }, forHost: host)
-        addTeardownBlock { DeferredMockURLProtocol.setOnRequest(nil, forHost: host) }
-        let config = URLSessionConfiguration.ephemeral
-        config.protocolClasses = [DeferredMockURLProtocol.self]
-        let client = APIClient(baseURL: URL(string: "https://\(host)/talaria")!, session: URLSession(configuration: config))
+        }
         let id = try XCTUnwrap((JSONSerialization.jsonObject(with: Data(body.utf8)) as? [String: Any])?["block_id"] as? String)
         return (try await client.showBlock(id: id), client)
     }
@@ -61,18 +56,13 @@ final class ShowBlockTests: XCTestCase {
 
     @MainActor
     func testADeliveredFileComesThroughTheAuthenticatedRawRouteNamedAndTyped() async throws {
-        let host = "deliver-\(UUID().uuidString).test"
         let body = try Self.fixture("file_delivered")
         let requests = LockedTestValue<[URL]>([])
-        DeferredMockURLProtocol.setOnRequest({ request in
+        let model = ShowBlockCardModel(blockID: "sb_100000000006", client: deferredClient(path: "/talaria") { request in
             let url = try! XCTUnwrap(request.request.url)
             requests.value.append(url)
             request.complete(withJSON: url.path.hasPrefix("/talaria/api/show/") ? body : "PK-sheet")
-        }, forHost: host)
-        addTeardownBlock { DeferredMockURLProtocol.setOnRequest(nil, forHost: host) }
-        let config = URLSessionConfiguration.ephemeral
-        config.protocolClasses = [DeferredMockURLProtocol.self]
-        let model = ShowBlockCardModel(blockID: "sb_100000000006", client: APIClient(baseURL: URL(string: "https://\(host)/talaria")!, session: URLSession(configuration: config)))
+        })
         await model.load()
         let delivery = try XCTUnwrap(model.block?.delivery)
         XCTAssertEqual([delivery.mime, delivery.downloadUrl], ["application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "./api/file/raw?session_id=20261109_090000_caller&path=reports%2Fweek-45.xlsx&download=1"])
@@ -89,13 +79,8 @@ final class ShowBlockTests: XCTestCase {
     /// A screen that leaves while the block reads cancels the read; the section must not call the block gone.
     @MainActor
     func testACancelledReadDoesNotMarkTheBlockUnavailable() async throws {
-        let host = "show-cancel-\(UUID().uuidString).test"
         let started = expectation(description: "the block read reached the server")
-        DeferredMockURLProtocol.setOnRequest({ _ in started.fulfill() }, forHost: host)
-        addTeardownBlock { DeferredMockURLProtocol.setOnRequest(nil, forHost: host) }
-        let config = URLSessionConfiguration.ephemeral
-        config.protocolClasses = [DeferredMockURLProtocol.self]
-        let model = ShowBlockCardModel(blockID: "sb_0a1b2c3d4e5f", client: APIClient(baseURL: URL(string: "https://\(host)")!, session: URLSession(configuration: config)))
+        let model = ShowBlockCardModel(blockID: "sb_0a1b2c3d4e5f", client: deferredClient { _ in started.fulfill() })
         let read = Task { await model.load() }
         await fulfillment(of: [started], timeout: 10)
         read.cancel()

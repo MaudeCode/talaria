@@ -26,28 +26,27 @@ final class StreamReconnectContractTests: APIClientTestCase {
                 .init(.streamEnd)
             ]
         ])
-        let viewModel = try makeScriptedChatViewModel(streamClient: streamClient) { request in
-            switch request.url?.path {
-            case "/api/chat/start":
+        let routes: TestRoutes = [
+            "/api/chat/start": .reply { request in
                 return apiTestJSONResponse(
                     #"{"session_id": "session-abc", "stream_id": "stream-123"}"#,
                     for: request
                 )
-            case "/api/chat/stream/status":
+            },
+            "/api/chat/stream/status": .reply { request in
                 return apiTestJSONResponse(
                     #"{"active": false, "stream_id": "stream-123", "replay_available": true}"#,
                     for: request
                 )
-            case "/api/session":
+            },
+            "/api/session": .reply { request in
                 return apiTestJSONResponse(
                     #"{"session": {"session_id": "session-abc", "title": "Planning"}}"#,
                     for: request
                 )
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+            },
+        ]
+        let viewModel = try makeScriptedChatViewModel(streamClient: streamClient, handler: routes.handle)
 
         let didStart = await viewModel.sendMessage("Keep working")
         XCTAssertTrue(didStart)
@@ -88,21 +87,21 @@ final class StreamReconnectContractTests: APIClientTestCase {
                 .init(.transportError("The network connection was lost."))
             ]
         ])
-        let viewModel = try makeScriptedChatViewModel(streamClient: streamClient) { request in
-            switch request.url?.path {
-            case "/api/chat/start":
+        let routes: TestRoutes = [
+            "/api/chat/start": .reply { request in
                 return apiTestJSONResponse(
                     #"{"session_id": "session-abc", "stream_id": "stream-123"}"#,
                     for: request
                 )
-            case "/api/chat/stream/status":
+            },
+            "/api/chat/stream/status": .reply { request in
                 // A restarted server has neither the live stream nor its replay journal.
                 return apiTestJSONResponse(
                     #"{"active": false, "stream_id": "stream-123", "replay_available": false}"#,
                     for: request
                 )
-            case "/api/session":
-                return apiTestJSONResponse("""
+            },
+            "/api/session": .json("""
                 {
                   "session": {
                     "session_id": "session-abc",
@@ -123,12 +122,9 @@ final class StreamReconnectContractTests: APIClientTestCase {
                     ]
                   }
                 }
-                """, for: request)
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+                """),
+        ]
+        let viewModel = try makeScriptedChatViewModel(streamClient: streamClient, handler: routes.handle)
 
         let didStart = await viewModel.sendMessage("Keep working")
         XCTAssertTrue(didStart)
@@ -170,28 +166,27 @@ final class StreamReconnectContractTests: APIClientTestCase {
                 .init(.streamEnd)
             ]
         ])
-        let viewModel = try makeScriptedChatViewModel(streamClient: streamClient) { request in
-            switch request.url?.path {
-            case "/api/chat/start":
+        let routes: TestRoutes = [
+            "/api/chat/start": .reply { request in
                 return apiTestJSONResponse(
                     #"{"session_id": "session-abc", "stream_id": "stream-123"}"#,
                     for: request
                 )
-            case "/api/chat/stream/status":
+            },
+            "/api/chat/stream/status": .reply { request in
                 return apiTestJSONResponse(
                     #"{"active": false, "stream_id": "stream-123", "replay_available": true}"#,
                     for: request
                 )
-            case "/api/session":
+            },
+            "/api/session": .reply { request in
                 return apiTestJSONResponse(
                     #"{"session": {"session_id": "session-abc", "title": "Planning"}}"#,
                     for: request
                 )
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+            },
+        ]
+        let viewModel = try makeScriptedChatViewModel(streamClient: streamClient, handler: routes.handle)
 
         let didStart = await viewModel.sendMessage("Keep working")
         XCTAssertTrue(didStart)
@@ -226,16 +221,15 @@ final class StreamReconnectContractTests: APIClientTestCase {
         let streamClient = ScriptedSSEStreamingClient(connectionScripts: [[
             .init(.token(" continuation"), lastEventID: "stream-existing:1")
         ]])
-        let viewModel = try makeScriptedChatViewModel(streamClient: streamClient) { request in
-            switch request.url?.path {
-            case "/api/chat/start":
-                return self.jsonResponse(
+        let routes: TestRoutes = [
+            "/api/chat/start": .reply { request in
+                return apiTestJSONResponse(
                     #"{"error":"session already has an active stream","active_stream_id":"stream-existing"}"#,
                     statusCode: 409,
                     for: request
                 )
-            case "/api/session":
-                return apiTestJSONResponse("""
+            },
+            "/api/session": .json("""
                 {
                   "session": {
                     "session_id": "session-abc",
@@ -257,12 +251,9 @@ final class StreamReconnectContractTests: APIClientTestCase {
                     ]
                   }
                 }
-                """, for: request)
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+                """),
+        ]
+        let viewModel = try makeScriptedChatViewModel(streamClient: streamClient, handler: routes.handle)
 
         let didStart = await viewModel.sendMessage("Duplicate request")
 
@@ -289,16 +280,15 @@ final class StreamReconnectContractTests: APIClientTestCase {
         let streamClient = ScriptedSSEStreamingClient(connectionScripts: [[
             .init(.token("new response"), lastEventID: "stream-existing:1")
         ]])
-        let viewModel = try makeScriptedChatViewModel(streamClient: streamClient) { request in
-            switch request.url?.path {
-            case "/api/chat/start":
-                return self.jsonResponse(
+        let routes: TestRoutes = [
+            "/api/chat/start": .reply { request in
+                return apiTestJSONResponse(
                     #"{"error":"session already has an active stream","active_stream_id":"stream-existing"}"#,
                     statusCode: 409,
                     for: request
                 )
-            case "/api/session":
-                return apiTestJSONResponse("""
+            },
+            "/api/session": .json("""
                 {
                   "session": {
                     "session_id": "session-abc",
@@ -320,12 +310,9 @@ final class StreamReconnectContractTests: APIClientTestCase {
                     ]
                   }
                 }
-                """, for: request)
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+                """),
+        ]
+        let viewModel = try makeScriptedChatViewModel(streamClient: streamClient, handler: routes.handle)
 
         let didStart = await viewModel.sendMessage("Duplicate request")
 
@@ -360,18 +347,14 @@ final class StreamReconnectContractTests: APIClientTestCase {
             .init(.token("Partial"), lastEventID: "stream-123:1"),
             .init(.transportError("Connection lost"))
         ]])
-        let viewModel = try makeScriptedChatViewModel(streamClient: streamClient) { request in
-            switch request.url?.path {
-            case "/api/chat/start":
-                return apiTestJSONResponse(#"{"session_id":"session-abc","stream_id":"stream-123"}"#, for: request)
-            case "/api/chat/stream/status":
-                return self.jsonResponse(#"{"error":"stream not found"}"#, statusCode: 404, for: request)
-            case "/api/session":
-                return apiTestJSONResponse(#"{"session":{"session_id":"session-abc","title":"Planning","messages":[]}}"#, for: request)
-            default:
-                throw URLError(.badURL)
-            }
-        }
+        let routes = TestRoutes([
+            "/api/chat/start": .json(#"{"session_id":"session-abc","stream_id":"stream-123"}"#),
+            "/api/chat/stream/status": .reply { request in
+                return apiTestJSONResponse(#"{"error":"stream not found"}"#, statusCode: 404, for: request)
+            },
+            "/api/session": .json(#"{"session":{"session_id":"session-abc","title":"Planning","messages":[]}}"#),
+        ], fallback: .failure(URLError(.badURL)))
+        let viewModel = try makeScriptedChatViewModel(streamClient: streamClient, handler: routes.handle)
 
         let didStart = await viewModel.sendMessage("Keep working")
         XCTAssertTrue(didStart)
@@ -381,22 +364,6 @@ final class StreamReconnectContractTests: APIClientTestCase {
         XCTAssertEqual(streamClient.startedURLs.count, 1)
         XCTAssertFalse(viewModel.isActiveStreamConnectionSuspended)
         XCTAssertNil(viewModel.sendErrorMessage)
-    }
-
-    private func jsonResponse(
-        _ json: String,
-        statusCode: Int,
-        for request: URLRequest
-    ) -> (HTTPURLResponse, Data) {
-        (
-            HTTPURLResponse(
-                url: request.url!,
-                statusCode: statusCode,
-                httpVersion: nil,
-                headerFields: ["Content-Type": "application/json"]
-            )!,
-            Data(json.utf8)
-        )
     }
 
     // MARK: - Helpers

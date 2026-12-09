@@ -505,6 +505,20 @@
       ],
       "message": "test-audit leak: host the App root through FixtureApp.root(...), which hands it the fixture's stores and active scene, and end a test that rebuilds it (sign-in, server switch) once the new screen shows its loaded content, e.g. expectSidebar (docs/testing.md)"
     },
+    "leak-static-url-handler": {
+      "paths": [
+        "app/TalariaTests/",
+        "app/TalariaKit/Tests/"
+      ],
+      "patterns": [
+        "\\bstatic var \\w+"
+      ],
+      "nearby": {
+        "lines": 30,
+        "pattern": "\\bclass \\w+: URLProtocol\\b"
+      },
+      "message": "test-audit leak: keep a URL protocol stub's handler and reply state for the session the test builds (URLSessionConfiguration.mocked, deferredClient), never in a static var that every test in the process shares (docs/testing.md)"
+    },
     "clock-advance-unwaited": {
       "paths": [
         "app/"

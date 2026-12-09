@@ -36,11 +36,7 @@ final class APIClientWorkspaceFileTests: APIClientTestCase {
     }
 
     func testProjectsToleratesLossyProjectFields() async throws {
-        let client = makeClient { request in
-            XCTAssertEqual(request.url?.path, "/api/projects")
-            XCTAssertEqual(request.httpMethod, "GET")
-
-            return apiTestJSONResponse("""
+        let client = makeClient(handler: expectRequest(method: "GET", path: "/api/projects", reply: """
             {
               "projects": [
                 {
@@ -51,8 +47,7 @@ final class APIClientWorkspaceFileTests: APIClientTestCase {
                 }
               ]
             }
-            """, for: request)
-        }
+            """))
 
         let response = try await client.projects()
         let project = try XCTUnwrap(response.projects?.first)
@@ -64,16 +59,10 @@ final class APIClientWorkspaceFileTests: APIClientTestCase {
     }
 
     func testCreateProjectBuildsExpectedBodyAndDecodesCreatedProject() async throws {
-        let client = makeClient { request in
-            XCTAssertEqual(request.url?.path, "/api/projects/create")
-            XCTAssertEqual(request.httpMethod, "POST")
-
-            let body = try XCTUnwrap(apiTestBodyData(from: request))
-            let json = try JSONSerialization.jsonObject(with: body) as? [String: Any]
-            XCTAssertEqual(json?["name"] as? String, "Client Work")
-            XCTAssertEqual(json?["color"] as? String, "#7cb9ff")
-
-            return apiTestJSONResponse("""
+        let client = makeClient(handler: expectRequest(method: "POST", path: "/api/projects/create", body: { json in
+            XCTAssertEqual(json["name"] as? String, "Client Work")
+            XCTAssertEqual(json["color"] as? String, "#7cb9ff")
+        }, reply: """
             {
               "ok": true,
               "project": {
@@ -84,8 +73,7 @@ final class APIClientWorkspaceFileTests: APIClientTestCase {
                 "created_at": 1770000000
               }
             }
-            """, for: request)
-        }
+            """))
 
         let response = try await client.createProject(name: "Client Work", color: "#7cb9ff")
         let project = try XCTUnwrap(response.project)
@@ -98,18 +86,12 @@ final class APIClientWorkspaceFileTests: APIClientTestCase {
     }
 
     func testRenameProjectBuildsExpectedBodyAndDecodesRenamedProject() async throws {
-        let client = makeClient { request in
-            XCTAssertEqual(request.url?.path, "/api/projects/rename")
-            XCTAssertEqual(request.httpMethod, "POST")
-
-            let body = try XCTUnwrap(apiTestBodyData(from: request))
-            let json = try JSONSerialization.jsonObject(with: body) as? [String: Any]
-            XCTAssertEqual(json?["project_id"] as? String, "proj123")
-            XCTAssertEqual(json?["name"] as? String, "Client Archive")
-            XCTAssertEqual(json?["color"] as? String, "#f5c542")
-            XCTAssertNil(json?["projectId"])
-
-            return apiTestJSONResponse("""
+        let client = makeClient(handler: expectRequest(method: "POST", path: "/api/projects/rename", body: { json in
+            XCTAssertEqual(json["project_id"] as? String, "proj123")
+            XCTAssertEqual(json["name"] as? String, "Client Archive")
+            XCTAssertEqual(json["color"] as? String, "#f5c542")
+            XCTAssertNil(json["projectId"])
+        }, reply: """
             {
               "ok": true,
               "project": {
@@ -120,8 +102,7 @@ final class APIClientWorkspaceFileTests: APIClientTestCase {
                 "unexpected": "ignored"
               }
             }
-            """, for: request)
-        }
+            """))
 
         let response = try await client.renameProject(id: "proj123", name: "Client Archive", color: "#f5c542")
         let project = try XCTUnwrap(response.project)
@@ -134,17 +115,11 @@ final class APIClientWorkspaceFileTests: APIClientTestCase {
     }
 
     func testRenameProjectOmitsColorWhenNil() async throws {
-        let client = makeClient { request in
-            XCTAssertEqual(request.url?.path, "/api/projects/rename")
-            XCTAssertEqual(request.httpMethod, "POST")
-
-            let body = try XCTUnwrap(apiTestBodyData(from: request))
-            let json = try JSONSerialization.jsonObject(with: body) as? [String: Any]
-            XCTAssertEqual(json?["project_id"] as? String, "proj123")
-            XCTAssertEqual(json?["name"] as? String, "Client Archive")
-            XCTAssertNil(json?["color"])
-
-            return apiTestJSONResponse("""
+        let client = makeClient(handler: expectRequest(method: "POST", path: "/api/projects/rename", body: { json in
+            XCTAssertEqual(json["project_id"] as? String, "proj123")
+            XCTAssertEqual(json["name"] as? String, "Client Archive")
+            XCTAssertNil(json["color"])
+        }, reply: """
             {
               "ok": true,
               "project": {
@@ -152,8 +127,7 @@ final class APIClientWorkspaceFileTests: APIClientTestCase {
                 "name": "Client Archive"
               }
             }
-            """, for: request)
-        }
+            """))
 
         let response = try await client.renameProject(id: "proj123", name: "Client Archive", color: nil)
 
@@ -163,17 +137,10 @@ final class APIClientWorkspaceFileTests: APIClientTestCase {
     }
 
     func testDeleteProjectBuildsExpectedBodyAndDecodesResponse() async throws {
-        let client = makeClient { request in
-            XCTAssertEqual(request.url?.path, "/api/projects/delete")
-            XCTAssertEqual(request.httpMethod, "POST")
-
-            let body = try XCTUnwrap(apiTestBodyData(from: request))
-            let json = try JSONSerialization.jsonObject(with: body) as? [String: Any]
-            XCTAssertEqual(json?["project_id"] as? String, "proj123")
-            XCTAssertNil(json?["projectId"])
-
-            return apiTestJSONResponse(#"{"ok": true}"#, for: request)
-        }
+        let client = makeClient(handler: expectRequest(method: "POST", path: "/api/projects/delete", body: { json in
+            XCTAssertEqual(json["project_id"] as? String, "proj123")
+            XCTAssertNil(json["projectId"])
+        }, reply: #"{"ok": true}"#))
 
         let response = try await client.deleteProject(id: "proj123")
 
@@ -182,19 +149,14 @@ final class APIClientWorkspaceFileTests: APIClientTestCase {
     }
 
     func testWorkspacesDecodesWorkspaceObjects() async throws {
-        let client = makeClient { request in
-            XCTAssertEqual(request.url?.path, "/api/workspaces")
-            XCTAssertEqual(request.httpMethod, "GET")
-
-            return apiTestJSONResponse("""
+        let client = makeClient(handler: expectRequest(method: "GET", path: "/api/workspaces", reply: """
             {
               "workspaces": [
                 {"path": "/Users/test/project", "name": "Project"}
               ],
               "last": "/Users/test/project"
             }
-            """, for: request)
-        }
+            """))
 
         let response = try await client.workspaces()
 
@@ -204,17 +166,12 @@ final class APIClientWorkspaceFileTests: APIClientTestCase {
     }
 
     func testWorkspacesToleratesLegacyStringEntries() async throws {
-        let client = makeClient { request in
-            XCTAssertEqual(request.url?.path, "/api/workspaces")
-            XCTAssertEqual(request.httpMethod, "GET")
-
-            return apiTestJSONResponse("""
+        let client = makeClient(handler: expectRequest(method: "GET", path: "/api/workspaces", reply: """
             {
               "workspaces": ["/Users/test/project"],
               "last": null
             }
-            """, for: request)
-        }
+            """))
 
         let response = try await client.workspaces()
 
@@ -249,16 +206,11 @@ final class APIClientWorkspaceFileTests: APIClientTestCase {
     }
 
     func testAddWorkspaceBuildsExpectedBodyAndDecodesUpdatedList() async throws {
-        let client = makeClient { request in
-            XCTAssertEqual(request.url?.path, "/api/workspaces/add")
-            XCTAssertEqual(request.httpMethod, "POST")
-
-            let json = try apiTestJSONBody(from: request)
+        let client = makeClient(handler: expectRequest(method: "POST", path: "/api/workspaces/add", body: { json in
             XCTAssertEqual(json["path"] as? String, "/Users/test/newproject")
             XCTAssertEqual(json["name"] as? String, "New Project")
             XCTAssertEqual(json["create"] as? Bool, true)
-
-            return apiTestJSONResponse("""
+        }, reply: """
             {
               "ok": true,
               "workspaces": [
@@ -266,8 +218,7 @@ final class APIClientWorkspaceFileTests: APIClientTestCase {
                 {"path": "/Users/test/newproject", "name": "New Project"}
               ]
             }
-            """, for: request)
-        }
+            """))
 
         let response = try await client.addWorkspace(path: "/Users/test/newproject", name: "New Project", create: true)
 
@@ -278,19 +229,13 @@ final class APIClientWorkspaceFileTests: APIClientTestCase {
     }
 
     func testAddWorkspaceOmitsOptionalFieldsWhenNil() async throws {
-        let client = makeClient { request in
-            XCTAssertEqual(request.url?.path, "/api/workspaces/add")
-            XCTAssertEqual(request.httpMethod, "POST")
-
-            let json = try apiTestJSONBody(from: request)
+        let client = makeClient(handler: expectRequest(method: "POST", path: "/api/workspaces/add", body: { json in
             XCTAssertEqual(json["path"] as? String, "/Users/test/newproject")
             XCTAssertNil(json["name"])
             XCTAssertNil(json["create"])
-
-            return apiTestJSONResponse("""
+        }, reply: """
             {"ok": true, "workspaces": [{"path": "/Users/test/newproject", "name": "newproject"}]}
-            """, for: request)
-        }
+            """))
 
         let response = try await client.addWorkspace(path: "/Users/test/newproject")
 
@@ -321,17 +266,11 @@ final class APIClientWorkspaceFileTests: APIClientTestCase {
     }
 
     func testRemoveWorkspaceBuildsExpectedBodyAndDecodesUpdatedList() async throws {
-        let client = makeClient { request in
-            XCTAssertEqual(request.url?.path, "/api/workspaces/remove")
-            XCTAssertEqual(request.httpMethod, "POST")
-
-            let json = try apiTestJSONBody(from: request)
+        let client = makeClient(handler: expectRequest(method: "POST", path: "/api/workspaces/remove", body: { json in
             XCTAssertEqual(json["path"] as? String, "/Users/test/oldproject")
-
-            return apiTestJSONResponse("""
+        }, reply: """
             {"ok": true, "workspaces": [{"path": "/Users/test/project", "name": "Project"}]}
-            """, for: request)
-        }
+            """))
 
         let response = try await client.removeWorkspace(path: "/Users/test/oldproject")
 
@@ -340,18 +279,12 @@ final class APIClientWorkspaceFileTests: APIClientTestCase {
     }
 
     func testRenameWorkspaceBuildsExpectedBodyAndDecodesUpdatedList() async throws {
-        let client = makeClient { request in
-            XCTAssertEqual(request.url?.path, "/api/workspaces/rename")
-            XCTAssertEqual(request.httpMethod, "POST")
-
-            let json = try apiTestJSONBody(from: request)
+        let client = makeClient(handler: expectRequest(method: "POST", path: "/api/workspaces/rename", body: { json in
             XCTAssertEqual(json["path"] as? String, "/Users/test/project")
             XCTAssertEqual(json["name"] as? String, "Renamed")
-
-            return apiTestJSONResponse("""
+        }, reply: """
             {"ok": true, "workspaces": [{"path": "/Users/test/project", "name": "Renamed"}]}
-            """, for: request)
-        }
+            """))
 
         let response = try await client.renameWorkspace(path: "/Users/test/project", name: "Renamed")
 
@@ -360,14 +293,9 @@ final class APIClientWorkspaceFileTests: APIClientTestCase {
     }
 
     func testReorderWorkspacesBuildsExpectedBodyAndDecodesUpdatedList() async throws {
-        let client = makeClient { request in
-            XCTAssertEqual(request.url?.path, "/api/workspaces/reorder")
-            XCTAssertEqual(request.httpMethod, "POST")
-
-            let json = try apiTestJSONBody(from: request)
+        let client = makeClient(handler: expectRequest(method: "POST", path: "/api/workspaces/reorder", body: { json in
             XCTAssertEqual(json["paths"] as? [String], ["/Users/test/b", "/Users/test/a"])
-
-            return apiTestJSONResponse("""
+        }, reply: """
             {
               "ok": true,
               "workspaces": [
@@ -375,8 +303,7 @@ final class APIClientWorkspaceFileTests: APIClientTestCase {
                 {"path": "/Users/test/a", "name": "A"}
               ]
             }
-            """, for: request)
-        }
+            """))
 
         let response = try await client.reorderWorkspaces(paths: ["/Users/test/b", "/Users/test/a"])
 
@@ -432,23 +359,19 @@ final class APIClientWorkspaceFileTests: APIClientTestCase {
 
     @MainActor
     func testFileBrowserLatestDirectoryRequestWins() async throws {
-        let host = "files-\(UUID().uuidString).test"
         let held = DeferredRequests()
         let firstRequestStarted = expectation(description: "First directory request held")
-        DeferredMockURLProtocol.setOnRequest({ request in
+        let client = deferredClient { request in
             if held.append(request) == 1 {
                 firstRequestStarted.fulfill()
             } else {
                 request.complete(withJSON: #"{"entries":[],"path":"leetcode-editor"}"#)
             }
-        }, forHost: host)
-        addTeardownBlock { DeferredMockURLProtocol.setOnRequest(nil, forHost: host) }
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [DeferredMockURLProtocol.self]
+        }
         let viewModel = try FileBrowserViewModel(
             session: makeFilePreviewSession(),
-            server: XCTUnwrap(URL(string: "https://\(host)")),
-            apiClient: APIClient(baseURL: XCTUnwrap(URL(string: "https://\(host)")), session: URLSession(configuration: configuration))
+            server: client.baseURL,
+            apiClient: client
         )
 
         let firstLoad = Task { await viewModel.load(path: "cat") }
@@ -470,13 +393,7 @@ final class APIClientWorkspaceFileTests: APIClientTestCase {
             if path == "cat" {
                 catAttempts += 1
                 if catAttempts == 1 {
-                    let response = HTTPURLResponse(
-                        url: try XCTUnwrap(request.url),
-                        statusCode: 503,
-                        httpVersion: nil,
-                        headerFields: ["Content-Type": "application/json"]
-                    )
-                    return (try XCTUnwrap(response), Data(#"{"error":"temporarily unavailable"}"#.utf8))
+                    return apiTestJSONResponse(#"{"error":"temporarily unavailable"}"#, statusCode: 503, for: request)
                 }
             }
 
@@ -555,16 +472,11 @@ final class APIClientWorkspaceFileTests: APIClientTestCase {
     }
 
     func testFileReadToleratesMissingOptionalMetadata() async throws {
-        let client = makeClient { request in
-            XCTAssertEqual(request.url?.path, "/api/file")
-            XCTAssertEqual(request.httpMethod, "GET")
-
-            return apiTestJSONResponse("""
+        let client = makeClient(handler: expectRequest(method: "GET", path: "/api/file", reply: """
             {
               "content": "hello"
             }
-            """, for: request)
-        }
+            """))
 
         let response = try await client.file(sessionID: "abc123", path: "README.md")
 
@@ -576,19 +488,14 @@ final class APIClientWorkspaceFileTests: APIClientTestCase {
 
     @MainActor
     func testFilePreviewExportPayloadUsesLoadedTextContent() async throws {
-        let client = makeClient { request in
-            XCTAssertEqual(request.url?.path, "/api/file")
-            XCTAssertEqual(request.httpMethod, "GET")
-
-            return apiTestJSONResponse("""
+        let client = makeClient(handler: expectRequest(method: "GET", path: "/api/file", reply: """
             {
               "path": "Sources/Notes.txt",
               "content": "hello\\n",
               "size": 6,
               "lines": 1
             }
-            """, for: request)
-        }
+            """))
         let viewModel = try FilePreviewViewModel(
             session: makeFilePreviewSession(),
             server: XCTUnwrap(URL(string: "https://example.test")),

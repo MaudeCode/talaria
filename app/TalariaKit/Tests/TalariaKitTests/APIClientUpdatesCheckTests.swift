@@ -3,11 +3,7 @@ import XCTest
 
 final class APIClientUpdatesCheckTests: APIClientTestCase {
     func testUpdatesCheckRequestHitsEndpointAndDecodesBehindCount() async throws {
-        let client = makeClient { request in
-            XCTAssertEqual(request.httpMethod, "GET")
-            XCTAssertEqual(request.url?.path, "/api/updates/check")
-
-            return apiTestJSONResponse("""
+        let client = makeClient(handler: expectRequest(method: "GET", path: "/api/updates/check", reply: """
             {
               "webui": {
                 "name": "webui",
@@ -23,8 +19,7 @@ final class APIClientUpdatesCheckTests: APIClientTestCase {
               "agent": { "name": "agent", "behind": 0 },
               "checked_at": 1770000000
             }
-            """, for: request)
-        }
+            """))
 
         let response = try await client.updatesCheck()
 

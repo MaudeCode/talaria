@@ -67,11 +67,7 @@ func testSessionColdLoadSendsExpandRenderableFlag() async throws {
 }
 
 func testSessionDecodesPersistedToolCalls() async throws {
-    let client = makeClient { request in
-        XCTAssertEqual(request.url?.path, "/api/session")
-        XCTAssertEqual(request.httpMethod, "GET")
-
-        return apiTestJSONResponse("""
+    let client = makeClient(handler: expectRequest(method: "GET", path: "/api/session", reply: """
         {
           "session": {
             "session_id": "abc123",
@@ -93,8 +89,7 @@ func testSessionDecodesPersistedToolCalls() async throws {
             "_messages_offset": 12
           }
         }
-        """, for: request)
-    }
+        """))
 
     let response = try await client.session(id: "abc123")
     let toolCall = try XCTUnwrap(response.session?.toolCalls?.first)
@@ -108,11 +103,7 @@ func testSessionDecodesPersistedToolCalls() async throws {
 }
 
 func testSessionDecodesPersistedAssistantReasoning() async throws {
-    let client = makeClient { request in
-        XCTAssertEqual(request.url?.path, "/api/session")
-        XCTAssertEqual(request.httpMethod, "GET")
-
-        return apiTestJSONResponse("""
+    let client = makeClient(handler: expectRequest(method: "GET", path: "/api/session", reply: """
         {
           "session": {
             "session_id": "abc123",
@@ -127,8 +118,7 @@ func testSessionDecodesPersistedAssistantReasoning() async throws {
             ]
           }
         }
-        """, for: request)
-    }
+        """))
 
     let response = try await client.session(id: "abc123")
     let message = try XCTUnwrap(response.session?.messages?.first)
@@ -138,11 +128,7 @@ func testSessionDecodesPersistedAssistantReasoning() async throws {
 }
 
 func testSessionDecodesOnlyTheServerReasoningString() async throws {
-    let client = makeClient { request in
-        XCTAssertEqual(request.url?.path, "/api/session")
-        XCTAssertEqual(request.httpMethod, "GET")
-
-        return apiTestJSONResponse("""
+    let client = makeClient(handler: expectRequest(method: "GET", path: "/api/session", reply: """
         {
           "session": {
             "session_id": "abc123",
@@ -158,8 +144,7 @@ func testSessionDecodesOnlyTheServerReasoningString() async throws {
             ]
           }
         }
-        """, for: request)
-    }
+        """))
 
     let response = try await client.session(id: "abc123")
     let message = try XCTUnwrap(response.session?.messages?.first)

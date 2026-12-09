@@ -95,24 +95,19 @@ final class SessionListAutoRefreshTests: XCTestCase {
     /// no streaming row is polled, and a dropped stream falls back to one status read per row per 10 s.
     func testStreamingRowsPollOnlyWhileTheEventsStreamIsDown() async throws {
         let statusReads = LockedCounter()
-        MockURLProtocol.requestHandler = { request in
-            switch request.url?.path {
-            case "/api/sessions":
-                return apiTestJSONResponse("""
+        let routes = TestRoutes([
+            "/api/sessions": .json("""
                 {"sessions": [
                   {"session_id": "run-a", "title": "A", "is_streaming": true, "active_stream_id": "stream-a"},
                   {"session_id": "run-b", "title": "B", "is_streaming": true, "active_stream_id": "stream-b"}
                 ]}
-                """, for: request)
-            case "/api/chat/stream/status":
+                """),
+            "/api/chat/stream/status": .reply { request in
                 _ = statusReads.increment()
                 return apiTestJSONResponse(#"{"active":true}"#, for: request)
-            default:
-                throw URLError(.badURL)
-            }
-        }
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [MockURLProtocol.self]
+            },
+        ], fallback: .failure(URLError(.badURL)))
+        let configuration = URLSessionConfiguration.mocked(routes.handle)
         let server = try XCTUnwrap(URL(string: "https://example.test"))
         let viewModel = SessionListViewModel(
             server: server, client: APIClient(baseURL: server, session: URLSession(configuration: configuration))
@@ -168,25 +163,17 @@ final class SessionListAutoRefreshTests: XCTestCase {
     /// screen and the app is active (TAL-840): a closed drawer or overlay sidebar, or an inactive scene, sends nothing.
     func testStreamingRowsStayQuietWhileTheListIsHiddenOrTheSceneInactive() async throws {
         let requests = LockedCounter()
-        MockURLProtocol.requestHandler = { request in
-            switch request.url?.path {
-            case "/api/sessions":
+        let routes = TestRoutes([
+            "/api/sessions": .reply { request in
                 _ = requests.increment()
-                return apiTestJSONResponse("""
-                {"sessions": [
-                  {"session_id": "run-a", "title": "A", "is_streaming": true, "active_stream_id": "stream-a"},
-                  {"session_id": "run-b", "title": "B", "is_streaming": true}
-                ]}
-                """, for: request)
-            case "/api/chat/stream/status":
+                return apiTestJSONResponse(#"{"sessions": [{"session_id": "run-a", "title": "A", "is_streaming": true, "active_stream_id": "stream-a"}, {"session_id": "run-b", "title": "B", "is_streaming": true}]}"#, for: request)
+            },
+            "/api/chat/stream/status": .reply { request in
                 _ = requests.increment()
                 return apiTestJSONResponse(#"{"active":true}"#, for: request)
-            default:
-                throw URLError(.badURL)
-            }
-        }
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [MockURLProtocol.self]
+            },
+        ], fallback: .failure(URLError(.badURL)))
+        let configuration = URLSessionConfiguration.mocked(routes.handle)
         let server = try XCTUnwrap(URL(string: "https://example.test"))
         let viewModel = SessionListViewModel(
             server: server, client: APIClient(baseURL: server, session: URLSession(configuration: configuration))

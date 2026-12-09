@@ -5,11 +5,6 @@ import XCTest
 final class ChatAttachmentCoordinatorTests: APIClientTestCase {
     private var delegateSpies: [ChatAttachmentCoordinatorDelegateSpy] = []
 
-    override func tearDown() {
-        DeferredUploadMockURLProtocol.requestHandler = nil
-        super.tearDown()
-    }
-
     func testFirstSendOwnsLocalFilesUntilSessionAdoptionUploadsThem() async throws {
         var requests = 0
         let client = makeClient { request in
@@ -769,16 +764,11 @@ final class ChatAttachmentCoordinatorTests: APIClientTestCase {
     }
 
     private func makeDeferredUploadClient(
-        handler: @escaping (URLRequest, DeferredUploadMockURLProtocol) throws -> Void
+        handler: @escaping (URLRequest, DeferredMockURLProtocol) throws -> Void
     ) -> APIClient {
-        DeferredUploadMockURLProtocol.requestHandler = handler
-
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [DeferredUploadMockURLProtocol.self]
-        return APIClient(
-            baseURL: URL(string: "https://example.test")!,
-            session: URLSession(configuration: configuration)
-        )
+        deferredClient { held in
+            do { try handler(held.request, held) } catch { held.fail(with: error) }
+        }
     }
 
     private static func imageData() -> Data? {
@@ -832,43 +822,6 @@ private actor RecordingAttachmentStore: ChatDraftAttachmentStoring {
 
     func deletedNames() -> [String] {
         deletes
-    }
-}
-
-final class DeferredUploadMockURLProtocol: URLProtocol {
-    private static let requestHandlerStorage = LockedTestValue<((URLRequest, DeferredUploadMockURLProtocol) throws -> Void)?>(nil)
-    static var requestHandler: ((URLRequest, DeferredUploadMockURLProtocol) throws -> Void)? {
-        get { requestHandlerStorage.value }
-        set { requestHandlerStorage.value = newValue }
-    }
-
-    override class func canInit(with request: URLRequest) -> Bool {
-        true
-    }
-
-    override class func canonicalRequest(for request: URLRequest) -> URLRequest {
-        request
-    }
-
-    override func startLoading() {
-        guard let requestHandler = Self.requestHandler else {
-            client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
-            return
-        }
-
-        do {
-            try requestHandler(request, self)
-        } catch {
-            client?.urlProtocol(self, didFailWithError: error)
-        }
-    }
-
-    override func stopLoading() {}
-
-    func complete(with response: (HTTPURLResponse, Data)) {
-        client?.urlProtocol(self, didReceive: response.0, cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: response.1)
-        client?.urlProtocolDidFinishLoading(self)
     }
 }
 

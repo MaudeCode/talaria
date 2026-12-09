@@ -7,10 +7,7 @@ final class APIClientSessionListTests: APIClientTestCase {
         let shell = try XCTUnwrap(fixture["authenticated"]?["shell"] as? [String: Any])
         let profiles = try XCTUnwrap(shell["profiles"])
         let body = String(decoding: try JSONSerialization.data(withJSONObject: profiles), as: UTF8.self)
-        let client = makeClient { request in
-            XCTAssertEqual(request.url?.path, "/api/profiles")
-            return apiTestJSONResponse(body, for: request)
-        }
+        let client = makeClient(handler: expectRequest(path: "/api/profiles", reply: body))
         let response = try await client.profiles()
 
         let shortcuts = try XCTUnwrap(response.profiles).compactMap { CachedProfile($0) }
@@ -195,10 +192,7 @@ final class APIClientSessionListTests: APIClientTestCase {
     }
 
     func testSessionsDecodesDelegationAndReadOnlyMetadataTolerantly() async throws {
-        let client = makeClient { request in
-            XCTAssertEqual(request.url?.path, "/api/sessions")
-            XCTAssertEqual(request.httpMethod, "GET")
-            return apiTestJSONResponse("""
+        let client = makeClient(handler: expectRequest(method: "GET", path: "/api/sessions", reply: """
             {
               "sessions": [
                 {
@@ -222,8 +216,7 @@ final class APIClientSessionListTests: APIClientTestCase {
                 }
               ]
             }
-            """, for: request)
-        }
+            """))
 
         let response = try await client.sessions()
         let sessions = try XCTUnwrap(response.sessions)

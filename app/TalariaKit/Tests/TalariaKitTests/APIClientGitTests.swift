@@ -11,13 +11,7 @@ final class APIClientGitTests: APIClientTestCase {
     }
 
     private func errorResponse(_ json: String, status: Int, for request: URLRequest) -> (HTTPURLResponse, Data) {
-        let response = HTTPURLResponse(
-            url: request.url!,
-            statusCode: status,
-            httpVersion: nil,
-            headerFields: ["Content-Type": "application/json"]
-        )!
-        return (response, Data(json.utf8))
+        return apiTestJSONResponse(json, statusCode: status, for: request)
     }
 
     private func jsonBody(_ request: URLRequest) throws -> [String: Any] {
@@ -63,11 +57,7 @@ final class APIClientGitTests: APIClientTestCase {
     }
 
     func testGitInfoDecodesNullGitForNonRepository() async throws {
-        let client = makeClient { request in
-            XCTAssertEqual(request.url?.path, "/api/git-info")
-            XCTAssertEqual(request.httpMethod, "GET")
-            return apiTestJSONResponse(#"{"git": null}"#, for: request)
-        }
+        let client = makeClient(handler: expectRequest(method: "GET", path: "/api/git-info", reply: #"{"git": null}"#))
 
         let response = try await client.gitInfo(sessionID: "abc123")
         XCTAssertNil(response.git)

@@ -123,10 +123,7 @@ final class APIClientFeedbackTests: APIClientTestCase {
         let attachments = try XCTUnwrap(options["attachments"] as? [String: Any])
         let limit = try XCTUnwrap(attachments["maxVideoCount"] as? Int)
         let body = String(decoding: try JSONSerialization.data(withJSONObject: options), as: UTF8.self)
-        let client = makeClient { request in
-            XCTAssertEqual(request.url?.path, "/api/feedback/options")
-            return apiTestJSONResponse(body, for: request)
-        }
+        let client = makeClient(handler: expectRequest(path: "/api/feedback/options", reply: body))
         let response = try await client.feedbackOptions()
         XCTAssertEqual(response.attachments.maxVideoCount, limit)
         XCTAssertEqual(response.diagnosticReportsSupported, try XCTUnwrap(options["diagnosticReportsSupported"] as? Bool))
@@ -135,12 +132,12 @@ final class APIClientFeedbackTests: APIClientTestCase {
     func testFeedbackAttachmentUploadOptionsAndPerAttachmentResults() async throws {
         let staged = UUID(), refused = UUID()
         let file = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
-        let client = makeClient { request in
-            switch request.url?.path {
-            case "/api/feedback/options":
+        let routes = TestRoutes([
+            "/api/feedback/options": .reply { request in
                 XCTAssertEqual(request.httpMethod, "GET")
                 return apiTestJSONResponse(#"{"attachments":{"enabled":true,"videoAllowed":false,"maxCount":5,"maxImageBytes":10000000,"maxVideoBytes":20000000,"maxVideoSeconds":120,"acceptedTypes":["image/png","image/jpeg"],"future":1}}"#, for: request)
-            case "/api/feedback/attachments":
+            },
+            "/api/feedback/attachments": .reply { request in
                 XCTAssertEqual(request.httpMethod, "POST")
                 let type = try XCTUnwrap(request.value(forHTTPHeaderField: "Content-Type"))
                 XCTAssertTrue(type.hasPrefix("multipart/form-data; boundary="))
@@ -152,14 +149,12 @@ final class APIClientFeedbackTests: APIClientTestCase {
                 XCTAssertNotNil(body.range(of: file), "The compressed bytes are sent unchanged")
                 XCTAssertTrue(text.hasSuffix("--\(boundary)--\r\n"))
                 return apiTestJSONResponse(#"{"attachmentId":"\#(staged.uuidString.lowercased())","contentType":"image/png","bytes":8}"#, for: request)
-            default:
-                XCTAssertEqual(request.url?.path, "/api/feedback/submit")
-                let body = try apiTestJSONBody(from: request)
+            },
+        ], fallback: .reply(expectRequest(path: "/api/feedback/submit", body: { body in
                 // The server issues lowercase IDs and matches them in either letter case.
                 XCTAssertEqual((body["attachmentIds"] as? [String])?.map { $0.lowercased() }, [staged.uuidString.lowercased(), refused.uuidString.lowercased()])
-                return apiTestJSONResponse(#"{"status":"sent","reportId":"r","attachments":[{"attachmentId":"\#(staged.uuidString.lowercased())","status":"sent"},{"attachmentId":"\#(refused.uuidString.lowercased())","status":"refused","reason":"tier"}]}"#, for: request)
-            }
-        }
+        }, reply: #"{"status":"sent","reportId":"r","attachments":[{"attachmentId":"\#(staged.uuidString.lowercased())","status":"sent"},{"attachmentId":"\#(refused.uuidString.lowercased())","status":"refused","reason":"tier"}]}"#)))
+        let client = makeClient(handler: routes.handle)
         let response = try await client.feedbackOptions()
         let options = response.attachments
         XCTAssertNil(response.diagnosticReportsSupported, "Older servers omit diagnostic report support")

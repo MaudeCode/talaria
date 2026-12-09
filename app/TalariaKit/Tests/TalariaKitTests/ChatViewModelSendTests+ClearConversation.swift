@@ -146,8 +146,7 @@ extension ChatViewModelSendTests {
             let server = ClearServer()
             server.clearsOnRequest = false
             server.clearAnswer = { request in
-                let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!
-                return (response, Data(#"{"error":"Synthetic view-only session"}"#.utf8))
+                return apiTestJSONResponse(#"{"error":"Synthetic view-only session"}"#, statusCode: status, for: request)
             }
             let model = try await loadedClearFixture(server)
 
@@ -164,7 +163,7 @@ extension ChatViewModelSendTests {
         let failures: [(String, (URLRequest) throws -> (HTTPURLResponse, Data))] = [
             ("network", { _ in throw URLError(.networkConnectionLost) }),
             ("5xx", { request in
-                (HTTPURLResponse(url: request.url!, statusCode: 503, httpVersion: nil, headerFields: nil)!, Data(#"{"error":"Synthetic outage"}"#.utf8))
+                apiTestJSONResponse(#"{"error":"Synthetic outage"}"#, statusCode: 503, for: request)
             }),
         ]
         for (name, failure) in failures {

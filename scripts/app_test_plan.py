@@ -44,6 +44,7 @@ IMPLICIT = {"init", "deinit", "subscript", "body", "callAsFunction", "descriptio
 DECL = re.compile(r"\b(class|struct|enum|actor|protocol|extension|func|init|deinit|subscript|var|let)\b")
 TYPES = {"class", "struct", "enum", "actor", "protocol", "extension"}
 IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+EMPTY_PARAMS = re.compile(r"\s*\(\s*\)")
 TOP_LEVEL_VALUE = re.compile(r"^\s*(?:@\w+(?:\([^)]*\))?\s+)*(?:\w+\s+)*?(?:let|var|func|typealias)\s+([A-Za-z_]\w*)")
 
 
@@ -238,7 +239,8 @@ PRIVATE = {"private", "fileprivate"}
 
 def is_test_method(decl):
     return (decl.kind == "func" and decl.name.startswith("test") and not ({"static", "class", "private"} & decl.modifiers)
-            and re.match(rf"\s*{re.escape(decl.name)}\s*\(\s*\)", decl.header) is not None)
+            and decl.header.lstrip().startswith(decl.name)
+            and EMPTY_PARAMS.match(decl.header.lstrip(), len(decl.name)) is not None)
 
 
 def plain(decl):

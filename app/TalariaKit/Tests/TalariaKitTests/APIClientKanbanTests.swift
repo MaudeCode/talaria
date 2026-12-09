@@ -3,6 +3,32 @@ import XCTest
 
 final class APIClientKanbanTests: APIClientTestCase {
     func testCompatibilityHandshakeUsesOnlyVerifiedGETRequests() async throws {
+        let routes = TestRoutes([
+            "/api/kanban/config": .reply { request in
+                XCTAssertNil(request.url?.query)
+                return apiTestJSONResponse(Self.configurationJSON, for: request)
+            },
+            "/api/kanban/boards": .reply { request in
+                XCTAssertNil(request.url?.query)
+                return apiTestJSONResponse(Self.boardsJSON, for: request)
+            },
+            "/api/kanban/board": .reply { request in
+                let components = URLComponents(url: try XCTUnwrap(request.url), resolvingAgainstBaseURL: false)
+                XCTAssertEqual(components?.queryItems, [URLQueryItem(name: "board", value: "main board")])
+                return apiTestJSONResponse(Self.boardJSON, for: request)
+            },
+            "/api/kanban/stats": .reply { request in
+                XCTAssertEqual(request.url?.query, "board=main%20board")
+                return apiTestJSONResponse(Self.statsJSON, for: request)
+            },
+            "/api/kanban/assignees": .reply { request in
+                XCTAssertEqual(request.url?.query, "board=main%20board")
+                return apiTestJSONResponse(
+                    #"{"assignees":[{"name":"work","on_disk":true,"counts":{"ready":2}},"review",{"future":true}]}"#,
+                    for: request
+                )
+            },
+        ], fallback: .failure(URLError(.badURL)))
         let client = makeClient { request in
             XCTAssertEqual(request.httpMethod, "GET")
             XCTAssertEqual(request.value(forHTTPHeaderField: "Accept"), "application/json")
@@ -11,29 +37,7 @@ final class APIClientKanbanTests: APIClientTestCase {
             XCTAssertNil(request.value(forHTTPHeaderField: "Referer"))
             XCTAssertNil(request.httpBody)
 
-            switch request.url?.path {
-            case "/api/kanban/config":
-                XCTAssertNil(request.url?.query)
-                return apiTestJSONResponse(Self.configurationJSON, for: request)
-            case "/api/kanban/boards":
-                XCTAssertNil(request.url?.query)
-                return apiTestJSONResponse(Self.boardsJSON, for: request)
-            case "/api/kanban/board":
-                let components = URLComponents(url: try XCTUnwrap(request.url), resolvingAgainstBaseURL: false)
-                XCTAssertEqual(components?.queryItems, [URLQueryItem(name: "board", value: "main board")])
-                return apiTestJSONResponse(Self.boardJSON, for: request)
-            case "/api/kanban/stats":
-                XCTAssertEqual(request.url?.query, "board=main%20board")
-                return apiTestJSONResponse(Self.statsJSON, for: request)
-            case "/api/kanban/assignees":
-                XCTAssertEqual(request.url?.query, "board=main%20board")
-                return apiTestJSONResponse(
-                    #"{"assignees":[{"name":"work","on_disk":true,"counts":{"ready":2}},"review",{"future":true}]}"#,
-                    for: request
-                )
-            default:
-                throw URLError(.badURL)
-            }
+            return try routes.handle(request)
         }
 
         _ = try await client.kanbanConfiguration()
@@ -709,13 +713,7 @@ final class APIClientKanbanTests: APIClientTestCase {
 
     func testMissingCardAndNonJSONCommentResponseRemainTypedFailures() async throws {
         let missingClient = makeClient { request in
-            let response = HTTPURLResponse(
-                url: try XCTUnwrap(request.url),
-                statusCode: 404,
-                httpVersion: nil,
-                headerFields: ["Content-Type": "application/json"]
-            )!
-            return (response, Data(#"{"error":"task not found","path":"/private/must-not-surface"}"#.utf8))
+            return apiTestJSONResponse(#"{"error":"task not found","path":"/private/must-not-surface"}"#, statusCode: 404, for: request)
         }
         await XCTAssertThrowsErrorAsync(
             try await missingClient.kanbanCardDetail(KanbanCardDetailRequest(cardID: "gone", board: "main"))

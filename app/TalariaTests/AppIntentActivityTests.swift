@@ -224,13 +224,10 @@ final class AppIntentActivityTests: XCTestCase {
             "approvals": rows.filter { row in approvals.map { $0.contains(row["title"] as? String ?? "") } ?? false }
         ]
         let body = String(decoding: try! JSONSerialization.data(withJSONObject: summary), as: UTF8.self)
-        let scope = MockURLProtocol.register { request in
+        let configuration = URLSessionConfiguration.mocked { request in
             XCTAssertEqual(request.url?.path, "/api/activity/summary")
             return apiTestJSONResponse(body, for: request)
         }
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [MockURLProtocol.self]
-        configuration.httpAdditionalHeaders = [MockURLProtocol.scopeHeader: scope]
         let client = APIClient(baseURL: URL(string: "https://status.example.test")!, session: URLSession(configuration: configuration))
         TalariaStatusIntent.makeClient = { client }
     }

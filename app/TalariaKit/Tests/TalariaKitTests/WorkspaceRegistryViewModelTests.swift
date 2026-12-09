@@ -14,10 +14,7 @@ final class WorkspaceRegistryViewModelTests: APIClientTestCase {
 
     @MainActor
     func testLoadFetchesWorkspaces() async throws {
-        let client = makeClient { request in
-            XCTAssertEqual(request.url?.path, "/api/workspaces")
-            return apiTestJSONResponse(Self.twoWorkspacesJSON, for: request)
-        }
+        let client = makeClient(handler: expectRequest(path: "/api/workspaces", reply: Self.twoWorkspacesJSON))
         let model = WorkspaceRegistryViewModel(client: client)
 
         await model.load()
@@ -30,10 +27,7 @@ final class WorkspaceRegistryViewModelTests: APIClientTestCase {
     @MainActor
     func testLoadFailureSurfacesError() async throws {
         let client = makeClient { request in
-            let response = HTTPURLResponse(
-                url: request.url!, statusCode: 500, httpVersion: nil, headerFields: nil
-            )!
-            return (response, Data("{}".utf8))
+            return apiTestJSONResponse("{}", statusCode: 500, for: request)
         }
         let model = WorkspaceRegistryViewModel(client: client)
 
@@ -46,24 +40,13 @@ final class WorkspaceRegistryViewModelTests: APIClientTestCase {
     @MainActor
     func testAddWorkspaceTrimsInputAndUsesReturnedList() async throws {
         var addBody: [String: Any] = [:]
-        let client = makeClient { request in
-            switch request.url?.path {
-            case "/api/workspaces/add":
+        let routes: TestRoutes = [
+            "/api/workspaces/add": .reply { request in
                 addBody = try apiTestJSONBody(from: request)
-                return apiTestJSONResponse("""
-                {
-                  "ok": true,
-                  "workspaces": [
-                    {"path": "/Users/test/alpha", "name": "Alpha"},
-                    {"path": "/Users/test/gamma", "name": "Gamma"}
-                  ]
-                }
-                """, for: request)
-            default:
-                XCTFail("Unexpected path: \(request.url?.path ?? "nil")")
-                return apiTestJSONResponse("{}", for: request)
-            }
-        }
+                return apiTestJSONResponse(#"{"ok": true, "workspaces": [{"path": "/Users/test/alpha", "name": "Alpha"}, {"path": "/Users/test/gamma", "name": "Gamma"}]}"#, for: request)
+            },
+        ]
+        let client = makeClient(handler: routes.handle)
         let model = WorkspaceRegistryViewModel(client: client)
 
         let succeeded = await model.addWorkspace(path: "  /Users/test/gamma  ", name: "   ", create: false)
@@ -79,13 +62,7 @@ final class WorkspaceRegistryViewModelTests: APIClientTestCase {
     @MainActor
     func testAddWorkspaceFailureSurfacesServerErrorString() async throws {
         let client = makeClient { request in
-            let response = HTTPURLResponse(
-                url: request.url!,
-                statusCode: 400,
-                httpVersion: nil,
-                headerFields: ["Content-Type": "application/json"]
-            )!
-            return (response, Data(#"{"error": "Path points to a system directory: /etc"}"#.utf8))
+            return apiTestJSONResponse(#"{"error": "Path points to a system directory: /etc"}"#, statusCode: 400, for: request)
         }
         let model = WorkspaceRegistryViewModel(client: client)
 
@@ -99,22 +76,16 @@ final class WorkspaceRegistryViewModelTests: APIClientTestCase {
     @MainActor
     func testRemovalIsConfirmationGated() async throws {
         var removeCallCount = 0
-        let client = makeClient { request in
-            switch request.url?.path {
-            case "/api/workspaces":
-                return apiTestJSONResponse(Self.twoWorkspacesJSON, for: request)
-            case "/api/workspaces/remove":
+        let routes: TestRoutes = [
+            "/api/workspaces": .json(Self.twoWorkspacesJSON),
+            "/api/workspaces/remove": .reply { request in
                 removeCallCount += 1
                 let body = try apiTestJSONBody(from: request)
                 XCTAssertEqual(body["path"] as? String, "/Users/test/beta")
-                return apiTestJSONResponse("""
-                {"ok": true, "workspaces": [{"path": "/Users/test/alpha", "name": "Alpha"}]}
-                """, for: request)
-            default:
-                XCTFail("Unexpected path: \(request.url?.path ?? "nil")")
-                return apiTestJSONResponse("{}", for: request)
-            }
-        }
+                return apiTestJSONResponse(#"{"ok": true, "workspaces": [{"path": "/Users/test/alpha", "name": "Alpha"}]}"#, for: request)
+            },
+        ]
+        let client = makeClient(handler: routes.handle)
         let model = WorkspaceRegistryViewModel(client: client)
         await model.load()
         let beta = try XCTUnwrap(model.rows.last)
@@ -148,28 +119,16 @@ final class WorkspaceRegistryViewModelTests: APIClientTestCase {
 
     @MainActor
     func testRenameWorkspaceUpdatesListFromResponse() async throws {
-        let client = makeClient { request in
-            switch request.url?.path {
-            case "/api/workspaces":
-                return apiTestJSONResponse(Self.twoWorkspacesJSON, for: request)
-            case "/api/workspaces/rename":
+        let routes: TestRoutes = [
+            "/api/workspaces": .json(Self.twoWorkspacesJSON),
+            "/api/workspaces/rename": .reply { request in
                 let body = try apiTestJSONBody(from: request)
                 XCTAssertEqual(body["path"] as? String, "/Users/test/beta")
                 XCTAssertEqual(body["name"] as? String, "Beta Renamed")
-                return apiTestJSONResponse("""
-                {
-                  "ok": true,
-                  "workspaces": [
-                    {"path": "/Users/test/alpha", "name": "Alpha"},
-                    {"path": "/Users/test/beta", "name": "Beta Renamed"}
-                  ]
-                }
-                """, for: request)
-            default:
-                XCTFail("Unexpected path: \(request.url?.path ?? "nil")")
-                return apiTestJSONResponse("{}", for: request)
-            }
-        }
+                return apiTestJSONResponse(#"{"ok": true, "workspaces": [{"path": "/Users/test/alpha", "name": "Alpha"}, {"path": "/Users/test/beta", "name": "Beta Renamed"}]}"#, for: request)
+            },
+        ]
+        let client = makeClient(handler: routes.handle)
         let model = WorkspaceRegistryViewModel(client: client)
         await model.load()
 
@@ -181,10 +140,7 @@ final class WorkspaceRegistryViewModelTests: APIClientTestCase {
 
     @MainActor
     func testRenameRejectsBlankNameWithoutNetworkCall() async throws {
-        let client = makeClient { request in
-            XCTAssertEqual(request.url?.path, "/api/workspaces")
-            return apiTestJSONResponse(Self.twoWorkspacesJSON, for: request)
-        }
+        let client = makeClient(handler: expectRequest(path: "/api/workspaces", reply: Self.twoWorkspacesJSON))
         let model = WorkspaceRegistryViewModel(client: client)
         await model.load()
 
@@ -197,26 +153,14 @@ final class WorkspaceRegistryViewModelTests: APIClientTestCase {
     @MainActor
     func testMoveWorkspacesSendsFullOrder() async throws {
         var reorderBody: [String: Any] = [:]
-        let client = makeClient { request in
-            switch request.url?.path {
-            case "/api/workspaces":
-                return apiTestJSONResponse(Self.twoWorkspacesJSON, for: request)
-            case "/api/workspaces/reorder":
+        let routes: TestRoutes = [
+            "/api/workspaces": .json(Self.twoWorkspacesJSON),
+            "/api/workspaces/reorder": .reply { request in
                 reorderBody = try apiTestJSONBody(from: request)
-                return apiTestJSONResponse("""
-                {
-                  "ok": true,
-                  "workspaces": [
-                    {"path": "/Users/test/beta", "name": "Beta"},
-                    {"path": "/Users/test/alpha", "name": "Alpha"}
-                  ]
-                }
-                """, for: request)
-            default:
-                XCTFail("Unexpected path: \(request.url?.path ?? "nil")")
-                return apiTestJSONResponse("{}", for: request)
-            }
-        }
+                return apiTestJSONResponse(#"{"ok": true, "workspaces": [{"path": "/Users/test/beta", "name": "Beta"}, {"path": "/Users/test/alpha", "name": "Alpha"}]}"#, for: request)
+            },
+        ]
+        let client = makeClient(handler: routes.handle)
         let model = WorkspaceRegistryViewModel(client: client)
         await model.load()
 
@@ -230,28 +174,18 @@ final class WorkspaceRegistryViewModelTests: APIClientTestCase {
     @MainActor
     func testMoveWorkspacesAppliesOffsetsToVisibleRowsWhenPathlessEntriesExist() async throws {
         var reorderBody: [String: Any] = [:]
-        let client = makeClient { request in
-            switch request.url?.path {
-            case "/api/workspaces":
+        let routes: TestRoutes = [
+            "/api/workspaces": .reply { request in
                 // A pathless entry (tolerant decoding) is hidden from the UI,
                 // so move offsets are relative to the two visible rows.
-                return apiTestJSONResponse("""
-                {
-                  "workspaces": [
-                    {"path": "/Users/test/alpha", "name": "Alpha"},
-                    {"name": "Ghost"},
-                    {"path": "/Users/test/beta", "name": "Beta"}
-                  ]
-                }
-                """, for: request)
-            case "/api/workspaces/reorder":
+                return apiTestJSONResponse(#"{"workspaces": [{"path": "/Users/test/alpha", "name": "Alpha"}, {"name": "Ghost"}, {"path": "/Users/test/beta", "name": "Beta"}]}"#, for: request)
+            },
+            "/api/workspaces/reorder": .reply { request in
                 reorderBody = try apiTestJSONBody(from: request)
                 return apiTestJSONResponse(#"{"ok": true}"#, for: request)
-            default:
-                XCTFail("Unexpected path: \(request.url?.path ?? "nil")")
-                return apiTestJSONResponse("{}", for: request)
-            }
-        }
+            },
+        ]
+        let client = makeClient(handler: routes.handle)
         let model = WorkspaceRegistryViewModel(client: client)
         await model.load()
         XCTAssertEqual(model.rows.map(\.path), ["/Users/test/alpha", "/Users/test/beta"])
@@ -267,21 +201,16 @@ final class WorkspaceRegistryViewModelTests: APIClientTestCase {
     @MainActor
     func testMoveWorkspacesRefetchesOnFailure() async throws {
         var workspacesLoadCount = 0
-        let client = makeClient { request in
-            switch request.url?.path {
-            case "/api/workspaces":
+        let routes: TestRoutes = [
+            "/api/workspaces": .reply { request in
                 workspacesLoadCount += 1
                 return apiTestJSONResponse(Self.twoWorkspacesJSON, for: request)
-            case "/api/workspaces/reorder":
-                let response = HTTPURLResponse(
-                    url: request.url!, statusCode: 500, httpVersion: nil, headerFields: nil
-                )!
-                return (response, Data("{}".utf8))
-            default:
-                XCTFail("Unexpected path: \(request.url?.path ?? "nil")")
-                return apiTestJSONResponse("{}", for: request)
-            }
-        }
+            },
+            "/api/workspaces/reorder": .reply { request in
+                return apiTestJSONResponse("{}", statusCode: 500, for: request)
+            },
+        ]
+        let client = makeClient(handler: routes.handle)
         let model = WorkspaceRegistryViewModel(client: client)
         await model.load()
 
@@ -295,11 +224,9 @@ final class WorkspaceRegistryViewModelTests: APIClientTestCase {
 
     @MainActor
     func testMutationOkFalseIsTreatedAsFailure() async throws {
-        let client = makeClient { request in
-            switch request.url?.path {
-            case "/api/workspaces":
-                return apiTestJSONResponse(Self.twoWorkspacesJSON, for: request)
-            case "/api/workspaces/add":
+        let routes2: TestRoutes = [
+            "/api/workspaces": .json(Self.twoWorkspacesJSON),
+            "/api/workspaces/add": .reply { request in
                 // HTTP 200, but the body reports failure. Upstream uses non-2xx
                 // for failures today, yet the routes are undocumented — an
                 // explicit `ok: false` must never be presented as a success.
@@ -307,11 +234,9 @@ final class WorkspaceRegistryViewModelTests: APIClientTestCase {
                     #"{"ok": false, "error": "Workspace already in list"}"#,
                     for: request
                 )
-            default:
-                XCTFail("Unexpected path: \(request.url?.path ?? "nil")")
-                return apiTestJSONResponse("{}", for: request)
-            }
-        }
+            },
+        ]
+        let client = makeClient(handler: routes2.handle)
         let model = WorkspaceRegistryViewModel(client: client)
         await model.load()
 
@@ -471,18 +396,14 @@ final class WorkspaceRegistryViewModelTests: APIClientTestCase {
     @MainActor
     func testMutationWithoutWorkspacesEchoRefetchesList() async throws {
         var workspacesLoadCount = 0
-        let client = makeClient { request in
-            switch request.url?.path {
-            case "/api/workspaces":
+        let routes: TestRoutes = [
+            "/api/workspaces": .reply { request in
                 workspacesLoadCount += 1
                 return apiTestJSONResponse(Self.twoWorkspacesJSON, for: request)
-            case "/api/workspaces/remove":
-                return apiTestJSONResponse(#"{"ok": true}"#, for: request)
-            default:
-                XCTFail("Unexpected path: \(request.url?.path ?? "nil")")
-                return apiTestJSONResponse("{}", for: request)
-            }
-        }
+            },
+            "/api/workspaces/remove": .json(#"{"ok": true}"#),
+        ]
+        let client = makeClient(handler: routes.handle)
         let model = WorkspaceRegistryViewModel(client: client)
         await model.load()
 
@@ -496,20 +417,16 @@ final class WorkspaceRegistryViewModelTests: APIClientTestCase {
 
     @MainActor
     func testMutationFailureShowsTheErrorAndKeepsTheList() async throws {
-        let client = makeClient { request in
-            switch request.url?.path {
-            case "/api/workspaces":
-                return apiTestJSONResponse(Self.twoWorkspacesJSON, for: request)
-            case "/api/workspaces/add":
+        let routes: TestRoutes = [
+            "/api/workspaces": .json(Self.twoWorkspacesJSON),
+            "/api/workspaces/add": .reply { request in
                 let response = HTTPURLResponse(
                     url: request.url!, statusCode: 404, httpVersion: nil, headerFields: nil
                 )!
                 return (response, Data("Not Found".utf8))
-            default:
-                XCTFail("Unexpected path: \(request.url?.path ?? "nil")")
-                return apiTestJSONResponse("{}", for: request)
-            }
-        }
+            },
+        ]
+        let client = makeClient(handler: routes.handle)
         let model = WorkspaceRegistryViewModel(client: client)
         await model.load()
 

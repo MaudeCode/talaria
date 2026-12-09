@@ -3,6 +3,17 @@ import XCTest
 @testable import TalariaKit
 
 extension XCTestCase {
+    /// A client whose requests `onRequest` answers, in any order, for this test only; its `baseURL` is the server.
+    /// `path` prefixes the server URL, as a server mounted under a path is.
+    func deferredClient(path: String = "", _ onRequest: @escaping (DeferredMockURLProtocol) -> Void) -> APIClient {
+        let host = "deferred-\(UUID().uuidString.lowercased()).test"
+        DeferredMockURLProtocol.setOnRequest(onRequest, forHost: host)
+        addTeardownBlock { DeferredMockURLProtocol.setOnRequest(nil, forHost: host) }
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [DeferredMockURLProtocol.self]
+        return APIClient(baseURL: URL(string: "https://\(host)\(path)")!, session: URLSession(configuration: configuration))
+    }
+
     /// Lets every main-actor task queued before this call run.
     @MainActor
     func drainMainActor() async {
@@ -54,16 +65,6 @@ class APIClientTestCase: XCTestCase {
         // A profile switch records the shared server's active profile process-wide; later tests expect none.
         ActiveServerProfile.record(nil, for: Self.defaultServerURL)
         super.tearDown()
-    }
-
-    /// A client whose requests `onRequest` answers, in any order, for this test only.
-    func deferredClient(_ onRequest: @escaping (DeferredMockURLProtocol) -> Void) -> APIClient {
-        let host = "deferred-\(UUID().uuidString.lowercased()).test"
-        DeferredMockURLProtocol.setOnRequest(onRequest, forHost: host)
-        addTeardownBlock { DeferredMockURLProtocol.setOnRequest(nil, forHost: host) }
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [DeferredMockURLProtocol.self]
-        return APIClient(baseURL: URL(string: "https://\(host)")!, session: URLSession(configuration: configuration))
     }
 
     func makeClient(
@@ -182,6 +183,26 @@ final class MockURLProtocol: URLProtocol {
     override func stopLoading() {}
 }
 
+extension URLSessionConfiguration {
+    /// An ephemeral configuration whose requests only `handler` answers. The handler
+    /// is registered for this session, so it never reaches another test (TAL-3015).
+    static func mocked(_ handler: @escaping MockURLProtocol.Handler) -> URLSessionConfiguration {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockURLProtocol.self]
+        configuration.httpAdditionalHeaders = [MockURLProtocol.scopeHeader: MockURLProtocol.register(handler)]
+        return configuration
+    }
+
+    /// As `mocked(_:)`, answered by whatever handler `replies` holds when each request arrives, so a test can change
+    /// its replies mid-test without a static. An empty `replies` fails the request.
+    static func mocked(_ replies: LockedTestValue<MockURLProtocol.Handler?>) -> URLSessionConfiguration {
+        mocked { request in
+            guard let reply = replies.value else { throw URLError(.badServerResponse) }
+            return try reply(request)
+        }
+    }
+}
+
 /// URLProtocol whose responses are completed manually so concurrent requests
 /// can be answered out of order.
 final class DeferredMockURLProtocol: URLProtocol {
@@ -240,14 +261,12 @@ final class DeferredMockURLProtocol: URLProtocol {
     }
 
     func complete(withJSON json: String, statusCode: Int = 200) {
-        let response = HTTPURLResponse(
-            url: request.url!,
-            statusCode: statusCode,
-            httpVersion: nil,
-            headerFields: ["Content-Type": "application/json"]
-        )!
-        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: Data(json.utf8))
+        complete(with: apiTestJSONResponse(json, statusCode: statusCode, for: request))
+    }
+
+    func complete(with reply: (HTTPURLResponse, Data)) {
+        client?.urlProtocol(self, didReceive: reply.0, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: reply.1)
         client?.urlProtocolDidFinishLoading(self)
     }
 
@@ -447,6 +466,110 @@ func apiTestJSONResponse(
     return (response, Data(json.utf8))
 }
 
+/// As `apiTestJSONResponse(_:statusCode:for:)`, for a JSON body the test already holds as data.
+func apiTestJSONResponse(_ json: Data, statusCode: Int = 200, for request: URLRequest) -> (HTTPURLResponse, Data) {
+    (apiTestJSONResponse("", statusCode: statusCode, for: request).0, json)
+}
+
+/// A test's fake server as a table of replies by path (TAL-3015), passed to any client builder as `handler: routes.handle`.
+/// A key `"/api/x"` answers that path for any method, and `"POST /api/x"` only that method, ahead of the bare path. A
+/// request no route answers gets `fallback`, which by default fails the test. Each test builds its own table, which
+/// records every request it receives in `requests`. A reply that depends on the request or on earlier calls stays logic:
+/// `.reply { request in … }` for that route. A held reply the test releases is a `DeferredMockURLProtocol` request the
+/// table did not `answer(_:)`.
+final class TestRoutes: ExpressibleByDictionaryLiteral, @unchecked Sendable {
+    /// One route's reply, built when the request arrives, as the `switch` it replaces did.
+    struct Reply {
+        let response: MockURLProtocol.Handler
+
+        /// A JSON body with `status`, as `apiTestJSONResponse` builds it.
+        static func json(_ body: @autoclosure @escaping () throws -> String, status: @autoclosure @escaping () -> Int = 200) -> Reply {
+            Reply { request in apiTestJSONResponse(try body(), statusCode: status(), for: request) }
+        }
+
+        static func reply(_ handler: @escaping MockURLProtocol.Handler) -> Reply { Reply(response: handler) }
+
+        /// The request fails in transport with `error`.
+        static func failure(_ error: @autoclosure @escaping () -> Error) -> Reply { Reply { _ in throw error() } }
+
+        /// Fails the test, then the request: a path the test does not expect.
+        static var unexpected: Reply {
+            Reply { request in
+                XCTFail("Unexpected request: \(request.httpMethod ?? "GET") \(request.url?.path ?? "nil")")
+                throw URLError(.badURL)
+            }
+        }
+    }
+
+    private let routes: [String: Reply]
+    private let fallback: Reply
+    private let received = LockedTestValue<[URLRequest]>([])
+
+    /// `defaults` answer the paths `routes` leaves out.
+    init(_ routes: [String: Reply], defaults: [String: Reply] = [:], fallback: Reply = .unexpected) {
+        self.routes = defaults.merging(routes) { $1 }
+        self.fallback = fallback
+    }
+
+    convenience init(dictionaryLiteral elements: (String, Reply)...) {
+        self.init(Dictionary(uniqueKeysWithValues: elements))
+    }
+
+    /// Every request received, oldest first.
+    var requests: [URLRequest] { received.value }
+    var paths: [String] { requests.map { $0.url?.path ?? "" } }
+
+    private func route(for request: URLRequest) -> Reply? {
+        let path = request.url?.path ?? ""
+        return routes["\(request.httpMethod ?? "GET") \(path)"] ?? routes[path]
+    }
+
+    func handle(_ request: URLRequest) throws -> (HTTPURLResponse, Data) {
+        received.value.append(request)
+        return try (route(for: request) ?? fallback).response(request)
+    }
+
+    /// Answers a held request from the table; false leaves it held for the test to release.
+    func answer(_ held: DeferredMockURLProtocol) -> Bool {
+        guard let reply = route(for: held.request) else { return false }
+        received.value.append(held.request)
+        do { held.complete(with: try reply.response(held.request)) } catch { held.fail(with: error) }
+        return true
+    }
+}
+
+/// A handler for a client that sends one kind of request (TAL-3015): it asserts the request's method when given and its
+/// path, hands its JSON body to `body` for the test's own checks, then answers `reply` as JSON with `status`.
+func expectRequest(
+    method: String? = nil,
+    path: String,
+    body: ((_ body: [String: Any]) throws -> Void)? = nil,
+    status: Int = 200,
+    reply: @autoclosure @escaping () -> String = "{}",
+    file: StaticString = #filePath,
+    line: UInt = #line
+) -> MockURLProtocol.Handler {
+    { request in
+        XCTAssertEqual(request.url?.path, path, file: file, line: line)
+        if let method { XCTAssertEqual(request.httpMethod, method, file: file, line: line) }
+        try body?(try apiTestJSONBody(from: request))
+        return apiTestJSONResponse(reply(), statusCode: status, for: request)
+    }
+}
+
+extension [String: TestRoutes.Reply] {
+    /// The composer's start-up reads that most chat tests do not look at, for `TestRoutes(_:defaults:)`.
+    static var composer: Self {
+        [
+            "/api/workspaces": .json(#"{"workspaces":[]}"#),
+            "/api/profiles": .json(#"{"profiles":[]}"#),
+            "/api/models": .json(#"{"groups":[]}"#),
+            "/api/reasoning": .json(#"{"reasoning_effort":"medium"}"#),
+            "/api/commands": .json(#"{"commands":[]}"#),
+        ]
+    }
+}
+
 func apiTestBodyData(from request: URLRequest) -> Data? {
     if let httpBody = request.httpBody {
         return httpBody
@@ -630,7 +753,7 @@ final class AskFixture {
         stream = Stream(frames: frames)
         let recorded = recorded
         let activeProfile = LockedTestValue("default")
-        let scope = MockURLProtocol.register { request in
+        let configuration = URLSessionConfiguration.mocked { request in
             let path = request.url?.path ?? ""
             let json = apiTestBodyData(from: request).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
             recorded.value.append((path, json.compactMapValues { $0 as? String }))
@@ -653,9 +776,6 @@ final class AskFixture {
                 return apiTestJSONResponse(#"{"error":"not found"}"#, statusCode: 404, for: request)
             }
         }
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [MockURLProtocol.self]
-        configuration.httpAdditionalHeaders = [MockURLProtocol.scopeHeader: scope]
         client = APIClient(baseURL: URL(string: "https://ask.example.test")!, session: URLSession(configuration: configuration))
     }
 

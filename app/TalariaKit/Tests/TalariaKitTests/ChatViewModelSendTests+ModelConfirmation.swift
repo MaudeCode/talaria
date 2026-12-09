@@ -25,8 +25,7 @@ extension ChatViewModelSendTests {
         for slash in [false, true] {
             let model = try makeViewModel(sessionSummary: makeSession(model: "old-model", modelProvider: "custom")) { request in
                 XCTAssertEqual(request.url?.path, "/api/session/update")
-                let response = HTTPURLResponse(url: request.url!, statusCode: 409, httpVersion: nil, headerFields: nil)!
-                return (response, Data(#"{"error":"Confirm model change","type":"model_confirmation_required","warnings":[{"kind":"data_policy","title":"Data policy","model":"contributor","provider":"custom","message":"This model may use your conversation for training."}],"confirm_token":"opaque-token"}"#.utf8))
+                return apiTestJSONResponse(#"{"error":"Confirm model change","type":"model_confirmation_required","warnings":[{"kind":"data_policy","title":"Data policy","model":"contributor","provider":"custom","message":"This model may use your conversation for training."}],"confirm_token":"opaque-token"}"#, statusCode: 409, for: request)
             }
             if slash {
                 _ = await model.executeSlashCommand(try XCTUnwrap(SlashCommandCatalog.command(named: "model")), args: "contributor")
@@ -134,20 +133,15 @@ extension ChatViewModelSendTests {
     func testModelConfirmationIsConsumedWhenARemoteTurnBlocksConfirmation() async throws {
         let updates = LockedCounter()
         let stream = SpySSEStreamingClient()
-        let model = try makeViewModel(streamClient: stream, sessionSummary: makeSession(model: "old-model", modelProvider: "custom")) { request in
-            switch request.url?.path {
-            case "/api/session/update":
+        let routes: TestRoutes = [
+            "/api/session/update": .reply { request in
                 _ = updates.increment()
                 return Self.modelHoldResponse(request, token: "held-token", kind: "context_cache")
-            case "/api/session":
-                return apiTestJSONResponse(#"{"session":{"session_id":"session-abc","model":"old-model","model_provider":"custom","active_stream_id":"remote-turn","transcript_seq":{"stream_id":"remote-turn","seq":0},"messages":[]}}"#, for: request)
-            case "/api/chat/stream/status":
-                return apiTestJSONResponse(#"{"active":true,"stream_id":"remote-turn","replay_available":true}"#, for: request)
-            default:
-                XCTFail("Unexpected request: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+            },
+            "/api/session": .json(#"{"session":{"session_id":"session-abc","model":"old-model","model_provider":"custom","active_stream_id":"remote-turn","transcript_seq":{"stream_id":"remote-turn","seq":0},"messages":[]}}"#),
+            "/api/chat/stream/status": .json(#"{"active":true,"stream_id":"remote-turn","replay_available":true}"#),
+        ]
+        let model = try makeViewModel(streamClient: stream, sessionSummary: makeSession(model: "old-model", modelProvider: "custom"), handler: routes.handle)
         _ = await model.selectComposerModel(ModelCatalogOption(id: "target", displayName: "Target", providerID: "custom"))
         let held = try XCTUnwrap(model.modelSwitchConfirmation)
         await model.loadMessages()
@@ -181,6 +175,6 @@ extension ChatViewModelSendTests {
     static func modelHoldResponse(_ request: URLRequest, token: String, kind: String) -> (HTTPURLResponse, Data) {
         let body: [String: Any] = ["error": "Confirm model change", "type": "model_confirmation_required", "confirm_token": token,
                                    "warnings": [["kind": kind, "title": "Server warning", "model": "target", "provider": "custom", "message": "Confirm this server decision."]]]
-        return (HTTPURLResponse(url: request.url!, statusCode: 409, httpVersion: nil, headerFields: nil)!, try! JSONSerialization.data(withJSONObject: body))
+        return apiTestJSONResponse(try! JSONSerialization.data(withJSONObject: body), statusCode: 409, for: request)
     }
 }

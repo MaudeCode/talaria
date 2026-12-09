@@ -22,10 +22,7 @@ extension ChatViewModelSendTests {
 
     /// Words heard start a new chat's session while the user still speaks; the turn's send joins that start.
     func testWordsHeardStartTheNewChatsSessionAndTheSendJoinsIt() async throws {
-        let viewModel = try makeViewModel(sessionSummary: SessionSummary(title: "New Chat")) { request in
-            XCTAssertEqual(request.url?.path, "/api/chat/start")
-            return apiTestJSONResponse(#"{"session_id":"created","stream_id":"stream-1"}"#, for: request)
-        }
+        let viewModel = try makeViewModel(sessionSummary: SessionSummary(title: "New Chat"), handler: expectRequest(path: "/api/chat/start", reply: #"{"session_id":"created","stream_id":"stream-1"}"#))
         var starts = 0
         var finishStart: CheckedContinuation<Void, Never>?
         viewModel.talkWaitForSession = {
@@ -48,10 +45,7 @@ extension ChatViewModelSendTests {
     }
 
     func testAFailedSessionStartIsTriedAgainByTheNextTurn() async throws {
-        let viewModel = try makeViewModel(sessionSummary: SessionSummary(title: "New Chat")) { request in
-            XCTAssertEqual(request.url?.path, "/api/chat/start")
-            return apiTestJSONResponse(#"{"session_id":"created","stream_id":"stream-1"}"#, for: request)
-        }
+        let viewModel = try makeViewModel(sessionSummary: SessionSummary(title: "New Chat"), handler: expectRequest(path: "/api/chat/start", reply: #"{"session_id":"created","stream_id":"stream-1"}"#))
         var starts = 0
         viewModel.talkWaitForSession = {
             starts += 1
@@ -120,10 +114,7 @@ extension ChatViewModelSendTests {
 
     func testTalkReplyIsAbsentWhenTheStartResponseHasNoTurnID() async throws {
         let stream = SpySSEStreamingClient()
-        let viewModel = try makeViewModel(streamClient: stream) { request in
-            XCTAssertEqual(request.url?.path, "/api/chat/start")
-            return apiTestJSONResponse(#"{"session_id":"session-abc","stream_id":"stream-1"}"#, for: request)
-        }
+        let viewModel = try makeViewModel(streamClient: stream, handler: expectRequest(path: "/api/chat/start", reply: #"{"session_id":"session-abc","stream_id":"stream-1"}"#))
 
         let result = await viewModel.sendSpokenTurn("What changed?")
         XCTAssertEqual(result, .started)

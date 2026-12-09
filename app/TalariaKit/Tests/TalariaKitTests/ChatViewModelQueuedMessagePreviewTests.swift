@@ -252,22 +252,17 @@ extension ChatViewModelSendTests {
         onStart: @escaping () -> Void = {},
         nextStream: @escaping () -> Int
     ) throws -> ChatViewModel {
-        try makeViewModel(streamClient: streamClient ?? SpySSEStreamingClient(), draftAttachmentStore: draftAttachmentStore) { request in
-            switch request.url?.path {
-            case "/api/upload":
-                return apiTestJSONResponse("""
-                {"filename": "notes.txt", "path": "/tmp/workspace/notes.txt", "size": 5, "mime": "text/plain", "is_image": false}
-                """, for: request)
-            case "/api/chat/start":
+        let routes: TestRoutes = [
+            "/api/upload": .json(#"{"filename": "notes.txt", "path": "/tmp/workspace/notes.txt", "size": 5, "mime": "text/plain", "is_image": false}"#),
+            "/api/chat/start": .reply { request in
                 onStart()
                 return apiTestJSONResponse(#"{"session_id":"session-abc","stream_id":"stream-\#(nextStream())"}"#, statusCode: startStatus(), for: request)
-            case "/api/chat/steer":
+            },
+            "/api/chat/steer": .reply { request in
                 onSteer(try apiTestJSONBody(from: request)["text"] as? String ?? "")
                 return apiTestJSONResponse(#"{"accepted":true,"stream_id":"stream-1"}"#, statusCode: steerStatus(), for: request)
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+            },
+        ]
+        return try makeViewModel(streamClient: streamClient ?? SpySSEStreamingClient(), draftAttachmentStore: draftAttachmentStore, handler: routes.handle)
     }
 }

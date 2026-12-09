@@ -25,15 +25,11 @@ final class ChatViewModelSessionToolsetsTests: APIClientTestCase {
     }
 
     func testCatalogRequestPreservesProfileDefaults() async throws {
-        let client = makeClient { request in
-            XCTAssertEqual(request.url?.path, "/api/toolsets")
-            XCTAssertEqual(request.httpMethod, "POST")
-            let body = try apiTestJSONBody(from: request)
+        let client = makeClient(handler: expectRequest(method: "POST", path: "/api/toolsets", body: { body in
             XCTAssertEqual(body["session_id"] as? String, "session-abc")
             XCTAssertTrue(body["toolsets"] is NSNull)
             XCTAssertEqual(body["q"] as? String, " files ")
-            return apiTestJSONResponse(#"{"toolsets":[{"name":"todo","available":false,"selected":false,"unavailable_reason":"disabled"}],"selected_toolsets":["file"],"using_defaults":true}"#, for: request)
-        }
+        }, reply: #"{"toolsets":[{"name":"todo","available":false,"selected":false,"unavailable_reason":"disabled"}],"selected_toolsets":["file"],"using_defaults":true}"#))
         let response = try await client.fetchToolsetsCatalog(sessionID: "session-abc", toolsets: nil, query: " files ")
         let catalog = try XCTUnwrap(response)
         XCTAssertEqual(catalog.toolsets.first?.available, false)
@@ -45,14 +41,14 @@ final class ChatViewModelSessionToolsetsTests: APIClientTestCase {
         var savedBodies: [[String: Any]] = []
         var serverSaves = [#"["web","terminal"]"#, "null"]
         var failsNextSave = false
-        let viewModel = try makeScriptedChatViewModel(streamClient: ScriptedSSEStreamingClient()) { request in
-            switch request.url?.path {
-            case "/api/session":
+        let routes: TestRoutes = [
+            "/api/session": .reply { request in
                 return apiTestJSONResponse(
                     #"{"session": {"session_id": "session-abc", "messages": [], "enabled_toolsets": ["web"]}}"#,
                     for: request
                 )
-            case "/api/session/toolsets":
+            },
+            "/api/session/toolsets": .reply { request in
                 let body = try apiTestJSONBody(from: request)
                 savedBodies.append(body)
                 if failsNextSave {
@@ -60,11 +56,9 @@ final class ChatViewModelSessionToolsetsTests: APIClientTestCase {
                 }
                 // The server normalizes the names (trims, drops blanks, empty means defaults).
                 return apiTestJSONResponse(#"{"ok": true, "enabled_toolsets": \#(serverSaves.removeFirst())}"#, for: request)
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+            },
+        ]
+        let viewModel = try makeScriptedChatViewModel(streamClient: ScriptedSSEStreamingClient(), handler: routes.handle)
 
         XCTAssertNil(viewModel.sessionToolsets)
         await viewModel.loadMessages()
@@ -96,11 +90,9 @@ final class ChatViewModelSessionToolsetsTests: APIClientTestCase {
         let firstSaveArrived = expectation(description: "first save reached the server")
         let releaseFirstSave = DispatchSemaphore(value: 0)
         var saves = 0
-        let viewModel = try makeScriptedChatViewModel(streamClient: ScriptedSSEStreamingClient()) { request in
-            switch request.url?.path {
-            case "/api/session":
-                return apiTestJSONResponse(#"{"session": {"session_id": "session-abc", "messages": [], "enabled_toolsets": null}}"#, for: request)
-            case "/api/session/toolsets":
+        let routes: TestRoutes = [
+            "/api/session": .json(#"{"session": {"session_id": "session-abc", "messages": [], "enabled_toolsets": null}}"#),
+            "/api/session/toolsets": .reply { request in
                 saves += 1
                 if saves == 1 {
                     firstSaveArrived.fulfill()
@@ -108,11 +100,9 @@ final class ChatViewModelSessionToolsetsTests: APIClientTestCase {
                     return apiTestJSONResponse(#"{"ok": true, "enabled_toolsets": ["web"]}"#, for: request)
                 }
                 return apiTestJSONResponse(#"{"ok": true, "enabled_toolsets": ["terminal"]}"#, for: request)
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+            },
+        ]
+        let viewModel = try makeScriptedChatViewModel(streamClient: ScriptedSSEStreamingClient(), handler: routes.handle)
         await viewModel.loadMessages()
 
         let first = Task { await viewModel.saveSessionToolsets(["web"]) }
@@ -138,25 +128,25 @@ final class ChatViewModelSessionToolsetsTests: APIClientTestCase {
             var reads = 0
             var starts = 0
             var offline = readFails
-            let model = try makeScriptedChatViewModel(streamClient: ScriptedSSEStreamingClient()) { request in
-                switch request.url?.path {
-                case "/api/session":
+            let routes = TestRoutes([
+                "/api/session": .reply { request in
                     reads += 1
                     if offline && writes > 0 { throw URLError(.notConnectedToInternet) }
                     let confirmed = recoveredSelection
                     return apiTestJSONResponse(writes > 0
                         ? "{\"session\":{\"session_id\":\"session-abc\",\"messages\":[],\"enabled_toolsets\":[\"\(confirmed)\"]}}"
                         : #"{"session":{"session_id":"session-abc","messages":[],"enabled_toolsets":["web"]}}"#, for: request)
-                case "/api/session/toolsets":
+                },
+                "/api/session/toolsets": .reply { request in
                     writes += 1
                     return apiTestJSONResponse(#"{"error":"response lost"}"#, statusCode: 500, for: request)
-                case "/api/chat/start":
+                },
+                "/api/chat/start": .reply { request in
                     starts += 1
                     return apiTestJSONResponse(#"{"session_id":"session-abc","stream_id":"reconciled-toolsets"}"#, for: request)
-                default:
-                    throw URLError(.badURL)
-                }
-            }
+                },
+            ], fallback: .failure(URLError(.badURL)))
+            let model = try makeScriptedChatViewModel(streamClient: ScriptedSSEStreamingClient(), handler: routes.handle)
             defer {
                 model.cleanupPollingTasks()
                 model.suspendStreamForNavigation()

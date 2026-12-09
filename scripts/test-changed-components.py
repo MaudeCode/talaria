@@ -1059,6 +1059,21 @@ BROWSER_SOURCES = {
 }
 
 
+class ReachCostTests(unittest.TestCase):
+    def test_the_reach_fixpoint_builds_no_pattern(self):
+        # Each pass classifies every declaration. A pattern built from each test method's name missed re's cache
+        # millions of times on a hundred-file diff and ran the detect job past its time limit (TAL-3015).
+        universe = app_plan.Universe("TalariaTests", {"app/TalariaTests/FooTests.swift": """import XCTest
+enum Helper { static func value() -> Int { 1 } }
+final class FooTests: XCTestCase {
+    func testValue() { XCTAssertEqual(Helper.value(), 1) }
+    func testOther() { XCTAssertTrue(true) }
+}
+"""})
+        with mock.patch.object(app_plan, "re", spec=[]):
+            self.assertEqual(universe.reach({"value"}), {"TalariaTests/FooTests/testValue"})
+
+
 class NativeDuoTests(unittest.TestCase):
     """The hosted tests only a native iPhone Duo runs, and the Duo shard's share of a lane (TAL-1456)."""
 

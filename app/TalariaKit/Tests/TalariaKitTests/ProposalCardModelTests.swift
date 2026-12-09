@@ -11,13 +11,7 @@ final class ProposalCardModelTests: XCTestCase {
     }
 
     private func model(_ handler: @escaping (DeferredMockURLProtocol) -> Void) -> ProposalCardModel {
-        let host = "proposals-\(UUID().uuidString).test"
-        DeferredMockURLProtocol.setOnRequest(handler, forHost: host)
-        addTeardownBlock { DeferredMockURLProtocol.setOnRequest(nil, forHost: host) }
-        let config = URLSessionConfiguration.ephemeral
-        config.protocolClasses = [DeferredMockURLProtocol.self]
-        let client = APIClient(baseURL: URL(string: "https://\(host)")!, session: URLSession(configuration: config))
-        return ProposalCardModel(proposalID: "pr_0a1b2c3d", client: client)
+        ProposalCardModel(proposalID: "pr_0a1b2c3d", client: deferredClient(handler))
     }
 
     private static func isApprove(_ request: URLRequest) -> Bool {

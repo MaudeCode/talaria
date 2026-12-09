@@ -50,19 +50,17 @@ final class ComposerVoiceSTTWarmTests: APIClientTestCase {
     ) throws -> ComposerVoiceInputController {
         let fixtures = try JSONSerialization.jsonObject(with: sharedContractFixture("transcribe-capability")) as? [String: Any]
         let capability = try JSONSerialization.data(withJSONObject: XCTUnwrap(fixtures?[name]))
-        let client = makeClient { request in
-            switch (request.httpMethod, request.url?.path) {
-            case ("GET", "/api/transcribe/capability"):
+        let routes: TestRoutes = [
+            "GET /api/transcribe/capability": .reply { request in
                 onCapability()
                 return apiTestJSONResponse(String(decoding: capability, as: UTF8.self), for: request)
-            case ("POST", "/api/transcribe/warm"):
+            },
+            "POST /api/transcribe/warm": .reply { request in
                 onWarm()
                 return apiTestJSONResponse(#"{"ok": true}"#, for: request)
-            default:
-                XCTFail("Unexpected request \(request.httpMethod ?? "") \(request.url?.path ?? "")")
-                throw URLError(.badServerResponse)
-            }
-        }
+            },
+        ]
+        let client = makeClient(handler: routes.handle)
         let controller = ComposerVoiceInputController(
             speechRecognizerFactory: { _ in nil },
             microphonePermissionRequester: permission

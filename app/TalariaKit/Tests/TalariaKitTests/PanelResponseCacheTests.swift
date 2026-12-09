@@ -18,9 +18,7 @@ final class PanelResponseCacheTests: XCTestCase {
     }
 
     private func makeClient(_ handler: @escaping (URLRequest) throws -> (HTTPURLResponse, Data)) -> APIClient {
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [MockURLProtocol.self]
-        configuration.httpAdditionalHeaders = [MockURLProtocol.scopeHeader: MockURLProtocol.register(handler)]
+        let configuration = URLSessionConfiguration.mocked(handler)
         return APIClient(baseURL: server, session: URLSession(configuration: configuration))
     }
 
@@ -30,13 +28,11 @@ final class PanelResponseCacheTests: XCTestCase {
 
     func testTasksShowTheLastJobsBeforeTheyLoad() async {
         let cache = makeCache()
-        let firstVisit = TasksViewModel(server: server, client: makeClient { request in
-            switch request.url?.path {
-            case "/api/crons": return apiTestJSONResponse(#"{"jobs": [{"id": "job1", "name": "Digest"}]}"#, for: request)
-            case "/api/crons/status": return apiTestJSONResponse("{}", for: request)
-            default: return apiTestJSONResponse(#"{"platforms": []}"#, for: request)
-            }
-        }, responseCache: cache)
+        let routes = TestRoutes([
+            "/api/crons": .json(#"{"jobs": [{"id": "job1", "name": "Digest"}]}"#),
+            "/api/crons/status": .json("{}"),
+        ], fallback: .json(#"{"platforms": []}"#))
+        let firstVisit = TasksViewModel(server: server, client: makeClient(routes.handle), responseCache: cache)
         await firstVisit.load()
 
         let nextVisit = TasksViewModel(server: server, client: offlineClient(), responseCache: cache)
@@ -81,15 +77,13 @@ final class PanelResponseCacheTests: XCTestCase {
     // show the previous profile's cached copy; switching back shows its own copy at once.
     func testMemoryAndTasksNeverShowAnotherProfilesCachedCopy() async throws {
         let cache = makeCache()
-        let profileA = makeClient { request in
-            switch request.url?.path {
-            case "/api/profiles": return apiTestJSONResponse(#"{"active": "alpha", "profiles": [{"name": "alpha"}, {"name": "beta"}]}"#, for: request)
-            case "/api/memory": return apiTestJSONResponse(#"{"memory": "Alpha notes", "user": "", "soul": ""}"#, for: request)
-            case "/api/crons": return apiTestJSONResponse(#"{"jobs": [{"id": "alpha-job", "name": "Digest"}]}"#, for: request)
-            case "/api/crons/status": return apiTestJSONResponse("{}", for: request)
-            default: return apiTestJSONResponse(#"{"platforms": []}"#, for: request)
-            }
-        }
+        let routes = TestRoutes([
+            "/api/profiles": .json(#"{"active": "alpha", "profiles": [{"name": "alpha"}, {"name": "beta"}]}"#),
+            "/api/memory": .json(#"{"memory": "Alpha notes", "user": "", "soul": ""}"#),
+            "/api/crons": .json(#"{"jobs": [{"id": "alpha-job", "name": "Digest"}]}"#),
+            "/api/crons/status": .json("{}"),
+        ], fallback: .json(#"{"platforms": []}"#))
+        let profileA = makeClient(routes.handle)
         _ = try await profileA.profiles()
         await MemoryViewModel(server: server, client: profileA, responseCache: cache).load()
         await TasksViewModel(server: server, client: profileA, responseCache: cache).load()

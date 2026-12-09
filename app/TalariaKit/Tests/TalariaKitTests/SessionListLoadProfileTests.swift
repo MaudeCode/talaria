@@ -14,8 +14,7 @@ extension SessionListMutationTests {
         ] {
             let viewModel = try makeViewModel { request in
                 if request.url?.path == failurePath {
-                    let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!
-                    return (response, Data(#"{"error":"Synthetic refusal or lost result"}"#.utf8))
+                    return apiTestJSONResponse(#"{"error":"Synthetic refusal or lost result"}"#, statusCode: status, for: request)
                 }
                 return apiTestJSONResponse(#"{"workspaces":[],"last":"/tmp/fixture"}"#, for: request)
             }
@@ -31,24 +30,18 @@ extension SessionListMutationTests {
     /// determines the final list.
     @MainActor
     func testLoadRequestedDuringAnotherRunsAfterItAndWins() async throws {
-        let host = "tal106-serialized-loads.test"
         let firstRequestArrived = expectation(description: "first sessions request arrived")
         let followUpRequestArrived = expectation(description: "follow-up sessions request arrived")
         let requests = DeferredRequests()
 
-        DeferredMockURLProtocol.setOnRequest({ request in
+        let client = deferredClient { request in
             switch requests.append(request) {
             case 1: firstRequestArrived.fulfill()
             case 2: followUpRequestArrived.fulfill()
             default: XCTFail("unexpected extra sessions request")
             }
-        }, forHost: host)
-        defer { DeferredMockURLProtocol.setOnRequest(nil, forHost: host) }
-
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [DeferredMockURLProtocol.self]
-        let server = try XCTUnwrap(URL(string: "https://\(host)"))
-        let client = APIClient(baseURL: server, session: URLSession(configuration: configuration))
+        }
+        let server = client.baseURL
         let viewModel = SessionListViewModel(server: server, client: client)
 
         let firstLoad = Task { await viewModel.load() }
@@ -81,24 +74,18 @@ extension SessionListMutationTests {
     /// serving succeeds, and never reports the list as idle in between.
     @MainActor
     func testFailedLoadIsClearedByTheFollowUpItServes() async throws {
-        let host = "tal106-failed-then-followup.test"
         let firstRequestArrived = expectation(description: "first sessions request arrived")
         let followUpRequestArrived = expectation(description: "follow-up sessions request arrived")
         let requests = DeferredRequests()
 
-        DeferredMockURLProtocol.setOnRequest({ request in
+        let client = deferredClient { request in
             switch requests.append(request) {
             case 1: firstRequestArrived.fulfill()
             case 2: followUpRequestArrived.fulfill()
             default: XCTFail("unexpected extra sessions request")
             }
-        }, forHost: host)
-        defer { DeferredMockURLProtocol.setOnRequest(nil, forHost: host) }
-
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [DeferredMockURLProtocol.self]
-        let server = try XCTUnwrap(URL(string: "https://\(host)"))
-        let client = APIClient(baseURL: server, session: URLSession(configuration: configuration))
+        }
+        let server = client.baseURL
         let viewModel = SessionListViewModel(server: server, client: client)
 
         let firstLoad = Task { await viewModel.load() }
@@ -128,13 +115,12 @@ extension SessionListMutationTests {
     /// snapshot that tick returns.
     @MainActor
     func testProjectMutationSurvivesAnOlderProjectsResponse() async throws {
-        let host = "tal106-projects-fence.test"
         let requests = DeferredRequestsByPath()
         let projectsArrived = expectation(description: "projects request arrived")
         let deleteArrived = expectation(description: "delete request arrived")
         let sessionsArrived = expectation(description: "sessions request arrived")
 
-        DeferredMockURLProtocol.setOnRequest({ request in
+        let client = deferredClient { request in
             requests.record(request)
             switch request.request.url?.path {
             case "/api/projects": projectsArrived.fulfill()
@@ -142,13 +128,8 @@ extension SessionListMutationTests {
             case "/api/sessions": sessionsArrived.fulfill()
             default: XCTFail("Unexpected request path: \(request.request.url?.path ?? "nil")")
             }
-        }, forHost: host)
-        defer { DeferredMockURLProtocol.setOnRequest(nil, forHost: host) }
-
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [DeferredMockURLProtocol.self]
-        let server = try XCTUnwrap(URL(string: "https://\(host)"))
-        let client = APIClient(baseURL: server, session: URLSession(configuration: configuration))
+        }
+        let server = client.baseURL
         let viewModel = SessionListViewModel(server: server, client: client)
         // A bare decoder, so the fixture uses ProjectSummary's own camelCase keys
         // rather than the snake case APIClient converts from.
@@ -194,13 +175,12 @@ extension SessionListMutationTests {
     /// projects must reload for the new profile instead of keeping the old list.
     @MainActor
     func testProjectsReloadWhenAConcurrentProfileRefreshChangesTheProfile() async throws {
-        let host = "tal845-projects-profile.test"
         let requests = DeferredRequests()
         let projectsCount = LockedTestValue(0)
         let projectsArrived = expectation(description: "projects request arrived")
         let profilesArrived = [expectation(description: "seed profiles"), expectation(description: "poll profiles")]
 
-        DeferredMockURLProtocol.setOnRequest({ request in
+        let client = deferredClient { request in
             switch request.request.url?.path {
             case "/api/profiles":
                 profilesArrived[requests.append(request) == 1 ? 0 : 1].fulfill()
@@ -214,13 +194,8 @@ extension SessionListMutationTests {
                 }
             default: XCTFail("Unexpected request path: \(request.request.url?.path ?? "nil")")
             }
-        }, forHost: host)
-        defer { DeferredMockURLProtocol.setOnRequest(nil, forHost: host) }
-
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [DeferredMockURLProtocol.self]
-        let server = try XCTUnwrap(URL(string: "https://\(host)"))
-        let client = APIClient(baseURL: server, session: URLSession(configuration: configuration))
+        }
+        let server = client.baseURL
         let viewModel = SessionListViewModel(server: server, client: client)
         let profiles = #""profiles":[{"name":"work"},{"name":"personal"}]"#
 
@@ -248,25 +223,19 @@ extension SessionListMutationTests {
     /// flight must not be undone by the profile that request reports.
     @MainActor
     func testProfileSwitchSurvivesAnOlderProfilesResponse() async throws {
-        let host = "tal106-profile-fence.test"
         let requests = DeferredRequests()
         let profilesArrived = expectation(description: "profiles request arrived")
         let switchArrived = expectation(description: "switch request arrived")
 
-        DeferredMockURLProtocol.setOnRequest({ request in
+        let client = deferredClient { request in
             _ = requests.append(request)
             switch request.request.url?.path {
             case "/api/profiles": profilesArrived.fulfill()
             case "/api/profile/switch": switchArrived.fulfill()
             default: XCTFail("Unexpected request path: \(request.request.url?.path ?? "nil")")
             }
-        }, forHost: host)
-        defer { DeferredMockURLProtocol.setOnRequest(nil, forHost: host) }
-
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [DeferredMockURLProtocol.self]
-        let server = try XCTUnwrap(URL(string: "https://\(host)"))
-        let client = APIClient(baseURL: server, session: URLSession(configuration: configuration))
+        }
+        let server = client.baseURL
         let viewModel = SessionListViewModel(server: server, client: client)
         let work = try JSONDecoder().decode(
             ProfileSummary.self,
@@ -302,23 +271,17 @@ extension SessionListMutationTests {
     /// mid-switch captured the new generation and passed the guard.
     @MainActor
     func testProfilePollStartedDuringASwitchCannotRestoreTheOldProfile() async throws {
-        let host = "tal106-profile-midswitch.test"
         let requests = DeferredRequests()
         let switchArrived = expectation(description: "switch request arrived")
 
-        DeferredMockURLProtocol.setOnRequest({ request in
+        let client = deferredClient { request in
             _ = requests.append(request)
             switch request.request.url?.path {
             case "/api/profile/switch": switchArrived.fulfill()
             default: XCTFail("a poll during a switch must not reach the network")
             }
-        }, forHost: host)
-        defer { DeferredMockURLProtocol.setOnRequest(nil, forHost: host) }
-
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [DeferredMockURLProtocol.self]
-        let server = try XCTUnwrap(URL(string: "https://\(host)"))
-        let client = APIClient(baseURL: server, session: URLSession(configuration: configuration))
+        }
+        let server = client.baseURL
         let viewModel = SessionListViewModel(server: server, client: client)
         let work = try JSONDecoder().decode(
             ProfileSummary.self,
@@ -347,26 +310,20 @@ extension SessionListMutationTests {
     /// the old title and must not put it back over what the user typed.
     @MainActor
     func testRenameSurvivesAnOlderSessionsResponse() async throws {
-        let host = "tal106-rename-fence.test"
         let requests = DeferredRequests()
         let seedArrived = expectation(description: "seed sessions request arrived")
         let tickArrived = expectation(description: "tick sessions request arrived")
         let renameArrived = expectation(description: "rename request arrived")
 
-        DeferredMockURLProtocol.setOnRequest({ request in
+        let client = deferredClient { request in
             switch (request.request.url?.path, requests.append(request)) {
             case ("/api/sessions", 1): seedArrived.fulfill()
             case ("/api/sessions", 2): tickArrived.fulfill()
             case ("/api/session/rename", 3): renameArrived.fulfill()
             default: XCTFail("Unexpected request: \(request.request.url?.path ?? "nil")")
             }
-        }, forHost: host)
-        defer { DeferredMockURLProtocol.setOnRequest(nil, forHost: host) }
-
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [DeferredMockURLProtocol.self]
-        let server = try XCTUnwrap(URL(string: "https://\(host)"))
-        let client = APIClient(baseURL: server, session: URLSession(configuration: configuration))
+        }
+        let server = client.baseURL
         let viewModel = SessionListViewModel(server: server, client: client)
         let existing = SessionSummary(sessionId: "session-1", title: "Old title", archived: false)
         let oldTitleResponse = #"{"sessions":[{"session_id":"session-1","title":"Old title","archived":false}]}"#
@@ -554,23 +511,11 @@ extension SessionListMutationTests {
     @MainActor
     func testSessionLoadErrorStaysScopedWhenRemoteSearchFails() async throws {
         let context = try makeContext()
-        let viewModel = try makeViewModel { request in
-            switch request.url?.path {
-            case "/api/sessions":
-                throw URLError(.timedOut)
-            case "/api/sessions/search":
-                let response = HTTPURLResponse(
-                    url: try XCTUnwrap(request.url),
-                    statusCode: 500,
-                    httpVersion: nil,
-                    headerFields: ["Content-Type": "application/json"]
-                )
-                return (try XCTUnwrap(response), Data(#"{"error":"boom"}"#.utf8))
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+        let routes: TestRoutes = [
+            "/api/sessions": .failure(URLError(.timedOut)),
+            "/api/sessions/search": .json(#"{"error":"boom"}"#, status: 500),
+        ]
+        let viewModel = try makeViewModel(handler: routes.handle)
 
         await viewModel.load(modelContext: context)
         let sessionLoadError = try XCTUnwrap(viewModel.sessionLoadError)
@@ -601,9 +546,7 @@ extension SessionListMutationTests {
             serverURL: serverURL,
             in: context
         )
-        let viewModel = try makeViewModel { request in
-            XCTAssertEqual(request.url?.path, "/api/sessions")
-            return apiTestJSONResponse("""
+        let viewModel = try makeViewModel(handler: expectRequest(path: "/api/sessions", reply: """
             {
               "sessions": [
                 {
@@ -615,8 +558,7 @@ extension SessionListMutationTests {
                 }
               ]
             }
-            """, for: request)
-        }
+            """))
 
         await viewModel.load(modelContext: context)
 
@@ -635,9 +577,7 @@ extension SessionListMutationTests {
     func testLoadShowsEveryIdentifiedRowTheServerSends() async throws {
         let context = try makeContext()
         let serverURL = try XCTUnwrap(URL(string: "https://example.test"))
-        let viewModel = try makeViewModel { request in
-            XCTAssertEqual(request.url?.path, "/api/sessions")
-            return apiTestJSONResponse("""
+        let viewModel = try makeViewModel(handler: expectRequest(path: "/api/sessions", reply: """
             {
               "sessions": [
                 {
@@ -705,8 +645,7 @@ extension SessionListMutationTests {
                 }
               ]
             }
-            """, for: request)
-        }
+            """))
 
         await viewModel.load(modelContext: context)
 
@@ -741,16 +680,7 @@ extension SessionListMutationTests {
             serverURL: serverURL,
             in: context
         )
-        let viewModel = try makeViewModel { request in
-            XCTAssertEqual(request.url?.path, "/api/sessions")
-            let response = HTTPURLResponse(
-                url: try XCTUnwrap(request.url),
-                statusCode: 500,
-                httpVersion: nil,
-                headerFields: ["Content-Type": "application/json"]
-            )
-            return (try XCTUnwrap(response), Data(#"{"error":"boom"}"#.utf8))
-        }
+        let viewModel = try makeViewModel(handler: expectRequest(path: "/api/sessions", status: 500, reply: #"{"error":"boom"}"#))
 
         await viewModel.load(modelContext: context)
 
@@ -853,11 +783,9 @@ extension SessionListMutationTests {
     @MainActor
     func testCreateSessionSendsTheFilteredProjectAndIntentCreationSendsNone() async throws {
         var projectIDs: [String?] = []
-        let viewModel = try makeViewModel { request in
-            switch request.url?.path {
-            case "/api/workspaces":
-                return apiTestJSONResponse(#"{"workspaces":[{"path":"/tmp/workspace"}],"last":"/tmp/workspace"}"#, for: request)
-            case "/api/session/new":
+        let routes: TestRoutes = [
+            "/api/workspaces": .json(#"{"workspaces":[{"path":"/tmp/workspace"}],"last":"/tmp/workspace"}"#),
+            "/api/session/new": .reply { request in
                 let body = try XCTUnwrap(apiTestJSONBody(from: request))
                 let projectID = body["project_id"] as? String
                 projectIDs.append(projectID)
@@ -866,11 +794,9 @@ extension SessionListMutationTests {
                     #"{"session":{"session_id":"new-\#(projectIDs.count)","message_count":1\#(project)}}"#,
                     for: request
                 )
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+            },
+        ]
+        let viewModel = try makeViewModel(handler: routes.handle)
 
         let created = await viewModel.createSession(projectID: "project-1")
         _ = await viewModel.createSession(profile: "fixture-profile")
@@ -888,34 +814,11 @@ extension SessionListMutationTests {
     func testCreateSessionKeepsWorktreeBackedUntitledSessionWithoutCounts() async throws {
         let context = try makeContext()
         let serverURL = try XCTUnwrap(URL(string: "https://example.test"))
-        let viewModel = try makeViewModel { request in
-            switch request.url?.path {
-            case "/api/workspaces":
-                return apiTestJSONResponse("""
-                {
-                  "workspaces": [
-                    {"path": "/tmp/workspace", "name": "Workspace"}
-                  ],
-                  "last": "/tmp/workspace"
-                }
-                """, for: request)
-            case "/api/session/new":
-                return apiTestJSONResponse("""
-                {
-                  "session": {
-                    "session_id": "worktree-new",
-                    "title": "Untitled Session",
-                    "workspace": "/tmp/workspace",
-                    "worktree_path": "/tmp/hermes-worktree",
-                    "archived": false
-                  }
-                }
-                """, for: request)
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+        let routes: TestRoutes = [
+            "/api/workspaces": .json(#"{"workspaces": [{"path": "/tmp/workspace", "name": "Workspace"}], "last": "/tmp/workspace"}"#),
+            "/api/session/new": .json(#"{"session": {"session_id": "worktree-new", "title": "Untitled Session", "workspace": "/tmp/workspace", "worktree_path": "/tmp/hermes-worktree", "archived": false}}"#),
+        ]
+        let viewModel = try makeViewModel(handler: routes.handle)
 
         let created = await viewModel.createSession(modelContext: context)
 
@@ -930,12 +833,8 @@ extension SessionListMutationTests {
     @MainActor
     func testLoadActiveProfileUsesProfilesEndpointAndStoresCurrentProfile() async throws {
         var requestedPaths: [String] = []
-        let viewModel = try makeViewModel { request in
-            requestedPaths.append(request.url?.path ?? "nil")
-
-            switch request.url?.path {
-            case "/api/profiles":
-                return apiTestJSONResponse("""
+        let routes: TestRoutes = [
+            "/api/profiles": .json("""
                 {
                   "active": "work",
                   "profiles": [
@@ -952,11 +851,12 @@ extension SessionListMutationTests {
                     }
                   ]
                 }
-                """, for: request)
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
+                """),
+        ]
+        let viewModel = try makeViewModel { request in
+            requestedPaths.append(request.url?.path ?? "nil")
+
+            return try routes.handle(request)
         }
 
         await viewModel.loadActiveProfile()
@@ -975,23 +875,10 @@ extension SessionListMutationTests {
 
     @MainActor
     func testLoadActiveProfileStoresSingleProfileMode() async throws {
-        let viewModel = try makeViewModel { request in
-            switch request.url?.path {
-            case "/api/profiles":
-                return apiTestJSONResponse("""
-                {
-                  "active": "default",
-                  "profiles": [
-                    { "name": "default", "is_default": true, "is_active": true }
-                  ],
-                  "single_profile_mode": true
-                }
-                """, for: request)
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+        let routes: TestRoutes = [
+            "/api/profiles": .json(#"{"active": "default", "profiles": [{ "name": "default", "is_default": true, "is_active": true }], "single_profile_mode": true}"#),
+        ]
+        let viewModel = try makeViewModel(handler: routes.handle)
 
         await viewModel.loadActiveProfile()
 
@@ -1002,9 +889,8 @@ extension SessionListMutationTests {
     @MainActor
     func testLoadActiveProfileCanRefreshChangedProfile() async throws {
         var profileLoadCount = 0
-        let viewModel = try makeViewModel { request in
-            switch request.url?.path {
-            case "/api/profiles":
+        let routes: TestRoutes = [
+            "/api/profiles": .reply { request in
                 profileLoadCount += 1
 
                 if profileLoadCount == 1 {
@@ -1028,11 +914,9 @@ extension SessionListMutationTests {
                   ]
                 }
                 """, for: request)
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+            },
+        ]
+        let viewModel = try makeViewModel(handler: routes.handle)
 
         await viewModel.loadActiveProfile()
         XCTAssertEqual(viewModel.activeProfileDisplayName, "Default")
@@ -1102,10 +986,8 @@ extension SessionListMutationTests {
 
     @MainActor
     func testSwitchActiveProfileFailureKeepsExistingProfileState() async throws {
-        let viewModel = try makeViewModel { request in
-            switch request.url?.path {
-            case "/api/profiles":
-                return apiTestJSONResponse("""
+        let routes: TestRoutes = [
+            "/api/profiles": .json("""
                 {
                   "active": "default",
                   "profiles": [
@@ -1113,20 +995,10 @@ extension SessionListMutationTests {
                     {"name": "work", "model": "claude-sonnet-4-5", "provider": "anthropic"}
                   ]
                 }
-                """, for: request)
-            case "/api/profile/switch":
-                let response = HTTPURLResponse(
-                    url: try XCTUnwrap(request.url),
-                    statusCode: 500,
-                    httpVersion: nil,
-                    headerFields: ["Content-Type": "application/json"]
-                )
-                return (try XCTUnwrap(response), Data(#"{"error":"switch failed"}"#.utf8))
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+                """),
+            "/api/profile/switch": .json(#"{"error":"switch failed"}"#, status: 500),
+        ]
+        let viewModel = try makeViewModel(handler: routes.handle)
 
         await viewModel.loadActiveProfile()
         let workProfile = try XCTUnwrap(viewModel.profileOptions.first { $0.normalizedName == "work" })
@@ -1144,23 +1016,11 @@ extension SessionListMutationTests {
 
     @MainActor
     func testLoadActiveProfileFailureDoesNotOverwriteSessionListState() async throws {
-        let viewModel = try makeViewModel { request in
-            switch request.url?.path {
-            case "/api/sessions":
-                return apiTestJSONResponse(self.sessionListJSON(forLoadCount: 1), for: request)
-            case "/api/profiles":
-                let response = HTTPURLResponse(
-                    url: try XCTUnwrap(request.url),
-                    statusCode: 500,
-                    httpVersion: nil,
-                    headerFields: ["Content-Type": "application/json"]
-                )
-                return (try XCTUnwrap(response), Data(#"{"error":"profile failed"}"#.utf8))
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+        let routes: TestRoutes = [
+            "/api/sessions": .json(self.sessionListJSON(forLoadCount: 1)),
+            "/api/profiles": .json(#"{"error":"profile failed"}"#, status: 500),
+        ]
+        let viewModel = try makeViewModel(handler: routes.handle)
 
         await viewModel.load()
         await viewModel.loadActiveProfile()
@@ -1225,33 +1085,20 @@ extension SessionListMutationTests {
     func testActiveStreamStatusDoesNotReloadSessionsWhileStillActive() async throws {
         var loadCount = 0
         var statusCount = 0
-        let viewModel = try makeViewModel { request in
-            switch request.url?.path {
-            case "/api/sessions":
+        let routes: TestRoutes = [
+            "/api/sessions": .reply { request in
                 loadCount += 1
-                return apiTestJSONResponse("""
-                {
-                  "sessions": [
-                    {
-                      "session_id": "session-streaming",
-                      "title": "Streaming work",
-                      "archived": false,
-                      "active_stream_id": "stream-123"
-                    }
-                  ]
-                }
-                """, for: request)
-            case "/api/chat/stream/status":
+                return apiTestJSONResponse(#"{"sessions": [{"session_id": "session-streaming", "title": "Streaming work", "archived": false, "active_stream_id": "stream-123"}]}"#, for: request)
+            },
+            "/api/chat/stream/status": .reply { request in
                 statusCount += 1
                 return apiTestJSONResponse(
                     #"{"active":true,"stream_id":"stream-123"}"#,
                     for: request
                 )
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+            },
+        ]
+        let viewModel = try makeViewModel(handler: routes.handle)
 
         await viewModel.load()
         let refreshResult = await viewModel.refreshActiveSessionStatesIfNeeded(streamIDs: ["stream-123"])
@@ -1264,21 +1111,10 @@ extension SessionListMutationTests {
 
     @MainActor
     func testActiveStreamStatusUnauthorizedIsPreservedForAuthHandling() async throws {
-        let viewModel = try makeViewModel { request in
-            switch request.url?.path {
-            case "/api/chat/stream/status":
-                let response = HTTPURLResponse(
-                    url: try XCTUnwrap(request.url),
-                    statusCode: 401,
-                    httpVersion: nil,
-                    headerFields: ["Content-Type": "application/json"]
-                )
-                return (try XCTUnwrap(response), Data(#"{"error":"unauthorized"}"#.utf8))
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+        let routes: TestRoutes = [
+            "/api/chat/stream/status": .json(#"{"error":"unauthorized"}"#, status: 401),
+        ]
+        let viewModel = try makeViewModel(handler: routes.handle)
 
         let refreshResult = await viewModel.refreshActiveSessionStatesIfNeeded(streamIDs: ["stream-123"])
 

@@ -759,7 +759,7 @@ final class ApprovalAnswerFixture {
         let requests = requests
         let pendingQueue = LockedTestValue(pendingBodies)
         let held = held
-        let scope = MockURLProtocol.register { request in
+        let configuration = URLSessionConfiguration.mocked { request in
             if request.url?.path == "/api/approval/pending" {
                 let session = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?
                     .queryItems?.first { $0.name == "session_id" }?.value ?? ""
@@ -775,9 +775,6 @@ final class ApprovalAnswerFixture {
             let response = responses[json["session_id"] ?? ""] ?? (200, #"{"ok":true,"choice":"once"}"#)
             return apiTestJSONResponse(response.body, statusCode: response.status, for: request)
         }
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [MockURLProtocol.self]
-        configuration.httpAdditionalHeaders = [MockURLProtocol.scopeHeader: scope]
         let client = APIClient(baseURL: URL(string: Self.publisher)!, session: URLSession(configuration: configuration))
         self.client = client
         let (lockName, lockDefaults) = EphemeralDefaults.make("ApprovalAnswerFixture")

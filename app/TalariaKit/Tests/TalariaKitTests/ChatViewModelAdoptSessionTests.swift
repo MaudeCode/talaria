@@ -7,16 +7,13 @@ import XCTest
 extension ChatViewModelSendTests {
     func testNewChatAdoptsTheCreatedSessionOnceAndSendsToIt() async throws {
         var startedSessionID: String?
-        let viewModel = try makeViewModel(sessionSummary: SessionSummary(title: "New Chat")) { request in
-            switch request.url?.path {
-            case "/api/chat/start":
+        let routes: TestRoutes = [
+            "/api/chat/start": .reply { request in
                 startedSessionID = try apiTestJSONBody(from: request)["session_id"] as? String
                 return apiTestJSONResponse(#"{"session_id":"session-created","stream_id":"stream-1"}"#, for: request)
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+            },
+        ]
+        let viewModel = try makeViewModel(sessionSummary: SessionSummary(title: "New Chat"), handler: routes.handle)
         XCTAssertFalse(viewModel.hasSession)
 
         viewModel.adoptCreatedSession(SessionSummary(sessionId: "session-created", title: "Fresh chat", workspace: "/tmp/workspace"))
@@ -36,12 +33,12 @@ extension ChatViewModelSendTests {
         var uploads = 0
         var posts = 0
         var creations = 0
-        let model = try makeViewModel(sessionSummary: SessionSummary(title: "New Chat")) { request in
-            switch request.url?.path {
-            case "/api/upload":
+        let routes: TestRoutes = [
+            "/api/upload": .reply { request in
                 uploads += 1
                 return apiTestJSONResponse(#"{"path":"/uploads/first.txt","mime":"text/plain","is_image":false}"#, for: request)
-            case "/api/chat/start":
+            },
+            "/api/chat/start": .reply { request in
                 posts += 1
                 let body = try apiTestJSONBody(from: request)
                 XCTAssertEqual(body["session_id"] as? String, "created")
@@ -50,11 +47,9 @@ extension ChatViewModelSendTests {
                 XCTAssertEqual(files.first?["path"] as? String, "/uploads/first.txt")
                 if posts == 1 { return apiTestJSONResponse(#"{"error":"Synthetic refusal"}"#, statusCode: 409, for: request) }
                 return apiTestJSONResponse(#"{"session_id":"created","stream_id":"retry-stream"}"#, for: request)
-            default:
-                XCTFail("Unexpected request \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+            },
+        ]
+        let model = try makeViewModel(sessionSummary: SessionSummary(title: "New Chat"), handler: routes.handle)
         let staged = await model.attachmentCoordinator.stageAttachment(data: Data("synthetic bytes".utf8), filename: "first.txt")
         let id = try XCTUnwrap(staged?.id)
         let first = await model.sendMessage("First prompt", waitForSession: {

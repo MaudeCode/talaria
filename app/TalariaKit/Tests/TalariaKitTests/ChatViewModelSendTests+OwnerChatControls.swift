@@ -317,7 +317,7 @@ extension ChatViewModelSendTests {
         let stopped = try Self.ownerAttachmentJSON("served")
         let viewModel = try ownerViewModel(log, session: { Self.ownerSessionObject(attachment: log.sessionReads <= 1 ? normal : stopped) }) { path, request in
             guard path == "/api/chat/owner-action" else { return nil }
-            return (HTTPURLResponse(url: request.url!, statusCode: 409, httpVersion: nil, headerFields: nil)!, Data(#"{"error":"stale revision"}"#.utf8))
+            return apiTestJSONResponse(#"{"error":"stale revision"}"#, statusCode: 409, for: request)
         }
         await viewModel.loadMessages()
         let changed = await viewModel.selectWorkspacePath("/picked/workspace")
@@ -499,7 +499,7 @@ extension ChatViewModelSendTests {
         let normal = try Self.ownerAttachmentJSON("normal")
         let viewModel = try ownerViewModel(log, session: { Self.ownerSessionObject(attachment: log.sessionReads <= 1 ? unknown : normal) }) { path, request in
             guard path == "/api/chat/owner-action" else { return nil }
-            return (HTTPURLResponse(url: request.url!, statusCode: 409, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!, Data(#"{"error":"The unknown admission is stale"}"#.utf8))
+            return apiTestJSONResponse(#"{"error":"The unknown admission is stale"}"#, statusCode: 409, for: request)
         }
         await viewModel.loadMessages()
 
@@ -519,7 +519,7 @@ extension ChatViewModelSendTests {
         let viewModel = try ownerViewModel(log, session: { Self.ownerSessionObject(attachment: log.sessionReads <= 1 ? normal : unknown) }) { path, request in
             guard path == "/api/chat/start" else { return nil }
             let refusal = #"{"error":"The owner did not confirm this admission. Reconcile it before resending.","outcome_unknown":true,"owner_attachment":{"state":"unavailable","reason":"owner_connection_lost","can_submit":false,"can_interrupt":false,"can_attach":false,"revision":null,"execution_generation":null,"admissions":[]}}"#
-            return (HTTPURLResponse(url: request.url!, statusCode: 409, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!, Data(refusal.utf8))
+            return apiTestJSONResponse(refusal, statusCode: 409, for: request)
         }
         await viewModel.loadMessages()
 
@@ -734,13 +734,11 @@ extension ChatViewModelSendTests {
         let stream = SpySSEStreamingClient()
         let activity = SpyChatLiveActivityManager()
         let normal = try Self.ownerAttachmentJSON("normal")
-        let viewModel = try makeViewModel(streamClient: stream, liveActivityManager: activity) { request in
-            switch request.url?.path {
-            case "/api/session": return apiTestJSONResponse(#"{"session":\#(Self.ownerSessionObject(attachment: normal, activeStreamID: "owner-stream"))}"#, for: request)
-            case "/api/chat/stream/status": return apiTestJSONResponse(#"{"active":true,"stream_id":"owner-stream","replay_available":true}"#, for: request)
-            default: return apiTestJSONResponse("{}", for: request)
-            }
-        }
+        let routes = TestRoutes([
+            "/api/session": .json(#"{"session":\#(Self.ownerSessionObject(attachment: normal, activeStreamID: "owner-stream"))}"#),
+            "/api/chat/stream/status": .json(#"{"active":true,"stream_id":"owner-stream","replay_available":true}"#),
+        ], fallback: .json("{}"))
+        let viewModel = try makeViewModel(streamClient: stream, liveActivityManager: activity, handler: routes.handle)
         await viewModel.loadMessages()
         await viewModel.reconnectStreamIfNeeded()
 

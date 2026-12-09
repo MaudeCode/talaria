@@ -7,10 +7,7 @@ extension ChatViewModelSendTests {
     func testLoadedSessionRingShowsOnlyTheServerPercent() async throws {
         let context = try makeContext()
         var body = #"{"session":{"session_id":"session-abc","title":"Planning","messages":[],"input_tokens":900000,"context_length":200000}}"#
-        let viewModel = try makeViewModel { request in
-            XCTAssertEqual(request.url?.path, "/api/session")
-            return apiTestJSONResponse(body, for: request)
-        }
+        let viewModel = try makeViewModel(handler: expectRequest(path: "/api/session", reply: body))
         func label() -> String { ContextWindowIndicatorPresentation(snapshot: viewModel.contextWindowSnapshot).percentageLabel }
 
         // A cumulative input total over a known window is not the ring's value: no percentage, never 450%.
@@ -24,9 +21,8 @@ extension ChatViewModelSendTests {
 
     func testPromptCacheFollowsSessionInvalidationAndReconnect() async throws {
         let sessionReads = LockedCounter()
-        let viewModel = try makeViewModel { request in
-            switch request.url?.path {
-            case "/api/session":
+        let routes: TestRoutes = [
+            "/api/session": .reply { request in
                 let cache: String
                 switch sessionReads.increment() {
                 case 1: cache = #","prompt_cache":{"state":"live","warm_until":1800000001,"remaining_seconds":120}"#
@@ -35,13 +31,10 @@ extension ChatViewModelSendTests {
                 default: cache = ""
                 }
                 return apiTestJSONResponse(#"{"session":{"session_id":"session-abc","context_usage_percent":50"# + cache + "}}", for: request)
-            case "/api/background/tasks":
-                return apiTestJSONResponse(#"{"session_id":"session-abc","agent_available":true,"tasks":[]}"#, for: request)
-            default:
-                XCTFail("Unexpected request: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+            },
+            "/api/background/tasks": .json(#"{"session_id":"session-abc","agent_available":true,"tasks":[]}"#),
+        ]
+        let viewModel = try makeViewModel(handler: routes.handle)
         func presentation() -> ContextWindowIndicatorPresentation {
             ContextWindowIndicatorPresentation(snapshot: viewModel.contextWindowSnapshot)
         }
@@ -73,17 +66,11 @@ extension ChatViewModelSendTests {
 
     func testPromptCacheMeteringUpdatesOnlyTheCurrentChat() async throws {
         let streamClient = SpySSEStreamingClient()
-        let viewModel = try makeViewModel(streamClient: streamClient) { request in
-            switch request.url?.path {
-            case "/api/session":
-                return apiTestJSONResponse(#"{"session":{"session_id":"session-abc","context_usage_percent":50}}"#, for: request)
-            case "/api/chat/start":
-                return apiTestJSONResponse(#"{"session_id":"session-abc","stream_id":"stream-123"}"#, for: request)
-            default:
-                XCTFail("Unexpected request: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+        let routes: TestRoutes = [
+            "/api/session": .json(#"{"session":{"session_id":"session-abc","context_usage_percent":50}}"#),
+            "/api/chat/start": .json(#"{"session_id":"session-abc","stream_id":"stream-123"}"#),
+        ]
+        let viewModel = try makeViewModel(streamClient: streamClient, handler: routes.handle)
         await viewModel.loadMessages()
         let unknown = try XCTUnwrap(viewModel.contextWindowSnapshot)
         let started = await viewModel.sendMessage("Test cache status")
@@ -122,9 +109,8 @@ extension ChatViewModelSendTests {
     func testPromptCacheInvalidationRefreshesMetadataDuringAnActiveResponse() async throws {
         let streamClient = SpySSEStreamingClient()
         let metadataReads = LockedCounter()
-        let viewModel = try makeViewModel(streamClient: streamClient) { request in
-            switch request.url?.path {
-            case "/api/session":
+        let routes: TestRoutes = [
+            "/api/session": .reply { request in
                 let metadata = URLComponents(url: try XCTUnwrap(request.url), resolvingAgainstBaseURL: false)?
                     .queryItems?.contains { $0.name == "messages" && $0.value == "0" } == true
                 if metadata {
@@ -132,15 +118,11 @@ extension ChatViewModelSendTests {
                     return apiTestJSONResponse(#"{"session":{"session_id":"session-abc","context_usage_percent":50,"prompt_cache":{"state":"cold"}}}"#, for: request)
                 }
                 return apiTestJSONResponse(#"{"session":{"session_id":"session-abc","context_usage_percent":50,"prompt_cache":{"state":"live","warm_until":1800000001,"remaining_seconds":120}}}"#, for: request)
-            case "/api/chat/start":
-                return apiTestJSONResponse(#"{"session_id":"session-abc","stream_id":"stream-123"}"#, for: request)
-            case "/api/background/tasks":
-                return apiTestJSONResponse(#"{"session_id":"session-abc","agent_available":true,"tasks":[]}"#, for: request)
-            default:
-                XCTFail("Unexpected request: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+            },
+            "/api/chat/start": .json(#"{"session_id":"session-abc","stream_id":"stream-123"}"#),
+            "/api/background/tasks": .json(#"{"session_id":"session-abc","agent_available":true,"tasks":[]}"#),
+        ]
+        let viewModel = try makeViewModel(streamClient: streamClient, handler: routes.handle)
         await viewModel.loadMessages()
         let started = await viewModel.sendMessage("Keep the response running")
         XCTAssertTrue(started)

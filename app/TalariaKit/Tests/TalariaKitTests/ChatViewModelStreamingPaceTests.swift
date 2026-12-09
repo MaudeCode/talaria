@@ -5,15 +5,13 @@ import XCTest
 /// Streaming reveal tests (TAL-1410): each coalesced tick shows every buffered
 /// complete word, a trailing fragment waits one tick, and completion paths flush instantly.
 final class ChatViewModelStreamingPaceTests: XCTestCase {
-    override func tearDown() {
-        MockURLProtocol.requestHandler = nil
-        super.tearDown()
-    }
+    /// This test's replies; `stubSession` replaces them mid-test.
+    private let replies = LockedTestValue<MockURLProtocol.Handler?>(nil)
 
     /// TAL-1410: a received burst of complete words shows whole on the first coalesced tick.
     @MainActor
     func testCompleteWordBurstShowsWholeOnFirstTick() async throws {
-        let streamClient = PacingSpySSEStreamingClient()
+        let streamClient = SpySSEStreamingClient()
         let viewModel = try makeViewModel(streamClient: streamClient, coalescingDelayNanoseconds: 60_000_000_000)
         let didStart = await viewModel.sendMessage("Stream a reply")
         XCTAssertTrue(didStart)
@@ -29,7 +27,7 @@ final class ChatViewModelStreamingPaceTests: XCTestCase {
     /// TAL-1410: a cancelled tick that resumes late must not free the slot a newer tick owns.
     @MainActor
     func testCancelledTickResumingLateLeavesTheNewerTickScheduled() async throws {
-        let streamClient = PacingSpySSEStreamingClient()
+        let streamClient = SpySSEStreamingClient()
         let viewModel = try makeViewModel(streamClient: streamClient, coalescingDelayNanoseconds: 60_000_000_000)
         let didStart = await viewModel.sendMessage("Stream a reply")
         XCTAssertTrue(didStart)
@@ -49,7 +47,7 @@ final class ChatViewModelStreamingPaceTests: XCTestCase {
     /// TAL-1410: a trailing partial word waits one tick, then shows even without whitespace.
     @MainActor
     func testTrailingFragmentIsHeldForOneTickOnly() async throws {
-        let streamClient = PacingSpySSEStreamingClient()
+        let streamClient = SpySSEStreamingClient()
         let viewModel = try makeStalledDrainViewModel(streamClient: streamClient)
         let didStart = await viewModel.sendMessage("Stream a reply")
         XCTAssertTrue(didStart)
@@ -69,7 +67,7 @@ final class ChatViewModelStreamingPaceTests: XCTestCase {
     /// TAL-1410: text with no whitespace (CJK, URLs, code, emoji) shows exactly on the following tick.
     @MainActor
     func testWhitespaceFreeTextShowsExactlyOnTheFollowingTick() async throws {
-        let streamClient = PacingSpySSEStreamingClient()
+        let streamClient = SpySSEStreamingClient()
         let viewModel = try makeStalledDrainViewModel(streamClient: streamClient)
         let didStart = await viewModel.sendMessage("Stream a reply")
         XCTAssertTrue(didStart)
@@ -85,7 +83,7 @@ final class ChatViewModelStreamingPaceTests: XCTestCase {
 
     @MainActor
     func testPacedContentUpdatesOnlyTheStreamingTranscriptRow() async throws {
-        let streamClient = PacingSpySSEStreamingClient()
+        let streamClient = SpySSEStreamingClient()
         let viewModel = try makeViewModel(
             streamClient: streamClient,
             heldFragmentDelayNanoseconds: 10_000_000
@@ -108,7 +106,7 @@ final class ChatViewModelStreamingPaceTests: XCTestCase {
     /// and never for a stream tick that changes only the trailing message's text.
     @MainActor
     func testExcerptRevisionBumpsPerExcerptChangeAndNotPerStreamTick() async throws {
-        let streamClient = PacingSpySSEStreamingClient()
+        let streamClient = SpySSEStreamingClient()
         let viewModel = try makeViewModel(streamClient: streamClient, coalescingDelayNanoseconds: 60_000_000_000,
                                           sessionMessages: Self.excerptTranscript(truncated: false))
         await viewModel.loadMessages()
@@ -135,7 +133,7 @@ final class ChatViewModelStreamingPaceTests: XCTestCase {
 
     @MainActor
     func testDoneEventFlushesRemainingBufferImmediately() async throws {
-        let streamClient = PacingSpySSEStreamingClient()
+        let streamClient = SpySSEStreamingClient()
         let viewModel = try makeStalledDrainViewModel(streamClient: streamClient)
 
         let didStart = await viewModel.sendMessage("Stream a reply")
@@ -152,22 +150,14 @@ final class ChatViewModelStreamingPaceTests: XCTestCase {
 
     @MainActor
     func testToolBoundaryPreservesBufferedProseOrderThroughCompletion() async throws {
-        let streamClient = PacingSpySSEStreamingClient()
+        let streamClient = SpySSEStreamingClient()
         let viewModel = try makeStalledDrainViewModel(streamClient: streamClient)
 
         let didStart = await viewModel.sendMessage("Watch the cluster")
         XCTAssertTrue(didStart)
 
         streamClient.emit(.token("I'm watching "))
-        streamClient.emit(.toolStarted(ToolStreamEvent(
-            eventType: "tool",
-            name: "cluster",
-            preview: nil,
-            args: nil,
-            duration: nil,
-            isError: nil,
-            stableID: "call-1"
-        )))
+        streamClient.emit(.toolStarted(.fixture(eventType: "tool", name: "cluster", stableID: "call-1")))
 
         XCTAssertEqual(viewModel.liveActivityRows.map(\.kind), ["prose", "tools"])
 
@@ -183,18 +173,17 @@ final class ChatViewModelStreamingPaceTests: XCTestCase {
 
     @MainActor
     func testCompletionWithoutStartPreservesBufferedProseOrder() async throws {
-        let streamClient = PacingSpySSEStreamingClient()
+        let streamClient = SpySSEStreamingClient()
         let viewModel = try makeStalledDrainViewModel(streamClient: streamClient)
 
         let didStart = await viewModel.sendMessage("Recover the tool result")
         XCTAssertTrue(didStart)
 
         streamClient.emit(.token("Before tool. "))
-        streamClient.emit(.toolCompleted(ToolStreamEvent(
+        streamClient.emit(.toolCompleted(.fixture(
             eventType: "tool_complete",
             name: "cluster",
             preview: "Recovered",
-            args: nil,
             duration: 0.2,
             isError: false,
             stableID: "call-1"
@@ -206,7 +195,7 @@ final class ChatViewModelStreamingPaceTests: XCTestCase {
 
     @MainActor
     func testReasoningBoundariesPreserveBufferedArrivalOrder() async throws {
-        let streamClient = PacingSpySSEStreamingClient()
+        let streamClient = SpySSEStreamingClient()
         let viewModel = try makeStalledDrainViewModel(streamClient: streamClient)
 
         let didStart = await viewModel.sendMessage("Think between updates")
@@ -226,7 +215,7 @@ final class ChatViewModelStreamingPaceTests: XCTestCase {
 
     @MainActor
     func testCancelledEventFlushesRemainingBufferImmediately() async throws {
-        let streamClient = PacingSpySSEStreamingClient()
+        let streamClient = SpySSEStreamingClient()
         let viewModel = try makeStalledDrainViewModel(streamClient: streamClient)
 
         let didStart = await viewModel.sendMessage("Stream a reply")
@@ -243,7 +232,7 @@ final class ChatViewModelStreamingPaceTests: XCTestCase {
 
     @MainActor
     func testPacedContentConvergesByteIdenticalToUnpacedJoin() async throws {
-        let streamClient = PacingSpySSEStreamingClient()
+        let streamClient = SpySSEStreamingClient()
         let viewModel = try makeViewModel(
             streamClient: streamClient,
             heldFragmentDelayNanoseconds: 1_000_000
@@ -281,7 +270,7 @@ final class ChatViewModelStreamingPaceTests: XCTestCase {
     /// stalls the reveal so completion-path flushes are observable.
     @MainActor
     private func makeStalledDrainViewModel(
-        streamClient: PacingSpySSEStreamingClient
+        streamClient: SpySSEStreamingClient
     ) throws -> ChatViewModel {
         try makeViewModel(
             streamClient: streamClient,
@@ -291,16 +280,14 @@ final class ChatViewModelStreamingPaceTests: XCTestCase {
 
     @MainActor
     private func makeViewModel(
-        streamClient: PacingSpySSEStreamingClient,
+        streamClient: SpySSEStreamingClient,
         coalescingDelayNanoseconds: UInt64 = 1_000_000,
         heldFragmentDelayNanoseconds: UInt64 = 48_000_000,
         sessionMessages: String = "[]"
     ) throws -> ChatViewModel {
         stubSession(messages: sessionMessages)
 
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [MockURLProtocol.self]
-        let urlSession = URLSession(configuration: configuration)
+        let urlSession = URLSession(configuration: .mocked(replies))
         let server = try XCTUnwrap(URL(string: "https://example.test"))
         let client = APIClient(baseURL: server, session: urlSession)
 
@@ -318,8 +305,8 @@ final class ChatViewModelStreamingPaceTests: XCTestCase {
             server: server,
             client: client,
             streamClient: streamClient,
-            approvalStreamClient: PacingSpySSEStreamingClient(),
-            clarifyStreamClient: PacingSpySSEStreamingClient(),
+            approvalStreamClient: SpySSEStreamingClient(),
+            clarifyStreamClient: SpySSEStreamingClient(),
             liveActivityManager: SpyChatLiveActivityManager(),
             streamingScrollCoalescingDelayNanoseconds: coalescingDelayNanoseconds,
             streamingHeldFragmentRevealDelayNanoseconds: heldFragmentDelayNanoseconds
@@ -328,20 +315,10 @@ final class ChatViewModelStreamingPaceTests: XCTestCase {
 
     /// Serves `messages` (a JSON array) as the session transcript.
     private func stubSession(messages: String) {
-        MockURLProtocol.requestHandler = { request in
-            switch request.url?.path {
-            case "/api/chat/start":
-                return apiTestJSONResponse(
-                    #"{"session_id": "session-abc", "stream_id": "stream-123"}"#,
-                    for: request
-                )
-            default:
-                return apiTestJSONResponse(
-                    #"{"session": {"session_id": "session-abc", "title": "Pacing", "messages": \#(messages)}}"#,
-                    for: request
-                )
-            }
-        }
+        let routes = TestRoutes([
+            "/api/chat/start": .json(#"{"session_id": "session-abc", "stream_id": "stream-123"}"#),
+        ], fallback: .json(#"{"session": {"session_id": "session-abc", "title": "Pacing", "messages": \#(messages)}}"#))
+        replies.value = routes.handle
     }
 
     /// A question and a long answer the server sends whole or folded to an excerpt.
@@ -387,22 +364,5 @@ final class ChatStreamingMotionTests: XCTestCase {
 
     func testStreamingFollowIsDisabledUnderReduceMotion() {
         XCTAssertNil(ChatMotion.streamingFollow(reduceMotion: true))
-    }
-}
-
-private final class PacingSpySSEStreamingClient: SSEStreamingClient {
-    private(set) var lastEventID: String?
-    private var onEvent: (@MainActor (SSEEvent) -> Void)?
-
-    func start(url: URL, onEvent: @escaping @MainActor (SSEEvent) -> Void) {
-        lastEventID = nil
-        self.onEvent = onEvent
-    }
-
-    func stop() {}
-
-    @MainActor
-    func emit(_ event: SSEEvent) {
-        onEvent?(event)
     }
 }

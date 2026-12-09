@@ -83,7 +83,7 @@ final class APIClientInsightsTests: APIClientTestCase {
                 let components = URLComponents(url: try XCTUnwrap(request.url), resolvingAgainstBaseURL: false)
                 let query = Dictionary(uniqueKeysWithValues: (components?.queryItems ?? []).map { ($0.name, $0.value ?? "") })
                 XCTAssertEqual(query, ["days": "30", "start": example.start, "end": example.end])
-                return (HTTPURLResponse(url: try XCTUnwrap(request.url), statusCode: 200, httpVersion: nil, headerFields: nil)!, example.body)
+                return apiTestJSONResponse(example.body, for: request)
             }
 
             let response = try await client.insights(days: 30, start: example.start, end: example.end)

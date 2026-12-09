@@ -60,17 +60,12 @@ final class LogsSettingsModelTests: APIClientTestCase {
     }
 
     func testLateReplyCannotReplaceANewerFileSelection() async throws {
-        let host = "logs-\(UUID().uuidString).test"
         let held = DeferredRequests()
         let first = expectation(description: "old file held")
-        DeferredMockURLProtocol.setOnRequest({ request in
+        let model = LogsSettingsModel(client: deferredClient { request in
             if held.append(request) == 1 { first.fulfill() }
             else { request.complete(withJSON: #"{"lines":["new file"]}"#) }
-        }, forHost: host)
-        addTeardownBlock { DeferredMockURLProtocol.setOnRequest(nil, forHost: host) }
-        let config = URLSessionConfiguration.ephemeral
-        config.protocolClasses = [DeferredMockURLProtocol.self]
-        let model = LogsSettingsModel(client: APIClient(baseURL: URL(string: "https://\(host)")!, session: URLSession(configuration: config)))
+        })
         let old = Task { await model.load() }
         await fulfillment(of: [first], timeout: 5)
         model.file = "webui"

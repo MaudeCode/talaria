@@ -10,7 +10,8 @@ extension ChatViewModelSendTests {
     func testManualRetryWaitsForTheExistingSequentialUploadDrain() async throws {
         let held = expectation(description: "second upload held")
         let state = DeferredUploadState()
-        DeferredUploadMockURLProtocol.requestHandler = { request, transport in
+        let client = deferredClient { transport in
+            let request = transport.request
             XCTAssertEqual(request.url?.path, "/api/upload")
             let index = state.nextUploadIndex()
             if index == 1 {
@@ -22,8 +23,7 @@ extension ChatViewModelSendTests {
                 transport.complete(with: apiTestJSONResponse(#"{"path":"/tmp/one.txt"}"#, for: request))
             }
         }
-        defer { DeferredUploadMockURLProtocol.requestHandler = nil }
-        let viewModel = try makeViewModel(protocolClasses: [DeferredUploadMockURLProtocol.self]) { _ in throw URLError(.badURL) }
+        let viewModel = try makeViewModel(server: client.baseURL, protocolClasses: [DeferredMockURLProtocol.self]) { _ in throw URLError(.badURL) }
         let staged = await viewModel.attachmentCoordinator.stageAttachment(data: Data("one".utf8), filename: "one.txt")
         let first = try XCTUnwrap(staged)
         _ = await viewModel.attachmentCoordinator.stageAttachment(data: Data("two".utf8), filename: "two.txt")
@@ -176,22 +176,13 @@ extension ChatViewModelSendTests {
         let imageB = try makeJPEGData(size: CGSize(width: 16, height: 12))
         var uploadedFilenames: [String] = []
         let streamClient = SpySSEStreamingClient()
-        let viewModel = try makeViewModel(streamClient: streamClient) { request in
-            switch request.url?.path {
-            case "/api/upload":
+        let routes: TestRoutes = [
+            "/api/upload": .reply { request in
                 let filename = try apiTestMultipartFilename(from: request)
                 uploadedFilenames.append(filename)
-                return apiTestJSONResponse("""
-                {
-                  "filename": "\(filename)",
-                  "path": "/tmp/workspace/\(filename)",
-                  "size": 4,
-                  "mime": "image/jpeg",
-                  "is_image": true,
-                  "named_in_prompt": true
-                }
-                """, for: request)
-            case "/api/chat/start":
+                return apiTestJSONResponse(#"{"filename": "\#(filename)", "path": "/tmp/workspace/\#(filename)", "size": 4, "mime": "image/jpeg", "is_image": true, "named_in_prompt": true}"#, for: request)
+            },
+            "/api/chat/start": .reply { request in
                 let body = try apiTestJSONBody(from: request)
                 let attachmentPayloads = try XCTUnwrap(body["attachments"] as? [[String: Any]])
                 let paths = attachmentPayloads.compactMap { $0["path"] as? String }
@@ -207,17 +198,10 @@ extension ChatViewModelSendTests {
                 // App adding its own `[Attached files: …]` line sent it to the agent twice (TAL-635).
                 XCTAssertEqual(body["message"] as? String, "Compare these")
 
-                return apiTestJSONResponse("""
-                {
-                  "session_id": "session-abc",
-                  "stream_id": "stream-123"
-                }
-                """, for: request)
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+                return apiTestJSONResponse(#"{"session_id": "session-abc", "stream_id": "stream-123"}"#, for: request)
+            },
+        ]
+        let viewModel = try makeViewModel(streamClient: streamClient, handler: routes.handle)
 
         await viewModel.attachmentCoordinator.uploadAttachment(data: Data("image-a".utf8), filename: "shared-image.jpg", previewData: imageA)
         await viewModel.attachmentCoordinator.uploadAttachment(data: Data("image-b".utf8), filename: "shared-image.jpg", previewData: imageB)
@@ -252,20 +236,9 @@ extension ChatViewModelSendTests {
     func testTextlessSendWithAttachmentSynthesizesMessage() async throws {
         var startedMessage: String?
         var startedAttachmentPaths: [String] = []
-        let viewModel = try makeViewModel { request in
-            switch request.url?.path {
-            case "/api/upload":
-                return apiTestJSONResponse("""
-                {
-                  "filename": "notes.txt",
-                  "path": "/tmp/workspace/notes.txt",
-                  "size": 5,
-                  "mime": "text/plain",
-                  "is_image": false,
-                  "named_in_prompt": true
-                }
-                """, for: request)
-            case "/api/chat/start":
+        let routes: TestRoutes = [
+            "/api/upload": .json(#"{"filename": "notes.txt", "path": "/tmp/workspace/notes.txt", "size": 5, "mime": "text/plain", "is_image": false, "named_in_prompt": true}"#),
+            "/api/chat/start": .reply { request in
                 let body = try apiTestJSONBody(from: request)
                 startedMessage = body["message"] as? String
                 startedAttachmentPaths = (body["attachments"] as? [[String: Any]] ?? [])
@@ -274,11 +247,9 @@ extension ChatViewModelSendTests {
                     #"{"session_id":"session-abc","stream_id":"stream-123"}"#,
                     for: request
                 )
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+            },
+        ]
+        let viewModel = try makeViewModel(handler: routes.handle)
 
         await viewModel.attachmentCoordinator.uploadAttachment(data: Data("hello".utf8), filename: "notes.txt")
         XCTAssertEqual(viewModel.attachmentCoordinator.composerAttachments.count, 1)
@@ -300,29 +271,17 @@ extension ChatViewModelSendTests {
     /// `named_in_prompt`, so neither the request nor the bubble carries a generated path.
     func testSendCarriesTheBareDraftWhenTheUploadOmitsNamedInPrompt() async throws {
         var startedMessage: String?
-        let viewModel = try makeViewModel { request in
-            switch request.url?.path {
-            case "/api/upload":
-                return apiTestJSONResponse("""
-                {
-                  "filename": "notes.txt",
-                  "path": "/tmp/workspace/notes.txt",
-                  "size": 5,
-                  "mime": "text/plain",
-                  "is_image": false
-                }
-                """, for: request)
-            case "/api/chat/start":
+        let routes: TestRoutes = [
+            "/api/upload": .json(#"{"filename": "notes.txt", "path": "/tmp/workspace/notes.txt", "size": 5, "mime": "text/plain", "is_image": false}"#),
+            "/api/chat/start": .reply { request in
                 startedMessage = try apiTestJSONBody(from: request)["message"] as? String
                 return apiTestJSONResponse(
                     #"{"session_id":"session-abc","stream_id":"stream-123"}"#,
                     for: request
                 )
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+            },
+        ]
+        let viewModel = try makeViewModel(handler: routes.handle)
 
         await viewModel.attachmentCoordinator.uploadAttachment(data: Data("hello".utf8), filename: "notes.txt")
         let didStart = await viewModel.sendMessage("Summarize this")
@@ -336,9 +295,8 @@ extension ChatViewModelSendTests {
     /// is refused when it is staged instead of being dropped on send.
     func testStagingPastTheServerAttachmentCapIsRefused() async throws {
         var uploads = 0
-        let viewModel = try makeViewModel { request in
-            switch request.url?.path {
-            case "/api/upload":
+        let routes: TestRoutes = [
+            "/api/upload": .reply { request in
                 uploads += 1
                 return apiTestJSONResponse("""
                 {
@@ -351,11 +309,9 @@ extension ChatViewModelSendTests {
                   "max_attachments_per_message": 2
                 }
                 """, for: request)
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+            },
+        ]
+        let viewModel = try makeViewModel(handler: routes.handle)
 
         await viewModel.attachmentCoordinator.uploadAttachment(data: Data("a".utf8), filename: "notes-a.txt")
         await viewModel.attachmentCoordinator.uploadAttachment(data: Data("b".utf8), filename: "notes-b.txt")
@@ -380,29 +336,16 @@ extension ChatViewModelSendTests {
     }
 
     func testFailedTextlessSendRestoresStagedAttachment() async throws {
-        let viewModel = try makeViewModel { request in
-            switch request.url?.path {
-            case "/api/upload":
-                return apiTestJSONResponse("""
-                {
-                  "filename": "notes.txt",
-                  "path": "/tmp/workspace/notes.txt",
-                  "size": 5,
-                  "mime": "text/plain",
-                  "is_image": false,
-                  "named_in_prompt": true
-                }
-                """, for: request)
-            case "/api/chat/start":
+        let routes: TestRoutes = [
+            "/api/upload": .json(#"{"filename": "notes.txt", "path": "/tmp/workspace/notes.txt", "size": 5, "mime": "text/plain", "is_image": false, "named_in_prompt": true}"#),
+            "/api/chat/start": .reply { request in
                 return apiTestJSONResponse(
                     #"{"session_id":"session-abc","error":"server unreachable"}"#,
                     for: request
                 )
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+            },
+        ]
+        let viewModel = try makeViewModel(handler: routes.handle)
 
         await viewModel.attachmentCoordinator.uploadAttachment(data: Data("hello".utf8), filename: "notes.txt")
 
@@ -416,31 +359,17 @@ extension ChatViewModelSendTests {
     /// steering the text and leaving the files behind for an unrelated later message (TAL-660).
     func testSteerWithTextAndStagedFilesQueuesThemTogether() async throws {
         let streamClient = SpySSEStreamingClient()
-        let viewModel = try makeViewModel(streamClient: streamClient) { request in
-            switch request.url?.path {
-            case "/api/upload":
-                return apiTestJSONResponse("""
-                {
-                  "filename": "notes.txt",
-                  "path": "/tmp/workspace/notes.txt",
-                  "size": 5,
-                  "mime": "text/plain",
-                  "is_image": false,
-                  "named_in_prompt": true
-                }
-                """, for: request)
-            case "/api/chat/start":
+        let routes: TestRoutes = [
+            "/api/upload": .json(#"{"filename": "notes.txt", "path": "/tmp/workspace/notes.txt", "size": 5, "mime": "text/plain", "is_image": false, "named_in_prompt": true}"#),
+            "/api/chat/start": .reply { request in
                 return apiTestJSONResponse(
                     #"{"session_id":"session-abc","stream_id":"stream-123"}"#,
                     for: request
                 )
-            case "/api/chat/steer":
-                return apiTestJSONResponse(#"{"accepted":true,"stream_id":"stream-123"}"#, for: request)
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+            },
+            "/api/chat/steer": .json(#"{"accepted":true,"stream_id":"stream-123"}"#),
+        ]
+        let viewModel = try makeViewModel(streamClient: streamClient, handler: routes.handle)
 
         let didStartRun = await viewModel.sendMessage("Initial request")
         XCTAssertTrue(didStartRun)
@@ -460,20 +389,9 @@ extension ChatViewModelSendTests {
         let streamClient = SpySSEStreamingClient()
         // The mock answers on URLSession's loading thread while the wait polls on the main actor.
         let startedMessages = LockedValue<[String]>([])
-        let viewModel = try makeViewModel(streamClient: streamClient) { request in
-            switch request.url?.path {
-            case "/api/upload":
-                return apiTestJSONResponse("""
-                {
-                  "filename": "notes.txt",
-                  "path": "/tmp/workspace/notes.txt",
-                  "size": 5,
-                  "mime": "text/plain",
-                  "is_image": false,
-                  "named_in_prompt": true
-                }
-                """, for: request)
-            case "/api/chat/start":
+        let routes: TestRoutes = [
+            "/api/upload": .json(#"{"filename": "notes.txt", "path": "/tmp/workspace/notes.txt", "size": 5, "mime": "text/plain", "is_image": false, "named_in_prompt": true}"#),
+            "/api/chat/start": .reply { request in
                 let body = try apiTestJSONBody(from: request)
                 let message = try XCTUnwrap(body["message"] as? String)
                 startedMessages.value.append(message)
@@ -481,11 +399,9 @@ extension ChatViewModelSendTests {
                     #"{"session_id":"session-abc","stream_id":"stream-123"}"#,
                     for: request
                 )
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+            },
+        ]
+        let viewModel = try makeViewModel(streamClient: streamClient, handler: routes.handle)
 
         let didStartRun = await viewModel.sendMessage("Initial request")
         XCTAssertTrue(didStartRun)

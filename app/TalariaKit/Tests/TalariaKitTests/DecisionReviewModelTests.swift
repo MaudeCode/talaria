@@ -24,13 +24,7 @@ final class DecisionReviewModelTests: XCTestCase {
     }
 
     private func model(_ handler: @escaping (DeferredMockURLProtocol) -> Void) -> DecisionReviewModel {
-        let host = "decisions-\(UUID().uuidString).test"
-        DeferredMockURLProtocol.setOnRequest(handler, forHost: host)
-        addTeardownBlock { DeferredMockURLProtocol.setOnRequest(nil, forHost: host) }
-        let config = URLSessionConfiguration.ephemeral
-        config.protocolClasses = [DeferredMockURLProtocol.self]
-        let client = APIClient(baseURL: URL(string: "https://\(host)")!, session: URLSession(configuration: config))
-        return DecisionReviewModel(reviewID: "dr_0a1b2c3d", client: client)
+        DecisionReviewModel(reviewID: "dr_0a1b2c3d", client: deferredClient(handler))
     }
 
     private static func isAnswerWrite(_ request: URLRequest) -> Bool {

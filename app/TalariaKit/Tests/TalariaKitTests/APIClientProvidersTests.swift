@@ -255,11 +255,7 @@ final class APIClientProvidersTests: APIClientTestCase {
     }
 
     func testProvidersRequestDecodesLiveShape() async throws {
-        let client = makeClient { request in
-            XCTAssertEqual(request.httpMethod, "GET")
-            XCTAssertEqual(request.url?.path, "/api/providers")
-
-            return apiTestJSONResponse("""
+        let client = makeClient(handler: expectRequest(method: "GET", path: "/api/providers", reply: """
             {
               "active_provider": "openai-codex",
               "providers": [
@@ -310,8 +306,7 @@ final class APIClientProvidersTests: APIClientTestCase {
                 }
               ]
             }
-            """, for: request)
-        }
+            """))
 
         let response = try await client.providers()
 

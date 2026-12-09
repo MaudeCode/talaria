@@ -185,25 +185,18 @@ final class APIClientAgentControlTests: APIClientTestCase {
     }
 
     func testSteerChatBuildsExpectedBodyAndDecodesResponse() async throws {
-        let client = makeClient { request in
-            XCTAssertEqual(request.url?.path, "/api/chat/steer")
-            XCTAssertEqual(request.httpMethod, "POST")
-
-            let data = try XCTUnwrap(apiTestBodyData(from: request))
-            let body = try JSONSerialization.jsonObject(with: data) as? [String: Any]
-            XCTAssertEqual(body?["session_id"] as? String, "abc123")
-            XCTAssertEqual(body?["text"] as? String, "prefer tests")
-            XCTAssertEqual(body?["steer_id"] as? String, "local-steer-1")
-
-            return apiTestJSONResponse("""
+        let client = makeClient(handler: expectRequest(method: "POST", path: "/api/chat/steer", body: { body in
+            XCTAssertEqual(body["session_id"] as? String, "abc123")
+            XCTAssertEqual(body["text"] as? String, "prefer tests")
+            XCTAssertEqual(body["steer_id"] as? String, "local-steer-1")
+        }, reply: """
             {
               "accepted": true,
               "fallback": null,
               "stream_id": "stream-123",
               "steer_id": "local-steer-1"
             }
-            """, for: request)
-        }
+            """))
 
         let response = try await client.steerChat(
             sessionID: "abc123",
@@ -218,19 +211,14 @@ final class APIClientAgentControlTests: APIClientTestCase {
     }
 
     func testSubmitGoalBuildsExpectedBodyAndDecodesResponse() async throws {
-        let client = makeClient { request in
-            XCTAssertEqual(request.url?.path, "/api/goal")
-            XCTAssertEqual(request.httpMethod, "POST")
-
-            let body = try apiTestJSONBody(from: request)
+        let client = makeClient(handler: expectRequest(method: "POST", path: "/api/goal", body: { body in
             XCTAssertEqual(body["session_id"] as? String, "abc123")
             XCTAssertEqual(body["args"] as? String, "Ship the release notes")
             XCTAssertEqual(body["workspace"] as? String, "/tmp/workspace")
             XCTAssertEqual(body["model"] as? String, "gpt-5.4")
             XCTAssertEqual(body["model_provider"] as? String, "openai")
             XCTAssertEqual(body["profile"] as? String, "default")
-
-            return apiTestJSONResponse("""
+        }, reply: """
             {
               "ok": true,
               "action": "set",
@@ -256,8 +244,7 @@ final class APIClientAgentControlTests: APIClientTestCase {
                 "message_args": ["one", 2, true]
               }
             }
-            """, for: request)
-        }
+            """))
 
         let response = try await client.submitGoal(
             sessionID: "abc123",
@@ -286,23 +273,16 @@ final class APIClientAgentControlTests: APIClientTestCase {
     }
 
     func testStartBtwBuildsExpectedBodyAndDecodesResponse() async throws {
-        let client = makeClient { request in
-            XCTAssertEqual(request.url?.path, "/api/btw")
-            XCTAssertEqual(request.httpMethod, "POST")
-
-            let data = try XCTUnwrap(apiTestBodyData(from: request))
-            let body = try JSONSerialization.jsonObject(with: data) as? [String: Any]
-            XCTAssertEqual(body?["session_id"] as? String, "abc123")
-            XCTAssertEqual(body?["question"] as? String, "what changed?")
-
-            return apiTestJSONResponse("""
+        let client = makeClient(handler: expectRequest(method: "POST", path: "/api/btw", body: { body in
+            XCTAssertEqual(body["session_id"] as? String, "abc123")
+            XCTAssertEqual(body["question"] as? String, "what changed?")
+        }, reply: """
             {
               "stream_id": "stream-btw",
               "session_id": "ephemeral-1",
               "parent_session_id": "abc123"
             }
-            """, for: request)
-        }
+            """))
 
         let response = try await client.startBtw(sessionID: "abc123", question: "what changed?")
 
@@ -312,23 +292,16 @@ final class APIClientAgentControlTests: APIClientTestCase {
     }
 
     func testStartBackgroundBuildsExpectedBodyAndDecodesResponse() async throws {
-        let client = makeClient { request in
-            XCTAssertEqual(request.url?.path, "/api/background")
-            XCTAssertEqual(request.httpMethod, "POST")
-
-            let data = try XCTUnwrap(apiTestBodyData(from: request))
-            let body = try JSONSerialization.jsonObject(with: data) as? [String: Any]
-            XCTAssertEqual(body?["session_id"] as? String, "abc123")
-            XCTAssertEqual(body?["prompt"] as? String, "audit tests")
-
-            return apiTestJSONResponse("""
+        let client = makeClient(handler: expectRequest(method: "POST", path: "/api/background", body: { body in
+            XCTAssertEqual(body["session_id"] as? String, "abc123")
+            XCTAssertEqual(body["prompt"] as? String, "audit tests")
+        }, reply: """
             {
               "task_id": "task-1",
               "stream_id": "stream-bg",
               "session_id": "background-1"
             }
-            """, for: request)
-        }
+            """))
 
         let response = try await client.startBackground(sessionID: "abc123", prompt: "audit tests")
 

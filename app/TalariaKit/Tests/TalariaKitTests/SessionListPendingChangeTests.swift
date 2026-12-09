@@ -9,14 +9,9 @@ final class SessionListPendingChangeTests: XCTestCase {
     private var lastServer: URL?
     private var lastClient: APIClient?
     private func model(_ handler: @escaping (DeferredMockURLProtocol) -> Void) -> SessionListViewModel {
-        let host = "pending-\(UUID().uuidString).test"
-        DeferredMockURLProtocol.setOnRequest(handler, forHost: host)
-        addTeardownBlock { DeferredMockURLProtocol.setOnRequest(nil, forHost: host) }
-        let config = URLSessionConfiguration.ephemeral
-        config.protocolClasses = [DeferredMockURLProtocol.self]
-        let server = URL(string: "https://\(host)")!
+        let client = deferredClient(handler)
+        let server = client.baseURL
         lastServer = server
-        let client = APIClient(baseURL: server, session: URLSession(configuration: config))
         lastClient = client
         return SessionListViewModel(server: server, client: client)
     }

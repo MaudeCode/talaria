@@ -61,24 +61,14 @@ extension ChatViewModelSendTests {
         let requests = DeferredRequests()
         let host = "tal1080-first.test"
         let startArrived = expectation(description: "first start held")
+        let routes = TestRoutes([
+            "/api/workspaces": .json(#"{"workspaces":[{"path":"/tmp/workspace"},{"path":"/tmp/saved"}]}"#),
+            "/api/profiles": .json(#"{"profiles":[],"active":"original-profile"}"#),
+            "/api/session/update": .json(#"{"session":{"session_id":"session-abc","workspace":"/tmp/saved"}}"#),
+            "/api/upload": .json(#"{"filename":"intent.txt","path":"/tmp/intent.txt","size":4,"mime":"text/plain","is_image":false}"#),
+        ], defaults: .composer)
         DeferredMockURLProtocol.setOnRequest({ request in
-            switch request.request.url?.path {
-            case "/api/workspaces":
-                request.complete(withJSON: #"{"workspaces":[{"path":"/tmp/workspace"},{"path":"/tmp/saved"}]}"#)
-                return
-            case "/api/profiles": request.complete(withJSON: #"{"profiles":[],"active":"original-profile"}"#); return
-            case "/api/models": request.complete(withJSON: #"{"groups":[]}"#); return
-            case "/api/reasoning": request.complete(withJSON: #"{"reasoning_effort":"medium"}"#); return
-            case "/api/commands": request.complete(withJSON: #"{"commands":[]}"#); return
-            case "/api/session/update":
-                request.complete(withJSON: #"{"session":{"session_id":"session-abc","workspace":"/tmp/saved"}}"#)
-                return
-            default: break
-            }
-            if request.request.url?.path == "/api/upload" {
-                request.complete(withJSON: #"{"filename":"intent.txt","path":"/tmp/intent.txt","size":4,"mime":"text/plain","is_image":false}"#)
-                return
-            }
+            if routes.answer(request) { return }
             _ = requests.append(request)
             startArrived.fulfill()
         }, forHost: host)
@@ -239,29 +229,17 @@ extension ChatViewModelSendTests {
 
     func testSkillShortcutWithoutArgsReturnsLocalSkillInfoWithoutStartingChat() async throws {
         var didRequestSkills = false
-        let viewModel = try makeViewModel { request in
-            switch request.url?.path {
-            case "/api/skills":
+        let routes: TestRoutes = [
+            "/api/skills": .reply { request in
                 didRequestSkills = true
-                return apiTestJSONResponse("""
-                {
-                  "skills": [
-                    {
-                      "name": "Spotify",
-                      "category": "media",
-                      "description": "Control Spotify playback."
-                    }
-                  ]
-                }
-                """, for: request)
-            case "/api/chat/start":
+                return apiTestJSONResponse(#"{"skills": [{"name": "Spotify", "category": "media", "description": "Control Spotify playback."}]}"#, for: request)
+            },
+            "/api/chat/start": .reply { request in
                 XCTFail("Skill shortcut without args should not start chat.")
                 throw URLError(.badURL)
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+            },
+        ]
+        let viewModel = try makeViewModel(handler: routes.handle)
 
         let result = await viewModel.executeSkillShortcutCommand(name: "spotify", args: "")
 
@@ -281,35 +259,16 @@ extension ChatViewModelSendTests {
     func testSkillShortcutWithArgsStartsChatMessage() async throws {
         var startedMessage: String?
         let streamClient = SpySSEStreamingClient()
-        let viewModel = try makeViewModel(streamClient: streamClient) { request in
-            switch request.url?.path {
-            case "/api/skills":
-                return apiTestJSONResponse("""
-                {
-                  "skills": [
-                    {
-                      "name": "Spotify",
-                      "category": "media",
-                      "description": "Control Spotify playback."
-                    }
-                  ]
-                }
-                """, for: request)
-            case "/api/chat/start":
+        let routes: TestRoutes = [
+            "/api/skills": .json(#"{"skills": [{"name": "Spotify", "category": "media", "description": "Control Spotify playback."}]}"#),
+            "/api/chat/start": .reply { request in
                 let data = try XCTUnwrap(apiTestBodyData(from: request))
                 let body = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
                 startedMessage = body["message"] as? String
-                return apiTestJSONResponse("""
-                {
-                  "session_id": "session-abc",
-                  "stream_id": "stream-123"
-                }
-                """, for: request)
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+                return apiTestJSONResponse(#"{"session_id": "session-abc", "stream_id": "stream-123"}"#, for: request)
+            },
+        ]
+        let viewModel = try makeViewModel(streamClient: streamClient, handler: routes.handle)
 
         let result = await viewModel.executeSkillShortcutCommand(name: "spotify", args: "check songs")
 
@@ -325,11 +284,8 @@ extension ChatViewModelSendTests {
         var truncateKeepCount: Int?
         var startedMessage: String?
         let streamClient = SpySSEStreamingClient()
-        let viewModel = try makeViewModel(streamClient: streamClient) { request in
-            requestPaths.append(request.url?.path ?? "")
-            switch request.url?.path {
-            case "/api/session":
-                return apiTestJSONResponse("""
+        let routes: TestRoutes = [
+            "/api/session": .json("""
                 {
                   "session": {
                     "session_id": "session-abc",
@@ -343,8 +299,8 @@ extension ChatViewModelSendTests {
                     ]
                   }
                 }
-                """, for: request)
-            case "/api/session/truncate":
+                """),
+            "/api/session/truncate": .reply { request in
                 let body = try XCTUnwrap(apiTestJSONBody(from: request))
                 XCTAssertEqual(body["session_id"] as? String, "session-abc")
                 XCTAssertEqual(body["confirm_deep_truncate"] as? Bool, false)
@@ -362,20 +318,17 @@ extension ChatViewModelSendTests {
                   }
                 }
                 """, for: request)
-            case "/api/chat/start":
+            },
+            "/api/chat/start": .reply { request in
                 let body = try XCTUnwrap(apiTestJSONBody(from: request))
                 XCTAssertEqual(body["session_id"] as? String, "session-abc")
                 startedMessage = body["message"] as? String
-                return apiTestJSONResponse("""
-                {
-                  "session_id": "session-abc",
-                  "stream_id": "stream-edit"
-                }
-                """, for: request)
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
+                return apiTestJSONResponse(#"{"session_id": "session-abc", "stream_id": "stream-edit"}"#, for: request)
+            },
+        ]
+        let viewModel = try makeViewModel(streamClient: streamClient) { request in
+            requestPaths.append(request.url?.path ?? "")
+            return try routes.handle(request)
         }
 
         await viewModel.loadMessages()
@@ -400,26 +353,18 @@ extension ChatViewModelSendTests {
         let returned = try XCTUnwrap(JSONSerialization.jsonObject(with: fixture) as? [String: Any])
         let file = try XCTUnwrap((returned["last_user_attachments"] as? [[String: Any]])?.first)
         var startBody: [String: Any]?
-        let viewModel = try makeViewModel(streamClient: SpySSEStreamingClient()) { request in
-            switch request.url?.path {
-            case "/api/session":
-                return apiTestJSONResponse("""
-                {"session": {"session_id": "session-abc", "confirms_deep_truncate": true, "messages": [
-                  {"role": "user", "content": "Look at this", "timestamp": 1, "message_id": "u-0"}
-                ]}}
-                """, for: request)
-            case "/api/session/truncate":
-                return (HTTPURLResponse(url: try XCTUnwrap(request.url), statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!, fixture)
-            case "/api/file/raw":
-                return apiTestJSONResponse(#"{"error": "not found"}"#, statusCode: 404, for: request)
-            case "/api/chat/start":
+        let routes: TestRoutes = [
+            "/api/session": .json(#"{"session": {"session_id": "session-abc", "confirms_deep_truncate": true, "messages": [{"role": "user", "content": "Look at this", "timestamp": 1, "message_id": "u-0"}]}}"#),
+            "/api/session/truncate": .reply { request in
+                return apiTestJSONResponse(fixture, for: request)
+            },
+            "/api/file/raw": .json(#"{"error": "not found"}"#, status: 404),
+            "/api/chat/start": .reply { request in
                 startBody = try apiTestJSONBody(from: request)
                 return apiTestJSONResponse(#"{"session_id": "session-abc", "stream_id": "stream-edit"}"#, for: request)
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+            },
+        ]
+        let viewModel = try makeViewModel(streamClient: SpySSEStreamingClient(), handler: routes.handle)
 
         await viewModel.loadMessages()
         let context = try XCTUnwrap(viewModel.actionContext(for: viewModel.messages[0], visibleIndex: 0))
@@ -449,10 +394,8 @@ extension ChatViewModelSendTests {
     func testDeepEditWaitsForServerConfirmationThenResendsWithItsToken() async throws {
         var truncateTokens: [String?] = []
         var startedMessage: String?
-        let viewModel = try makeViewModel(streamClient: SpySSEStreamingClient()) { request in
-            switch request.url?.path {
-            case "/api/session":
-                return apiTestJSONResponse("""
+        let routes: TestRoutes = [
+            "/api/session": .json("""
                 {
                   "session": {
                     "session_id": "session-abc",
@@ -465,8 +408,8 @@ extension ChatViewModelSendTests {
                     ]
                   }
                 }
-                """, for: request)
-            case "/api/session/truncate":
+                """),
+            "/api/session/truncate": .reply { request in
                 let body = try XCTUnwrap(apiTestJSONBody(from: request))
                 XCTAssertEqual(body["keep_count"] as? Int, 0)
                 let token = body["confirm_token"] as? String
@@ -476,14 +419,13 @@ extension ChatViewModelSendTests {
                     ? #"{"ok": true, "session": {"session_id": "session-abc", "messages": []}}"#
                     : #"{"ok": false, "confirm_required": true, "discard_user_turns": 2, "discard_messages": 3, "confirm_token": "rows-1"}"#,
                     for: request)
-            case "/api/chat/start":
+            },
+            "/api/chat/start": .reply { request in
                 startedMessage = try XCTUnwrap(apiTestJSONBody(from: request))["message"] as? String
                 return apiTestJSONResponse(#"{"session_id": "session-abc", "stream_id": "stream-edit"}"#, for: request)
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+            },
+        ]
+        let viewModel = try makeViewModel(streamClient: SpySSEStreamingClient(), handler: routes.handle)
 
         await viewModel.loadMessages()
         let context = try XCTUnwrap(viewModel.actionContext(for: viewModel.messages[0], visibleIndex: 0))
@@ -510,10 +452,8 @@ extension ChatViewModelSendTests {
     @MainActor
     func testDeepRegenerateIsHeldUntilConfirmedAndCancelKeepsTranscript() async throws {
         var truncateFlags: [Bool] = []
-        let viewModel = try makeViewModel(streamClient: SpySSEStreamingClient()) { request in
-            switch request.url?.path {
-            case "/api/session":
-                return apiTestJSONResponse("""
+        let routes: TestRoutes = [
+            "/api/session": .json("""
                 {
                   "session": {
                     "session_id": "session-abc",
@@ -528,15 +468,13 @@ extension ChatViewModelSendTests {
                     ]
                   }
                 }
-                """, for: request)
-            case "/api/session/truncate":
+                """),
+            "/api/session/truncate": .reply { request in
                 truncateFlags.append(try XCTUnwrap(apiTestJSONBody(from: request)["confirm_deep_truncate"] as? Bool))
                 return apiTestJSONResponse(#"{"ok": false, "confirm_required": true, "discard_user_turns": 2, "discard_messages": 4, "confirm_token": "rows-1"}"#, for: request)
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+            },
+        ]
+        let viewModel = try makeViewModel(streamClient: SpySSEStreamingClient(), handler: routes.handle)
 
         await viewModel.loadMessages()
         let context = try XCTUnwrap(viewModel.actionContext(for: viewModel.messages[1], visibleIndex: 1))
@@ -555,11 +493,8 @@ extension ChatViewModelSendTests {
     @MainActor
     func testOlderServerEditAsksWithThisDevicesCountBeforeCutting() async throws {
         var requestPaths: [String] = []
-        let viewModel = try makeViewModel(streamClient: SpySSEStreamingClient()) { request in
-            requestPaths.append(request.url?.path ?? "")
-            switch request.url?.path {
-            case "/api/session":
-                return apiTestJSONResponse("""
+        let routes: TestRoutes = [
+            "/api/session": .json("""
                 {
                   "session": {
                     "session_id": "session-abc",
@@ -571,15 +506,13 @@ extension ChatViewModelSendTests {
                     ]
                   }
                 }
-                """, for: request)
-            case "/api/session/truncate":
-                return apiTestJSONResponse(#"{"session": {"session_id": "session-abc", "messages": []}}"#, for: request)
-            case "/api/chat/start":
-                return apiTestJSONResponse(#"{"session_id": "session-abc", "stream_id": "stream-edit"}"#, for: request)
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
+                """),
+            "/api/session/truncate": .json(#"{"session": {"session_id": "session-abc", "messages": []}}"#),
+            "/api/chat/start": .json(#"{"session_id": "session-abc", "stream_id": "stream-edit"}"#),
+        ]
+        let viewModel = try makeViewModel(streamClient: SpySSEStreamingClient()) { request in
+            requestPaths.append(request.url?.path ?? "")
+            return try routes.handle(request)
         }
 
         await viewModel.loadMessages()
@@ -602,10 +535,8 @@ extension ChatViewModelSendTests {
     func testReloadWithoutTheCapabilityAsksOnTheDeviceAgain() async throws {
         var detailLoads = 0
         var requestPaths: [String] = []
-        let viewModel = try makeViewModel(streamClient: SpySSEStreamingClient()) { request in
-            requestPaths.append(request.url?.path ?? "")
-            switch request.url?.path {
-            case "/api/session":
+        let routes: TestRoutes = [
+            "/api/session": .reply { request in
                 detailLoads += 1
                 let capability = detailLoads == 1 ? #""confirms_deep_truncate": true,"# : ""
                 return apiTestJSONResponse("""
@@ -622,10 +553,11 @@ extension ChatViewModelSendTests {
                   }
                 }
                 """, for: request)
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
+            },
+        ]
+        let viewModel = try makeViewModel(streamClient: SpySSEStreamingClient()) { request in
+            requestPaths.append(request.url?.path ?? "")
+            return try routes.handle(request)
         }
 
         await viewModel.loadMessages()
@@ -643,10 +575,8 @@ extension ChatViewModelSendTests {
         var truncateKeepCount: Int?
         var startedMessage: String?
         let streamClient = SpySSEStreamingClient()
-        let viewModel = try makeViewModel(streamClient: streamClient) { request in
-            switch request.url?.path {
-            case "/api/session":
-                return apiTestJSONResponse("""
+        let routes: TestRoutes = [
+            "/api/session": .json("""
                 {
                   "session": {
                     "session_id": "session-abc",
@@ -659,8 +589,8 @@ extension ChatViewModelSendTests {
                     ]
                   }
                 }
-                """, for: request)
-            case "/api/session/truncate":
+                """),
+            "/api/session/truncate": .reply { request in
                 let body = try XCTUnwrap(apiTestJSONBody(from: request))
                 truncateKeepCount = body["keep_count"] as? Int
                 return apiTestJSONResponse("""
@@ -676,20 +606,14 @@ extension ChatViewModelSendTests {
                   }
                 }
                 """, for: request)
-            case "/api/chat/start":
+            },
+            "/api/chat/start": .reply { request in
                 let body = try XCTUnwrap(apiTestJSONBody(from: request))
                 startedMessage = body["message"] as? String
-                return apiTestJSONResponse("""
-                {
-                  "session_id": "session-abc",
-                  "stream_id": "stream-regen"
-                }
-                """, for: request)
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+                return apiTestJSONResponse(#"{"session_id": "session-abc", "stream_id": "stream-regen"}"#, for: request)
+            },
+        ]
+        let viewModel = try makeViewModel(streamClient: streamClient, handler: routes.handle)
 
         await viewModel.loadMessages()
         let context = try XCTUnwrap(viewModel.actionContext(for: viewModel.messages[3], visibleIndex: 3))
@@ -707,29 +631,24 @@ extension ChatViewModelSendTests {
     @MainActor
     func testRegenerateResendsThePromptTheServerNamesForTheCutTurn() async throws {
         var startedMessage: String?
-        let viewModel = try makeViewModel(streamClient: SpySSEStreamingClient()) { request in
-            switch request.url?.path {
-            case "/api/session":
-                return apiTestJSONResponse("""
+        let routes: TestRoutes = [
+            "/api/session": .json("""
                 {"session": {"session_id": "session-abc", "messages": [
                   {"role": "user", "content": "Question", "timestamp": 1, "message_id": "u-0"},
                   {"role": "assistant", "content": "Answer", "timestamp": 2, "message_id": "a-1"}
                 ]}}
-                """, for: request)
-            case "/api/session/truncate":
-                return apiTestJSONResponse("""
+                """),
+            "/api/session/truncate": .json("""
                 {"ok": true, "last_user_text": "Question\\n\\n[Attached files: /tmp/notes.txt]", "session": {"session_id": "session-abc", "messages": [
                   {"role": "user", "content": "Question", "timestamp": 1, "message_id": "u-0"}
                 ]}}
-                """, for: request)
-            case "/api/chat/start":
+                """),
+            "/api/chat/start": .reply { request in
                 startedMessage = try XCTUnwrap(apiTestJSONBody(from: request))["message"] as? String
                 return apiTestJSONResponse(#"{"session_id": "session-abc", "stream_id": "stream-regen"}"#, for: request)
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+            },
+        ]
+        let viewModel = try makeViewModel(streamClient: SpySSEStreamingClient(), handler: routes.handle)
 
         await viewModel.loadMessages()
         let context = try XCTUnwrap(viewModel.actionContext(for: viewModel.messages[1], visibleIndex: 1))
@@ -742,10 +661,8 @@ extension ChatViewModelSendTests {
     /// The list row said nothing about read-only; the loaded detail is authoritative.
     @MainActor
     func testReadOnlySessionRejectsEditAndRegenerateWithoutTruncating() async throws {
-        let viewModel = try makeViewModel { request in
-            switch request.url?.path {
-            case "/api/session":
-                return apiTestJSONResponse("""
+        let routes = TestRoutes([
+            "/api/session": .json("""
                 {
                   "session": {
                     "session_id": "session-abc",
@@ -756,12 +673,12 @@ extension ChatViewModelSendTests {
                     ]
                   }
                 }
-                """, for: request)
-            default:
+                """),
+        ], fallback: .reply { request in
                 XCTFail("Read-only session must not mutate the transcript: \(request.url?.path ?? "nil")")
                 throw URLError(.badURL)
-            }
-        }
+        })
+        let viewModel = try makeViewModel(handler: routes.handle)
 
         XCTAssertFalse(viewModel.isSessionReadOnly)
         await viewModel.loadMessages()
@@ -782,10 +699,7 @@ extension ChatViewModelSendTests {
 
     @MainActor
     func testLoadedDetailRefreshesStaleReadOnlySeedFromTheListRow() async throws {
-        let viewModel = try makeViewModel(sessionSummary: makeSession(readOnly: true)) { request in
-            XCTAssertEqual(request.url?.path, "/api/session")
-            return apiTestJSONResponse(#"{"session": {"session_id": "session-abc", "read_only": false, "messages": []}}"#, for: request)
-        }
+        let viewModel = try makeViewModel(sessionSummary: makeSession(readOnly: true), handler: expectRequest(path: "/api/session", reply: #"{"session": {"session_id": "session-abc", "read_only": false, "messages": []}}"#))
 
         XCTAssertTrue(viewModel.isSessionReadOnly)
         await viewModel.loadMessages()
@@ -830,20 +744,12 @@ extension ChatViewModelSendTests {
     @MainActor
     func testForkFromMessageUsesKeepCountThroughMessageAndHandlesMissingForkID() async throws {
         var branchBodies: [[String: Any]] = []
-        let viewModel = try makeViewModel { request in
-            switch request.url?.path {
-            case "/api/session":
+        let routes: TestRoutes = [
+            "/api/session": .reply { request in
                 let components = URLComponents(url: try XCTUnwrap(request.url), resolvingAgainstBaseURL: false)
                 let query = Dictionary(uniqueKeysWithValues: (components?.queryItems ?? []).map { ($0.name, $0.value ?? "") })
                 if query["session_id"] == "fork-123" {
-                    return apiTestJSONResponse("""
-                    {
-                      "session": {
-                        "session_id": "fork-123",
-                        "title": "Forked thread"
-                      }
-                    }
-                    """, for: request)
+                    return apiTestJSONResponse(#"{"session": {"session_id": "fork-123", "title": "Forked thread"}}"#, for: request)
                 }
 
                 return apiTestJSONResponse("""
@@ -858,27 +764,17 @@ extension ChatViewModelSendTests {
                   }
                 }
                 """, for: request)
-            case "/api/session/branch":
+            },
+            "/api/session/branch": .reply { request in
                 branchBodies.append(try XCTUnwrap(apiTestJSONBody(from: request)))
                 if branchBodies.count == 1 {
-                    return apiTestJSONResponse("""
-                    {
-                      "session_id": "fork-123",
-                      "parent_session_id": "session-abc"
-                    }
-                    """, for: request)
+                    return apiTestJSONResponse(#"{"session_id": "fork-123", "parent_session_id": "session-abc"}"#, for: request)
                 }
 
-                return apiTestJSONResponse("""
-                {
-                  "error": "Could not fork"
-                }
-                """, for: request)
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+                return apiTestJSONResponse(#"{"error": "Could not fork"}"#, for: request)
+            },
+        ]
+        let viewModel = try makeViewModel(handler: routes.handle)
 
         await viewModel.loadMessages()
         let context = try XCTUnwrap(viewModel.actionContext(for: viewModel.messages[1], visibleIndex: 1))
@@ -896,34 +792,17 @@ extension ChatViewModelSendTests {
     @MainActor
     func testUndoSlashCommandCallsServerThenReloadsMessages() async throws {
         var requestPaths: [String] = []
-        let viewModel = try makeViewModel { request in
-            requestPaths.append(request.url?.path ?? "")
-            switch request.url?.path {
-            case "/api/session/undo":
+        let routes: TestRoutes = [
+            "/api/session/undo": .reply { request in
                 let body = try XCTUnwrap(apiTestJSONBody(from: request))
                 XCTAssertEqual(body["session_id"] as? String, "session-abc")
-                return apiTestJSONResponse("""
-                {
-                  "ok": true,
-                  "removed_count": 2,
-                  "changed_files": []
-                }
-                """, for: request)
-            case "/api/session":
-                return apiTestJSONResponse("""
-                {
-                  "session": {
-                    "session_id": "session-abc",
-                    "messages": [
-                      {"role": "user", "content": "Remaining message", "timestamp": 1, "message_id": "u-1"}
-                    ]
-                  }
-                }
-                """, for: request)
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
+                return apiTestJSONResponse(#"{"ok": true, "removed_count": 2, "changed_files": []}"#, for: request)
+            },
+            "/api/session": .json(#"{"session": {"session_id": "session-abc", "messages": [{"role": "user", "content": "Remaining message", "timestamp": 1, "message_id": "u-1"}]}}"#),
+        ]
+        let viewModel = try makeViewModel { request in
+            requestPaths.append(request.url?.path ?? "")
+            return try routes.handle(request)
         }
 
         let result = await viewModel.executeSlashCommand(try XCTUnwrap(SlashCommandCatalog.command(named: "undo")))
@@ -936,17 +815,11 @@ extension ChatViewModelSendTests {
     /// TAL-2071: the files the undone turns changed are on disk still, so the undo result names them.
     @MainActor
     func testUndoSlashCommandNamesTheFilesTheUndoneTurnsChanged() async throws {
-        let viewModel = try makeViewModel { request in
-            switch request.url?.path {
-            case "/api/session/undo":
-                return apiTestJSONResponse(#"{"ok": true, "removed_count": 2, "removed_preview": "Edit", "changed_files": ["notes.txt", "src/a`b.ts"]}"#, for: request)
-            case "/api/session":
-                return apiTestJSONResponse(#"{"session": {"session_id": "session-abc", "messages": []}}"#, for: request)
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+        let routes: TestRoutes = [
+            "/api/session/undo": .json(#"{"ok": true, "removed_count": 2, "removed_preview": "Edit", "changed_files": ["notes.txt", "src/a`b.ts"]}"#),
+            "/api/session": .json(#"{"session": {"session_id": "session-abc", "messages": []}}"#),
+        ]
+        let viewModel = try makeViewModel(handler: routes.handle)
 
         let result = await viewModel.executeSlashCommand(try XCTUnwrap(SlashCommandCatalog.command(named: "undo")))
 
@@ -956,23 +829,14 @@ extension ChatViewModelSendTests {
     @MainActor
     func testUndoSlashCommandIsBlockedWhileStreaming() async throws {
         let streamClient = SpySSEStreamingClient()
-        let viewModel = try makeViewModel(streamClient: streamClient) { request in
-            switch request.url?.path {
-            case "/api/chat/start":
-                return apiTestJSONResponse("""
-                {
-                  "session_id": "session-abc",
-                  "stream_id": "stream-123"
-                }
-                """, for: request)
-            case "/api/session/undo":
+        let routes: TestRoutes = [
+            "/api/chat/start": .json(#"{"session_id": "session-abc", "stream_id": "stream-123"}"#),
+            "/api/session/undo": .reply { request in
                 XCTFail("Undo should not call the server while streaming.")
                 throw URLError(.badURL)
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+            },
+        ]
+        let viewModel = try makeViewModel(streamClient: streamClient, handler: routes.handle)
 
         let didStart = await viewModel.sendMessage("Keep working")
         XCTAssertTrue(didStart)
@@ -988,10 +852,8 @@ extension ChatViewModelSendTests {
         var startedToken: String?
         var startedAttachments: [[String: String]]?
         let streamClient = SpySSEStreamingClient()
-        let viewModel = try makeViewModel(streamClient: streamClient) { request in
-            requestPaths.append(request.url?.path ?? "")
-            switch request.url?.path {
-            case "/api/session/retry":
+        let routes: TestRoutes = [
+            "/api/session/retry": .reply { request in
                 let body = try XCTUnwrap(apiTestJSONBody(from: request))
                 XCTAssertEqual(body["session_id"] as? String, "session-abc")
                 return apiTestJSONResponse("""
@@ -1003,32 +865,19 @@ extension ChatViewModelSendTests {
                   "removed_count": 2
                 }
                 """, for: request)
-            case "/api/session":
-                return apiTestJSONResponse("""
-                {
-                  "session": {
-                    "session_id": "session-abc",
-                    "messages": [
-                      {"role": "user", "content": "Earlier message", "timestamp": 1, "message_id": "u-1"}
-                    ]
-                  }
-                }
-                """, for: request)
-            case "/api/chat/start":
+            },
+            "/api/session": .json(#"{"session": {"session_id": "session-abc", "messages": [{"role": "user", "content": "Earlier message", "timestamp": 1, "message_id": "u-1"}]}}"#),
+            "/api/chat/start": .reply { request in
                 let body = try XCTUnwrap(apiTestJSONBody(from: request))
                 startedMessage = body["message"] as? String
                 startedToken = body["retry_token"] as? String
                 startedAttachments = body["attachments"] as? [[String: String]]
-                return apiTestJSONResponse("""
-                {
-                  "session_id": "session-abc",
-                  "stream_id": "stream-retry"
-                }
-                """, for: request)
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
+                return apiTestJSONResponse(#"{"session_id": "session-abc", "stream_id": "stream-retry"}"#, for: request)
+            },
+        ]
+        let viewModel = try makeViewModel(streamClient: streamClient) { request in
+            requestPaths.append(request.url?.path ?? "")
+            return try routes.handle(request)
         }
 
         let result = await viewModel.executeSlashCommand(try XCTUnwrap(SlashCommandCatalog.command(named: "retry")))
@@ -1047,48 +896,22 @@ extension ChatViewModelSendTests {
     func testRetrySlashCommandHandlesMissingLastUserTextAndMissingStreamID() async throws {
         var retryCount = 0
         var startCount = 0
-        let viewModel = try makeViewModel { request in
-            switch request.url?.path {
-            case "/api/session/retry":
+        let routes: TestRoutes = [
+            "/api/session/retry": .reply { request in
                 retryCount += 1
                 if retryCount == 1 {
-                    return apiTestJSONResponse("""
-                    {
-                      "ok": true,
-                      "removed_count": 2
-                    }
-                    """, for: request)
+                    return apiTestJSONResponse(#"{"ok": true, "removed_count": 2}"#, for: request)
                 }
 
-                return apiTestJSONResponse("""
-                {
-                  "ok": true,
-                  "last_user_text": "Try again",
-                  "removed_count": 2
-                }
-                """, for: request)
-            case "/api/session":
-                return apiTestJSONResponse("""
-                {
-                  "session": {
-                    "session_id": "session-abc",
-                    "messages": []
-                  }
-                }
-                """, for: request)
-            case "/api/chat/start":
+                return apiTestJSONResponse(#"{"ok": true, "last_user_text": "Try again", "removed_count": 2}"#, for: request)
+            },
+            "/api/session": .json(#"{"session": {"session_id": "session-abc", "messages": []}}"#),
+            "/api/chat/start": .reply { request in
                 startCount += 1
-                return apiTestJSONResponse("""
-                {
-                  "session_id": "session-abc",
-                  "error": "No stream"
-                }
-                """, for: request)
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+                return apiTestJSONResponse(#"{"session_id": "session-abc", "error": "No stream"}"#, for: request)
+            },
+        ]
+        let viewModel = try makeViewModel(handler: routes.handle)
 
         let retry = try XCTUnwrap(SlashCommandCatalog.command(named: "retry"))
         let missingTextResult = await viewModel.executeSlashCommand(retry)
@@ -1110,43 +933,20 @@ extension ChatViewModelSendTests {
     func testRetrySlashCommandFallbackLoadDoesNotWaitOnItself() async throws {
         var requestPaths: [String] = []
         var sessionRequestCount = 0
-        let viewModel = try makeViewModel { request in
-            requestPaths.append(request.url?.path ?? "")
-            switch request.url?.path {
-            case "/api/session/retry":
-                return apiTestJSONResponse("""
-                {
-                  "ok": true,
-                  "last_user_text": "Try again",
-                  "removed_count": 2
-                }
-                """, for: request)
-            case "/api/session":
+        let routes: TestRoutes = [
+            "/api/session/retry": .json(#"{"ok": true, "last_user_text": "Try again", "removed_count": 2}"#),
+            "/api/session": .reply { request in
                 sessionRequestCount += 1
                 if sessionRequestCount == 1 {
                     return apiTestJSONResponse("{}", for: request)
                 }
-                return apiTestJSONResponse("""
-                {
-                  "session": {
-                    "session_id": "session-abc",
-                    "messages": [
-                      {"role": "user", "content": "Earlier message", "timestamp": 1, "message_id": "u-1"}
-                    ]
-                  }
-                }
-                """, for: request)
-            case "/api/chat/start":
-                return apiTestJSONResponse("""
-                {
-                  "session_id": "session-abc",
-                  "stream_id": "stream-retry"
-                }
-                """, for: request)
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
+                return apiTestJSONResponse(#"{"session": {"session_id": "session-abc", "messages": [{"role": "user", "content": "Earlier message", "timestamp": 1, "message_id": "u-1"}]}}"#, for: request)
+            },
+            "/api/chat/start": .json(#"{"session_id": "session-abc", "stream_id": "stream-retry"}"#),
+        ]
+        let viewModel = try makeViewModel { request in
+            requestPaths.append(request.url?.path ?? "")
+            return try routes.handle(request)
         }
 
         let result = await viewModel.executeSlashCommand(try XCTUnwrap(SlashCommandCatalog.command(named: "retry")))
@@ -1245,23 +1045,21 @@ extension ChatViewModelSendTests {
     @MainActor
     func testAcceptedSteerRendersActualMessageInsideRunningTurnAndSettlesOnDone() async throws {
         let streamClient = SpySSEStreamingClient()
-        let viewModel = try makeViewModel(streamClient: streamClient) { request in
-            switch request.url?.path {
-            case "/api/chat/start":
+        let routes: TestRoutes = [
+            "/api/chat/start": .reply { request in
                 return apiTestJSONResponse(
                     #"{"session_id":"session-abc","stream_id":"stream-123"}"#,
                     for: request
                 )
-            case "/api/chat/steer":
+            },
+            "/api/chat/steer": .reply { request in
                 return apiTestJSONResponse(
                     #"{"accepted":true,"stream_id":"stream-123"}"#,
                     for: request
                 )
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+            },
+        ]
+        let viewModel = try makeViewModel(streamClient: streamClient, handler: routes.handle)
 
         let didStart = await viewModel.sendMessage("Initial request")
         XCTAssertTrue(didStart)
@@ -1349,14 +1147,10 @@ extension ChatViewModelSendTests {
     @MainActor
     func testSettledSilentBackgroundReplyStaysHidden() async throws {
         let streamClient = SpySSEStreamingClient()
-        let viewModel = try makeViewModel(streamClient: streamClient) { request in
-            switch request.url?.path {
-            case "/api/chat/start":
-                return apiTestJSONResponse(#"{"session_id":"session-abc","stream_id":"stream-bg"}"#, for: request)
-            default:
-                return apiTestJSONResponse(#"{}"#, for: request)
-            }
-        }
+        let routes = TestRoutes([
+            "/api/chat/start": .json(#"{"session_id":"session-abc","stream_id":"stream-bg"}"#),
+        ], fallback: .json("{}"))
+        let viewModel = try makeViewModel(streamClient: streamClient, handler: routes.handle)
         let didStart = await viewModel.sendMessage("Start the job")
         XCTAssertTrue(didStart)
         let settled = try makeSessionDetail(
@@ -1380,25 +1174,23 @@ extension ChatViewModelSendTests {
     func testSteerDuringBackgroundTurnFollowsTheUsersOwnTurn() async throws {
         let streamClient = SpySSEStreamingClient()
         var sessionReads = 0
-        let viewModel = try makeViewModel(streamClient: streamClient) { request in
-            switch request.url?.path {
-            case "/api/chat/start":
-                return apiTestJSONResponse(#"{"session_id":"session-abc","stream_id":"stream-bg"}"#, for: request)
-            case "/api/chat/steer":
+        let routes = TestRoutes([
+            "/api/chat/start": .json(#"{"session_id":"session-abc","stream_id":"stream-bg"}"#),
+            "/api/chat/steer": .reply { request in
                 return apiTestJSONResponse(
                     #"{"accepted":true,"stream_id":"stream-user","started_turn":{"stream_id":"stream-user","session_id":"session-abc","turn_id":"stream-user"}}"#,
                     for: request
                 )
-            case "/api/session":
+            },
+            "/api/session": .reply { request in
                 sessionReads += 1
                 return apiTestJSONResponse(
                     #"{"session":{"session_id":"session-abc","active_stream_id":"stream-user","is_streaming":true,"active_turn_origin":"user","pending_started_at":5,"messages":[{"role":"user","content":"[IMPORTANT: Background process proc_1 completed (exit_code=0).]","message_id":"wake","_turn_id":"stream-bg","_background_update":{"kind":"process","attention":false,"count":1,"summary":"s","lines":[{"kind":"command","status":"completed","label":"make","exit_code":0}]}},{"role":"user","content":"What about my question?","message_id":"mine","_turn_id":"stream-user"}]}}"#,
                     for: request
                 )
-            default:
-                return apiTestJSONResponse(#"{}"#, for: request)
-            }
-        }
+            },
+        ], fallback: .json("{}"))
+        let viewModel = try makeViewModel(streamClient: streamClient, handler: routes.handle)
 
         let didStart = await viewModel.sendMessage("Initial request")
         XCTAssertTrue(didStart)
@@ -1448,25 +1240,22 @@ extension ChatViewModelSendTests {
         }
         """
         let completedSession = try makeSessionDetail(completedSessionJSON)
-        let viewModel = try makeViewModel(streamClient: streamClient) { request in
-            switch request.url?.path {
-            case "/api/chat/start":
+        let routes: TestRoutes = [
+            "/api/chat/start": .reply { request in
                 return apiTestJSONResponse(
                     #"{"session_id":"session-abc","stream_id":"stream-123"}"#,
                     for: request
                 )
-            case "/api/chat/steer":
+            },
+            "/api/chat/steer": .reply { request in
                 return apiTestJSONResponse(
                     #"{"accepted":true,"stream_id":"stream-123"}"#,
                     for: request
                 )
-            case "/api/session":
-                return apiTestJSONResponse("{\"session\":\(completedSessionJSON)}", for: request)
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+            },
+            "/api/session": .json("{\"session\":\(completedSessionJSON)}"),
+        ]
+        let viewModel = try makeViewModel(streamClient: streamClient, handler: routes.handle)
 
         let didStart = await viewModel.sendMessage("Initial request", modelContext: modelContext)
         XCTAssertTrue(didStart)
@@ -1493,17 +1282,11 @@ extension ChatViewModelSendTests {
     @MainActor
     func testCompletionDropsTheLocalHintWhenTheSceneSaysTheTurnTookASteer() async throws {
         let streamClient = SpySSEStreamingClient()
-        let viewModel = try makeViewModel(streamClient: streamClient) { request in
-            switch request.url?.path {
-            case "/api/chat/start":
-                return apiTestJSONResponse(#"{"session_id":"session-abc","stream_id":"stream-123"}"#, for: request)
-            case "/api/chat/steer":
-                return apiTestJSONResponse(#"{"accepted":true,"stream_id":"stream-123"}"#, for: request)
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+        let routes: TestRoutes = [
+            "/api/chat/start": .json(#"{"session_id":"session-abc","stream_id":"stream-123"}"#),
+            "/api/chat/steer": .json(#"{"accepted":true,"stream_id":"stream-123"}"#),
+        ]
+        let viewModel = try makeViewModel(streamClient: streamClient, handler: routes.handle)
         _ = await viewModel.sendMessage("Initial request")
         streamClient.emit(.token("Working. "))
         _ = await viewModel.submitStreamingMessage("Keep this once", behavior: .steer)
@@ -1529,15 +1312,10 @@ extension ChatViewModelSendTests {
     @MainActor
     func testErrorFrameSessionReplacesTheLiveTurnWithTheServerScene() async throws {
         let streamClient = SpySSEStreamingClient()
-        let viewModel = try makeViewModel(streamClient: streamClient) { request in
-            switch request.url?.path {
-            case "/api/chat/start":
-                return apiTestJSONResponse(#"{"session_id":"session-abc","stream_id":"stream-123"}"#, for: request)
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+        let routes: TestRoutes = [
+            "/api/chat/start": .json(#"{"session_id":"session-abc","stream_id":"stream-123"}"#),
+        ]
+        let viewModel = try makeViewModel(streamClient: streamClient, handler: routes.handle)
         _ = await viewModel.sendMessage("Initial request")
         streamClient.emit(.token("Partial work. "))
 
@@ -1567,25 +1345,23 @@ extension ChatViewModelSendTests {
         let streamClient = SpySSEStreamingClient()
         let steerRequests = LockedCounter()
         let releaseSteer = DispatchSemaphore(value: 0)
-        let viewModel = try makeViewModel(streamClient: streamClient) { request in
-            switch request.url?.path {
-            case "/api/chat/start":
+        let routes: TestRoutes = [
+            "/api/chat/start": .reply { request in
                 return apiTestJSONResponse(
                     #"{"session_id":"session-abc","stream_id":"stream-123"}"#,
                     for: request
                 )
-            case "/api/chat/steer":
+            },
+            "/api/chat/steer": .reply { request in
                 _ = steerRequests.increment()
                 releaseSteer.wait()
                 return apiTestJSONResponse(
                     #"{"accepted":true,"stream_id":"stream-123"}"#,
                     for: request
                 )
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+            },
+        ]
+        let viewModel = try makeViewModel(streamClient: streamClient, handler: routes.handle)
 
         let didStart = await viewModel.sendMessage("Initial request")
         XCTAssertTrue(didStart)
@@ -1606,23 +1382,21 @@ extension ChatViewModelSendTests {
     @MainActor
     func testRepeatedComposerSteersStayOrderedAndSettleTogether() async throws {
         let streamClient = SpySSEStreamingClient()
-        let viewModel = try makeViewModel(streamClient: streamClient) { request in
-            switch request.url?.path {
-            case "/api/chat/start":
+        let routes: TestRoutes = [
+            "/api/chat/start": .reply { request in
                 return apiTestJSONResponse(
                     #"{"session_id":"session-abc","stream_id":"stream-123"}"#,
                     for: request
                 )
-            case "/api/chat/steer":
+            },
+            "/api/chat/steer": .reply { request in
                 return apiTestJSONResponse(
                     #"{"accepted":true,"stream_id":"stream-123"}"#,
                     for: request
                 )
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+            },
+        ]
+        let viewModel = try makeViewModel(streamClient: streamClient, handler: routes.handle)
 
         let didStart = await viewModel.sendMessage("Initial request")
         XCTAssertTrue(didStart)
@@ -1667,25 +1441,22 @@ extension ChatViewModelSendTests {
     func testSteerTheServerSendsOnIsNeverQueuedAgain() async throws {
         let streamClient = SpySSEStreamingClient()
         var chatStartCount = 0
-        let viewModel = try makeViewModel(streamClient: streamClient) { request in
-            switch request.url?.path {
-            case "/api/chat/start":
+        let routes = TestRoutes([
+            "/api/chat/start": .reply { request in
                 chatStartCount += 1
                 return apiTestJSONResponse(
-                    """
-                    {"session_id":"session-abc","stream_id":"stream-\(chatStartCount)"}
-                    """,
+                    #"{"session_id":"session-abc","stream_id":"stream-\#(chatStartCount)"}"#,
                     for: request
                 )
-            case "/api/chat/steer":
+            },
+            "/api/chat/steer": .reply { request in
                 return apiTestJSONResponse(
                     #"{"accepted":true,"stream_id":"stream-1"}"#,
                     for: request
                 )
-            default:
-                return apiTestJSONResponse(#"{}"#, for: request)
-            }
-        }
+            },
+        ], fallback: .json("{}"))
+        let viewModel = try makeViewModel(streamClient: streamClient, handler: routes.handle)
 
         let didStart = await viewModel.sendMessage("Initial request")
         XCTAssertTrue(didStart)
@@ -1704,31 +1475,29 @@ extension ChatViewModelSendTests {
     @MainActor
     func testCancellationRemovesUnresolvedSteeringHint() async throws {
         let streamClient = SpySSEStreamingClient()
-        let viewModel = try makeViewModel(streamClient: streamClient) { request in
-            switch request.url?.path {
-            case "/api/chat/start":
+        let routes: TestRoutes = [
+            "/api/chat/start": .reply { request in
                 return apiTestJSONResponse(
                     #"{"session_id":"session-abc","stream_id":"stream-123"}"#,
                     for: request
                 )
-            case "/api/chat/steer":
+            },
+            "/api/chat/steer": .reply { request in
                 return apiTestJSONResponse(
                     #"{"accepted":true,"stream_id":"stream-123"}"#,
                     for: request
                 )
-            case "/api/chat/cancel":
-                return apiTestJSONResponse(#"{"ok":true}"#, for: request)
-            case "/api/session":
+            },
+            "/api/chat/cancel": .json(#"{"ok":true}"#),
+            "/api/session": .reply { request in
                 // The server settled the cancelled turn before answering the cancel.
                 return apiTestJSONResponse(
                     #"{"session":{"session_id":"session-abc","messages":[{"role":"user","content":"Initial request","message_id":"user-1","_turn_id":"stream-123"},{"role":"assistant","content":"","message_id":"assistant-cancelled","_error":true,"_terminal_state":"cancelled","_turn_id":"stream-123","_anchor_activity_scene":{"version":"activity_scene_v1","final_answer":"","terminal_state":"cancelled","activity_rows":[]}}]}}"#,
                     for: request
                 )
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+            },
+        ]
+        let viewModel = try makeViewModel(streamClient: streamClient, handler: routes.handle)
 
         let didStart = await viewModel.sendMessage("Initial request")
         XCTAssertTrue(didStart)
@@ -1838,33 +1607,25 @@ extension ChatViewModelSendTests {
     }
 
     private func makeUnavailableSteerViewModel(streamClient: SpySSEStreamingClient, log: UnavailableSteerLog) throws -> ChatViewModel {
-        try makeViewModel(streamClient: streamClient) { request in
-            switch request.url?.path {
-            case "/api/chat/start":
+        let routes = TestRoutes([
+            "/api/chat/start": .reply { request in
                 log.startedTexts.append(try apiTestJSONBody(from: request)["message"] as? String ?? "")
                 return apiTestJSONResponse(
-                    """
-                    {"session_id":"session-abc","stream_id":"stream-\(log.startedTexts.count)"}
-                    """,
+                    #"{"session_id":"session-abc","stream_id":"stream-\#(log.startedTexts.count)"}"#,
                     for: request
                 )
-            case "/api/chat/steer":
+            },
+            "/api/chat/steer": .reply { request in
                 log.steerIDs.append(try apiTestJSONBody(from: request)["steer_id"] as? String ?? "")
                 log.releaseSteer?.wait()
-                let response = HTTPURLResponse(
-                    url: try XCTUnwrap(request.url),
-                    statusCode: log.steerStatus,
-                    httpVersion: nil,
-                    headerFields: ["Content-Type": "application/json"]
-                )!
-                return (response, Data(log.steerBody.utf8))
-            case "/api/chat/cancel":
+                return apiTestJSONResponse(log.steerBody, statusCode: log.steerStatus, for: request)
+            },
+            "/api/chat/cancel": .reply { request in
                 log.cancelRequests += 1
                 return apiTestJSONResponse(#"{"ok":true}"#, for: request)
-            default:
-                return apiTestJSONResponse(#"{}"#, for: request)
-            }
-        }
+            },
+        ], fallback: .json("{}"))
+        return try makeViewModel(streamClient: streamClient, handler: routes.handle)
     }
 
     private func assertQueuedMessages(_ count: Int, in viewModel: ChatViewModel, line: UInt = #line) async throws {
@@ -1880,19 +1641,20 @@ extension ChatViewModelSendTests {
         final class SteerIDBox: @unchecked Sendable { var value = "" }
         let mine = SteerIDBox()
         let streamClient = SpySSEStreamingClient()
-        let viewModel = try makeViewModel(streamClient: streamClient) { request in
-            switch request.url?.path {
-            case "/api/chat/start":
+        let routes: TestRoutes = [
+            "/api/chat/start": .reply { request in
                 return apiTestJSONResponse(
                     #"{"session_id":"session-abc","stream_id":"stream-123"}"#,
                     for: request
                 )
-            case "/api/chat/steer":
+            },
+            "/api/chat/steer": .reply { request in
                 return apiTestJSONResponse(
                     #"{"accepted":true,"stream_id":"stream-123"}"#,
                     for: request
                 )
-            case "/api/session":
+            },
+            "/api/session": .reply { request in
                 // TAL-426: the server lists the run's pending steers, this device's and one sent from Web.
                 return apiTestJSONResponse(
                     """
@@ -1914,11 +1676,9 @@ extension ChatViewModelSendTests {
                     """,
                     for: request
                 )
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+            },
+        ]
+        let viewModel = try makeViewModel(streamClient: streamClient, handler: routes.handle)
 
         let didStart = await viewModel.sendMessage("Initial request")
         XCTAssertTrue(didStart)
@@ -1943,19 +1703,20 @@ extension ChatViewModelSendTests {
         final class SteerIDBox: @unchecked Sendable { var value = "" }
         let steerID = SteerIDBox()
         let streamClient = SpySSEStreamingClient()
-        let viewModel = try makeViewModel(streamClient: streamClient) { request in
-            switch request.url?.path {
-            case "/api/chat/start":
+        let routes: TestRoutes = [
+            "/api/chat/start": .reply { request in
                 return apiTestJSONResponse(
                     #"{"session_id":"session-abc","stream_id":"stream-123"}"#,
                     for: request
                 )
-            case "/api/chat/steer":
+            },
+            "/api/chat/steer": .reply { request in
                 return apiTestJSONResponse(
                     #"{"accepted":true,"stream_id":"stream-123"}"#,
                     for: request
                 )
-            case "/api/session":
+            },
+            "/api/session": .reply { request in
                 // Mid-turn: the server saved the steer as it entered the stream, as a hidden row.
                 return apiTestJSONResponse(
                     """
@@ -1973,11 +1734,9 @@ extension ChatViewModelSendTests {
                     """,
                     for: request
                 )
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+            },
+        ]
+        let viewModel = try makeViewModel(streamClient: streamClient, handler: routes.handle)
 
         let didStart = await viewModel.sendMessage("Initial request")
         XCTAssertTrue(didStart)
@@ -2009,9 +1768,8 @@ extension ChatViewModelSendTests {
         // attempt 7 is a safety escape hatch: it guarantees even a buggy retry loop terminates
         // (a successful send clears activeStreamID's nil guard / empties the queue), so the test
         // can never hang regardless of whether the loop exists.
-        let viewModel = try makeViewModel(streamClient: streamClient) { request in
-            switch request.url?.path {
-            case "/api/chat/start":
+        let routes: TestRoutes = [
+            "/api/chat/start": .reply { request in
                 startChatAttempts += 1
                 if startChatAttempts == 1 || startChatAttempts >= 7 {
                     return apiTestJSONResponse(
@@ -2023,11 +1781,9 @@ extension ChatViewModelSendTests {
                     #"{"session_id": "session-abc", "error": "server unreachable"}"#,
                     for: request
                 )
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+            },
+        ]
+        let viewModel = try makeViewModel(streamClient: streamClient, handler: routes.handle)
 
         // 1. Establish a live stream so the queued message has something to wait behind.
         let didStart = await viewModel.sendMessage("first message")
@@ -2074,34 +1830,21 @@ extension ChatViewModelSendTests {
         let streamClient = SpySSEStreamingClient()
         let attachmentStore = RecordingSendDraftAttachmentStore()
         var chatStartCount = 0
-        let viewModel = try makeViewModel(
-            streamClient: streamClient,
-            draftAttachmentStore: attachmentStore
-        ) { request in
-            switch request.url?.path {
-            case "/api/upload":
-                return apiTestJSONResponse("""
-                {
-                  "filename": "notes.txt",
-                  "path": "/tmp/workspace/notes.txt",
-                  "size": 5,
-                  "mime": "text/plain",
-                  "is_image": false
-                }
-                """, for: request)
-            case "/api/chat/start":
+        let routes: TestRoutes = [
+            "/api/upload": .json(#"{"filename": "notes.txt", "path": "/tmp/workspace/notes.txt", "size": 5, "mime": "text/plain", "is_image": false}"#),
+            "/api/chat/start": .reply { request in
                 chatStartCount += 1
                 return apiTestJSONResponse(
-                    """
-                    {"session_id":"session-abc","stream_id":"stream-\(chatStartCount)"}
-                    """,
+                    #"{"session_id":"session-abc","stream_id":"stream-\#(chatStartCount)"}"#,
                     for: request
                 )
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+            },
+        ]
+        let viewModel = try makeViewModel(
+            streamClient: streamClient,
+            draftAttachmentStore: attachmentStore,
+            handler: routes.handle
+        )
 
         let didStartFirstMessage = await viewModel.sendMessage("first message")
         XCTAssertTrue(didStartFirstMessage)
@@ -2130,27 +1873,23 @@ extension ChatViewModelSendTests {
         defer { transcribeGate.signal() }
         var chatStartCount = 0
 
-        let viewModel = try makeViewModel(streamClient: streamClient) { request in
-            switch request.url?.path {
-            case "/api/chat/start":
+        let routes: TestRoutes = [
+            "/api/chat/start": .reply { request in
                 chatStartCount += 1
                 return apiTestJSONResponse(
-                    """
-                    {"session_id":"session-abc","stream_id":"stream-\(chatStartCount)"}
-                    """,
+                    #"{"session_id":"session-abc","stream_id":"stream-\#(chatStartCount)"}"#,
                     for: request
                 )
-            case "/api/transcribe":
+            },
+            "/api/transcribe": .reply { request in
                 transcribeGate.wait()
                 return apiTestJSONResponse(
                     #"{"ok": false, "error": "transcription unavailable"}"#,
                     for: request
                 )
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+            },
+        ]
+        let viewModel = try makeViewModel(streamClient: streamClient, handler: routes.handle)
 
         let didStart = await viewModel.sendMessage("first message")
         XCTAssertTrue(didStart)
@@ -2206,9 +1945,8 @@ extension ChatViewModelSendTests {
         }
         var chatStartCount = 0
 
-        let viewModel = try makeViewModel(streamClient: streamClient) { request in
-            switch request.url?.path {
-            case "/api/chat/start":
+        let routes: TestRoutes = [
+            "/api/chat/start": .reply { request in
                 chatStartCount += 1
                 switch chatStartCount {
                 case 1:
@@ -2219,18 +1957,14 @@ extension ChatViewModelSendTests {
                     drainedStartGate.wait()
                     return apiTestJSONResponse(#"{"session_id":"session-abc","stream_id":"stream-3"}"#, for: request)
                 }
-            case "/api/transcribe":
+            },
+            "/api/transcribe": .reply { request in
                 transcribeGate.wait()
                 return apiTestJSONResponse(#"{"ok": true, "transcript": "voice words"}"#, for: request)
-            case "/api/upload":
-                return apiTestJSONResponse("""
-                {"filename":"voice-note.m4a","path":"/tmp/workspace/voice-note.m4a","size":14,"mime":"audio/m4a","is_image":false}
-                """, for: request)
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+            },
+            "/api/upload": .json(#"{"filename":"voice-note.m4a","path":"/tmp/workspace/voice-note.m4a","size":14,"mime":"audio/m4a","is_image":false}"#),
+        ]
+        let viewModel = try makeViewModel(streamClient: streamClient, handler: routes.handle)
 
         let didStart = await viewModel.sendMessage("first message")
         XCTAssertTrue(didStart)
@@ -2262,19 +1996,16 @@ extension ChatViewModelSendTests {
     func testFailedQueuedSendPublishesItsAPIErrorAndStaysQueued() async throws {
         let streamClient = SpySSEStreamingClient()
         var chatStartCount = 0
-        let viewModel = try makeViewModel(streamClient: streamClient) { request in
-            switch request.url?.path {
-            case "/api/chat/start":
+        let routes: TestRoutes = [
+            "/api/chat/start": .reply { request in
                 chatStartCount += 1
                 if chatStartCount == 1 {
                     return apiTestJSONResponse(#"{"session_id":"session-abc","stream_id":"stream-1"}"#, for: request)
                 }
                 return apiTestJSONResponse(#"{"error":"expired"}"#, statusCode: 401, for: request)
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+            },
+        ]
+        let viewModel = try makeViewModel(streamClient: streamClient, handler: routes.handle)
 
         let didStart = await viewModel.sendMessage("first message")
         XCTAssertTrue(didStart)

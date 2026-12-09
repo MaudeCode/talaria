@@ -11,9 +11,7 @@ final class ProvidersViewModelTests: APIClientTestCase {
     private func makeScopedClient(
         handler: @escaping (URLRequest) throws -> (HTTPURLResponse, Data)
     ) -> APIClient {
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [MockURLProtocol.self]
-        configuration.httpAdditionalHeaders = [MockURLProtocol.scopeHeader: MockURLProtocol.register(handler)]
+        let configuration = URLSessionConfiguration.mocked(handler)
         return APIClient(baseURL: Self.serverURL, session: URLSession(configuration: configuration))
     }
 
@@ -74,9 +72,7 @@ final class ProvidersViewModelTests: APIClientTestCase {
 
     @MainActor
     func testLoadQuotasKeepsDuplicateProviderAccountsDistinct() async throws {
-        let client = makeClient { request in
-            XCTAssertEqual(request.url?.path, "/api/provider/quotas")
-            return apiTestJSONResponse("""
+        let client = makeClient(handler: expectRequest(path: "/api/provider/quotas", reply: """
             {
               "version": 1,
               "scope_id": "qscope_widget",
@@ -111,8 +107,7 @@ final class ProvidersViewModelTests: APIClientTestCase {
                 }
               ]
             }
-            """, for: request)
-        }
+            """))
         let model = ProvidersViewModel(server: Self.serverURL, client: client)
 
         await model.loadQuotas()
@@ -293,10 +288,7 @@ final class ProvidersViewModelTests: APIClientTestCase {
     func testFailedQuotaLoadShowsTheServerError() async {
         let body = #"{"error":"Could not load quotas"}"#
         for status in [404, 500] {
-            let client = makeScopedClient { request in
-                XCTAssertEqual(request.url?.path, "/api/provider/quotas")
-                return apiTestJSONResponse(body, statusCode: status, for: request)
-            }
+            let client = makeScopedClient(handler: expectRequest(path: "/api/provider/quotas", status: status, reply: body))
             let model = ProvidersViewModel(server: Self.serverURL, client: client)
 
             await model.loadQuotas(refresh: true)
@@ -824,9 +816,7 @@ final class ProvidersViewModelTests: APIClientTestCase {
 
     @MainActor
     func testLoadPopulatesProvidersPreservingServerOrder() async throws {
-        let client = makeClient { request in
-            XCTAssertEqual(request.url?.path, "/api/providers")
-            return apiTestJSONResponse("""
+        let client = makeClient(handler: expectRequest(path: "/api/providers", reply: """
             {
               "active_provider": "openai-codex",
               "providers": [
@@ -835,8 +825,7 @@ final class ProvidersViewModelTests: APIClientTestCase {
                 { "id": "custom:glmcode", "display_name": "glmcode", "has_key": true }
               ]
             }
-            """, for: request)
-        }
+            """))
         let model = ProvidersViewModel(server: Self.serverURL, client: client)
 
         await model.load()
@@ -1055,8 +1044,7 @@ final class ProvidersViewModelTests: APIClientTestCase {
         let client = makeClient { request in
             XCTAssertEqual(request.url?.path, "/api/providers")
             if fails {
-                let response = HTTPURLResponse(url: request.url!, statusCode: 500, httpVersion: nil, headerFields: nil)!
-                return (response, Data(#"{"error":"Fixture read failure"}"#.utf8))
+                return apiTestJSONResponse(#"{"error":"Fixture read failure"}"#, statusCode: 500, for: request)
             }
             return apiTestJSONResponse(#"{"providers":[{"id":"fixture-provider","name":"Fixture Provider"}]}"#, for: request)
         }
@@ -1077,13 +1065,10 @@ final class ProvidersViewModelTests: APIClientTestCase {
     /// this server." (formerly `AgentPanelEmptyStateUITests`, TAL-402).
     @MainActor
     func testNoQuotaSourcesShowTheEmptyState() async {
-        let client = makeClient { request in
-            XCTAssertEqual(request.url?.path, "/api/provider/quotas")
-            return apiTestJSONResponse("""
+        let client = makeClient(handler: expectRequest(path: "/api/provider/quotas", reply: """
             {"version":1,"scope_id":"ui-fixture-scope","profile_id":"ui-fixture-profile",\
             "active_provider":"fixture-provider","sources":[]}
-            """, for: request)
-        }
+            """))
         let model = ProvidersViewModel(server: Self.serverURL, client: client)
 
         await model.loadQuotas()

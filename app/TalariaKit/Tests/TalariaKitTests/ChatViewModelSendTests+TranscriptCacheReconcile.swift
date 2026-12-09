@@ -102,15 +102,12 @@ extension ChatViewModelSendTests {
     func testReloadPreservesCachedOptimisticUserMessageWhenServerTemporarilyOmitsIt() async throws {
         let context = try makeContext()
         let streamClient = SpySSEStreamingClient()
-        let sendingViewModel = try makeViewModel(streamClient: streamClient) { request in
-            XCTAssertEqual(request.url?.path, "/api/chat/start")
-            return apiTestJSONResponse("""
+        let sendingViewModel = try makeViewModel(streamClient: streamClient, handler: expectRequest(path: "/api/chat/start", reply: """
             {
               "session_id": "session-abc",
               "stream_id": "stream-123"
             }
-            """, for: request)
-        }
+            """))
 
         let didStart = await sendingViewModel.sendMessage("Keep working", modelContext: context)
 
@@ -125,9 +122,7 @@ extension ChatViewModelSendTests {
             ["Keep working"]
         )
 
-        let reopenedViewModel = try makeViewModel { request in
-            XCTAssertEqual(request.url?.path, "/api/session")
-            return apiTestJSONResponse("""
+        let reopenedViewModel = try makeViewModel(handler: expectRequest(path: "/api/session", reply: """
             {
               "session": {
                 "session_id": "session-abc",
@@ -142,8 +137,7 @@ extension ChatViewModelSendTests {
                 ]
               }
             }
-            """, for: request)
-        }
+            """))
 
         await reopenedViewModel.loadMessages(modelContext: context)
 
@@ -191,16 +185,9 @@ extension ChatViewModelSendTests {
             in: context
         )
 
-        let viewModel = try makeViewModel(streamClient: streamClient) { request in
-            switch request.url?.path {
-            case "/api/chat/start":
-                return apiTestJSONResponse("""
-                {
-                  "session_id": "session-abc",
-                  "stream_id": "stream-123"
-                }
-                """, for: request)
-            case "/api/session":
+        let routes: TestRoutes = [
+            "/api/chat/start": .json(#"{"session_id": "session-abc", "stream_id": "stream-123"}"#),
+            "/api/session": .reply { request in
                 let response = HTTPURLResponse(
                     url: try XCTUnwrap(request.url),
                     statusCode: 502,
@@ -208,11 +195,9 @@ extension ChatViewModelSendTests {
                     headerFields: ["Content-Type": "text/html"]
                 )
                 return (try XCTUnwrap(response), Data("bad gateway".utf8))
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+            },
+        ]
+        let viewModel = try makeViewModel(streamClient: streamClient, handler: routes.handle)
 
         let didStart = await viewModel.sendMessage("In-flight request")
         streamClient.emit(.token("Partial response"))
@@ -307,16 +292,7 @@ extension ChatViewModelSendTests {
             sessionID: "session-abc",
             in: context
         )
-        let viewModel = try makeViewModel { request in
-            XCTAssertEqual(request.url?.path, "/api/session")
-            let response = HTTPURLResponse(
-                url: try XCTUnwrap(request.url),
-                statusCode: 500,
-                httpVersion: nil,
-                headerFields: ["Content-Type": "application/json"]
-            )
-            return (try XCTUnwrap(response), Data(#"{"error":"boom"}"#.utf8))
-        }
+        let viewModel = try makeViewModel(handler: expectRequest(path: "/api/session", status: 500, reply: #"{"error":"boom"}"#))
 
         await viewModel.loadMessages(modelContext: context)
 
@@ -338,9 +314,7 @@ extension ChatViewModelSendTests {
             sessionID: "session-abc",
             in: context
         )
-        let viewModel = try makeViewModel { request in
-            XCTAssertEqual(request.url?.path, "/api/session")
-            return apiTestJSONResponse("""
+        let viewModel = try makeViewModel(handler: expectRequest(path: "/api/session", reply: """
             {
               "session": {
                 "session_id": "session-abc",
@@ -361,8 +335,7 @@ extension ChatViewModelSendTests {
                 ]
               }
             }
-            """, for: request)
-        }
+            """))
 
         await viewModel.loadMessages(modelContext: context)
 
@@ -478,16 +451,7 @@ extension ChatViewModelSendTests {
     func testUnknownRunStateSyncsUntilTheFirstLoadAnswersAndFailureKeepsTheTranscript() async throws {
         let context = try makeContext()
         try cacheQuestionAndAnswer(in: context)
-        let viewModel = try makeViewModel { request in
-            XCTAssertEqual(request.url?.path, "/api/session")
-            let response = HTTPURLResponse(
-                url: try XCTUnwrap(request.url),
-                statusCode: 500,
-                httpVersion: nil,
-                headerFields: ["Content-Type": "application/json"]
-            )
-            return (try XCTUnwrap(response), Data(#"{"error":"boom"}"#.utf8))
-        }
+        let viewModel = try makeViewModel(handler: expectRequest(path: "/api/session", status: 500, reply: #"{"error":"boom"}"#))
 
         viewModel.prepareInitialMessageLoad(modelContext: context)
         XCTAssertTrue(viewModel.isSyncingTranscript)
@@ -512,17 +476,14 @@ extension ChatViewModelSendTests {
         let idleRow = try decoder.decode(SessionSummary.self, from: Data(#"""
         {"session_id":"session-abc","title":"Planning","is_streaming":false}
         """#.utf8))
-        let viewModel = try makeViewModel(sessionSummary: idleRow) { request in
-            XCTAssertEqual(request.url?.path, "/api/session")
-            return apiTestJSONResponse("""
+        let viewModel = try makeViewModel(sessionSummary: idleRow, handler: expectRequest(path: "/api/session", reply: """
             {"session": {"session_id": "session-abc", "title": "Planning", "active_stream_id": "stream-other-client",
               "messages": [
                 {"role": "user", "content": "Cached question", "timestamp": 1770000001, "message_id": "cached-user"},
                 {"role": "assistant", "content": "Cached answer", "timestamp": 1770000002, "message_id": "cached-assistant"},
                 {"role": "user", "content": "Started elsewhere", "timestamp": 1770000100, "message_id": "user-2"}
               ]}}
-            """, for: request)
-        }
+            """))
 
         viewModel.prepareInitialMessageLoad(modelContext: context)
         XCTAssertFalse(viewModel.showsRunStateCheck)
@@ -639,9 +600,7 @@ extension ChatViewModelSendTests {
             in: context
         )
 
-        let viewModel = try makeViewModel { request in
-            XCTAssertEqual(request.url?.path, "/api/session")
-            return apiTestJSONResponse("""
+        let viewModel = try makeViewModel(handler: expectRequest(path: "/api/session", reply: """
             {
               "session": {
                 "session_id": "session-abc",
@@ -662,8 +621,7 @@ extension ChatViewModelSendTests {
                 ]
               }
             }
-            """, for: request)
-        }
+            """))
 
         XCTAssertEqual(viewModel.cacheFirstReconcileScrollToken, 0)
         await viewModel.loadMessages(modelContext: context)
@@ -676,9 +634,7 @@ extension ChatViewModelSendTests {
     @MainActor
     func testColdOpenWithoutCacheDoesNotBumpReconcileScrollToken() async throws {
         let context = try makeContext()
-        let viewModel = try makeViewModel { request in
-            XCTAssertEqual(request.url?.path, "/api/session")
-            return apiTestJSONResponse("""
+        let viewModel = try makeViewModel(handler: expectRequest(path: "/api/session", reply: """
             {
               "session": {
                 "session_id": "session-abc",
@@ -693,8 +649,7 @@ extension ChatViewModelSendTests {
                 ]
               }
             }
-            """, for: request)
-        }
+            """))
 
         await viewModel.loadMessages(modelContext: context)
 
@@ -718,30 +673,15 @@ extension ChatViewModelSendTests {
 
         let sessionRequestStarted = expectation(description: "session request started")
         let releaseSessionResponse = DispatchSemaphore(value: 0)
-        let viewModel = try makeViewModel { request in
-            switch request.url?.path {
-            case "/api/session":
+        let routes: TestRoutes = [
+            "/api/session": .reply { request in
                 sessionRequestStarted.fulfill()
                 XCTAssertEqual(releaseSessionResponse.wait(timeout: .now() + .seconds(5)), .success)
-                let response = HTTPURLResponse(
-                    url: try XCTUnwrap(request.url),
-                    statusCode: 500,
-                    httpVersion: nil,
-                    headerFields: ["Content-Type": "application/json"]
-                )
-                return (try XCTUnwrap(response), Data(#"{"error":"boom"}"#.utf8))
-            case "/api/chat/start":
-                return apiTestJSONResponse("""
-                {
-                  "session_id": "session-abc",
-                  "stream_id": "stream-123"
-                }
-                """, for: request)
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+                return apiTestJSONResponse(#"{"error":"boom"}"#, statusCode: 500, for: request)
+            },
+            "/api/chat/start": .json(#"{"session_id": "session-abc", "stream_id": "stream-123"}"#),
+        ]
+        let viewModel = try makeViewModel(handler: routes.handle)
 
         let loadTask = Task { @MainActor in
             await viewModel.loadMessages(modelContext: context)
@@ -1616,9 +1556,7 @@ extension ChatViewModelSendTests {
             in: context
         )
 
-        let reopenedViewModel = try makeViewModel { request in
-            XCTAssertEqual(request.url?.path, "/api/session")
-            return apiTestJSONResponse("""
+        let reopenedViewModel = try makeViewModel(handler: expectRequest(path: "/api/session", reply: """
             {
               "session": {
                 "session_id": "session-abc",
@@ -1639,8 +1577,7 @@ extension ChatViewModelSendTests {
                 ]
               }
             }
-            """, for: request)
-        }
+            """))
 
         await reopenedViewModel.loadMessages(modelContext: context)
 

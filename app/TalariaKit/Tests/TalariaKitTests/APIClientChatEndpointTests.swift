@@ -3,25 +3,18 @@ import XCTest
 
 final class APIClientChatEndpointTests: APIClientTestCase {
     func testStartChatBuildsExpectedBodyAndDecodesResponse() async throws {
-        let client = makeClient { request in
-            XCTAssertEqual(request.url?.path, "/api/chat/start")
-            XCTAssertEqual(request.httpMethod, "POST")
-
-            let data = try XCTUnwrap(apiTestBodyData(from: request))
-            let body = try JSONSerialization.jsonObject(with: data) as? [String: Any]
-            XCTAssertEqual(body?["session_id"] as? String, "session-abc")
-            XCTAssertEqual(body?["message"] as? String, "Please try again")
-            XCTAssertEqual(body?["workspace"] as? String, "/tmp/workspace")
-            XCTAssertEqual(body?["model"] as? String, "gpt-5.4")
-
-            return apiTestJSONResponse("""
+        let client = makeClient(handler: expectRequest(method: "POST", path: "/api/chat/start", body: { body in
+            XCTAssertEqual(body["session_id"] as? String, "session-abc")
+            XCTAssertEqual(body["message"] as? String, "Please try again")
+            XCTAssertEqual(body["workspace"] as? String, "/tmp/workspace")
+            XCTAssertEqual(body["model"] as? String, "gpt-5.4")
+        }, reply: """
             {
               "stream_id": "stream-123",
               "session_id": "session-abc",
               "pending_started_at": 1700000000.25
             }
-            """, for: request)
-        }
+            """))
 
         let response = try await client.startChat(
             sessionID: "session-abc",
@@ -96,11 +89,7 @@ final class APIClientChatEndpointTests: APIClientTestCase {
     }
 
     func testStartChatIncludesProviderAndProfileContext() async throws {
-        let client = makeClient { request in
-            XCTAssertEqual(request.url?.path, "/api/chat/start")
-            XCTAssertEqual(request.httpMethod, "POST")
-
-            let body = try XCTUnwrap(apiTestJSONBody(from: request))
+        let client = makeClient(handler: expectRequest(method: "POST", path: "/api/chat/start", body: { body in
             XCTAssertEqual(body["session_id"] as? String, "session-openrouter")
             XCTAssertEqual(body["message"] as? String, "Use the selected profile model")
             XCTAssertEqual(body["workspace"] as? String, "/tmp/workspace")
@@ -109,14 +98,12 @@ final class APIClientChatEndpointTests: APIClientTestCase {
             XCTAssertEqual(body["profile"] as? String, "work")
             XCTAssertNil(body["modelProvider"])
             XCTAssertNil(body["explicit_model_pick"])
-
-            return apiTestJSONResponse("""
+        }, reply: """
             {
               "stream_id": "stream-openrouter",
               "session_id": "session-openrouter"
             }
-            """, for: request)
-        }
+            """))
 
         let response = try await client.startChat(
             sessionID: "session-openrouter",
