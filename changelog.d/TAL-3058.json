@@ -1,0 +1,10 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Closing the sidebar beside a chat's companion page changes the chat's width once, instead of re-wrapping it at an in-between width first.",
+      "highlight": false,
+      "components": ["app"]
+    }
+  ]
+}

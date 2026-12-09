@@ -63,10 +63,13 @@ final class FeedbackVideoEncoderTests: XCTestCase {
     }
 }
 
-/// A synthetic camera clip: moving H.264 frames, a silent AAC track and a QuickTime location, all test-owned.
+/// A synthetic camera clip: moving H.264 frames, a silent AAC track and a QuickTime location, all test-owned. It runs at
+/// 5 fps: the encoder reads a track's size and duration, not its frame rate, and 60 HD frames through the simulator's
+/// shared encoder stalled the writer on a loaded runner.
 enum SyntheticClip {
     @MainActor
-    static func write(to url: URL, width: Int, height: Int, seconds: Int, fps: Int32 = 30) async throws {
+    static func write(to url: URL, width: Int, height: Int, seconds: Int) async throws {
+        let fps: Int32 = 5
         let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
         let location = AVMutableMetadataItem()
         location.identifier = .quickTimeMetadataLocationISO6709
@@ -94,7 +97,7 @@ enum SyntheticClip {
 
         for frame in 0..<(Int(fps) * seconds) {
             try await pollUntil { video.isReadyForMoreMediaData }
-            let pool = try XCTUnwrap(adaptor.pixelBufferPool)
+            let pool = try XCTUnwrap(adaptor.pixelBufferPool, "The writer stopped: \(String(describing: writer.error))")
             var buffer: CVPixelBuffer?
             CVPixelBufferPoolCreatePixelBuffer(nil, pool, &buffer)
             let pixels = try XCTUnwrap(buffer)
