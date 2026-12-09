@@ -544,14 +544,10 @@ final class DuoFoldHostedTests: XCTestCase {
         settle(0.5)
         let scroll = try transcriptScrollView(in: window)
         let coordinator = try XCTUnwrap(window.firstView(ofType: ChatScrollObserver.ObserverView.self)?.coordinator)
-        coordinator.scrollPositionController?.userDidBeginDragging()
-        coordinator.onFollowEvent(.userScrollBegin)
-        scroll.contentOffset.y = max(0, scroll.contentSize.height / 2)
-        _ = await awaitCondition { coordinator.scrollPositionController?.isRealizingRows == false }
+        let reading = try await dragTranscript(scroll, coordinator: coordinator, in: window, to: max(0, scroll.contentSize.height / 2))
         // The finger is still down: the drag's frames report it, and no `.userScrollEnd` comes before the Duo closes.
         // A raw offset is not a drag to UIKit, so the frame is sent as the observer sends one.
         coordinator.onFollowEvent(.contentScrolled(isAtBottom: false, isUserScrolling: true))
-        let reading = try XCTUnwrap(readingRow(in: window), "No row at the top of the transcript")
 
         fold(folding, closed: true)
         let kept = await awaitCondition { self.readingRow(in: window) == reading }
@@ -572,12 +568,9 @@ final class DuoFoldHostedTests: XCTestCase {
         let scroll = try transcriptScrollView(in: window)
         let coordinator = try XCTUnwrap(window.firstView(ofType: ChatScrollObserver.ObserverView.self)?.coordinator)
         _ = await awaitCondition { coordinator.scrollPositionController?.isNavigating == false }
-        coordinator.scrollPositionController?.userDidBeginDragging()
-        coordinator.onFollowEvent(.userScrollBegin)
-        scroll.contentOffset.y += scroll.bounds.height / 2
-        _ = await awaitCondition { coordinator.scrollPositionController?.isRealizingRows == false }
+        let reading = try await dragTranscript(scroll, coordinator: coordinator, in: window,
+                                               to: scroll.contentOffset.y + scroll.bounds.height / 2)
         coordinator.onFollowEvent(.userScrollEnd(isAtBottom: false))
-        let reading = try XCTUnwrap(readingRow(in: window), "No row at the top of the transcript")
 
         fold(folding, closed: true)
         let kept = await awaitCondition { self.readingRow(in: window) == reading }
@@ -752,13 +745,31 @@ extension XCTestCase {
         }
         let scroll = try XCTUnwrap(mounted, "The transcript's native scroll handler did not attach")
         let coordinator = try XCTUnwrap(window.firstView(ofType: ChatScrollObserver.ObserverView.self)?.coordinator)
+        let reading = try await dragTranscript(scroll, coordinator: coordinator, in: window, to: max(0, scroll.contentSize.height / 2))
+        coordinator.onFollowEvent(.userScrollEnd(isAtBottom: false))
+        return reading
+    }
+
+    /// A reader's finger moves the transcript to `offsetY` in one drag frame; returns the row at the top once the rows
+    /// the new offset shows are built and measured, as they are during a drag. Until a display update lays those rows
+    /// out, the reading row still comes from the rows the old offset showed and row realization can be idle, so the
+    /// wait counts display updates until the reading row holds across one with realization idle.
+    @MainActor
+    func dragTranscript(_ scroll: UIScrollView, coordinator: ChatScrollObserver.Coordinator, in window: UIWindow,
+                        to offsetY: CGFloat) async throws -> String {
+        let scene = try XCTUnwrap(window.windowScene)
         coordinator.scrollPositionController?.userDidBeginDragging()
         coordinator.onFollowEvent(.userScrollBegin)
-        scroll.contentOffset.y = max(0, scroll.contentSize.height / 2)
-        // The rows around the reader are built and measured before the finger lifts, as during a drag.
-        _ = await awaitCondition { coordinator.scrollPositionController?.isRealizingRows == false }
-        coordinator.onFollowEvent(.userScrollEnd(isAtBottom: false))
-        return try XCTUnwrap(readingRow(in: window), "No row at the top of the transcript")
+        scroll.contentOffset.y = offsetY
+        var reading: String?
+        for _ in 0..<20 {
+            await awaitDisplayUpdates(2, in: scene)
+            _ = await awaitCondition { coordinator.scrollPositionController?.isRealizingRows == false }
+            let now = readingRow(in: window)
+            if now != nil, now == reading { return try XCTUnwrap(now) }
+            reading = now
+        }
+        return try XCTUnwrap(nil as String?, "The rows at the new offset never settled; the top row was \(reading ?? "nothing")")
     }
 
     /// The row at the top of the visible transcript, as the transcript measures it.

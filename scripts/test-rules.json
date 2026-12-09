@@ -519,6 +519,19 @@
       },
       "message": "test-audit leak: keep a URL protocol stub's handler and reply state for the session the test builds (URLSessionConfiguration.mocked, deferredClient), never in a static var that every test in the process shares (docs/testing.md)"
     },
+    "ready-offset-measure": {
+      "paths": [
+        "app/TalariaTests/"
+      ],
+      "patterns": [
+        "\\bisRealizingRows\\s*==\\s*false"
+      ],
+      "nearby": {
+        "lines": 2,
+        "pattern": "\\bcontentOffset(?:\\.y)?\\s*[-+]?=[^=]"
+      },
+      "message": "test-audit ready: a raw contentOffset write is measured only after a display update lays out the new offset; move the transcript through dragTranscript(_:coordinator:in:to:) (docs/testing.md)"
+    },
     "clock-advance-unwaited": {
       "paths": [
         "app/"
