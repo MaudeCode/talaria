@@ -1165,6 +1165,10 @@ frames bumps it. The sidecar refuses to start on a mismatch. Both the fake
 sidecar and the real one are tested against the same fixtures, so a drift
 between them is a failing test, not a runtime surprise.
 
+RPC v114 drops `supported` from `plugins.idle_tasks`, `available` from
+`providers.fallback_check` and `inherit_credentials` from `profiles.list`; every
+supported Agent has them (TAL-2967).
+
 RPC v113 adds `tts.dialogue_stream` and `tts.dialogue_push` (TAL-2907).
 `tts.dialogue_stream` opens the profile's ElevenLabs Text to Dialogue socket. It
 emits `ready` with a `stream_id`, then `audio` frames with base64 MP3, and returns
