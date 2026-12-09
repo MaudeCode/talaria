@@ -657,7 +657,8 @@ export function Composer(input: ComposerProps | RoomComposerProps) {
   const talk = useTalk()
   const talkStarted = talk !== null
   const talkSession = talk?.sessionId
-  const talkOffered = !room && !hideComposerControl(settings, answering, 'hide_composer_voice_mode') && (liveOffered || dictationSupported())
+  // Talk timing arrives with the settings (TAL-3028), so Talk is offered once they have loaded.
+  const talkOffered = Boolean(settings) && !room && !hideComposerControl(settings, answering, 'hide_composer_voice_mode') && (liveOffered || dictationSupported())
   const ownTalk = talk?.sessionId === sessionId ? talk : null
   const talkOwned = ownTalk !== null
   useEffect(() => claimTalk(sessionId), [sessionId, talkStarted, talkSession])
@@ -702,7 +703,8 @@ export function Composer(input: ComposerProps | RoomComposerProps) {
   const startTalkMode = () => {
     stopSpeaking()
     const t = settings?.talk
-    const talkTiming = { endOfSpeechMs: t?.end_of_speech_ms ?? 3000, thinkingSound: t?.thinking_sound ?? true, bargeIn: t?.barge_in ? { graceMs: t.barge_in_grace_ms, multiplier: t.barge_in_threshold_multiplier } : null }
+    if (!t) return
+    const talkTiming = { endOfSpeechMs: t.end_of_speech_ms, thinkingSound: t.thinking_sound, bargeIn: t.barge_in ? { graceMs: t.barge_in_grace_ms, multiplier: t.barge_in_threshold_multiplier } : null }
     const media = createTalkMedia({ live: liveOffered, warm: !!transcribe?.warm_supported, lang: document.documentElement.lang || 'en-US', endOfSpeechMs: talkTiming.endOfSpeechMs, notice: m.talk_needs_you(), onLost: () => getTalkSession()?.mute(), onError: dictationError })
     talkSender.send = sendSpoken
     startTalk({ ...media, send: sendThroughOwner, stopTurn: (id, streamId) => { void cancelTurn(id, streamId) }, now: () => performance.now(), timer: (run, ms) => { const id = setTimeout(run, ms); return () => clearTimeout(id) } },

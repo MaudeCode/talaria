@@ -275,7 +275,8 @@ public struct ChatMessage: Decodable, Equatable, Identifiable, Sendable {
         activityScene = try container.decodeIfPresent(AssistantActivityScene.self, forKey: .activityScene)
         let decodedAttachments = Self.decodeAttachmentsTolerantly(from: container)
         attachments = decodedAttachments?.isEmpty == false ? decodedAttachments : nil
-        turnDuration = container.decodeLossyDoubleIfPresent(forKey: .turnDuration)
+        // A web-v1.27.0 server sends the scene's duration only on the scene; TAL-3041 deletes the fallback.
+        turnDuration = try container.decodeIfPresent(Double.self, forKey: .turnDuration)
             ?? activityScene?.turnDuration
         turnTps = try container.decodeIfPresent(Double.self, forKey: .turnTps)
         // A usage record with a missing or negative count is dropped, never the row.

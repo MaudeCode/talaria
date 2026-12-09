@@ -42,22 +42,6 @@ final class APIClientSessionListTests: APIClientTestCase {
         XCTAssertFalse(response.truncated)
     }
 
-    func testSessionStatusDecodesPinnedAgentRunningShape() async throws {
-        let client = makeClient { request in
-            XCTAssertEqual(request.url?.path, "/api/session/status")
-            XCTAssertEqual(request.httpMethod, "GET")
-            return apiTestJSONResponse(
-                #"{"session_id":"contract-session","agent_running":true}"#,
-                for: request
-            )
-        }
-
-        let response = try await client.sessionStatus(id: "contract-session")
-
-        XCTAssertEqual(response.sessionId, "contract-session")
-        XCTAssertEqual(response.isStreaming, true)
-    }
-
     func testLiveUpstreamContractResponsesDecodeWhenSupplied() throws {
         // CI and the contract runners supply the Linux probe's fixture at test time, so the build never waits for
         // the probe; they require this test to pass rather than skip.

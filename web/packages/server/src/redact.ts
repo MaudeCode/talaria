@@ -2544,6 +2544,9 @@ function publicMessageProjection(message: unknown, enabled: boolean, activeTurnT
     if (typeof n === 'number' && Number.isFinite(n)) item[key] = n
     else Reflect.deleteProperty(item, key)
   }
+  // TAL-3028: a reply whose duration only its activity scene recorded (a scene a client posted or a stored record) carries it too.
+  const sceneDuration = isDict(item._anchor_activity_scene) ? item._anchor_activity_scene.turn_duration : undefined
+  if (!('_turnDuration' in item) && typeof sceneDuration === 'number' && Number.isFinite(sceneDuration)) item._turnDuration = sceneDuration
   if ('_turnUsage' in item && !TurnUsageSchema.safeParse(item._turnUsage).success) delete item._turnUsage
   if ('reasoning_titles' in item) {
     const titles = Array.isArray(item.reasoning_titles) ? item.reasoning_titles.filter((t): t is string => typeof t === 'string' && Boolean(t.trim())) : []

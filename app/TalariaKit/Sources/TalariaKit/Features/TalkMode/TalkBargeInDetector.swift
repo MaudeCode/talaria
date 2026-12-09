@@ -6,8 +6,6 @@ public struct TalkBargeInTiming: Equatable, Sendable {
     public var graceMilliseconds: Int
     public var thresholdMultiplier: Double
 
-    public static let agentDefaults = TalkBargeInTiming(graceMilliseconds: 500, thresholdMultiplier: 3)
-
     public init(graceMilliseconds: Int, thresholdMultiplier: Double) {
         self.graceMilliseconds = graceMilliseconds
         self.thresholdMultiplier = thresholdMultiplier

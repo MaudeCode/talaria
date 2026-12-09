@@ -260,30 +260,11 @@ public struct SessionRetryResponse: Decodable, Equatable, Sendable {
 }
 
 struct SessionStatusResponse: Decodable, Equatable {
-    let sessionId: String?
+    let sessionId: String
     let activeStreamId: String?
-    let isStreaming: Bool?
+    let isStreaming: Bool
     let pendingUserMessage: String?
     let error: String?
-
-    private enum CodingKeys: String, CodingKey {
-        case sessionId
-        case activeStreamId
-        case isStreaming
-        case agentRunning
-        case pendingUserMessage
-        case error
-    }
-
-    init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        sessionId = try container.decodeIfPresent(String.self, forKey: .sessionId)
-        activeStreamId = try container.decodeIfPresent(String.self, forKey: .activeStreamId)
-        isStreaming = try container.decodeIfPresent(Bool.self, forKey: .isStreaming)
-            ?? container.decodeIfPresent(Bool.self, forKey: .agentRunning)
-        pendingUserMessage = try container.decodeIfPresent(String.self, forKey: .pendingUserMessage)
-        error = try container.decodeIfPresent(String.self, forKey: .error)
-    }
 }
 
 /// The server's classification of where a session came from (`source_kind`, TAL-310).
