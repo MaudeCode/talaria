@@ -516,6 +516,33 @@ faulted_bundle=$(grep -m1 -- 'TalariaTests/LaunchFaultOnce|' "$state/runs" | cut
     }
 )
 
+# The result stream can lag the console by more than the allowance (TAL-3066): a test the console shows ended is not
+# charged when its finish event has not reached the stream yet.
+(
+    source "$repo/scripts/xctest-launch"
+    output_log="$state/lagging.log"
+    stream="$state/lagging.stream.json"
+    xcodebuild_pid=1234
+    xctest_watchdog_failed=0
+    clock=1000000
+    polls=0
+    printf '%s\n' '{"name":{"_value":"testStarted"},"structuredPayload":{"testIdentifier":{"identifier":{"_value":"Gallery/testInsights()"}}}}' > "$stream"
+    printf '%s\n' "Test Case '-[TalariaTests.Gallery testInsights]' started." \
+        "Test Case '-[TalariaTests.Gallery testInsights]' passed (9.247 seconds)." \
+        "Test Case '-[TalariaTests.Gallery testMetrics]' started." > "$output_log"
+    now_us() { printf '%s\n' "$clock"; }
+    kill() { [[ "$1" != -0 || "$polls" -lt 2 ]]; }
+    sleep() {
+        polls=$((polls + 1))
+        clock=72000000
+    }
+    xctest_watch_run "$stream" 60 < "$stream"
+    (( ! xctest_watchdog_failed )) || {
+        echo "The hosted watchdog charged a test the console shows ended because the result stream lagged." >&2
+        exit 1
+    }
+)
+
 # The hosted launcher must name the still-running test and give xcodebuild a chance to flush results.
 echo 'build-produced fixture receipt' > "$state/hung.xctestrun"
 hung_status=0
