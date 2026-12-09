@@ -894,7 +894,7 @@ describe('skills, memory, prompts, commands, mcp, health, updates, diagnostics',
     sidecar.respond('plugins.oauth_status', () => held('plugins.oauth_status', { supported: true, plugins: [{ key: 'probe', clients: [oauthClient] }] }))
     sidecar.respond('plugins.isolation', () => held('plugins.isolation', { profiles: [isolationRow('default'), isolationRow('work')] }))
     sidecar.respond('plugins.auto_update', () => held('plugins.auto_update', { supported: true, auto_apply: false, check_hours: 24 }))
-    sidecar.respond('plugins.idle_tasks', () => held('plugins.idle_tasks', { supported: true, tasks: [] }))
+    sidecar.respond('plugins.idle_tasks', () => held('plugins.idle_tasks', { tasks: [] }))
     sidecar.respond('gateway.mode', () => ({ gateway_mode: 'stopped' }))
     try {
       const expected = {
@@ -920,7 +920,7 @@ describe('skills, memory, prompts, commands, mcp, health, updates, diagnostics',
   it('TAL-2664: ships each plugin\'s idle tasks with server-owned status, next due time and pause availability, and who runs them', async () => {
     const row = (key: string) => ({ name: key, key, version: '1', description: '', enabled: true, kind: 'standalone', activation: 'enabled', hooks: [] })
     const task: SidecarResult<'plugins.idle_task_set_paused'> = { plugin: 'probe', task: 'compact', seeded: true, paused: false, run_count: 3, last_run_at: '2026-11-20T08:00:00+00:00', next_due_at: '2026-11-21T08:00:00+00:00', interval_hours: 24, last_status: 'ok', last_result: 'Compacted 12 notes' }
-    let tasks: SidecarResult<'plugins.idle_tasks'> = { supported: true, tasks: [
+    const tasks: SidecarResult<'plugins.idle_tasks'> = { tasks: [
       { ...task, task: 'compact' },
       { ...task, task: 'broken', last_status: 'error', last_result: 'RuntimeError: boom' },
       { ...task, task: 'held', paused: true },
@@ -946,10 +946,6 @@ describe('skills, memory, prompts, commands, mcp, health, updates, diagnostics',
       ])
       gateway = 'own'
       expect((await json(await s.get('/api/plugins'))).idle_task_runner).toBe('gateway')
-      tasks = { supported: false, tasks: [] }
-      body = await json(await s.get('/api/plugins'))
-      expect(body.idle_task_runner).toBe('unsupported')
-      expect((body.plugins as Json[])[0]).not.toHaveProperty('idle_tasks')
       sidecar.respond('plugins.idle_tasks', () => { throw new SidecarError('state unreadable', { condition: 'internal' }) })
       body = await json(await s.get('/api/plugins'))
       expect(body).not.toHaveProperty('idle_task_runner')
@@ -967,7 +963,7 @@ describe('skills, memory, prompts, commands, mcp, health, updates, diagnostics',
       expect(await json(await post(s, '/api/plugins/idle-task', { key: 'probe', task: 'compact', paused: false }))).toMatchObject({ status: 'ok', paused: false, next_due_at: '2026-11-21T08:00:00.000Z' })
       expect(calls).toEqual([{ profile_home: s.deps.profileHome('default'), key: 'probe', task: 'compact', paused: true }, { profile_home: s.deps.profileHome('default'), key: 'probe', task: 'compact', paused: false }])
       expect((await post(s, '/api/plugins/idle-task', { key: 'probe', task: 'compact', paused: 'yes' })).status).toBe(400)
-      for (const [condition, status] of [['idle_task_not_found', 404], ['idle_task_not_saved', 409], ['idle_tasks_unsupported', 503]] as const) {
+      for (const [condition, status] of [['idle_task_not_found', 404], ['idle_task_not_saved', 409]] as const) {
         sidecar.respond('plugins.idle_task_set_paused', () => { throw new SidecarError(`refused: ${condition}`, { condition }) })
         const refused = await post(s, '/api/plugins/idle-task', { key: 'probe', task: 'compact', paused: true })
         expect(refused.status).toBe(status)

@@ -1207,8 +1207,8 @@
                               "type": "boolean"
                             },
                             "inherit_credentials_available": {
-                              "type": "boolean",
-                              "description": "TAL-2656: this Agent can share the main profile's keys and accounts with a new profile, so a create may send `inherit_credentials`; false on an older Agent."
+                              "const": true,
+                              "description": "TAL-2967: always true; App 1.27 hides credential sharing without it. TAL-3041 removes it."
                             },
                             "summary": {
                               "type": "object",
@@ -126080,8 +126080,8 @@
                       "type": "boolean"
                     },
                     "inherit_credentials_available": {
-                      "type": "boolean",
-                      "description": "TAL-2656: this Agent can share the main profile's keys and accounts with a new profile, so a create may send `inherit_credentials`; false on an older Agent."
+                      "const": true,
+                      "description": "TAL-2967: always true; App 1.27 hides credential sharing without it. TAL-3041 removes it."
                     },
                     "summary": {
                       "type": "object",
@@ -126354,8 +126354,8 @@
                       "type": "boolean"
                     },
                     "inherit_credentials_available": {
-                      "type": "boolean",
-                      "description": "TAL-2656: this Agent can share the main profile's keys and accounts with a new profile, so a create may send `inherit_credentials`; false on an older Agent."
+                      "const": true,
+                      "description": "TAL-2967: always true; App 1.27 hides credential sharing without it. TAL-3041 removes it."
                     },
                     "summary": {
                       "type": "object",
@@ -126480,7 +126480,7 @@
                   },
                   "inherit_credentials": {
                     "type": "boolean",
-                    "description": "TAL-2656: share the main profile's API keys, logins and model with the new profile (default false). Refused with 400 where `inherit_credentials_available` is false."
+                    "description": "TAL-2656: share the main profile's API keys, logins and model with the new profile (default false)."
                   }
                 }
               }
@@ -132038,8 +132038,8 @@
                   "type": "object",
                   "properties": {
                     "available": {
-                      "type": "boolean",
-                      "description": "False when the Agent cannot check its fallback chain; nothing is known about readiness and `entries` is empty."
+                      "const": true,
+                      "description": "TAL-2967: always true; App 1.27 reads a missing value as unavailable. TAL-3041 removes it."
                     },
                     "entries": {
                       "type": "array",
@@ -132105,7 +132105,7 @@
                           "error"
                         ]
                       },
-                      "description": "Empty while available: the profile has no fallback chain."
+                      "description": "Empty when the profile has no fallback chain."
                     }
                   },
                   "required": [
@@ -134161,6 +134161,26 @@
                                       }
                                     ]
                                   },
+                                  "short_label": {
+                                    "anyOf": [
+                                      {
+                                        "enum": [
+                                          "5h",
+                                          "week",
+                                          "month"
+                                        ],
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ],
+                                    "description": "TAL-2967: the short form a compact surface words in its own language; null when the label has none, so the label shows."
+                                  },
+                                  "compact": {
+                                    "type": "boolean",
+                                    "description": "TAL-2967: one of the first three windows in display order, the set a widget shows."
+                                  },
                                   "projection_eligible": {
                                     "type": "boolean",
                                     "description": "TAL-411, `/api/provider/quotas` only: the burn-rate breakpoints apply (enough elapsed time and use, and the projection empties the window before reset)."
@@ -134219,7 +134239,8 @@
                                   "forecast"
                                 ],
                                 "additionalProperties": {}
-                              }
+                              },
+                              "description": "TAL-2967: display order, as a quotas source."
                             },
                             "details": {},
                             "fetched_at": {
@@ -134867,6 +134888,26 @@
                                     }
                                   ]
                                 },
+                                "short_label": {
+                                  "anyOf": [
+                                    {
+                                      "enum": [
+                                        "5h",
+                                        "week",
+                                        "month"
+                                      ],
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ],
+                                  "description": "TAL-2967: the short form a compact surface words in its own language; null when the label has none, so the label shows."
+                                },
+                                "compact": {
+                                  "type": "boolean",
+                                  "description": "TAL-2967: one of the first three windows in display order, the set a widget shows."
+                                },
                                 "projection_eligible": {
                                   "type": "boolean",
                                   "description": "TAL-411, `/api/provider/quotas` only: the burn-rate breakpoints apply (enough elapsed time and use, and the projection empties the window before reset)."
@@ -134930,7 +134971,8 @@
                                 "pace_needs_refresh"
                               ],
                               "additionalProperties": {}
-                            }
+                            },
+                            "description": "TAL-2967: display order, shortest first when every window length is known, else the provider order."
                           },
                           "balances": {},
                           "plan": {},
@@ -152470,8 +152512,7 @@
                     "idle_task_runner": {
                       "enum": [
                         "gateway",
-                        "none",
-                        "unsupported"
+                        "none"
                       ],
                       "type": "string"
                     },

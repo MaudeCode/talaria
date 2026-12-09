@@ -9,7 +9,6 @@ export const FallbackCheckSidecarEntrySchema = z.object({
   provider: z.string(), model: z.string(), configured: z.boolean(), auth_ready: z.boolean(), ready: z.boolean(), error_class: z.string(), error: z.string(),
 })
 export const FallbackCheckSidecarSchema = z.object({
-  available: z.boolean().describe('False when the Agent has no static fallback check; `entries` is then empty.'),
   entries: z.array(FallbackCheckSidecarEntrySchema),
 })
 
@@ -30,7 +29,7 @@ export type FallbackCheckEntry = z.infer<typeof FallbackCheckEntrySchema>
 
 /** `/api/model/fallback` (TAL-2655): the active profile's fallback chain with each entry's static readiness, in chain order. */
 export const FallbackCheckSchema = z.object({
-  available: z.boolean().describe('False when the Agent cannot check its fallback chain; nothing is known about readiness and `entries` is empty.'),
-  entries: z.array(FallbackCheckEntrySchema).max(FALLBACK_CHECK_MAX_ENTRIES).describe('Empty while available: the profile has no fallback chain.'),
+  available: z.literal(true).describe('TAL-2967: always true; App 1.27 reads a missing value as unavailable. TAL-3041 removes it.'),
+  entries: z.array(FallbackCheckEntrySchema).max(FALLBACK_CHECK_MAX_ENTRIES).describe('Empty when the profile has no fallback chain.'),
 })
 export type FallbackCheck = z.infer<typeof FallbackCheckSchema>

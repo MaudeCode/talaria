@@ -176,7 +176,6 @@ function pluginIdleTaskView(state: SidecarResult<'plugins.idle_task_set_paused'>
 async function pluginIdleTasks(ctx: RequestContext, editable: boolean) {
   const result = await runningSidecar(ctx).call('plugins.idle_tasks', { profile_home: home(ctx) })
   const byKey = new Map<string, PluginIdleTaskView[]>()
-  if (!result.supported) return { runner: 'unsupported' as const, byKey }
   for (const state of result.tasks) byKey.set(state.plugin, [...byKey.get(state.plugin) ?? [], pluginIdleTaskView(state, editable)])
   const running = await currentGatewayStatus(ctx).then((status) => status.running, () => false)
   return { runner: running ? 'gateway' as const : 'none' as const, byKey }
@@ -189,7 +188,7 @@ async function pluginAutoUpdateView(ctx: RequestContext, state: { auto_apply: bo
 }
 
 /** TAL-2664: a pause or resume the Agent refused, as the HTTP status the route names. */
-const IDLE_TASK_STATUS: Record<string, number> = { idle_task_not_found: 404, idle_task_not_saved: 409, idle_tasks_unsupported: 503 }
+const IDLE_TASK_STATUS: Record<string, number> = { idle_task_not_found: 404, idle_task_not_saved: 409 }
 
 /** TAL-1914: the Agent's refusal on any plugin update route. */
 function throwPluginUpdateError(error: unknown): never {

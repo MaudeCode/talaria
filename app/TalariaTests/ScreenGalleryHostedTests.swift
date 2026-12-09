@@ -519,10 +519,6 @@ final class ScreenGalleryHostedTests: XCTestCase {
         try await assertFallbackState("none", label: "No fallback models configured.")
     }
 
-    func testUnavailableFallbackDiagnosticsShowTheCapabilityState() async throws {
-        try await assertFallbackState("unavailable", label: "Fallback readiness is unavailable on this server.")
-    }
-
     private func assertFallbackState(_ state: String, label: String) async throws {
         _ = try fallbackView(state)
         let window = try hostWindow(NavigationStack { ModelsSettingsView(server: server) })
@@ -1208,7 +1204,7 @@ final class ProfileCreationHostedTests: XCTestCase {
 
     func testSupportedServerKeepsInheritanceOffUntilSelected() async throws {
         let requests = LockedTestValue<[[String: Bool]]>([])
-        let window = try await openCreation(capability: true, requests: requests)
+        let window = try await openCreation(requests: requests)
         defer { attachFailureScreenshot(window, name: "new-profile-before-inheritance") }
         let choice = try await inheritanceSwitch(in: window)
         XCTAssertFalse(choice.isOn)
@@ -1217,11 +1213,9 @@ final class ProfileCreationHostedTests: XCTestCase {
         XCTAssertEqual(requests.value, [["clone_config": false]])
     }
 
-    func testAnAgentWithoutInheritanceHidesItAndStillSendsCloneChoice() async throws {
+    func testCloneChoiceIsSentWithInheritanceOff() async throws {
         let requests = LockedTestValue<[[String: Bool]]>([])
-        let window = try await openCreation(capability: false, requests: requests)
-        XCTAssertTrue(elements(named: "Share main profile credentials", in: window).isEmpty)
-        attachHostedScreenshot(window, name: "new-profile-without-inheritance")
+        let window = try await openCreation(requests: requests)
         let clone = try XCTUnwrap(window.firstView(ofType: UISwitch.self))
         clone.setOn(true, animated: false)
         clone.sendActions(for: .valueChanged)
@@ -1235,7 +1229,7 @@ final class ProfileCreationHostedTests: XCTestCase {
         let receipt = try XCTUnwrap(fixture["response"] as? [String: Any])
         let warnings = try XCTUnwrap(receipt["warnings"] as? [String])
         let requests = LockedTestValue<[[String: Bool]]>([])
-        let window = try await openCreation(capability: true, requests: requests, receipt: receipt)
+        let window = try await openCreation(requests: requests, receipt: receipt)
         let choice = try await inheritanceSwitch(in: window)
         choice.setOn(true, animated: false)
         choice.sendActions(for: .valueChanged)
@@ -1254,7 +1248,7 @@ final class ProfileCreationHostedTests: XCTestCase {
         let warning = try XCTUnwrap(warnings.first)
         let requests = LockedTestValue<[[String: Bool]]>([])
         let failedRefresh = LockedTestValue(false)
-        let window = try await openCreation(capability: true, requests: requests, receipt: ["warnings": warnings],
+        let window = try await openCreation(requests: requests, receipt: ["warnings": warnings],
                                             failedRefresh: failedRefresh)
         try await submit(in: window)
         let refreshFailed = await awaitCondition { failedRefresh.value }
@@ -1269,7 +1263,7 @@ final class ProfileCreationHostedTests: XCTestCase {
 
     func testLostCreateReplyFindsTheProfileWithoutPostingAgain() async throws {
         let requests = LockedTestValue<[[String: Bool]]>([])
-        let window = try await openCreation(capability: true, requests: requests, loseReply: true)
+        let window = try await openCreation(requests: requests, loseReply: true)
         try await submit(in: window)
         _ = try await requireElement(in: window, label: "Profile exists")
         XCTAssertNil(HostedAccessibility.toolbarAction("Create", in: window))
@@ -1280,7 +1274,6 @@ final class ProfileCreationHostedTests: XCTestCase {
     }
 
     private func openCreation(
-        capability: Bool,
         requests: LockedTestValue<[[String: Bool]]>,
         receipt: [String: Any] = [:],
         loseReply: Bool = false,
@@ -1301,7 +1294,7 @@ final class ProfileCreationHostedTests: XCTestCase {
                 }
                 var rows = [["name": "default"]]
                 if !requests.value.isEmpty { rows.append(created) }
-                let body: [String: Any] = ["active": "default", "profiles": rows, "inherit_credentials_available": capability]
+                let body: [String: Any] = ["active": "default", "profiles": rows]
                 if let data = try? JSONSerialization.data(withJSONObject: body) {
                     load.complete(withJSON: String(decoding: data, as: UTF8.self))
                 } else {
@@ -1363,8 +1356,7 @@ final class ProfileCreationHostedTests: XCTestCase {
     private func captureCreationLayout(_ name: String) async throws {
         let variant = try XCTUnwrap(HostedVariant.gallery.first { $0.name == name })
         let receipt = try XCTUnwrap(profileCreateFixture()["response"] as? [String: Any])
-        let window = try await openCreation(capability: true, requests: LockedTestValue([]),
-                                            receipt: receipt, variant: variant)
+        let window = try await openCreation(requests: LockedTestValue([]), receipt: receipt, variant: variant)
         try enterProfileName(in: window)
         let label: (NSObject) -> Bool = {
             $0.accessibilityLabel?.contains("Share main profile credentials") == true

@@ -1,6 +1,5 @@
 ## mixed.view
 FallbackCheckResponse
-  available: true
   entries: Array<Entry> (4)
     [0]: Entry
       position: 1
@@ -40,9 +39,4 @@ FallbackCheckResponse
       error: "No Anthropic credentials found. Run \'hermes auth add anthropic\' to sign in, or set ANTHROPIC_TOKEN / ANTHROPIC_API_KEY."
 ## none.view
 FallbackCheckResponse
-  available: true
-  entries: Array<Entry> (0)
-## unavailable.view
-FallbackCheckResponse
-  available: false
   entries: Array<Entry> (0)

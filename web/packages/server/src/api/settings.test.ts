@@ -78,7 +78,7 @@ describe('settings, profiles, models, providers, reasoning, onboarding', () => {
   afterAll(() => s.close())
 
   it('publishes the Agent\'s static fallback verdicts in chain order as the shared fixture shows them (TAL-2655)', async () => {
-    const fixture = JSON.parse(readFileSync(join(import.meta.dirname, '../../../../../contracts/fixtures/fallback-check.json'), 'utf8')) as Record<'mixed' | 'none' | 'unavailable', { sidecar: SidecarResult<'providers.fallback_check'>; view: Json }>
+    const fixture = JSON.parse(readFileSync(join(import.meta.dirname, '../../../../../contracts/fixtures/fallback-check.json'), 'utf8')) as Record<'mixed' | 'none', { sidecar: SidecarResult<'providers.fallback_check'>; view: Json }>
     try {
       for (const { sidecar: result, view } of Object.values(fixture)) {
         sidecar.respond('providers.fallback_check', () => result)
@@ -87,7 +87,7 @@ describe('settings, profiles, models, providers, reasoning, onboarding', () => {
       expect(sidecar.calls.filter((c) => c.method === 'providers.fallback_check').at(-1)?.params).toEqual({ profile_home: s.state })
       // The server redacts and bounds the Agent's reason.
       const secret = 'sk-ant-api03-synthetic0123456789abcdefghijkl'
-      sidecar.respond('providers.fallback_check', () => ({ available: true, entries: [{ provider: 'anthropic', model: 'm', configured: true, auth_ready: false, ready: false, error_class: 'auth', error: `Rejected key ${secret} ${'x'.repeat(400)}` }] }))
+      sidecar.respond('providers.fallback_check', () => ({ entries: [{ provider: 'anthropic', model: 'm', configured: true, auth_ready: false, ready: false, error_class: 'auth', error: `Rejected key ${secret} ${'x'.repeat(400)}` }] }))
       const error = ((await json(await s.get('/api/model/fallback'))) as FallbackCheck).entries[0]?.error ?? ''
       expect(error).toMatch(/^Rejected key /)
       expect(error).not.toContain(secret)
@@ -2172,7 +2172,7 @@ describe('settings, profiles, models, providers, reasoning, onboarding', () => {
 
     it('TAL-2656: a create shares keys only when asked and answers what it inherited and bounded, redacted warnings', async () => {
       const fixture = JSON.parse(readFileSync(new URL('../../../../../contracts/fixtures/profile-create.json', import.meta.url), 'utf8')) as { request: Json; sidecar_provisioning: Json; response: Json }
-      sidecar.respond('profiles.list', () => ({ profiles: [row('default', { path: s.state, is_default: true })] as never, inherit_credentials: true }))
+      sidecar.respond('profiles.list', () => ({ profiles: [row('default', { path: s.state, is_default: true })] as never }))
       s.deps.profiles.invalidate()
       expect((await json(await s.get('/api/profiles'))).inherit_credentials_available).toBe(true)
       sidecar.respond('profiles.create', (params) => ({ ...created(params.name), provisioning: fixture.sidecar_provisioning as never }))
@@ -2979,9 +2979,10 @@ describe('provider quota windows carry server-computed pace (TAL-409)', () => {
     const quota = await json(await s.get('/api/provider/quota?provider=openai-codex&refresh=1'))
     expect(ProviderQuotaSchema.safeParse(quota).success).toBe(true)
     const limits = dictOf(quota.account_limits)
-    expect((limits.windows as Json[]).map((w) => [w.label, w.window_seconds, w.pace === null, w.forecast === null])).toEqual([['24-hour', 86_400, true, true], ['Session', 18_000, false, false]])
-    expect((limits.windows as Json[])[1]).toMatchObject({ pace: { minutes_to_reset: 120, elapsed_minutes: 180, expected_remaining_percent: 40 } })
-    expect(limits).toMatchObject({ pace_window_index: 1, session_window_index: 1, weekly_window_index: null, identity: 'codex:acct-synthetic:user-synthetic' })
+    // TAL-2967: shortest first.
+    expect((limits.windows as Json[]).map((w) => [w.label, w.window_seconds, w.pace === null, w.forecast === null])).toEqual([['Session', 18_000, false, false], ['24-hour', 86_400, true, true]])
+    expect((limits.windows as Json[])[0]).toMatchObject({ pace: { minutes_to_reset: 120, elapsed_minutes: 180, expected_remaining_percent: 40 } })
+    expect(limits).toMatchObject({ pace_window_index: 0, session_window_index: 0, weekly_window_index: null, identity: 'codex:acct-synthetic:user-synthetic' })
     // The provider's response body never reached the server, so it never reaches a client.
     expect(limits).not.toHaveProperty('raw')
     expect((limits.windows as Json[])[0]).not.toHaveProperty('limit_window_seconds')
@@ -2990,14 +2991,14 @@ describe('provider quota windows carry server-computed pace (TAL-409)', () => {
   const session = {
     label: 'Session', used_percent: 10, remaining_percent: 90, reset_at: '2026-09-28T12:00:00Z', detail: null, window_seconds: 18_000, scope: 'account',
     pace: { expected_remaining_percent: 80, expected_used_percent: 20, pace_delta_percent: 10, burn_rate: 0.5, minutes_to_reset: 240, projected_minutes_to_empty: 540, elapsed_minutes: 60, valid_until: '2026-09-28T12:00:00Z' },
-    forecast: { outcome: 'safe', budget_unit: 'hour', budget_percent: 22.5, depletion_margin_minutes: 300 },
+    forecast: { outcome: 'safe', budget_unit: 'hour', budget_percent: 22.5, depletion_margin_minutes: 300 }, short_label: '5h', compact: true,
   }
   const weekly = {
     label: 'Weekly', used_percent: 32, remaining_percent: 68, reset_at: '2026-10-03T08:00:00Z', detail: null, window_seconds: 604_800, scope: 'account',
     pace: { expected_remaining_percent: 71.4, expected_used_percent: 28.6, pace_delta_percent: -3.4, burn_rate: 1.12, minutes_to_reset: 7200, projected_minutes_to_empty: 6120, elapsed_minutes: 2880, valid_until: '2026-10-03T08:00:00Z' },
-    forecast: { outcome: 'warning', budget_unit: 'day', budget_percent: 13.6, depletion_margin_minutes: -1080 },
+    forecast: { outcome: 'warning', budget_unit: 'day', budget_percent: 13.6, depletion_margin_minutes: -1080 }, short_label: 'week', compact: true,
   }
-  const monthly = { label: 'Monthly', used_percent: 5, remaining_percent: 95, reset_at: '2026-10-15T00:00:00Z', detail: null, window_seconds: null, scope: 'account', pace: null, forecast: null }
+  const monthly = { label: 'Monthly', used_percent: 5, remaining_percent: 95, reset_at: '2026-10-15T00:00:00Z', detail: null, window_seconds: null, scope: 'account', pace: null, forecast: null, short_label: 'month', compact: true }
 
   it('both quota endpoints normalise windows and ship pace, forecast, window indexes and computed_at', async () => {
     // TAL-2513: the composer chip's read, so the fixture carries `composer` too.

@@ -1,6 +1,5 @@
 """``providers.fallback_check`` (TAL-2655): each profile's effective fallback chain through the pinned Agent's static
-``hermes fallback check``, in chain order, without counting or rotating a credential pool or installing a plugin. An
-Agent without the check (before v0.23.2) answers an explicit unavailable capability.
+``hermes fallback check``, in chain order, without counting or rotating a credential pool or installing a plugin.
 
 Every home is disposable and every credential synthetic; no request leaves the machine.
 """
@@ -38,7 +37,6 @@ def _check(sidecar: SidecarProcess, home: pathlib.Path) -> dict:
 
 def _verdicts(sidecar: SidecarProcess, home: pathlib.Path) -> list[tuple]:
     result = _check(sidecar, home)
-    assert result["available"] is True
     for entry in result["entries"]:
         # The Agent says why every entry is not ready; a ready entry carries no error.
         assert bool(entry["error"]) is not entry["ready"], entry

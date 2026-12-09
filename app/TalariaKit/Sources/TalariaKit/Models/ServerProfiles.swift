@@ -52,13 +52,11 @@ public struct ProfilesResponse: Decodable, Equatable, Sendable {
     public internal(set) var profiles: [ProfileSummary]?
     public internal(set) var active: String?
     public let singleProfileMode: Bool?
-    public let inheritCredentialsAvailable: Bool?
 
-    public init(profiles: [ProfileSummary]?, active: String?, singleProfileMode: Bool? = nil, inheritCredentialsAvailable: Bool? = nil) {
+    public init(profiles: [ProfileSummary]?, active: String?, singleProfileMode: Bool? = nil) {
         self.profiles = profiles
         self.active = active
         self.singleProfileMode = singleProfileMode
-        self.inheritCredentialsAvailable = inheritCredentialsAvailable
     }
 }
 

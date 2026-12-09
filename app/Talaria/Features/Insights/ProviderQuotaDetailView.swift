@@ -300,7 +300,7 @@ struct ProviderQuotaWindowsView: View {
 
             if let pace = state.pace {
                 HStack(spacing: 8) {
-                    ProviderQuotaMetricCell(title: String(localized: "Pace"), value: paceCellValue(pace))
+                    ProviderQuotaMetricCell(title: String(localized: "Pace"), value: pace.label(short: true))
                     ProviderQuotaMetricCell(title: String(localized: "Burn"), value: forecast.burnRateLabel)
                     if state.forecast?.budgetPercent != nil {
                         ProviderQuotaMetricCell(title: String(localized: "Budget"), value: "\(forecast.budgetLabel)\(forecast.budgetUnitSuffix)")
@@ -309,17 +309,6 @@ struct ProviderQuotaWindowsView: View {
             }
         }
         .accessibilityElement(children: .combine)
-    }
-
-    /// "15% under", "6% over", or "On pace" from the server's `pace.status`; the delta alone on an older server.
-    private func paceCellValue(_ pace: ProviderQuotaWindowPace) -> String {
-        let value = abs(pace.paceDeltaPercent).formatted(.percent.scale(1).precision(.fractionLength(0...1)))
-        switch pace.status {
-        case "over": return String(localized: "\(value) over")
-        case "under": return String(localized: "\(value) under")
-        case "on": return String(localized: "On pace")
-        default: return value
-        }
     }
 
     private func resetLabel(_ resetAt: Date, period: ProviderQuotaPeriodPresentation) -> String {

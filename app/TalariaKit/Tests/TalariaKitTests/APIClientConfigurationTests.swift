@@ -6,27 +6,20 @@ final class APIClientConfigurationTests: APIClientTestCase {
     func testFallbackCheckDecodesTheSharedServerVerdicts() async throws {
         let fixture = try XCTUnwrap(JSONSerialization.jsonObject(with: sharedContractFixture("fallback-check")) as? [String: [String: Any]])
         let mixed = try XCTUnwrap(fixture["mixed"]?["view"] as? [String: Any])
-        let unavailable = try XCTUnwrap(fixture["unavailable"]?["view"] as? [String: Any])
-        let wire = LockedTestValue(try JSONSerialization.data(withJSONObject: mixed))
+        let wire = try JSONSerialization.data(withJSONObject: mixed)
         let client = makeClient { request in
             guard request.httpMethod == "GET", request.url?.path == "/api/model/fallback", request.url?.query == nil else {
                 return apiTestJSONResponse("{}", statusCode: 404, for: request)
             }
-            return apiTestJSONResponse(String(decoding: wire.value, as: UTF8.self), for: request)
+            return apiTestJSONResponse(String(decoding: wire, as: UTF8.self), for: request)
         }
 
         let response = try await client.fallbackCheck()
         let entries = try XCTUnwrap(mixed["entries"] as? [[String: Any]])
-        XCTAssertEqual(response.available, true)
         XCTAssertEqual(response.entries.map(\.position), entries.compactMap { $0["position"] as? Int })
         XCTAssertEqual(response.entries.map(\.configured), entries.compactMap { $0["configured"] as? Bool })
         XCTAssertEqual(response.entries.map(\.authReady), entries.compactMap { $0["auth_ready"] as? Bool })
         XCTAssertEqual(response.entries.map(\.status), entries.compactMap { $0["status"] as? String })
-
-        wire.value = try JSONSerialization.data(withJSONObject: unavailable)
-        let unavailableResponse = try await client.fallbackCheck()
-        XCTAssertEqual(unavailableResponse.available, false)
-        XCTAssertTrue(unavailableResponse.entries.isEmpty)
     }
 
 

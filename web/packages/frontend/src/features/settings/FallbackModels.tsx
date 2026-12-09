@@ -31,7 +31,6 @@ export function FallbackModelsGroup() {
     <SettingsGroup id="fallback-models" title={m.settings_group_fallback_models()}>
       {check.isPending ? <LoadingState compact />
         : check.isError ? <ErrorState error={check.error} onRetry={() => { void check.refetch() }} />
-        : !check.data.available ? <EmptyState compact>{m.settings_fallback_unavailable()}</EmptyState>
         : !check.data.entries.length ? <EmptyState compact>{m.settings_fallback_none()}</EmptyState>
         : <RowList>{check.data.entries.map((entry) => <FallbackRow key={entry.position} entry={entry} />)}</RowList>}
     </SettingsGroup>

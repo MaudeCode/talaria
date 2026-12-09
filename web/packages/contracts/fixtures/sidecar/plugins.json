@@ -770,7 +770,6 @@
         "profile_home": "<home>"
       },
       "result": {
-        "supported": true,
         "tasks": []
       }
     }

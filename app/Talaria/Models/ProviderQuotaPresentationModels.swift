@@ -66,14 +66,8 @@ struct ProviderQuotaPresentationState: Equatable {
 
     /// Wording for the server's `pace.status`; nil from a server that predates it.
     var paceLabel: String? {
-        guard let pace, let status = pace.status else { return nil }
-        let value = abs(pace.paceDeltaPercent).formatted(.percent.scale(1).precision(.fractionLength(0...1)))
-        return switch status {
-        case "over": String(localized: "\(value) over pace")
-        case "under": String(localized: "\(value) under pace")
-        case "on": String(localized: "On pace")
-        default: nil
-        }
+        guard let pace, pace.status != nil else { return nil }
+        return pace.label()
     }
 
     func withUrgency(_ urgency: ProviderQuotaUrgency) -> ProviderQuotaPresentationState {
@@ -124,6 +118,20 @@ struct ProviderQuotaSidebarDisplayOptions: Equatable {
     let colorsByState: Bool
 
     var showsPaceMarker: Bool { showsRail && requestsPaceMarker }
+}
+
+extension ProviderQuotaWindowPace {
+    /// The one wording of the server's `pace.status` (TAL-2967): "6% over pace", "15% under pace" or "On pace";
+    /// `short` drops "pace" where a Pace title already names it. The delta alone from a server without a status.
+    func label(short: Bool = false) -> String {
+        let value = abs(paceDeltaPercent).formatted(.percent.scale(1).precision(.fractionLength(0...1)))
+        return switch status {
+        case "over": short ? String(localized: "\(value) over") : String(localized: "\(value) over pace")
+        case "under": short ? String(localized: "\(value) under") : String(localized: "\(value) under pace")
+        case "on": String(localized: "On pace")
+        default: value
+        }
+    }
 }
 
 /// TAL-45: credit amounts in the server's currency, else as plain numbers; the App only formats them.

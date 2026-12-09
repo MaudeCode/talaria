@@ -87,7 +87,25 @@ enum ProviderQuotaPresentation {
         }
     }
 
+    /// The server's compact set in its display order (TAL-2967).
     static func displayWindows(from windows: [ProviderQuotaWindow]) -> [ProviderQuotaWindow] {
+        guard windows.allSatisfy({ $0.compact != nil }) else { return legacyDisplayWindows(from: windows) }
+        return windows.filter { $0.compact == true }
+    }
+
+    /// The server's short form in the App's language; the label's first eight characters when it has none.
+    static func shortLabel(for window: ProviderQuotaWindow) -> String {
+        // A server that ships `compact` ships `short_label` beside it (TAL-2967), so a nil there means no short form.
+        switch window.compact == nil ? legacyShortLabel(for: window) : window.shortLabel {
+        case "5h": "5h"
+        case "week": String(localized: "Week")
+        case "month": String(localized: "Month")
+        default: String(window.label.prefix(8))
+        }
+    }
+
+    /// Old-server fallback for a server without `compact` (TAL-2967); TAL-3041 deletes it once a Stable Web release ships the field.
+    private static func legacyDisplayWindows(from windows: [ProviderQuotaWindow]) -> [ProviderQuotaWindow] {
         let indexed = Array(windows.enumerated())
         let ordered = indexed.allSatisfy { $0.element.windowSeconds != nil }
             ? indexed.sorted {
@@ -99,19 +117,14 @@ enum ProviderQuotaPresentation {
         return ordered.prefix(3).map(\.element)
     }
 
-    static func shortLabel(for window: ProviderQuotaWindow) -> String {
+    /// Old-server fallback for a server without `short_label` (TAL-2967); TAL-3041 deletes it with `legacyDisplayWindows`.
+    private static func legacyShortLabel(for window: ProviderQuotaWindow) -> String? {
         if window.windowSeconds == 18_000 { return "5h" }
-        if window.windowSeconds == 604_800 { return String(localized: "Week") }
-        if window.label.localizedCaseInsensitiveContains("month") {
-            return String(localized: "Month")
-        }
-        if window.label.localizedCaseInsensitiveContains("week") {
-            return String(localized: "Week")
-        }
-        if window.label.localizedCaseInsensitiveContains("5h") {
-            return "5h"
-        }
-        return String(window.label.prefix(8))
+        if window.windowSeconds == 604_800 { return "week" }
+        if window.label.localizedCaseInsensitiveContains("month") { return "month" }
+        if window.label.localizedCaseInsensitiveContains("week") { return "week" }
+        if window.label.localizedCaseInsensitiveContains("5h") { return "5h" }
+        return nil
     }
 
     static func statusLabel(_ status: String) -> String {

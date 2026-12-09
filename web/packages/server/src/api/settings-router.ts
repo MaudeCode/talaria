@@ -513,7 +513,7 @@ export async function profileList(deps: AppDeps) {
       name_differs: !!str(p.display_name) && str(p.display_name) !== str(p.name),
     }
   })
-  return { profiles: rows as never[], active, single_profile_mode: deps.isolatedProfileMode(), inherit_credentials_available: deps.profiles.canInheritCredentials(), summary }
+  return { profiles: rows as never[], active, single_profile_mode: deps.isolatedProfileMode(), inherit_credentials_available: true as const, summary }
 }
 
 /**

@@ -51,7 +51,6 @@ ProfilesResponse
       avatarUrl: nil
   active: "default"
   singleProfileMode: false
-  inheritCredentialsAvailable: nil
 ## authenticated.shell.settings
 SettingsResponse
   botName: "Hermes"

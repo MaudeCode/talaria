@@ -489,7 +489,19 @@ export function isoUtc(value: unknown): string | null {
 
 export interface QuotaPace { expected_remaining_percent: number; expected_used_percent: number; pace_delta_percent: number; burn_rate: number; minutes_to_reset: number; projected_minutes_to_empty: number | null; elapsed_minutes: number; valid_until: string }
 export interface QuotaForecast { outcome: 'safe' | 'warning'; budget_unit: 'hour' | 'day'; budget_percent: number | null; depletion_margin_minutes: number | null }
-export interface QuotaWindow { label: string; used_percent: number | null; remaining_percent: number | null; reset_at: string | null; detail: string | null; window_seconds: number | null; scope: 'account' | 'model'; pace: QuotaPace | null; forecast: QuotaForecast | null }
+export interface QuotaWindow { label: string; used_percent: number | null; remaining_percent: number | null; reset_at: string | null; detail: string | null; window_seconds: number | null; scope: 'account' | 'model'; pace: QuotaPace | null; forecast: QuotaForecast | null; short_label: QuotaShortLabel | null; compact: boolean }
+/** TAL-2967: the short form a compact surface words in its own language; null when the label has none. */
+export type QuotaShortLabel = '5h' | 'week' | 'month'
+/** TAL-2967: how many windows, first in display order, a compact surface (a widget) shows. */
+const COMPACT_WINDOWS = 3
+
+/** TAL-2967: the App's former `ProviderQuotaPresentation.shortLabel`: the length first, then the label's words. */
+function quotaShortLabel(seconds: number | null, label: string): QuotaShortLabel | null {
+  if (seconds === FIVE_HOUR_WINDOW_S) return '5h'
+  if (seconds === WEEK_WINDOW_S) return 'week'
+  const lower = label.toLowerCase()
+  return lower.includes('month') ? 'month' : lower.includes('week') ? 'week' : lower.includes('5h') ? '5h' : null
+}
 export interface QuotaWindows { windows: QuotaWindow[]; pace_window_index: number | null; session_window_index: number | null; weekly_window_index: number | null }
 
 /** The forecast a pace implies: per-hour or per-day budget until reset, and whether the projection empties the window first. */
@@ -508,10 +520,11 @@ export function quotaForecast(pace: QuotaPace, remaining: number | null): QuotaF
  * TAL-409: the one normaliser for account-usage windows (Python `_snapshot_windows_payload` plus the pace math the
  * App used to run). Blank labels drop; `reset_at` becomes ISO `Z`; each window gets its duration, pace and forecast
  * as of `nowSeconds`; the indexes name the windows the App shows for pace, session and weekly selections.
+ * TAL-2967: display order is shortest first when every length is known, else the provider's; the first three are `compact`.
  */
 export function normalizeQuotaWindows(raw: unknown, nowSeconds: number): QuotaWindows {
   const nowMs = nowSeconds * 1000
-  const windows: QuotaWindow[] = []
+  const read: Omit<QuotaWindow, 'compact'>[] = []
   for (const entry of Array.isArray(raw) ? raw : []) {
     if (!isDict(entry)) continue
     const providedSeconds = providerWindowSeconds(entry)
@@ -554,13 +567,17 @@ export function normalizeQuotaWindows(raw: unknown, nowSeconds: number): QuotaWi
         valid_until: resetAt,
       }
     }
-    windows.push({
+    read.push({
       // Both percents are the normalized pair, so a client in Used mode never derives one from the other (TAL-1782).
       label, used_percent: used, remaining_percent: remaining, reset_at: resetAt, detail: typeof entry.detail === 'string' ? entry.detail : null,
       // TAL-2513: the Agent marks a window that caps only a model family (Opus or Sonnet weekly); anything else caps the account.
       window_seconds: windowSeconds, scope: entry.scope === 'model' ? 'model' : 'account', pace, forecast: pace ? quotaForecast(pace, remaining) : null,
+      short_label: quotaShortLabel(windowSeconds, label),
     })
   }
+  // Array sort is stable, so equal lengths keep the provider's order.
+  if (read.every((w) => w.window_seconds !== null)) read.sort((a, b) => a.window_seconds! - b.window_seconds!)
+  const windows: QuotaWindow[] = read.map((w, i) => ({ ...w, compact: i < COMPACT_WINDOWS }))
   const index = (match: (w: QuotaWindow) => boolean): number | null => { const i = windows.findIndex(match); return i < 0 ? null : i }
   // A window whose known length is neither 5h nor weekly is never the session, weekly or pace window, whatever its label.
   const pacedLength = (w: QuotaWindow): boolean => w.window_seconds === null || w.window_seconds === FIVE_HOUR_WINDOW_S || w.window_seconds === WEEK_WINDOW_S

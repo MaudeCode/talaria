@@ -386,7 +386,7 @@ def set_profile_meta(base_home: Path, name: str, *, display_name: str | None, de
 def register(registry) -> None:
     @registry.method("profiles.list")
     def list_(ctx: CallContext, params: dict) -> dict:
-        return {"profiles": list_profiles(profile_home_param(params, "base_home")), "inherit_credentials": True}
+        return {"profiles": list_profiles(profile_home_param(params, "base_home"))}
 
     @registry.method("profiles.create")
     def create(ctx: CallContext, params: dict) -> dict:

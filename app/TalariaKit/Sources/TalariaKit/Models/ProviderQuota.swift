@@ -217,6 +217,10 @@ public struct ProviderQuotaWindow: Codable, Equatable, Sendable {
     public let urgency: ProviderQuotaUrgencyLevels?
     /// `pace` describes a window that reset by the server's read; nil from a server that predates TAL-1533.
     public let paceNeedsRefresh: Bool?
+    /// TAL-2967: the server's short-form key (`5h`, `week`, `month`) the App words; nil when the label has none.
+    public let shortLabel: String?
+    /// TAL-2967: one of the windows a compact surface shows; nil from a server that predates it.
+    public let compact: Bool?
 
     enum CodingKeys: String, CodingKey {
         case label
@@ -230,6 +234,8 @@ public struct ProviderQuotaWindow: Codable, Equatable, Sendable {
         case projectionEligible
         case urgency
         case paceNeedsRefresh
+        case shortLabel
+        case compact
     }
 
     public init(
@@ -243,7 +249,9 @@ public struct ProviderQuotaWindow: Codable, Equatable, Sendable {
         forecast: ProviderQuotaWindowForecast? = nil,
         projectionEligible: Bool? = nil,
         urgency: ProviderQuotaUrgencyLevels? = nil,
-        paceNeedsRefresh: Bool? = nil
+        paceNeedsRefresh: Bool? = nil,
+        shortLabel: String? = nil,
+        compact: Bool? = nil
     ) {
         self.label = label
         self.windowSeconds = windowSeconds
@@ -256,6 +264,8 @@ public struct ProviderQuotaWindow: Codable, Equatable, Sendable {
         self.projectionEligible = projectionEligible
         self.urgency = urgency
         self.paceNeedsRefresh = paceNeedsRefresh
+        self.shortLabel = shortLabel
+        self.compact = compact
     }
 
     public init(from decoder: Decoder) throws {
@@ -271,6 +281,8 @@ public struct ProviderQuotaWindow: Codable, Equatable, Sendable {
         projectionEligible = container.decodeLossyBoolIfPresent(forKey: .projectionEligible)
         urgency = try? container.decodeIfPresent(ProviderQuotaUrgencyLevels.self, forKey: .urgency)
         paceNeedsRefresh = container.decodeLossyBoolIfPresent(forKey: .paceNeedsRefresh)
+        shortLabel = try container.decodeIfPresent(String.self, forKey: .shortLabel)
+        compact = try container.decodeIfPresent(Bool.self, forKey: .compact)
     }
 }
 

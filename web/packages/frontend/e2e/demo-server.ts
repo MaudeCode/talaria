@@ -100,7 +100,7 @@ async function seed(server: Awaited<ReturnType<typeof discussionServer>>['server
     if (params.paused) pausedTasks.add(params.task); else pausedTasks.delete(params.task)
     return idleTask(params.task, { paused: params.paused })
   })
-  sidecar.respond('plugins.idle_tasks', () => ({ supported: true, tasks: [
+  sidecar.respond('plugins.idle_tasks', () => ({ tasks: [
     idleTask('compact-notes', { paused: pausedTasks.has('compact-notes') }),
     idleTask('sync-index', { paused: pausedTasks.has('sync-index'), last_status: 'error', last_result: 'RuntimeError: index store unreachable' }),
     idleTask('weekly-digest', { seeded: false, run_count: 0, last_run_at: null, next_due_at: null, interval_hours: 168, last_status: null, last_result: null }),

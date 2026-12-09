@@ -828,8 +828,9 @@ and rotates a `round_robin` pool; for this read only, a context-scoped sidecar
 guard answers `select` with the Agent's own `choose` (the same pick, never counted,
 rotated or saved). The server sets `status` (`ready`, `auth`, `config`), keeps
 `auth_ready` false for an unresolved entry, labels providers from the catalog,
-and redacts and bounds each reason to 300 characters. An Agent without the check
-(before v0.23.2) answers `available: false` with no entries, never a ready chain.
+and redacts and bounds each reason to 300 characters. `available` is always true:
+App 1.27 reads a missing value as unavailable, so the server keeps sending it until
+TAL-3041 removes it.
 Clients render the fields as shipped; Web shows them under Settings › Models. The
 live probe (`--live`) is not exposed. The shared fixture is
 `contracts/fixtures/fallback-check.json`. This uses sidecar RPC version 105.
