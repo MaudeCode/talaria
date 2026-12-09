@@ -28,7 +28,6 @@ function StepNode({ state, waiting }: { state: Step['state']; waiting: boolean }
   return <span aria-hidden="true" className={cn(base, 'border-2 border-border2')} />
 }
 const DETAIL = 'mt-1 whitespace-pre-line break-words text-muted'
-const seconds = (from: string, to: string) => (Date.parse(to) - Date.parse(from)) / 1000
 
 export function StatusIcon({ notification }: { notification: UpdateNotification }) {
   if (notification.severity === 'critical' || notification.phase === 'failed' || notification.phase === 'unknown') return <CircleAlert className="size-5 text-error" aria-hidden="true" />
@@ -62,20 +61,20 @@ function Progress({ step, progress }: { step: Step; progress: NonNullable<Step['
   </div>
 }
 
-/** A step's time at the right: a finished step's duration, the active step's running time. */
+/** A step's time at the right: a finished step's server-timed duration, the active step's running time. */
 function StepTime({ step }: { step: Step }) {
   const locale = useLocale()
   if (!step.started_at) return null
-  const time = step.state === 'done' && step.finished_at ? formatElapsed(locale, seconds(step.started_at, step.finished_at))
+  const time = step.state === 'done' && typeof step.duration_ms === 'number' ? formatElapsed(locale, step.duration_ms / 1000)
     : step.state === 'active' ? <RunElapsed since={Date.parse(step.started_at)} showSeconds /> : null
   return time === null ? null : <span className="shrink-0 text-xs text-muted tabular-nums" data-step-time="">{time}</span>
 }
 
-/** The update's time from `started_at` to the server's `finished_at`, or its running time while that is null; null without them. */
+/** The update's server-timed `duration_ms`, or its running time from `started_at` while that is null; null without them. */
 function useElapsed(row: UpdateNotification) {
   const locale = useLocale()
-  if (!row.started_at || row.finished_at === undefined) return null
-  return row.finished_at === null ? <RunElapsed since={Date.parse(row.started_at)} showSeconds /> : formatElapsed(locale, seconds(row.started_at, row.finished_at))
+  if (!row.started_at || row.duration_ms === undefined) return null
+  return row.duration_ms === null ? <RunElapsed since={Date.parse(row.started_at)} showSeconds /> : formatElapsed(locale, row.duration_ms / 1000)
 }
 
 /** The dialog's description under the title: the versions the server resolved and the update's elapsed time. */

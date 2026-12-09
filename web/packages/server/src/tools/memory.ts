@@ -140,10 +140,14 @@ function shownEntries(raw: string, mask: (text: string) => string): string[] | u
 }
 /** TAL-2498: the project-context footer line: the name and workspace that are not blank, joined by ` — `; null when both are. */
 export const projectContextDetail = (name: string, workspace: string): string | null => [name, workspace].map((part) => part.trim()).filter(Boolean).join(' — ') || null
-export async function readMemory(profileHome: string, config: Config, workspace: string | null, env: Record<string, string | undefined>, redact: boolean, key: Buffer, git: GitRunner): Promise<Dict> {
+/** Whether the config lets the server read and write MEMORY.md (`memory_enabled`) and USER.md (`user_profile_enabled`); both default on. */
+function storesEnabled(config: Config): { memory: boolean; user: boolean } {
   const mem = dict(config.memory)
-  const memoryEnabled = mem.memory_enabled === undefined ? true : truthy(mem.memory_enabled)
-  const userEnabled = mem.user_profile_enabled === undefined ? true : truthy(mem.user_profile_enabled)
+  const on = (value: unknown): boolean => value === undefined || truthy(value)
+  return { memory: on(mem.memory_enabled), user: on(mem.user_profile_enabled) }
+}
+export async function readMemory(profileHome: string, config: Config, workspace: string | null, env: Record<string, string | undefined>, redact: boolean, key: Buffer, git: GitRunner): Promise<Dict> {
+  const { memory: memoryEnabled, user: userEnabled } = storesEnabled(config)
   const memDir = join(profileHome, 'memories')
   const memFile = memoryEnabled ? join(memDir, 'MEMORY.md') : null
   const userFile = userEnabled ? join(memDir, 'USER.md') : null
@@ -158,6 +162,7 @@ export async function readMemory(profileHome: string, config: Config, workspace:
     memory_path: memFile ?? '', user_path: userFile ?? '', soul_path: soulFile, project_context_path: str(context.path), project_context_name: str(context.name), project_context_workspace: str(context.workspace),
     project_context_detail: projectContextDetail(str(context.name), str(context.workspace)),
     memory_mtime: memoryMtime, user_mtime: userMtime, soul_mtime: soulMtime, project_context_mtime: context.mtime ?? null, project_context_shadowed: context.shadowed, external_notes_enabled: externalNotesEnabled(env, config),
+    memory_enabled: memoryEnabled, user_enabled: userEnabled,
   }
 }
 
@@ -192,9 +197,9 @@ function readCurrent(target: string): Buffer {
 }
 
 function assertMemoryEnabled(config: Config, section: string): void {
-  const mem = dict(config.memory)
-  if (section === 'memory' && !(mem.memory_enabled === undefined || truthy(mem.memory_enabled))) throw new HttpFailure(403, 'Memory is disabled by configuration (memory_enabled: false)')
-  if (section === 'user' && !(mem.user_profile_enabled === undefined || truthy(mem.user_profile_enabled))) throw new HttpFailure(403, 'User profile is disabled by configuration (user_profile_enabled: false)')
+  const enabled = storesEnabled(config)
+  if (section === 'memory' && !enabled.memory) throw new HttpFailure(403, 'Memory is disabled by configuration (memory_enabled: false)')
+  if (section === 'user' && !enabled.user) throw new HttpFailure(403, 'User profile is disabled by configuration (user_profile_enabled: false)')
 }
 
 async function checkedMemoryContent(raw: Buffer, section: 'memory' | 'user' | 'soul', submitted: string, deps: MemoryWriteDeps): Promise<string> {

@@ -47,7 +47,7 @@ describe('memory.get', () => {
       project_context_detail: `HERMES.md — ${workspace}`,
       memory_mtime: memoryMtime, user_mtime: userMtime, soul_mtime: soulMtime, project_context_mtime: hermesMtime,
       project_context_shadowed: [{ name: 'AGENTS.md', path: agents, mtime: agentsMtime, shadowed_by: 'HERMES.md', shadowed_by_path: hermes }],
-      external_notes_enabled: false,
+      external_notes_enabled: false, memory_enabled: true, user_enabled: true,
     })
     expect(syncFsCalls()).toEqual([])
     expect(spawnSync).not.toHaveBeenCalled()
@@ -77,6 +77,17 @@ describe('memory.get', () => {
     expect(await readMemory(join(root, 'profile'), {}, null, {}, true, key, new GitRunner({ env: process.env }))).toHaveProperty('user_entries', undefined)
     const disabled = await readMemory(join(root, 'profile'), { memory: { memory_enabled: false } }, null, {}, true, key, new GitRunner({ env: process.env }))
     expect(disabled).toMatchObject({ memory_name: '', memory_entries: [] })
+  })
+
+  it.each([
+    { store: 'both stores by default', config: {}, memory: true, user: true },
+    { store: 'MEMORY.md disabled', config: { memory: { memory_enabled: false } }, memory: false, user: true },
+    { store: 'USER.md disabled while its file exists', config: { memory: { user_profile_enabled: 'off' } }, memory: true, user: false },
+  ])('says whether each store is enabled by the setting that gates its reads and writes: $store (TAL-3013)', async ({ config, memory, user }) => {
+    write('profile/memories/MEMORY.md', 'remember\n')
+    write('profile/memories/USER.md', 'user\n')
+    const body = await readMemory(join(root, 'profile'), config, null, {}, true, key, new GitRunner({ env: process.env }))
+    expect(body).toMatchObject({ memory_enabled: memory, user_enabled: user })
   })
 
   it('the workspace copy wins and the parent copy is neither content nor shadowed', async () => {

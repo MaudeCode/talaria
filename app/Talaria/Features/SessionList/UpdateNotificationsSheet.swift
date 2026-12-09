@@ -183,7 +183,7 @@ private struct UpdatingRecordContent: View {
             ForEach(steps) { step in
                 let node = UpdatingStepNode.Kind(state: step.state, waiting: record.isWaitingForRestart)
                 UpdatingStepRow(id: step.id, label: step.label, node: node, isLast: step.id == steps.last?.id,
-                                duration: step.state == "done" ? updatingDuration(from: step.startedAt, to: step.finishedAt) : nil) {
+                                duration: step.state == "done" ? step.durationSeconds.map(updatingDuration) : nil) {
                     if step.state == "active" { activeDetail(step) }
                     if step.state == "failed" { failure }
                     if step.state == "active" || step.state == "failed", let lines = record.outputTail, !lines.isEmpty {
@@ -406,21 +406,14 @@ private struct UpdatingStepNode: View {
 }
 
 /// A step's or update's duration, such as "20s" or "1m 10s".
-private func updatingDuration(from start: String?, to end: String?) -> String? {
-    guard let start = start.flatMap(UpdateNotificationTimestamp.date(from:)),
-          let end = end.flatMap(UpdateNotificationTimestamp.date(from:)) else { return nil }
-    return updatingDuration(end.timeIntervalSince(start))
-}
-
 private func updatingDuration(_ seconds: TimeInterval) -> String {
     Duration.seconds(max(0, seconds.rounded())).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .narrow))
 }
 
-/// How long the update has run: until the server's `finished_at`, or until now while it can still move on.
+/// How long the update has run: the server's duration once it finished, or from its start until now while it can still move on.
 private func updatingSeconds(_ record: UpdateNotificationRecord, now: Date) -> TimeInterval? {
-    guard let start = record.startedAt.flatMap(UpdateNotificationTimestamp.date(from:)) else { return nil }
-    let end = record.finishedAt.flatMap(UpdateNotificationTimestamp.date(from:)) ?? now
-    return end.timeIntervalSince(start)
+    if let seconds = record.durationSeconds { return seconds }
+    return record.startedAt.flatMap(UpdateNotificationTimestamp.date(from:)).map { now.timeIntervalSince($0) }
 }
 
 private func updatingElapsed(_ record: UpdateNotificationRecord, now: Date) -> String? {

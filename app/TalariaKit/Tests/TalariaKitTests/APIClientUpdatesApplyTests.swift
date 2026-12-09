@@ -408,6 +408,25 @@ final class APIClientUpdatesApplyTests: APIClientTestCase {
         XCTAssertNil(older.detail)
     }
 
+    /// TAL-3013: the update and its steps show the server's `duration_ms`; only a record without it falls back to its timestamps.
+    func testUpdateDurationIsTheServersAndOlderServersFallBackToTheTimestamps() throws {
+        let fixture = try XCTUnwrap(JSONSerialization.jsonObject(with: sharedContractFixture("update-progress")) as? [String: [String: Any]])
+        var row = try XCTUnwrap(fixture["succeeded"])
+        let decoder = APIClient.responseDecoder()
+        let decode = { try decoder.decode(UpdateNotificationRecord.self, from: JSONSerialization.data(withJSONObject: $0)) }
+
+        let succeeded = try decode(row)
+        XCTAssertEqual(succeeded.durationSeconds, try XCTUnwrap(row["duration_ms"] as? Double) / 1000)
+        XCTAssertEqual(succeeded.steps?.map(\.durationSeconds), try XCTUnwrap(row["steps"] as? [[String: Any]]).map { ($0["duration_ms"] as? Double).map { $0 / 1000 } })
+        row["duration_ms"] = 50_000
+        XCTAssertEqual(try decode(row).durationSeconds, 50)
+
+        // An older server sends no `duration_ms`: the time from `started_at` to `finished_at` (10:00:00 to 10:01:10).
+        row.removeValue(forKey: "duration_ms")
+        XCTAssertEqual(try decode(row).durationSeconds, 70)
+        XCTAssertNil(try decode(XCTUnwrap(fixture["installing"])).durationSeconds)
+    }
+
     func testUpdateNotificationTimestampAcceptsServerFractionalSeconds() {
         XCTAssertNotNil(UpdateNotificationTimestamp.date(from: "2026-09-26T12:00:00.123Z"))
         XCTAssertNotNil(UpdateNotificationTimestamp.date(from: "2026-09-26T12:00:00Z"))

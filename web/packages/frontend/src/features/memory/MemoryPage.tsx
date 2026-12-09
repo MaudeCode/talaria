@@ -142,7 +142,7 @@ export function MemoryPage() {
   // TAL-2126: MEMORY.md and USER.md read as the server's entries. A save or compaction shown before the server's read, the
   // other files, and a file past the server's entry cap read as written.
   const entries = (section === 'memory' || section === 'user') && saving[section] === undefined ? data?.[`${section}_entries`] : undefined
-  const disabled = (section === 'memory' && !data?.memory_path) || (section === 'user' && !data?.user_path)
+  const disabled = (section === 'memory' && !data?.memory_enabled) || (section === 'user' && !data?.user_enabled)
   const mtime = data ? (section === 'memory' ? data.memory_mtime : section === 'user' ? data.user_mtime : section === 'soul' ? data.soul_mtime : data.project_context_mtime) : null
   return (
     <HubPage
@@ -204,7 +204,7 @@ export function MemoryPage() {
           )}
           {current?.writable && (editing || section === 'memory' || section === 'user') && (
             <div className="flex flex-wrap gap-2">
-              {(section === 'memory' || section === 'user') && <Button disabled={generate.isPending || draft[section] !== undefined || !!effects['memory-compaction'] || !path} onClick={() => { setCompactionError(''); generate.mutate({ context, section, revision: data[`${section}_revision`] }) }}>{generate.isPending ? m.memory_compaction_generating() : m.memory_compaction_action()}</Button>}
+              {(section === 'memory' || section === 'user') && <Button disabled={generate.isPending || draft[section] !== undefined || !!effects['memory-compaction'] || disabled} onClick={() => { setCompactionError(''); generate.mutate({ context, section, revision: data[`${section}_revision`] }) }}>{generate.isPending ? m.memory_compaction_generating() : m.memory_compaction_action()}</Button>}
               {editing && section !== 'project_context' && <>
                 <Button variant="primary" disabled={disabled || conflict[section] !== undefined || write.isPending} onClick={() => save(section)}>{m.save()}</Button>
                 <Button variant="ghost" onClick={() => { setDraft((d) => without(d, section)); setConflict((c) => without(c, section)); if (profileMoved) reloadProfile() }}>{m.cancel()}</Button>

@@ -35,6 +35,7 @@ UpdateNotificationRecord
       state: "active"
       startedAt: "2026-12-03T10:00:00.000Z"
       finishedAt: nil
+      durationMs: nil
       detail: nil
       progress: Progress
         done: 3145728
@@ -46,6 +47,7 @@ UpdateNotificationRecord
       state: "pending"
       startedAt: nil
       finishedAt: nil
+      durationMs: nil
       detail: nil
       progress: nil
     [2]: Step
@@ -54,6 +56,7 @@ UpdateNotificationRecord
       state: "pending"
       startedAt: nil
       finishedAt: nil
+      durationMs: nil
       detail: nil
       progress: nil
     [3]: Step
@@ -62,6 +65,7 @@ UpdateNotificationRecord
       state: "pending"
       startedAt: nil
       finishedAt: nil
+      durationMs: nil
       detail: nil
       progress: nil
     [4]: Step
@@ -70,6 +74,7 @@ UpdateNotificationRecord
       state: "pending"
       startedAt: nil
       finishedAt: nil
+      durationMs: nil
       detail: nil
       progress: nil
     [5]: Step
@@ -78,6 +83,7 @@ UpdateNotificationRecord
       state: "pending"
       startedAt: nil
       finishedAt: nil
+      durationMs: nil
       detail: nil
       progress: nil
     [6]: Step
@@ -86,6 +92,7 @@ UpdateNotificationRecord
       state: "pending"
       startedAt: nil
       finishedAt: nil
+      durationMs: nil
       detail: nil
       progress: nil
   outputTail: Array<String> (0)
@@ -95,6 +102,7 @@ UpdateNotificationRecord
   toVersion: "1.25.3"
   startedAt: "2026-12-03T10:00:00.000Z"
   finishedAt: nil
+  durationMs: nil
   failureSummary: nil
   failureReasons: nil
   presentsDialog: true
@@ -141,6 +149,7 @@ UpdateNotificationRecord
       state: "done"
       startedAt: "2026-12-03T10:02:00.000Z"
       finishedAt: "2026-12-03T10:02:05.000Z"
+      durationMs: 5000
       detail: nil
       progress: nil
     [1]: Step
@@ -149,6 +158,7 @@ UpdateNotificationRecord
       state: "done"
       startedAt: "2026-12-03T10:02:05.000Z"
       finishedAt: "2026-12-03T10:02:05.000Z"
+      durationMs: 0
       detail: nil
       progress: nil
     [2]: Step
@@ -157,6 +167,7 @@ UpdateNotificationRecord
       state: "done"
       startedAt: "2026-12-03T10:02:05.000Z"
       finishedAt: "2026-12-03T10:02:30.000Z"
+      durationMs: 25000
       detail: nil
       progress: nil
     [3]: Step
@@ -165,6 +176,7 @@ UpdateNotificationRecord
       state: "active"
       startedAt: "2026-12-03T10:02:30.000Z"
       finishedAt: nil
+      durationMs: nil
       detail: nil
       progress: nil
     [4]: Step
@@ -173,6 +185,7 @@ UpdateNotificationRecord
       state: "pending"
       startedAt: nil
       finishedAt: nil
+      durationMs: nil
       detail: nil
       progress: nil
     [5]: Step
@@ -181,6 +194,7 @@ UpdateNotificationRecord
       state: "pending"
       startedAt: nil
       finishedAt: nil
+      durationMs: nil
       detail: nil
       progress: nil
   outputTail: Array<String> (0)
@@ -193,6 +207,7 @@ UpdateNotificationRecord
   toVersion: "v0.23.5"
   startedAt: "2026-12-03T10:02:00.000Z"
   finishedAt: nil
+  durationMs: nil
   failureSummary: nil
   failureReasons: nil
   presentsDialog: false
@@ -234,6 +249,7 @@ UpdateNotificationRecord
       state: "done"
       startedAt: "2026-12-03T10:00:00.000Z"
       finishedAt: "2026-12-03T10:00:20.000Z"
+      durationMs: 20000
       detail: nil
       progress: nil
     [1]: Step
@@ -242,6 +258,7 @@ UpdateNotificationRecord
       state: "done"
       startedAt: "2026-12-03T10:00:20.000Z"
       finishedAt: "2026-12-03T10:00:20.000Z"
+      durationMs: 0
       detail: nil
       progress: nil
     [2]: Step
@@ -250,6 +267,7 @@ UpdateNotificationRecord
       state: "done"
       startedAt: "2026-12-03T10:00:20.000Z"
       finishedAt: "2026-12-03T10:00:20.000Z"
+      durationMs: 0
       detail: nil
       progress: nil
     [3]: Step
@@ -258,6 +276,7 @@ UpdateNotificationRecord
       state: "done"
       startedAt: "2026-12-03T10:00:20.000Z"
       finishedAt: "2026-12-03T10:00:20.000Z"
+      durationMs: 0
       detail: nil
       progress: nil
     [4]: Step
@@ -266,6 +285,7 @@ UpdateNotificationRecord
       state: "done"
       startedAt: "2026-12-03T10:00:20.000Z"
       finishedAt: "2026-12-03T10:00:40.000Z"
+      durationMs: 20000
       detail: nil
       progress: nil
     [5]: Step
@@ -274,6 +294,7 @@ UpdateNotificationRecord
       state: "active"
       startedAt: "2026-12-03T10:00:40.000Z"
       finishedAt: nil
+      durationMs: nil
       detail: nil
       progress: nil
     [6]: Step
@@ -282,6 +303,7 @@ UpdateNotificationRecord
       state: "pending"
       startedAt: nil
       finishedAt: nil
+      durationMs: nil
       detail: nil
       progress: nil
   outputTail: Array<String> (2)
@@ -299,6 +321,7 @@ UpdateNotificationRecord
   toVersion: "1.25.3"
   startedAt: "2026-12-03T10:00:00.000Z"
   finishedAt: nil
+  durationMs: nil
   failureSummary: nil
   failureReasons: nil
   presentsDialog: true
@@ -340,6 +363,7 @@ UpdateNotificationRecord
       state: "done"
       startedAt: "2026-12-03T10:00:00.000Z"
       finishedAt: "2026-12-03T10:00:20.000Z"
+      durationMs: 20000
       detail: nil
       progress: nil
     [1]: Step
@@ -348,6 +372,7 @@ UpdateNotificationRecord
       state: "done"
       startedAt: "2026-12-03T10:00:20.000Z"
       finishedAt: "2026-12-03T10:00:20.000Z"
+      durationMs: 0
       detail: nil
       progress: nil
     [2]: Step
@@ -356,6 +381,7 @@ UpdateNotificationRecord
       state: "done"
       startedAt: "2026-12-03T10:00:20.000Z"
       finishedAt: "2026-12-03T10:00:20.000Z"
+      durationMs: 0
       detail: nil
       progress: nil
     [3]: Step
@@ -364,6 +390,7 @@ UpdateNotificationRecord
       state: "done"
       startedAt: "2026-12-03T10:00:20.000Z"
       finishedAt: "2026-12-03T10:00:20.000Z"
+      durationMs: 0
       detail: nil
       progress: nil
     [4]: Step
@@ -372,6 +399,7 @@ UpdateNotificationRecord
       state: "done"
       startedAt: "2026-12-03T10:00:20.000Z"
       finishedAt: "2026-12-03T10:00:40.000Z"
+      durationMs: 20000
       detail: nil
       progress: nil
     [5]: Step
@@ -380,6 +408,7 @@ UpdateNotificationRecord
       state: "done"
       startedAt: "2026-12-03T10:00:40.000Z"
       finishedAt: "2026-12-03T10:01:10.000Z"
+      durationMs: 30000
       detail: nil
       progress: nil
     [6]: Step
@@ -388,6 +417,7 @@ UpdateNotificationRecord
       state: "done"
       startedAt: "2026-12-03T10:01:10.000Z"
       finishedAt: "2026-12-03T10:01:10.000Z"
+      durationMs: 0
       detail: nil
       progress: nil
   outputTail: Array<String> (2)
@@ -399,6 +429,7 @@ UpdateNotificationRecord
   toVersion: "1.25.3"
   startedAt: "2026-12-03T10:00:00.000Z"
   finishedAt: "2026-12-03T10:01:10.000Z"
+  durationMs: 70000
   failureSummary: nil
   failureReasons: nil
   presentsDialog: false
@@ -435,6 +466,7 @@ UpdateNotificationRecord
       state: "failed"
       startedAt: "2026-12-03T10:03:00.000Z"
       finishedAt: "2026-12-03T10:03:15.000Z"
+      durationMs: 15000
       detail: nil
       progress: nil
     [1]: Step
@@ -443,6 +475,7 @@ UpdateNotificationRecord
       state: "pending"
       startedAt: nil
       finishedAt: nil
+      durationMs: nil
       detail: nil
       progress: nil
     [2]: Step
@@ -451,6 +484,7 @@ UpdateNotificationRecord
       state: "pending"
       startedAt: nil
       finishedAt: nil
+      durationMs: nil
       detail: nil
       progress: nil
     [3]: Step
@@ -459,6 +493,7 @@ UpdateNotificationRecord
       state: "pending"
       startedAt: nil
       finishedAt: nil
+      durationMs: nil
       detail: nil
       progress: nil
   outputTail: Array<String> (1)
@@ -469,6 +504,7 @@ UpdateNotificationRecord
   toVersion: nil
   startedAt: "2026-12-03T10:03:00.000Z"
   finishedAt: "2026-12-03T10:03:15.000Z"
+  durationMs: 15000
   failureSummary: nil
   failureReasons: nil
   presentsDialog: false

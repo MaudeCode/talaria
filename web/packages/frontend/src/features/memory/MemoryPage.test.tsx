@@ -15,7 +15,7 @@ import { loadBootstrap } from '../../app/bootstrap'
 import '../chat/render/MarkdownRenderer'
 import { testQueryClient } from '../../test/fixtures'
 
-const memory = (text: string, revision: string) => ({ memory: text, user: '', soul: '', memory_path: '/h/memories/MEMORY.md', user_path: '/h/memories/USER.md', soul_path: '/h/SOUL.md', memory_name: 'MEMORY.md', user_name: 'USER.md', soul_name: 'SOUL.md', memory_revision: revision, user_revision: 'u1', soul_revision: 's1', project_context_detail: null, profile: 'default' })
+const memory = (text: string, revision: string) => ({ memory: text, user: '', soul: '', memory_path: '/h/memories/MEMORY.md', user_path: '/h/memories/USER.md', soul_path: '/h/SOUL.md', memory_name: 'MEMORY.md', user_name: 'USER.md', soul_name: 'SOUL.md', memory_revision: revision, user_revision: 'u1', soul_revision: 's1', project_context_detail: null, profile: 'default', memory_enabled: true, user_enabled: true })
 const CONFLICT = 'MEMORY.md changed after you opened it. Not saved.'
 
 beforeEach(() => {
@@ -75,7 +75,7 @@ describe('Memory page read view (TAL-2091)', () => {
     { section: 'Memory', sibling: 'User profile', field: 'memory' },
     { section: 'User profile', sibling: 'Memory', field: 'user' },
   ] as const)('offers Edit only on the enabled store when $section is disabled', async ({ section, sibling, field }) => {
-    vi.mocked(api.fetchMemory).mockResolvedValue({ ...memory('', 'r1'), [`${field}_path`]: '', [`${field}_name`]: '' })
+    vi.mocked(api.fetchMemory).mockResolvedValue({ ...memory('', 'r1'), [`${field}_enabled`]: false, [`${field}_name`]: '' })
     renderPage()
     await userEvent.click(screen.getByRole('tab', { name: section }))
     expect(await screen.findByText('Disabled by configuration')).toBeInTheDocument()
@@ -92,7 +92,7 @@ describe('Memory page read view (TAL-2091)', () => {
     { section: 'User profile', field: 'user', filename: 'USER.md' },
   ] as const)('keeps the draft and blocks Save when $section becomes disabled', async ({ section, field, filename }) => {
     vi.mocked(api.fetchMemory).mockResolvedValueOnce(memory('', 'r1')).mockResolvedValue({
-      ...memory('', 'r1'), [`${field}_path`]: '', [`${field}_name`]: '',
+      ...memory('', 'r1'), [`${field}_enabled`]: false, [`${field}_name`]: '',
     })
     const qc = renderPage()
     await userEvent.click(screen.getByRole('tab', { name: section }))

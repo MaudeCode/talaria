@@ -144627,6 +144627,14 @@
                     "profile": {
                       "type": "string",
                       "description": "TAL-2717: the active profile these files belong to; a save sends it back as `profile`."
+                    },
+                    "memory_enabled": {
+                      "type": "boolean",
+                      "description": "TAL-3013: whether the config lets the server read and write MEMORY.md (`memory_enabled`, default on)."
+                    },
+                    "user_enabled": {
+                      "type": "boolean",
+                      "description": "TAL-3013: whether the config lets the server read and write USER.md (`user_profile_enabled`, default on)."
                     }
                   },
                   "required": [
@@ -144637,7 +144645,9 @@
                     "memory_revision",
                     "user_revision",
                     "soul_revision",
-                    "profile"
+                    "profile",
+                    "memory_enabled",
+                    "user_enabled"
                   ],
                   "additionalProperties": {}
                 }
@@ -157023,6 +157033,19 @@
                                   ],
                                   "description": "TAL-2841: when the step finished or failed; null until then."
                                 },
+                                "duration_ms": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ],
+                                  "description": "TAL-3013: milliseconds from `started_at` to `finished_at`; null until the step finished, absent where those are."
+                                },
                                 "detail": {
                                   "anyOf": [
                                     {
@@ -157173,7 +157196,20 @@
                                 "type": "null"
                               }
                             ],
-                            "description": "TAL-2843: when the update operation ended (`succeeded`, `failed`, `blocked` or `unknown`), the finish of its last step; null while it runs or waits. Clients show the time from `started_at` to it, or a running time while it is null."
+                            "description": "TAL-2843: when the update operation ended (`succeeded`, `failed`, `blocked` or `unknown`), the finish of its last step; null while it runs or waits. Clients show `duration_ms`, or a running time from `started_at` while it is null."
+                          },
+                          "duration_ms": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "TAL-3013: milliseconds from `started_at` to `finished_at`; null while the update runs or waits, absent where those are."
                           },
                           "presents_dialog": {
                             "type": "boolean"
@@ -157678,6 +157714,19 @@
                                     ],
                                     "description": "TAL-2841: when the step finished or failed; null until then."
                                   },
+                                  "duration_ms": {
+                                    "anyOf": [
+                                      {
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "maximum": 9007199254740991
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ],
+                                    "description": "TAL-3013: milliseconds from `started_at` to `finished_at`; null until the step finished, absent where those are."
+                                  },
                                   "detail": {
                                     "anyOf": [
                                       {
@@ -157828,7 +157877,20 @@
                                   "type": "null"
                                 }
                               ],
-                              "description": "TAL-2843: when the update operation ended (`succeeded`, `failed`, `blocked` or `unknown`), the finish of its last step; null while it runs or waits. Clients show the time from `started_at` to it, or a running time while it is null."
+                              "description": "TAL-2843: when the update operation ended (`succeeded`, `failed`, `blocked` or `unknown`), the finish of its last step; null while it runs or waits. Clients show `duration_ms`, or a running time from `started_at` while it is null."
+                            },
+                            "duration_ms": {
+                              "anyOf": [
+                                {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "TAL-3013: milliseconds from `started_at` to `finished_at`; null while the update runs or waits, absent where those are."
                             },
                             "presents_dialog": {
                               "type": "boolean"
@@ -158421,6 +158483,19 @@
                             ],
                             "description": "TAL-2841: when the step finished or failed; null until then."
                           },
+                          "duration_ms": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "TAL-3013: milliseconds from `started_at` to `finished_at`; null until the step finished, absent where those are."
+                          },
                           "detail": {
                             "anyOf": [
                               {
@@ -158571,7 +158646,20 @@
                           "type": "null"
                         }
                       ],
-                      "description": "TAL-2843: when the update operation ended (`succeeded`, `failed`, `blocked` or `unknown`), the finish of its last step; null while it runs or waits. Clients show the time from `started_at` to it, or a running time while it is null."
+                      "description": "TAL-2843: when the update operation ended (`succeeded`, `failed`, `blocked` or `unknown`), the finish of its last step; null while it runs or waits. Clients show `duration_ms`, or a running time from `started_at` while it is null."
+                    },
+                    "duration_ms": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "TAL-3013: milliseconds from `started_at` to `finished_at`; null while the update runs or waits, absent where those are."
                     },
                     "presents_dialog": {
                       "type": "boolean"
@@ -159237,6 +159325,19 @@
                                   ],
                                   "description": "TAL-2841: when the step finished or failed; null until then."
                                 },
+                                "duration_ms": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ],
+                                  "description": "TAL-3013: milliseconds from `started_at` to `finished_at`; null until the step finished, absent where those are."
+                                },
                                 "detail": {
                                   "anyOf": [
                                     {
@@ -159387,7 +159488,20 @@
                                 "type": "null"
                               }
                             ],
-                            "description": "TAL-2843: when the update operation ended (`succeeded`, `failed`, `blocked` or `unknown`), the finish of its last step; null while it runs or waits. Clients show the time from `started_at` to it, or a running time while it is null."
+                            "description": "TAL-2843: when the update operation ended (`succeeded`, `failed`, `blocked` or `unknown`), the finish of its last step; null while it runs or waits. Clients show `duration_ms`, or a running time from `started_at` while it is null."
+                          },
+                          "duration_ms": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "TAL-3013: milliseconds from `started_at` to `finished_at`; null while the update runs or waits, absent where those are."
                           },
                           "presents_dialog": {
                             "type": "boolean"
@@ -159892,6 +160006,19 @@
                                     ],
                                     "description": "TAL-2841: when the step finished or failed; null until then."
                                   },
+                                  "duration_ms": {
+                                    "anyOf": [
+                                      {
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "maximum": 9007199254740991
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ],
+                                    "description": "TAL-3013: milliseconds from `started_at` to `finished_at`; null until the step finished, absent where those are."
+                                  },
                                   "detail": {
                                     "anyOf": [
                                       {
@@ -160042,7 +160169,20 @@
                                   "type": "null"
                                 }
                               ],
-                              "description": "TAL-2843: when the update operation ended (`succeeded`, `failed`, `blocked` or `unknown`), the finish of its last step; null while it runs or waits. Clients show the time from `started_at` to it, or a running time while it is null."
+                              "description": "TAL-2843: when the update operation ended (`succeeded`, `failed`, `blocked` or `unknown`), the finish of its last step; null while it runs or waits. Clients show `duration_ms`, or a running time from `started_at` while it is null."
+                            },
+                            "duration_ms": {
+                              "anyOf": [
+                                {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "TAL-3013: milliseconds from `started_at` to `finished_at`; null while the update runs or waits, absent where those are."
                             },
                             "presents_dialog": {
                               "type": "boolean"
@@ -160631,6 +160771,19 @@
                             ],
                             "description": "TAL-2841: when the step finished or failed; null until then."
                           },
+                          "duration_ms": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "TAL-3013: milliseconds from `started_at` to `finished_at`; null until the step finished, absent where those are."
+                          },
                           "detail": {
                             "anyOf": [
                               {
@@ -160781,7 +160934,20 @@
                           "type": "null"
                         }
                       ],
-                      "description": "TAL-2843: when the update operation ended (`succeeded`, `failed`, `blocked` or `unknown`), the finish of its last step; null while it runs or waits. Clients show the time from `started_at` to it, or a running time while it is null."
+                      "description": "TAL-2843: when the update operation ended (`succeeded`, `failed`, `blocked` or `unknown`), the finish of its last step; null while it runs or waits. Clients show `duration_ms`, or a running time from `started_at` while it is null."
+                    },
+                    "duration_ms": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "TAL-3013: milliseconds from `started_at` to `finished_at`; null while the update runs or waits, absent where those are."
                     },
                     "presents_dialog": {
                       "type": "boolean"
@@ -161343,6 +161509,19 @@
                             ],
                             "description": "TAL-2841: when the step finished or failed; null until then."
                           },
+                          "duration_ms": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "TAL-3013: milliseconds from `started_at` to `finished_at`; null until the step finished, absent where those are."
+                          },
                           "detail": {
                             "anyOf": [
                               {
@@ -161493,7 +161672,20 @@
                           "type": "null"
                         }
                       ],
-                      "description": "TAL-2843: when the update operation ended (`succeeded`, `failed`, `blocked` or `unknown`), the finish of its last step; null while it runs or waits. Clients show the time from `started_at` to it, or a running time while it is null."
+                      "description": "TAL-2843: when the update operation ended (`succeeded`, `failed`, `blocked` or `unknown`), the finish of its last step; null while it runs or waits. Clients show `duration_ms`, or a running time from `started_at` while it is null."
+                    },
+                    "duration_ms": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "TAL-3013: milliseconds from `started_at` to `finished_at`; null while the update runs or waits, absent where those are."
                     },
                     "presents_dialog": {
                       "type": "boolean"

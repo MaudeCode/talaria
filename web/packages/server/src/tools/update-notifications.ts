@@ -1026,7 +1026,7 @@ export class UpdateNotificationStore {
       requires_interaction: row.requires_acknowledgement && row.acknowledged_at === null,
       can_dismiss: isDismissible(row),
       steps: job ? steps.map((step) => this.timedStep(row, step)) : steps,
-      ...(job ? { output_tail: [...(row.output_tail ?? [])], from_version: row.from_version ?? null, to_version: row.to_version ?? null, started_at: row.created_at, finished_at: operationFinishedAt(row) } : {}),
+      ...(job ? { output_tail: [...(row.output_tail ?? [])], from_version: row.from_version ?? null, to_version: row.to_version ?? null, ...timed(row.created_at, operationFinishedAt(row)) } : {}),
       ...(waits ? { restart_waiting_for: waits } : {}),
       waiting_for_restart: row.phase === 'waiting_for_idle' || (waits?.length ?? 0) > 0,
       presents_dialog: presents,
@@ -1055,7 +1055,7 @@ export class UpdateNotificationStore {
   private timedStep(row: StoredUpdateNotification, step: UpdateStep): UpdateStep {
     const time = row.step_times?.[step.id]
     const live = step.state === 'active' && row.job?.step === step.id
-    return { ...step, started_at: step.state === 'pending' ? null : time?.started_at ?? null, finished_at: step.state === 'pending' || step.state === 'active' ? null : time?.finished_at ?? null,
+    return { ...step, ...timed(step.state === 'pending' ? null : time?.started_at ?? null, step.state === 'pending' || step.state === 'active' ? null : time?.finished_at ?? null),
       ...(live && row.job?.detail ? { detail: row.job.detail } : {}), ...(live && row.job?.progress ? { progress: row.job.progress } : {}) }
   }
 
@@ -1232,6 +1232,10 @@ const failureSummary = (reasons: RecoveryFailureReason[]): string => {
   const noun = reasons.every((entry) => serviceLabel(entry.subject).startsWith('gateway')) ? 'gateway services' : 'services'
   return safeText(new Set(reasons.map((entry) => entry.reason)).size === 1 ? `${String(reasons.length)} ${noun}: ${first.reason}` : `${String(reasons.length)} ${noun} could not recover`, '', 200)
 }
+/** TAL-3013: a span's start and finish with the milliseconds between them; null until it has both. */
+const timed = <T extends string | null>(started_at: T, finished_at: string | null) => ({
+  started_at, finished_at, duration_ms: started_at && finished_at ? Math.max(0, Date.parse(finished_at) - Date.parse(started_at)) : null,
+})
 /** TAL-2843: when an update operation ended, the finish of its last stamped step; null while it runs or waits. */
 const operationFinishedAt = (row: StoredUpdateNotification): string | null => {
   if (row.phase !== 'succeeded' && !TERMINAL_FAILURE.has(row.phase)) return null

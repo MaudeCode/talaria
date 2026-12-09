@@ -371,8 +371,13 @@ public struct UpdateNotificationRecord: Decodable, Equatable, Identifiable, Send
         /// TAL-2841: the step's timings, its current one-line status and measured progress. Absent from older servers.
         public let startedAt: String?
         public let finishedAt: String?
+        /// TAL-3013: the server's milliseconds from `startedAt` to `finishedAt`; nil until the step finished.
+        let durationMs: Int?
         public let detail: String?
         public let progress: Progress?
+
+        /// How long the finished step took, in seconds; nil until it finished.
+        public var durationSeconds: TimeInterval? { updateDuration(durationMs, from: startedAt, to: finishedAt) }
     }
 
     /// TAL-2841: running work a waiting restart waits for.
@@ -425,10 +430,15 @@ public struct UpdateNotificationRecord: Decodable, Equatable, Identifiable, Send
     public let startedAt: String?
     /// TAL-2842: when the update reached its outcome; nil while it can still move on, such as while a restart waits.
     public let finishedAt: String?
+    /// TAL-3013: the server's milliseconds from `startedAt` to `finishedAt`; nil while the update can still move on.
+    let durationMs: Int?
     public let failureSummary: String?
     public let failureReasons: [FailureReason]?
     public let presentsDialog: Bool?
     private let dialogClose: String?
+
+    /// How long the finished update took, in seconds; nil while it can still move on.
+    public var durationSeconds: TimeInterval? { updateDuration(durationMs, from: startedAt, to: finishedAt) }
 
     public var isWaitingForRestart: Bool {
         // Older servers send only the phase and blockers. Remove this fallback once the flag ships.
@@ -470,6 +480,15 @@ public struct UpdateNotificationDestination: Decodable, Equatable, Sendable {
               let executionId, !executionId.isEmpty else { return nil }
         return TaskHistory(jobID: jobId, profile: profile, executionID: executionId)
     }
+}
+
+/// The server's `duration_ms` in seconds. Older servers send only the two timestamps; TAL-3052 deletes that fallback once
+/// every supported server sends the field.
+private func updateDuration(_ milliseconds: Int?, from start: String?, to end: String?) -> TimeInterval? {
+    if let milliseconds { return TimeInterval(milliseconds) / 1000 }
+    guard let start = start.flatMap(UpdateNotificationTimestamp.date(from:)),
+          let end = end.flatMap(UpdateNotificationTimestamp.date(from:)) else { return nil }
+    return end.timeIntervalSince(start)
 }
 
 public enum UpdateNotificationTimestamp {
