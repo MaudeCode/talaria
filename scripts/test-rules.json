@@ -36,9 +36,9 @@
         "app/TalariaKit/Tests/"
       ],
       "patterns": [
-        "\\b(?:awaitCondition|awaitElement|awaitNoElement|requireElement\\w*|pollUntil|waitUntil)\\([^\\n]*?\\btimeout:\\s*(?:\\.seconds\\(\\s*)?(?:0*\\.\\d+|[0-9](?:\\.\\d+)?)\\s*[,)]"
+        "\\btimeout:\\s*(?:\\.seconds\\(\\s*)?(?:0*\\.\\d+|0*[1-9](?:\\.\\d+)?)\\s*[,)]"
       ],
-      "message": "test-audit clock: call the wait helper without timeout:; its default is the shared 10 s ceiling, and a shorter deadline fails a loaded runner on work that is correct when slow (docs/testing.md)"
+      "message": "test-audit clock: a wait that must succeed takes the shared 10 s ceiling (drop timeout: from a helper, pass 10 to fulfillment or XCTWaiter); prove an absence at the event that would have produced it or by one read after a committed render, never by a shorter deadline (docs/testing.md)"
     },
     "clock-shell-sleep": {
       "paths": [
