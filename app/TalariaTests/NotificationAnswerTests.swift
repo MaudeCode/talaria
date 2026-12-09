@@ -248,11 +248,11 @@ final class NotificationAnswerTests: XCTestCase {
         configuration.protocolClasses = [MockURLProtocol.self]
         configuration.httpAdditionalHeaders = [MockURLProtocol.scopeHeader: MockURLProtocol.register(handler)]
         let client = APIClient(baseURL: URL(string: ApprovalAnswerFixture.publisher)!, session: URLSession(configuration: configuration))
-        let lockName = "NotificationAnswerTests.\(UUID())"
+        let (lockName, lockDefaults) = EphemeralDefaults.make("NotificationAnswerTests")
         addTeardownBlock { UserDefaults().removePersistentDomain(forName: lockName) }
         return LiveActivityApprovalResponder(
             makeClient: { _ in client }, activeServer: { ApprovalAnswerFixture.publisher },
-            appLock: AppLockModel(defaults: try XCTUnwrap(UserDefaults(suiteName: lockName))),
+            appLock: AppLockModel(defaults: lockDefaults),
             display: display
         )
     }

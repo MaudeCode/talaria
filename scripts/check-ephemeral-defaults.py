@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Fail when a TalariaKit package test opens a `UserDefaults` suite outside `UserDefaults.ephemeral` (TAL-2711).
+"""Fail when an App test, TalariaKit or hosted, opens a `UserDefaults` suite outside `UserDefaults.ephemeral` (TAL-2711).
 
-A plain-named suite leaves `~/Library/Preferences/<suite>.plist` on the Mac that runs `swift test`:
+A plain-named suite leaves `~/Library/Preferences/<suite>.plist` on the Mac that runs `swift test`, or in the simulator
+that runs the hosted tests, so its state leaks into the next test and run:
 `removePersistentDomain(forName:)` keeps the file, and cfprefsd writes a deleted one back.
 `Support/EphemeralDefaults.swift` names each suite by a path in the process's temporary directory and deletes that
 directory when the test bundle finishes, so it is the only file that may call `UserDefaults(suiteName:)`, apart from
-calls that open the real app group through an `appGroupIdentifier`."""
+calls that open the real app group through an `appGroupIdentifier`. The hosted target compiles the same helper."""
 
 import argparse
 from pathlib import Path
@@ -13,8 +14,8 @@ import re
 import sys
 
 ROOT = Path(__file__).resolve().parent.parent
-TESTS = Path("app/TalariaKit/Tests")
-HELPER = TESTS / "TalariaKitTests/Support/EphemeralDefaults.swift"
+TESTS = (Path("app/TalariaKit/Tests"), Path("app/TalariaTests"))
+HELPER = TESTS[0] / "TalariaKitTests/Support/EphemeralDefaults.swift"
 CALL = re.compile(r"UserDefaults\(\s*suiteName:")
 
 
@@ -34,7 +35,7 @@ def argument(text, start):
 
 def violations(root=ROOT):
     found = []
-    for path in sorted((root / TESTS).rglob("*.swift")):
+    for path in sorted(path for tests in TESTS for path in (root / tests).rglob("*.swift")):
         relative = path.relative_to(root)
         if relative == HELPER:
             continue
@@ -55,7 +56,7 @@ def main():
         print(violation, file=sys.stderr)
     if found:
         return 1
-    print(f"TalariaKit tests open UserDefaults suites only through {HELPER.name}.")
+    print(f"App tests open UserDefaults suites only through {HELPER.name}.")
     return 0
 
 

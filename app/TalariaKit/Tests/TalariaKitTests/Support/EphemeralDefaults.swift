@@ -6,8 +6,8 @@ import XCTest
 /// `~/Library/Preferences`, and nothing a test does removes it for good: `removePersistentDomain(forName:)` leaves an
 /// empty file, and cfprefsd writes a deleted file back seconds later with the writes it had not yet persisted. On macOS
 /// each suite is therefore named by an absolute path inside this process's own temporary directory, so cfprefsd writes
-/// its plist there, and the directory is deleted when the test bundle finishes. The App-hosted tests keep plain names:
-/// their suites live in a disposable simulator container.
+/// its plist there, and the directory is deleted when the test bundle finishes. In the App-hosted tests, on iOS, a suite
+/// takes a fresh name in the simulator's container, so no two tests or runs share one.
 final class EphemeralDefaults: NSObject, XCTestObservation, @unchecked Sendable {
     /// Holds every suite's plist on macOS; other test processes have their own.
     static let directory = URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)

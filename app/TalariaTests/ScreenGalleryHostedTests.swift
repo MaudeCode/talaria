@@ -41,8 +41,8 @@ final class ScreenGalleryHostedTests: XCTestCase {
 
     override func setUp() async throws {
         fixture = try FixtureApp(for: self)
-        let name = "ScreenGalleryHostedTests.\(UUID())"
-        defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        let (name, suiteDefaults) = EphemeralDefaults.make("ScreenGalleryHostedTests")
+        defaults = suiteDefaults
         addTeardownBlock { UserDefaults().removePersistentDomain(forName: name) }
     }
 

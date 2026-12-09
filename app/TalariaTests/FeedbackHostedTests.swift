@@ -8,8 +8,7 @@ import XCTest
 @MainActor
 final class FeedbackHostedTests: XCTestCase {
     private func screenshotDefaults(enabled: Bool = false) -> UserDefaults {
-        let name = "FeedbackScreenshot.\(UUID())"
-        let defaults = UserDefaults(suiteName: name)!
+        let (name, defaults) = EphemeralDefaults.make("FeedbackScreenshot")
         addTeardownBlock { defaults.removePersistentDomain(forName: name) }
         if enabled { defaults.set(true, forKey: SectionVisibilitySettings.feedbackOnScreenshotKey) }
         return defaults
@@ -96,8 +95,7 @@ final class FeedbackHostedTests: XCTestCase {
         deviceDiagnostics: Bool = false,
         submit: ((FeedbackRequest) async throws -> FeedbackResult)? = nil
     ) -> FeedbackComposer {
-        let name = "FeedbackHostedTests.\(UUID())"
-        let defaults = UserDefaults(suiteName: name)!
+        let (name, defaults) = EphemeralDefaults.make("FeedbackHostedTests")
         let staging = FileManager.default.temporaryDirectory.appendingPathComponent(name)
         let diagnosticStore = deviceDiagnostics ? FeedbackDiagnosticStore(directory: staging.appending(path: "Diagnostics")) : nil
         if let diagnosticStore {

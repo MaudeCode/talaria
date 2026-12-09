@@ -88,8 +88,7 @@ final class AppIntentNewChatInProfileTests: XCTestCase {
     /// A `ProfileEntityCache` backed by a throwaway `UserDefaults` suite so tests never touch
     /// the real app-group cache.
     private func makeIsolatedCache() -> (ProfileEntityCache, String, UserDefaults) {
-        let suite = "test.profileentitycache.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
+        let (suite, defaults) = EphemeralDefaults.make("test.profileentitycache")
         return (ProfileEntityCache(defaults: defaults), suite, defaults)
     }
 }

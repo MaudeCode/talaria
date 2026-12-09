@@ -150,8 +150,7 @@ final class ChatHostedTests: XCTestCase {
 
     func testScreenSettingHidesTheHeaderAndLiveToolAction() async throws {
         let fixture = try FixtureApp(for: self)
-        let suite = "screen-display-\(UUID())"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let (suite, defaults) = EphemeralDefaults.make("screen-display")
         defer { defaults.removePersistentDomain(forName: suite) }
         let summary = SessionSummary(sessionId: "screen-live", title: "Screen demo")
         let stream = ScriptedSSEStreamingClient()
@@ -745,8 +744,7 @@ final class ChatHostedTests: XCTestCase {
     func testTabletopDisablesStripToggleAndPreservesTheFlatPreference() async throws {
         let fixture = try FixtureApp(for: self)
         let session = try await fixture.session()
-        let suite = "TAL-495-strip-\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let (suite, defaults) = EphemeralDefaults.make("TAL-495-strip")
         defer { defaults.removePersistentDomain(forName: suite) }
         defaults.set(false, forKey: ComposerVisibilitySettings.controlStripKey)
         let window = try hostWindow(FoldHost(content: AnyView(fixture.chat(session)),
@@ -1337,8 +1335,7 @@ final class ChatHostedTests: XCTestCase {
         tool.resultTruncated = true
         let state = RecycledBodyFixture(tool: tool)
         defer { state.releaseToolResult() }
-        let suite = "TalariaTests.retained-tool.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let (suite, defaults) = EphemeralDefaults.make("TalariaTests.retained-tool")
         defer { defaults.removePersistentDomain(forName: suite) }
         let window = try hostWindow(RecycledBodyView(state: state).defaultAppStorage(defaults))
         if let header = HostedAccessibility.elements(in: window).first(where: {
@@ -3076,8 +3073,7 @@ final class ChatHostedTests: XCTestCase {
             resultView: try view(#"{"text": "1|aaaa", "file_excerpt": {"path": "/home/u/.hermes/cache/tool_results/call_1.json", "language": null, "start_line": 1, "lines": [{"n": 1, "text": "aaaa"}, {"n": 2, "text": "aaaa"}], "total_lines": 2, "truncated": false, "wrapped_at": 120}}"#),
             isCompleted: true
         )
-        let suite = "TalariaTests.tool-files.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let (suite, defaults) = EphemeralDefaults.make("TalariaTests.tool-files")
         defer { defaults.removePersistentDomain(forName: suite) }
         defaults.set(true, forKey: ChatTranscriptDisplaySettings.toolCardsStartExpandedKey)
         var opened: [WorkspaceFileLink] = []
@@ -3118,8 +3114,7 @@ final class ChatHostedTests: XCTestCase {
             resultView: try view(#"{"text": "[]", "pages": [{"url": "https://example.com/hermes", "domain": "example.com", "title": "Hermes", "excerpt": "An open agent for your server."}, {"url": "https://blocked.example/", "domain": "blocked.example", "title": "https://blocked.example/", "excerpt": "", "error": "Blocked by website policy"}]}"#),
             isCompleted: true
         )
-        let suite = "TalariaTests.tool-web.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let (suite, defaults) = EphemeralDefaults.make("TalariaTests.tool-web")
         defer { defaults.removePersistentDomain(forName: suite) }
         defaults.set(true, forKey: ChatTranscriptDisplaySettings.toolCardsStartExpandedKey)
         var opened: [URL] = []
@@ -3169,8 +3164,7 @@ final class ChatHostedTests: XCTestCase {
             resultView: try view(#"{"text": "PDF", "rows": {"title": "pdf", "rows": [{"label": "Setup needed", "detail": "Set $PDF_KEY.", "status": "warn"}], "markdown": "Use **pdftotext** here."}}"#),
             isCompleted: true
         )
-        let suite = "TalariaTests.tool-rows.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let (suite, defaults) = EphemeralDefaults.make("TalariaTests.tool-rows")
         defer { defaults.removePersistentDomain(forName: suite) }
         defaults.set(true, forKey: ChatTranscriptDisplaySettings.toolCardsStartExpandedKey)
         var opened: [URL] = []
@@ -3241,8 +3235,7 @@ final class ChatHostedTests: XCTestCase {
             resultView: try view(#"{"text": "{\"tasks\": []}", "rows": {"rows": [{"label": "Write release notes", "detail": "ready · scout", "link": {"kind": "kanban_task", "id": "t_2"}}]}}"#),
             isCompleted: true
         )
-        let suite = "TalariaTests.tool-kanban.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let (suite, defaults) = EphemeralDefaults.make("TalariaTests.tool-kanban")
         defer { defaults.removePersistentDomain(forName: suite) }
         defaults.set(true, forKey: ChatTranscriptDisplaySettings.toolCardsStartExpandedKey)
         var opened: [URL] = []
@@ -3333,8 +3326,7 @@ final class ChatHostedTests: XCTestCase {
             resultView: try view(#"{"text": "{\"mode\": \"som\"}", "rows": {"title": "Safari", "rows": [{"label": "Safari", "detail": "Pricing · 2 elements"}]}}"#),
             isCompleted: true
         )
-        let suite = "TalariaTests.tool-browser.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let (suite, defaults) = EphemeralDefaults.make("TalariaTests.tool-browser")
         defer { defaults.removePersistentDomain(forName: suite) }
         defaults.set(true, forKey: ChatTranscriptDisplaySettings.toolCardsStartExpandedKey)
         let window = try hostWindow(
@@ -3394,8 +3386,7 @@ final class ChatHostedTests: XCTestCase {
         // Folded, the analysis stays out of view; opened, it reads as formatted text, never its JSON.
         XCTAssertFalse(labels().contains { $0.contains("on a sofa") }, "\(labels())")
         attachHostedScreenshot(window, name: "tool-media-folded")
-        let suite = "TalariaTests.tool-media.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let (suite, defaults) = EphemeralDefaults.make("TalariaTests.tool-media")
         defer { defaults.removePersistentDomain(forName: suite) }
         defaults.set(true, forKey: ChatTranscriptDisplaySettings.toolCardsStartExpandedKey)
         let expanded = try hostWindow(
@@ -3421,8 +3412,7 @@ final class ChatHostedTests: XCTestCase {
             resultView: ToolResultView(text: #"{"total": 2}"#, fields: [ToolField(key: "total", value: "2", multiline: false), ToolField(key: "has_more", value: "false", multiline: false)]),
             isCompleted: true
         )
-        let suite = "TalariaTests.tool-rows.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let (suite, defaults) = EphemeralDefaults.make("TalariaTests.tool-rows")
         defer { defaults.removePersistentDomain(forName: suite) }
         defaults.set(true, forKey: ChatTranscriptDisplaySettings.toolCardsStartExpandedKey)
         let window = try hostWindow(ScrollView { ToolCallCardView(toolCall: call).padding() }.defaultAppStorage(defaults))

@@ -780,19 +780,19 @@ final class ApprovalAnswerFixture {
         configuration.httpAdditionalHeaders = [MockURLProtocol.scopeHeader: scope]
         let client = APIClient(baseURL: URL(string: Self.publisher)!, session: URLSession(configuration: configuration))
         self.client = client
-        let lockName = "ApprovalAnswerFixture.\(UUID())"
+        let (lockName, lockDefaults) = EphemeralDefaults.make("ApprovalAnswerFixture")
         test.addTeardownBlock { UserDefaults().removePersistentDomain(forName: lockName) }
         let original = LiveActivityApprovalResponder.shared
         test.addTeardownBlock { @MainActor in LiveActivityApprovalResponder.shared = original }
-        let denialsName = "ApprovalAnswerFixture.denials.\(UUID())"
+        let (denialsName, denialsDefaults) = EphemeralDefaults.make("ApprovalAnswerFixture.denials")
         test.addTeardownBlock { UserDefaults().removePersistentDomain(forName: denialsName) }
         let originalDenials = DeferredDenial.shared
         test.addTeardownBlock { @MainActor in DeferredDenial.shared = originalDenials }
-        DeferredDenial.shared = DeferredDenial(defaults: try XCTUnwrap(UserDefaults(suiteName: denialsName)), clock: clock, effects: .app)
+        DeferredDenial.shared = DeferredDenial(defaults: denialsDefaults, clock: clock, effects: .app)
         LiveActivityApprovalResponder.shared = LiveActivityApprovalResponder(
             makeClient: { TalariaRelayClient.originIdentifier($0 ?? activeServer ?? "") == Self.publisher ? client : nil },
             activeServer: { activeServer },
-            appLock: AppLockModel(defaults: try XCTUnwrap(UserDefaults(suiteName: lockName))),
+            appLock: AppLockModel(defaults: lockDefaults),
             display: .init(
                 runs: { [unowned self] in
                     showsActivities ? [.init(id: "run", publisherID: Self.publisher, state: readsLag ? readRun : run)] : []

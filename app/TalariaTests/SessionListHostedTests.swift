@@ -2131,8 +2131,7 @@ final class SessionListHostedTests: XCTestCase {
             let fixture = try FixtureApp(["--ui-test-hold-chat-start"], for: self)
             let session = try await fixture.session()
             let server = UITestFixtureEnvironment.serverURL
-            let defaultsName = "TAL1080.LateAcceptance.\(UUID().uuidString)"
-            let defaults = try XCTUnwrap(UserDefaults(suiteName: defaultsName))
+            let (defaultsName, defaults) = EphemeralDefaults.make("TAL1080.LateAcceptance")
             defer { defaults.removePersistentDomain(forName: defaultsName) }
             let stream = SpySSEStreamingClient()
             let viewModel = ChatViewModel(

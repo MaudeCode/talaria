@@ -11,8 +11,8 @@ final class WhatsNewHostedTests: XCTestCase {
     private var defaults: UserDefaults!
 
     override func setUp() async throws {
-        let name = "WhatsNewHostedTests.\(UUID())"
-        defaults = UserDefaults(suiteName: name)
+        let (name, suiteDefaults) = EphemeralDefaults.make("WhatsNewHostedTests")
+        defaults = suiteDefaults
         addTeardownBlock { UserDefaults().removePersistentDomain(forName: name) }
     }
 
@@ -298,7 +298,7 @@ final class WhatsNewHostedTests: XCTestCase {
 
     func testUnconfiguredLaunchOffersItOverOnboarding() async throws {
         let keychain = EmptyKeychain()
-        let registryDefaults = try XCTUnwrap(UserDefaults(suiteName: "WhatsNewHostedTests.registry.\(UUID())"))
+        let registryDefaults = UserDefaults.ephemeral("WhatsNewHostedTests.registry")
         let authManager = AuthManager(
             keychain: keychain,
             headerStore: .shared,
@@ -323,7 +323,7 @@ final class WhatsNewHostedTests: XCTestCase {
     /// TAL-2387: every window binds the one app-wide presenter, and the sheet comes up in one of them.
     func testTwoWindowsPresentItInOneOnly() async throws {
         let keychain = EmptyKeychain()
-        let registryDefaults = try XCTUnwrap(UserDefaults(suiteName: "WhatsNewHostedTests.registry.\(UUID())"))
+        let registryDefaults = UserDefaults.ephemeral("WhatsNewHostedTests.registry")
         let authManager = AuthManager(
             keychain: keychain,
             headerStore: .shared,

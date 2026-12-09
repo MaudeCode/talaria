@@ -26,8 +26,7 @@ final class AppIntentAskTalariaTests: XCTestCase {
     }
 
     private func lockDefaults(enabled: Bool) -> UserDefaults {
-        let name = "AppIntentAskTalariaTests.\(UUID())"
-        let defaults = UserDefaults(suiteName: name)!
+        let (name, defaults) = EphemeralDefaults.make("AppIntentAskTalariaTests")
         defaults.set(enabled, forKey: AppLockModel.isEnabledKey)
         addTeardownBlock { UserDefaults().removePersistentDomain(forName: name) }
         return defaults
