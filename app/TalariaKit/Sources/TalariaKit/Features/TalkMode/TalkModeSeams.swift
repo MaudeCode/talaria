@@ -178,7 +178,7 @@ public struct TalkTiming: Decodable, Equatable, Sendable {
     /// Speaking while a reply plays stops it (TAL-2857); nil when `talk.barge_in` is off or absent, as on Web.
     public var bargeIn: TalkBargeInTiming?
 
-    /// Barge-in waits for a server that sends `talk.barge_in`, as on Web.
+    /// Until the settings load, and from a server older than `talk` (web-v1.27.0, deleted by TAL-3041); barge-in stays off.
     public static let agentDefaults = TalkTiming(endOfSpeechMilliseconds: 3000, thinkingSound: true)
 
     public init(endOfSpeechMilliseconds: Int, thinkingSound: Bool, bargeIn: TalkBargeInTiming? = nil) {
@@ -193,16 +193,11 @@ public struct TalkTiming: Decodable, Equatable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        let defaults = Self.agentDefaults
-        endOfSpeechMilliseconds = container.decodeLossyIntIfPresent(forKey: .endOfSpeechMs)
-            .map { max(0, $0) } ?? defaults.endOfSpeechMilliseconds
-        thinkingSound = container.decodeLossyBoolIfPresent(forKey: .thinkingSound) ?? defaults.thinkingSound
-        let agent = TalkBargeInTiming.agentDefaults
-        bargeIn = container.decodeLossyBoolIfPresent(forKey: .bargeIn) == true ? TalkBargeInTiming(
-            graceMilliseconds: container.decodeLossyIntIfPresent(forKey: .bargeInGraceMs).map { max(0, $0) }
-                ?? agent.graceMilliseconds,
-            thresholdMultiplier: container.decodeLossyDoubleIfPresent(forKey: .bargeInThresholdMultiplier)
-                .map { max(0, $0) } ?? agent.thresholdMultiplier
+        endOfSpeechMilliseconds = try container.decode(Int.self, forKey: .endOfSpeechMs)
+        thinkingSound = try container.decode(Bool.self, forKey: .thinkingSound)
+        bargeIn = try container.decode(Bool.self, forKey: .bargeIn) ? TalkBargeInTiming(
+            graceMilliseconds: try container.decode(Int.self, forKey: .bargeInGraceMs),
+            thresholdMultiplier: try container.decode(Double.self, forKey: .bargeInThresholdMultiplier)
         ) : nil
     }
 }

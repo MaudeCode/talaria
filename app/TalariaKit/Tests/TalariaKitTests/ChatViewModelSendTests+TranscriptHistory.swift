@@ -322,14 +322,13 @@ extension ChatViewModelSendTests {
                     "content": [
                       {"type": "text", "text": "Open this in mobile"}
                     ],
-                    "_ts": "1770000000",
+                    "_ts": 1770000000,
                     "message_id": 42
                   },
                   {
                     "role": "assistant",
                     "content": "Loaded",
-                    "timestamp": 1770000001,
-                    "tool_calls": {"unexpected": "shape"}
+                    "timestamp": 1770000001
                   }
                 ],
                 "_messages_offset": "8"

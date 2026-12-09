@@ -82,38 +82,15 @@ public struct ShowBlock: Decodable, Equatable, Sendable {
     /// Set for a `deliver` block, nil for a `show` one.
     public let delivery: Delivery?
     // `table`
-    public let columns: [String]
-    public let rows: [[String]]
+    @Default<DefaultEmpty<[String]>> public private(set) var columns: [String]
+    @Default<DefaultEmpty<[[String]]>> public private(set) var rows: [[String]]
     public let truncation: Truncation?
     /// The shown table as tab-separated text, header first, for Copy.
-    public let tsv: String
+    @Default<DefaultEmpty<String>> public private(set) var tsv: String
     // `chart`
     public let chart: String?
-    public let series: [Series]
+    @Default<DefaultEmpty<[Series]>> public private(set) var series: [Series]
     // `html`
     /// The sandboxed page's grant URL, relative to the server root, minted for this read.
     public let frameUrl: String?
-
-    enum CodingKeys: String, CodingKey {
-        case blockId, sessionId, title, kind, file, media, focusPath, delivery, columns, rows, truncation, tsv, chart, series, frameUrl
-    }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        blockId = try container.decode(String.self, forKey: .blockId)
-        kind = try container.decode(Kind.self, forKey: .kind)
-        sessionId = container.decodeLossyStringIfPresent(forKey: .sessionId) ?? ""
-        title = container.decodeLossyStringIfPresent(forKey: .title) ?? ""
-        file = try? container.decodeIfPresent(File.self, forKey: .file)
-        media = try? container.decodeIfPresent(Media.self, forKey: .media)
-        focusPath = container.decodeLossyStringIfPresent(forKey: .focusPath)
-        delivery = try? container.decodeIfPresent(Delivery.self, forKey: .delivery)
-        columns = container.decodeLossyArrayIfPresent(String.self, forKey: .columns) ?? []
-        rows = (try? container.decodeIfPresent([[String]].self, forKey: .rows)) ?? []
-        truncation = try? container.decodeIfPresent(Truncation.self, forKey: .truncation)
-        tsv = container.decodeLossyStringIfPresent(forKey: .tsv) ?? ""
-        chart = container.decodeLossyStringIfPresent(forKey: .chart)
-        series = container.decodeLossyArrayIfPresent(Series.self, forKey: .series) ?? []
-        frameUrl = container.decodeLossyStringIfPresent(forKey: .frameUrl)
-    }
 }

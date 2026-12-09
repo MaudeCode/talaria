@@ -10975,7 +10975,8 @@
                                 "description": "The settled voice turn’s visible reply, assembled by the server on its last assistant row."
                               },
                               "_turnDuration": {
-                                "type": "number"
+                                "type": "number",
+                                "description": "The turn's duration in seconds; present whenever the row's `_anchor_activity_scene.turn_duration` is (TAL-3028)."
                               },
                               "_turnTps": {
                                 "type": "number"
@@ -19510,7 +19511,8 @@
                                 "description": "The settled voice turn’s visible reply, assembled by the server on its last assistant row."
                               },
                               "_turnDuration": {
-                                "type": "number"
+                                "type": "number",
+                                "description": "The turn's duration in seconds; present whenever the row's `_anchor_activity_scene.turn_duration` is (TAL-3028)."
                               },
                               "_turnTps": {
                                 "type": "number"
@@ -26213,7 +26215,8 @@
                                 "description": "The settled voice turn’s visible reply, assembled by the server on its last assistant row."
                               },
                               "_turnDuration": {
-                                "type": "number"
+                                "type": "number",
+                                "description": "The turn's duration in seconds; present whenever the row's `_anchor_activity_scene.turn_duration` is (TAL-3028)."
                               },
                               "_turnTps": {
                                 "type": "number"
@@ -36298,7 +36301,8 @@
                                 "description": "The settled voice turn’s visible reply, assembled by the server on its last assistant row."
                               },
                               "_turnDuration": {
-                                "type": "number"
+                                "type": "number",
+                                "description": "The turn's duration in seconds; present whenever the row's `_anchor_activity_scene.turn_duration` is (TAL-3028)."
                               },
                               "_turnTps": {
                                 "type": "number"
@@ -45688,7 +45692,8 @@
                                 "description": "The settled voice turn’s visible reply, assembled by the server on its last assistant row."
                               },
                               "_turnDuration": {
-                                "type": "number"
+                                "type": "number",
+                                "description": "The turn's duration in seconds; present whenever the row's `_anchor_activity_scene.turn_duration` is (TAL-3028)."
                               },
                               "_turnTps": {
                                 "type": "number"
@@ -55632,7 +55637,8 @@
                                 "description": "The settled voice turn’s visible reply, assembled by the server on its last assistant row."
                               },
                               "_turnDuration": {
-                                "type": "number"
+                                "type": "number",
+                                "description": "The turn's duration in seconds; present whenever the row's `_anchor_activity_scene.turn_duration` is (TAL-3028)."
                               },
                               "_turnTps": {
                                 "type": "number"
@@ -62279,7 +62285,8 @@
                                 "description": "The settled voice turn’s visible reply, assembled by the server on its last assistant row."
                               },
                               "_turnDuration": {
-                                "type": "number"
+                                "type": "number",
+                                "description": "The turn's duration in seconds; present whenever the row's `_anchor_activity_scene.turn_duration` is (TAL-3028)."
                               },
                               "_turnTps": {
                                 "type": "number"
@@ -68988,7 +68995,8 @@
                                 "description": "The settled voice turn’s visible reply, assembled by the server on its last assistant row."
                               },
                               "_turnDuration": {
-                                "type": "number"
+                                "type": "number",
+                                "description": "The turn's duration in seconds; present whenever the row's `_anchor_activity_scene.turn_duration` is (TAL-3028)."
                               },
                               "_turnTps": {
                                 "type": "number"
@@ -75695,7 +75703,8 @@
                                 "description": "The settled voice turn’s visible reply, assembled by the server on its last assistant row."
                               },
                               "_turnDuration": {
-                                "type": "number"
+                                "type": "number",
+                                "description": "The turn's duration in seconds; present whenever the row's `_anchor_activity_scene.turn_duration` is (TAL-3028)."
                               },
                               "_turnTps": {
                                 "type": "number"
@@ -96465,7 +96474,8 @@
                                 "description": "The settled voice turn’s visible reply, assembled by the server on its last assistant row."
                               },
                               "_turnDuration": {
-                                "type": "number"
+                                "type": "number",
+                                "description": "The turn's duration in seconds; present whenever the row's `_anchor_activity_scene.turn_duration` is (TAL-3028)."
                               },
                               "_turnTps": {
                                 "type": "number"
@@ -103287,7 +103297,8 @@
                                 "description": "The settled voice turn’s visible reply, assembled by the server on its last assistant row."
                               },
                               "_turnDuration": {
-                                "type": "number"
+                                "type": "number",
+                                "description": "The turn's duration in seconds; present whenever the row's `_anchor_activity_scene.turn_duration` is (TAL-3028)."
                               },
                               "_turnTps": {
                                 "type": "number"
@@ -110714,7 +110725,8 @@
                                 "description": "The settled voice turn’s visible reply, assembled by the server on its last assistant row."
                               },
                               "_turnDuration": {
-                                "type": "number"
+                                "type": "number",
+                                "description": "The turn's duration in seconds; present whenever the row's `_anchor_activity_scene.turn_duration` is (TAL-3028)."
                               },
                               "_turnTps": {
                                 "type": "number"
@@ -117587,7 +117599,8 @@
                                     "description": "The settled voice turn’s visible reply, assembled by the server on its last assistant row."
                                   },
                                   "_turnDuration": {
-                                    "type": "number"
+                                    "type": "number",
+                                    "description": "The turn's duration in seconds; present whenever the row's `_anchor_activity_scene.turn_duration` is (TAL-3028)."
                                   },
                                   "_turnTps": {
                                     "type": "number"
@@ -181464,7 +181477,8 @@
                                 "description": "The settled voice turn’s visible reply, assembled by the server on its last assistant row."
                               },
                               "_turnDuration": {
-                                "type": "number"
+                                "type": "number",
+                                "description": "The turn's duration in seconds; present whenever the row's `_anchor_activity_scene.turn_duration` is (TAL-3028)."
                               },
                               "_turnTps": {
                                 "type": "number"

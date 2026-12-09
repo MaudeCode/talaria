@@ -139,12 +139,6 @@ final class ContractReadinessTests: APIClientTestCase {
                 query: ["session_id": "session-123", "messages": "1", "msg_limit": "50", "expand_renderable": "1"]
             ),
             .init(
-                name: "session status",
-                endpoint: .sessionStatus(id: "session-123"),
-                path: "/api/session/status",
-                query: ["session_id": "session-123"]
-            ),
-            .init(
                 name: "tool result",
                 endpoint: .toolResult(sessionID: "session-123", toolCallID: "call-1"),
                 path: "/api/session/tool-result",

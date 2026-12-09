@@ -206,7 +206,7 @@ func testExplicitFinalProseBeforeTrailingToolKeepsTheToolInWork() throws {
     XCTAssertEqual(rows.map(\.kind), ["tools"])
 }
 
-func testActivitySceneDecodingKeepsValidRowsAroundMalformedFields() throws {
+func testActivitySceneDecodingKeepsValidRowsAroundAnUnreadableRow() throws {
     let decoder = JSONDecoder()
     decoder.keyDecodingStrategy = .convertFromSnakeCase
     let message = try decoder.decode(ChatMessage.self, from: Data("""
@@ -216,9 +216,9 @@ func testActivitySceneDecodingKeepsValidRowsAroundMalformedFields() throws {
       "_anchor_activity_scene": {
         "version": "activity_scene_v1",
         "final_answer": "Finished.",
-        "turn_duration": "12.5",
+        "turn_duration": 12.5,
         "activity_rows": [
-          {"row_id":"thinking","order_index":"1","role":"reasoning","text":"Inspect first.","titles":[]},
+          {"row_id":"thinking","order_index":1,"role":"reasoning","text":"Inspect first.","titles":[]},
           "malformed-row",
           {"row_id":"tool:call-1","order_index":2,"role":"tool","tool":{"id":"call-1","name":"terminal","args":null,"preview":null,"result":null,"done":true,"is_error":false,"duration":null,"cost_usd":null}}
         ]

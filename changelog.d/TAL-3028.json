@@ -1,0 +1,1 @@
+{"entries":[{"category":"Changed","summary":"The App reads chat, transcript and session list replies exactly as the server sends them.","highlight":false,"components":["app"],"announce":false},{"category":"Fixed","summary":"Web shows how long a reply took when only its activity record kept the time.","highlight":false,"components":["web"],"announce":false}]}

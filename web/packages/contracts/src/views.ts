@@ -524,7 +524,7 @@ export const MessageSchema = z.looseObject({
   _turn_id: z.string().optional(),
   _spoken_reply: z.string().optional().describe('The settled voice turn’s visible reply, assembled by the server on its last assistant row.'),
   /** On a turn's last assistant row: seconds the turn ran. */
-  _turnDuration: z.number().optional(),
+  _turnDuration: z.number().optional().describe('The turn\'s duration in seconds; present whenever the row\'s `_anchor_activity_scene.turn_duration` is (TAL-3028).'),
   /** On a turn's last assistant row: output tokens per second, when the turn reported usage. */
   _turnTps: z.number().optional(),
   /** On a settled turn's last assistant row, when the turn consumed tokens: that turn's own usage. Older rows omit it. */

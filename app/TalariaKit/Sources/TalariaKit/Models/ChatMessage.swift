@@ -256,55 +256,63 @@ public struct ChatMessage: Decodable, Equatable, Identifiable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        role = container.decodeLossyStringIfPresent(forKey: .role)
+        role = try container.decodeIfPresent(String.self, forKey: .role)
         let decodedContent = Self.decodeContentTolerantly(from: container)
         content = decodedContent.text
-        timestamp = container.decodeLossyDoubleIfPresent(forKey: .underscoredTimestamp)
-            ?? container.decodeLossyDoubleIfPresent(forKey: .timestamp)
+        timestamp = try container.decodeIfPresent(Double.self, forKey: .underscoredTimestamp)
+            ?? container.decodeIfPresent(Double.self, forKey: .timestamp)
+        // `message_id` and `id` are a string or a number.
         messageId = container.decodeLossyStringIfPresent(forKey: .messageId)
         serverRowID = container.decodeLossyStringIfPresent(forKey: .serverRowID)
-        name = container.decodeLossyStringIfPresent(forKey: .name)
-        toolCallId = container.decodeLossyStringIfPresent(forKey: .toolCallId)
-        toolUseId = container.decodeLossyStringIfPresent(forKey: .toolUseId)
-        toolCalls = try? container.decodeIfPresent([JSONValue].self, forKey: .toolCalls)
+        name = try container.decodeIfPresent(String.self, forKey: .name)
+        toolCallId = try container.decodeIfPresent(String.self, forKey: .toolCallId)
+        toolUseId = try container.decodeIfPresent(String.self, forKey: .toolUseId)
+        toolCalls = try container.decodeIfPresent([JSONValue].self, forKey: .toolCalls)
         contentParts = decodedContent.parts
-        reasoning = container.decodeLossyStringIfPresent(forKey: .reasoning)
-        reasoningTitles = (try? container.decodeIfPresent([String].self, forKey: .reasoningTitles))
+        reasoning = try container.decodeIfPresent(String.self, forKey: .reasoning)
+        reasoningTitles = try container.decodeIfPresent([String].self, forKey: .reasoningTitles)
             .map(ReasoningTitleMetadata.normalize)
-        activityScene = try? container.decodeIfPresent(AssistantActivityScene.self, forKey: .activityScene)
+        activityScene = try container.decodeIfPresent(AssistantActivityScene.self, forKey: .activityScene)
         let decodedAttachments = Self.decodeAttachmentsTolerantly(from: container)
         attachments = decodedAttachments?.isEmpty == false ? decodedAttachments : nil
-        turnDuration = container.decodeLossyDoubleIfPresent(forKey: .turnDuration)
+        // A web-v1.27.0 server sends the scene's duration only on the scene; TAL-3041 deletes the fallback.
+        turnDuration = try container.decodeIfPresent(Double.self, forKey: .turnDuration)
             ?? activityScene?.turnDuration
-        turnTps = container.decodeLossyDoubleIfPresent(forKey: .turnTps)
+        turnTps = try container.decodeIfPresent(Double.self, forKey: .turnTps)
+        // A usage record with a missing or negative count is dropped, never the row.
         turnUsage = try? container.decodeIfPresent(TurnUsage.self, forKey: .turnUsage)
         turnSummary = activityScene?.turnSummary
-        turnId = container.decodeLossyStringIfPresent(forKey: .turnId)
+        turnId = try container.decodeIfPresent(String.self, forKey: .turnId)
+        // `_spoken_reply` is a key the loose message schema does not declare.
         spokenReply = turnId == nil ? nil : try? container.decodeIfPresent(String.self, forKey: .spokenReply)
-        steer = try? container.decodeIfPresent([String: JSONValue].self, forKey: .steer)
-        copyButton = try? container.decodeIfPresent(Bool.self, forKey: .copyButton)
-        reactionView = try? container.decodeIfPresent(MessageReactionView.self, forKey: .reactionView)
-        displayExcerpt = (try? container.decodeIfPresent(Bool.self, forKey: .displayTruncated)) == true
-            ? container.decodeLossyStringIfPresent(forKey: .displayExcerpt)
+        steer = try container.decodeIfPresent([String: JSONValue].self, forKey: .steer)
+        copyButton = try container.decodeIfPresent(Bool.self, forKey: .copyButton)
+        reactionView = try container.decodeIfPresent(MessageReactionView.self, forKey: .reactionView)
+        displayExcerpt = try container.decodeIfPresent(Bool.self, forKey: .displayTruncated) == true
+            ? try container.decodeIfPresent(String.self, forKey: .displayExcerpt)
             : nil
-        linkPreviewURL = container.decodeLossyStringIfPresent(forKey: .linkPreviewURL).flatMap(URL.init(string:))
-        collapsible = (try? container.decodeIfPresent(Bool.self, forKey: .collapsible)) == true
+        linkPreviewURL = try container.decodeIfPresent(String.self, forKey: .linkPreviewURL).flatMap(URL.init(string:))
+        collapsible = try container.decodeIfPresent(Bool.self, forKey: .collapsible) == true
+        // An item an App cannot read is dropped, never its neighbours.
         displayBody = TranscriptDisplayBody.decoded(
-            text: container.decodeLossyStringIfPresent(forKey: .displayContent),
-            media: try? container.decodeIfPresent([JSONValue].self, forKey: .media),
-            diagrams: try? container.decodeIfPresent([JSONValue].self, forKey: .diagramPreviews)
+            text: try container.decodeIfPresent(String.self, forKey: .displayContent),
+            media: try container.decodeIfPresent([JSONValue].self, forKey: .media),
+            diagrams: try container.decodeIfPresent([JSONValue].self, forKey: .diagramPreviews)
         )
-        backgroundUpdate = try? container.decodeIfPresent(BackgroundUpdate.self, forKey: .backgroundUpdate)
+        backgroundUpdate = try container.decodeIfPresent(BackgroundUpdate.self, forKey: .backgroundUpdate)
+        // An activity envelope this App does not support is dropped, never the row.
         talariaActivity = try? container.decodeIfPresent(TalariaActivity.self, forKey: .talariaActivity)
+        // A delivery kind this App does not know shows the row as a plain message.
         delivery = try? container.decodeIfPresent(MessageDelivery.self, forKey: .delivery)
-        backgroundSilent = (try? container.decodeIfPresent(Bool.self, forKey: .backgroundSilent)) == true
+        backgroundSilent = try container.decodeIfPresent(Bool.self, forKey: .backgroundSilent) == true
+        let noticeKind = try container.decodeIfPresent(String.self, forKey: .noticeKind)
         markerKind = ChatMarkerMessageKind(
-            wireValue: container.decodeLossyStringIfPresent(forKey: .markerKind),
-            refusedNotice: container.decodeLossyStringIfPresent(forKey: .refusedNotice),
-            scheduledTaskSkills: try? container.decodeIfPresent([String].self, forKey: .markerSkills)
-        ) ?? ChatMarkerMessageKind(noticeWireValue: container.decodeLossyStringIfPresent(forKey: .noticeKind))
-        markerBody = markerKind == nil ? nil : container.decodeLossyStringIfPresent(forKey: .markerBody)
-        display = container.decodeLossyStringIfPresent(forKey: .display).flatMap(Display.init(rawValue:))
+            wireValue: try container.decodeIfPresent(String.self, forKey: .markerKind),
+            refusedNotice: try container.decodeIfPresent(String.self, forKey: .refusedNotice),
+            scheduledTaskSkills: try container.decodeIfPresent([String].self, forKey: .markerSkills)
+        ) ?? ChatMarkerMessageKind(noticeWireValue: noticeKind)
+        markerBody = markerKind == nil ? nil : try container.decodeIfPresent(String.self, forKey: .markerBody)
+        display = try container.decodeIfPresent(String.self, forKey: .display).flatMap(Display.init(rawValue:))
     }
 
     private static func decodeContentTolerantly(
@@ -486,8 +494,9 @@ public struct BackgroundUpdate: Codable, Equatable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        lines = (try? container.decodeIfPresent([BackgroundLine].self, forKey: .lines)) ?? []
-        reviewState = container.decodeLossyStringIfPresent(forKey: .reviewState).flatMap(BackgroundReviewState.init(rawValue:))
+        lines = try container.decodeIfPresent([BackgroundLine].self, forKey: .lines) ?? []
+        // A review state this App does not know reads as none.
+        reviewState = try container.decodeIfPresent(String.self, forKey: .reviewState).flatMap(BackgroundReviewState.init(rawValue:))
     }
 }
 
@@ -498,12 +507,14 @@ public enum BackgroundReviewState: String, Codable, Equatable, CaseIterable, Sen
 
 /// One finished background item, rendered by its server-supplied label and review state.
 public struct BackgroundLine: Codable, Equatable, Sendable {
-    public enum Kind: String, Codable, Equatable, Sendable {
+    public enum Kind: String, Codable, Equatable, Sendable, DecodingFallback {
         case agent, command, other
+        public static let fallback = Kind.other
     }
 
-    public enum Status: String, Codable, Equatable, Sendable {
+    public enum Status: String, Codable, Equatable, Sendable, DecodingFallback {
         case completed, failed, notice
+        public static let fallback = Status.notice
     }
 
     public let kind: Kind
@@ -533,11 +544,12 @@ public struct BackgroundLine: Codable, Equatable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        kind = container.decodeLossyStringIfPresent(forKey: .kind).flatMap(Kind.init(rawValue:)) ?? .other
-        status = container.decodeLossyStringIfPresent(forKey: .status).flatMap(Status.init(rawValue:)) ?? .notice
-        label = container.decodeLossyStringIfPresent(forKey: .label) ?? ""
-        exitCode = container.decodeLossyIntIfPresent(forKey: .exitCode)
-        reviewState = container.decodeLossyStringIfPresent(forKey: .reviewState).flatMap(BackgroundReviewState.init(rawValue:))
+        // A kind, status or review state this App does not know reads as `other`, `notice` or none.
+        kind = try container.decode(Kind.self, forKey: .kind)
+        status = try container.decode(Status.self, forKey: .status)
+        label = try container.decode(String.self, forKey: .label)
+        exitCode = try container.decodeIfPresent(Int.self, forKey: .exitCode)
+        reviewState = try container.decodeIfPresent(String.self, forKey: .reviewState).flatMap(BackgroundReviewState.init(rawValue:))
     }
 }
 
@@ -633,26 +645,27 @@ public struct AssistantActivityScene: Codable, Equatable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        version = container.decodeLossyStringIfPresent(forKey: .version)
-        finalAnswer = container.decodeLossyStringIfPresent(forKey: .finalAnswer)
-        finalAnswerExcerpt = container.decodeLossyStringIfPresent(forKey: .finalAnswerExcerpt)
-        finalAnswerDisplayText = container.decodeLossyStringIfPresent(forKey: .finalAnswerDisplayText)
-        finalAnswerMedia = try? container.decodeIfPresent([JSONValue].self, forKey: .finalAnswerMedia)
-        finalAnswerDiagramPreviews = try? container.decodeIfPresent([JSONValue].self, forKey: .finalAnswerDiagramPreviews)
-        turnDuration = container.decodeLossyDoubleIfPresent(forKey: .turnDuration)
-        expandedByDefault = (try? container.decodeIfPresent(Bool.self, forKey: .expandedByDefault)) ?? false
-        terminalState = container.decodeLossyStringIfPresent(forKey: .terminalState)
-        activityRowsOffset = max(0, container.decodeLossyIntIfPresent(forKey: .activityRowsOffset) ?? 0)
-        activitySceneRef = container.decodeLossyStringIfPresent(forKey: .activitySceneRef)
-        finalPhaseDuration = container.decodeLossyDoubleIfPresent(forKey: .finalPhaseDuration)
-        serverHasConsumedSteering = try? container.decodeIfPresent(Bool.self, forKey: .serverHasConsumedSteering)
-        fileChanges = (try? container.decodeIfPresent([JSONValue].self, forKey: .fileChanges))
+        version = try container.decodeIfPresent(String.self, forKey: .version)
+        finalAnswer = try container.decodeIfPresent(String.self, forKey: .finalAnswer)
+        finalAnswerExcerpt = try container.decodeIfPresent(String.self, forKey: .finalAnswerExcerpt)
+        finalAnswerDisplayText = try container.decodeIfPresent(String.self, forKey: .finalAnswerDisplayText)
+        finalAnswerMedia = try container.decodeIfPresent([JSONValue].self, forKey: .finalAnswerMedia)
+        finalAnswerDiagramPreviews = try container.decodeIfPresent([JSONValue].self, forKey: .finalAnswerDiagramPreviews)
+        turnDuration = try container.decodeIfPresent(Double.self, forKey: .turnDuration)
+        expandedByDefault = try container.decodeIfPresent(Bool.self, forKey: .expandedByDefault) ?? false
+        terminalState = try container.decodeIfPresent(String.self, forKey: .terminalState)
+        activityRowsOffset = max(0, try container.decodeIfPresent(Int.self, forKey: .activityRowsOffset) ?? 0)
+        activitySceneRef = try container.decodeIfPresent(String.self, forKey: .activitySceneRef)
+        finalPhaseDuration = try container.decodeIfPresent(Double.self, forKey: .finalPhaseDuration)
+        serverHasConsumedSteering = try container.decodeIfPresent(Bool.self, forKey: .serverHasConsumedSteering)
+        // Changes, summary parts and rows decode one by one, so one a newer server adds drops alone.
+        fileChanges = try container.decodeIfPresent([JSONValue].self, forKey: .fileChanges)
             .map(AssistantTurnFileChange.decodeLossily)
-        turnSummary = (try? container.decodeIfPresent([JSONValue].self, forKey: .turnSummary))
+        turnSummary = try container.decodeIfPresent([JSONValue].self, forKey: .turnSummary)
             .map(TurnSummaryPart.decodeLossily)
 
-        let groups = AssistantActivityGroup.byID(try? decoder.container(keyedBy: GroupKeys.self).decodeIfPresent([JSONValue].self, forKey: .activityGroups))
-        activityRows = (try? container.decodeIfPresent([JSONValue].self, forKey: .activityRows))
+        let groups = AssistantActivityGroup.byID(try decoder.container(keyedBy: GroupKeys.self).decodeIfPresent([JSONValue].self, forKey: .activityGroups))
+        activityRows = try container.decodeIfPresent([JSONValue].self, forKey: .activityRows)
             .map { AssistantActivitySceneRow.decodeLossily($0, groups: groups) }
     }
 }
@@ -670,9 +683,9 @@ public struct AnchorScenePageResponse: Decodable, Equatable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        let groups = AssistantActivityGroup.byID(try? container.decodeIfPresent([JSONValue].self, forKey: .activityGroups))
-        rows = AssistantActivitySceneRow.decodeLossily((try? container.decodeIfPresent([JSONValue].self, forKey: .rows)) ?? [], groups: groups)
-        start = max(0, container.decodeLossyIntIfPresent(forKey: .start) ?? 0)
+        let groups = AssistantActivityGroup.byID(try container.decodeIfPresent([JSONValue].self, forKey: .activityGroups))
+        rows = AssistantActivitySceneRow.decodeLossily(try container.decode([JSONValue].self, forKey: .rows), groups: groups)
+        start = max(0, try container.decode(Int.self, forKey: .start))
     }
 }
 
@@ -700,10 +713,10 @@ public struct ToolResultResponse: Decodable, Equatable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        result = container.decodeLossyStringIfPresent(forKey: .result) ?? ""
+        result = try container.decode(String.self, forKey: .result)
         // Through `JSONValue`, as scene rows read it: a keyed decode would miss `exit_code` under snake-case conversion.
-        resultView = ToolResultView(try? container.decodeIfPresent(JSONValue.self, forKey: .resultView))
-        rawResult = container.decodeLossyStringIfPresent(forKey: .rawResult)
+        resultView = ToolResultView(try container.decodeIfPresent(JSONValue.self, forKey: .resultView))
+        rawResult = try container.decodeIfPresent(String.self, forKey: .rawResult)
     }
 }
 
@@ -767,23 +780,25 @@ public struct AssistantActivitySceneRow: Codable, Equatable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        rowID = container.decodeLossyStringIfPresent(forKey: .rowID)
+        rowID = try container.decodeIfPresent(String.self, forKey: .rowID)
+        // An activity envelope this App does not support is dropped, never the row.
         talariaActivity = try? container.decodeIfPresent(TalariaActivity.self, forKey: .talariaActivity)
-        orderIndex = container.decodeLossyIntIfPresent(forKey: .orderIndex)
-        role = container.decodeLossyStringIfPresent(forKey: .role)
-        text = container.decodeLossyStringIfPresent(forKey: .text)
-        titles = try? container.decodeIfPresent([String].self, forKey: .titles)
-        createdAt = container.decodeLossyDoubleIfPresent(forKey: .createdAt)
-        tool = try? container.decodeIfPresent([String: JSONValue].self, forKey: .tool)
-        steering = try? container.decodeIfPresent([String: JSONValue].self, forKey: .steering)
-        displayText = container.decodeLossyStringIfPresent(forKey: .displayText)
-        media = try? container.decodeIfPresent([JSONValue].self, forKey: .media)
-        diagramPreviews = try? container.decodeIfPresent([JSONValue].self, forKey: .diagramPreviews)
-        groupID = container.decodeLossyStringIfPresent(forKey: .groupID)
+        orderIndex = try container.decodeIfPresent(Int.self, forKey: .orderIndex)
+        role = try container.decodeIfPresent(String.self, forKey: .role)
+        text = try container.decodeIfPresent(String.self, forKey: .text)
+        titles = try container.decodeIfPresent([String].self, forKey: .titles)
+        createdAt = try container.decodeIfPresent(Double.self, forKey: .createdAt)
+        tool = try container.decodeIfPresent([String: JSONValue].self, forKey: .tool)
+        steering = try container.decodeIfPresent([String: JSONValue].self, forKey: .steering)
+        displayText = try container.decodeIfPresent(String.self, forKey: .displayText)
+        media = try container.decodeIfPresent([JSONValue].self, forKey: .media)
+        diagramPreviews = try container.decodeIfPresent([JSONValue].self, forKey: .diagramPreviews)
+        groupID = try container.decodeIfPresent(String.self, forKey: .groupID)
+        // `group` is the App's own copy of the scene's group record, kept so a cached row keeps it.
         group = AssistantActivityGroup(try? container.decodeIfPresent(JSONValue.self, forKey: .group))
-        mergedCount = container.decodeLossyIntIfPresent(forKey: .mergedCount)
-        mergedInto = container.decodeLossyStringIfPresent(forKey: .mergedInto)
-        disclosureKey = container.decodeLossyStringIfPresent(forKey: .disclosureKey)
+        mergedCount = try container.decodeIfPresent(Int.self, forKey: .mergedCount)
+        mergedInto = try container.decodeIfPresent(String.self, forKey: .mergedInto)
+        disclosureKey = try container.decodeIfPresent(String.self, forKey: .disclosureKey)
     }
 
     /// A prose row's text as the server rewrote it for display, with its media (TAL-186).

@@ -2537,6 +2537,8 @@ function publicMessageProjection(message: unknown, enabled: boolean, activeTurnT
   if (isCollapsibleUserMessage(item)) item._collapsible = true
   else delete item._collapsible
   item._display = messageDisplay(item)
+  // TAL-3028: a reply whose duration only its activity scene recorded (a scene a client posted or a stored record) carries it too.
+  if (!('_turnDuration' in item) && isDict(item._anchor_activity_scene) && item._anchor_activity_scene.turn_duration != null) item._turnDuration = item._anchor_activity_scene.turn_duration
   // TAL-598: stored and Agent rows may carry these as numeric strings or mixed arrays; ship the contract types or nothing.
   for (const key of ['_ts', '_turnDuration', '_turnTps'] as const) {
     if (!(key in item)) continue

@@ -63,7 +63,6 @@ final class SessionRunMonitorTests: APIClientTestCase {
         XCTAssertEqual(try row(#"{"kind": "decision", "count": 1, "severity": "question"}"#).attention?.kind, .decision)
         XCTAssertEqual(try row(#"{"kind": "future_kind"}"#).attention?.kind, .other)
         XCTAssertNil(try row("null").attention)
-        XCTAssertNil(try row(#""unexpected""#).attention)
     }
 
     func testStopShowsTheRunStoppedAtOnceAndKeepsItStoppedUntilTheServerAgrees() async throws {

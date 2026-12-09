@@ -1079,6 +1079,12 @@ describe('redactSessionData', () => {
     expect(row).not.toHaveProperty('_turnTps')
   })
 
+  it('ships a reply\'s turn duration that only its activity scene recorded (TAL-3028)', () => {
+    const scene = { version: 'activity_scene_v1', turn_duration: 6.5, activity_rows: [] }
+    const rows = redactSessionData({ messages: [{ role: 'assistant', content: 'Done.', _anchor_activity_scene: scene }, { role: 'assistant', content: 'Kept.', _turnDuration: 2, _anchor_activity_scene: scene }] }, true).messages as Record<string, unknown>[]
+    expect(rows.map((row) => row._turnDuration)).toEqual([6.5, 2])
+  })
+
   it('ships a stored turn usage record only in its contract shape (TAL-1076)', () => {
     const usage = { input_tokens: 10, output_tokens: 2, cache_read_tokens: 0, cache_write_tokens: 0, estimated_cost: null, cache_hit_percent: null }
     const rows = redactSessionData({ messages: [{ role: 'assistant', content: 'a', _turnUsage: usage }, { role: 'assistant', content: 'b', _turnUsage: { input_tokens: '10' } }] }, true).messages as Record<string, unknown>[]

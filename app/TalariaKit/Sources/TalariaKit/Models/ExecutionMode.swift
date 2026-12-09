@@ -47,13 +47,12 @@ public struct ExecutionModeOption: Decodable, Equatable, Sendable, Identifiable 
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        guard let mode = ExecutionMode(serverValue: container.decodeLossyStringIfPresent(forKey: .mode)) else {
+        guard let mode = ExecutionMode(serverValue: try container.decode(String.self, forKey: .mode)) else {
             throw DecodingError.dataCorruptedError(forKey: .mode, in: container, debugDescription: "Unknown execution mode.")
         }
         self.mode = mode
-        // A missing availability is a refusal.
-        available = container.decodeLossyBoolIfPresent(forKey: .available) ?? false
-        reason = container.decodeLossyStringIfPresent(forKey: .reason)
+        available = try container.decode(Bool.self, forKey: .available)
+        reason = try container.decodeIfPresent(String.self, forKey: .reason)
     }
 
     /// The server's reason code, worded for the menu.
