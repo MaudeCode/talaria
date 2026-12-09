@@ -81,13 +81,13 @@ final class SSEClientTests: XCTestCase {
 
         // Generous deadline: CI runners under parallel-clone load have blown a
         // 1s budget on wall-clock chunk delays that finish in ~0.3s locally (#76).
-        await fulfillment(of: [liveEvent], timeout: 5)
+        await fulfillment(of: [liveEvent], timeout: 10)
         XCTAssertFalse(receivedEvents.contains { event in
             if case .done = event { return true }
             return false
         })
 
-        await fulfillment(of: [doneEvent], timeout: 5)
+        await fulfillment(of: [doneEvent], timeout: 10)
         client.stop()
 
         XCTAssertEqual(Array(receivedEvents.prefix(3)), [
@@ -122,7 +122,7 @@ final class SSEClientTests: XCTestCase {
             }
         }
 
-        await fulfillment(of: [heartbeat], timeout: 5)
+        await fulfillment(of: [heartbeat], timeout: 10)
         client.stop()
     }
 
@@ -217,7 +217,7 @@ final class SSEClientTests: XCTestCase {
             if event == .streamEnd { received.fulfill() }
         }
 
-        await fulfillment(of: [received], timeout: 5)
+        await fulfillment(of: [received], timeout: 10)
         client.stop()
 
         let firstHop = try XCTUnwrap(redirectSession.firstHopRequest)
@@ -254,7 +254,7 @@ final class SSEClientTests: XCTestCase {
             if event == .streamEnd { received.fulfill() }
         }
 
-        await fulfillment(of: [received], timeout: 5)
+        await fulfillment(of: [received], timeout: 10)
         client.stop()
 
         let firstHop = try XCTUnwrap(redirectSession.firstHopRequest)

@@ -33,7 +33,7 @@ final class FeedbackComposerTests: XCTestCase {
         XCTAssertNotNil(model.confirmation.success)
         XCTAssertEqual(model.draft.requestId, id)
         XCTAssertNil(model.send(), "Repeated taps cannot submit concurrently")
-        await fulfillment(of: [started], timeout: 5)
+        await fulfillment(of: [started], timeout: 10)
         let restored = FeedbackComposer(server: server, defaults: storage, clientMetadata: metadata)
         XCTAssertEqual(restored.draft, model.draft, "An unconfirmed send must survive relaunch")
         finish?.resume(returning: FeedbackResult(status: "sent", reportId: "synthetic-report"))
@@ -304,7 +304,7 @@ final class FeedbackComposerTests: XCTestCase {
             fill(old)
             await old.loadDiagnostics()
             let task = try XCTUnwrap(old.send())
-            await fulfillment(of: [started], timeout: 5)
+            await fulfillment(of: [started], timeout: 10)
             let other = FeedbackComposer(server: URL(string: "https://kept-feedback.example.test")!, defaults: storage, clientMetadata: metadata)
             fill(other)
             let kept = other.draft

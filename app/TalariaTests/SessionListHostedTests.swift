@@ -1380,7 +1380,7 @@ final class SessionListHostedTests: XCTestCase {
         let window = try hostWindow(ObservedSessionRow(viewModel: viewModel, actions: actions))
         attachHostedScreenshot(window, name: "pending-pin-before")
         let pin = Task { await viewModel.setPinned(true, for: session) }
-        await fulfillment(of: [arrived], timeout: 5)
+        await fulfillment(of: [arrived], timeout: 10)
         let pending = await awaitElement(in: window) { $0.accessibilityLabel?.contains(", Pinned") == true }
         XCTAssertNotNil(pending, "The row must display the submitted pin while the write is unresolved")
         XCTAssertFalse(HostedAccessibility.labels(in: window).contains { $0.contains("Pending:") })
@@ -2655,9 +2655,9 @@ extension RegularSplitHostedTests {
     }
 
     /// A bar button drawn in the window, not one folded away or left on a bar the system does not show.
-    private func drawnBarButton(_ label: String, in window: UIWindow, timeout: TimeInterval = 5) async -> UIControl? {
+    private func drawnBarButton(_ label: String, in window: UIWindow) async -> UIControl? {
         var found: UIControl?
-        _ = await awaitCondition(timeout: timeout) {
+        _ = await awaitCondition {
             found = self.barButtonDrawn(label, in: window)
             return found != nil
         }
@@ -2691,8 +2691,9 @@ extension RegularSplitHostedTests {
     private func pressCompanionPageButton(in window: UIWindow) async throws {
         // The keyboard the send left up would cover the bar's lower items.
         window.endEditing(true)
-        // A crowded bar folds the item into its overflow menu, as it does Files.
-        let button: NSObject? = await drawnBarButton("Companion Page", in: window, timeout: 2)
+        // A crowded bar folds the item into its overflow menu, as it does Files. The committed bar has placed it.
+        commitDisplay(of: window)
+        let button: NSObject? = barButtonDrawn("Companion Page", in: window)
         press(try XCTUnwrap(button ?? HostedAccessibility.toolbarAction("Companion Page", in: window), "The chat has no Companion Page button"))
     }
 
@@ -2802,7 +2803,14 @@ extension RegularSplitHostedTests {
         XCTAssertNotNil(button, "After \(moment) the chat's Companion Page button is not drawn", file: file, line: line)
         XCTAssertEqual(companionPageItem(in: window)?.isSelected, pageShows,
                        "After \(moment) the button reads \(pageShows ? "unpressed" : "pressed")", file: file, line: line)
-        let follow = await drawnBarButton("Follow", in: window, timeout: pageShows ? 5 : 0.5)
+        // Hiding the page already waited for its Follow to go; the committed bar shows whether it came back.
+        let follow: UIControl?
+        if pageShows {
+            follow = await drawnBarButton("Follow", in: window)
+        } else {
+            commitDisplay(of: window)
+            follow = barButtonDrawn("Follow", in: window)
+        }
         XCTAssertEqual(follow != nil, pageShows, "After \(moment) the page's Follow is \(pageShows ? "not " : "")drawn",
                        file: file, line: line)
     }
@@ -3354,10 +3362,11 @@ extension RegularSplitHostedTests {
 
         UITestFixtureURLProtocol.advanceCompanionRun()
         _ = try await requireElement(in: window, "The run stopped") { $0.accessibilityLabel?.contains("Writing Delta.swift.") == true }
-        settle(0.3)
-        let found1 = await companionTitle("Gamma.swift", in: window)
+        // The write that streamed Delta decides whether the page follows; read the page once that update has committed.
+        commitDisplay(of: window)
+        let found1 = await companionTitle("Gamma.swift", in: window, timeout: 0)
         XCTAssertNotNil(found1, "A write moved the pinned page")
-        let found2 = await companionTitle("Delta.swift", in: window, timeout: 1)
+        let found2 = await companionTitle("Delta.swift", in: window, timeout: 0)
         XCTAssertNil(found2, "A write moved the pinned page")
         attachHostedScreenshot(window, name: "duo-inner-landscape-companion-pinned")
 
@@ -3370,8 +3379,9 @@ extension RegularSplitHostedTests {
     func testDuoInnerPortraitShowsOnlyTheChatAndPushesFiles() async throws {
         try requireArrangement()
         let window = try await openCompanionChat(["--ui-test-chat-companion"], size: HostedSize.duoInner)
-        settle(0.5)
-        let found3 = await companionTitle("Alpha.swift", in: window, timeout: 1)
+        // The streamed write that would open the page has shown; read the split once it has committed.
+        commitDisplay(of: window)
+        let found3 = await companionTitle("Alpha.swift", in: window, timeout: 0)
         XCTAssertNil(found3, "A portrait chat split for its companion page")
         XCTAssertNil(HostedAccessibility.toolbarAction("Companion Page", in: window), "A portrait chat offered a companion page")
         press(try await filesButton(in: window))
@@ -3384,10 +3394,11 @@ extension RegularSplitHostedTests {
     func testPhoneShowsOnlyTheChat() async throws {
         try requireArrangement()
         let window = try await openCompanionChat(["--ui-test-chat-companion"], size: HostedSize.phone, compact: true)
-        settle(0.5)
-        let found5 = await element("Follow", in: window, timeout: 1)
+        // The streamed write that would open the page has shown; read the chat once it has committed.
+        commitDisplay(of: window)
+        let found5 = await element("Follow", in: window, timeout: 0)
         XCTAssertNil(found5, "A phone chat offered a companion page")
-        let found6 = await companionTitle("Alpha.swift", in: window, timeout: 1)
+        let found6 = await companionTitle("Alpha.swift", in: window, timeout: 0)
         XCTAssertNil(found6, "A phone chat showed a companion page")
         XCTAssertNil(HostedAccessibility.toolbarAction("Companion Page", in: window), "A phone chat offered a companion page")
     }

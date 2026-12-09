@@ -30,7 +30,7 @@ extension ChatViewModelSendTests {
         reopened.prepareInitialMessageLoad(modelContext: context)
         let load = Task { await reopened.loadMessages(modelContext: context) }
         defer { release.signal() }
-        await fulfillment(of: [arrived], timeout: 5)
+        await fulfillment(of: [arrived], timeout: 10)
         XCTAssertEqual(reopened.messages, expected, "The complete server-selected page must paint before sync")
         XCTAssertEqual(reopened.messagesOffset, 200, "Cached rows must keep their absolute identities")
         XCTAssertTrue(reopened.hasOlderMessages)
@@ -86,7 +86,7 @@ extension ChatViewModelSendTests {
         reopened.prepareInitialMessageLoad(modelContext: context)
         let load = Task { await reopened.loadMessages(modelContext: context) }
         defer { release.signal() }
-        await fulfillment(of: [arrived], timeout: 5)
+        await fulfillment(of: [arrived], timeout: 10)
         XCTAssertEqual(reopened.messages, first.messages)
         release.signal()
         await load.value

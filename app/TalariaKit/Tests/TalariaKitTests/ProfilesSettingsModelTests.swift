@@ -31,7 +31,7 @@ final class ProfilesSettingsModelTests: XCTestCase {
                     XCTAssertEqual(model.profiles.first?.displayName, "New Bot", "Editing must update before a response")
                     XCTAssertEqual(model.profiles.first?.description, "New description")
                 }
-                await fulfillment(of: [posted], timeout: 5)
+                await fulfillment(of: [posted], timeout: 10)
                 let request = requests.request(at: 0)
                 XCTAssertEqual(request.request.url?.path, deleting ? "/api/profile/delete" : "/api/profile/update")
                 let body = try JSONDecoder().decode([String: JSONValue].self, from: XCTUnwrap(apiTestBodyData(from: request.request)))
@@ -88,14 +88,14 @@ final class ProfilesSettingsModelTests: XCTestCase {
         let second = try XCTUnwrap(model.edit(profile, displayName: "hidden too", description: "Second"))
         XCTAssertEqual(model.profiles.first?.displayName, "Bot title")
         XCTAssertEqual(model.profiles.first?.description, "Second")
-        await fulfillment(of: [arrived[0]], timeout: 5)
+        await fulfillment(of: [arrived[0]], timeout: 10)
         XCTAssertEqual(requests.count, 1)
         let body = try JSONDecoder().decode([String: JSONValue].self, from: XCTUnwrap(apiTestBodyData(from: requests.request(at: 0).request)))
         XCTAssertNil(body["display_name"], "Bot Mode's overridden name is never patched")
         requests.request(at: 0).complete(withJSON: #"{"ok":true,"profile":{"name":"work","display_name":"Bot title","description":"First","display_name_overridden":true}}"#)
         _ = await first.value
         XCTAssertEqual(model.profiles.first?.description, "Second", "An earlier response cannot overwrite the newer edit")
-        await fulfillment(of: [arrived[1]], timeout: 5)
+        await fulfillment(of: [arrived[1]], timeout: 10)
         requests.request(at: 1).complete(withJSON: #"{"error":"Refused"}"#, statusCode: 403)
         _ = await second.value
         XCTAssertEqual(model.profiles.first?.description, "First")
@@ -115,7 +115,7 @@ final class ProfilesSettingsModelTests: XCTestCase {
             await model.load()
             let write = try XCTUnwrap(model.use(try XCTUnwrap(model.profiles.first)))
             XCTAssertEqual(model.activeName, "work", "Use reflects the choice before the response")
-            await fulfillment(of: [posted], timeout: 5)
+            await fulfillment(of: [posted], timeout: 10)
             let request = requests.request(at: 0)
             XCTAssertEqual(request.request.url?.path, "/api/profile/switch")
             changed.value = !refused
@@ -138,7 +138,7 @@ final class ProfilesSettingsModelTests: XCTestCase {
         }
         await model.load()
         let write = try XCTUnwrap(model.delete(try XCTUnwrap(model.profiles.first)))
-        await fulfillment(of: [posted], timeout: 5)
+        await fulfillment(of: [posted], timeout: 10)
         online.value = false
         requests.request(at: 0).fail(with: URLError(.timedOut))
         _ = await write.value

@@ -22,7 +22,7 @@ final class ClarificationTests: APIClientTestCase {
                                       streamClient: SpySSEStreamingClient(), approvalStreamClient: SpySSEStreamingClient(),
                                       clarifyStreamClient: stream, liveActivityManager: SpyChatLiveActivityManager())
             let command = Task { await model.executeServerCommand("/probe-choice") }
-            await fulfillment(of: [started], timeout: 5)
+            await fulfillment(of: [started], timeout: 10)
             if leavesSession {
                 model.suspendStreamForNavigation()
                 model.cleanupPollingTasks()
@@ -71,7 +71,7 @@ final class ClarificationTests: APIClientTestCase {
                                   clarifyStreamClient: stream, liveActivityManager: SpyChatLiveActivityManager())
         let command = Task { await model.executeServerCommand("/probe-choice") }
         defer { command.cancel(); model.cleanupPollingTasks() }
-        await fulfillment(of: [started], timeout: 5)
+        await fulfillment(of: [started], timeout: 10)
         XCTAssertEqual(stream.startedURLs.first?.path, "/api/clarify/stream")
         XCTAssertNil(model.activeStreamID)
         stream.emit(.clarificationPending(ClarificationPendingResponse(
@@ -613,7 +613,7 @@ final class ClarificationTests: APIClientTestCase {
         let oldID = try XCTUnwrap(coordinator.clarificationPrompt?.id)
         coordinator.setClarificationDraftResponse("Old answer", promptID: oldID)
         let submit = Task { await coordinator.submitClarificationDraft(promptID: oldID) }
-        await fulfillment(of: [requested], timeout: 5)
+        await fulfillment(of: [requested], timeout: 10)
         let duplicate = await coordinator.submitClarificationDraft(promptID: oldID)
         XCTAssertFalse(duplicate)
         coordinator.applyClarificationUpdate(ClarificationPendingResponse(

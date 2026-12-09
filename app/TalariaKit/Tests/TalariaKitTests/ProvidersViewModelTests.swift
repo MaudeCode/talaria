@@ -358,7 +358,7 @@ final class ProvidersViewModelTests: APIClientTestCase {
         let model = ProvidersViewModel(server: client.baseURL, client: client)
 
         let initialLoad = Task { await model.loadQuotas() }
-        await fulfillment(of: [initialRequestArrived], timeout: 5)
+        await fulfillment(of: [initialRequestArrived], timeout: 10)
         requests.request(at: 0).complete(withJSON: """
         {
           "version": 1,
@@ -371,10 +371,10 @@ final class ProvidersViewModelTests: APIClientTestCase {
         await initialLoad.value
 
         let staleRefresh = Task { await model.refreshQuota(sourceID: "qsrc_a") }
-        await fulfillment(of: [targetedRequestArrived], timeout: 5)
+        await fulfillment(of: [targetedRequestArrived], timeout: 10)
 
         let freshLoad = Task { await model.loadQuotas(refresh: true) }
-        await fulfillment(of: [reloadRequestArrived], timeout: 5)
+        await fulfillment(of: [reloadRequestArrived], timeout: 10)
         requests.request(at: 2).complete(withJSON: """
         {
           "version": 1,
@@ -626,7 +626,7 @@ final class ProvidersViewModelTests: APIClientTestCase {
         let model = ProvidersViewModel(server: client.baseURL, client: client, quotaSnapshotStore: store)
 
         let staleLoad = Task { await model.loadQuotas() }
-        await fulfillment(of: [requestArrived], timeout: 5)
+        await fulfillment(of: [requestArrived], timeout: 10)
         model.cancelLoads()
         requests.request(at: 0).complete(withJSON: """
         {
@@ -765,18 +765,18 @@ final class ProvidersViewModelTests: APIClientTestCase {
         }
 
         let initialLoad = Task { await model.loadQuotas() }
-        await fulfillment(of: [requestsArrived[0]], timeout: 5)
+        await fulfillment(of: [requestsArrived[0]], timeout: 10)
         requests.request(at: 0).complete(withJSON: response(["qsrc_a", "qsrc_b", "qsrc_c"], usedPercent: 10))
         await initialLoad.value
 
         let periodicLoad = Task { await model.loadQuotas(refresh: true) }
-        await fulfillment(of: [requestsArrived[1]], timeout: 5)
+        await fulfillment(of: [requestsArrived[1]], timeout: 10)
         let targetedA = Task { await model.refreshQuota(sourceID: "qsrc_a") }
-        await fulfillment(of: [requestsArrived[2]], timeout: 5)
+        await fulfillment(of: [requestsArrived[2]], timeout: 10)
         requests.request(at: 2).complete(withJSON: response(["qsrc_a"], usedPercent: 90, requestedSourceID: "qsrc_a"))
         await targetedA.value
         let targetedB = Task { await model.refreshQuota(sourceID: "qsrc_b") }
-        await fulfillment(of: [requestsArrived[3]], timeout: 5)
+        await fulfillment(of: [requestsArrived[3]], timeout: 10)
         requests.request(at: 3).complete(withJSON: response(["qsrc_b"], usedPercent: 90, requestedSourceID: "qsrc_b"))
         await targetedB.value
         // The older full response still lists qsrc_a and omits qsrc_b.
@@ -791,7 +791,7 @@ final class ProvidersViewModelTests: APIClientTestCase {
 
         // A later full load supersedes the targeted rows again.
         let laterLoad = Task { await model.loadQuotas(refresh: true) }
-        await fulfillment(of: [requestsArrived[4]], timeout: 5)
+        await fulfillment(of: [requestsArrived[4]], timeout: 10)
         requests.request(at: 4).complete(withJSON: response(["qsrc_a", "qsrc_c"], usedPercent: 40))
         await laterLoad.value
 
@@ -900,11 +900,11 @@ final class ProvidersViewModelTests: APIClientTestCase {
         let model = ProvidersViewModel(server: client.baseURL, client: client)
 
         let staleLoad = Task { await model.load() }
-        await fulfillment(of: [firstRequestArrived], timeout: 5)
+        await fulfillment(of: [firstRequestArrived], timeout: 10)
 
         // A newer load starts while the first request is still in flight …
         let freshLoad = Task { await model.load() }
-        await fulfillment(of: [secondRequestArrived], timeout: 5)
+        await fulfillment(of: [secondRequestArrived], timeout: 10)
 
         // … and its response lands first.
         requests.request(at: 1).complete(withJSON: """

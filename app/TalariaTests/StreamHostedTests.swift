@@ -131,7 +131,7 @@ final class StreamHostedTests: XCTestCase {
         _ = try await requireElement(in: window, label: "Stopped")
         XCTAssertNotNil(HostedAccessibility.element(in: window, label: "Run the deterministic fixture"))
         let composer = await awaitElement(in: window, where: label("Message"))
-        let input = await composerTextView(in: window, timeout: 1)
+        let input = await composerTextView(in: window, timeout: 0)
         XCTAssertTrue(composer != nil || input != nil, "The composer went away")
     }
 
@@ -285,7 +285,7 @@ final class StreamHostedTests: XCTestCase {
             $0.accessibilityLabel == "Ordinary fixture draft" || $0.accessibilityValue == "Ordinary fixture draft"
                 || ($0 as? UITextView)?.text == "Ordinary fixture draft"
         }
-        let input = await composerTextView(in: reopened, timeout: 1)
+        let input = await composerTextView(in: reopened, timeout: 0)
         XCTAssertTrue(draftShown != nil || input?.text == "Ordinary fixture draft", "The reopened chat lost its ordinary draft")
     }
 

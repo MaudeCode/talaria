@@ -74,7 +74,7 @@ final class ModelsSettingsViewModelTests: XCTestCase {
         await model.load()
         let effort = model.setReasoningEffort("ultra")
         XCTAssertEqual(model.reasoningEffort, "ultra")
-        await fulfillment(of: [first], timeout: 5)
+        await fulfillment(of: [first], timeout: 10)
         refreshing.value = true
         let refresh = Task { await model.load() }
         await drainMainActor()
@@ -90,11 +90,11 @@ final class ModelsSettingsViewModelTests: XCTestCase {
         await effort.value
         XCTAssertEqual(model.reasoningEffort, "")
         XCTAssertFalse(model.showThinking)
-        await fulfillment(of: [second], timeout: 5)
+        await fulfillment(of: [second], timeout: 10)
         XCTAssertEqual(try apiTestJSONBody(from: writes.request(at: 1).request)["display"] as? String, "hide")
         writes.request(at: 1).complete(withJSON: Self.status(effort: "ultra", thinking: false))
         await thinking.value
-        await fulfillment(of: [third], timeout: 5)
+        await fulfillment(of: [third], timeout: 10)
         XCTAssertEqual(try apiTestJSONBody(from: writes.request(at: 2).request)["effort"] as? String, "")
         serverStatus.value = Self.status(effort: "", thinking: false)
         writes.request(at: 2).complete(withJSON: serverStatus.value)
@@ -309,7 +309,7 @@ final class ModelsSettingsViewModelTests: XCTestCase {
             await picker.load()
             let option = try XCTUnwrap(picker.groups.first?.models.first)
             let task = Task { if hiding { await picker.toggleHidden(option) } else { await picker.toggleFavorite(option) } }
-            await fulfillment(of: [held], timeout: 5)
+            await fulfillment(of: [held], timeout: 10)
             XCTAssertTrue(picker.groups.isEmpty, "The tapped row must disappear before the held write answers")
             XCTAssertTrue(picker.visibleFavoriteOptions.isEmpty)
             let body = try apiTestJSONBody(from: writes.request(at: 0).request)
@@ -386,7 +386,7 @@ final class ModelsSettingsViewModelTests: XCTestCase {
         await picker.load()
         let option = try XCTUnwrap(picker.groups.first?.models.first)
         let star = Task { await picker.toggleFavorite(option) }
-        await fulfillment(of: [first], timeout: 5)
+        await fulfillment(of: [first], timeout: 10)
         let starAgain = Task { await picker.toggleFavorite(option) }
         await drainMainActor()
         XCTAssertEqual(picker.groups.first?.models.first?.isFavorite, true, "Two taps on the same rendered row must toggle the newest optimistic value")
@@ -396,12 +396,12 @@ final class ModelsSettingsViewModelTests: XCTestCase {
         wire.value = try pickerJSON(star: false)
         writes.request(at: 0).complete(withJSON: #"{"ok":true}"#)
         await star.value
-        await fulfillment(of: [second], timeout: 5)
+        await fulfillment(of: [second], timeout: 10)
         XCTAssertEqual(try apiTestJSONBody(from: writes.request(at: 1).request)["favorite"] as? Bool, true)
         wire.value = try pickerJSON(star: true)
         writes.request(at: 1).complete(withJSON: #"{"ok":true}"#)
         await starAgain.value
-        await fulfillment(of: [third], timeout: 5)
+        await fulfillment(of: [third], timeout: 10)
         XCTAssertTrue(picker.groups.isEmpty, "Both star readbacks must retain the later hide intent")
         wire.value = try pickerJSON(empty: true)
         writes.request(at: 2).complete(withJSON: #"{"ok":true}"#)

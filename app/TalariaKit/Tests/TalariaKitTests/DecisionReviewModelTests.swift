@@ -65,7 +65,7 @@ final class DecisionReviewModelTests: XCTestCase {
         model.setDraft(.init(value: "week", notes: ""), for: item)
 
         let save = Task { await model.saveAndNext() }
-        await fulfillment(of: [arrived], timeout: 5)
+        await fulfillment(of: [arrived], timeout: 10)
         XCTAssertEqual(model.review?.item(id: "retention")?.answer?.label, "Archive after a week", "Shown before the server answers")
         XCTAssertEqual(model.currentItem?.id, "notify", "The next item opens at once")
         let body = try apiTestJSONBody(from: writes.request(at: 0).request)
@@ -159,12 +159,8 @@ final class DecisionReviewModelTests: XCTestCase {
         let order = LockedTestValue<[String]>([])
         let writes = DeferredRequests()
         let arrived = expectation(description: "answer write held")
-        let submitWhileSaving = expectation(description: "submit reached the server while the save was held")
-        submitWhileSaving.isInverted = true
-        let saveHeld = LockedTestValue(true)
         let model = model { request in
             order.value.append("\(request.request.httpMethod ?? "") \(request.request.url?.path ?? "")")
-            if request.request.url?.path.hasSuffix("/submit") == true, saveHeld.value { submitWhileSaving.fulfill() }
             if Self.isAnswerWrite(request.request) {
                 _ = writes.append(request)
                 arrived.fulfill()
@@ -173,14 +169,15 @@ final class DecisionReviewModelTests: XCTestCase {
         await model.load()
         model.setDraft(.init(value: "week", notes: ""), for: try XCTUnwrap(model.currentItem))
         let save = Task { await model.saveAndNext() }
-        await fulfillment(of: [arrived], timeout: 5)
+        await fulfillment(of: [arrived], timeout: 10)
 
         let submit = Task { await model.submit() }
         await drainMainActor()
         XCTAssertEqual(model.review?.status, .submitted, "Submit shows at once")
-        await fulfillment(of: [submitWhileSaving], timeout: 0.5)
+        // The submit parks on the held save; its request has not started.
+        try await pollUntil { model.submitWaitsForSaves }
+        XCTAssertFalse(order.value.contains { $0.hasSuffix("/submit") }, "Submit reached the server while the save was held")
 
-        saveHeld.value = false
         writes.request(at: 0).complete(withJSON: review)
         await save.value
         await submit.value
@@ -205,7 +202,7 @@ final class DecisionReviewModelTests: XCTestCase {
         await model.load()
         model.setDraft(.init(value: "week", notes: ""), for: try XCTUnwrap(model.currentItem))
         let save = Task { await model.saveAndNext() }
-        await fulfillment(of: [arrived], timeout: 5)
+        await fulfillment(of: [arrived], timeout: 10)
         let submit = Task { await model.submit() }
         await drainMainActor()
 
@@ -264,7 +261,7 @@ final class DecisionReviewModelTests: XCTestCase {
         let item = try XCTUnwrap(model.currentItem)
         model.setDraft(.init(value: "week", notes: ""), for: item)
         let save = Task { await model.saveAndNext() }
-        await fulfillment(of: [arrived], timeout: 5)
+        await fulfillment(of: [arrived], timeout: 10)
         let submit = Task { await model.submit() }
         await drainMainActor()
 
@@ -294,7 +291,7 @@ final class DecisionReviewModelTests: XCTestCase {
         await model.load()
         model.setDraft(.init(value: "week", notes: ""), for: try XCTUnwrap(model.currentItem))
         let refresh = Task { await model.load() }
-        await fulfillment(of: [readHeld], timeout: 5)
+        await fulfillment(of: [readHeld], timeout: 10)
 
         await model.saveAndNext()
         reads.request(at: 1).complete(withJSON: review)

@@ -1376,14 +1376,13 @@ final class ChatHostedTests: XCTestCase {
         HostedAccessibility.activate(try await requireElement(in: window, label: "Show raw"))
         let requested = await awaitCondition { state.isToolResultPending }
         XCTAssertTrue(requested)
+        _ = try await requireElement(in: window, label: "Loading…")
         reads.cancelAll()
         state.releaseToolResult()
-        let leaked = await awaitCondition(timeout: 2) {
-            HostedAccessibility.element(in: window, label: "Full retained tool output") != nil
-                || HostedAccessibility.element(in: window, label: "Retry") != nil
-        }
-        XCTAssertFalse(leaked, "A fetch the screen cancelled must not land in the row")
-        _ = try await requireElement(in: window, label: "Show full output")
+        // The fetch decides in the same update that ends its loading: Show full output returns only once it has.
+        _ = try await requireElement(in: window, label: "Show full output", "The cancelled fetch never finished")
+        XCTAssertNil(HostedAccessibility.element(in: window, label: "Full retained tool output"), "A fetch the screen cancelled landed in the row")
+        XCTAssertNil(HostedAccessibility.element(in: window, label: "Retry"), "A fetch the screen cancelled showed a failure")
         XCTAssertEqual(state.toolResultCalls, 1)
     }
 
@@ -3300,8 +3299,11 @@ final class ChatHostedTests: XCTestCase {
         let expected = ["GitHub · Create issue", "Gmail · Send email (work)", "Notion · Create page"]
         let drawn = await awaitCondition { expected.allSatisfy { label in labels().contains { $0.contains(label) } } }
         XCTAssertTrue(drawn, "\(labels())")
-        // The logo loads off the main thread; give it a moment to draw before the screenshot.
-        _ = await awaitCondition(timeout: 2) { false }
+        // The logo loads off the main thread; the screenshot waits for its red to draw.
+        if keepsHostedScreenshots {
+            let logoDrawn = await awaitCondition { self.drawsRed(window) }
+            XCTAssertTrue(logoDrawn, "The connector logo never drew")
+        }
         attachHostedScreenshot(window, name: "tool-mcp-connector")
     }
 
@@ -3466,6 +3468,21 @@ extension XCTestCase {
             return scroll != nil
         }
         return try XCTUnwrap(scroll, "The transcript's native scroll handler did not attach")
+    }
+}
+
+extension ChatHostedTests {
+    /// Whether the committed window shows a strong red pixel: the connector fixture's logo, which nothing else draws.
+    fileprivate func drawsRed(_ window: UIWindow) -> Bool {
+        guard let image = committedWindowImage(window), let data = image.dataProvider?.data,
+              let bytes = CFDataGetBytePtr(data) else { return false }
+        let pixelBytes = image.bitsPerPixel / 8
+        return (0..<image.height).contains { y in
+            (0..<image.width).contains { x in
+                let pixel = bytes + y * image.bytesPerRow + x * pixelBytes
+                return pixel[2] > 200 && pixel[1] < 100 && pixel[0] < 100
+            }
+        }
     }
 }
 

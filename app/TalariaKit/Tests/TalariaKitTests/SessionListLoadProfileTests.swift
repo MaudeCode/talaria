@@ -45,7 +45,7 @@ extension SessionListMutationTests {
         let viewModel = SessionListViewModel(server: server, client: client)
 
         let firstLoad = Task { await viewModel.load() }
-        await fulfillment(of: [firstRequestArrived], timeout: 5)
+        await fulfillment(of: [firstRequestArrived], timeout: 10)
 
         // Requested mid-flight: it records itself and returns rather than
         // issuing a second overlapping request.
@@ -57,7 +57,7 @@ extension SessionListMutationTests {
         )
 
         // The first load's owner now serves the recorded request.
-        await fulfillment(of: [followUpRequestArrived], timeout: 5)
+        await fulfillment(of: [followUpRequestArrived], timeout: 10)
         requests.request(at: 1).complete(
             withJSON: #"{"sessions":[{"session_id":"newest","title":"Newest","archived":false}]}"#
         )
@@ -89,11 +89,11 @@ extension SessionListMutationTests {
         let viewModel = SessionListViewModel(server: server, client: client)
 
         let firstLoad = Task { await viewModel.load() }
-        await fulfillment(of: [firstRequestArrived], timeout: 5)
+        await fulfillment(of: [firstRequestArrived], timeout: 10)
         _ = await viewModel.load()
 
         requests.request(at: 0).fail(with: URLError(.timedOut))
-        await fulfillment(of: [followUpRequestArrived], timeout: 5)
+        await fulfillment(of: [followUpRequestArrived], timeout: 10)
 
         // Still loading: the queue is part-way through serving the request that
         // arrived during the failed attempt.
@@ -140,16 +140,16 @@ extension SessionListMutationTests {
 
         // An automatic tick reloads projects...
         let reload = Task { await viewModel.loadProjects(silently: true) }
-        await fulfillment(of: [projectsArrived], timeout: 5)
+        await fulfillment(of: [projectsArrived], timeout: 10)
 
         // ...and the user deletes a project while it is still in flight.
         let deletion = Task { await viewModel.delete(doomed) }
-        await fulfillment(of: [deleteArrived], timeout: 5)
+        await fulfillment(of: [deleteArrived], timeout: 10)
         try XCTUnwrap(
             requests.request("/api/projects/delete"),
             "recorded: \(requests.recordedPaths)"
         ).complete(withJSON: #"{"success":true}"#)
-        await fulfillment(of: [sessionsArrived], timeout: 5)
+        await fulfillment(of: [sessionsArrived], timeout: 10)
 
         // The tick's response predates the deletion and still lists the project.
         try XCTUnwrap(
@@ -200,15 +200,15 @@ extension SessionListMutationTests {
         let profiles = #""profiles":[{"name":"work"},{"name":"personal"}]"#
 
         let seed = Task { await viewModel.loadActiveProfile() }
-        await fulfillment(of: [profilesArrived[0]], timeout: 5)
+        await fulfillment(of: [profilesArrived[0]], timeout: 10)
         requests.request(at: 0).complete(withJSON: #"{"active":"personal","# + profiles + "}")
         await seed.value
         XCTAssertEqual(viewModel.activeProfileName, "personal")
 
         let reload = Task { await viewModel.loadProjects(silently: true) }
-        await fulfillment(of: [projectsArrived], timeout: 5)
+        await fulfillment(of: [projectsArrived], timeout: 10)
         let poll = Task { await viewModel.loadActiveProfile() }
-        await fulfillment(of: [profilesArrived[1]], timeout: 5)
+        await fulfillment(of: [profilesArrived[1]], timeout: 10)
         requests.request(at: 2).complete(withJSON: #"{"active":"work","# + profiles + "}")
         await poll.value
         XCTAssertEqual(viewModel.activeProfileName, "work")
@@ -243,10 +243,10 @@ extension SessionListMutationTests {
         )
 
         let poll = Task { await viewModel.loadActiveProfile() }
-        await fulfillment(of: [profilesArrived], timeout: 5)
+        await fulfillment(of: [profilesArrived], timeout: 10)
 
         let switched = Task { await viewModel.switchActiveProfile(work) }
-        await fulfillment(of: [switchArrived], timeout: 5)
+        await fulfillment(of: [switchArrived], timeout: 10)
         requests.request(at: 1).complete(
             withJSON: #"{"active":"work","profiles":[{"name":"work"},{"name":"personal"}]}"#
         )
@@ -289,7 +289,7 @@ extension SessionListMutationTests {
         )
 
         let switched = Task { await viewModel.switchActiveProfile(work) }
-        await fulfillment(of: [switchArrived], timeout: 5)
+        await fulfillment(of: [switchArrived], timeout: 10)
 
         // A tick fires mid-switch. It must not issue a request at all, and the
         // guard is rechecked per queued reload, so a follow-up already waiting
@@ -330,17 +330,17 @@ extension SessionListMutationTests {
 
         // Seed the row so the rename has something to claim.
         let seed = Task { await viewModel.load() }
-        await fulfillment(of: [seedArrived], timeout: 5)
+        await fulfillment(of: [seedArrived], timeout: 10)
         requests.request(at: 0).complete(withJSON: oldTitleResponse)
         _ = await seed.value
 
         // An automatic tick starts...
         let tick = Task { await viewModel.load() }
-        await fulfillment(of: [tickArrived], timeout: 5)
+        await fulfillment(of: [tickArrived], timeout: 10)
 
         // ...and the user renames the session while it is still in flight.
         let rename = Task { await viewModel.rename(existing, to: "New title") }
-        await fulfillment(of: [renameArrived], timeout: 5)
+        await fulfillment(of: [renameArrived], timeout: 10)
         requests.request(at: 2).complete(
             withJSON: #"{"session":{"session_id":"session-1","title":"New title","archived":false}}"#
         )

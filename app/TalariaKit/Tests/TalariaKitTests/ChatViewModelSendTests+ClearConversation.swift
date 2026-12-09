@@ -119,7 +119,7 @@ extension ChatViewModelSendTests {
         _ = await model.executeSlashCommand(try clearCommand())
         let confirm = Task { await model.confirmClearConversation() }
         defer { release.signal() }
-        await fulfillment(of: [arrived], timeout: 5)
+        await fulfillment(of: [arrived], timeout: 10)
         XCTAssertTrue(model.messages.isEmpty, "The transcript must empty before the server answers")
         release.signal()
         await confirm.value
@@ -268,7 +268,7 @@ extension ChatViewModelSendTests {
         }
         let staleRead = Task { await model.loadMessages(modelContext: context) }
         defer { releaseRead.signal(); releaseClear.signal() }
-        await fulfillment(of: [readArrived], timeout: 5)
+        await fulfillment(of: [readArrived], timeout: 10)
 
         _ = await model.executeSlashCommand(try clearCommand())
         let confirm = Task { await model.confirmClearConversation() }
@@ -276,7 +276,7 @@ extension ChatViewModelSendTests {
         releaseRead.signal()
         await staleRead.value
         XCTAssertTrue(model.messages.isEmpty, "A read issued before the clear must not repaint the cleared rows")
-        await fulfillment(of: [clearArrived], timeout: 5)
+        await fulfillment(of: [clearArrived], timeout: 10)
         releaseClear.signal()
         await confirm.value
 

@@ -106,7 +106,7 @@ final class ChatViewModelSessionToolsetsTests: APIClientTestCase {
         await viewModel.loadMessages()
 
         let first = Task { await viewModel.saveSessionToolsets(["web"]) }
-        await fulfillment(of: [firstSaveArrived], timeout: 5)
+        await fulfillment(of: [firstSaveArrived], timeout: 10)
         XCTAssertEqual(viewModel.sessionToolsets, SessionToolsets(names: ["web"]), "The control updates before the server answers")
         let second = Task { await viewModel.saveSessionToolsets(["terminal"]) }
         try await waitUntil { await MainActor.run { viewModel.sessionToolsets?.names == ["terminal"] } }

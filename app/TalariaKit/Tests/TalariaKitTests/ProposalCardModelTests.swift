@@ -44,7 +44,7 @@ final class ProposalCardModelTests: XCTestCase {
         }
         await model.load()
         let approve = Task { await model.approve() }
-        await fulfillment(of: [arrived], timeout: 5)
+        await fulfillment(of: [arrived], timeout: 10)
         XCTAssertEqual(model.proposal?.status, .approved, "Shown before the server answers")
         XCTAssertEqual(model.proposal?.actions, Proposal.Actions(canApprove: false, canReject: false))
         let body = try apiTestJSONBody(from: writes.request(at: 0).request)

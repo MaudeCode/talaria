@@ -6,6 +6,9 @@ extension APIClient {
     /// timeout. Sent only when the capability's `warm_supported` says so. Best
     /// effort: the server answers at once and every failure is ignored.
     func warmTranscriptionIfSupported() async {
+        #if DEBUG
+        defer { onWarmTranscriptionFinished?() }
+        #endif
         guard let capability: TranscribeCapability = try? await send(endpoint: .transcribeCapability, method: "GET"),
               capability.warmSupported == true
         else { return }

@@ -264,7 +264,7 @@ final class DuoOuterLandscapeHostedTests: XCTestCase {
         XCTAssertNil(HostedAccessibility.splitViewController(under: window.rootViewController), "The outer display must use the drawer")
         let drawer = try XCTUnwrap(window.rootViewController?.firstDescendant(ofType: AppSidebarController.self))
         let available = drawer.view.bounds.width - drawer.view.safeAreaInsets.left - drawer.view.safeAreaInsets.right
-        let fills = await awaitCondition(timeout: 2) { drawer.revealWidth == available }
+        let fills = await awaitCondition { drawer.revealWidth == available }
         XCTAssertTrue(fills, "The drawer is \(drawer.revealWidth) of the outer display's \(available) points")
         attachHostedScreenshot(window, name: "outer-landscape-drawer")
 

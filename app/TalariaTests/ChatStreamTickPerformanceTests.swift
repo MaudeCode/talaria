@@ -242,7 +242,7 @@ private struct ChatStreamTickHarness {
         }
         found?.becomeFirstResponder()
         // Measure the viewport UIKit actually reached. A frame transition need not deliver a distinct didShow event.
-        let settled = await test.awaitCondition(timeout: 5) {
+        let settled = await test.awaitCondition {
             guard let frame = targetFrame.value else { return false }
             let overlap = root.bounds.intersection(root.convert(frame, from: window.screen.coordinateSpace))
             let bottom = root.bounds.maxY - root.safeAreaInsets.bottom

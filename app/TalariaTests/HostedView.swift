@@ -130,6 +130,10 @@ enum HostedScene {
     /// Lets interactions created while it is set read the device's hinge, for a test of the hinge's own delivery.
     static var deliversHinge = false
 
+    /// The hinge interactions created with the ignoring handler, so a test can check a screen's own reader is one.
+    /// The swizzled initializer runs on the main thread, as UIKit creates interactions there.
+    nonisolated(unsafe) static let silencedHingeInteractions = NSHashTable<AnyObject>.weakObjects()
+
     /// Hosted screens see no hinge, as on a phone: a closed Duo's hinge, delivered after the screen's first layout,
     /// re-admits a regular-width split and drops a Sidebar press queued meanwhile. The App reads the hinge through
     /// `UIHingeInteraction`, so every interaction's handler is replaced with one that ignores updates unless
@@ -142,7 +146,10 @@ enum HostedScene {
         let initialize = unsafeBitCast(method_getImplementation(method), to: Initialize.self)
         let ignoresUpdates: @convention(block) (AnyObject, AnyObject) -> Void = { _, _ in }
         let replacement: @convention(block) (AnyObject, AnyObject) -> AnyObject = { interaction, handler in
-            initialize(interaction, selector, MainActor.assumeIsolated { deliversHinge } ? handler : ignoresUpdates as AnyObject)
+            let delivers = MainActor.assumeIsolated { deliversHinge }
+            let initialized = initialize(interaction, selector, delivers ? handler : ignoresUpdates as AnyObject)
+            if !delivers { silencedHingeInteractions.add(initialized) }
+            return initialized
         }
         method_setImplementation(method, imp_implementationWithBlock(replacement))
     }()
@@ -797,10 +804,15 @@ extension HostedWindowTests {
     func testAHostedWindowReportsNoHinge() async throws {
         guard #available(iOS 27.1, *) else { throw XCTSkip("Requires the hinge SDK") }
         var hinges: [DeviceHinge] = []
-        try hostWindow(Color.clear.onHingeChange { _, context in
+        let window = try hostWindow(Color.clear.onHingeChange { _, context in
             if let hinge = context.hinge { hinges.append(hinge) }
         }, size: HostedSize.duoInnerLandscape)
-        _ = await awaitCondition(timeout: 2) { !hinges.isEmpty }
+        // The system delivers a hinge after the first layout, so prove the reader cannot take one: its interaction
+        // carries the ignoring handler.
+        commitDisplay(of: window)
+        let readers = window.views(ofType: UIView.self).flatMap(\.interactions).filter { $0 is UIHingeInteraction }
+        XCTAssertFalse(readers.isEmpty, "The view added no hinge interaction")
+        XCTAssertTrue(readers.allSatisfy { HostedScene.silencedHingeInteractions.contains($0) }, "A hosted window's hinge reader takes updates")
         XCTAssertEqual(hinges, [], "A hosted window read the device's hinge")
     }
 }
@@ -870,26 +882,30 @@ final class HostedWindowFailureImageTests: XCTestCase {
         }
 
         var inspected = false
+        var prepared = false
+        var inspectedWhileHeld = false
         let render = Task {
             try await renderHostedPage("held-models", variants: [HostedVariant.gallery[0]]) {
                 NavigationStack { ModelsSettingsView(server: server) }
             } prepare: { window in
                 _ = try await self.requireElement(in: window) { $0.accessibilityLabel?.contains("fixture-model") == true }
+                prepared = true
             } inspect: { _, _ in
+                // Prepare returns only once the held response has drawn its rows.
+                inspectedWhileHeld = inspectedWhileHeld || !prepared
                 inspected = true
             }
         }
         defer { render.cancel() }
         let started = await awaitCondition { requests.count > 0 || inspected }
         XCTAssertTrue(started)
-        let inspectedWhileHeld = await awaitCondition(timeout: 1) { inspected }
-        XCTAssertFalse(inspectedWhileHeld, "The gallery inspected the loading Models page before its held response arrived")
         for index in 0..<requests.count {
             let request = requests.request(at: index)
             if !request.isStopped { request.complete(withJSON: #"{"models":[],"default_model":"fixture-model"}"#) }
         }
         try await render.value
         XCTAssertTrue(inspected, "The loaded Models page was inspected")
+        XCTAssertFalse(inspectedWhileHeld, "The gallery inspected the loading Models page before its held response arrived")
     }
 }
 

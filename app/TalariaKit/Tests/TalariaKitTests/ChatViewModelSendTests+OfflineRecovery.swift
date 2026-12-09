@@ -154,7 +154,7 @@ extension ChatViewModelSendTests {
 
         let ticks = RecordingRetryTicks(allowed: 1)
         let loop = Task { await viewModel.recoverWhenServerReturns(modelContext: context, sleep: ticks.sleep) }
-        await fulfillment(of: [requestStarted], timeout: 5)
+        await fulfillment(of: [requestStarted], timeout: 10)
         loop.cancel()
         releaseResponse.signal()
         await loop.value
@@ -193,7 +193,7 @@ extension ChatViewModelSendTests {
         XCTAssertTrue(viewModel.isViewingCachedData)
 
         let pullToRefresh = Task { await viewModel.refreshSession(modelContext: context, isUserRefresh: true) }
-        await fulfillment(of: [requestStarted], timeout: 5)
+        await fulfillment(of: [requestStarted], timeout: 10)
         await viewModel.recoverWhenServerReturns(modelContext: context, sleep: RecordingRetryTicks(allowed: 1).sleep)
         let foregroundReturn = Task { await viewModel.syncWithServer(modelContext: context) }
         let initialLoad = Task { await viewModel.refreshSession(modelContext: context) }

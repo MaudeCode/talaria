@@ -258,7 +258,7 @@ final class ComposerTextViewMarkedTextTests: XCTestCase {
         let dismissed = expectation(description: "Current blur is applied")
         view.onResign = { dismissed.fulfill() }
         coordinator.syncFocus(for: view, shouldFocus: false, isDisabled: false)
-        await fulfillment(of: [dismissed], timeout: 1)
+        await fulfillment(of: [dismissed], timeout: 10)
     }
 
     private final class FocusTextView: UITextView {

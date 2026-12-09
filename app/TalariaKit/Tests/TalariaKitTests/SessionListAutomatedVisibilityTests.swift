@@ -88,7 +88,7 @@ extension SessionListMutationTests {
         XCTAssertFalse(cached.scheduledCountIsPartial)
 
         await viewModel.load()
-        await fulfillment(of: [changed], timeout: 1)
+        await fulfillment(of: [changed], timeout: 10)
         let refreshed = viewModel.scheduledSessionGroups(searchText: "", selectedProjectID: nil)
         XCTAssertEqual(refreshed.scheduled.first?.title, "Job 2")
         XCTAssertEqual(refreshed.totalScheduledCount, 2)

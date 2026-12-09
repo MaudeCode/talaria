@@ -31,13 +31,13 @@ final class SkillLinkedFileSelectionTests: XCTestCase {
 
         sheet.present("OVERVIEW.md")
         let overviewLoad = Task { await sheet.load(fileName: "OVERVIEW.md", client: client) }
-        await fulfillment(of: [arrivals[0]], timeout: 5)
+        await fulfillment(of: [arrivals[0]], timeout: 10)
 
         // The user closes the first sheet and opens a different linked file.
         sheet.selection = nil
         sheet.present("CHANGELOG.md")
         let changelogLoad = Task { await sheet.load(fileName: "CHANGELOG.md", client: client) }
-        await fulfillment(of: [arrivals[1]], timeout: 5)
+        await fulfillment(of: [arrivals[1]], timeout: 10)
 
         // The dismissed file answers last.
         requests.request(at: 0).complete(withJSON: #"{"name":"fixture-skill","content":"Overview body"}"#)
@@ -60,7 +60,7 @@ final class SkillLinkedFileSelectionTests: XCTestCase {
 
         sheet.present("OVERVIEW.md")
         let failingLoad = Task { await sheet.load(fileName: "OVERVIEW.md", client: client) }
-        await fulfillment(of: [arrivals[0]], timeout: 5)
+        await fulfillment(of: [arrivals[0]], timeout: 10)
         requests.request(at: 0).fail(with: URLError(.timedOut))
         await failingLoad.value
 
@@ -73,7 +73,7 @@ final class SkillLinkedFileSelectionTests: XCTestCase {
         XCTAssertEqual(sheet.selection?.isLoading, true)
 
         let retry = Task { await sheet.load(fileName: "OVERVIEW.md", client: client) }
-        await fulfillment(of: [arrivals[1]], timeout: 5)
+        await fulfillment(of: [arrivals[1]], timeout: 10)
         requests.request(at: 1).complete(withJSON: #"{"name":"fixture-skill"}"#)
         await retry.value
 

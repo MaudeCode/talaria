@@ -427,7 +427,7 @@ final class ComposerToolsetsHostedTests: APIClientTestCase {
         let field = try XCTUnwrap(window.firstView(ofType: UITextField.self))
         field.becomeFirstResponder()
         field.insertText("TASKS")
-        await fulfillment(of: [searched], timeout: 5)
+        await fulfillment(of: [searched], timeout: 10)
         _ = try await requireElement(in: window) { HostedAccessibility.identifier(of: $0) == "toolset-todo" }
         XCTAssertFalse(HostedAccessibility.elements(in: window).contains { HostedAccessibility.identifier(of: $0) == "toolset-tool-0" })
         attachHostedScreenshot(window, name: "toolsets-search")

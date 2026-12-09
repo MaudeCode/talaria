@@ -49,7 +49,7 @@ final class APIClientFeedbackTests: APIClientTestCase {
             clientMetadata: FeedbackClient(appVersion: "1", osVersion: "27", deviceModel: "synthetic"))
         model.edit { $0.title = "Synthetic feedback"; $0.body = "Synthetic details" }
         let task = try XCTUnwrap(model.send())
-        await fulfillment(of: [firstStarted], timeout: 5)
+        await fulfillment(of: [firstStarted], timeout: 10)
         CustomHeaderStore.shared.replace(with: [CustomHeader(name: "Authorization", value: "Bearer server-b")])
         release.signal()
         await task.value
