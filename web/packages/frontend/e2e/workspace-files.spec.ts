@@ -131,11 +131,6 @@ test.describe('the Files page', () => {
     const { item, finish } = await start(page, testInfo.project.name)
     await item('plan.txt').dragTo(item('docs'))
     await expect(item('plan.txt')).toHaveCount(0)
-    if (process.env.TAL519_SHOTS) {
-      await item('docs').click({ button: 'right' })
-      await page.screenshot({ path: `${process.env.TAL519_SHOTS}/menu-${testInfo.project.name}.png` })
-      await page.keyboard.press('Escape')
-    }
     await item('docs').click()
     await expect(item('plan.txt')).toBeVisible()
     await finish()
@@ -170,7 +165,6 @@ test.describe('the Files page', () => {
     await confirm.getByRole('button', { name: 'Delete' }).click()
     await expect(page.getByRole('alert').filter({ hasText: 'Cannot delete a symlinked entry' })).toBeVisible()
     await expect(item('link')).toBeVisible()
-    if (process.env.TAL519_SHOTS) await page.screenshot({ path: `${process.env.TAL519_SHOTS}/refusal-${testInfo.project.name}.png` })
     await rowAction(page, item, 'docs', 'Delete')
     await confirm.getByRole('button', { name: 'Delete' }).click()
     await expect(item('docs')).toHaveCount(0)

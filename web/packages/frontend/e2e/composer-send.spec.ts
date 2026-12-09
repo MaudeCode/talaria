@@ -3,7 +3,7 @@ import { expect, test } from './fixtures'
 // Browser ownership: CSS motion, reduced motion, focusability, and the phone layout use real styles.
 test.use({ video: 'on', reducedMotion: 'no-preference' })
 test.describe('composer send motion (TAL-1796)', () => {
-  test('morphs Send into Stop, switches held modes, and fits the foldable viewports', async ({ page, liveStream }, testInfo) => {
+  test('morphs Send into Stop, switches held modes, and fits the foldable viewports', async ({ page, liveStream }) => {
     const sid = 'send-motion'
     const streamId = 'send-motion-run'
     let active = false
@@ -17,10 +17,6 @@ test.describe('composer send motion (TAL-1796)', () => {
     await page.route('**/api/chat/stream/status?**', (route) => route.fulfill({ json: { active, stream_id: streamId, replay_available: false } }))
     const live = await liveStream(page, { open: () => `id: ${streamId}:1\nevent: token\ndata: {"text":"Checking the release."}\n\n` })
     await page.route('**/api/chat/start', (route) => { active = true; return route.fulfill({ json: { status: 'streaming', stream_id: streamId, turn_id: 'send-motion-turn' } }) })
-    const shot = async (name: string) => {
-      await page.evaluate(() => Promise.all(document.getAnimations().filter((animation) => animation.effect?.getTiming().iterations !== Infinity).map((animation) => animation.finished.catch(() => undefined))))
-      await page.screenshot({ path: process.env.TAL1796_SHOTS ? `${process.env.TAL1796_SHOTS}/${name}-${testInfo.project.name}.png` : testInfo.outputPath(`${name}.png`) })
-    }
     try {
       await page.goto(`/session/${sid}`)
       const input = page.locator('#msg')
@@ -29,22 +25,20 @@ test.describe('composer send motion (TAL-1796)', () => {
       const idleBackground = await primary.evaluate((element) => getComputedStyle(element).backgroundColor)
       await input.fill('Run the full suite')
       await expect(primary).not.toHaveCSS('background-color', idleBackground)
-      await shot('ready')
       await page.locator('#btnSend').click()
       await expect(page.locator('#btnStop')).toBeVisible()
+      // The send clears the draft once the server has classified it; text typed before then cancels the send (TAL-1927).
+      await expect(input).toHaveValue('')
       await input.fill('Also run the linter')
-      await shot('busy')
       const busy = page.locator('.send-busy')
       await expect(busy).toHaveAttribute('data-visible', 'true')
       await expect(page.locator('.send-primary > .send-btn:not(.stop)')).toHaveAttribute('inert', '')
       await page.keyboard.down('Control')
       await expect(page.locator('#btnSend')).toHaveAttribute('aria-label', 'Queue message')
       await expect(page.locator('.send-mode-label')).toHaveCSS('opacity', '1')
-      await shot('control')
       await page.keyboard.up('Control')
       await page.keyboard.down('Alt')
       await expect(page.locator('#btnSend')).toHaveAttribute('aria-label', 'Interrupt and send')
-      await shot('option')
       await page.keyboard.up('Alt')
       await page.keyboard.down('Control')
       await input.press('Enter')
@@ -55,7 +49,6 @@ test.describe('composer send motion (TAL-1796)', () => {
       await expect(page.locator('.composer-notices')).toHaveClass(/is-grouped/)
       await expect(busy).toHaveAttribute('data-visible', 'false')
       await expect.poll(async () => (await busy.boundingBox())!.width).toBeLessThan(1)
-      await shot('queued')
       // The shared queue dialog and both primary actions must remain inside every Duo viewport.
       for (const [width, height] of [[382, 580], [594, 368], [385, 571], [669, 867], [951, 585]] as const) {
         await page.setViewportSize({ width, height })
@@ -64,7 +57,6 @@ test.describe('composer send motion (TAL-1796)', () => {
         const send = page.locator('#btnSend')
         await expect(send).toBeInViewport()
         await expect(page.locator('#btnStop')).toBeInViewport()
-        await shot(`viewport-${String(width)}x${String(height)}`)
         await queue.getByRole('button').click()
         await expect(page.getByRole('dialog')).toBeInViewport()
         await page.keyboard.press('Escape')
@@ -92,7 +84,6 @@ test.describe('composer send motion (TAL-1796)', () => {
       await expect(page.getByRole('button', { name: 'Send message' })).toBeEnabled()
       await input.fill('')
       await expect(primary).toHaveCSS('background-color', idleBackground)
-      await shot('finished')
     } finally {
       await page.close()
     }

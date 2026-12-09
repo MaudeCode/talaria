@@ -9,7 +9,7 @@ import { openStateDb } from './server'
 test.use({ serviceWorkers: 'block' })
 
 /** TAL-2317: the server classifies Talaria's own tools, so a row carries the Talaria mark and the tool's name, live and after reload. */
-test('a Talaria tool row shows the Talaria mark and the tool name', async ({ page }, testInfo) => {
+test('a Talaria tool row shows the Talaria mark and the tool name', async ({ page }) => {
   const fixture = JSON.parse(readFileSync(new URL('../../server/src/test/fixtures/canonical-ownership.json', import.meta.url), 'utf8')) as { sessions: { cli: string }; schema: string[]; inserts: string[] }
   const sid = fixture.sessions.cli
   const sidecar = new FakeSidecar()
@@ -29,9 +29,6 @@ test('a Talaria tool row shows the Talaria mark and the tool name', async ({ pag
     sendFrame({ event: 'snapshot', data: attached() })
     return new Promise((resolve) => { opts.signal!.addEventListener('abort', () => { resolve(attached()) }, { once: true }) })
   })
-  const shot = async (name: string) => {
-    if (process.env.TAL2317_SHOTS) await page.screenshot({ path: `${process.env.TAL2317_SHOTS}/${name}-${testInfo.project.name}.png` })
-  }
   try {
     db.exec(fixture.schema.join('\n'))
     for (const sql of fixture.inserts) db.exec(sql)
@@ -49,10 +46,8 @@ test('a Talaria tool row shows the Talaria mark and the tool name', async ({ pag
     await expect(row.locator('.tool-card-icon [data-tool-brandmark]')).toBeVisible()
     await expect(row.locator('.tool-card-name')).toHaveText('Using profile_list')
     await expect(page.locator('[data-tool-id="other"]')).toHaveAttribute('data-tool-kind', 'list')
-    await shot('running')
     send('tool.complete', { tool_id: 'profiles', name: 'profile_list', preview: '[]' })
     await expect(row.locator('.tool-card-name')).toHaveText('Used profile_list')
-    await shot('done')
     await page.reload()
     await expect(row).toHaveAttribute('data-tool-kind', 'talaria')
     await page.getByRole('button', { name: 'Expand all' }).click()

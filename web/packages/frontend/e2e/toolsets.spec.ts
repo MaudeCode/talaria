@@ -1,6 +1,6 @@
 import { expect, test } from './fixtures'
 
-test('toolset rows apply at once, group by availability and search by description (TAL-2096, TAL-2144)', async ({ page }, testInfo) => {
+test('toolset rows apply at once, group by availability and search by description (TAL-2096, TAL-2144)', async ({ page }) => {
   // The server's answer for the choice and search it is read with, available rows first: `file` is the profile default.
   const toolsets = [
     { name: 'file', description: 'Read and write files', available: true, unavailable_reason: null, group: 'available' },
@@ -35,14 +35,9 @@ test('toolset rows apply at once, group by availability and search by descriptio
   await expect(chip).toHaveAttribute('title', 'Session toolsets: file, web')
   await expect(row(/^web/)).toHaveAttribute('aria-checked', 'true')
   await expect(row(/^Use profile defaults$/)).toHaveAttribute('aria-checked', 'false')
-  const settled = () => menu.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished.catch(() => undefined))))
-  await settled()
-  await page.screenshot({ path: process.env.TAL2096_SHOTS ? `${process.env.TAL2096_SHOTS}/toolsets-${testInfo.project.name}.png` : testInfo.outputPath(`toolsets-${testInfo.project.name}.png`) })
   await menu.getByRole('searchbox', { name: 'Search toolsets' }).fill('TASK')
   await expect(menu.getByRole('menuitemcheckbox')).toHaveText(['Use profile defaults', /^todo/])
   expect(searches).toContain('TASK')
-  await settled()
-  await page.screenshot({ path: process.env.TAL2096_SHOTS ? `${process.env.TAL2096_SHOTS}/toolsets-search-${testInfo.project.name}.png` : testInfo.outputPath(`toolsets-search-${testInfo.project.name}.png`) })
   await page.keyboard.press('Escape')
   await expect(menu).toHaveCount(0)
   await chip.click()

@@ -2,7 +2,7 @@ import { expect, test } from './fixtures'
 
 test.use({ serviceWorkers: 'block' })
 
-test('an answer omitted from Agent messages remains visible after settlement and reload', async ({ page }, testInfo) => {
+test('an answer omitted from Agent messages remains visible after settlement and reload', async ({ page }) => {
   const { FakeSidecar } = await import('../../server/dist/sidecar/fake.js')
   const { bootTestServer } = await import('../../server/dist/test/harness.js')
   const sidecar = new FakeSidecar()
@@ -25,7 +25,6 @@ test('an answer omitted from Agent messages remains visible after settlement and
     try {
       await expect(page.locator('#messages').getByText('Unique final answer', { exact: true })).toBeVisible()
     } finally {
-      if (process.env.TAL1030_SHOTS) await page.screenshot({ path: `${process.env.TAL1030_SHOTS}/settled-${testInfo.project.name}.png` })
     }
     await page.reload()
     await expect(page.locator('#messages').getByText('Unique final answer', { exact: true })).toHaveCount(1)

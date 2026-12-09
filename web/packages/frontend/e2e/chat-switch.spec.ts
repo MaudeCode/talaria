@@ -1,5 +1,4 @@
-import { mkdirSync } from 'node:fs'
-import { expect, expectNoOverflow, test } from './fixtures'
+import { expect, test } from './fixtures'
 import { bootDemoServer, DEMO_SESSION_ID } from './demo-server'
 
 test.use({ serviceWorkers: 'block', reducedMotion: 'no-preference', video: 'on' })
@@ -68,15 +67,5 @@ test('chat switches keep title slots stable and retarget the painted selection w
     await expect.poll(() => page.locator('#messages').evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThan(2)
     await finishMotion()
     await info.attach('chat-switch-final', { body: await page.screenshot(), contentType: 'image/png' })
-    const shots = process.env.TOUR_SHOTS
-    if (shots) {
-      mkdirSync(shots, { recursive: true })
-      const save = async (name: string) => {
-        await finishMotion()
-        await page.screenshot({ path: `${shots}/${name}.png` })
-      }
-      await save(`switch-${info.project.name}`)
-      if (info.project.name === 'desktop') await expectNoOverflow(page, 'switch', save)
-    }
   } finally { await page.goto('about:blank').catch(() => undefined); await server.close() }
 })

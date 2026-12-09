@@ -25,25 +25,18 @@ test('a dedicated plugin command asks through the existing clarification UI with
     release()
     return { ok: true, clarify_id: 'plugin-choice' }
   })
-  const shot = async (state: string) => {
-    const filename = `plugin-choice-${state}-${testInfo.project.name}.png`
-    await page.screenshot({ path: process.env.TAL1506_SHOTS ? `${process.env.TAL1506_SHOTS}/${filename}` : testInfo.outputPath(filename) })
-  }
   try {
     await page.goto(`${server.base}/session/${sid}`)
     await expect(page.locator('#msg')).toBeVisible()
     if (testInfo.project.name === 'desktop') await expect(page.locator('.session-list-note[role="status"]')).toHaveCount(0)
-    await shot('before')
     await page.locator('#msg').fill('/probe-choice')
     await page.locator('#btnSend').click()
     await expect(page.locator('#clarifyCard')).toContainText('Which environment?')
     await expect(page.getByRole('button', { name: 'Development — Safe sandbox', exact: true })).toBeInViewport()
-    await shot('question')
     await page.getByRole('button', { name: 'Development — Safe sandbox', exact: true }).click()
     await expect(page.locator('#clarifyCard')).toHaveCount(0)
     await page.locator('[data-notice="command"]').getByRole('button', { name: 'Command output: /probe-choice' }).click()
     await expect(page.getByRole('dialog', { name: 'Command output' })).toContainText('Selected private-dev')
-    await shot('result')
     expect(sidecar.calls.filter((call) => call.method === 'commands.exec')).toHaveLength(1)
     expect(sidecar.calls.some((call) => call.method === 'chat.start')).toBe(false)
     expect((await server.deps.sessionStore.get(sid)).messages).toEqual([])

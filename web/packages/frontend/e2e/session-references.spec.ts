@@ -24,8 +24,6 @@ test('selects earlier conversations and retains accepted references on lazy crea
   await dialog.getByRole('searchbox').fill(title)
   await dialog.getByRole('checkbox', { name: new RegExp(title) }).click()
   await expect(dialog.getByText('1 of 5 selected')).toBeVisible()
-  const evidence = (name: string) => process.env.TAL1359_EVIDENCE ? `${process.env.TAL1359_EVIDENCE}/${name}-${info.project.name}.png` : info.outputPath(`${name}.png`)
-  await page.screenshot({ path: evidence('picker') })
   await dialog.getByRole('button', { name: 'Done', exact: true }).click()
   await expect(page.getByRole('button', { name: `Remove ${title}` })).toBeVisible()
   await page.locator('#msg').fill('Keep this draft')
@@ -34,7 +32,6 @@ test('selects earlier conversations and retains accepted references on lazy crea
   await expect(page.getByRole('button', { name: 'Earlier conversations', exact: true })).not.toBeAttached()
   await expect(page.getByRole('button', { name: `Remove ${title}` })).not.toBeAttached()
   await expect(page.locator('#msg')).toHaveValue('Keep this draft')
-  await page.screenshot({ path: evidence('diagnostic') })
   await page.locator('.composer-execution-mode-chip').click()
   await page.getByRole('menuitemradio', { name: 'Normal', exact: true }).click()
   await page.getByRole('button', { name: 'Earlier conversations', exact: true }).click()
@@ -52,10 +49,8 @@ test('selects earlier conversations and retains accepted references on lazy crea
   expect(body.worktree).toBe(false)
   await expect(page.getByTestId('session-references').getByRole('link', { name: title })).toBeVisible()
   await expect(page.locator('#msg')).toBeVisible()
-  await page.screenshot({ path: evidence('accepted') })
   if (info.project.name === 'desktop') {
     await page.setViewportSize({ width: 768, height: 900 })
     await expect(page.getByTestId('session-references').getByRole('link', { name: title })).toBeVisible()
-    await page.screenshot({ path: process.env.TAL1359_EVIDENCE ? `${process.env.TAL1359_EVIDENCE}/accepted-narrow.png` : info.outputPath('accepted-narrow.png') })
   }
 })

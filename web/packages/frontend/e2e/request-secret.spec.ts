@@ -13,7 +13,7 @@ const PURPOSE = 'Read your Foo dashboards to build the weekly report.'
 
 // TAL-1969: the agent asks for FOO_API_KEY mid-turn; the owner types it into the vault card; the server saves it to the
 // profile .env. The value travels in the respond request and nowhere else the browser or a stream can see.
-test('saves a requested secret to the profile .env without it reaching any other request or frame', async ({ page }, testInfo) => {
+test('saves a requested secret to the profile .env without it reaching any other request or frame', async ({ page }) => {
   const sidecar = new FakeSidecar()
   let toolResult: unknown = null
   sidecar.respond('runtime.env', () => ({ ok: true }))
@@ -26,7 +26,6 @@ test('saves a requested secret to the profile .env without it reaching any other
       messages: [...params.conversation_history, { role: 'user', content: params.user_message }, { role: 'assistant', content: 'Saved; reading the dashboards now.' }], final_response: 'Saved; reading the dashboards now.' }
   })
   const server = await bootTestServer({ sidecar, env: { TALARIA_WEB_SKIP_ONBOARDING: '1' } })
-  const shot = async (name: string) => { if (process.env.TAL1969_SHOTS) await page.screenshot({ path: `${process.env.TAL1969_SHOTS}/${name}-${testInfo.project.name}.png` }) }
   const bodies: { url: string; body: string }[] = []
   page.on('request', (request) => { const body = request.postData(); if (body) bodies.push({ url: request.url(), body }) })
   const responses: string[] = []
@@ -45,23 +44,19 @@ test('saves a requested secret to the profile .env without it reaching any other
     await expect(card).toContainText(PURPOSE)
     const field = card.getByLabel('FOO_API_KEY')
     await expect(field).toHaveAttribute('type', 'password')
-    await shot('empty')
     const original = page.viewportSize()
     for (const [width, height] of WIDTHS) {
       await page.setViewportSize({ width, height })
       await card.scrollIntoViewIfNeeded()
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `no horizontal scroll at ${String(width)}px`).toBe(true)
       await expect(card.getByRole('button', { name: 'Save', exact: true })).toBeVisible()
-      await shot(`card-${String(width)}`)
     }
     if (original) await page.setViewportSize(original)
     await field.fill(SECRET)
-    await shot('filled')
     await card.getByRole('button', { name: 'Save', exact: true }).click()
     await expect(card).toHaveCount(0)
     const streamed = await frames
     await expect(page.locator('#messages').getByText('Saved; reading the dashboards now.')).toBeVisible()
-    await shot('saved')
 
     expect(toolResult).toMatchObject({ result: { env_name: 'FOO_API_KEY', outcome: 'saved', existed_before: false } })
     expect(readFileSync(join(server.state, '.env'), 'utf8')).toContain(`FOO_API_KEY=${SECRET}`)

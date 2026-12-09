@@ -8,7 +8,7 @@ import { openStateDb } from './server'
 
 test.use({ serviceWorkers: 'block' })
 
-test('native MCP progress updates one running row, survives reload, and clears on completion', async ({ page }, testInfo) => {
+test('native MCP progress updates one running row, survives reload, and clears on completion', async ({ page }) => {
   const fixture = JSON.parse(readFileSync(new URL('../../server/src/test/fixtures/canonical-ownership.json', import.meta.url), 'utf8')) as { sessions: { cli: string }; schema: string[]; inserts: string[] }
   const sid = fixture.sessions.cli
   const sidecar = new FakeSidecar()
@@ -28,9 +28,6 @@ test('native MCP progress updates one running row, survives reload, and clears o
     sendFrame({ event: 'snapshot', data: attached() })
     return new Promise((resolve) => { opts.signal!.addEventListener('abort', () => { resolve(attached()) }, { once: true }) })
   })
-  const shot = async (name: string) => {
-    if (process.env.TAL1312_SHOTS) await page.screenshot({ path: `${process.env.TAL1312_SHOTS}/${name}-${testInfo.project.name}.png` })
-  }
   try {
     db.exec(fixture.schema.join('\n'))
     for (const sql of fixture.inserts) db.exec(sql)
@@ -41,18 +38,14 @@ test('native MCP progress updates one running row, survives reload, and clears o
     const row = page.locator('[data-tool-id="index"]')
     await expect(row).toBeVisible()
     await expect(row).toHaveCount(1)
-    await shot('before')
     send('tool.progress', { tool_id: 'index', progress: 21, total: 50, message: 'indexing files' })
     await expect(row).toContainText('42% · indexing files')
-    await shot('after')
     await page.reload()
     await expect(row).toHaveCount(1)
     await expect(row).toContainText('42% · indexing files')
-    await shot('reloaded')
     send('tool.complete', { tool_id: 'index', name: 'mcp__search_index', preview: 'indexed files' })
     await expect(row).toHaveAttribute('data-tool-done', '1')
     await expect(row.locator('.tool-card-progress')).toHaveCount(0)
-    await shot('completed')
   } finally {
     snap = { ...snap, running: false, pending: [] }
     await page.goto('about:blank')

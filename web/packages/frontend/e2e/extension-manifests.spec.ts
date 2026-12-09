@@ -31,14 +31,12 @@ test('a gallery extension with a panel gets a sidebar entry, Open, and Uninstall
     await expect(old.getByRole('switch')).toHaveCount(0)
     await expect(old.getByRole('link', { name: 'Open' })).toHaveCount(0)
 
-    if (process.env.TAL704_SHOTS) await page.screenshot({ path: `${process.env.TAL704_SHOTS}/settings-${testInfo.project.name}.png` })
     await gal.getByRole('link', { name: 'Open' }).click()
     await expect(page.frameLocator('iframe').getByText('gallery panel body')).toBeVisible()
     // TAL-2208: an SVG served with the sandbox CSP still renders as the panel's <img>.
     await expect.poll(() => page.frameLocator('iframe').getByRole('img', { name: 'gallery logo' }).evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(8)
     // On a phone the entry waits in the closed drawer; on desktop More opens itself on the extension's page.
     if (testInfo.project.name === 'desktop') await expect(page.locator('nav[aria-label="Primary navigation"] [data-extension="gal"]')).toHaveAttribute('aria-label', 'Gal')
-    if (process.env.TAL704_SHOTS) await page.screenshot({ path: `${process.env.TAL704_SHOTS}/panel-${testInfo.project.name}.png` })
   } finally {
     rmSync(root, { recursive: true, force: true })
     rmSync(join(state, 'extension-install-manifest.json'), { force: true })
@@ -46,7 +44,7 @@ test('a gallery extension with a panel gets a sidebar entry, Open, and Uninstall
 })
 
 /** TAL-711: a gallery extension's theme arrives sanitized, so its skin is offered in Appearance and applies its tokens. */
-test('a gallery extension theme is offered in Appearance, applies only its allowlisted tokens, and clears when disabled', async ({ page }, testInfo) => {
+test('a gallery extension theme is offered in Appearance, applies only its allowlisted tokens, and clears when disabled', async ({ page }) => {
   const state = openServerState()
   const root = join(state, 'extensions')
   mkdirSync(join(root, 'dusk'), { recursive: true })
@@ -73,14 +71,12 @@ test('a gallery extension theme is offered in Appearance, applies only its allow
     await expect(html).toHaveAttribute('data-ext-skin', 'dusk:dusk')
     await expect(html).toHaveAttribute('data-ext-skin-tokens', '--bg --accent')
     expect(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--bg').trim())).toBe('#2b1d3a')
-    if (process.env.TAL711_SHOTS) await page.screenshot({ path: `${process.env.TAL711_SHOTS}/appearance-${testInfo.project.name}.png` })
 
     // Disabling the extension (in-app, no reload) drops its skin from the live page and falls back to the built-in skin.
     await page.evaluate(() => { history.pushState({}, '', '/settings/extensions'); dispatchEvent(new PopStateEvent('popstate')) })
     await page.locator('[data-extension-id="dusk"]').getByRole('switch').click()
     await expect(html).not.toHaveAttribute('data-ext-skin')
     expect(await page.evaluate(() => document.documentElement.style.getPropertyValue('--bg'))).toBe('')
-    if (process.env.TAL711_SHOTS) await page.screenshot({ path: `${process.env.TAL711_SHOTS}/disabled-${testInfo.project.name}.png` })
   } finally {
     // The override lives in the shared server state; the next project starts from an enabled extension.
     await page.request.post('/api/extensions/toggle', { data: { id: 'dusk', enabled: true } })

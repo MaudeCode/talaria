@@ -23,10 +23,9 @@ async function openMenu(page: Page) {
   return menu
 }
 
-async function choose(page: Page, name: string, shot?: string) {
+async function choose(page: Page, name: string) {
   const action = (await openMenu(page)).getByRole('menuitem', { name })
   await expect(action).toBeVisible()
-  if (shot && process.env.TAL563_SHOTS) await page.screenshot({ path: `${process.env.TAL563_SHOTS}/${shot}.png` })
   await action.click()
 }
 
@@ -57,7 +56,7 @@ test('a shared conversation copies its link, refreshes its snapshot, and revokes
   await settle(page)
 
   // Copy share link reuses the existing token without rebuilding the snapshot.
-  await choose(page, 'Copy share link', 'menu-shared')
+  await choose(page, 'Copy share link')
   await expect(page.getByText('Share link copied to clipboard')).toBeVisible()
   expect(await clipboard()).toBe(new URL('/share/tok-old', page.url()).href)
   expect(calls.create).toBe(0)
@@ -71,7 +70,6 @@ test('a shared conversation copies its link, refreshes its snapshot, and revokes
   await choose(page, 'Revoke public link')
   const confirm = page.getByRole('alertdialog')
   await expect(confirm).toContainText('Anyone opening the old link')
-  if (process.env.TAL563_SHOTS) await page.screenshot({ path: `${process.env.TAL563_SHOTS}/revoke-confirm.png` })
   await confirm.getByRole('button', { name: 'Cancel' }).click()
   await expect(confirm).toBeHidden()
   expect(calls.revoke).toBe(0)

@@ -9,7 +9,7 @@ const task = (overrides: Record<string, unknown>) => ({
   result_available: false, child_sessions: [], exit_code: null, agents: null, pinned: true, dismissible: false, active: true, ...overrides,
 })
 
-test('an unpinned completion stays reachable until delivery, then its chip and dialog close (TAL-2251)', async ({ page }, testInfo) => {
+test('an unpinned completion stays reachable until delivery, then its chip and dialog close (TAL-2251)', async ({ page }) => {
   const states = JSON.parse(readFileSync(resolve(import.meta.dirname, '../../../../contracts/fixtures/delegation-status.json'), 'utf8')) as Record<string, unknown>
   const sid = 'delegation-delivery'
   let delivered = false
@@ -24,29 +24,23 @@ test('an unpinned completion stays reachable until delivery, then its chip and d
   } }))
   await page.goto(`/session/${sid}`)
   await expect(page.locator('#msg')).toBeVisible()
-  const shot = async (name: string) => {
-    if (process.env.TAL2251_SHOTS) await page.screenshot({ path: `${process.env.TAL2251_SHOTS}/${name}-${testInfo.project.name}.png` })
-  }
-  await shot('unpinned-completion')
   const chip = page.locator('[data-notice="background"]').getByRole('button')
   await expect(chip).toHaveText('1 awaiting delivery')
-  await shot('awaiting-delivery')
-  await expectNoOverflow(page, 'awaiting-delivery', shot)
+  await expectNoOverflow(page, 'awaiting-delivery')
   await chip.click()
   const dialog = page.getByRole('dialog', { name: 'Background work' })
   await expect(dialog).toContainText('1 awaiting delivery')
-  await expectNoOverflow(page, 'delivery-dialog', shot)
+  await expectNoOverflow(page, 'delivery-dialog')
   delivered = true
   await page.clock.fastForward(15_000)
   await expect(page.locator('[data-notice="background"]')).toHaveCount(0)
   await expect(dialog).toHaveCount(0)
   await expect(page.locator('#msg')).toBeFocused()
-  await shot('delivered')
-  await expectNoOverflow(page, 'delivered', shot)
+  await expectNoOverflow(page, 'delivered')
 })
 
 /** The session's background work is the server's record: the composer's card and a delegation row show it (TAL-372). */
-test('the background card shows the server\'s records with their result and Dismiss; a delegation row shows its progress', async ({ page }, testInfo) => {
+test('the background card shows the server\'s records with their result and Dismiss; a delegation row shows its progress', async ({ page }) => {
   const sid = 'background-work'
   let dismissed = false
   await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: {
@@ -77,13 +71,11 @@ test('the background card shows the server\'s records with their result and Dism
   await expect(card).toContainText('Summarize the repo')
   await card.getByRole('button', { name: 'Show result' }).click()
   await expect(card).toContainText('The repo has three packages.')
-  if (process.env.TAL372_SHOTS) await page.screenshot({ path: `${process.env.TAL372_SHOTS}/background-dialog-${testInfo.project.name}.png` })
   await page.keyboard.press('Escape')
   await expect(card).toHaveCount(0)
   await page.getByRole('button', { name: /Worked/ }).first().click()
   await expect(page.locator('.tool-card-background')).toBeVisible()
   await expect(page.locator('.tool-card-background')).toHaveText('2 of 3 done · 1 failed')
-  if (process.env.TAL372_SHOTS) await page.screenshot({ path: `${process.env.TAL372_SHOTS}/background-${testInfo.project.name}.png` })
 
   await chip.click()
   await card.getByRole('button', { name: 'Dismiss' }).click()

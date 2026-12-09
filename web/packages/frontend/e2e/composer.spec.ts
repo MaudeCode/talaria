@@ -194,7 +194,7 @@ test('a manual compression still running when the session opens shows and clears
 /** TAL-1006: the Agent's automatic compression shows in the live status chip with its time since the server's start,
  *  never in the transcript. TAL-1282: the server's `compressing` frame and its `run_status` phase are one operation, so
  *  the whole page, screen-reader regions included, says "Compressing context" exactly once. */
-test('an automatic compression shows once, in the live status chip, until the server closes it', async ({ page, liveStream }, testInfo) => {
+test('an automatic compression shows once, in the live status chip, until the server closes it', async ({ page, liveStream }) => {
   const sid = 'auto-compress'
   const streamId = `${sid}-run`
   const attaching = hold()
@@ -243,7 +243,6 @@ test('an automatic compression shows once, in the live status chip, until the se
     await expect(page.locator('#messages .compression-card')).toHaveCount(0)
     // One line: a chip, not a stacked panel.
     expect((await pill.boundingBox())!.height).toBeLessThan(48)
-    if (process.env.TAL1282_SHOTS) await page.screenshot({ path: `${process.env.TAL1282_SHOTS}/compressing-${testInfo.project.name}.png` })
     send('compressed', { session_id: sid, message: 'Compression finished' })
     send('run_status', { session_id: sid, status: { phase: 'working' } })
     await expect(pill).toContainText('Working')
@@ -537,7 +536,7 @@ test('the slash palette stays below the header and keeps the active row in view 
 
 /** TAL-1078: a running turn and its queue float as separate chips a gap above the card, inside the measured dock. */
 for (const size of ['default', 'xlarge'] as const) {
-  test(`the run status and the queue float as separate chips over the composer: ${size} text (TAL-1078)`, async ({ page, liveStream }, testInfo) => {
+  test(`the run status and the queue float as separate chips over the composer: ${size} text (TAL-1078)`, async ({ page, liveStream }) => {
     const sid = `chips-${size}`
     const streamId = `${sid}-run`
     const running = true
@@ -583,14 +582,12 @@ for (const size of ['default', 'xlarge'] as const) {
     expect(dock.y).toBeLessThanOrEqual(Math.min(a.y, b.y))
     await expect.poll(() => page.locator('.chat-stage').evaluate((el) => el.style.getPropertyValue('--composer-h'))).toBe(`${String(Math.round(dock.height))}px`)
     await expect.poll(() => distance(page)).toBeLessThan(2)
-    if (process.env.TAL1078_SHOTS) await page.screenshot({ path: `${process.env.TAL1078_SHOTS}/chips-${size}-${testInfo.project.name}.png` })
 
     // The run status opens nothing; the queue chip opens its editor in a dialog and Escape returns to the chip.
     await expect(live.getByRole('button')).toHaveCount(0)
     await queue.getByRole('button', { name: '2 queued' }).click()
     const dialog = page.getByRole('dialog', { name: '2 queued' })
     await expect(dialog.locator('.queue-card-list > *')).toHaveText(['Check the backup logs too', 'Then summarize what changed'])
-    if (process.env.TAL1078_SHOTS) await page.screenshot({ path: `${process.env.TAL1078_SHOTS}/queue-dialog-${size}-${testInfo.project.name}.png` })
     await page.keyboard.press('Escape')
     await expect(dialog).toHaveCount(0)
     await expect(queue.getByRole('button')).toBeFocused()
@@ -618,7 +615,7 @@ for (const size of ['default', 'xlarge'] as const) {
 }
 
 /** TAL-1300: chips that cannot share one row stack, each centred over the card as its own capsule. */
-test('status chips that do not fit on one row stack as separate capsules over the composer (TAL-1300)', async ({ page }, testInfo) => {
+test('status chips that do not fit on one row stack as separate capsules over the composer (TAL-1300)', async ({ page }) => {
   const sid = 'chips-stacked'
   const notice = { key: 'long', level: 'info', text: 'The Agent reloaded its tools after a configuration change. '.repeat(4), expires_at: null }
   const goal = { text: 'Ship the release', status: 'active', turns_used: 2, max_turns: 10, reason: null, parked_until: null }
@@ -638,7 +635,6 @@ test('status chips that do not fit on one row stack as separate capsules over th
   await expect(row).toHaveClass(/\bis-stacked\b/)
   for (const chip of await row.locator('.composer-notice').all()) await expect(chip).not.toHaveCSS('border-top-color', 'rgba(0, 0, 0, 0)')
   await expect(row).toHaveCSS('border-top-color', 'rgba(0, 0, 0, 0)')
-  if (process.env.TAL1300_SHOTS) await page.screenshot({ path: `${process.env.TAL1300_SHOTS}/stacked-${testInfo.project.name}.png` })
 })
 
 /** TAL-1300: the fit uses the chips' resting widths and follows the chat-width cap, not only the viewport. */
@@ -677,7 +673,6 @@ test('status chips measure their resting width and refit when the chat width cha
 
 test('an empty phone composer keeps its strip while each chip opens and applies, and folds it on a tap outside (TAL-698)', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== 'mobile', 'Only phones fold the strip under an empty draft.')
-  const shot = (name: string) => page.screenshot({ path: process.env.TAL698_SHOTS ? `${process.env.TAL698_SHOTS}/${name}.png` : testInfo.outputPath(`${name}.png`) })
   await page.route('**/api/workspaces', (route) => route.fulfill({ json: { workspaces: [{ name: 'alpha', path: '/tmp/tal698-alpha' }, { name: 'beta', path: '/tmp/tal698-beta' }] } }))
   await page.route('**/api/toolsets', (route) => route.fulfill({ json: { selected_toolsets: ['web'], using_defaults: true, default_toolsets: ['web'], toolsets: [
     { name: 'web', description: '', available: true, selected: true, unavailable_reason: null, group: 'available' },
@@ -699,7 +694,6 @@ test('an empty phone composer keeps its strip while each chip opens and applies,
   await msg.tap()
   await page.locator('#composerWorkspaceChip').tap()
   await expect(page.getByRole('menu')).toBeVisible()
-  await shot('workspace-menu')
   await page.getByRole('menuitemradio', { name: /beta/ }).tap()
   await expect(page.locator('#composerWorkspaceChip')).toContainText('beta')
   // A radio pick leaves the menu open; closing it hands focus back to the chip, so the strip stays.
@@ -719,12 +713,10 @@ test('an empty phone composer keeps its strip while each chip opens and applies,
   await strip.locator('.composer-execution-mode-chip').tap()
   await page.getByRole('menuitemradio', { name: 'Safe mode', exact: true }).tap()
   await expect(strip.locator('.composer-execution-mode-chip')).toContainText('Safe mode')
-  await shot('applied')
 
   // A tap outside the composer returns it to the resting row.
   await page.locator('#messages').tap({ position: { x: 20, y: 20 } })
   await expect(strip).toBeHidden()
-  await shot('resting')
 
   await msg.tap()
   await strip.getByRole('button', { name: 'Switch to this profile: default' }).tap()
@@ -736,7 +728,6 @@ test('an empty phone composer keeps its strip while each chip opens and applies,
 
 test('the composer menus open upward under their name, check the chosen row, and span the card on a phone (TAL-2095)', async ({ page }, testInfo) => {
   const phone = testInfo.project.name === 'mobile'
-  const shot = (name: string) => page.screenshot({ path: process.env.TAL2095_SHOTS ? `${process.env.TAL2095_SHOTS}/${name}-${testInfo.project.name}.png` : testInfo.outputPath(`${name}.png`) })
   await page.route('**/api/workspaces', (route) => route.fulfill({ json: { workspaces: [{ name: 'alpha', path: '/tmp/tal2095-alpha' }, { name: 'beta', path: '/tmp/tal2095-beta' }] } }))
   await page.route('**/api/session/execution-modes', (route) => route.fulfill({ json: { modes: [
     { mode: 'normal', available: true, reason: null, can_attach: true, can_reference: true },
@@ -782,7 +773,6 @@ test('the composer menus open upward under their name, check the chosen row, and
     } else {
       expect(popup.width, `${name} keeps the strip menus' minimum width`).toBeGreaterThanOrEqual(256)
     }
-    await shot(`menu-${name.toLowerCase().replace(/ /g, '-')}`)
     if (name === 'Profile') {
       // The default profile named `default` reads once, and the check, not an Active mark, marks the active one.
       await expect(menu.getByRole('menuitemradio', { name: 'default', exact: true })).toHaveAttribute('aria-checked', 'true')

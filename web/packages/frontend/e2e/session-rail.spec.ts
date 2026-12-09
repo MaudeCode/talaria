@@ -119,7 +119,6 @@ test('the left rail carries run and attention status, apart from selection and t
       await page.keyboard.press('Escape')
       await expect(running.locator('.session-archive-toggle')).toBeEnabled()
     }
-    if (process.env.TAL365_SHOTS) await page.screenshot({ path: `${process.env.TAL365_SHOTS}/rail-${testInfo.project.name}-${String(width)}.png` })
 
     // Selecting the running row keeps its rail and leaves the old selection without one.
     await page.goto('/session/rail-running')

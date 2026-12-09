@@ -444,8 +444,6 @@ test('streaming and settlement keep a pinned transcript steady', async ({ page, 
   const live = await liveStream(page, { open: () => frame('server_turn_started', { session_id: sid, stream_id: 'steady-run', user_message_id: 1 }) })
   const send = (event: string, data: Record<string, unknown>) => live.send(frame(event, data))
   try {
-    // TAL-2274: E2E_CPU_THROTTLE=<rate> slows the page's CPU, as a loaded CI runner does, to check that frame sampling holds.
-    if (process.env.E2E_CPU_THROTTLE) await (await page.context().newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: Number(process.env.E2E_CPU_THROTTLE) })
     await page.goto(`/session/${sid}`)
     await expect(page.locator('.live-run-status')).toBeVisible()
     // Sample every frame: how far content extends below the viewport, where an older message sits, and the animation clock.

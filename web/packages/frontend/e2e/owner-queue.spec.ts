@@ -1,7 +1,7 @@
 import { expect, test } from './fixtures'
 import ownerFixture from '../../../../contracts/fixtures/gateway-owner.json' with { type: 'json' }
 
-test('an owner-consumed voice stop clears its optimistic row without a new stream', async ({ page }, info) => {
+test('an owner-consumed voice stop clears its optimistic row without a new stream', async ({ page }) => {
   const response = ownerFixture.voice_stop_response
   const calls: Record<string, unknown>[] = []
   let confirm!: () => void
@@ -18,14 +18,12 @@ test('an owner-consumed voice stop clears its optimistic row without a new strea
   await page.locator('#btnSend').click()
   const pending = page.locator('[data-live-user="1"]')
   await expect(pending).toContainText('stop')
-  if (process.env.TAL1311_SHOTS) await page.screenshot({ path: `${process.env.TAL1311_SHOTS}/before-${info.project.name}.png` })
   confirm()
   await expect(pending).toHaveCount(0)
   await expect(page.locator('[data-role="user"]')).toHaveText(['Started in the CLI'])
   await expect(page.locator('#msg')).toHaveValue('')
   expect(calls).toHaveLength(1)
   expect(calls[0]).toMatchObject({ message: 'stop', submission_id: expect.any(String) })
-  if (process.env.TAL1311_SHOTS) await page.screenshot({ path: `${process.env.TAL1311_SHOTS}/after-${info.project.name}.png` })
 })
 
 /** The built chat renders the server's native-owner projection, never a second local queue. */

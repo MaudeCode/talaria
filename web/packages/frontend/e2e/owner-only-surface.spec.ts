@@ -19,9 +19,7 @@ const PROVIDERS = {
  * TAL-2201: a login bound to a profile chats in it and reads its providers and MCP servers, but the host terminal, provider
  * setup and MCP edits are owner-only, so Web offers none of them.
  */
-test('a profile-bound session gets no terminal, provider setup or MCP edit controls', async ({ page }, testInfo) => {
-  // OWNER_SHOTS names a folder for the PR's screenshots.
-  const shot = async (name: string) => { if (process.env.OWNER_SHOTS) await page.screenshot({ path: `${process.env.OWNER_SHOTS}/${name}-${testInfo.project.name}.png` }) }
+test('a profile-bound session gets no terminal, provider setup or MCP edit controls', async ({ page }) => {
   const sidecar = new FakeSidecar()
   const config = { mcp_servers: { github: { command: 'gh-mcp' } } }
   sidecar.respond('config.get', () => ({ path: '<home>/config.yaml', exists: true, config, resolved: config }))
@@ -41,26 +39,22 @@ test('a profile-bound session gets no terminal, provider setup or MCP edit contr
     await page.goto(`${server.base}/session/${sid}`)
     await settle(page)
     await expect(page.locator('.msg-body').filter({ hasText: 'Hi there.' })).toBeVisible()
-    await shot('chat')
     await expect(page.locator('#btnTerminalInline')).toHaveCount(0)
 
     await page.goto(`${server.base}/settings/providers/openrouter`)
     await settle(page)
     await expect(page.getByRole('heading', { name: 'OpenRouter' })).toBeVisible()
-    await shot('provider')
     await expect(page.getByRole('button', { name: /Replace key|Set key|Remove key/ })).toHaveCount(0)
 
     await page.goto(`${server.base}/settings/providers`)
     await settle(page)
     await expect(page.locator('[data-provider="openrouter"]')).toBeVisible()
-    await shot('providers')
     await expect(page.locator('[data-section="providers-available"]')).toHaveCount(0)
 
     await page.goto(`${server.base}/settings/tools?tab=mcp`)
     await settle(page)
     const github = page.locator('[data-mcp-server="github"]')
     await expect(github).toBeVisible()
-    await shot('mcp')
     await expect(github.getByRole('switch')).toHaveCount(0)
   } finally {
     // Leave the page first, so closing the server does not cut its live session-list stream.

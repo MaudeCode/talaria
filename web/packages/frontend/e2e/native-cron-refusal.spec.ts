@@ -1,13 +1,12 @@
-import { mkdirSync, readFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { expect, sseFrame, test } from './fixtures'
 
 test.use({ serviceWorkers: 'block' })
 const fixture = JSON.parse(readFileSync(new URL('../../../../contracts/fixtures/native-cron-refusal.json', import.meta.url), 'utf8')) as { event: { event: string; data: { message: string } } }
 
-test('a scheduled-chat refusal shows its recovery instruction without Retry or resend', async ({ page, liveStream }, testInfo) => {
+test('a scheduled-chat refusal shows its recovery instruction without Retry or resend', async ({ page, liveStream }) => {
   const sid = 'scheduled-refusal', stream = 'scheduled-turn'
-  const before = process.env.TALARIA_EVIDENCE_BEFORE === '1'
-  const error = before ? { type: 'owner_turn_failed', message: 'The owning Agent could not complete this turn', terminal_state: 'error' } : fixture.event.data
+  const error = fixture.event.data
   let finished = false
   const session = () => ({ session_id: sid, title: 'Scheduled chat', messages: [{ role: 'user', id: 1, content: 'Summarize this report', _turn_id: stream }], active_stream_id: finished ? null : stream })
   await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: session() } }))
@@ -23,12 +22,9 @@ test('a scheduled-chat refusal shows its recovery instruction without Retry or r
   await expect(page.locator('[role="alert"]').filter({ hasText: error.message })).toBeVisible()
   const notice = page.locator('[data-notice="runtime:thread_error"]')
   await expect(notice).toBeVisible()
-  await expect(notice.getByRole('button', { name: 'Retry', exact: true })).toHaveCount(before ? 1 : 0)
-  const evidence = process.env.TALARIA_EVIDENCE_DIR
-  if (evidence) { mkdirSync(evidence, { recursive: true }); await page.screenshot({ path: `${evidence}/${before ? 'before' : 'after'}-${testInfo.project.name}.png`, fullPage: true }) }
+  await expect(notice.getByRole('button', { name: 'Retry', exact: true })).toHaveCount(0)
   await notice.getByRole('button').first().click()
   await expect(page.getByRole('dialog')).toContainText(error.message)
   await expect(page.getByRole('dialog').getByRole('button', { name: 'Retry', exact: true })).toHaveCount(0)
-  if (evidence) await page.screenshot({ path: `${evidence}/${before ? 'before' : 'after'}-detail-${testInfo.project.name}.png`, fullPage: true })
   expect(starts).toEqual([])
 })

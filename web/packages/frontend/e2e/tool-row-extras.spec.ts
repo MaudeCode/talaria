@@ -7,7 +7,7 @@ test.use({ serviceWorkers: 'block' })
  * shows its latest output line, from its Background Work record, under the row that started it. The Agent is faked at the
  * sidecar boundary (its tool frames and process registry); the server's stamping, records and the built UI are real.
  */
-test('a running call counts its time and a background command shows its latest output line', async ({ page }, testInfo) => {
+test('a running call counts its time and a background command shows its latest output line', async ({ page }) => {
   const { bootTestServer } = await import('../../server/dist/test/harness.js')
   const { FakeSidecar } = await import('../../server/dist/sidecar/fake.js')
   const started = { output: 'Background process started', session_id: 'proc_dev0123456789', pid: 7, exit_code: 0, notify_on_complete: true }
@@ -36,9 +36,6 @@ test('a running call counts its time and a background command shows its latest o
     }
   })
   const server = await bootTestServer({ sidecar, env: { TALARIA_WEB_SKIP_ONBOARDING: '1' } })
-  const shot = async (name: string) => {
-    if (process.env.TAL2340_SHOTS) await page.screenshot({ path: `${process.env.TAL2340_SHOTS}/${name}-${testInfo.project.name}.png` })
-  }
   try {
     const s = await server.deps.sessionStore.newSession()
     s.title = 'Run the auth tests'
@@ -59,7 +56,6 @@ test('a running call counts its time and a background command shows its latest o
     const first = await seconds(headerTime)
     await page.clock.runFor(2_000)
     await expect.poll(() => seconds(headerTime)).toBeGreaterThanOrEqual(first + 2)
-    await shot('running-folded')
     await header.click()
     const elapsed = row('test').locator('.tool-card-elapsed')
     await expect(elapsed).toBeVisible()
@@ -68,8 +64,7 @@ test('a running call counts its time and a background command shows its latest o
     await expect(row('dev').locator('.tool-card-output-tail')).toHaveText('VITE ready in 412 ms')
     // A foreground call has no output line, only its timer.
     await expect(row('test').locator('.tool-card-output-tail')).toHaveCount(0)
-    await shot('running')
-    await expectNoOverflow(page, 'running', shot)
+    await expectNoOverflow(page, 'running')
 
     // The line follows the record on the background refresh cadence.
     tail = '✓ 41 passing · auth.spec.ts › refreshes an expired session'
@@ -83,13 +78,11 @@ test('a running call counts its time and a background command shows its latest o
     await page.getByRole('button', { name: 'Expand all' }).click()
     await expect(row('dev').locator('.tool-card-output-tail')).toBeVisible()
     await expect(row('dev').locator('.tool-card-output-tail')).toHaveText(tail)
-    await shot('settled')
 
     // Once the process ends, its line leaves the row.
     running = false
     await page.clock.fastForward(15_000)
     await expect(page.locator('.tool-card-output-tail')).toHaveCount(0)
-    await shot('process-ended')
   } finally {
     finish()
     await page.goto('about:blank').catch(() => undefined)

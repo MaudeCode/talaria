@@ -56,7 +56,6 @@ test('the right panel opens on Agents while agents run, listing each delegation'
     const selected = el.querySelector('[aria-selected="true"]')!.getBoundingClientRect()
     return [...el.querySelectorAll('[role="tab"]')].every((tab) => tab.scrollWidth <= tab.clientWidth) && selected.left >= strip.left - 0.5 && selected.right <= strip.right + 0.5
   })).toBe(true)
-  if (process.env.TAL373_SHOTS) await page.screenshot({ path: `${process.env.TAL373_SHOTS}/agents-${testInfo.project.name}.png` })
 })
 
 test('Files keeps its open file and unsaved draft across tab switches by mouse and keyboard', async ({ page }, testInfo) => {
@@ -73,7 +72,6 @@ test('Files keeps its open file and unsaved draft across tab switches by mouse a
   await page.keyboard.press('ArrowLeft')
   await expect(tabs.getByRole('tab', { name: 'Files' })).toBeFocused()
   await expect(editor).toHaveValue('first line\ndraft in progress')
-  if (process.env.TAL373_SHOTS) await page.screenshot({ path: `${process.env.TAL373_SHOTS}/files-${testInfo.project.name}.png` })
 })
 
 test('a tablet width, with neither the edge tab nor the titlebar, opens the panel from the chat header', async ({ page }, testInfo) => {
@@ -86,5 +84,4 @@ test('a tablet width, with neither the edge tab nor the titlebar, opens the pane
   await toggle.click()
   await expect(tabs).toBeVisible()
   await expect(toggle).toHaveAttribute('aria-pressed', 'true')
-  if (process.env.TAL373_SHOTS) await page.screenshot({ path: `${process.env.TAL373_SHOTS}/tablet.png` })
 })

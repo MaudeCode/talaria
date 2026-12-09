@@ -23,7 +23,6 @@ test('renders every show block kind, and the HTML frame reaches neither the sess
   const server = await bootTestServer({ sidecar, env: { TALARIA_WEB_SKIP_ONBOARDING: '1' } })
   const sid = '20261109_090000_showcase'
   const now = Math.floor(Date.now() / 1000)
-  const shot = async (name: string) => { if (process.env.TAL1968_SHOTS) await page.screenshot({ path: `${process.env.TAL1968_SHOTS}/${name}-${testInfo.project.name}.png`, fullPage: true }) }
   try {
     const workspace = server.workspace
     mkdirSync(join(workspace, 'reports'), { recursive: true })
@@ -75,34 +74,16 @@ test('renders every show block kind, and the HTML frame reaches neither the sess
     expect(apiFromFrame, 'the frame made no API request').toEqual([])
     // The page's own refused fetch, and the service-worker blocking Playwright applies to every frame, which an opaque origin refuses.
     errors.splice(0, errors.length, ...errors.filter((e) => !/Content Security Policy.*|Refused to connect because it violates the document's Content Security Policy|Service worker is disabled because the context is sandboxed/.test(e)))
-    await shot('blocks')
-    // Headless capture leaves a sandboxed frame blank; the evidence shot opens the frame's own URL as a page.
-    if (process.env.TAL1968_SHOTS) {
-      const framePage = await page.context().newPage()
-      await framePage.goto(String(await page.locator(`[data-show-block="${ids[5]!}"] iframe`).getAttribute('src')))
-      await framePage.screenshot({ path: `${process.env.TAL1968_SHOTS}/html-page-${testInfo.project.name}.png` })
-      await framePage.close()
-    }
-    for (const index of [0, 2, 3, 4, 5]) {
-      await block(index).scrollIntoViewIfNeeded()
-      await shot(`kind-${String(index)}`)
-    }
 
     // The Duo sizes are set here, so one project runs them.
     if (testInfo.project.name === 'desktop') {
-      await expectNoOverflow(page, 'shown blocks', async (name) => {
-        for (const index of [2, 3, 5]) {
-          await block(index).scrollIntoViewIfNeeded()
-          await shot(`${name}-block-${String(index)}`)
-        }
-      })
+      await expectNoOverflow(page, 'shown blocks')
     }
 
     // Open on the text file shows it on the side panel's Files page.
     await block(1).getByRole('button', { name: 'Open' }).click()
     await expect(page.getByRole('tab', { name: 'Files' })).toHaveAttribute('aria-selected', 'true')
     await expect(page.getByText('Faster startup')).toBeVisible()
-    await shot('file-open')
   } finally {
     await page.goto('about:blank')
     await server.close()
@@ -116,7 +97,6 @@ test('renders delivered files with Download, and notes one that changed after de
   const server = await bootTestServer({ sidecar, env: { TALARIA_WEB_SKIP_ONBOARDING: '1' } })
   const sid = '20261109_090000_delivery'
   const now = Math.floor(Date.now() / 1000)
-  const shot = async (name: string) => { if (process.env.TAL1968_SHOTS) await page.screenshot({ path: `${process.env.TAL1968_SHOTS}/deliver-${name}-${testInfo.project.name}.png`, fullPage: true }) }
   try {
     const workspace = server.workspace
     mkdirSync(join(workspace, 'reports'), { recursive: true })
@@ -151,7 +131,6 @@ test('renders delivered files with Download, and notes one that changed after de
     await expect(block(2).getByRole('button', { name: 'Open' })).toHaveCount(0)
     await expect(page.getByRole('note')).toHaveCount(0)
     const rows = await Promise.all([0, 1, 2].map((index) => block(index).innerText()))
-    await shot('rows')
 
     const download = page.waitForEvent('download')
     await block(2).getByRole('button', { name: 'Download' }).click()
@@ -163,21 +142,16 @@ test('renders delivered files with Download, and notes one that changed after de
     await settle(page)
     await expect(block(0).getByRole('note')).toHaveText('Changed since delivered')
     expect(await Promise.all([1, 2].map((index) => block(index).innerText()))).toEqual(rows.slice(1))
-    await shot('changed')
 
     // The Duo sizes are set here, so one project runs them.
     if (testInfo.project.name === 'desktop') {
-      await expectNoOverflow(page, 'delivered report', async (name) => {
-        await block(0).scrollIntoViewIfNeeded()
-        await shot(name)
-      })
+      await expectNoOverflow(page, 'delivered report')
     }
 
     // Open on the text report shows it on the side panel's Files page.
     await block(0).getByRole('button', { name: 'Open' }).click()
     await expect(page.getByRole('tab', { name: 'Files' })).toHaveAttribute('aria-selected', 'true')
     await expect(page.getByText('Signups up 14%.')).toBeVisible()
-    await shot('open')
   } finally {
     await page.goto('about:blank')
     await server.close()

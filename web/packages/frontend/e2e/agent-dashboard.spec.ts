@@ -5,7 +5,7 @@ import { serverState } from './server'
 import { E2E_PASSWORD } from './global-setup'
 
 // The ordinary browser suite uses replay fixtures; the native path is run explicitly on the cached Agent.
-for (const authenticated of [false, true]) test(`profile Agent dashboard uses the sandboxed frame and API, ${authenticated ? 'password authenticated' : 'open'}`, async ({ page }, info) => {
+for (const authenticated of [false, true]) test(`profile Agent dashboard uses the sandboxed frame and API, ${authenticated ? 'password authenticated' : 'open'}`, async ({ page }) => {
   test.skip(!process.env.TALARIA_WEB_AGENT_DIR, 'native Agent fixture run only')
   test.setTimeout(120_000)
   const state = serverState(authenticated ? 'authenticated' : 'open')
@@ -34,14 +34,12 @@ for (const authenticated of [false, true]) test(`profile Agent dashboard uses th
     await expect(row).not.toContainText(/agent-[a-f0-9]{40}/)
     await expect(page.getByText('web_extension_migration_required', { exact: true })).toHaveCount(0)
     await expect(row.getByRole('switch')).not.toBeChecked()
-    if (process.env.TAL1326_SHOTS) await page.screenshot({ path: `${process.env.TAL1326_SHOTS}/${authenticated ? 'auth-' : ''}before-${info.project.name}.png` })
     await row.getByRole('switch').click()
     await expect(row.getByRole('switch')).toBeChecked()
     await row.getByRole('link', { name: 'Open', exact: true }).click()
     await expect(page.frameLocator('iframe').getByText('Profile API connected')).toBeVisible({ timeout: 30_000 })
     await expect(page.locator('.extension-panel')).toHaveAttribute('data-status', 'ready')
     await expect(page.getByText('Saved', { exact: true })).not.toBeVisible()
-    if (process.env.TAL1326_SHOTS) await page.screenshot({ path: `${process.env.TAL1326_SHOTS}/${authenticated ? 'auth-' : ''}after-${info.project.name}.png` })
   } finally {
     if (saved !== null) writeFileSync(config, saved)
     else rmSync(config, { force: true })

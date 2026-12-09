@@ -92,7 +92,6 @@ test('filter and project menu rows are touch-sized under a coarse pointer and co
 test('session menu rows stay touch-sized when disabled, and a long menu scrolls inside a short viewport', async ({ page }, testInfo) => {
   await bootSession(page)
   const { trigger, menu } = await openSessionMenu(page)
-  if (process.env.TAL1626_SHOTS) await page.screenshot({ path: `${process.env.TAL1626_SHOTS}/menu-${testInfo.project.name}.png` })
   await expectRowHeights(page, menu)
   // A disabled row keeps its target size; only its opacity changes.
   const first = menu.getByRole('menuitem').first()
@@ -107,7 +106,6 @@ test('session menu rows stay touch-sized when disabled, and a long menu scrolls 
   await expect(menu).toBeVisible()
   // The keyboard's End only reaches the menu once it has taken focus from its trigger.
   await expect(menu.getByRole('menuitem').first()).toBeFocused()
-  if (process.env.TAL1626_SHOTS) await page.screenshot({ path: `${process.env.TAL1626_SHOTS}/short-${testInfo.project.name}.png` })
   const viewport = page.viewportSize()?.height ?? 0
   const box = await menu.boundingBox()
   expect(box && box.y >= 0 && box.y + box.height <= viewport, 'the menu stays inside the viewport').toBe(true)

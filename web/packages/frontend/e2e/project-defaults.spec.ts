@@ -6,7 +6,6 @@ import { expect, openChatFilters, openProjectActions, settle, test } from './fix
 
 /** A project saves chat defaults, and its New chat starts on them (TAL-1032). */
 
-const shot = async (page: Page, name: string) => { if (process.env.TAL1032_SHOTS) await page.screenshot({ path: `${process.env.TAL1032_SHOTS}/${name}.png` }) }
 interface Bound { project_id: string; workspaces?: string[]; default_workspace?: string | null; model?: string | null; model_option_id?: string | null }
 const serverProject = async (page: Page, id: string) => ((await (await page.request.get('/api/projects')).json()) as { projects: Bound[] }).projects.find((p) => p.project_id === id)
 
@@ -74,7 +73,6 @@ test('Chat defaults saves the project defaults and reopens on them', async ({ pa
   const { dialog, modelCount } = await draftDefaults(page, project)
   await expect(dialog.getByRole('button', { name: 'Save' })).toBeInViewport()
   await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeInViewport()
-  await shot(page, `defaults-${project.suffix}`)
   await dialog.getByRole('button', { name: 'Save' }).click()
   await expect(dialog).toHaveCount(0)
   await expect.poll(async () => (await serverProject(page, project.id))?.default_workspace).toMatch(new RegExp(`deep-${project.suffix}$`))
@@ -97,7 +95,6 @@ test('a project\'s New chat starts in the project and sends only the project, wh
   // A phone shows the composer chips once the prompt has focus.
   await page.locator('#msg').click()
   await expect(page.locator('#composerWorkspaceChip')).toContainText(`Deep ${project.suffix}`)
-  await shot(page, `new-chat-${project.suffix}`)
   const created = page.waitForRequest((req) => req.url().endsWith('/api/session/new') && req.method() === 'POST')
   const response = page.waitForResponse((res) => res.url().endsWith('/api/session/new'))
   await page.locator('#msg').fill('Hello project')

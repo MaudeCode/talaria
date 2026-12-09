@@ -9,7 +9,7 @@ import { expect, test } from './fixtures'
 test.use({ serviceWorkers: 'block' })
 
 // The same real server/stream boundary as agent-notices.spec.ts. The browser never mocks a launch or its result.
-test('native side work reaches the existing composer panels without adding a parent turn (TAL-1340)', async ({ page }, testInfo) => {
+test('native side work reaches the existing composer panels without adding a parent turn (TAL-1340)', async ({ page }) => {
   const fixture = JSON.parse(readFileSync(new URL('../../server/src/test/fixtures/canonical-ownership.json', import.meta.url), 'utf8')) as { sessions: { cli: string }; schema: string[]; inserts: string[] }
   const sid = fixture.sessions.cli
   const sidecar = new FakeSidecar()
@@ -35,25 +35,17 @@ test('native side work reaches the existing composer panels without adding a par
     })
   })
   const complete = (kind: string, text: string) => { emit({ event: 'event', data: { type: `${kind}.complete`, session_id: sid, authority_epoch: 1, replay_epoch: 'side-owner', seq: ++sequence, payload: { task_id: `side-${task}`, text } } }) }
-  const viewports = process.env.TAL1340_SHOTS ? [
-    ['desktop', 1280, 800], ['outer-portrait', 382, 580], ['outer-landscape', 594, 368],
-    ['inner-split', 385, 571], ['inner-portrait', 669, 867], ['inner-landscape', 951, 585],
-  ] as const : [[testInfo.project.name, testInfo.project.use.viewport!.width, testInfo.project.use.viewport!.height]] as const
-  const shot = async (name: string) => {
-    for (const [pose, width, height] of viewports) {
-      await page.setViewportSize({ width, height })
-      await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => { resolve() }))))
-      await page.waitForFunction(() => document.getAnimations().every((animation) => animation.playState !== 'running' || animation.effect?.getComputedTiming().iterations === Infinity))
-      if (name !== 'before') {
-        const work = name === 'background-result'
-        const dialog = page.getByRole('dialog', { name: work ? 'Background work' : 'Side question — not in history' })
-        if (!await dialog.isVisible()) await page.locator(`[data-notice="${work ? 'background' : 'btw'}"]`).getByRole('button', { name: work ? 'Background work · 1' : /Side question/ }).click()
-        if (work && await dialog.getByRole('button', { name: 'Show result' }).isVisible()) await dialog.getByRole('button', { name: 'Show result' }).click()
-        await expect(dialog).toContainText(work ? 'The logs are clean.' : name === 'side-question' ? 'It means the project is healthy.' : 'Outcome unknown')
-      }
-      expect(await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)).toBe(false)
-      if (process.env.TAL1340_SHOTS) await page.screenshot({ path: `${process.env.TAL1340_SHOTS}/${name}-${pose}.png`, animations: 'disabled' })
+  const check = async (name: string) => {
+    await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => { resolve() }))))
+    await page.waitForFunction(() => document.getAnimations().every((animation) => animation.playState !== 'running' || animation.effect?.getComputedTiming().iterations === Infinity))
+    if (name !== 'before') {
+      const work = name === 'background-result'
+      const dialog = page.getByRole('dialog', { name: work ? 'Background work' : 'Side question — not in history' })
+      if (!await dialog.isVisible()) await page.locator(`[data-notice="${work ? 'background' : 'btw'}"]`).getByRole('button', { name: work ? 'Background work · 1' : /Side question/ }).click()
+      if (work && await dialog.getByRole('button', { name: 'Show result' }).isVisible()) await dialog.getByRole('button', { name: 'Show result' }).click()
+      await expect(dialog).toContainText(work ? 'The logs are clean.' : name === 'side-question' ? 'It means the project is healthy.' : 'Outcome unknown')
     }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)).toBe(false)
   }
   try {
     db.exec(fixture.schema.join('\n'))
@@ -63,7 +55,7 @@ test('native side work reaches the existing composer panels without adding a par
     await page.goto(`${server.base}/session/${sid}`)
     await expect(page.locator('#messages')).toContainText('The project is ready.')
     await expect.poll(() => Boolean(emit)).toBe(true)
-    await shot('before')
+    await check('before')
     await page.locator('#msg').fill('/background Check the logs')
     await page.locator('#btnSend').click()
     const background = page.locator('[data-notice="background"]').getByRole('button', { name: 'Background work · 1' })
@@ -74,7 +66,7 @@ test('native side work reaches the existing composer panels without adding a par
     const work = page.getByRole('dialog', { name: 'Background work' })
     await work.getByRole('button', { name: 'Show result' }).click()
     await expect(work).toContainText('The logs are clean.')
-    await shot('background-result')
+    await check('background-result')
     await page.keyboard.press('Escape')
     await page.locator('#msg').fill('/btw What does this mean?')
     await page.locator('#btnSend').click()
@@ -83,7 +75,7 @@ test('native side work reaches the existing composer panels without adding a par
     await page.locator('[data-notice="btw"]').getByRole('button', { name: /Side question/ }).click()
     const question = page.getByRole('dialog', { name: 'Side question — not in history' })
     await expect(question).toContainText('It means the project is healthy.')
-    await shot('side-question')
+    await check('side-question')
     await page.keyboard.press('Escape')
     await page.locator('#msg').fill('/btw What if the owner disconnects?')
     await page.locator('#btnSend').click()
@@ -91,7 +83,7 @@ test('native side work reaches the existing composer panels without adding a par
     disconnect()
     await page.locator('[data-notice="btw"]').getByRole('button', { name: /Side question/ }).click()
     await expect(question).toContainText('Outcome unknown')
-    await shot('unknown-side-question')
+    await check('unknown-side-question')
     expect(task).toBe(3)
     await expect(page.locator('#messages')).not.toContainText('What does this mean?')
     expect(sidecar.calls.filter((call) => call.method === 'chat.start')).toEqual([])

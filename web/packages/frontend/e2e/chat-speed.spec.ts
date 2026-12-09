@@ -17,8 +17,6 @@ test('a chat picks its own speed from the effort chip and keeps it across a relo
     }
     await route.fulfill({ json: status })
   })
-  const shots = process.env.TAL1423_SHOTS
-  const shot = (name: string) => shots ? page.screenshot({ path: `${shots}/${testInfo.project.name}-${name}.png` }).then(() => undefined) : Promise.resolve()
   await page.goto(`/session/${sid}`)
   await settle(page)
   // A phone composer shows its controls once focused and folds the chip into its settings panel once it fits its footer,
@@ -36,7 +34,6 @@ test('a chat picks its own speed from the effort chip and keeps it across a relo
   }
   await open('Reasoning effort: High')
   await expect(page.getByRole('menuitemradio', { name: 'Ultrafast' })).toBeVisible()
-  await shot('menu')
   await page.getByRole('menuitemradio', { name: 'Ultrafast' }).click()
   await expect(page.getByRole('menu')).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Reasoning effort: High, Speed: Ultrafast', exact: true }).first()).toBeAttached()
@@ -47,6 +44,5 @@ test('a chat picks its own speed from the effort chip and keeps it across a relo
   await expect(page.getByRole('menuitemradio', { name: 'Ultrafast' })).toBeChecked()
   await page.keyboard.press('Escape')
   await expect(page.getByRole('menu')).toHaveCount(0)
-  await shot('chip')
-  await expectNoOverflow(page, 'chat-speed', shots ? shot : undefined)
+  await expectNoOverflow(page, 'chat-speed')
 })

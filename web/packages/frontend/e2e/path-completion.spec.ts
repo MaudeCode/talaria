@@ -4,7 +4,7 @@ test.use({ serviceWorkers: 'block' })
 
 // TAL-1342: an owner chat completes the path before the caret. The boundary fixture answers as the server does for the
 // shared owner listing; the real built composer lists the rows and inserts only the picked insertion text.
-test('an owner chat inserts the picked path at the caret and keeps the rest of the draft', async ({ page }, testInfo) => {
+test('an owner chat inserts the picked path at the caret and keeps the rest of the draft', async ({ page }) => {
   const sid = 'owner-paths'
   const owner = { state: 'attached', reason: null, can_submit: true, can_interrupt: false, can_attach: false, restarting: false, revision: 2, execution_generation: 1, admissions: [], queued_input_count: 0 }
   const asked: string[] = []
@@ -24,9 +24,6 @@ test('an owner chat inserts the picked path at the caret and keeps the rest of t
   })
   await page.route('**/api/git-info?**', (route) => route.fulfill({ json: { git: { is_git: false } } }))
   await page.route('**/api/list?**', (route) => route.fulfill({ json: { path: '.', entries: [] } }))
-  const shot = async (state: string) => {
-    if (process.env.TAL1342_SHOTS) await page.screenshot({ path: `${process.env.TAL1342_SHOTS}/${state}-${testInfo.project.name}.png` })
-  }
 
   await page.goto(`/session/${sid}`)
   const box = page.locator('#msg')
@@ -37,10 +34,8 @@ test('an owner chat inserts the picked path at the caret and keeps the rest of t
   await expect(list.getByRole('option')).toHaveCount(3)
   await expect(list).not.toHaveAttribute('aria-busy', 'true')
   expect(asked.at(-1)).toBe('read @file:no')
-  await shot('listed')
   await page.keyboard.press('Tab')
   await expect(box).toHaveValue('read @file:`notes été.md` please')
   await expect(list).toHaveCount(0)
   expect(await box.evaluate((el: HTMLTextAreaElement) => el.selectionStart)).toBe('read @file:`notes été.md`'.length)
-  await shot('inserted')
 })
