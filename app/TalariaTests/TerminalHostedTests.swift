@@ -7,11 +7,6 @@ import XCTest
 /// `contracts/fixtures/terminal-view.json` on the phone and both Duo displays.
 @MainActor
 final class TerminalHostedTests: XCTestCase {
-    override func tearDown() {
-        MockURLProtocol.requestHandler = nil
-        super.tearDown()
-    }
-
     private func fixture() throws -> [String: Any] {
         try XCTUnwrap(JSONSerialization.jsonObject(with: sharedContractFixture("terminal-view")) as? [String: Any])
     }
@@ -24,12 +19,10 @@ final class TerminalHostedTests: XCTestCase {
         for read in try XCTUnwrap(root["reads"] as? [[String: Any]]) {
             bodies[String(describing: try XCTUnwrap(read["after_event_id"]))] = try JSONSerialization.data(withJSONObject: XCTUnwrap(read["result"]))
         }
-        MockURLProtocol.requestHandler = { request in
+        let configuration = URLSessionConfiguration.mocked { request in
             let after = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "after_event_id" }?.value ?? ""
             return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!, bodies[after] ?? Data())
         }
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [MockURLProtocol.self]
         let client = APIClient(baseURL: URL(string: "https://terminal.test")!, session: URLSession(configuration: configuration))
         let reference = try APIClient.responseDecoder().decode(TerminalRef.self, from: JSONSerialization.data(withJSONObject: XCTUnwrap(root["ref"])))
         let call = ToolCall(id: "call-terminal", name: "terminal_open", preview: nil, args: nil, resultView: ToolResultView(terminal: reference), isCompleted: true)

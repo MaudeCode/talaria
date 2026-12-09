@@ -15,13 +15,8 @@ extension ChatViewModelSendTests {
         var streamingJSON = #""active_stream_id":"stream-123","is_streaming":true"#
     }
 
-    private func runningViewModel(
-        _ log: RequestLog,
-        streamClient: SpySSEStreamingClient,
-        userDefaults: UserDefaults? = nil,
-        protocolClasses: [AnyClass] = [MockURLProtocol.self]
-    ) throws -> ChatViewModel {
-        try makeViewModel(streamClient: streamClient, userDefaults: userDefaults ?? .ephemeral("ChatViewModelSendTests"), protocolClasses: protocolClasses) { request in
+    private func runningHandler(_ log: RequestLog) -> MockURLProtocol.Handler {
+        { request in
             let path = request.url?.path ?? ""
             if let data = apiTestBodyData(from: request), let body = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
                 log.bodies[path, default: []].append(body)
@@ -45,6 +40,41 @@ extension ChatViewModelSendTests {
                 return apiTestJSONResponse(#"{}"#, for: request)
             }
         }
+    }
+
+    private func runningViewModel(
+        _ log: RequestLog,
+        streamClient: SpySSEStreamingClient,
+        userDefaults: UserDefaults? = nil
+    ) throws -> ChatViewModel {
+        try makeViewModel(
+            streamClient: streamClient,
+            userDefaults: userDefaults ?? .ephemeral("ChatViewModelSendTests"),
+            handler: runningHandler(log)
+        )
+    }
+
+    private func runningViewModelHolding(
+        _ heldPath: String,
+        log: RequestLog,
+        streamClient: SpySSEStreamingClient
+    ) throws -> (viewModel: ChatViewModel, held: LockedTestValue<DeferredMockURLProtocol?>) {
+        let held = LockedTestValue<DeferredMockURLProtocol?>(nil)
+        let handler = runningHandler(log)
+        let server = deferredClient { request in
+            if request.path == heldPath, held.value == nil {
+                held.value = request
+                return
+            }
+            do { request.complete(with: try handler(request.request)) } catch { request.fail(with: error) }
+        }.baseURL
+        let viewModel = try makeViewModel(
+            streamClient: streamClient,
+            userDefaults: .ephemeral("ChatViewModelSendTests"),
+            server: server,
+            protocolClasses: [DeferredMockURLProtocol.self]
+        ) { _ in throw URLError(.badURL) }
+        return (viewModel, held)
     }
 
     private func steer(_ id: String, _ text: String, state: PendingSteer.State = .pending, sendNow: Bool = true) -> PendingSteer {
@@ -260,8 +290,7 @@ extension ChatViewModelSendTests {
     func testAReloadWhileThisDevicesSteerIsSendingKeepsItsRow() async throws {
         let streamClient = SpySSEStreamingClient()
         let log = RequestLog()
-        HeldURLProtocol.path = "/api/chat/steer"
-        let viewModel = try runningViewModel(log, streamClient: streamClient, protocolClasses: [HeldURLProtocol.self, MockURLProtocol.self])
+        let (viewModel, held) = try runningViewModelHolding("/api/chat/steer", log: log, streamClient: streamClient)
         let started = await viewModel.sendMessage("Initial request")
         XCTAssertTrue(started)
 
@@ -271,8 +300,8 @@ extension ChatViewModelSendTests {
         // The server cannot list a steer whose POST has not reached it.
         await viewModel.loadMessages()
         XCTAssertTrue(viewModel.messages.contains { $0.messageId == mine })
-        try await waitUntil { HeldURLProtocol.held != nil }
-        HeldURLProtocol.release(#"{"accepted":true,"stream_id":"stream-123"}"#)
+        try await waitUntil { held.value != nil }
+        held.value?.complete(withJSON: #"{"accepted":true,"stream_id":"stream-123"}"#)
         _ = await send.value
         XCTAssertEqual(viewModel.messages.first { $0.messageId == mine }?.steeringHintState, .waiting)
     }
@@ -280,18 +309,17 @@ extension ChatViewModelSendTests {
     func testALoadFetchedBeforeASteerArrivesNeverRemovesIt() async throws {
         let streamClient = SpySSEStreamingClient()
         let log = RequestLog()
-        HeldURLProtocol.path = "/api/session"
-        let viewModel = try runningViewModel(log, streamClient: streamClient, protocolClasses: [HeldURLProtocol.self, MockURLProtocol.self])
+        let (viewModel, held) = try runningViewModelHolding("/api/session", log: log, streamClient: streamClient)
         let started = await viewModel.sendMessage("Initial request")
         XCTAssertTrue(started)
 
         // The load's answer predates both steers: this device's (POST answered) and one from Web.
         let load = Task { await viewModel.loadMessages() }
-        try await waitUntil { HeldURLProtocol.held != nil }
+        try await waitUntil { held.value != nil }
         _ = await viewModel.submitStreamingMessage("Mine", behavior: .steer)
         let mine = try XCTUnwrap(viewModel.messages.last(where: \.isLocalSteeringHint)?.messageId)
         streamClient.emit(.steerPending(steer("steer-web", "Theirs")))
-        HeldURLProtocol.release(#"{"session":{"session_id":"session-abc","active_stream_id":"stream-123","is_streaming":true,"messages":[{"role":"user","content":"Initial request","message_id":"user-1"}],"pending_steers":[]}}"#)
+        held.value?.complete(withJSON: #"{"session":{"session_id":"session-abc","active_stream_id":"stream-123","is_streaming":true,"messages":[{"role":"user","content":"Initial request","message_id":"user-1"}],"pending_steers":[]}}"#)
         await load.value
 
         XCTAssertEqual(viewModel.messages.filter(\.isLocalSteeringHint).compactMap(\.messageId), [mine, "steer-web"])
@@ -350,25 +378,5 @@ extension ChatViewModelSendTests {
         await viewModel.loadMessages()
         XCTAssertFalse(viewModel.messages.contains { $0.messageId == "steer-web" })
         XCTAssertNil(viewModel.pendingSteerActions["steer-web"])
-    }
-}
-
-/// Holds one request to `path` open until released, while other requests answer.
-final class HeldURLProtocol: URLProtocol {
-    nonisolated(unsafe) static var path = ""
-    nonisolated(unsafe) static var held: HeldURLProtocol?
-
-    override class func canInit(with request: URLRequest) -> Bool { request.url?.path == path && held == nil }
-    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
-    override func startLoading() { Self.held = self }
-    override func stopLoading() {}
-
-    static func release(_ body: String) {
-        guard let held, let url = held.request.url else { return }
-        Self.held = nil
-        let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!
-        held.client?.urlProtocol(held, didReceive: response, cacheStoragePolicy: .notAllowed)
-        held.client?.urlProtocol(held, didLoad: Data(body.utf8))
-        held.client?.urlProtocolDidFinishLoading(held)
     }
 }

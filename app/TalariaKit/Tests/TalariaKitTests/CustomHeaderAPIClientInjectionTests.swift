@@ -9,11 +9,7 @@ final class CustomHeaderAPIClientInjectionTests: APIClientTestCase {
         _ customHeaders: [CustomHeader],
         handler: @escaping (URLRequest) throws -> (HTTPURLResponse, Data)
     ) -> (client: APIClient, session: URLSession) {
-        MockURLProtocol.requestHandler = handler
-
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [MockURLProtocol.self]
-        let session = URLSession(configuration: configuration)
+        let session = URLSession(configuration: .mocked(handler))
 
         let client = APIClient(
             baseURL: URL(string: "https://example.test")!,

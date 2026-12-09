@@ -31,11 +31,6 @@ final class ChatOpenPerformanceTests: XCTestCase {
     private static let maximumLoadSeconds = 1.0
     private static let maximumHostedOpenSeconds = 5.0
 
-    override func tearDown() {
-        MockURLProtocol.requestHandler = nil
-        super.tearDown()
-    }
-
     /// A reopen of a cached chat: the cached transcript paints first, then the server's page is merged with it,
     /// mapped to rows and written back.
     func testTranscriptLoadStaysLinear() async throws {

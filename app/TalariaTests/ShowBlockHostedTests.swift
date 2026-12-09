@@ -27,14 +27,7 @@ final class ShowBlockHostedTests: XCTestCase {
             warmer.waitUntil(timeout: 60) { !HostedAccessibility.elements(in: window, labelContaining: "Max 2%").isEmpty }
             window.isHidden = true
             window.rootViewController = nil
-            MockURLProtocol.requestHandler = nil
         }
-    }
-
-    override func tearDown() {
-        MockURLProtocol.requestHandler = nil
-        DeferredMockURLProtocol.setOnRequest(nil, forHost: "show.test")
-        super.tearDown()
     }
 
     private func fixture() throws -> [String: Any] {
@@ -55,32 +48,31 @@ final class ShowBlockHostedTests: XCTestCase {
             let reference = ShowBlockRef(blockId: id, kind: try XCTUnwrap(block["kind"] as? String), title: try XCTUnwrap(block["title"] as? String))
             calls.append(ToolCall(id: "call-\(key)", name: "show", preview: nil, args: nil, resultView: ToolResultView(block: reference), isCompleted: true))
         }
-        MockURLProtocol.requestHandler = { request in
-            let url = request.url!
-            let id = url.lastPathComponent
-            let body = url.path.hasPrefix("/api/show/") ? bodies[id] ?? Data() : Self.png
-            let type = url.path.hasPrefix("/api/show/") ? "application/json" : "image/png"
-            return (HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": type])!, body)
-        }
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [MockURLProtocol.self]
-        if !held.isEmpty {
+        let client: APIClient
+        if held.isEmpty {
+            let configuration = URLSessionConfiguration.mocked { request in
+                let url = request.url!
+                let id = url.lastPathComponent
+                let body = url.path.hasPrefix("/api/show/") ? bodies[id] ?? Data() : Self.png
+                let type = url.path.hasPrefix("/api/show/") ? "application/json" : "image/png"
+                return (HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": type])!, body)
+            }
+            client = APIClient(baseURL: URL(string: "https://show.test")!, session: URLSession(configuration: configuration))
+        } else {
             let heldIDs = Set(try held.map { try XCTUnwrap((root[$0] as? [String: Any])?["block_id"] as? String) })
             let pending = LockedTestValue<[DeferredMockURLProtocol]>([])
             let answer = { (read: DeferredMockURLProtocol) in
                 read.complete(withJSON: String(decoding: bodies[read.request.url!.lastPathComponent] ?? Data(), as: UTF8.self))
             }
-            DeferredMockURLProtocol.setOnRequest({ read in
-                if heldIDs.contains(read.request.url!.lastPathComponent) { pending.value.append(read) } else { answer(read) }
-            }, forHost: "show.test")
             releaseHeldReads = {
                 var reads: [DeferredMockURLProtocol] = []
                 swap(&reads, &pending.value)
                 reads.forEach(answer)
             }
-            configuration.protocolClasses = [DeferredMockURLProtocol.self]
+            client = deferredClient { read in
+                if heldIDs.contains(read.request.url!.lastPathComponent) { pending.value.append(read) } else { answer(read) }
+            }
         }
-        let client = APIClient(baseURL: URL(string: "https://show.test")!, session: URLSession(configuration: configuration))
         return ScrollView { VStack { ForEach(calls) { ToolCallCardView(toolCall: $0) } }.padding() }
             .chatEnvironmentAction(\.chatShowBlockModel) { ShowBlockCardModel(blockID: $0, client: client) }
             .chatEnvironmentAction(\.chatOpenWorkspaceFile) { opened($0.path) }

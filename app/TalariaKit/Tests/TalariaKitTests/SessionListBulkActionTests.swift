@@ -10,11 +10,6 @@ final class SessionListBulkActionTests: XCTestCase {
     private let readOnlyImport = SessionSummary(sessionId: "chat-c", readOnly: true, canArchive: true, canDelete: false)
     private let another = SessionSummary(sessionId: "chat-d", canArchive: true, canDelete: true)
 
-    override func tearDown() {
-        MockURLProtocol.requestHandler = nil
-        super.tearDown()
-    }
-
     func testDeleteFollowsTheServerGate() throws {
         XCTAssertTrue(SessionRowActionPolicy.canDelete(writable))
         XCTAssertFalse(SessionRowActionPolicy.canDelete(readOnlyImport))
@@ -184,15 +179,12 @@ final class SessionListBulkActionTests: XCTestCase {
     private func makeViewModel(
         handler: @escaping (URLRequest) throws -> (HTTPURLResponse, Data)
     ) throws -> SessionListViewModel {
-        MockURLProtocol.requestHandler = handler
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [MockURLProtocol.self]
         let server = try XCTUnwrap(URL(string: "https://example.test"))
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         addTeardownBlock { try? FileManager.default.removeItem(at: root) }
         return SessionListViewModel(
             server: server,
-            client: APIClient(baseURL: server, session: URLSession(configuration: configuration)),
+            client: APIClient(baseURL: server, session: URLSession(configuration: .mocked(handler))),
             responseCache: ResponseCache(server: server, root: root)
         )
     }

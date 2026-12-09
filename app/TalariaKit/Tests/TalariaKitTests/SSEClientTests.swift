@@ -32,14 +32,8 @@ final class SSEClientTests: XCTestCase {
         }
     }
 
-    override func tearDown() {
-        DelayedSSEURLProtocol.reset()
-        RedirectingMockURLProtocol.reset()
-        super.tearDown()
-    }
-
     func testSSEClientDeliversIncrementalEventsBeforeDone() async throws {
-        DelayedSSEURLProtocol.configure(chunks: [
+        let (configuration, sseSession) = DelayedSSEURLProtocol.makeConfiguration(chunks: [
             DelayedSSEChunk(
                 text: "event: reasoning\ndata: {\"text\":\"Thinking live.\"}\n\n",
                 delayNanoseconds: 20_000_000
@@ -61,8 +55,6 @@ final class SSEClientTests: XCTestCase {
                 delayNanoseconds: 10_000_000
             )
         ])
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [DelayedSSEURLProtocol.self]
         let client = SSEClient(urlSessionConfiguration: configuration)
         let liveEvent = expectation(description: "received live event before done")
         let doneEvent = expectation(description: "received done event")
@@ -104,25 +96,23 @@ final class SSEClientTests: XCTestCase {
             .token("First live token.")
         ])
         XCTAssertEqual(
-            DelayedSSEURLProtocol.capturedRequest()?.value(forHTTPHeaderField: "Accept"),
+            sseSession.capturedRequest?.value(forHTTPHeaderField: "Accept"),
             "text/event-stream"
         )
         XCTAssertEqual(
-            DelayedSSEURLProtocol.capturedRequest()?.value(forHTTPHeaderField: "Accept-Encoding"),
+            sseSession.capturedRequest?.value(forHTTPHeaderField: "Accept-Encoding"),
             "identity"
         )
         XCTAssertEqual(
-            DelayedSSEURLProtocol.capturedRequest()?.value(forHTTPHeaderField: "Cache-Control"),
+            sseSession.capturedRequest?.value(forHTTPHeaderField: "Cache-Control"),
             "no-cache, no-transform"
         )
     }
 
     func testSSEClientForwardsHeartbeatComments() async {
-        DelayedSSEURLProtocol.configure(chunks: [
+        let (configuration, _) = DelayedSSEURLProtocol.makeConfiguration(chunks: [
             DelayedSSEChunk(text: ": heartbeat\n\n", delayNanoseconds: 0)
         ])
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [DelayedSSEURLProtocol.self]
         let client = SSEClient(urlSessionConfiguration: configuration)
         let heartbeat = expectation(description: "received heartbeat comment")
 
@@ -204,13 +194,13 @@ final class SSEClientTests: XCTestCase {
         ]))
         cookieStorage.setCookie(cookie)
         defer { cookieStorage.deleteCookie(cookie) }
-        RedirectingMockURLProtocol.redirect = .init(
-            fromPath: "/api/chat/stream",
-            to: URL(string: "https://third-party.example/final")!
+        let (configuration, redirectSession) = RedirectingMockURLProtocol.makeConfiguration(
+            redirect: .init(
+                fromPath: "/api/chat/stream",
+                to: URL(string: "https://third-party.example/final")!
+            ),
+            responseData: Data("event: stream_end\ndata: {}\n\n".utf8)
         )
-        RedirectingMockURLProtocol.responseData = Data("event: stream_end\ndata: {}\n\n".utf8)
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [RedirectingMockURLProtocol.self]
         let client = SSEClient(
             urlSessionConfiguration: configuration,
             customHeaderProvider: {
@@ -230,14 +220,14 @@ final class SSEClientTests: XCTestCase {
         await fulfillment(of: [received], timeout: 5)
         client.stop()
 
-        let firstHop = try XCTUnwrap(RedirectingMockURLProtocol.firstHopRequest)
+        let firstHop = try XCTUnwrap(redirectSession.firstHopRequest)
         XCTAssertEqual(firstHop.value(forHTTPHeaderField: "Accept"), "text/event-stream")
         XCTAssertEqual(firstHop.value(forHTTPHeaderField: "X-Api-Key"), "secret")
         XCTAssertEqual(firstHop.value(forHTTPHeaderField: "X-Talaria-Redirect-Policy"), "user-value")
         XCTAssertEqual(firstHop.value(forHTTPHeaderField: "Cookie"), "hermes_session=secret-cookie")
         XCTAssertFalse(firstHop.hasInternalRedirectPolicyHeader)
 
-        let secondHop = try XCTUnwrap(RedirectingMockURLProtocol.secondHopRequest)
+        let secondHop = try XCTUnwrap(redirectSession.secondHopRequest)
         XCTAssertEqual(secondHop.url?.host, "third-party.example")
         XCTAssertEqual(secondHop.value(forHTTPHeaderField: "Accept"), "text/event-stream")
         XCTAssertNil(secondHop.value(forHTTPHeaderField: "X-Api-Key"))
@@ -247,13 +237,13 @@ final class SSEClientTests: XCTestCase {
     }
 
     func testSSEClientKeepsCustomHeaderOnSameOriginRedirect() async throws {
-        RedirectingMockURLProtocol.redirect = .init(
-            fromPath: "/api/chat/stream",
-            to: URL(string: "https://example.test/final")!
+        let (configuration, redirectSession) = RedirectingMockURLProtocol.makeConfiguration(
+            redirect: .init(
+                fromPath: "/api/chat/stream",
+                to: URL(string: "https://example.test/final")!
+            ),
+            responseData: Data("event: stream_end\ndata: {}\n\n".utf8)
         )
-        RedirectingMockURLProtocol.responseData = Data("event: stream_end\ndata: {}\n\n".utf8)
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [RedirectingMockURLProtocol.self]
         let client = SSEClient(
             urlSessionConfiguration: configuration,
             customHeaderProvider: { [CustomHeader(name: "X-Api-Key", value: "secret")] }
@@ -267,10 +257,10 @@ final class SSEClientTests: XCTestCase {
         await fulfillment(of: [received], timeout: 5)
         client.stop()
 
-        let firstHop = try XCTUnwrap(RedirectingMockURLProtocol.firstHopRequest)
+        let firstHop = try XCTUnwrap(redirectSession.firstHopRequest)
         XCTAssertEqual(firstHop.value(forHTTPHeaderField: "X-Api-Key"), "secret")
         XCTAssertFalse(firstHop.hasInternalRedirectPolicyHeader)
-        let secondHop = try XCTUnwrap(RedirectingMockURLProtocol.secondHopRequest)
+        let secondHop = try XCTUnwrap(redirectSession.secondHopRequest)
         XCTAssertEqual(secondHop.value(forHTTPHeaderField: "X-Api-Key"), "secret")
         XCTAssertFalse(secondHop.hasInternalRedirectPolicyHeader)
     }
@@ -1024,11 +1014,9 @@ final class SSEClientTests: XCTestCase {
     /// A client whose transport opens but never emits, so only the handler
     /// calls made by the test reach the callback.
     private func makeHangingClient() -> SSEClient {
-        DelayedSSEURLProtocol.configure(chunks: [
+        let (configuration, _) = DelayedSSEURLProtocol.makeConfiguration(chunks: [
             DelayedSSEChunk(text: ": keepalive\n\n", delayNanoseconds: 60_000_000_000)
         ])
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [DelayedSSEURLProtocol.self]
         return SSEClient(urlSessionConfiguration: configuration)
     }
 }
@@ -1047,23 +1035,37 @@ private struct DelayedSSEChunk {
 }
 
 private final class DelayedSSEURLProtocol: URLProtocol {
-    private static let chunks = LockedTestValue<[DelayedSSEChunk]>([])
-    private static let lastRequest = LockedTestValue<URLRequest?>(nil)
+    final class Session: @unchecked Sendable {
+        let chunks: [DelayedSSEChunk]
+        private let lastRequest = LockedTestValue<URLRequest?>(nil)
+
+        init(chunks: [DelayedSSEChunk]) {
+            self.chunks = chunks
+        }
+
+        var capturedRequest: URLRequest? { lastRequest.value }
+        fileprivate func recordRequest(_ request: URLRequest) { lastRequest.value = request }
+    }
+
+    private static let scopeHeader = "X-Talaria-Test-Delayed-SSE"
+    private static let sessions = LockedTestValue<[(scope: String, session: Session)]>([])
+    private static let sessionLimit = 16
 
     private let loadingTask = LockedTestValue<Task<Void, Never>?>(nil)
 
-    static func configure(chunks: [DelayedSSEChunk]) {
-        self.chunks.value = chunks
-        lastRequest.value = nil
+    static func makeConfiguration(chunks: [DelayedSSEChunk]) -> (configuration: URLSessionConfiguration, session: Session) {
+        let session = Session(chunks: chunks)
+        let scope = UUID().uuidString
+        sessions.value = (sessions.value + [(scope, session)]).suffix(sessionLimit)
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [DelayedSSEURLProtocol.self]
+        configuration.httpAdditionalHeaders = [scopeHeader: scope]
+        return (configuration, session)
     }
 
-    static func reset() {
-        chunks.value = []
-        lastRequest.value = nil
-    }
-
-    static func capturedRequest() -> URLRequest? {
-        lastRequest.value
+    private static func session(for request: URLRequest) -> Session? {
+        guard let scope = request.value(forHTTPHeaderField: scopeHeader) else { return nil }
+        return sessions.value.last { $0.scope == scope }?.session
     }
 
     override class func canInit(with request: URLRequest) -> Bool {
@@ -1075,8 +1077,12 @@ private final class DelayedSSEURLProtocol: URLProtocol {
     }
 
     override func startLoading() {
-        Self.lastRequest.value = request
-        let chunks = Self.chunks.value
+        guard let session = Self.session(for: request) else {
+            client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
+            return
+        }
+        session.recordRequest(request)
+        let chunks = session.chunks
 
         guard let url = request.url,
               let response = HTTPURLResponse(

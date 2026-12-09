@@ -3,11 +3,6 @@ import XCTest
 
 @MainActor
 final class KanbanEventStreamClientTests: XCTestCase {
-    override func tearDown() {
-        RedirectingMockURLProtocol.reset()
-        super.tearDown()
-    }
-
     func testDecodesHandshakeAndEventsFrameWithResumeID() {
         XCTAssertEqual(
             KanbanStreamFrameDecoder.decode(
@@ -57,15 +52,15 @@ final class KanbanEventStreamClientTests: XCTestCase {
         ]))
         cookieStorage.setCookie(cookie)
         defer { cookieStorage.deleteCookie(cookie) }
-        RedirectingMockURLProtocol.redirect = .init(
-            fromPath: "/api/kanban/events",
-            to: URL(string: "https://third-party.example/final")!
+        let (configuration, redirectSession) = RedirectingMockURLProtocol.makeConfiguration(
+            redirect: .init(
+                fromPath: "/api/kanban/events",
+                to: URL(string: "https://third-party.example/final")!
+            ),
+            responseData: Data(
+                "event: hello\ndata: {\"cursor\":0,\"board\":\"main\"}\n\n".utf8
+            )
         )
-        RedirectingMockURLProtocol.responseData = Data(
-            "event: hello\ndata: {\"cursor\":0,\"board\":\"main\"}\n\n".utf8
-        )
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [RedirectingMockURLProtocol.self]
         let client = KanbanEventStreamClient(
             urlSessionConfiguration: configuration,
             customHeaderProvider: {
@@ -90,7 +85,7 @@ final class KanbanEventStreamClientTests: XCTestCase {
         await fulfillment(of: [received], timeout: 5)
         client.stop()
 
-        let firstHop = try XCTUnwrap(RedirectingMockURLProtocol.firstHopRequest)
+        let firstHop = try XCTUnwrap(redirectSession.firstHopRequest)
         XCTAssertEqual(firstHop.value(forHTTPHeaderField: "Accept"), "text/event-stream")
         XCTAssertEqual(firstHop.value(forHTTPHeaderField: "X-Api-Key"), "secret")
         XCTAssertEqual(firstHop.value(forHTTPHeaderField: "X-Talaria-Client"), AppConfig.clientIdentity)
@@ -98,7 +93,7 @@ final class KanbanEventStreamClientTests: XCTestCase {
         XCTAssertEqual(firstHop.value(forHTTPHeaderField: "Cookie"), "hermes_session=secret-cookie")
         XCTAssertFalse(firstHop.hasInternalRedirectPolicyHeader)
 
-        let secondHop = try XCTUnwrap(RedirectingMockURLProtocol.secondHopRequest)
+        let secondHop = try XCTUnwrap(redirectSession.secondHopRequest)
         XCTAssertEqual(secondHop.url?.host, "third-party.example")
         XCTAssertEqual(secondHop.value(forHTTPHeaderField: "Accept"), "text/event-stream")
         XCTAssertNil(secondHop.value(forHTTPHeaderField: "X-Api-Key"))
@@ -109,15 +104,15 @@ final class KanbanEventStreamClientTests: XCTestCase {
     }
 
     func testKanbanSSEKeepsCustomHeaderOnSameOriginRedirect() async throws {
-        RedirectingMockURLProtocol.redirect = .init(
-            fromPath: "/api/kanban/events",
-            to: URL(string: "https://example.test/final")!
+        let (configuration, redirectSession) = RedirectingMockURLProtocol.makeConfiguration(
+            redirect: .init(
+                fromPath: "/api/kanban/events",
+                to: URL(string: "https://example.test/final")!
+            ),
+            responseData: Data(
+                "event: hello\ndata: {\"cursor\":0,\"board\":\"main\"}\n\n".utf8
+            )
         )
-        RedirectingMockURLProtocol.responseData = Data(
-            "event: hello\ndata: {\"cursor\":0,\"board\":\"main\"}\n\n".utf8
-        )
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [RedirectingMockURLProtocol.self]
         let client = KanbanEventStreamClient(
             urlSessionConfiguration: configuration,
             customHeaderProvider: { [CustomHeader(name: "X-Api-Key", value: "secret")] }
@@ -135,10 +130,10 @@ final class KanbanEventStreamClientTests: XCTestCase {
         await fulfillment(of: [received], timeout: 5)
         client.stop()
 
-        let firstHop = try XCTUnwrap(RedirectingMockURLProtocol.firstHopRequest)
+        let firstHop = try XCTUnwrap(redirectSession.firstHopRequest)
         XCTAssertEqual(firstHop.value(forHTTPHeaderField: "X-Api-Key"), "secret")
         XCTAssertFalse(firstHop.hasInternalRedirectPolicyHeader)
-        let secondHop = try XCTUnwrap(RedirectingMockURLProtocol.secondHopRequest)
+        let secondHop = try XCTUnwrap(redirectSession.secondHopRequest)
         XCTAssertEqual(secondHop.value(forHTTPHeaderField: "X-Api-Key"), "secret")
         XCTAssertFalse(secondHop.hasInternalRedirectPolicyHeader)
     }

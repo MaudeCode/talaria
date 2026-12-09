@@ -3,18 +3,16 @@ import XCTest
 
 final class MockURLProtocolScopeTests: APIClientTestCase {
     func testScopedHandlerOutlivesGlobalHandlerReplacement() async throws {
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [MockURLProtocol.self]
-        configuration.httpAdditionalHeaders = [
-            MockURLProtocol.scopeHeader: MockURLProtocol.register { request in
+        let client = APIClient(
+            baseURL: URL(string: "https://example.test")!,
+            session: URLSession(configuration: .mocked { request in
                 apiTestJSONResponse(#"{"session":{"session_id":"scoped"}}"#, for: request)
-            }
-        ]
-        let client = APIClient(baseURL: URL(string: "https://example.test")!, session: URLSession(configuration: configuration))
+            })
+        )
 
-        // The next test's handler must not see this session's request.
-        MockURLProtocol.requestHandler = { request in
-            XCTFail("Scoped request leaked to the global handler: \(request.url?.path ?? "nil")")
+        // A later session's handler must not see this session's request.
+        _ = URLSessionConfiguration.mocked { request in
+            XCTFail("Scoped request leaked to another session's handler: \(request.url?.path ?? "nil")")
             throw URLError(.badURL)
         }
 

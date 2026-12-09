@@ -61,7 +61,6 @@ class APIClientTestCase: XCTestCase {
     static let defaultServerURL = URL(string: "https://example.test")!
 
     override func tearDown() {
-        MockURLProtocol.requestHandler = nil
         // A profile switch records the shared server's active profile process-wide; later tests expect none.
         ActiveServerProfile.record(nil, for: Self.defaultServerURL)
         super.tearDown()
@@ -74,11 +73,7 @@ class APIClientTestCase: XCTestCase {
         quotaSnapshotDefaults: UserDefaults? = nil,
         handler: @escaping (URLRequest) throws -> (HTTPURLResponse, Data)
     ) -> APIClient {
-        MockURLProtocol.requestHandler = handler
-
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [MockURLProtocol.self]
-        let session = URLSession(configuration: configuration)
+        let session = URLSession(configuration: .mocked(handler))
 
         return APIClient(
             baseURL: baseURL,
@@ -127,15 +122,10 @@ final class LockedTestValue<Value>: @unchecked Sendable {
 
 final class MockURLProtocol: URLProtocol {
     typealias Handler = (URLRequest) throws -> (HTTPURLResponse, Data)
-    private static let requestHandlerStorage = LockedTestValue<Handler?>(nil)
-    static var requestHandler: Handler? {
-        get { requestHandlerStorage.value }
-        set { requestHandlerStorage.value = newValue }
-    }
     /// A session whose configuration sends this header (see `register`) is served
     /// by its own handler, so a request that outlives its test — the completed-
-    /// response title refresh, for example — can never reach the next test's
-    /// global `requestHandler` (TAL-156).
+    /// response title refresh, for example — can never reach another test's
+    /// handler (TAL-156, TAL-3057).
     static let scopeHeader = "X-Talaria-Test-Handler"
     /// Newest last. Only the most recent sessions are kept: a request that outlives
     /// its test lands within the next few tests, and a scope dropped after that
@@ -152,7 +142,7 @@ final class MockURLProtocol: URLProtocol {
     }
 
     private static func handler(for request: URLRequest) -> Handler? {
-        guard let scope = request.value(forHTTPHeaderField: scopeHeader) else { return requestHandler }
+        guard let scope = request.value(forHTTPHeaderField: scopeHeader) else { return nil }
         return scopedHandlers.value.last { $0.scope == scope }?.handler
     }
 
@@ -206,11 +196,6 @@ extension URLSessionConfiguration {
 /// URLProtocol whose responses are completed manually so concurrent requests
 /// can be answered out of order.
 final class DeferredMockURLProtocol: URLProtocol {
-    private static let onRequestStorage = LockedTestValue<((DeferredMockURLProtocol) -> Void)?>(nil)
-    static var onRequest: ((DeferredMockURLProtocol) -> Void)? {
-        get { onRequestStorage.value }
-        set { onRequestStorage.value = newValue }
-    }
     private static let handlersByHost = LockedTestValue<[String: (DeferredMockURLProtocol) -> Void]>([:])
 
     static func setOnRequest(_ handler: ((DeferredMockURLProtocol) -> Void)?, forHost host: String) {
@@ -218,7 +203,7 @@ final class DeferredMockURLProtocol: URLProtocol {
     }
 
     private static func handler(for request: URLRequest) -> ((DeferredMockURLProtocol) -> Void)? {
-        request.url?.host.flatMap { handlersByHost.value[$0] } ?? onRequest
+        request.url?.host.flatMap { handlersByHost.value[$0] }
     }
 
     override class func canInit(with request: URLRequest) -> Bool {
@@ -627,58 +612,72 @@ final class RedirectingMockURLProtocol: URLProtocol {
         let to: URL
     }
 
-    private struct State {
-        var redirect: Redirect?
-        var firstHopRequest: URLRequest?
-        var secondHopRequest: URLRequest?
-        var responseData = Data("{}".utf8)
+    final class Session: @unchecked Sendable {
+        let redirect: Redirect
+        let responseData: Data
+        private let hops = LockedTestValue<(first: URLRequest?, second: URLRequest?)>((nil, nil))
+
+        init(redirect: Redirect, responseData: Data = Data("{}".utf8)) {
+            self.redirect = redirect
+            self.responseData = responseData
+        }
+
+        /// The request seen by the mocked origin before it emits the redirect.
+        var firstHopRequest: URLRequest? { hops.value.first }
+        /// The request `URLSession` issued for the hop after the redirect.
+        var secondHopRequest: URLRequest? { hops.value.second }
+
+        fileprivate func recordFirstHop(_ request: URLRequest) { hops.value.first = request }
+        fileprivate func recordSecondHop(_ request: URLRequest) { hops.value.second = request }
     }
 
-    private static let state = LockedTestValue(State())
+    static let scopeHeader = "X-Talaria-Test-Redirect"
+    private static let sessions = LockedTestValue<[(scope: String, session: Session)]>([])
+    private static let sessionLimit = 16
 
-    static var redirect: Redirect? {
-        get { state.value.redirect }
-        set { state.value.redirect = newValue }
-    }
-    /// The request seen by the mocked origin before it emits the redirect.
-    static var firstHopRequest: URLRequest? {
-        get { state.value.firstHopRequest }
-        set { state.value.firstHopRequest = newValue }
-    }
-    /// The request `URLSession` issued for the hop after the redirect.
-    static var secondHopRequest: URLRequest? {
-        get { state.value.secondHopRequest }
-        set { state.value.secondHopRequest = newValue }
-    }
-    static var responseData: Data {
-        get { state.value.responseData }
-        set { state.value.responseData = newValue }
+    static func makeConfiguration(
+        redirect: Redirect,
+        responseData: Data = Data("{}".utf8)
+    ) -> (configuration: URLSessionConfiguration, session: Session) {
+        let session = Session(redirect: redirect, responseData: responseData)
+        let scope = UUID().uuidString
+        sessions.value = (sessions.value + [(scope, session)]).suffix(sessionLimit)
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [RedirectingMockURLProtocol.self]
+        configuration.httpAdditionalHeaders = [scopeHeader: scope]
+        return (configuration, session)
     }
 
-    static func reset() {
-        state.value = State()
+    private static func session(for request: URLRequest) -> Session? {
+        guard let scope = request.value(forHTTPHeaderField: scopeHeader) else { return nil }
+        return sessions.value.last { $0.scope == scope }?.session
     }
 
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
     override func startLoading() {
-        if let redirect = Self.redirect, request.url?.path == redirect.fromPath {
-            Self.firstHopRequest = request
+        guard let session = Self.session(for: request) else {
+            client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
+            return
+        }
+
+        if request.url?.path == session.redirect.fromPath {
+            session.recordFirstHop(request)
             let response = HTTPURLResponse(
                 url: request.url!,
                 statusCode: 302,
                 httpVersion: "HTTP/1.1",
-                headerFields: ["Location": redirect.to.absoluteString]
+                headerFields: ["Location": session.redirect.to.absoluteString]
             )!
-            var followUp = URLRequest(url: redirect.to)
+            var followUp = URLRequest(url: session.redirect.to)
             followUp.httpMethod = request.httpMethod
             followUp.allHTTPHeaderFields = request.allHTTPHeaderFields
             client?.urlProtocol(self, wasRedirectedTo: followUp, redirectResponse: response)
             return
         }
 
-        Self.secondHopRequest = request
+        session.recordSecondHop(request)
         let response = HTTPURLResponse(
             url: request.url!,
             statusCode: 200,
@@ -686,7 +685,7 @@ final class RedirectingMockURLProtocol: URLProtocol {
             headerFields: nil
         )!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: Self.responseData)
+        client?.urlProtocol(self, didLoad: session.responseData)
         client?.urlProtocolDidFinishLoading(self)
     }
 

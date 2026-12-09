@@ -142,14 +142,9 @@ final class CustomHeaderAuthStatusDecodeTests: XCTestCase {
 
 @MainActor
 final class CustomHeaderSSEInjectionTests: XCTestCase {
-    override func tearDown() {
-        MockURLProtocol.requestHandler = nil
-        super.tearDown()
-    }
-
     func testSSEStreamCarriesCustomHeadersUnderBuiltIns() async throws {
         let captured = expectation(description: "sse request captured")
-        MockURLProtocol.requestHandler = { request in
+        let configuration = URLSessionConfiguration.mocked { request in
             XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer sse")
             XCTAssertEqual(request.value(forHTTPHeaderField: "X-Talaria-Client"), AppConfig.clientIdentity)
             // Built-in Accept must win over a user-supplied Accept.
@@ -164,9 +159,6 @@ final class CustomHeaderSSEInjectionTests: XCTestCase {
             )!
             return (response, Data("event: stream_end\ndata: {}\n\n".utf8))
         }
-
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [MockURLProtocol.self]
         let client = SSEClient(
             urlSessionConfiguration: configuration,
             customHeaderProvider: {
@@ -203,7 +195,7 @@ final class CustomHeaderSSEInjectionTests: XCTestCase {
         defer { cookieStorage.deleteCookie(cookie) }
 
         let captured = expectation(description: "sse request captured")
-        MockURLProtocol.requestHandler = { request in
+        let configuration = URLSessionConfiguration.mocked { request in
             XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer active-a")
             XCTAssertEqual(request.value(forHTTPHeaderField: "Cookie"), "hermes_session=active-cookie")
             captured.fulfill()
@@ -215,9 +207,6 @@ final class CustomHeaderSSEInjectionTests: XCTestCase {
             )!
             return (response, Data("event: stream_end\ndata: {}\n\n".utf8))
         }
-
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [MockURLProtocol.self]
         // No explicit provider → uses the default active-server store.
         let client = SSEClient(urlSessionConfiguration: configuration)
 
@@ -456,11 +445,6 @@ final class CustomHeaderAuthManagerTests: XCTestCase {
 final class CrossOriginRedirectHeaderTests: XCTestCase {
     private let baseURL = URL(string: "https://example.test")!
 
-    override func tearDown() {
-        RedirectingMockURLProtocol.reset()
-        super.tearDown()
-    }
-
     /// Drives the production guard's redirect decision directly: hands it a
     /// synthetic `newRequest` and returns the request the guard passes back to the
     /// URL loading system (what it intends for the next hop). The guard invokes the
@@ -556,15 +540,15 @@ final class CrossOriginRedirectHeaderTests: XCTestCase {
     // `downloadData` path: the header is applied on the same-origin first hop and
     // removed when the server redirects off-origin.
     func testStripsCustomHeaderEndToEndOnURLProtocolRedirect() async throws {
-        RedirectingMockURLProtocol.redirect = .init(
-            fromPath: "/api/media",
-            to: try XCTUnwrap(URL(string: "https://third-party.example/leak"))
+        let (configuration, redirectSession) = RedirectingMockURLProtocol.makeConfiguration(
+            redirect: .init(
+                fromPath: "/api/media",
+                to: try XCTUnwrap(URL(string: "https://third-party.example/leak"))
+            )
         )
         let client = APIClient(baseURL: baseURL, customHeaderProvider: {
             [CustomHeader(name: "X-Api-Key", value: "k1")]
         })
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [RedirectingMockURLProtocol.self]
         let session = URLSession(
             configuration: configuration,
             delegate: client.redirectHeaderStripper,
@@ -577,7 +561,7 @@ final class CrossOriginRedirectHeaderTests: XCTestCase {
             mapsUnauthorized: false
         )
 
-        let secondHop = try XCTUnwrap(RedirectingMockURLProtocol.secondHopRequest)
+        let secondHop = try XCTUnwrap(redirectSession.secondHopRequest)
         XCTAssertEqual(secondHop.url?.host, "third-party.example")
         XCTAssertNil(secondHop.value(forHTTPHeaderField: "X-Api-Key"))
     }

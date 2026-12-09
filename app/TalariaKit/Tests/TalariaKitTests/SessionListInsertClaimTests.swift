@@ -227,7 +227,6 @@ extension SessionListMutationTests {
             "/api/session/new": .json(#"{"session":{"session_id":"new-1","title":"Fresh chat","archived":false,"sort_ts":30}}"#),
         ], fallback: .failure(URLError(.badURL)))
         let viewModel = try makeViewModel(handler: routes.handle)
-        defer { MockURLProtocol.requestHandler = nil }
 
         await viewModel.load()
         let created = await viewModel.createSession()

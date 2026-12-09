@@ -418,7 +418,6 @@ final class SessionListAutoRefreshTests: XCTestCase {
         let rows = try Self.sharedSessionList()
         let body = String(decoding: try JSONSerialization.data(withJSONObject: ["sessions": rows]), as: UTF8.self)
         let viewModel = try makeViewModel(responses: SessionListResponses(bodies: [body]))
-        defer { MockURLProtocol.requestHandler = nil }
 
         await viewModel.load()
 
@@ -431,7 +430,6 @@ final class SessionListAutoRefreshTests: XCTestCase {
     func testListKeepsTheServersOrderWhenItIsNotPinnedFirst() async throws {
         let body = #"{"sessions":[{"session_id":"running","title":"Running","is_streaming":true,"last_message_at":30},{"session_id":"old","title":"Old","last_message_at":10},{"session_id":"pinned","title":"Pinned","pinned":true,"last_message_at":20}]}"#
         let viewModel = try makeViewModel(responses: SessionListResponses(bodies: [body]))
-        defer { MockURLProtocol.requestHandler = nil }
 
         await viewModel.load()
 
@@ -453,7 +451,6 @@ final class SessionListAutoRefreshTests: XCTestCase {
             """#
         ])
         let viewModel = try makeViewModel(responses: responses)
-        defer { MockURLProtocol.requestHandler = nil }
 
         await viewModel.load()
         XCTAssertEqual(viewModel.sessions.compactMap(\.sessionId), ["existing"])
@@ -477,7 +474,6 @@ final class SessionListAutoRefreshTests: XCTestCase {
             #"{"sessions":[{"session_id":"existing","title":"Existing","archived":false,"is_streaming":false,"active_stream_id":null}]}"#
         ])
         let viewModel = try makeViewModel(responses: responses)
-        defer { MockURLProtocol.requestHandler = nil }
 
         await viewModel.load()
         XCTAssertEqual(viewModel.sessions.first?.isStreaming, false)
@@ -501,7 +497,6 @@ final class SessionListAutoRefreshTests: XCTestCase {
             failingResponseIndexes: [1]
         )
         let viewModel = try makeViewModel(responses: responses)
-        defer { MockURLProtocol.requestHandler = nil }
 
         await viewModel.load()
 
@@ -531,7 +526,6 @@ final class SessionListAutoRefreshTests: XCTestCase {
             failingResponseIndexes: [0, 1, 2]
         )
         let viewModel = try makeViewModel(responses: responses)
-        defer { MockURLProtocol.requestHandler = nil }
 
         await viewModel.load()
 
@@ -562,7 +556,6 @@ final class SessionListAutoRefreshTests: XCTestCase {
     func testSilentProjectsReloadPreservesAPendingActionAlert() async throws {
         let responses = SessionListResponses(bodies: [""], failingResponseIndexes: [0])
         let viewModel = try makeViewModel(responses: responses)
-        defer { MockURLProtocol.requestHandler = nil }
 
         // A user action has failed and its modal is on screen.
         await viewModel.loadProjects()
@@ -650,12 +643,8 @@ final class SessionListAutoRefreshTests: XCTestCase {
     }
 
     private func makeViewModel(responses: SessionListResponses) throws -> SessionListViewModel {
-        MockURLProtocol.requestHandler = { _ in try responses.next() }
-
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [MockURLProtocol.self]
         let server = try XCTUnwrap(URL(string: "https://example.test"))
-        let client = APIClient(baseURL: server, session: URLSession(configuration: configuration))
+        let client = APIClient(baseURL: server, session: URLSession(configuration: .mocked { _ in try responses.next() }))
 
         return SessionListViewModel(server: server, client: client)
     }

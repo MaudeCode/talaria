@@ -32,20 +32,27 @@ extension ChatViewModelSendTests {
 
     func testALoadFetchedBeforeANoticesFrameNeverBringsBackTheOlderList() async throws {
         let streamClient = SpySSEStreamingClient()
-        HeldURLProtocol.path = "/api/session"
         let routes = TestRoutes([
             "/api/chat/start": .json(#"{"session_id":"session-abc","stream_id":"stream-123"}"#),
             "/api/chat/stream/status": .json(#"{"active":true,"stream_id":"stream-123","replay_available":true}"#),
         ], fallback: .json("{}"))
-        let viewModel = try makeViewModel(streamClient: streamClient, protocolClasses: [HeldURLProtocol.self, MockURLProtocol.self], handler: routes.handle)
+        let held = LockedTestValue<DeferredMockURLProtocol?>(nil)
+        let server = deferredClient { request in
+            if request.path == "/api/session", held.value == nil {
+                held.value = request
+            } else if !routes.answer(request) {
+                request.complete(withJSON: "{}")
+            }
+        }.baseURL
+        let viewModel = try makeViewModel(streamClient: streamClient, server: server, protocolClasses: [DeferredMockURLProtocol.self]) { _ in throw URLError(.badURL) }
         let started = await viewModel.sendMessage("Initial request")
         XCTAssertTrue(started)
 
         // The load's answer predates the Agent's clear, which the stream delivered meanwhile.
         let load = Task { await viewModel.loadMessages() }
-        try await waitUntil { HeldURLProtocol.held != nil }
+        try await waitUntil { held.value != nil }
         streamClient.emit(.notices(SessionNoticesEvent(sessionId: "session-abc", notices: [])))
-        HeldURLProtocol.release(#"{"session":{"session_id":"session-abc","active_stream_id":"stream-123","is_streaming":true,"messages":[{"role":"user","content":"Initial request","message_id":"user-1"}],"notices":[{"key":"startup-warning.1","level":"warn","text":"Memory is off.","expires_at":null}]}}"#)
+        held.value?.complete(withJSON: #"{"session":{"session_id":"session-abc","active_stream_id":"stream-123","is_streaming":true,"messages":[{"role":"user","content":"Initial request","message_id":"user-1"}],"notices":[{"key":"startup-warning.1","level":"warn","text":"Memory is off.","expires_at":null}]}}"#)
         await load.value
         XCTAssertTrue(viewModel.sessionNotices.isEmpty, "The older load brought back a notice the stream cleared")
     }

@@ -860,7 +860,6 @@ final class ChatHostedTests: XCTestCase {
         }
         defer {
             viewModel.cleanupPollingTasks()
-            MockURLProtocol.requestHandler = nil
         }
         await viewModel.loadMessages()
         let window = try hostWindow(NavigationStack {
@@ -908,7 +907,6 @@ final class ChatHostedTests: XCTestCase {
         defer {
             viewModel.suspendStreamForNavigation()
             viewModel.cleanupPollingTasks()
-            MockURLProtocol.requestHandler = nil
             stream.stop()
             ChatViewModel.resetActiveStreamSnapshotsForTesting()
         }
@@ -967,7 +965,6 @@ final class ChatHostedTests: XCTestCase {
         defer {
             viewModel.suspendStreamForNavigation()
             viewModel.cleanupPollingTasks()
-            MockURLProtocol.requestHandler = nil
             stream.stop()
         }
         await viewModel.loadMessages()
@@ -1042,7 +1039,7 @@ final class ChatHostedTests: XCTestCase {
             default: return apiTestJSONResponse("{}", for: request)
             }
         }
-        defer { MockURLProtocol.requestHandler = nil; stream.stop() }
+        defer { stream.stop() }
         await viewModel.loadMessages()
         let window = try hostWindow(NavigationStack {
             ChatView(session: SessionSummary(sessionId: "session-abc", title: "Model confirmation"), server: URL(string: "https://example.test")!,
@@ -1930,7 +1927,7 @@ final class ChatHostedTests: XCTestCase {
                 }
                 return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, try JSONSerialization.data(withJSONObject: body))
             }
-            defer { MockURLProtocol.requestHandler = nil; stream.stop() }
+            defer { stream.stop() }
             await viewModel.loadMessages()
             let window = try hostWindow(NavigationStack {
                 fixture.chat(session, viewModel: viewModel, asNavigationDestination: false, loadsInitialMessages: false)

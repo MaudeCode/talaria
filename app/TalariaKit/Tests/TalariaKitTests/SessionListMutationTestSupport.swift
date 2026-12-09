@@ -25,11 +25,7 @@ extension SessionListMutationTests {
         server: URL? = nil,
         handler: @escaping (URLRequest) throws -> (HTTPURLResponse, Data)
     ) throws -> APIClient {
-        MockURLProtocol.requestHandler = handler
-
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [MockURLProtocol.self]
-        let session = URLSession(configuration: configuration)
+        let session = URLSession(configuration: .mocked(handler))
         let resolvedServer: URL
         if let server {
             resolvedServer = server
@@ -54,11 +50,7 @@ extension SessionListMutationTests {
     func makeArchivedViewModel(
         handler: @escaping (URLRequest) throws -> (HTTPURLResponse, Data)
     ) throws -> ArchivedSessionsViewModel {
-        MockURLProtocol.requestHandler = handler
-
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [MockURLProtocol.self]
-        let session = URLSession(configuration: configuration)
+        let session = URLSession(configuration: .mocked(handler))
         let server = try XCTUnwrap(URL(string: "https://example.test"))
         let client = APIClient(baseURL: server, session: session)
 
