@@ -221,7 +221,9 @@ final class ProviderQuotaWidgetTests: XCTestCase {
                 fetchedAt: ISO8601DateFormatter().string(from: computedAt),
                 paceWindowIndex: 0,
                 sessionWindowIndex: 0,
-                computedAt: ISO8601DateFormatter().string(from: computedAt)
+                computedAt: ISO8601DateFormatter().string(from: computedAt),
+                isStale: false,
+                staleSince: ISO8601DateFormatter().string(from: computedAt.addingTimeInterval(15 * 60))
             ),
             cachedAt: computedAt
         )

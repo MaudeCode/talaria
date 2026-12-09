@@ -21,7 +21,7 @@ describe('native quota presentation', () => {
     expect(screen.getByText('Today: 83% used')).toBeVisible()
   })
   it.each(['stale', 'unavailable'])('renders cached %s plan data without current credits coverage wording', (status) => {
-    render(<ProviderQuotaPace source={{ source_id: 'cached-plan', status, plan_usage: { ...plan, credits_pay: true }, plan_stale: false }} />)
+    render(<ProviderQuotaPace source={{ source_id: 'cached-plan', status, plan_usage: { ...plan, credits_pay: true }, plan_stale: false, is_stale: status === 'stale', stale_since: null }} />)
     expect(screen.getByText('Last-confirmed data')).toBeVisible()
     expect(screen.queryByText('Credits cover usage after allowance')).toBeNull()
   })

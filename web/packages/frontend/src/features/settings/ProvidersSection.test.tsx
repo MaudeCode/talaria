@@ -5,7 +5,6 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import userEvent from '@testing-library/user-event'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryHistory, createRootRoute, createRoute, createRouter, Outlet, RouterProvider, useParams } from '@tanstack/react-router'
-import { ProviderQuotasSchema } from '@maudecode/talaria-web-contracts'
 
 /** The server's real `/api/provider/cost-history` response (pinned by the server test). */
 const costHistory = (JSON.parse(readFileSync(join(import.meta.dirname, '../../schemas/__fixtures__/live/provider_cost_history.json'), 'utf8')) as { body: unknown }).body
@@ -48,7 +47,7 @@ import { DEFAULT_BOOTSTRAP } from '../../schemas/adapters/memory'
 import { ProvidersPage, ProvidersSection } from './ProvidersSection'
 import { ProviderDetail } from './ProviderDetail'
 import { QuotaAlertsPage } from './QuotaAlerts'
-import { testQueryClient } from '../../test/fixtures'
+import { providerQuotasFixture, testQueryClient } from '../../test/fixtures'
 import { contractOutput } from '../../test/responses'
 
 const renderSection = (ui = <ProvidersSection />) => {
@@ -68,7 +67,7 @@ async function renderAt(path = '/settings/providers') {
   return router
 }
 const DEFAULTS = { warning_remaining_percent: 25, critical_remaining_percent: 10, pace_tolerance_percent: 3, pace_warning_burn_rate_percent: 125, pace_critical_burn_rate_percent: 175, pace_minimum_elapsed_hours: 12 }
-const quotasWith = (sources: Record<string, unknown>[]) => ProviderQuotasSchema.parse({ version: 1, computed_at: '2026-09-28T08:00:00Z', scope_id: 's', profile_id: 'default', active_provider: 'openrouter', requested_source_id: null, missing_source: false, sources })
+const quotasWith = (sources: Record<string, unknown>[]) => providerQuotasFixture(sources, { computed_at: '2026-09-28T08:00:00Z', scope_id: 's', active_provider: 'openrouter' })
 const anthropic = { id: 'anthropic', display_name: 'Anthropic', has_key: true, configured: true, is_active: true, key_source: 'env_file', key_source_kind: 'env', removable: true, configurable: true, is_oauth: false }
 const openrouter = { id: 'openrouter', display_name: 'OpenRouter', has_key: true, configured: true, key_source: 'env_file', key_source_kind: 'env' }
 const block = (id: string) => document.querySelector<HTMLElement>(`[data-provider="${id}"]`)!

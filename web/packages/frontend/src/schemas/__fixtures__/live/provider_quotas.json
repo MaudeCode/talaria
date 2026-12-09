@@ -23,7 +23,9 @@
         "status": "unsupported",
         "supported": false,
         "unavailable_reason": null,
-        "windows": []
+        "windows": [],
+        "is_stale": false,
+        "stale_since": null
       },
       {
         "account_label": "GitHub Copilot",
@@ -41,7 +43,9 @@
         "status": "unsupported",
         "supported": false,
         "unavailable_reason": null,
-        "windows": []
+        "windows": [],
+        "is_stale": false,
+        "stale_since": null
       },
       {
         "account_label": "OpenCode Free",
@@ -59,7 +63,9 @@
         "status": "unsupported",
         "supported": false,
         "unavailable_reason": null,
-        "windows": []
+        "windows": [],
+        "is_stale": false,
+        "stale_since": null
       }
     ],
     "version": 1

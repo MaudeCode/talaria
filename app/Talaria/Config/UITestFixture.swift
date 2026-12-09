@@ -2375,6 +2375,8 @@ final class UITestFixtureURLProtocol: URLProtocol {
                 "status": "available",
                 "plan": "Pro",
                 "fetched_at": computedAt,
+                "is_stale": false,
+                "stale_since": stamp(-120 + 15 * 60),
                 "session_window_index": 0,
                 "weekly_window_index": 1,
                 "pace_window_index": 1,
@@ -2390,7 +2392,8 @@ final class UITestFixtureURLProtocol: URLProtocol {
                         "expected_remaining_percent": 60, "pace_delta_percent": 15, "burn_rate": 0.62, "minutes_to_reset": 180,
                         "projected_minutes_to_empty": 540, "elapsed_minutes": 120, "valid_until": sessionReset, "status": "under"
                     ],
-                    "forecast": ["outcome": "safe", "budget_unit": "hour", "budget_percent": 25, "depletion_margin_minutes": 360]
+                    "forecast": ["outcome": "safe", "budget_unit": "hour", "budget_percent": 25, "depletion_margin_minutes": 360],
+                    "pace_needs_refresh": false
                 ], [
                     "label": "Weekly",
                     "window_seconds": 604_800,
@@ -2402,7 +2405,8 @@ final class UITestFixtureURLProtocol: URLProtocol {
                         "expected_remaining_percent": 36, "pace_delta_percent": -6, "burn_rate": 1.1, "minutes_to_reset": 3600,
                         "projected_minutes_to_empty": 3270, "elapsed_minutes": 6480, "valid_until": weeklyReset, "status": "over"
                     ],
-                    "forecast": ["outcome": "warning", "budget_unit": "day", "budget_percent": 12, "depletion_margin_minutes": -330]
+                    "forecast": ["outcome": "warning", "budget_unit": "day", "budget_percent": 12, "depletion_margin_minutes": -330],
+                    "pace_needs_refresh": false
                 ]]
             ]]
         ])
