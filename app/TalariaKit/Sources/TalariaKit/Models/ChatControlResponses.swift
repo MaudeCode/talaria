@@ -6,7 +6,7 @@ public struct ChatStartResponse: Decodable, Equatable, Sendable {
     let turnId: String?
     /// Unix epoch seconds for when the server started this turn, the same
     /// `pending_started_at` the session detail reports while the turn is in
-    /// flight. Decoded lossily: absent or malformed values leave it nil.
+    /// flight; nil when absent.
     let pendingStartedAt: Double?
     public let error: String?
     /// TAL-1043: an owner chat's admission answers with the owner's state and the refreshed session.
@@ -23,12 +23,13 @@ public struct ChatStartResponse: Decodable, Equatable, Sendable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         streamId = try container.decodeIfPresent(String.self, forKey: .streamId)
         sessionId = try container.decodeIfPresent(String.self, forKey: .sessionId)
-        turnId = try? container.decodeIfPresent(String.self, forKey: .turnId)
-        pendingStartedAt = container.decodeLossyDoubleIfPresent(forKey: .pendingStartedAt)
+        turnId = try container.decodeIfPresent(String.self, forKey: .turnId)
+        pendingStartedAt = try container.decodeIfPresent(Double.self, forKey: .pendingStartedAt)
         error = try container.decodeIfPresent(String.self, forKey: .error)
+        // An owner attachment without its state is dropped, never the admission.
         ownerAttachment = try? container.decodeIfPresent(OwnerAttachment.self, forKey: .ownerAttachment)
         session = try? container.decodeIfPresent(SessionDetail.self, forKey: .session)
-        reason = container.decodeLossyStringIfPresent(forKey: .reason)
+        reason = try container.decodeIfPresent(String.self, forKey: .reason)
     }
 
     var isVoiceStopped: Bool { reason == "voice_stopped" }

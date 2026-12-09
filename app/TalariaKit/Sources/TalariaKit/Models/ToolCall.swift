@@ -618,13 +618,14 @@ public struct PersistedToolCall: Decodable, Equatable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        name = container.decodeLossyStringIfPresent(forKey: .name)
+        name = try container.decodeIfPresent(String.self, forKey: .name)
+        // `snippet`, `tid` and `assistant_msg_idx` are keys the loose tool call schema does not declare.
         snippet = container.decodeLossyStringIfPresent(forKey: .snippet)
         tid = container.decodeLossyStringIfPresent(forKey: .tid)
         assistantMsgIdx = container.decodeLossyIntIfPresent(forKey: .assistantMsgIdx)
         args = try? container.decodeIfPresent([String: JSONValue].self, forKey: .args)
-        kind = ToolDisplayKind(serverValue: container.decodeLossyStringIfPresent(forKey: .kind))
-        target = container.decodeLossyStringIfPresent(forKey: .target)
+        kind = ToolDisplayKind(serverValue: try container.decodeIfPresent(String.self, forKey: .kind))
+        target = try container.decodeIfPresent(String.self, forKey: .target)
     }
 }
 

@@ -320,7 +320,7 @@ final class CacheStoreTests: XCTestCase {
               "raw_source": "telegram",
               "source_label": "Telegram",
               "source_kind": "messaging",
-              "read_only": "true",
+              "read_only": true,
               "access_provisional": true,
               "archived": false
             },
@@ -354,6 +354,41 @@ final class CacheStoreTests: XCTestCase {
         XCTAssertEqual(messaging.accessProvisional, true)
         XCTAssertTrue(messaging.isSessionReadOnly)
         XCTAssertEqual(webUI.accessProvisional, false)
+    }
+
+    /// TAL-3028: a row an older build cached in a shape the strict decoders no longer read drops that row's value until
+    /// the next fetch; the load neither throws nor loses the rows around it.
+    func testCacheRowsAnOlderBuildWroteThatNoLongerDecodeLeaveTheRestOfTheLoad() throws {
+        let context = try makeContext()
+        let serverURL = URL(string: "https://example.test")!
+        let cachedAt = Date(timeIntervalSince1970: 1_770_000_000)
+        let now = cachedAt.addingTimeInterval(60)
+        try CacheStore.cacheSessions(
+            [SessionSummary(sessionId: "old", title: "Old"), SessionSummary(sessionId: "new", title: "New")],
+            serverURL: serverURL,
+            in: context,
+            cachedAt: cachedAt
+        )
+        try CacheStore.cacheMessages(
+            [ChatMessage(role: "assistant", content: "Done.", timestamp: 1_770_000_001, messageId: "m1")],
+            serverURL: serverURL,
+            sessionID: "new",
+            in: context,
+            cachedAt: cachedAt
+        )
+        let oldSession = try XCTUnwrap(fetchCachedSessions(in: context).first { $0.sessionID == "old" })
+        oldSession.summaryData = Data(#"{"sessionId": 42, "title": "Old"}"#.utf8)
+        let message = try XCTUnwrap(fetchCachedMessages(in: context).first)
+        message.activitySceneData = Data(#"{"version": "activity_scene_v1", "turnDuration": "12.5"}"#.utf8)
+        message.backgroundUpdateData = Data(#"{"lines": [{"kind": "agent"}]}"#.utf8)
+
+        let sessions = try CacheStore.cachedSessions(serverURL: serverURL, in: context, now: now)
+        let messages = try CacheStore.cachedMessages(serverURL: serverURL, sessionID: "new", in: context, now: now)
+
+        XCTAssertEqual(sessions.map(\.sessionId), ["new"])
+        XCTAssertEqual(messages.map(\.content), ["Done."])
+        XCTAssertNil(messages.first?.activityScene)
+        XCTAssertNil(messages.first?.backgroundUpdate)
     }
 
     func testCachedSessionsPreserveClaudeCodeClassificationAndVisibility() throws {

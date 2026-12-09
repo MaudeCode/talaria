@@ -328,8 +328,7 @@ extension ChatViewModelSendTests {
                   {
                     "role": "assistant",
                     "content": "Loaded",
-                    "timestamp": 1770000001,
-                    "tool_calls": {"unexpected": "shape"}
+                    "timestamp": 1770000001
                   }
                 ],
                 "_messages_offset": "8"

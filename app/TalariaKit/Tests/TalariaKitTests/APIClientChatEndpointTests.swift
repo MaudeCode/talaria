@@ -29,10 +29,9 @@ final class APIClientChatEndpointTests: APIClientTestCase {
         XCTAssertEqual(response.runStartedAt(sentAt: Date()), Date(timeIntervalSince1970: 1_700_000_000.25))
     }
 
-    func testStartChatToleratesMissingOrMalformedPendingStartedAt() async throws {
+    func testStartChatRunStartsAtSendTimeWithoutUsablePendingStartedAt() async throws {
         for payload in [
             #"{"stream_id": "stream-123"}"#,
-            #"{"stream_id": "stream-123", "pending_started_at": "soon"}"#,
             #"{"stream_id": "stream-123", "pending_started_at": null}"#,
             #"{"stream_id": "stream-123", "pending_started_at": -1}"#
         ] {

@@ -35,29 +35,6 @@ final class APIClientWorkspaceFileTests: APIClientTestCase {
         XCTAssertEqual(project.createdAt, 1_770_000_000)
     }
 
-    func testProjectsToleratesLossyProjectFields() async throws {
-        let client = makeClient(handler: expectRequest(method: "GET", path: "/api/projects", reply: """
-            {
-              "projects": [
-                {
-                  "project_id": 123,
-                  "name": true,
-                  "color": 456,
-                  "created_at": "1770000000"
-                }
-              ]
-            }
-            """))
-
-        let response = try await client.projects()
-        let project = try XCTUnwrap(response.projects?.first)
-
-        XCTAssertEqual(project.projectId, "123")
-        XCTAssertEqual(project.name, "true")
-        XCTAssertEqual(project.color, "456")
-        XCTAssertEqual(project.createdAt, 1_770_000_000)
-    }
-
     func testCreateProjectBuildsExpectedBodyAndDecodesCreatedProject() async throws {
         let client = makeClient(handler: expectRequest(method: "POST", path: "/api/projects/create", body: { json in
             XCTAssertEqual(json["name"] as? String, "Client Work")
@@ -98,7 +75,7 @@ final class APIClientWorkspaceFileTests: APIClientTestCase {
                 "project_id": "proj123",
                 "name": "Client Archive",
                 "color": "#f5c542",
-                "created_at": "1770000000",
+                "created_at": 1770000000,
                 "unexpected": "ignored"
               }
             }

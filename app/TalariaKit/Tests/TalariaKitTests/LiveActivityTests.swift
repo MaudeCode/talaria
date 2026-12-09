@@ -1987,7 +1987,7 @@ final class LiveActivityTests: XCTestCase {
         let viewModel = try makeRunStartViewModel(manager: manager, streamClient: SpySSEStreamingClient())
         replies.value = { request in
             apiTestJSONResponse(
-                #"{"stream_id":"stream-123","session_id":"session-abc","pending_started_at":"soon"}"#,
+                #"{"stream_id":"stream-123","session_id":"session-abc","pending_started_at":-1}"#,
                 for: request
             )
         }

@@ -45,23 +45,24 @@ public struct SessionsResponse: Decodable, Sendable {
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         sessions = SessionSummary.decodingRowsIndependently(from: container, forKey: .sessions)
-        cliCount = container.decodeLossyIntIfPresent(forKey: .cliCount)
-        archivedCount = container.decodeLossyIntIfPresent(forKey: .archivedCount)
-        if let scheduled = container.decodeLossyIntIfPresent(forKey: .scheduledSessionCount),
-           let webhook = container.decodeLossyIntIfPresent(forKey: .webhookSessionCount) {
+        cliCount = try container.decodeIfPresent(Int.self, forKey: .cliCount)
+        archivedCount = try container.decodeIfPresent(Int.self, forKey: .archivedCount)
+        if let scheduled = try container.decodeIfPresent(Int.self, forKey: .scheduledSessionCount),
+           let webhook = try container.decodeIfPresent(Int.self, forKey: .webhookSessionCount) {
             automatedSessionCounts = AutomatedSessionCounts(
                 scheduled: scheduled,
-                scheduledIsPartial: container.decodeLossyBoolIfPresent(forKey: .scheduledSessionsTruncated) ?? false,
+                scheduledIsPartial: try container.decodeIfPresent(Bool.self, forKey: .scheduledSessionsTruncated) ?? false,
                 webhook: webhook,
-                webhookIsPartial: container.decodeLossyBoolIfPresent(forKey: .webhookSessionsTruncated) ?? false
+                webhookIsPartial: try container.decodeIfPresent(Bool.self, forKey: .webhookSessionsTruncated) ?? false
             )
         } else {
             automatedSessionCounts = nil
         }
+        // A storage state this App does not know reads as none.
         agentStorage = try? container.decodeIfPresent(AgentStorage.self, forKey: .agentStorage)
-        sidebarGroups = try? container.decodeIfPresent([SessionSidebarGroup].self, forKey: .sidebarGroups)
-        serverTime = container.decodeLossyDoubleIfPresent(forKey: .serverTime)
-        serverTz = container.decodeLossyStringIfPresent(forKey: .serverTz)
+        sidebarGroups = try container.decodeIfPresent([SessionSidebarGroup].self, forKey: .sidebarGroups)
+        serverTime = try container.decodeIfPresent(Double.self, forKey: .serverTime)
+        serverTz = try container.decodeIfPresent(String.self, forKey: .serverTz)
     }
 }
 
@@ -109,8 +110,8 @@ public struct SessionSearchResponse: Decodable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         sessions = SessionSummary.decodingRowsIndependently(from: container, forKey: .sessions)
-        query = container.decodeLossyStringIfPresent(forKey: .query)
-        count = container.decodeLossyIntIfPresent(forKey: .count)
+        query = try container.decodeIfPresent(String.self, forKey: .query)
+        count = try container.decodeIfPresent(Int.self, forKey: .count)
     }
 }
 
@@ -167,16 +168,6 @@ public struct SessionMutationResponse: Decodable, Sendable {
     public let error: String?
     /// The rename result's title with the session list's redaction, for device search.
     public let searchTitle: String?
-
-    private enum CodingKeys: String, CodingKey { case ok, session, error, searchTitle }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        ok = try container.decodeIfPresent(Bool.self, forKey: .ok)
-        session = try container.decodeIfPresent(SessionSummary.self, forKey: .session)
-        error = try container.decodeIfPresent(String.self, forKey: .error)
-        searchTitle = try? container.decodeIfPresent(String.self, forKey: .searchTitle)
-    }
 }
 
 public enum SessionBulkAction: String, Encodable, Sendable {
@@ -186,13 +177,6 @@ public enum SessionBulkAction: String, Encodable, Sendable {
 /// `POST /api/sessions/bulk` (TAL-627): one result per requested id, in request order.
 public struct SessionBulkResponse: Decodable, Equatable, Sendable {
     public let results: [SessionBulkResult]?
-
-    enum CodingKeys: String, CodingKey { case results }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        results = try? container.decodeIfPresent([SessionBulkResult].self, forKey: .results)
-    }
 }
 
 public struct SessionBulkResult: Decodable, Equatable, Sendable {
@@ -201,48 +185,16 @@ public struct SessionBulkResult: Decodable, Equatable, Sendable {
     public let error: String?
     /// The Agent delete committed. The next delete retries pending transcript file cleanup.
     public let stateDbCleanupFailed: Bool?
-
-    enum CodingKeys: String, CodingKey { case sessionId, ok, error, stateDbCleanupFailed }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        sessionId = container.decodeLossyStringIfPresent(forKey: .sessionId)
-        ok = container.decodeLossyBoolIfPresent(forKey: .ok)
-        error = container.decodeLossyStringIfPresent(forKey: .error)
-        stateDbCleanupFailed = container.decodeLossyBoolIfPresent(forKey: .stateDbCleanupFailed)
-    }
 }
 
 public struct ProjectsResponse: Decodable, Equatable, Sendable {
     public let projects: [ProjectSummary]?
-
-    enum CodingKeys: String, CodingKey {
-        case projects
-    }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        projects = try? container.decodeIfPresent([ProjectSummary].self, forKey: .projects)
-    }
 }
 
 public struct ProjectMutationResponse: Decodable, Equatable, Sendable {
     let ok: Bool?
     public let project: ProjectSummary?
     public let error: String?
-
-    enum CodingKeys: String, CodingKey {
-        case ok
-        case project
-        case error
-    }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        ok = container.decodeLossyBoolIfPresent(forKey: .ok)
-        project = try? container.decodeIfPresent(ProjectSummary.self, forKey: .project)
-        error = container.decodeLossyStringIfPresent(forKey: .error)
-    }
 }
 
 public struct ProjectSummary: Decodable, Equatable, Hashable, Identifiable, Sendable {
@@ -254,19 +206,9 @@ public struct ProjectSummary: Decodable, Equatable, Hashable, Identifiable, Send
     public let color: String?
     let createdAt: Double?
 
+    /// Leaves `fallbackIdentity` out of decoding.
     enum CodingKeys: String, CodingKey {
-        case projectId
-        case name
-        case color
-        case createdAt
-    }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        projectId = container.decodeLossyStringIfPresent(forKey: .projectId)
-        name = container.decodeLossyStringIfPresent(forKey: .name)
-        color = container.decodeLossyStringIfPresent(forKey: .color)
-        createdAt = container.decodeLossyDoubleIfPresent(forKey: .createdAt)
+        case projectId, name, color, createdAt
     }
 }
 
@@ -387,7 +329,8 @@ public struct SessionAttention: Codable, Equatable, Hashable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        kind = container.decodeLossyStringIfPresent(forKey: .kind).map { Kind(rawValue: $0) ?? .other } ?? .other
+        kind = try container.decodeIfPresent(String.self, forKey: .kind).flatMap(Kind.init(rawValue:)) ?? .other
+        // `count` is a plain number in the session row schema.
         count = container.decodeLossyIntIfPresent(forKey: .count)
     }
 }
@@ -580,70 +523,62 @@ public struct SessionSummary: Codable, Equatable, Hashable, Identifiable, Sendab
         case parentSessionId, relationshipType, readOnly, canBranch, accessProvisional, canPin, canArchive, canDelete, canDuplicate, matchType, matchPreview, matchMessageIdx, attention
     }
 
-    /// Lossy field by field, like `SessionDetail` and `ProjectSummary` already
-    /// are (`AGENTS.md` hard rule 3).
-    ///
-    /// The synthesized `Decodable` this replaces failed the whole value on one
-    /// mistyped field, and `SessionsResponse` decoded the array as a unit — so a
-    /// single malformed row emptied the entire session list, with pull-to-refresh
-    /// unable to recover it. The rows come from three different sources (sidecar
-    /// JSON, the state.db overlay, `get_cli_sessions()`), and upstream coerces
-    /// these same fields with `_numeric_count` / `_safe_first` on its way out,
-    /// which is the server conceding the inputs are not uniform.
+    /// The fields `SessionRowSchema` types read strictly. `message_count` is a plain number, and the keys the loose row
+    /// schema does not declare (provider, catalog entry, token counts, pending state, worktree, relationship) stay lenient.
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        sessionId = container.decodeLossyStringIfPresent(forKey: .sessionId)
-        title = container.decodeLossyStringIfPresent(forKey: .title)
+        sessionId = try container.decodeIfPresent(String.self, forKey: .sessionId)
+        title = try container.decodeIfPresent(String.self, forKey: .title)
         searchTitle = nil
-        workspace = container.decodeLossyStringIfPresent(forKey: .workspace)
-        workspaceName = container.decodeLossyStringIfPresent(forKey: .workspaceName)
+        workspace = try container.decodeIfPresent(String.self, forKey: .workspace)
+        workspaceName = try container.decodeIfPresent(String.self, forKey: .workspaceName)
         // Older servers send only the workspace label. An explicit null hides the subtitle. The offline cache's
         // own JSON omits a nil label, so it never takes the fallback.
         placeLabel = container.contains(.placeLabel) || decoder.userInfo[.cachedSessionSummary] != nil
-            ? container.decodeLossyStringIfPresent(forKey: .placeLabel)
+            ? try container.decodeIfPresent(String.self, forKey: .placeLabel)
             : workspaceName
-        model = container.decodeLossyStringIfPresent(forKey: .model)
+        model = try container.decodeIfPresent(String.self, forKey: .model)
         modelProvider = container.decodeLossyStringIfPresent(forKey: .modelProvider)
         modelOptionID = container.decodeLossyStringIfPresent(forKey: .modelOptionID)
         messageCount = container.decodeLossyIntIfPresent(forKey: .messageCount)
-        createdAt = container.decodeLossyDoubleIfPresent(forKey: .createdAt)
-        updatedAt = container.decodeLossyDoubleIfPresent(forKey: .updatedAt)
-        lastMessageAt = container.decodeLossyDoubleIfPresent(forKey: .lastMessageAt)
-        sortTs = container.decodeLossyDoubleIfPresent(forKey: .sortTs)
-        pinned = container.decodeLossyBoolIfPresent(forKey: .pinned)
-        archived = container.decodeLossyBoolIfPresent(forKey: .archived)
-        sidebarGroup = container.decodeLossyStringIfPresent(forKey: .sidebarGroup)
-        projectId = container.decodeLossyStringIfPresent(forKey: .projectId)
-        projectName = container.decodeLossyStringIfPresent(forKey: .projectName)
-        profile = container.decodeLossyStringIfPresent(forKey: .profile)
+        createdAt = try container.decodeIfPresent(Double.self, forKey: .createdAt)
+        updatedAt = try container.decodeIfPresent(Double.self, forKey: .updatedAt)
+        lastMessageAt = try container.decodeIfPresent(Double.self, forKey: .lastMessageAt)
+        sortTs = try container.decodeIfPresent(Double.self, forKey: .sortTs)
+        pinned = try container.decodeIfPresent(Bool.self, forKey: .pinned)
+        archived = try container.decodeIfPresent(Bool.self, forKey: .archived)
+        sidebarGroup = try container.decodeIfPresent(String.self, forKey: .sidebarGroup)
+        projectId = try container.decodeIfPresent(String.self, forKey: .projectId)
+        projectName = try container.decodeIfPresent(String.self, forKey: .projectName)
+        profile = try container.decodeIfPresent(String.self, forKey: .profile)
         inputTokens = container.decodeLossyIntIfPresent(forKey: .inputTokens)
         outputTokens = container.decodeLossyIntIfPresent(forKey: .outputTokens)
         estimatedCost = container.decodeLossyDoubleIfPresent(forKey: .estimatedCost)
-        activeStreamId = container.decodeLossyStringIfPresent(forKey: .activeStreamId)
-        isStreaming = container.decodeLossyBoolIfPresent(forKey: .isStreaming)
-        isCliSession = container.decodeLossyBoolIfPresent(forKey: .isCliSession)
+        activeStreamId = try container.decodeIfPresent(String.self, forKey: .activeStreamId)
+        isStreaming = try container.decodeIfPresent(Bool.self, forKey: .isStreaming)
+        isCliSession = try container.decodeIfPresent(Bool.self, forKey: .isCliSession)
         userMessageCount = container.decodeLossyIntIfPresent(forKey: .userMessageCount)
         hasPendingUserMessage = container.decodeLossyBoolIfPresent(forKey: .hasPendingUserMessage)
         pendingStartedAt = container.decodeLossyDoubleIfPresent(forKey: .pendingStartedAt)
         worktreePath = container.decodeLossyStringIfPresent(forKey: .worktreePath)
-        sourceTag = container.decodeLossyStringIfPresent(forKey: .sourceTag)
-        rawSource = container.decodeLossyStringIfPresent(forKey: .rawSource)
-        sessionSource = container.decodeLossyStringIfPresent(forKey: .sessionSource)
-        sourceLabel = container.decodeLossyStringIfPresent(forKey: .sourceLabel)
-        sourceKind = SessionSourceKind(serverValue: container.decodeLossyStringIfPresent(forKey: .sourceKind))
-        parentSessionId = container.decodeLossyStringIfPresent(forKey: .parentSessionId)
+        sourceTag = try container.decodeIfPresent(String.self, forKey: .sourceTag)
+        rawSource = try container.decodeIfPresent(String.self, forKey: .rawSource)
+        sessionSource = try container.decodeIfPresent(String.self, forKey: .sessionSource)
+        sourceLabel = try container.decodeIfPresent(String.self, forKey: .sourceLabel)
+        sourceKind = SessionSourceKind(serverValue: try container.decodeIfPresent(String.self, forKey: .sourceKind))
+        parentSessionId = try container.decodeIfPresent(String.self, forKey: .parentSessionId)
         relationshipType = container.decodeLossyStringIfPresent(forKey: .relationshipType)
-        readOnly = container.decodeLossyBoolIfPresent(forKey: .readOnly)
-        canBranch = container.decodeLossyBoolIfPresent(forKey: .canBranch)
-        accessProvisional = container.decodeLossyBoolIfPresent(forKey: .accessProvisional)
-        canPin = container.decodeLossyBoolIfPresent(forKey: .canPin)
-        canArchive = container.decodeLossyBoolIfPresent(forKey: .canArchive)
-        canDelete = container.decodeLossyBoolIfPresent(forKey: .canDelete)
-        canDuplicate = container.decodeLossyBoolIfPresent(forKey: .canDuplicate)
-        matchType = container.decodeLossyStringIfPresent(forKey: .matchType)
-        matchPreview = container.decodeLossyStringIfPresent(forKey: .matchPreview)
-        matchMessageIdx = try? container.decodeIfPresent(Int.self, forKey: .matchMessageIdx)
-        attention = try? container.decodeIfPresent(SessionAttention.self, forKey: .attention)
+        readOnly = try container.decodeIfPresent(Bool.self, forKey: .readOnly)
+        canBranch = try container.decodeIfPresent(Bool.self, forKey: .canBranch)
+        accessProvisional = try container.decodeIfPresent(Bool.self, forKey: .accessProvisional)
+        canPin = try container.decodeIfPresent(Bool.self, forKey: .canPin)
+        canArchive = try container.decodeIfPresent(Bool.self, forKey: .canArchive)
+        canDelete = try container.decodeIfPresent(Bool.self, forKey: .canDelete)
+        canDuplicate = try container.decodeIfPresent(Bool.self, forKey: .canDuplicate)
+        matchType = try container.decodeIfPresent(String.self, forKey: .matchType)
+        matchPreview = try container.decodeIfPresent(String.self, forKey: .matchPreview)
+        matchMessageIdx = try container.decodeIfPresent(Int.self, forKey: .matchMessageIdx)
+        attention = try container.decodeIfPresent(SessionAttention.self, forKey: .attention)
     }
 
     /// Decodes a session array a row at a time, so one unreadable row costs that
