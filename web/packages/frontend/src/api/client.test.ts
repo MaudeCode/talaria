@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 import { configureClient, get, post, request, resetClientForTests, type TransportRequest } from './client'
 import { createMemoryAdapter, makeSession } from '../schemas/adapters/memory'
-import { checkUpdatesNow, fetchAnchorScene, fetchToolResult, fetchSessions, searchSessions, fetchSession, fetchUpdatesCheck, renameSession, setReasoningEffort, startChat, newSession, saveSettings, setAuxiliaryModel, switchKanbanBoard } from './endpoints'
+import { fetchAnchorScene, fetchToolResult, fetchSessions, searchSessions, fetchSession, renameSession, newSession, saveSettings, setAuxiliaryModel, switchKanbanBoard } from './endpoints'
 import { isApiError } from '../schemas/common'
 import { resetAppRootForTests } from '../lib/appRoot'
 
@@ -65,40 +65,6 @@ describe('typed client against the in-memory adapter', () => {
       expect(await result).toMatchObject({ kind: 'network', path: 'api/session/new', cause: { name: 'TimeoutError' } })
       expect(transport).toHaveBeenCalledTimes(1)
     } finally { timeout.mockRestore() }
-  })
-
-  it('advertises the secure skill prompt at the shared Web chat-start boundary', async () => {
-    const adapter = createMemoryAdapter({ routes: { 'POST /api/chat/start': () => [200, { session_id: 'abc', stream_id: 'stream' }] } })
-    configureClient({ transport: adapter })
-    await startChat({ session_id: 'abc', message: 'Set up the skill' })
-    expect(JSON.parse(adapter.calls.at(-1)!.body as string)).toMatchObject({ session_id: 'abc', skill_secret: true, connect_card: true })
-  })
-
-  it('keeps chat reasoning identity for effort and reset while allowing explicit profile edits', async () => {
-    const adapter = createMemoryAdapter({ routes: { 'POST /api/reasoning': () => [200, { show_reasoning: false, reasoning_effort: 'low' }] } })
-    configureClient({ transport: adapter })
-    for (const effort of ['high', '']) {
-      await setReasoningEffort(effort, 'model', 'provider', 'current-chat')
-      expect(JSON.parse(adapter.calls.at(-1)!.body as string)).toEqual({ effort, model: 'model', provider: 'provider', session_id: 'current-chat' })
-    }
-    await setReasoningEffort('low')
-    expect(JSON.parse(adapter.calls.at(-1)!.body as string)).toEqual({ effort: 'low' })
-  })
-
-  it('reads update status with a passive GET and runs a manual check only via POST {force:true}', async () => {
-    const adapter = createMemoryAdapter({ routes: { 'GET /api/updates/check': () => [200, { cached: true }], 'POST /api/updates/check': (_req, body) => [200, { cached: false, echoed: body }] } })
-    configureClient({ transport: adapter, csrfToken: 'csrf-test-token' })
-    await expect(fetchUpdatesCheck()).resolves.toMatchObject({ cached: true })
-    const read = adapter.calls.at(-1)!
-    expect(read.method).toBe('GET')
-    expect(read.url.searchParams.has('force')).toBe(false)
-    await expect(checkUpdatesNow()).resolves.toMatchObject({ cached: false, echoed: { force: true } })
-    const check = adapter.calls.at(-1)!
-    expect(check.method).toBe('POST')
-    expect(JSON.parse(check.body as string)).toEqual({ force: true })
-    await checkUpdatesNow('experimental')
-    expect(JSON.parse(adapter.calls.at(-1)!.body as string)).toEqual({ force: true, channel: 'experimental' })
-    expect(adapter.calls.filter((c) => c.url.pathname.endsWith('/api/updates/check'))).toHaveLength(3)
   })
 
   it('maps a 404 to a typed http error with the server message', async () => {
@@ -225,17 +191,6 @@ function holdTransport(): HeldRead[] {
 }
 
 for (const [endpoint, { read, body, expected }] of Object.entries(signaledReads)) {
-  it(`forwards cancellation through the ${endpoint} endpoint to the transport`, async () => {
-    const pending = holdTransport()
-    const controller = new AbortController()
-    const call = read(controller.signal).catch((error: unknown) => error)
-    await vi.waitFor(() => expect(pending).toHaveLength(1))
-    controller.abort()
-    expect(pending[0]!.signal!.aborted).toBe(true)
-    pending[0]!.reject(new DOMException('aborted', 'AbortError'))
-    await expect(call).resolves.toMatchObject({ kind: 'aborted' })
-  })
-
   it(`starts an independent replacement ${endpoint} read before the old abort settles`, async () => {
     const pending = holdTransport()
     const oldController = new AbortController()

@@ -4,12 +4,13 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import { ExtensionRoute } from './ExtensionRoute'
 import { configureClient, resetClientForTests } from '../../api/client'
 import { keys } from '../../api/queryKeys'
 import { EXTENSION_PROTOCOL_VERSION, type ExtensionManifest } from '../../schemas/extension'
+import { testQueryClient } from '../../test/fixtures'
 
 vi.mock('../../shell/AppShell', () => ({
   HubPage: ({ children }: { children: ReactNode }) => <>{children}</>,
@@ -45,7 +46,7 @@ async function connect(): Promise<{ frame: HTMLIFrameElement; nonces: string[] }
 }
 
 function renderRoute() {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const qc = testQueryClient()
   render(<QueryClientProvider client={qc}><ExtensionRoute extensionId="demo" /></QueryClientProvider>)
   return { refetch: () => act(() => qc.refetchQueries({ queryKey: keys.extensions.manifests })) }
 }

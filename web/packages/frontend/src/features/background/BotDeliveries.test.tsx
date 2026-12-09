@@ -2,12 +2,13 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, within } from '@testing-library/react'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider } from '@tanstack/react-query'
 import type { SessionBotDeliveries } from '@maudecode/talaria-web-contracts'
 
 vi.mock('../../api/endpoints', () => ({ fetchBotDeliveries: vi.fn() }))
 import * as api from '../../api/endpoints'
 import { BotDeliveriesCard, useBotDeliveries } from './BotDeliveries'
+import { testQueryClient } from '../../test/fixtures'
 
 const shared = JSON.parse(readFileSync(resolve(import.meta.dirname, '../../../../../../contracts/fixtures/bot-deliveries.json'), 'utf8')) as Record<'available' | 'unavailable' | 'not_bot_chat', SessionBotDeliveries>
 
@@ -17,7 +18,7 @@ function Chat() {
 }
 
 function renderChat() {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const qc = testQueryClient()
   render(<QueryClientProvider client={qc}><Chat /></QueryClientProvider>)
 }
 

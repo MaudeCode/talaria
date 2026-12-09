@@ -1,13 +1,14 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { act, renderHook, waitFor } from '@testing-library/react'
-import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
+import { QueryClientProvider, useQuery } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { teardownAll } from '../../stream/connection'
 import { keys } from '../../api/queryKeys'
 import { useResourceEffects, useResourceMutation, withEffects } from './useResourceMutation'
 import { ApiError } from '../../schemas/common'
+import { testQueryClient } from '../../test/fixtures'
 
 function deferred<T>() {
   let resolve!: (value: T) => void
@@ -16,7 +17,7 @@ function deferred<T>() {
   return { promise, resolve, reject }
 }
 function harness() {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+  const qc = testQueryClient()
   const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider>
   return { qc, wrapper }
 }

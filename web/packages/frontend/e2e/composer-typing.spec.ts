@@ -1,10 +1,9 @@
-import { createServer, type ServerResponse } from 'node:http'
-import { expect, MODELS_URL, modelsAnswer, test } from './fixtures'
+import { expect, MODELS_URL, modelsAnswer, sseFrame, test } from './fixtures'
 
 test.use({ serviceWorkers: 'block', video: 'on' })
 
 /** Draft, menu and clarification interactions use the actual build with synthetic server-owned state. */
-test('typing keeps the model picker and clarification answer usable', async ({ page }, testInfo) => {
+test('typing keeps the model picker and clarification answer usable', async ({ page, liveStream }, testInfo) => {
   const sid = 'composer-typing'
   const streamId = 'composer-typing-run'
   let pending = null as Record<string, unknown> | null
@@ -30,16 +29,7 @@ test('typing keeps the model picker and clarification answer usable', async ({ p
     pending = null
     await route.fulfill({ json: { ok: true } })
   })
-  const streams: ServerResponse[] = []
-  const server = createServer((_request, response) => {
-    response.writeHead(200, { 'Content-Type': 'text/event-stream', 'Access-Control-Allow-Origin': process.env.HERMES_E2E_BASE_URL!, 'Access-Control-Allow-Credentials': 'true' })
-    response.write(`id: ${streamId}:1\nevent: token\ndata: {"text":"Checking the draft."}\n\n`)
-    streams.push(response)
-  })
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
-  const address = server.address()
-  if (!address || typeof address === 'string') throw new Error('Missing fixture port')
-  await page.route('**/api/chat/stream?**', (route) => route.continue({ url: `http://127.0.0.1:${String(address.port)}${new URL(route.request().url()).search}` }))
+  const live = await liveStream(page, { open: () => `id: ${streamId}:1\nevent: token\ndata: {"text":"Checking the draft."}\n\n` })
   try {
     await page.goto(`/session/${sid}`)
     const input = page.locator('#msg')
@@ -57,7 +47,7 @@ test('typing keeps the model picker and clarification answer usable', async ({ p
     await expect.poll(() => selectedModel).toBe('alpine')
     await expect(input).toHaveValue('Draft kept')
     pending = { clarify_id: 'typing-prompt', question: 'Which environment?', steps: [{ qid: 'environment', question: 'Which environment?', choices: ['Staging', 'Test'], multi_select: false }] }
-    for (const stream of streams) stream.write(`id: ${streamId}:2\nevent: clarify\ndata: ${JSON.stringify(pending)}\n\n`)
+    live.send(sseFrame('clarify', pending, `${streamId}:2`))
     await expect(page.locator('#clarifyCard')).toBeVisible()
     await expect(input).toHaveValue('')
     await input.pressSequentially('Synthetic environment')
@@ -69,8 +59,5 @@ test('typing keeps the model picker and clarification answer usable', async ({ p
     await page.screenshot({ path: testInfo.outputPath('draft-restored.png') })
   } finally {
     await page.close()
-    for (const stream of streams) stream.end()
-    server.closeAllConnections()
-    await new Promise<void>((resolve) => server.close(() => { resolve() }))
   }
 })

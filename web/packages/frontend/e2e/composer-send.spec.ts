@@ -1,22 +1,12 @@
-import { createServer, type ServerResponse } from 'node:http'
 import { expect, test } from './fixtures'
 
 // Browser ownership: CSS motion, reduced motion, focusability, and the phone layout use real styles.
 test.use({ video: 'on', reducedMotion: 'no-preference' })
 test.describe('composer send motion (TAL-1796)', () => {
-  test('morphs Send into Stop, switches held modes, and fits the foldable viewports', async ({ page }, testInfo) => {
+  test('morphs Send into Stop, switches held modes, and fits the foldable viewports', async ({ page, liveStream }, testInfo) => {
     const sid = 'send-motion'
     const streamId = 'send-motion-run'
     let active = false
-    const streams: ServerResponse[] = []
-    const server = createServer((_request, response) => {
-      response.writeHead(200, { 'Content-Type': 'text/event-stream', 'Access-Control-Allow-Origin': process.env.HERMES_E2E_BASE_URL!, 'Access-Control-Allow-Credentials': 'true' })
-      response.write(`id: ${streamId}:1\nevent: token\ndata: {"text":"Checking the release."}\n\n`)
-      streams.push(response)
-    })
-    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
-    const address = server.address()
-    if (!address || typeof address === 'string') throw new Error('Missing fixture port')
     // This scenario owns Send motion. With Talk visible, an empty composer shows Talk instead of idle Send.
     await page.route('**/api/settings', async (route) => {
       if (route.request().method() !== 'GET') return route.fallback()
@@ -25,7 +15,7 @@ test.describe('composer send motion (TAL-1796)', () => {
     })
     await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: { session_id: sid, title: 'Release checks', messages: [{ role: 'user', id: 1, content: 'Check the release' }, { role: 'assistant', id: 2, content: 'Ready to check.' }], is_streaming: active, ...(active ? { active_stream_id: streamId } : {}) } } }))
     await page.route('**/api/chat/stream/status?**', (route) => route.fulfill({ json: { active, stream_id: streamId, replay_available: false } }))
-    await page.route('**/api/chat/stream?**', (route) => route.continue({ url: `http://127.0.0.1:${String(address.port)}${new URL(route.request().url()).search}` }))
+    const live = await liveStream(page, { open: () => `id: ${streamId}:1\nevent: token\ndata: {"text":"Checking the release."}\n\n` })
     await page.route('**/api/chat/start', (route) => { active = true; return route.fulfill({ json: { status: 'streaming', stream_id: streamId, turn_id: 'send-motion-turn' } }) })
     const shot = async (name: string) => {
       await page.evaluate(() => Promise.all(document.getAnimations().filter((animation) => animation.effect?.getTiming().iterations !== Infinity).map((animation) => animation.finished.catch(() => undefined))))
@@ -96,7 +86,7 @@ test.describe('composer send motion (TAL-1796)', () => {
       await expect(queue).toHaveCount(0)
       await page.emulateMedia({ reducedMotion: 'no-preference' })
       active = false
-      for (const stream of streams) stream.end(`id: ${streamId}:2\nevent: done\ndata: {}\n\n`)
+      live.end(`id: ${streamId}:2\nevent: done\ndata: {}\n\n`)
       await expect(page.getByRole('button', { name: 'Stop response' })).toHaveCount(0)
       await expect(page.getByRole('button', { name: 'Send message' })).toBeVisible()
       await expect(page.getByRole('button', { name: 'Send message' })).toBeEnabled()
@@ -105,9 +95,6 @@ test.describe('composer send motion (TAL-1796)', () => {
       await shot('finished')
     } finally {
       await page.close()
-      for (const stream of streams) stream.end()
-      server.closeAllConnections()
-      await new Promise<void>((resolve) => server.close(() => { resolve() }))
     }
   })
 })

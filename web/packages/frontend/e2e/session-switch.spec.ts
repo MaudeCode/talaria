@@ -1,6 +1,5 @@
-import { createServer, type ServerResponse } from 'node:http'
 import type { Page } from '@playwright/test'
-import { expect, hold, test } from './fixtures'
+import { expect, hold, sseFrame, test } from './fixtures'
 
 test.use({ serviceWorkers: 'block', video: 'on' })
 
@@ -34,17 +33,7 @@ async function settled(page: Page): Promise<void> {
 
 const yoloTab = '.composer-notices [data-notice="yolo"]'
 
-test('a message queued in one session never sends into the next', async ({ page }) => {
-  const streams = new Map<string, ServerResponse>()
-  const server = createServer((request, response) => {
-    const streamId = new URL(request.url ?? '/', 'http://fixture').searchParams.get('stream_id') ?? ''
-    response.writeHead(200, { 'Content-Type': 'text/event-stream', 'Access-Control-Allow-Origin': process.env.HERMES_E2E_BASE_URL!, 'Access-Control-Allow-Credentials': 'true' })
-    response.write(`id: ${streamId}:1\nevent: token\ndata: ${JSON.stringify({ text: 'Working.' })}\n\n`)
-    streams.set(streamId, response)
-  })
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
-  const address = server.address()
-  if (!address || typeof address === 'string') throw new Error('Missing fixture port')
+test('a message queued in one session never sends into the next', async ({ page, liveStream }) => {
   let bDone = false
   await page.route('**/api/session?**', (route) => {
     const sid = new URL(route.request().url()).searchParams.get('session_id') ?? ''
@@ -52,30 +41,26 @@ test('a message queued in one session never sends into the next', async ({ page 
     return route.fulfill({ json: { session: { session_id: sid, title: sid, messages: transcript(sid), ...(running ? { active_stream_id: `${sid}-run`, is_streaming: true } : {}) } } })
   })
   await page.route('**/api/chat/stream/status?**', (route) => route.fulfill({ json: { active: true, stream_id: new URL(route.request().url()).searchParams.get('stream_id'), replay_available: false } }))
-  await page.route('**/api/chat/stream?**', (route) => route.continue({ url: `http://127.0.0.1:${String(address.port)}${new URL(route.request().url()).search}` }))
+  const live = await liveStream(page, { open: (request) => sseFrame('token', { text: 'Working.' }, `${request.searchParams.get('stream_id') ?? ''}:1`) })
+  const run = (id: string) => (request: URL) => request.searchParams.get('stream_id') === id
   await page.route('**/api/session/draft', (route) => route.fulfill({ json: { ok: true } }))
   const starts: unknown[] = []
   await page.route('**/api/chat/start', async (route) => { starts.push(route.request().postDataJSON()); await route.fulfill({ json: { status: 'suppressed' } }) })
-  try {
-    await page.goto('/session/switch-queue-a')
-    await expect.poll(() => streams.has('switch-queue-a-run')).toBe(true)
-    await page.locator('#msg').fill('/queue Follow up in A')
-    await page.locator('#btnSend').click()
-    await expect(page.locator('[data-notice="queue"]')).toHaveText('1 queued')
+  await page.goto('/session/switch-queue-a')
+  await expect.poll(() => live.requests.some(run('switch-queue-a-run'))).toBe(true)
+  await page.locator('#msg').fill('/queue Follow up in A')
+  await page.locator('#btnSend').click()
+  await expect(page.locator('[data-notice="queue"]')).toHaveText('1 queued')
 
-    await enter(page, 'switch-queue-b')
-    await expect.poll(() => streams.has('switch-queue-b-run')).toBe(true)
-    // B's own turn settles: a queue carried over from A would drain into B now.
-    bDone = true
-    streams.get('switch-queue-b-run')!.write(`id: switch-queue-b-run:2\nevent: done\ndata: ${JSON.stringify({ session: { session_id: 'switch-queue-b', title: 'switch-queue-b', messages: transcript('switch-queue-b') }, terminal_state: 'completed' })}\n\n`)
-    await expect(page.locator('.live-turn')).toHaveCount(0)
-    await settled(page)
-    expect(starts).toEqual([])
-    await expect(page.locator('[data-notice="queue"]')).toHaveCount(0)
-  } finally {
-    for (const response of streams.values()) response.end()
-    await new Promise<void>((resolve) => server.close(() => { resolve() }))
-  }
+  await enter(page, 'switch-queue-b')
+  await expect.poll(() => live.requests.some(run('switch-queue-b-run'))).toBe(true)
+  // B's own turn settles: a queue carried over from A would drain into B now.
+  bDone = true
+  live.send(sseFrame('done', { session: { session_id: 'switch-queue-b', title: 'switch-queue-b', messages: transcript('switch-queue-b') }, terminal_state: 'completed' }, 'switch-queue-b-run:2'), run('switch-queue-b-run'))
+  await expect(page.locator('.live-turn')).toHaveCount(0)
+  await settled(page)
+  expect(starts).toEqual([])
+  await expect(page.locator('[data-notice="queue"]')).toHaveCount(0)
 })
 
 test("a session's YOLO state is its own, however late the previous session's answer arrives", async ({ page }) => {
@@ -158,25 +143,16 @@ test('leaving a session mid-compression stops it: the next session stays unlocke
 
 
 test.describe('viewed-session cache', () => {
-  test('cached entry and tab focus avoid reloads while reconnect resyncs once', async ({ page }, testInfo) => {
-    const feeds: { sid: string; response: ServerResponse; knownCount: string | null }[] = []
+  test('cached entry and tab focus avoid reloads while reconnect resyncs once', async ({ page, liveStream }, testInfo) => {
     const detailCalls: string[] = []
-    const server = createServer((request, response) => {
-      const url = new URL(request.url ?? '/', 'http://fixture')
-      response.writeHead(200, { 'Content-Type': 'text/event-stream', 'Access-Control-Allow-Origin': process.env.HERMES_E2E_BASE_URL!, 'Access-Control-Allow-Credentials': 'true' })
-      response.write('retry: 50\n\n: connected\n\n')
-      feeds.push({ sid: url.searchParams.get('session_id') ?? '', response, knownCount: url.searchParams.get('known_count') })
-    })
-    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
-    const address = server.address()
-    if (!address || typeof address === 'string') throw new Error('Missing fixture port')
     await page.route('**/api/session?**', (route) => {
       const sid = new URL(route.request().url()).searchParams.get('session_id') ?? ''
       detailCalls.push(sid)
       return route.fulfill({ json: { session: { session_id: sid, title: 'Cached conversation', message_count: 2, messages: transcript(sid) } } })
     })
-    await page.route('**/api/session/stream?**', (route) => route.continue({ url: `http://127.0.0.1:${address.port}/${new URL(route.request().url()).search}` }))
-    const initial = (feed: typeof feeds[number]) => feed.response.write(`event: initial\ndata: ${JSON.stringify({ session_id: feed.sid })}\n\n`)
+    const live = await liveStream(page, { urls: ['**/api/session/stream?**'], open: () => 'retry: 50\n\n: connected\n\n' })
+    const feeds = live.requests
+    const initial = (feed: URL) => live.send(sseFrame('initial', { session_id: feed.searchParams.get('session_id') ?? '' }), (request) => request === feed)
     try {
       // The cached detail goes stale on the page's clock.
       await page.clock.install()
@@ -196,14 +172,14 @@ test.describe('viewed-session cache', () => {
       await page.screenshot({ path })
       await testInfo.attach('Cached entry', { path, contentType: 'image/png' })
       expect(detailCalls.filter((sid) => sid === 'cache-a')).toHaveLength(beforeReturn)
-      expect(feeds[2]!.knownCount).toBe('2')
+      expect(feeds[2]!.searchParams.get('known_count')).toBe('2')
       // Make the detail stale, then exercise the browser event TanStack uses for window focus; it listens on window, so
       // the event bubbles there as a real one does.
       await page.clock.runFor(5_100)
       await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange', { bubbles: true })))
       await settled(page)
       expect(detailCalls.filter((sid) => sid === 'cache-a')).toHaveLength(beforeReturn)
-      feeds[2]!.response.end()
+      live.end(undefined, (request) => request === feeds[2])
       await expect.poll(() => feeds.length).toBe(4)
       initial(feeds[3]!)
       await expect.poll(() => detailCalls.filter((sid) => sid === 'cache-a').length).toBe(beforeReturn + 1)
@@ -213,8 +189,6 @@ test.describe('viewed-session cache', () => {
       await testInfo.attach('Reconnected', { path: reconnected, contentType: 'image/png' })
     } finally {
       await page.close()
-      for (const { response } of feeds) response.end()
-      await new Promise<void>((resolve) => server.close(() => resolve()))
     }
   })
 })

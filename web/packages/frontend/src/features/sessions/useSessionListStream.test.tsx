@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, renderHook } from '@testing-library/react'
-import { QueryClient, QueryClientProvider, QueryObserver } from '@tanstack/react-query'
+import { QueryClientProvider, QueryObserver } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import { keys } from '../../api/queryKeys'
 import { invalidateSessionQueries } from '../../api/sessionQueries'
 import { teardownAll } from '../../stream/connection'
 import { useSessionListStream } from './useSessionListStream'
+import { testQueryClient } from '../../test/fixtures'
 
 let sources: { url: string; readyState: number; close: () => void; emit: (name: string, data: unknown) => void }[] = []
 
@@ -24,7 +25,7 @@ afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstub
 
 /** The stream opens once this browser's push endpoint is read. */
 async function mountWithCache() {
-  const qc = new QueryClient()
+  const qc = testQueryClient()
   const list = keys.sessions.list({})
   for (const key of [list, keys.sessions.detail('a'), keys.sessions.detail('b'), keys.sessions.status('a'), keys.background('b'), keys.decisionReviews]) qc.setQueryData(key, {})
   const { unmount } = renderHook(() => { useSessionListStream() }, { wrapper: ({ children }: { children: ReactNode }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider> })
@@ -194,7 +195,7 @@ describe('useSessionListStream completion notifications (TAL-2157)', () => {
 
   async function finish(visibility: DocumentVisibilityState, enabled = true, sent: object = completion) {
     vi.spyOn(document, 'visibilityState', 'get').mockReturnValue(visibility)
-    const qc = new QueryClient()
+    const qc = testQueryClient()
     qc.setQueryData(keys.settings, { notifications_enabled: enabled, sound_enabled: false })
     renderHook(() => { useSessionListStream() }, { wrapper: ({ children }: { children: ReactNode }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider> })
     await act(async () => {

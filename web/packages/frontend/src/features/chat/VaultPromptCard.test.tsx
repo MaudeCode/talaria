@@ -3,7 +3,7 @@ import { resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider } from '@tanstack/react-query'
 import type { ClarifyPending } from '@maudecode/talaria-web-contracts'
 import type { LiveTurn } from '../../stream/reducer'
 
@@ -17,6 +17,7 @@ import * as api from '../../api/endpoints'
 import { ApiError } from '../../schemas/common'
 import { useClarify } from './useClarify'
 import { VaultPromptCard, useVaultPrompt } from './VaultPromptCard'
+import { testQueryClient } from '../../test/fixtures'
 
 const streaming = { status: 'streaming', clarify: null } as unknown as LiveTurn
 
@@ -35,7 +36,7 @@ function Prompts() {
 const renderHead = (pending: ClarifyPending) => {
   head = pending
   vi.useFakeTimers({ now: 1800000000 * 1000, shouldAdvanceTime: true })
-  return render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><Prompts /></QueryClientProvider>)
+  return render(<QueryClientProvider client={testQueryClient()}><Prompts /></QueryClientProvider>)
 }
 
 afterEach(() => { vi.useRealTimers() })

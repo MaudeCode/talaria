@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import type { ReactElement } from 'react'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { type QueryClient, QueryClientProvider } from '@tanstack/react-query'
 
 const titleTask = { task: 'title_generation', label: 'Title generation', description: 'session titles', provider: 'auto', model: '', is_auto: true, value_label: 'Claude Sonnet 4.6', provider_label: 'Anthropic', selected_option_id: null, in_catalog: true, inherit_from: null, reasoning_effort: '', reasoning: { saved: null, effective: '', inherited: true, default_source: 'provider', options: ['low', 'medium', 'high'], unavailable: null } }
 // Every other endpoint stays pending, so a page's other lists sit in their loading state.
@@ -53,13 +53,14 @@ import { ToolsSection } from './ToolsSection'
 import { ChatPageSchema } from '../../schemas/url'
 import type { SettingsPage } from './settingsIndex'
 import { renderRouted } from '../../test/router'
+import { testQueryClient } from '../../test/fixtures'
 
 const withProviders = (ui: ReactElement, canManage: boolean, qc: QueryClient) => {
   const bootstrap = { ...DEFAULT_BOOTSTRAP, auth: { ...DEFAULT_BOOTSTRAP.auth, can_manage_server: canManage } }
   return <QueryClientProvider client={qc}><BootstrapContext.Provider value={bootstrap}>{ui}</BootstrapContext.Provider></QueryClientProvider>
 }
 // Providers' and Chat's pages link and navigate (TAL-2135, TAL-2136, TAL-2138), so every page renders under a router.
-const renderSection = (ui: ReactElement, canManage = true, qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })) => renderRouted(withProviders(ui, canManage, qc))
+const renderSection = (ui: ReactElement, canManage = true, qc = testQueryClient()) => renderRouted(withProviders(ui, canManage, qc))
 /** Every Settings page, with the pages under Providers (TAL-2136) and Chat (TAL-2138). */
 const PAGES: { section: SettingsSectionId; page?: SettingsPage; id: string }[] = SettingsSectionSchema.options.flatMap((section) => [
   { section, id: section },
@@ -103,7 +104,7 @@ it('edits every retired Preferences, Conversation, System and Models & Providers
   Object.assign(settings, { provider_quota_thresholds: {}, hidden_tabs: [], trusted_link_hosts: [], group_discussion_max_rounds: 3, group_discussion_max_messages: 10, auth_enabled: false })
   const found: Record<string, string[]> = {}
   for (const page of PAGES) {
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const qc = testQueryClient()
     qc.setQueryData(keys.settings, settings)
     reads.clear()
     const view = await renderPage(page, qc)
@@ -149,7 +150,7 @@ const GROUPS: Record<string, [string, string][]> = {
 it('puts each Chat and Navigation row in the group where it applies, each once with its own labelled control (TAL-2075, TAL-2138)', async () => {
   const settings = { hidden_tabs: ['kanban'], compression_prepare_ahead: true, group_discussion_max_rounds: 3, group_discussion_max_messages: 10 }
   for (const page of PAGES.filter((p) => p.id in GROUPS)) {
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const qc = testQueryClient()
     qc.setQueryData(keys.settings, settings)
     const view = await renderPage(page, qc)
     await waitFor(() => expect(view.container.querySelector(`[data-section="${page.section}"]`)).not.toBeNull())
@@ -161,7 +162,7 @@ it('puts each Chat and Navigation row in the group where it applies, each once w
 })
 
 it('keeps Chat to the composer drawing and at most 14 rows, with links that count their sub-pages\' rows (TAL-2138)', async () => {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const qc = testQueryClient()
   qc.setQueryData(keys.settings, { compression_prepare_ahead: null, group_discussion_max_rounds: 3, group_discussion_max_messages: 10 })
   const view = await renderPage({ section: 'chat' }, qc)
   const page = await waitFor(() => view.container.querySelector<HTMLElement>('[data-section="chat"]')!)

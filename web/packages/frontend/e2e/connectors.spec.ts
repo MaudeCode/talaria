@@ -1,8 +1,7 @@
 import { readFileSync } from 'node:fs'
-import { createServer, type ServerResponse } from 'node:http'
 import { resolve } from 'node:path'
 import type { ConnectorOperationView, ConnectorsPage, ConnectorToolsView } from '@maudecode/talaria-web-contracts'
-import { expect, expectPromptReachable, settle, test } from './fixtures'
+import { expect, expectPromptReachable, settle, sseFrame, test } from './fixtures'
 
 // Service-worker requests bypass page routing; these fixtures own every response.
 test.use({ serviceWorkers: 'block' })
@@ -131,7 +130,7 @@ test('the Connectors tab follows the server flag (TAL-818)', async ({ page }) =>
 })
 
 {
-  test('a chat connect card shows the apps and continues (TAL-818)', async ({ page }, testInfo) => {
+  test('a chat connect card shows the apps and continues (TAL-818)', async ({ page, liveStream }, testInfo) => {
     const shot = testInfo.project.name
     const sid = 'connect-card'
     await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: {
@@ -145,40 +144,26 @@ test('the Connectors tab follows the server flag (TAL-818)', async ({ page }) =>
       if (route.request().method() === 'POST') { moves.push(route.request().postDataJSON()); settled = true }
       await route.fulfill({ json: { ...shared.connect_card, settled } })
     })
-    const streams: ServerResponse[] = []
     let seq = 0
-    const send = (event: string, data: unknown) => { seq += 1; for (const r of streams) r.write(`id: connect-run:${String(seq)}\nevent: ${event}\ndata: ${JSON.stringify(data)}\n\n`) }
-    const server = createServer((_request, response) => {
-      response.writeHead(200, { 'Content-Type': 'text/event-stream', 'Access-Control-Allow-Origin': process.env.HERMES_E2E_BASE_URL!, 'Access-Control-Allow-Credentials': 'true' })
-      response.write(`id: connect-run:${String(++seq)}\nevent: token\ndata: ${JSON.stringify({ text: 'Gmail needs a connection first.' })}\n\n`)
-      streams.push(response)
-    })
-    await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
-    const address = server.address()
-    if (!address || typeof address === 'string') throw new Error('Missing fixture port')
-    await page.route('**/api/chat/stream?**', (route) => route.continue({ url: `http://127.0.0.1:${String(address.port)}${new URL(route.request().url()).search}` }))
-    try {
-      await page.goto(`/session/${sid}`)
-      await expect.poll(() => streams.length).toBeGreaterThan(0)
-      const pageWidth = () => page.evaluate(() => document.documentElement.scrollWidth)
-      const before = await pageWidth()
-      send('connect_card', shared.connect_card)
-      const card = page.getByRole('region', { name: 'Connect apps' })
-      await expect(card.getByRole('link', { name: 'Authorize' })).toHaveAttribute('href', 'https://vendor.example.test/authorize/conn-2')
-      await expect(card.locator('[data-connect-target="linear"]')).toContainText('Starting')
-      // The card widens nothing (the chat page's own right-panel handle may already overhang by a few pixels).
-      expect(await pageWidth()).toBe(before)
-      await page.screenshot({ path: testInfo.outputPath(`connect-card-${shot}.png`) })
-      await page.setViewportSize({ width: 594, height: 368 })
-      await expectPromptReachable(page, card, [card.getByText('Connect apps'), card.getByRole('link', { name: 'Authorize' }), card.getByRole('button', { name: 'Continue' })])
-      await page.screenshot({ path: testInfo.outputPath(`connect-card-short-${shot}.png`) })
-      await card.getByRole('button', { name: 'Continue' }).click()
-      await expect(card).toHaveCount(0)
-      await expect.poll(() => moves).toEqual([{ action: 'continue' }])
-    } finally {
-      for (const response of streams) response.end()
-      await new Promise<void>((done) => server.close(() => { done() }))
-    }
+    const live = await liveStream(page, { open: () => sseFrame('token', { text: 'Gmail needs a connection first.' }, `connect-run:${String(++seq)}`) })
+    const send = (event: string, data: unknown) => { seq += 1; live.send(sseFrame(event, data, `connect-run:${String(seq)}`)) }
+    await page.goto(`/session/${sid}`)
+    await expect.poll(() => live.requests.length).toBeGreaterThan(0)
+    const pageWidth = () => page.evaluate(() => document.documentElement.scrollWidth)
+    const before = await pageWidth()
+    send('connect_card', shared.connect_card)
+    const card = page.getByRole('region', { name: 'Connect apps' })
+    await expect(card.getByRole('link', { name: 'Authorize' })).toHaveAttribute('href', 'https://vendor.example.test/authorize/conn-2')
+    await expect(card.locator('[data-connect-target="linear"]')).toContainText('Starting')
+    // The card widens nothing (the chat page's own right-panel handle may already overhang by a few pixels).
+    expect(await pageWidth()).toBe(before)
+    await page.screenshot({ path: testInfo.outputPath(`connect-card-${shot}.png`) })
+    await page.setViewportSize({ width: 594, height: 368 })
+    await expectPromptReachable(page, card, [card.getByText('Connect apps'), card.getByRole('link', { name: 'Authorize' }), card.getByRole('button', { name: 'Continue' })])
+    await page.screenshot({ path: testInfo.outputPath(`connect-card-short-${shot}.png`) })
+    await card.getByRole('button', { name: 'Continue' }).click()
+    await expect(card).toHaveCount(0)
+    await expect.poll(() => moves).toEqual([{ action: 'continue' }])
   })
 }
 

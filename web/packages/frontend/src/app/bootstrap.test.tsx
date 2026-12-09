@@ -1,5 +1,5 @@
 import { renderHook, waitFor } from '@testing-library/react'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { type QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { keys } from '../api/queryKeys'
@@ -8,6 +8,7 @@ import { DEFAULT_BOOTSTRAP } from '../schemas/adapters/memory'
 import type { Bootstrap } from '@maudecode/talaria-web-contracts'
 import { seedShellQueries } from './bootstrap'
 import { useProfilesQuery, useProjectsQuery, useSettingsQuery, useWorkspacesQuery } from './queries'
+import { testQueryClient } from '../test/fixtures'
 
 vi.mock('../api/endpoints', () => ({ fetchSettings: vi.fn(), fetchProfiles: vi.fn(), fetchWorkspaces: vi.fn(), fetchProjects: vi.fn() }))
 
@@ -34,7 +35,7 @@ beforeEach(() => {
 
 describe('seedShellQueries', () => {
   it('seeds the four shell queries so their hooks mount fresh without a read', () => {
-    const qc = new QueryClient()
+    const qc = testQueryClient()
     seedShellQueries(qc, { state: 'ready', data: withShell, requestedAt: Date.now() })
     const result = mount(qc)
     expect(result.current.settings.data).toMatchObject({ bot_name: 'Seeded bot' })
@@ -46,7 +47,7 @@ describe('seedShellQueries', () => {
   })
 
   it('keeps a query the client read after the bootstrap request left', () => {
-    const qc = new QueryClient()
+    const qc = testQueryClient()
     // Long before this test's own writes, so the projects read above counts as newer.
     const requestedAt = 1_000_000_000_000
     qc.setQueryData(keys.projects, { projects: [], active_profile: 'newer', all_profiles: false, other_profile_count: 0 })
@@ -57,7 +58,7 @@ describe('seedShellQueries', () => {
   })
 
   it('leaves the queries to their own reads without a shell', async () => {
-    const qc = new QueryClient()
+    const qc = testQueryClient()
     seedShellQueries(qc, { state: 'ready', data: DEFAULT_BOOTSTRAP, requestedAt: Date.now() })
     seedShellQueries(qc, { state: 'error', error: new Error('offline') })
     const result = mount(qc)

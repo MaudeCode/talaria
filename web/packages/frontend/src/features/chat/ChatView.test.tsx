@@ -1,10 +1,10 @@
 import type { FunctionComponent, MemoExoticComponent, NamedExoticComponent } from 'react'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { VisibleMessage } from './useTranscript'
 import { keys } from '../../api/queryKeys'
-import { sessionFixture } from '../../test/fixtures'
+import { sessionFixture, testQueryClient } from '../../test/fixtures'
 import { dispatch, resetStreamStoreForTests } from '../../stream/store'
 import { resetConnectionsForTests } from '../../stream/connection'
 import { ApiError } from '../../schemas/common'
@@ -75,7 +75,7 @@ function chat(streaming = true) {
     { id: 1, role: 'user', content: 'Persisted question' },
     { id: 2, role: 'assistant', content: 'Persisted answer' },
   ] })
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
+  const qc = testQueryClient({ staleTime: Infinity })
   vi.mocked(api.fetchSession).mockResolvedValue({ session })
   qc.setQueryData(keys.sessions.detail(session.session_id), { session })
   if (streaming) dispatch({ type: 'start', sessionId: session.session_id, streamId: 'live-run', turnId: null, userMessageId: null, userText: 'Next question', now: Date.now() })
@@ -85,7 +85,7 @@ function chat(streaming = true) {
 
 it.each([{ cached: true, reduced: false }, { cached: false, reduced: false }, { cached: true, reduced: true }])('settles only switched transcripts, cached=$cached reduced=$reduced', async ({ cached, reduced }) => {
   const motion = stubAnimate({ reduced })
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
+  const qc = testQueryClient({ staleTime: Infinity })
   const make = (id: string) => sessionFixture({ session_id: id, title: id, messages: Array.from({ length: 6 }, (_, i) => ({ id: i, role: 'user' as const, content: `${id} message ${i}` })) })
   qc.setQueryData(keys.sessions.detail('first'), { session: make('first') })
   qc.setQueryData(keys.sessions.detail('third'), { session: make('third') })
@@ -127,7 +127,7 @@ it.each([{ cached: true, reduced: false }, { cached: false, reduced: false }, { 
 })
 
 it.each(['safe', 'ignore_config'])('clears draft references and hides selection when switching to %s', async (mode) => {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const qc = testQueryClient()
   render(<QueryClientProvider client={qc}><ChatView sessionId={null} /></QueryClientProvider>)
   await screen.findByRole('button', { name: 'Reference selector' })
   act(() => { references.mock.lastCall![0].onChange([{ session_id: 'earlier', tip_session_id: 'earlier', profile: 'default', title: 'Earlier chat' }]) })
@@ -141,7 +141,7 @@ it('starts a project quick-create on the project defaults and sends only the use
   search.mockReturnValue({ project: 'p1' })
   projects.mockReturnValue({ data: { projects: [{ project_id: 'p1', name: 'Proj', workspaces: ['/w/beta'], default_workspace: '/w/beta', model: 'gemini-2.5-flash', model_provider: 'gemini', model_option_id: '@gemini:gemini-2.5-flash' }] } })
   vi.mocked(api.newSession).mockImplementation(() => Promise.resolve({ session: sessionFixture({ session_id: 'created' }) }))
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const qc = testQueryClient()
   render(<QueryClientProvider client={qc}><ChatView sessionId={null} /></QueryClientProvider>)
   await waitFor(() => expect(composer).toHaveBeenCalled())
   expect(composer.mock.lastCall![0].pendingChoices).toMatchObject({ workspace: '/w/beta', model: '@gemini:gemini-2.5-flash', model_provider: 'gemini' })
@@ -208,7 +208,7 @@ it('re-renders no settled row when a notices frame updates the cached session (T
 it('locks sending and shows the server restart state on a gateway-owned session', async () => {
   const owner = { state: 'attached' as const, reason: null, restarting: true, can_submit: false, can_interrupt: true, can_attach: false, revision: 1, execution_generation: 1, admissions: [], queued_input_count: 0 }
   const session = sessionFixture({ session_id: 'owner-chat', read_only: true, owner_attachment: owner })
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
+  const qc = testQueryClient({ staleTime: Infinity })
   vi.mocked(api.fetchSession).mockResolvedValue({ session })
   qc.setQueryData(keys.sessions.detail(session.session_id), { session })
   render(<QueryClientProvider client={qc}><ChatView sessionId={session.session_id} /></QueryClientProvider>)
@@ -246,7 +246,7 @@ it('reads and writes reasoning per chat, and a late answer never reaches the nex
   vi.mocked(api.fetchSession).mockImplementation(((sid: string) => Promise.resolve({ session: chats[sid] })) as never)
   let answer!: (status: object) => void
   vi.mocked(api.setReasoningEffort).mockReturnValue(new Promise((resolve) => { answer = resolve }) as never)
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
+  const qc = testQueryClient({ staleTime: Infinity })
   for (const session of Object.values(chats)) qc.setQueryData(keys.sessions.detail(session.session_id), { session })
   try {
     const view = render(<QueryClientProvider client={qc}><ChatView sessionId="chat-a" /></QueryClientProvider>)
@@ -271,7 +271,7 @@ it('reads and writes reasoning per chat, and a late answer never reaches the nex
 
 it('shows a chat not created yet the profile default, under the key Settings writes (TAL-2078)', async () => {
   vi.mocked(api.fetchReasoning).mockResolvedValue({ reasoning_effort: 'high', effort_options: ['low', 'high'], supports_reasoning_effort: true })
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const qc = testQueryClient()
   try {
     render(<QueryClientProvider client={qc}><ChatView sessionId={null} /></QueryClientProvider>)
     await waitFor(() => expect(lastComposer().reasoning).toBe('high'))
@@ -287,7 +287,7 @@ it('reads a chat not created yet for the model it will start on, and follows a m
   search.mockReturnValue({ project: 'p1' })
   projects.mockReturnValue({ data: { projects: [{ project_id: 'p1', name: 'Proj', workspaces: [], model: 'gemini-2.5-flash', model_provider: 'gemini', model_option_id: '@gemini:gemini-2.5-flash' }] } })
   vi.mocked(api.fetchReasoning).mockImplementation((_sid, model) => Promise.resolve(model === '@openai:gpt-6' ? { reasoning_effort: 'low', effort_options: ['low', 'xhigh'] } : { reasoning_effort: 'medium', effort_options: ['minimal', 'medium'] }))
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const qc = testQueryClient()
   try {
     render(<QueryClientProvider client={qc}><ChatView sessionId={null} /></QueryClientProvider>)
     await waitFor(() => expect(composer.mock.lastCall![0].reasoningLevels).toEqual(['minimal', 'medium']))
@@ -305,7 +305,7 @@ describe('an owner chat\'s reasoning level (TAL-1319)', () => {
   const control = { reasoning_effort: 'high', supported_efforts: ['low', 'medium', 'high'], effort_options: ['low', 'medium', 'high'], supports_reasoning_effort: true, supports_thinking_toggle: true, actions: ['set' as const, 'reset' as const], deferred: null }
   const open = (attachment: object) => {
     const session = sessionFixture({ session_id: 'owner-chat', read_only: true, owner_attachment: attachment as never, messages: [{ id: 1, role: 'assistant', content: 'Owner answer' }] })
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
+    const qc = testQueryClient({ staleTime: Infinity })
     vi.mocked(api.fetchSession).mockResolvedValue({ session })
     qc.setQueryData(keys.sessions.detail(session.session_id), { session })
     render(<QueryClientProvider client={qc}><ChatView sessionId="owner-chat" /></QueryClientProvider>)
@@ -418,7 +418,7 @@ it('/model shows the server\'s parsed result at once and rolls a refused write b
 })
 
 it('/model on an unsaved chat asks about the chosen model and shows the answer (TAL-1814)', async () => {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const qc = testQueryClient()
   render(<QueryClientProvider client={qc}><ChatView sessionId={null} /></QueryClientProvider>)
   await waitFor(() => expect(composer).toHaveBeenCalled())
   act(() => { lastComposer().onModelChange('chosen-model', 'first-provider') })
@@ -500,7 +500,7 @@ it('brings a refused owner-input discard back with the error, its count with it 
   const owner = { state: 'attached' as const, reason: null, restarting: false, can_submit: true, can_interrupt: true, can_attach: false, revision: 1, execution_generation: 1,
     admissions: [{ admission_id: 'a1', text: 'first', status: 'unknown', actions: ['retry', 'discard'], execution_generation: 1 }, { admission_id: 'a2', text: 'second', status: 'queued', actions: ['cancel'], execution_generation: 1 }], queued_input_count: 5 }
   const session = sessionFixture({ session_id: 'owner-chat', owner_attachment: owner as never })
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
+  const qc = testQueryClient({ staleTime: Infinity })
   vi.mocked(api.fetchSession).mockResolvedValue({ session })
   qc.setQueryData(keys.sessions.detail(session.session_id), { session })
   let refuse!: (error: unknown) => void
@@ -589,7 +589,7 @@ it('reports a running turn in the open chat as watched, and clears it when the t
 
 it.each([['fallback-model', 'fallback-model'], [null, 'configured-model']])('names the answering model in the header meta when served_model is %s (TAL-978)', async (served, shown) => {
   const session = sessionFixture({ session_id: 'served-chat', model: 'configured-model', served_model: served, message_count: 2, messages: [] })
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
+  const qc = testQueryClient({ staleTime: Infinity })
   vi.mocked(api.fetchSession).mockResolvedValue({ session })
   qc.setQueryData(keys.sessions.detail(session.session_id), { session })
   const { container } = render(<QueryClientProvider client={qc}><ChatView sessionId={session.session_id} /></QueryClientProvider>)
@@ -599,7 +599,7 @@ it.each([['fallback-model', 'fallback-model'], [null, 'configured-model']])('nam
 
 it.each([[true, 1], [false, 0]] as const)('shows the Screen button in the header only while the server offers a screen (TAL-2380): available=%s', (available, count) => {
   const session = sessionFixture({ session_id: 'screen-chat', screen: { available, state: available ? 'running' : 'unsupported', control: 'agent', install_command: null } })
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
+  const qc = testQueryClient({ staleTime: Infinity })
   vi.mocked(api.fetchSession).mockResolvedValue({ session })
   qc.setQueryData(keys.sessions.detail(session.session_id), { session })
   render(<QueryClientProvider client={qc}><ChatView sessionId={session.session_id} /></QueryClientProvider>)

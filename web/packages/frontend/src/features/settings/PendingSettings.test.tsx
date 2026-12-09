@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent, { type UserEvent } from '@testing-library/user-event'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { SidebarSection } from './SidebarSection'
 import { ChatSection, ChatSubPage } from './ChatSection'
@@ -11,7 +11,7 @@ import { GroupDiscussionsGroup } from './SystemSection'
 import { BootstrapContext } from '../../app/bootstrap'
 import { DEFAULT_BOOTSTRAP } from '../../schemas/adapters/memory'
 import { keys } from '../../api/queryKeys'
-import { deferred } from '../../test/fixtures'
+import { deferred, testQueryClient } from '../../test/fixtures'
 import { renderRouted } from '../../test/router'
 import * as api from '../../api/endpoints'
 import { showToast } from '../toast/toast'
@@ -34,7 +34,7 @@ beforeEach(() => {
 async function setup() {
   // Browser notifications stay enabled only where the browser has notifications (TAL-2146).
   vi.stubGlobal('Notification', { permission: 'granted', requestPermission: vi.fn() })
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const qc = testQueryClient()
   qc.setQueryData(keys.settings, initial)
   // TAL-2138: Chat's rarely changed rows sit on its sub-pages. TAL-2160: the profile's limits on Models, Group discussion limits on System.
   await renderRouted(<QueryClientProvider client={qc}><BootstrapContext.Provider value={DEFAULT_BOOTSTRAP}><SidebarSection /><ChatSection /><ChatSubPage page="workspace-panel" /><ChatSubPage page="advanced" /><NotificationsSection /><PrivacySettings /><LimitsGroup /><GroupDiscussionsGroup /></BootstrapContext.Provider></QueryClientProvider>)
@@ -185,7 +185,7 @@ it('lets only an owner change the insights sync, and only while a sidecar runs (
   act(() => qc.setQueryData(keys.settings, { ...initial, sync_to_insights_available: false }))
   await waitFor(() => expect(sync()).toHaveAttribute('aria-disabled', 'true'))
   cleanup()
-  const guest = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const guest = testQueryClient()
   guest.setQueryData(keys.settings, { ...initial, sync_to_insights_available: true })
   await renderRouted(<QueryClientProvider client={guest}><BootstrapContext.Provider value={{ ...DEFAULT_BOOTSTRAP, auth: { ...DEFAULT_BOOTSTRAP.auth, can_manage_server: false } }}><PrivacySettings /></BootstrapContext.Provider></QueryClientProvider>)
   expect(sync()).toHaveAttribute('aria-disabled', 'true')

@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider } from '@tanstack/react-query'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SessionHandoff } from '@maudecode/talaria-web-contracts'
 
@@ -11,12 +11,13 @@ vi.mock('../toast/errorToast', () => ({ showErrorToast: vi.fn() }))
 import * as api from '../../api/endpoints'
 import { showErrorToast } from '../toast/errorToast'
 import { HandoffDialog } from './HandoffDialog'
+import { testQueryClient } from '../../test/fixtures'
 
 /** The views the server ships (contracts/fixtures/native-handoff.json). */
 const views = JSON.parse(readFileSync(resolve(import.meta.dirname, '../../../../../../contracts/fixtures/native-handoff.json'), 'utf8')) as Record<string, SessionHandoff>
 const sid = views.read!.session_id
 
-const open = () => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+const open = () => render(<QueryClientProvider client={testQueryClient()}>
   <HandoffDialog sessionId={sid} onClose={vi.fn()} />
 </QueryClientProvider>)
 

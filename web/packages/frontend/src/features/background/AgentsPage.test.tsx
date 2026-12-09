@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, render, screen } from '@testing-library/react'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { type QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import type { ReactNode } from 'react'
@@ -11,6 +11,7 @@ vi.mock('@tanstack/react-router', () => ({ Link: ({ children }: { children: Reac
 import * as api from '../../api/endpoints'
 import { AgentsPage } from './AgentsPage'
 import { requestOpenAgent } from './openAgentRequest'
+import { testQueryClient } from '../../test/fixtures'
 
 /** The shared states the server ships (contracts/fixtures/delegation-status.json). */
 const states = JSON.parse(readFileSync(resolve(import.meta.dirname, '../../../../../../contracts/fixtures/delegation-status.json'), 'utf8')) as Record<string, DelegationStatus>
@@ -25,7 +26,7 @@ const renderPage = (sessionId = 's1') => render(<QueryClientProvider client={qc}
 const summary = () => document.querySelector('.agents-delivery')
 
 beforeEach(() => {
-  qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  qc = testQueryClient()
   vi.mocked(api.fetchBackgroundTasks).mockReset()
 })
 afterEach(() => { vi.useRealTimers() })

@@ -1,18 +1,19 @@
 import { describe, expect, it, vi } from 'vitest'
 import { render, screen, waitFor, act } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider } from '@tanstack/react-query'
 import type { SessionRow } from '@maudecode/talaria-web-contracts'
 
 vi.mock(import('@tanstack/react-router'), async (importOriginal) => ({ ...(await importOriginal()), useNavigate: () => vi.fn() }))
 import { SessionContextMenu } from './SessionContextMenu'
 import * as api from '../../api/endpoints'
 import { keys } from '../../api/queryKeys'
+import { testQueryClient } from '../../test/fixtures'
 
 const writable: SessionRow = { session_id: 'mine', title: 'Mine', is_streaming: false, read_only: false, can_branch: true, can_pin: true, can_archive: true, can_delete: true, can_rename: true, can_move: true, can_duplicate: true, can_share: true, source_kind: 'webui', is_messaging_session: false, sort_ts: 0 }
 
 async function menuItems(row: SessionRow): Promise<string[]> {
-  render(<QueryClientProvider client={new QueryClient()}><SessionContextMenu row={row} active={false} /></QueryClientProvider>)
+  render(<QueryClientProvider client={testQueryClient()}><SessionContextMenu row={row} active={false} /></QueryClientProvider>)
   await userEvent.click(screen.getByRole('button', { name: 'Conversation actions' }))
   return (await screen.findAllByRole('menuitem')).map((item) => item.textContent ?? '')
 }
@@ -54,7 +55,7 @@ describe('SessionContextMenu', () => {
 it('removes confirmed deletion from every cached list and session resource', async () => {
   let answer!: (value: Awaited<ReturnType<typeof api.deleteSession>>) => void
   vi.spyOn(api, 'deleteSession').mockReturnValueOnce(new Promise((resolve) => { answer = resolve }))
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const qc = testQueryClient()
   for (const key of [keys.sessions.list({}), keys.sessions.list({ include_archived: true }), keys.sessions.search('Mine', {})]) {
     qc.setQueryData(key, { sessions: [writable, { ...writable, session_id: 'keeper' }] })
   }

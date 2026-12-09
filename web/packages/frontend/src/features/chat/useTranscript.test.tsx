@@ -1,8 +1,8 @@
-import { deferred, sessionFixture } from '../../test/fixtures'
+import { deferred, sessionFixture, testQueryClient } from '../../test/fixtures'
 import type { ReactNode } from 'react'
 import { useLayoutEffect, useRef } from 'react'
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
-import { focusManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { focusManager, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { Session } from '@maudecode/talaria-web-contracts'
 import type { ChatEvent } from '@maudecode/talaria-web-contracts'
@@ -33,7 +33,7 @@ const { useSessionListStream } = await import('../sessions/useSessionListStream'
 
 it.each(['before', 'after'] as const)('keeps the terminal window without a detail fetch when the sidebar arrives %s done', async (order) => {
   const feeds = await import('../../api/sse')
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const qc = testQueryClient()
   const session = sessionFixture({ session_id: 'terminal', messages: [] })
   qc.setQueryData(keys.sessions.detail('terminal'), { session })
   qc.setQueryData(keys.sessions.detail('other'), { session: sessionFixture({ session_id: 'other' }) })
@@ -83,7 +83,7 @@ afterEach(() => { cleanup(); vi.useRealTimers(); resetConnectionsForTests(); foc
 
 function historyHook(loadOnMount = false) {
   const session = sessionFixture({ session_id: 'history', message_count: 241, messages: [{ id: 241, role: 'user', content: 'latest' }], _messages_offset: 240, _messages_truncated: true })
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
+  const qc = testQueryClient({ staleTime: Infinity })
   qc.setQueryData(keys.sessions.detail('history'), { session })
   const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider>
   const hook = renderHook(({ sid }) => {
@@ -128,7 +128,7 @@ const childDetail = (offset: number, messages = childRows(offset), extra: Partia
 /** A reader of a running child's window at 100 who already paged in rows 96 to 99. */
 async function childReader(extra: Partial<Session> = {}) {
   vi.useFakeTimers()
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
+  const qc = testQueryClient({ staleTime: Infinity })
   qc.setQueryData(keys.sessions.detail('child'), childDetail(100, childRows(100), extra))
   qc.setQueryData(keys.sessions.detail('other'), { session: sessionFixture({ session_id: 'other', messages: [] }) })
   const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider>
@@ -282,7 +282,7 @@ it('paints retained output before delayed detail/status and reconnects once on A
   const status = deferred<Awaited<ReturnType<typeof api.fetchStreamStatus>>>()
   vi.mocked(api.fetchSession).mockImplementation(() => detail.promise)
   vi.mocked(api.fetchStreamStatus).mockResolvedValue({ active: true, replay_available: true, stream_id: 'run-a', blocking_stream_id: null })
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const qc = testQueryClient()
   qc.setQueryData(keys.sessions.detail('a'), { session })
   qc.setQueryData(keys.sessions.detail('b'), { session: { session_id: 'b', messages: [] } })
   const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider>
@@ -315,7 +315,7 @@ it('a reload of a run without a transcript cursor shows its persisted rows once,
   const session = sessionFixture({ session_id: 'a', active_stream_id: 'run-a', transcript_seq: null, messages: [{ id: 1, role: 'user', content: 'Question' }, { id: 2, role: 'assistant', content: 'Persisted partial.' }] })
   vi.mocked(api.fetchSession).mockResolvedValue({ session })
   vi.mocked(api.fetchStreamStatus).mockResolvedValue({ active: true, replay_available: false, stream_id: 'run-a', blocking_stream_id: null })
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const qc = testQueryClient()
   qc.setQueryData(keys.sessions.detail('a'), { session })
   const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider>
   const { result } = renderHook(() => useTranscript('a'), { wrapper })
@@ -331,7 +331,7 @@ it('an accepted history cut fences an older page that was already loading', asyn
   const prior = sessionFixture({ session_id: 'cut', messages: [{ role: 'user', id: 5, content: 'Current' }], _messages_offset: 4, _messages_truncated: true })
   const page = deferred<Awaited<ReturnType<typeof api.fetchSession>>>()
   vi.mocked(api.fetchSession).mockReturnValue(page.promise)
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const qc = testQueryClient()
   qc.setQueryData(keys.sessions.detail('cut'), { session: prior })
   const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider>
   const { result } = renderHook(() => useTranscript('cut'), { wrapper })
@@ -411,7 +411,7 @@ it('skips the first initial on fresh cached detail and resyncs once per reconnec
 })
 
 it('does not refetch stale transcript detail on window focus with its feed open', async () => {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false, refetchOnWindowFocus: true } } })
+  const qc = testQueryClient({ refetchOnWindowFocus: true })
   const key = keys.sessions.detail('focus')
   const data = { session: sessionFixture({ session_id: 'focus', messages: [] }) }
   qc.setQueryData(key, data)
@@ -428,7 +428,7 @@ it('does not refetch stale transcript detail on window focus with its feed open'
 })
 
 it('aborts an in-flight transcript fetch when invalidation replaces it', async () => {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const qc = testQueryClient()
   const key = keys.sessions.detail('abort')
   qc.setQueryData(key, { session: sessionFixture({ session_id: 'abort', messages: [] }) })
   const aborted = vi.fn()
@@ -456,7 +456,7 @@ it('reconciles owner metadata invalidation before the first detail read finishes
     ...session.messages![0]!, reaction_view: { row_id: 42, state: { selected: '🎉', items: [{ emoji: '🎉', count: 1, mine: true }] }, actions: [] },
   }] })
   vi.mocked(api.fetchSession).mockReturnValueOnce(stale.promise).mockResolvedValue({ session: current })
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const qc = testQueryClient()
   const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider>
   const { result } = renderHook(() => useTranscript(session.session_id), { wrapper })
   await waitFor(() => expect(api.fetchSession).toHaveBeenCalledTimes(1))
@@ -490,7 +490,7 @@ it('refreshes reactions on already loaded owner history when another viewer chan
   let selected: '👍' | '🎉' = '👍'
   vi.mocked(api.fetchSession).mockImplementation((_sid, options) => Promise.resolve({ session: options?.msg_before
     ? sessionFixture({ ...tail, _messages_offset: 239, messages: [{ id: 240, role: 'assistant', content: 'older answer', reaction_view: { row_id: 42, state: { selected, items: [{ emoji: selected, count: 1, mine: true }] }, actions: [] } }] }) : tail }))
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const qc = testQueryClient()
   const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider>
   const { result } = renderHook(() => useTranscript('older-reactions'), { wrapper })
   await waitFor(() => expect(result.current.session).not.toBeNull())
@@ -512,7 +512,7 @@ it('keeps all loaded owner history when reaction readback crosses the server win
     const messages = Array.from({ length: end - offset }, (_, i) => ({ id: offset + i, role: 'user', content: `Older ${offset + i}`, reaction_view: { row_id: offset + i + 1, state: { selected, items: [{ emoji: selected, count: 1, mine: true }] }, actions: [] } }))
     return Promise.resolve({ session: sessionFixture({ ...tail, messages, _messages_offset: offset }) })
   })
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const qc = testQueryClient()
   const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider>
   const { result } = renderHook(() => useTranscript('bounded-reactions'), { wrapper })
   await waitFor(() => expect(result.current.session).not.toBeNull())
@@ -531,7 +531,7 @@ it('refreshes already-loaded direct history when reasoning is shown again (TAL-9
   const tail = () => sessionFixture({ session_id: 'reasoning-history', show_reasoning: show, messages: [{ id: 241, role: 'user', content: 'latest' }], message_count: 241, _messages_offset: 240, _messages_truncated: true })
   vi.mocked(api.fetchSession).mockImplementation((_sid, opts) => Promise.resolve({ session: opts?.msg_before !== undefined
     ? sessionFixture({ ...tail(), _messages_offset: 239, messages: [{ id: 240, role: 'assistant', content: 'older answer', reasoning: show ? 'Restored older reasoning' : '' }] }) : tail() }))
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
+  const qc = testQueryClient({ staleTime: Infinity })
   qc.setQueryData(keys.sessions.detail('reasoning-history'), { session: tail() })
   configureStream({ queryClient: qc })
   const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider>

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { type QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { BootstrapContext } from '../../app/bootstrap'
 import { DEFAULT_BOOTSTRAP } from '../../schemas/adapters/memory'
 import { ApiError } from '../../schemas/common'
@@ -26,6 +26,7 @@ import { Composer } from '../composer/Composer'
 import { ClarifyCard } from './ClarifyCard'
 import { useClarify } from './useClarify'
 import { showToast } from '../toast/toast'
+import { testQueryClient } from '../../test/fixtures'
 
 const noop = (): void => undefined
 const session: Session = { session_id: 's1', title: 'Evening', is_streaming: true, read_only: false, can_branch: true, can_pin: true, can_archive: true, can_delete: true, can_duplicate: true, can_share: true, source_kind: 'webui', is_messaging_session: false, sort_ts: 0 }
@@ -71,7 +72,7 @@ describe('clarification through the composer (TAL-362)', () => {
   beforeEach(() => {
     window.matchMedia = vi.fn(() => ({ matches: false, addEventListener: noop, removeEventListener: noop })) as unknown as typeof window.matchMedia
     globalThis.ResizeObserver = class { observe = noop; unobserve = noop; disconnect = noop }
-    qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    qc = testQueryClient()
     head = null
     vi.mocked(api.respondClarify).mockReset().mockImplementation(() => { head = null; return Promise.resolve({ ok: true }) })
     vi.mocked(api.steerChat).mockClear()
@@ -247,7 +248,7 @@ describe('clarify head reads follow the chat stream (TAL-1719)', () => {
 
   beforeEach(() => {
     vi.useFakeTimers()
-    qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    qc = testQueryClient()
     head = null
   })
   afterEach(() => { vi.useRealTimers() })

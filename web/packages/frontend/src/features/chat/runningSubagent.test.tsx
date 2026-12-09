@@ -1,8 +1,8 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
 import type { Message } from '@maudecode/talaria-web-contracts'
-import { sessionFixture } from '../../test/fixtures'
+import { sessionFixture, testQueryClient } from '../../test/fixtures'
 import { stubAnimate } from '../../test/animate'
 
 vi.mock('../../api/endpoints', async (original) => ({ ...await original<typeof import('../../api/endpoints')>(), fetchSession: vi.fn() }))
@@ -47,7 +47,7 @@ const settle = () => advance(10)
 it('rereads a running child on the server\'s delay until it settles, and keeps the reader\'s collapsed scene shut (TAL-1760)', async () => {
   const running = (ids: string[]) => detail(scene('running', '', ids.map((id, i) => toolRow(id, i < ids.length - 1)), true), 5)
   vi.mocked(api.fetchSession).mockResolvedValue(running(['one']))
-  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><ChildPage /></QueryClientProvider>)
+  render(<QueryClientProvider client={testQueryClient()}><ChildPage /></QueryClientProvider>)
   await settle()
   expect(api.fetchSession).toHaveBeenCalledTimes(1)
   const worklogs = () => [...document.querySelectorAll('[data-tool-worklog-group]')].filter((group) => !group.hasAttribute('data-activity-sequence-group'))

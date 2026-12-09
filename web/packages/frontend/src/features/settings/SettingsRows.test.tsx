@@ -1,10 +1,10 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider } from '@tanstack/react-query'
 import { beforeEach, expect, it, vi } from 'vitest'
 import type { ReactNode } from 'react'
 import { keys } from '../../api/queryKeys'
-import { deferred } from '../../test/fixtures'
+import { deferred, testQueryClient } from '../../test/fixtures'
 import * as api from '../../api/endpoints'
 import { ApiError } from '../../schemas/common'
 import { showToast } from '../toast/toast'
@@ -23,7 +23,7 @@ beforeEach(() => {
 })
 
 function setup(ui: ReactNode, data: Record<string, unknown> = initial) {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const qc = testQueryClient()
   qc.setQueryData(keys.settings, data)
   render(<QueryClientProvider client={qc}>{ui}</QueryClientProvider>)
 }

@@ -1,5 +1,4 @@
-import { createServer, type ServerResponse } from 'node:http'
-import { expect, test } from './fixtures'
+import { expect, sseFrame, test } from './fixtures'
 import { hydrateAnchorActivityScenes, withTurnIds } from '../../server/dist/sessions/anchor.js'
 import { redactSessionData } from '../../server/dist/redact.js'
 
@@ -7,21 +6,12 @@ test.use({ serviceWorkers: 'block' })
 
 // TAL-2150: "Show token speed" alone decides whether a streaming reply and a finished one, after a reload too, show a rate.
 for (const shown of [true, false]) {
-  test(`token speed ${shown ? 'shows' : 'stays hidden'} with Show token speed ${shown ? 'on' : 'off'}`, async ({ context, page, request }, testInfo) => {
+  test(`token speed ${shown ? 'shows' : 'stays hidden'} with Show token speed ${shown ? 'on' : 'off'}`, async ({ context, page, request, liveStream }, testInfo) => {
     const settings = { ...await (await request.get('/api/settings')).json(), show_tps: shown, show_token_usage: false }
     await context.route('**/api/settings', (route) => route.fulfill({ json: settings }))
     const shot = (name: string) => page.screenshot({ path: testInfo.outputPath(`token-speed-${name}-${shown ? 'on' : 'off'}-${testInfo.project.name}.png`) })
 
     const live = 'token-speed-live'
-    let stream = null as ServerResponse | null
-    const server = createServer((_request, response) => {
-      response.writeHead(200, { 'Content-Type': 'text/event-stream', 'Access-Control-Allow-Origin': process.env.HERMES_E2E_BASE_URL!, 'Access-Control-Allow-Credentials': 'true' })
-      stream = response
-      response.write('event: hello\ndata: {}\n\n')
-    })
-    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
-    const address = server.address()
-    if (!address || typeof address === 'string') throw new Error('Missing fixture port')
     const messages = [
       { role: 'user', id: 1, content: 'Summarize the release notes' },
       { role: 'assistant', id: 2, content: 'Three fixes and one new setting.', _turnDuration: 4.2, _usedModel: 'test-model', _turnTps: 41.6 },
@@ -34,25 +24,20 @@ for (const shown of [true, false]) {
       return route.fulfill({ json: { session: { session_id: sid, title: 'Release notes', messages: redactSessionData({ messages: hydrateAnchorActivityScenes(withTurnIds(messages), {}) }, true).messages } } })
     })
     await page.route('**/api/chat/stream/status?**', (route) => route.fulfill({ json: { active: true, blocking_stream_id: null, stream_id: `${live}-run`, replay_available: false } }))
-    await page.route('**/api/chat/stream?**', (route) => route.continue({ url: `http://127.0.0.1:${String(address.port)}${new URL(route.request().url()).search}` }))
-    try {
-      await page.goto(`/session/${live}`)
-      const pill = page.locator('.composer-notices .live-run-status')
-      await expect(pill).toContainText('Working')
-      await expect.poll(() => stream !== null).toBe(true)
-      stream!.write(`id: ${live}-run:1\nevent: metering\ndata: ${JSON.stringify({ session_id: live, tps: 42.1, tps_available: true, estimated: false })}\n\n`)
-      if (shown) await expect(pill).toContainText('42.1 tok/s')
-      else {
-        // The frame is applied once the stream renders a later one; the rate never joins it.
-        stream!.write(`id: ${live}-run:2\nevent: token\ndata: ${JSON.stringify({ text: 'Streaming now' })}\n\n`)
-        await expect(page.getByText('Streaming now')).toBeVisible()
-        await expect(pill).not.toContainText('tok/s')
-      }
-      await shot('live')
-    } finally {
-      stream?.end()
-      await new Promise<void>((resolve) => server.close(() => { resolve() }))
+    const stream = await liveStream(page, { open: () => 'event: hello\ndata: {}\n\n' })
+    await page.goto(`/session/${live}`)
+    const pill = page.locator('.composer-notices .live-run-status')
+    await expect(pill).toContainText('Working')
+    await expect.poll(() => stream.requests.length > 0).toBe(true)
+    stream.send(sseFrame('metering', { session_id: live, tps: 42.1, tps_available: true, estimated: false }, `${live}-run:1`))
+    if (shown) await expect(pill).toContainText('42.1 tok/s')
+    else {
+      // The frame is applied once the stream renders a later one; the rate never joins it.
+      stream.send(sseFrame('token', { text: 'Streaming now' }, `${live}-run:2`))
+      await expect(page.getByText('Streaming now')).toBeVisible()
+      await expect(pill).not.toContainText('tok/s')
     }
+    await shot('live')
 
     await page.goto('/session/token-speed-done')
     for (const pass of ['loaded', 'reloaded']) {

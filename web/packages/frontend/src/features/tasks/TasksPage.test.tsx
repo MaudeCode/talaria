@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useState } from 'react'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { type QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { CronJob, CronStoreHealth } from '@maudecode/talaria-web-contracts'
 import { ApiError } from '../../schemas/common'
 import { BootstrapContext } from '../../app/bootstrap'
@@ -19,6 +19,7 @@ import { useTasksWorkbench } from './TasksPage'
 import type { TasksTab } from '../../schemas/url'
 import { teardownAll } from '../../stream/connection'
 import { showToast } from '../toast/toast'
+import { testQueryClient } from '../../test/fixtures'
 
 vi.mock(import('../toast/toast'), async (importOriginal) => ({ ...(await importOriginal()), showToast: vi.fn() }))
 
@@ -61,7 +62,7 @@ function Page() {
 }
 function renderPage(jobs: CronJob[], unwritable_stores: CronStoreHealth[] = []) {
   vi.mocked(api.fetchCrons).mockResolvedValue(cronList(jobs, unwritable_stores))
-  qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  qc = testQueryClient()
   return render(<Page />)
 }
 

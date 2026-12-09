@@ -1,14 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider } from '@tanstack/react-query'
 
 vi.mock('../../api/endpoints', () => ({ fetchPendingWrites: vi.fn(), reviewPendingWrites: vi.fn() }))
 import * as api from '../../api/endpoints'
 import { PendingWritesPanel } from './PendingWritesPanel'
+import { testQueryClient } from '../../test/fixtures'
 
 const item = { id: 'abcd1234', kind: 'skills' as const, target: 'demo-skill', op: 'create', summary: "create 'demo-skill'", origin: 'foreground', created_at: 1, diff: '---\nname: demo-skill\n---\n', approvable: true, revision: 'rev1' }
-const view = () => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><PendingWritesPanel kind="skills" /></QueryClientProvider>)
+const view = () => render(<QueryClientProvider client={testQueryClient()}><PendingWritesPanel kind="skills" /></QueryClientProvider>)
 
 beforeEach(() => {
   vi.mocked(api.fetchPendingWrites).mockReset()

@@ -1,8 +1,7 @@
 import type { Page, Route } from '@playwright/test'
-import { createServer, type ServerResponse } from 'node:http'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { expect, hold, test } from './fixtures'
+import { expect, hold, sseFrame, test, type StartLiveStream } from './fixtures'
 
 // Per-action DOM traces serialize the full 2,000-row fixture; retain failure screenshots.
 test.use({ serviceWorkers: 'block', trace: 'off', screenshot: 'only-on-failure' })
@@ -110,45 +109,31 @@ for (const rows of [600, 1_200]) {
 }
 
 /** A 300-turn history whose session reports a running turn; its fake run stream starts the turn and holds open. */
-async function liveHistory(page: Page, beforeHistory?: () => Promise<void>) {
+async function liveHistory(page: Page, liveStream: StartLiveStream, beforeHistory?: () => Promise<void>) {
   const sid = 'contained-history', streamId = 'contained-run'
   const messages = transcript(sid, 300).map((message) => message.role === 'assistant' ? {
     ...message,
     content: Array.from({ length: 8 }, (_, paragraph) => `Paragraph ${paragraph + 1}: ${message.content} **Verified** with a [reference](https://example.test/report).`).join('\n\n'),
   } : message)
-  const run: { stream?: ServerResponse | undefined } = {}
-  const server = createServer((request, response) => {
-    // Only the routed run stream may take over; any other local client probing the port is turned away.
-    if (request.url !== '/stream') {
-      response.writeHead(404).end()
-      return
-    }
-    run.stream = response
-    response.writeHead(200, { 'content-type': 'text/event-stream', 'access-control-allow-origin': process.env.HERMES_E2E_BASE_URL!, 'access-control-allow-credentials': 'true' })
-    response.write(`event: server_turn_started\ndata: ${JSON.stringify({ session_id: sid, stream_id: streamId })}\n\n`)
-  })
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
-  const address = server.address()
-  if (!address || typeof address === 'string') throw new Error('Missing fixture port')
   await page.route('**/api/settings', (route) => route.fulfill({ json: { virtualize_transcript: false } }))
   await page.route('**/api/session?**', async (route) => {
     await beforeHistory?.()
     await route.fulfill({ json: { session: { session_id: sid, title: 'Long history', messages, active_stream_id: streamId } } })
   })
   await page.route('**/api/chat/stream/status?**', (route) => route.fulfill({ json: { active: true, stream_id: streamId, replay_available: true } }))
-  await page.route('**/api/chat/stream?**', (route) => route.continue({ url: `http://127.0.0.1:${address.port}/stream` }))
-  const close = async () => {
-    server.closeAllConnections()
-    await new Promise<void>((resolve) => server.close(() => resolve()))
-  }
-  return { sid, run, close }
+  const isRun = (request: URL) => request.pathname === '/api/chat/stream'
+  // Only the routed run stream may take over; any other local client probing the port is turned away.
+  const live = await liveStream(page, { open: (request) => isRun(request) ? sseFrame('server_turn_started', { session_id: sid, stream_id: streamId }) : null })
+  /** How many run streams the client has opened. */
+  const runs = () => live.requests.filter(isRun).length
+  return { sid, live, runs }
 }
 
-test('long history beside a live run renders on a slow CPU', async ({ page }, testInfo) => {
+test('long history beside a live run renders on a slow CPU', async ({ page, liveStream }, testInfo) => {
   test.skip(testInfo.project.name !== 'desktop', 'CPU throttling is a Chromium desktop measurement')
   const cpu = await page.context().newCDPSession(page)
   // Boot at native speed. Throttle before delivering the history so its first render and stream attachment still run at 4x.
-  const history = await liveHistory(page, async () => {
+  const history = await liveHistory(page, liveStream, async () => {
     await cpu.send('Emulation.setCPUThrottlingRate', { rate: 4 })
   })
   try {
@@ -162,7 +147,7 @@ test('long history beside a live run renders on a slow CPU', async ({ page }, te
     // then the attach effect's stream-status read and connect. On a slow shared runner the whole chain can outlast one
     // assertion's budget, so wait on each observable step in the order the client takes them.
     await expect(page.locator('[data-message-key]')).toHaveCount(600)
-    await expect.poll(() => !!history.run.stream, 'the client connects to the run stream').toBe(true)
+    await expect.poll(() => history.runs() > 0, 'the client connects to the run stream').toBe(true)
     await expect(page.locator('.live-turn')).toBeAttached()
     await expect(page.locator('[data-message-key="600"] .msg-body p').first()).toBeAttached()
   } catch (error) {
@@ -173,7 +158,6 @@ test('long history beside a live run renders on a slow CPU', async ({ page }, te
     await cpu.send('Emulation.setCPUThrottlingRate', { rate: 1 })
     await cpu.detach()
     await page.goto('about:blank')
-    await history.close()
   }
 })
 
@@ -182,10 +166,10 @@ test('long history beside a live run renders on a slow CPU', async ({ page }, te
 // took 47-52 s (TAL-2405).
 const STREAM_TOKENS = 20
 
-test(`off-screen history halves long tasks during a ${STREAM_TOKENS}-token stream`, async ({ page }, testInfo) => {
+test(`off-screen history halves long tasks during a ${STREAM_TOKENS}-token stream`, async ({ page, liveStream }, testInfo) => {
   test.skip(testInfo.project.name !== 'desktop', 'paired CPU measurements use one fixed viewport')
   test.setTimeout(180_000)
-  const history = await liveHistory(page), { sid } = history
+  const history = await liveHistory(page, liveStream), { sid } = history
   const cpu = await page.context().newCDPSession(page)
   await cpu.send('Performance.enable')
   const readTimings = async () => {
@@ -198,14 +182,14 @@ test(`off-screen history halves long tasks during a ${STREAM_TOKENS}-token strea
     const taskTimings: Record<string, number>[] = []
     // Each token renders as its own frame, so the counts are steady; one paired run measures both modes.
     for (const baseline of [true, false]) {
-      history.run.stream?.end()
-      history.run.stream = undefined
+      history.live.end()
+      const runs = history.runs()
       await page.goto(`/session/${sid}`)
       await expect(page.locator('[data-message-key="600"] .msg-body p').first()).toBeAttached()
       // History Markdown renders newest first, a batch per task (TAL-1637); measure only once all of it has.
       await expect(page.locator('[data-message-key="2"] .msg-body p').first()).toBeAttached()
       await expect(page.locator('[data-message-key]')).toHaveCount(600)
-      await expect.poll(() => !!history.run.stream).toBe(true)
+      await expect.poll(() => history.runs() > runs).toBe(true)
       await expect.poll(() => distance(page)).toBeLessThan(2)
       // Only this test can disable containment; no benchmark switch ships in the app.
       await page.addStyleTag({ content: withoutContainment })
@@ -225,7 +209,7 @@ test(`off-screen history halves long tasks during a ${STREAM_TOKENS}-token strea
         w.observer.observe({ type: 'longtask' })
       })
       for (let token = 0; token < STREAM_TOKENS; token++) {
-        history.run.stream!.write(`event: token\ndata: ${JSON.stringify({ text: 'word ' })}\n\n`)
+        history.live.send(sseFrame('token', { text: 'word ' }))
         // Each token renders before the next is sent, so tokens arrive as separate frames rather than one coalesced chunk.
         await page.waitForFunction((count) => (document.querySelector('.live-turn .msg-body')?.textContent?.match(/word/g)?.length ?? 0) > count, token, { polling: 'raf' })
       }
@@ -254,7 +238,6 @@ test(`off-screen history halves long tasks during a ${STREAM_TOKENS}-token strea
     await cpu.send('Emulation.setCPUThrottlingRate', { rate: 1 })
     await cpu.detach()
     await page.goto('about:blank')
-    await history.close()
   }
 })
 

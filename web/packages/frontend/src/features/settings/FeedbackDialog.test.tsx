@@ -1,8 +1,8 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
 import { FeedbackSubmitSchema } from '@maudecode/talaria-web-contracts'
-import { deferred, IME_ENTERS } from '../../test/fixtures'
+import { deferred, IME_ENTERS, testQueryClient } from '../../test/fixtures'
 
 vi.mock('../../api/endpoints', () => ({ fetchSettings: vi.fn(() => Promise.resolve({})), fetchWhatsNew: vi.fn(() => Promise.resolve({ announcement: null, presentation: null, eligible: false, observation: null, acknowledgement: null })), submitFeedback: vi.fn(), fetchFeedbackDiagnostics: vi.fn(), fetchFeedbackOptions: vi.fn(), uploadFeedbackAttachment: vi.fn() }))
 vi.mock('../toast/toast', () => ({ showToast: vi.fn(), showRichToast: vi.fn(), dismissToast: vi.fn() }))
@@ -30,7 +30,7 @@ async function setup(options: Options = OPTIONS) {
   ;({ ApiError } = await import('../../schemas/common'))
   const { BootstrapContext } = await import('../../app/bootstrap')
   const { DEFAULT_BOOTSTRAP } = await import('../../schemas/adapters/memory')
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const qc = testQueryClient()
   const view = render(<QueryClientProvider client={qc}><BootstrapContext.Provider value={DEFAULT_BOOTSTRAP}><AboutSection /><FeedbackDialog /></BootstrapContext.Provider></QueryClientProvider>)
   return { upload: vi.mocked(api.uploadFeedbackAttachment), compressImage: vi.mocked(media.compressImage), submit: vi.mocked(api.submitFeedback), diagnostics: vi.mocked(api.fetchFeedbackDiagnostics), toast: vi.mocked(toasts.showToast), sentToast: vi.mocked(toasts.showRichToast), dismiss: vi.mocked(toasts.dismissToast), ...view }
 }

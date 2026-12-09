@@ -1,6 +1,6 @@
 import { createServer, type ServerResponse } from 'node:http'
 import type { Page } from '@playwright/test'
-import { DUO_VIEWPORTS, expect, painted, settle, test } from './fixtures'
+import { DUO_VIEWPORTS, expect, painted, settle, sseFrame, test, type StartLiveStream } from './fixtures'
 
 /**
  * TAL-2855: Talk mode over the real composer, chat stream and styles. Only the devices and the Agent are replaced: a
@@ -84,7 +84,7 @@ async function fakeDevices(page: Page) {
 }
 
 /** A chat whose turns come from a fixture stream; `reply` writes the answer's first words, `finish` ends the turn. */
-async function talkChat(page: Page, { endOfSpeechMs = 400, speechSeconds = 0.6, holdSpeech = false } = {}) {
+async function talkChat(page: Page, liveStream: StartLiveStream, { endOfSpeechMs = 400, speechSeconds = 0.6, holdSpeech = false } = {}) {
   const messages: { role: string; id: number; content: string; _turn_id?: string }[] = [
     { role: 'user', id: 1, content: 'Plan the weekend' }, { role: 'assistant', id: 2, content: 'Saturday is free.' },
   ]
@@ -94,34 +94,25 @@ async function talkChat(page: Page, { endOfSpeechMs = 400, speechSeconds = 0.6, 
   let stream = ''
   let frame = 1
   let active = false
-  const responses = new Set<ServerResponse>()
-  const sessionFeeds = new Set<ServerResponse>()
-  const talkFeeds = new Set<ServerResponse>()
   const checkinSpeech: unknown[] = []
-  const speechAudio = holdSpeech ? mp3Silence(200) : null
-  let speechResponse: ServerResponse | undefined
-  const server = createServer((request, response) => {
-    if (request.url === '/speech' && speechAudio) {
-      speechResponse = response
-      response.writeHead(200, { 'Content-Type': 'audio/mpeg', 'Access-Control-Allow-Origin': request.headers.origin ?? '*', 'Access-Control-Allow-Credentials': 'true' })
-      response.write(speechAudio)
-      return
-    }
-    const sessionFeed = request.url?.startsWith('/events') === true
-    const peers = sessionFeed ? sessionFeeds : responses
-    peers.add(response)
-    response.on('close', () => peers.delete(response))
-    if (new URL(request.url ?? '/', 'http://localhost').searchParams.get('talk') === '1') {
-      talkFeeds.add(response)
-      response.on('close', () => talkFeeds.delete(response))
-    }
-    response.writeHead(200, { 'Content-Type': 'text/event-stream', 'Access-Control-Allow-Origin': request.headers.origin ?? '*', 'Access-Control-Allow-Credentials': 'true' })
-    if (sessionFeed) { response.write(`event: initial\ndata: ${JSON.stringify({ session_id: SESSION })}\n\n`); return }
-    response.write(`id: ${stream}:1\nevent: server_turn_started\ndata: ${JSON.stringify({ session_id: SESSION, stream_id: stream, turn_id: stream, user_message_id: messages.length - 1 })}\n\n`)
+  const isFeed = (request: URL) => request.pathname === '/api/session/stream'
+  const isRun = (request: URL) => !isFeed(request)
+  const isTalk = (request: URL) => request.searchParams.get('talk') === '1'
+  const live = await liveStream(page, {
+    urls: ['**/api/chat/stream?**', '**/api/session/stream?**'],
+    open: (request) => isFeed(request)
+      ? sseFrame('initial', { session_id: SESSION })
+      : sseFrame('server_turn_started', { session_id: SESSION, stream_id: stream, turn_id: stream, user_message_id: messages.length - 1 }, `${stream}:1`),
   })
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
-  const address = server.address()
-  if (!address || typeof address === 'string') throw new Error('Missing talk fixture port')
+  // A held speech response is audio, not SSE: a stand-in of its own answers it until `finishSpeech`.
+  let speechResponse: ServerResponse | undefined
+  const speechServer = holdSpeech ? createServer((request, response) => {
+    speechResponse = response
+    response.writeHead(200, { 'Content-Type': 'audio/mpeg', 'Access-Control-Allow-Origin': request.headers.origin ?? '*', 'Access-Control-Allow-Credentials': 'true' })
+    response.write(mp3Silence(200))
+  }) : undefined
+  if (speechServer) await new Promise<void>((resolve) => speechServer.listen(0, '127.0.0.1', resolve))
+  const address = speechServer?.address()
   const withTalk = (settings: Record<string, unknown>) => ({ ...settings, hide_composer_voice_mode: false, talk: { end_of_speech_ms: endOfSpeechMs, barge_in: true, barge_in_grace_ms: 500, barge_in_threshold_multiplier: 3, thinking_sound: true } })
   await page.route('**/api/settings', async (route) => {
     if (route.request().method() !== 'GET') return route.fallback()
@@ -136,8 +127,6 @@ async function talkChat(page: Page, { endOfSpeechMs = 400, speechSeconds = 0.6, 
   await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: { session_id: SESSION, title: TITLE, workspace_name: 'home', messages, is_streaming: active, ...(active ? { active_stream_id: stream } : {}) } } }))
   await page.route('**/api/chat/stream/status?**', (route) => route.fulfill({ json: { active, stream_id: stream, replay_available: false, blocking_stream_id: null } }))
   await page.route('**/api/chat/cancel?**', (route) => { cancels.push(new URL(route.request().url()).searchParams.get('stream_id') ?? ''); active = false; return route.fulfill({ json: { ok: true } }) })
-  await page.route('**/api/chat/stream?**', (route) => route.continue({ url: `http://127.0.0.1:${String(address.port)}${new URL(route.request().url()).search}` }))
-  await page.route('**/api/session/stream?**', (route) => route.continue({ url: `http://127.0.0.1:${String(address.port)}/events${new URL(route.request().url()).search}` }))
   await page.route('**/api/tts', (route) => {
     checkinSpeech.push((route.request().postDataJSON() as { text?: unknown }).text)
     return route.fulfill({ contentType: 'audio/wav', body: wav(speechSeconds) })
@@ -154,38 +143,38 @@ async function talkChat(page: Page, { endOfSpeechMs = 400, speechSeconds = 0.6, 
   await page.route((url) => /^\/api\/sessions\/[^/]+\/speech$/.test(url.pathname), (route) => {
     const url = new URL(route.request().url())
     speech.push(url.pathname + url.search)
-    if (holdSpeech) return route.continue({ url: `http://127.0.0.1:${String(address.port)}/speech` })
+    if (address && typeof address !== 'string') return route.continue({ url: `http://127.0.0.1:${String(address.port)}/speech` })
     return route.fulfill({ status: 200, contentType: 'audio/wav', body: wav(speechSeconds) })
   })
   return {
     starts,
     speech,
     cancels,
-    talkPresence: () => talkFeeds.size,
+    talkPresence: () => live.connected(isTalk),
     checkinSpeech,
     finishSpeech() { speechResponse?.end(mp3Silence(90)) },
     checkin(text: string) {
-      for (const response of talkFeeds) response.write(`event: talk_checkin\ndata: ${JSON.stringify({ session_id: SESSION, work_id: stream || 'background-task', text })}\n\n`)
+      live.send(sseFrame('talk_checkin', { session_id: SESSION, work_id: stream || 'background-task', text }), isTalk)
     },
     async wakeup(turnId: string) {
-      await expect.poll(() => sessionFeeds.size).toBeGreaterThan(0)
+      await expect.poll(() => live.connected(isFeed)).toBeGreaterThan(0)
       stream = turnId
       frame = 1
       active = true
-      for (const response of sessionFeeds) response.write(`event: server_turn_started\ndata: ${JSON.stringify({ session_id: SESSION, stream_id: stream, turn_id: turnId, source: 'process_wakeup', voice_turn: true })}\n\n`)
+      live.send(sseFrame('server_turn_started', { session_id: SESSION, stream_id: stream, turn_id: turnId, source: 'process_wakeup', voice_turn: true }), isFeed)
     },
     async reply(text: string) {
-      await expect.poll(() => responses.size).toBeGreaterThan(0)
+      await expect.poll(() => live.connected(isRun)).toBeGreaterThan(0)
       frame += 1
-      for (const response of responses) response.write(`id: ${stream}:${String(frame)}\nevent: token\ndata: ${JSON.stringify({ text })}\n\n`)
+      live.send(sseFrame('token', { text }, `${stream}:${String(frame)}`), isRun)
     },
     finish(text: string) {
       active = false
       messages.push({ role: 'assistant', id: messages.length + 1, content: text, _turn_id: stream })
       frame += 1
-      for (const response of responses) response.write(`id: ${stream}:${String(frame)}\nevent: done\ndata: ${JSON.stringify({ session: { session_id: SESSION, title: TITLE, workspace_name: 'home', messages } })}\n\n`)
+      live.send(sseFrame('done', { session: { session_id: SESSION, title: TITLE, workspace_name: 'home', messages } }, `${stream}:${String(frame)}`), isRun)
     },
-    close() { for (const response of [...responses, ...sessionFeeds]) response.end(); server.closeAllConnections(); server.close() },
+    close() { speechServer?.closeAllConnections(); speechServer?.close() },
   }
 }
 
@@ -228,10 +217,10 @@ async function trackReplyAudio(page: Page) {
 test.describe('Talk check-ins', () => {
   test.use({ reducedMotion: 'no-preference' })
 
-  test('speaks during an open speech response and yields when its audio returns', async ({ page }, info) => {
+  test('speaks during an open speech response and yields when its audio returns', async ({ page, liveStream }, info) => {
     const { events: replyEvents } = await trackReplyAudio(page)
     const devices = await fakeDevices(page)
-    const chat = await talkChat(page, { holdSpeech: true, speechSeconds: 3 })
+    const chat = await talkChat(page, liveStream, { holdSpeech: true, speechSeconds: 3 })
     const view = full(page)
     try {
       await page.goto(`/session/${SESSION}`)
@@ -258,9 +247,9 @@ test.describe('Talk check-ins', () => {
     } finally { chat.close() }
   })
 
-  test('speaks a waiting check-in and yields to the reply', async ({ page }, info) => {
+  test('speaks a waiting check-in and yields to the reply', async ({ page, liveStream }, info) => {
     const devices = await fakeDevices(page)
-    const chat = await talkChat(page, { speechSeconds: 2 })
+    const chat = await talkChat(page, liveStream, { speechSeconds: 2 })
     const view = full(page)
     try {
       await page.goto(`/session/${SESSION}`)
@@ -291,9 +280,9 @@ test.describe('Talk check-ins', () => {
 
 test.describe('spoken background results', () => {
   test.use({ reducedMotion: 'no-preference' })
-  test('plays the announced turn and listens again', async ({ page }, info) => {
+  test('plays the announced turn and listens again', async ({ page, liveStream }, info) => {
     const devices = await fakeDevices(page)
-    const chat = await talkChat(page, { speechSeconds: 4 })
+    const chat = await talkChat(page, liveStream, { speechSeconds: 4 })
     const view = full(page)
     try {
       await page.goto(`/session/${SESSION}`)
@@ -345,10 +334,10 @@ async function turn(page: Page, devices: Awaited<ReturnType<typeof fakeDevices>>
 test.describe('walkthrough', () => {
   test.use({ reducedMotion: 'no-preference' })
   // One theme: no check here reads it, and the foldable test below covers both.
-  test('Talk mode holds two spoken turns, in full screen and in the strip, and keeps its size', async ({ page }, testInfo) => {
+  test('Talk mode holds two spoken turns, in full screen and in the strip, and keeps its size', async ({ page, liveStream }, testInfo) => {
     await page.addInitScript(() => { localStorage.setItem('hermes-theme', 'dark') })
     const devices = await fakeDevices(page)
-    const chat = await talkChat(page)
+    const chat = await talkChat(page, liveStream)
     const shot = (name: string) => settledShot(page, testInfo.outputPath(`${name}.png`))
     try {
       await page.goto(`/session/${SESSION}`)
@@ -419,9 +408,9 @@ test.describe('walkthrough', () => {
 
 test.describe('motion', () => {
   test.use({ reducedMotion: 'no-preference' })
-  test('the meter and the ring follow the microphone level', async ({ page }) => {
+  test('the meter and the ring follow the microphone level', async ({ page, liveStream }) => {
     const devices = await fakeDevices(page)
-    const chat = await talkChat(page, { endOfSpeechMs: 60_000 })
+    const chat = await talkChat(page, liveStream, { endOfSpeechMs: 60_000 })
     try {
       await page.goto(`/session/${SESSION}`)
       await settle(page)
@@ -448,9 +437,9 @@ test.describe('motion', () => {
   })
 })
 
-test('reduced motion holds the ring still', async ({ page }) => {
+test('reduced motion holds the ring still', async ({ page, liveStream }) => {
   const devices = await fakeDevices(page)
-  const chat = await talkChat(page, { endOfSpeechMs: 60_000 })
+  const chat = await talkChat(page, liveStream, { endOfSpeechMs: 60_000 })
   try {
     await page.goto(`/session/${SESSION}`)
     await settle(page)
@@ -471,10 +460,10 @@ test('reduced motion holds the ring still', async ({ page }) => {
   }
 })
 
-test('speaking over a reply stops its audio and its turn, and the words become the next turn (TAL-2856)', async ({ page }) => {
+test('speaking over a reply stops its audio and its turn, and the words become the next turn (TAL-2856)', async ({ page, liveStream }) => {
   const { state: audio } = await trackReplyAudio(page)
   const devices = await fakeDevices(page)
-  const chat = await talkChat(page, { speechSeconds: 30 })
+  const chat = await talkChat(page, liveStream, { speechSeconds: 30 })
   try {
     await page.goto(`/session/${SESSION}`)
     await settle(page)
@@ -499,9 +488,9 @@ test('speaking over a reply stops its audio and its turn, and the words become t
   }
 })
 
-test('Talk mode holds the screen awake while it runs, and a lost microphone mutes it until unmuted', async ({ page }) => {
+test('Talk mode holds the screen awake while it runs, and a lost microphone mutes it until unmuted', async ({ page, liveStream }) => {
   const devices = await fakeDevices(page)
-  const chat = await talkChat(page, { endOfSpeechMs: 60_000 })
+  const chat = await talkChat(page, liveStream, { endOfSpeechMs: 60_000 })
   try {
     await page.goto(`/session/${SESSION}`)
     await settle(page)
@@ -529,11 +518,11 @@ test('Talk mode holds the screen awake while it runs, and a lost microphone mute
   }
 })
 
-test('Talk mode fits every foldable viewport and both themes', async ({ page }, testInfo) => {
+test('Talk mode fits every foldable viewport and both themes', async ({ page, liveStream }, testInfo) => {
   // The System theme, so the colour scheme below switches the app between dark and light.
   await page.addInitScript(() => { localStorage.setItem('hermes-theme', 'system') })
   const devices = await fakeDevices(page)
-  const chat = await talkChat(page)
+  const chat = await talkChat(page, liveStream)
   const shot = (name: string) => settledShot(page, testInfo.outputPath(`${name}.png`))
   try {
     await page.goto(`/session/${SESSION}`)
@@ -580,13 +569,13 @@ test('Talk mode fits every foldable viewport and both themes', async ({ page }, 
   }
 })
 
-test('with two viewport segments each group keeps to its own segment, and a desktop window covers the sidebar', async ({ page }) => {
+test('with two viewport segments each group keeps to its own segment, and a desktop window covers the sidebar', async ({ page, liveStream }) => {
   // A dual-screen browser side by side, as the Viewport Segments API reports it.
   await page.addInitScript(() => {
     Object.defineProperty(window, 'viewport', { configurable: true, value: { segments: [{ left: 0, top: 0, width: 560, height: 585 }, { left: 644, top: 0, width: 560, height: 585 }] } })
   })
   await fakeDevices(page)
-  const chat = await talkChat(page, { endOfSpeechMs: 60_000 })
+  const chat = await talkChat(page, liveStream, { endOfSpeechMs: 60_000 })
   try {
     await page.setViewportSize({ width: 1204, height: 585 })
     await page.goto(`/session/${SESSION}`)
@@ -608,9 +597,9 @@ test('with two viewport segments each group keeps to its own segment, and a desk
   }
 })
 
-test('/voice starts Talk mode, and leaving the chat ends it', async ({ page }) => {
+test('/voice starts Talk mode, and leaving the chat ends it', async ({ page, liveStream }) => {
   await fakeDevices(page)
-  const chat = await talkChat(page, { endOfSpeechMs: 60_000 })
+  const chat = await talkChat(page, liveStream, { endOfSpeechMs: 60_000 })
   try {
     await page.goto(`/session/${SESSION}`)
     await settle(page)

@@ -1,11 +1,12 @@
 import { render as renderUi, screen, waitFor } from '@testing-library/react'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider } from '@tanstack/react-query'
 import type { ReactElement } from 'react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import * as api from '../../api/endpoints'
 import { WebPushSection } from './NotificationsSection'
 import { showErrorToast } from '../toast/errorToast'
+import { testQueryClient } from '../../test/fixtures'
 
 vi.mock('../../api/endpoints', () => ({ fetchWebPushStatus: vi.fn(), subscribeWebPush: vi.fn(), updateWebPush: vi.fn(), unsubscribeWebPush: vi.fn() }))
 vi.mock('../toast/errorToast', () => ({ showErrorToast: vi.fn() }))
@@ -36,7 +37,7 @@ afterEach(() => {
   Reflect.deleteProperty(navigator, 'serviceWorker')
 })
 
-const render = (ui: ReactElement) => renderUi(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{ui}</QueryClientProvider>)
+const render = (ui: ReactElement) => renderUi(<QueryClientProvider client={testQueryClient()}>{ui}</QueryClientProvider>)
 const main = () => screen.getByRole('switch', { name: 'Push to this browser' })
 
 it('is hidden when the browser has no Push API', () => {

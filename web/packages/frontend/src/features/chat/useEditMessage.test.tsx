@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { deferred } from '../../test/fixtures'
+import { deferred, testQueryClient } from '../../test/fixtures'
 import { teardownAll } from '../../stream/connection'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -11,7 +11,7 @@ import { returnToComposer } from '../composer/composerReturn'
 import { showToast } from '../toast/toast'
 import { transcriptCut, useEditMessage } from './useEditMessage'
 import { useResourceEffects } from '../sessions/useResourceMutation'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider } from '@tanstack/react-query'
 import type { VisibleMessage } from './useTranscript'
 
 const row: VisibleMessage = { index: 0, key: 'u1', message: { role: 'user', content: 'Plan the release' } }
@@ -19,7 +19,7 @@ const refresh = vi.fn(() => Promise.resolve())
 const session = { session_id: 's1', title: 'Edit' } as never
 
 /** ChatView's Edit wiring: the row's pencil and the confirmation the hook mounts. */
-let client = new QueryClient()
+let client = testQueryClient()
 function Chat({ sid = 's1' }: { sid?: string }) {
   return <QueryClientProvider client={client}><EditHarness sid={sid} /></QueryClientProvider>
 }
@@ -31,7 +31,7 @@ function EditHarness({ sid }: { sid: string }) {
 
 describe('Edit asks before a cut the server refuses (TAL-929)', () => {
   beforeEach(() => {
-    client = new QueryClient({ defaultOptions: { mutations: { retry: false } } })
+    client = testQueryClient()
     vi.mocked(api.truncateSession).mockReset()
     vi.mocked(returnToComposer).mockReset()
     refresh.mockClear()

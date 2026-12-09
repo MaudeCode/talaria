@@ -3,7 +3,7 @@ import { DEFAULT_BOOTSTRAP } from '../../schemas/adapters/memory'
 import { describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryHistory, createRootRoute, createRoute, createRouter, Outlet, RouterProvider, useParams, useSearch } from '@tanstack/react-router'
 import { SettingsSearchSchema } from '../../schemas/url'
 
@@ -29,10 +29,11 @@ import * as api from '../../api/endpoints'
 import { showErrorToast } from '../toast/errorToast'
 import { ProfilesPage } from './ProfilesPage'
 import { Toaster } from '../toast/Toaster'
+import { testQueryClient } from '../../test/fixtures'
 
 /** The page at Settings > Profiles, `?name=` included, under a router that also holds the pages its links open. */
 async function renderPage(bootstrap = DEFAULT_BOOTSTRAP, path = '/settings/profiles') {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const qc = testQueryClient()
   const root = createRootRoute({ component: () => <BootstrapContext.Provider value={bootstrap}><QueryClientProvider client={qc}><Outlet /></QueryClientProvider></BootstrapContext.Provider> })
   const section = createRoute({ getParentRoute: () => root, path: '/settings/$section', validateSearch: SettingsSearchSchema, component: function Section() {
     const { section: id } = useParams({ strict: false }) as { section: string }

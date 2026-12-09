@@ -1,0 +1,10 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Allowing or blocking an extension's proxied sidecar in Settings › Extensions saves your choice again.",
+      "highlight": false,
+      "components": ["web"]
+    }
+  ]
+}

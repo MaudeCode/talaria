@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { openChatStream, SSE_CLOSED, type ChatStreamCallbacks } from '../../api/sse'
 import userEvent from '@testing-library/user-event'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider } from '@tanstack/react-query'
 import { BootstrapContext } from '../../app/bootstrap'
 import { DEFAULT_BOOTSTRAP } from '../../schemas/adapters/memory'
 import type { Command, CommandDecision, Session, Settings } from '@maudecode/talaria-web-contracts'
@@ -11,7 +11,7 @@ import { ApiError } from '../../schemas/common'
 import { dispatch, getStreamState, resetStreamStoreForTests, getTurnIntent } from '../../stream/store'
 import { isTerminal, type LiveTurn } from '../../stream/reducer'
 import type { QueuedTurn } from './queue'
-import { deferred, IME_ENTERS } from '../../test/fixtures'
+import { deferred, IME_ENTERS, testQueryClient } from '../../test/fixtures'
 import { resetConnectionsForTests } from '../../stream/connection'
 import { endFirstSend, getFirstSend } from '../chat/firstSend'
 import { returnToComposer } from './composerReturn'
@@ -58,7 +58,7 @@ const fixtureDecisions = (JSON.parse(readFileSync(resolve(import.meta.dirname, '
 const decide = (extra: Record<string, CommandDecision> = {}) => vi.mocked(api.classifyCommand).mockReset().mockImplementation((text) => Promise.resolve(extra[text] ?? fixtureDecisions.find((c) => c.text.trim() === text)?.decision ?? { kind: 'text' }))
 const client = (name: string, args = ''): CommandDecision => ({ kind: 'client', name, args })
 function renderComposer(session: Session | null, live: LiveTurn | null = null, onQueue: (entry: QueuedTurn) => void = noop, settings?: Settings, onEnsureSession: () => Promise<Session> = () => Promise.resolve(session!), onLocalCommand: ComposerProps['onLocalCommand'] = () => Promise.resolve(false), overrides: Partial<ComposerProps> = {}, bootstrap = DEFAULT_BOOTSTRAP) {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const qc = testQueryClient()
   const tree = (turn: LiveTurn | null, record = session, shown = settings, chat?: string) => (
     <QueryClientProvider client={qc}>
       <BootstrapContext.Provider value={bootstrap}>
@@ -358,7 +358,7 @@ describe('Composer', () => {
     expect(screen.getByRole('textbox', { name: 'Message Synthetic Aide…' })).toHaveAttribute('placeholder', 'Message Synthetic Aide…')
     chat.unmount()
     const room = { identity: 'room-a', name: 'Synthetic Room', maxUploadBytes: 1_000_000, maxAttachments: 4, canSend: true, onSend: vi.fn(() => Promise.resolve(true)), onUpload: vi.fn() }
-    render(<QueryClientProvider client={new QueryClient()}><BootstrapContext.Provider value={DEFAULT_BOOTSTRAP}><Composer room={room} settings={undefined} /></BootstrapContext.Provider></QueryClientProvider>)
+    render(<QueryClientProvider client={testQueryClient()}><BootstrapContext.Provider value={DEFAULT_BOOTSTRAP}><Composer room={room} settings={undefined} /></BootstrapContext.Provider></QueryClientProvider>)
     expect(screen.getByRole('textbox', { name: 'Message Synthetic Room…' })).toHaveAttribute('placeholder', 'Message Synthetic Room…')
   })
 
@@ -366,7 +366,7 @@ describe('Composer', () => {
     const sent = deferred<boolean>()
     const room = { identity: 'room-a', name: 'Room A', maxUploadBytes: 1_000_000, maxAttachments: 4, canSend: true, onSend: vi.fn(() => sent.promise), onUpload: vi.fn((file: File) => Promise.resolve({ attachment_id: file.name } as never)) }
     const tree = () => (
-      <QueryClientProvider client={new QueryClient()}>
+      <QueryClientProvider client={testQueryClient()}>
         <BootstrapContext.Provider value={DEFAULT_BOOTSTRAP}><Composer room={room} settings={undefined} /></BootstrapContext.Provider>
       </QueryClientProvider>
     )

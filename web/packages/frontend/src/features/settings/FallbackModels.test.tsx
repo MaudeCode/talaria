@@ -1,6 +1,6 @@
 import rawFixture from '../../../../../../contracts/fixtures/fallback-check.json'
 import { cleanup, render, screen, within } from '@testing-library/react'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { FallbackCheck } from '@maudecode/talaria-web-contracts'
 
@@ -10,10 +10,11 @@ const fixture = rawFixture as unknown as Record<keyof typeof rawFixture, { view:
 vi.mock('../../api/endpoints', () => ({ fetchFallbackCheck: vi.fn() }))
 import * as api from '../../api/endpoints'
 import { FallbackModelsGroup } from './FallbackModels'
+import { testQueryClient } from '../../test/fixtures'
 
 function renderGroup(view: FallbackCheck) {
   vi.mocked(api.fetchFallbackCheck).mockResolvedValue(view)
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const qc = testQueryClient()
   render(<QueryClientProvider client={qc}><FallbackModelsGroup /></QueryClientProvider>)
 }
 

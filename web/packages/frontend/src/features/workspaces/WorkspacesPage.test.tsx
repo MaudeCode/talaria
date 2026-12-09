@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider } from '@tanstack/react-query'
 import { ApiError } from '../../schemas/common'
 
 vi.mock(import('../../api/endpoints'), async (importOriginal) => ({
@@ -13,12 +13,13 @@ const toast = vi.hoisted(() => vi.fn())
 vi.mock('../toast/toast', () => ({ showToast: toast }))
 import * as api from '../../api/endpoints'
 import { WorkspacesPage } from './WorkspacesPage'
+import { testQueryClient } from '../../test/fixtures'
 
 const spaces = { workspaces: [{ path: '/srv/alpha', name: 'Alpha' }, { path: '/srv/beta', name: 'Beta' }, { path: '/srv/gamma', name: 'Gamma' }], last: null }
 const held = () => new Promise<never>(() => undefined)
 const names = () => [...document.querySelectorAll('#workspacesPanel li')].map((li) => li.querySelector('.truncate')?.textContent)
 function renderPage() {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+  const qc = testQueryClient()
   render(<QueryClientProvider client={qc}><WorkspacesPage /></QueryClientProvider>)
 }
 const row = (name: string) => screen.getByText(name, { selector: '.truncate' }).closest('li')!

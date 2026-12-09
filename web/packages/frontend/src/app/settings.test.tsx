@@ -1,8 +1,8 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { deferred } from '../test/fixtures'
+import { deferred, testQueryClient } from '../test/fixtures'
 import { keys } from '../api/queryKeys'
 import { teardownAll } from '../stream/connection'
 import { useSaveSettings, useSettingsQuery } from './queries'
@@ -15,7 +15,7 @@ const initial = { bot_name: 'Hermes', send_key: 'enter', sidebar_density: 'compa
 type Settings = Awaited<ReturnType<typeof api.fetchSettings>>
 
 function setup() {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const qc = testQueryClient()
   qc.setQueryData(keys.settings, initial)
   const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider>
   const hook = renderHook(() => ({ settings: useSettingsQuery(), save: useSaveSettings() }), { wrapper })

@@ -1,7 +1,7 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryHistory, createRootRoute, createRoute, createRouter, Outlet, RouterProvider } from '@tanstack/react-router'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider } from '@tanstack/react-query'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SessionRow, SessionsList } from '@maudecode/talaria-web-contracts'
 
@@ -15,6 +15,7 @@ vi.mock('../toast/toast', () => ({ showToast: toast }))
 import * as api from '../../api/endpoints'
 import { keys } from '../../api/queryKeys'
 import { SessionListPanel } from './SessionListPanel'
+import { testQueryClient } from '../../test/fixtures'
 
 const now = Date.now() / 1000
 const older = now - 30 * 86_400
@@ -39,7 +40,7 @@ beforeEach(() => {
 async function setup(sessions: SessionRow[] = [fresh, old], list: Partial<SessionsList> = {}) {
   vi.mocked(api.fetchSessions).mockResolvedValue({ sessions, ...list } as never)
   // Background refreshes in these tests are the explicit snapshots below.
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity, refetchOnWindowFocus: false } } })
+  const client = testQueryClient({ staleTime: Infinity, refetchOnWindowFocus: false })
   const root = createRootRoute({ component: () => <QueryClientProvider client={client}><SessionListPanel /><Outlet /></QueryClientProvider> })
   const session = createRoute({ getParentRoute: () => root, path: '/session/$sessionId', component: () => null })
   const router = createRouter({ routeTree: root.addChildren([session]), history: createMemoryHistory({ initialEntries: ['/session/fresh'] }) })

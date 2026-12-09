@@ -70,7 +70,7 @@ export function ExtensionsSection() {
   const consent = useResourceMutation({
     resource: ({ id }: { id: string; consent: boolean }) => `extension-consent:${id}`, effect: ({ consent }) => ({ value: consent }),
     queryKey: keys.extensions.all, readKeys: () => [keys.extensions.manifests, keys.extensions.status],
-    mutationFn: async ({ id, consent }) => { await api.extensionAction('sidecar-proxy-consent', { id, consent }) },
+    mutationFn: async ({ id, consent }) => { await api.extensionAction('sidecar-proxy-consent', { id, approved: consent }) },
     onError: (e) => showToast(e instanceof Error ? e.message : String(e), 5000, 'error'),
   })
   // Install fetches and verifies a package on the server, so only the clicked row waits; it stays busy until the reread

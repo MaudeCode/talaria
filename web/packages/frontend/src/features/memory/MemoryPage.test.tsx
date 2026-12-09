@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider } from '@tanstack/react-query'
 import { ApiError } from '../../schemas/common'
 
 vi.mock('../../api/endpoints', () => ({ fetchMemory: vi.fn(), writeMemory: vi.fn(), previewMemoryCompaction: vi.fn(), applyMemoryCompaction: vi.fn(), fetchPendingWrites: vi.fn(() => Promise.resolve({ kind: 'memory', visible: false, enabled: false, items: [] })) }))
@@ -13,6 +13,7 @@ import { MemoryPage } from './MemoryPage'
 import { loadBootstrap } from '../../app/bootstrap'
 // Loaded up front, so the read view's lazy renderer chunk resolves within a query's timeout.
 import '../chat/render/MarkdownRenderer'
+import { testQueryClient } from '../../test/fixtures'
 
 const memory = (text: string, revision: string) => ({ memory: text, user: '', soul: '', memory_path: '/h/memories/MEMORY.md', user_path: '/h/memories/USER.md', soul_path: '/h/SOUL.md', memory_name: 'MEMORY.md', user_name: 'USER.md', soul_name: 'SOUL.md', memory_revision: revision, user_revision: 'u1', soul_revision: 's1', project_context_detail: null, profile: 'default' })
 const CONFLICT = 'MEMORY.md changed after you opened it. Not saved.'
@@ -26,7 +27,7 @@ beforeEach(() => {
 })
 
 const renderPage = () => {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+  const qc = testQueryClient()
   render(<QueryClientProvider client={qc}><MemoryPage /></QueryClientProvider>)
   return qc
 }
@@ -268,7 +269,7 @@ describe('Memory page (TAL-784)', () => {
 })
 
 it('reviews the source and proposal, updates optimistically, and restores the review after refusal', async () => {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+  const qc = testQueryClient()
   const p = { section: 'memory' as const, revision: 'r1', proposed_revision: 'r2', source: 'Entry A', proposed: 'A', diff: '-Entry A\n+A', model: 'synthetic', receipt: 'reviewed', expires_at: 1800001800 }
   vi.mocked(api.previewMemoryCompaction).mockResolvedValue(p)
   let refuse!: (e: unknown) => void
@@ -288,7 +289,7 @@ it('reviews the source and proposal, updates optimistically, and restores the re
 
 
 it('discards an auxiliary preview that finishes after the profile context changes', async () => {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+  const qc = testQueryClient()
   let finish!: (p: Awaited<ReturnType<typeof api.previewMemoryCompaction>>) => void
   vi.mocked(api.previewMemoryCompaction).mockReturnValue(new Promise((resolve) => { finish = resolve }))
   render(<QueryClientProvider client={qc}><MemoryPage /></QueryClientProvider>)
@@ -300,7 +301,7 @@ it('discards an auxiliary preview that finishes after the profile context change
 
 
 it('reconciles a missing apply response from the server revision without replaying it', async () => {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+  const qc = testQueryClient()
   vi.mocked(api.previewMemoryCompaction).mockResolvedValue({ section: 'memory', revision: 'r1', proposed_revision: 'r2', source: 'Entry A', proposed: 'A', diff: '-Entry A\n+A', model: 'fake', receipt: 'reviewed', expires_at: 1800001800 })
   vi.mocked(api.applyMemoryCompaction).mockReset().mockRejectedValue(new ApiError({ kind: 'timeout', path: '/api/memory/compaction/apply', message: 'Response lost', retryable: true }))
   render(<QueryClientProvider client={qc}><MemoryPage /></QueryClientProvider>)

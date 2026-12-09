@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider } from '@tanstack/react-query'
 import type { UseQueryResult } from '@tanstack/react-query'
 import type { z } from 'zod'
 import type { Insights, InsightsRange } from '@maudecode/talaria-web-contracts'
@@ -11,6 +11,7 @@ import { keys } from '../../api/queryKeys'
 import { BarChart } from './BarChart'
 import { InsightsPage } from './InsightsPage'
 import { ProviderQuotaRows } from './ProviderQuotaRows'
+import { testQueryClient } from '../../test/fixtures'
 
 /** The page's URL search, which `navigate` replaces as the router would. */
 const router = vi.hoisted(() => {
@@ -57,7 +58,7 @@ function asQuery(data: z.infer<typeof ProviderQuotasSchema>): UseQueryResult<z.i
 }
 
 describe('ProviderQuotaRows', () => {
-  const renderRows = (mode: 'used' | 'remaining') => render(<QueryClientProvider client={new QueryClient()}><ProviderQuotaRows quotas={asQuery(quotas)} mode={mode} onRefresh={vi.fn()} /></QueryClientProvider>)
+  const renderRows = (mode: 'used' | 'remaining') => render(<QueryClientProvider client={testQueryClient()}><ProviderQuotaRows quotas={asQuery(quotas)} mode={mode} onRefresh={vi.fn()} /></QueryClientProvider>)
 
   it('renders every window with its headline percent, meter, forecast and Pace / Burn / Budget cells, and the plain states without them', () => {
     renderRows('used')
@@ -129,7 +130,7 @@ describe('InsightsPage usage amounts', () => {
   const none = { peak_index: null, max: 0 }
   it('shows one cent or more at exactly two decimals, less at up to four, each with its exact value in title', async () => {
     vi.mocked(api.fetchInsights).mockResolvedValue({ range: served(), total_sessions: 3, total_cost: 0.455, daily_tokens: [{ date: '2030-01-01', cost: 0.3705 }, { date: '2030-01-02', cost: 0.0004 }], models: [{ model: 'synthetic-a', cost: 0.3705 }, { model: 'synthetic-b', cost: 0.0004 }], chart_peaks: { daily: { tokens: none, cost: { peak_index: 0, max: 0.3705 }, sessions: none }, by_day: none, by_hour: none } })
-    render(<QueryClientProvider client={new QueryClient()}><InsightsPage /></QueryClientProvider>)
+    render(<QueryClientProvider client={testQueryClient()}><InsightsPage /></QueryClientProvider>)
     expect(await screen.findByTitle('$0.455')).toHaveTextContent(/^\$0\.46$/)
     const table = screen.getByTestId('insights-models')
     expect(within(table).getByTitle('$0.3705')).toHaveTextContent(/^\$0\.37$/)
@@ -153,7 +154,7 @@ const usage = (sessions: number, over: Partial<InsightsRange> = {}, period = 30)
 })
 const sessionsShown = () => within(screen.getByTestId('insights-stats')).getByText('Sessions').nextElementSibling?.textContent
 const renderPage = () => {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const client = testQueryClient()
   render(<QueryClientProvider client={client}><InsightsPage /></QueryClientProvider>)
   return client
 }
@@ -191,7 +192,7 @@ describe('InsightsPage custom range (TAL-1117)', () => {
   it('says why the server fell back, and when it shortened the range or bucketed it by month', async () => {
     router.set({ tab: 'usage', days: 30, start: '', end: '2030-01-10' })
     vi.mocked(api.fetchInsights).mockResolvedValue(usage(0, { fallback_reason: 'invalid_start' }))
-    const { unmount } = render(<QueryClientProvider client={new QueryClient()}><InsightsPage /></QueryClientProvider>)
+    const { unmount } = render(<QueryClientProvider client={testQueryClient()}><InsightsPage /></QueryClientProvider>)
     expect(await screen.findByText('Unreadable start date; showing 30 days')).toHaveAttribute('role', 'status')
     expect(screen.getByRole('combobox', { name: 'Period' })).toHaveTextContent('Custom')
     unmount()

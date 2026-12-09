@@ -1,10 +1,10 @@
 import rawDelegationFixtures from '../../../../../../contracts/fixtures/delegation-settings.json'
 import { teardownAll } from '../../stream/connection'
-import { deferred } from '../../test/fixtures'
+import { deferred, testQueryClient } from '../../test/fixtures'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider } from '@tanstack/react-query'
 import type { DelegationSettings } from '@maudecode/talaria-web-contracts'
 
 /** JSON imports widen the contract's enums; the fixture file is the contract's own (`delegation.test.ts` parses it). */
@@ -45,7 +45,7 @@ import { AuxiliaryModelsSection } from './AuxiliaryModels'
 import { ApiError } from '../../schemas/common'
 
 function renderSetting() {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+  const qc = testQueryClient()
   render(<QueryClientProvider client={qc}><AuxiliaryModelsSection /></QueryClientProvider>)
   return qc
 }

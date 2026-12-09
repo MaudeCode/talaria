@@ -3,7 +3,7 @@ import { resolve } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider } from '@tanstack/react-query'
 import type { ConnectorOperationView, ConnectorsPage } from '@maudecode/talaria-web-contracts'
 
 // The shared Web/App fixture the server suite composes (contracts/fixtures/connectors.json).
@@ -33,9 +33,10 @@ import * as api from '../../api/endpoints'
 import { showToast } from '../toast/toast'
 import { ConnectorsSection } from './ConnectorsSection'
 import { ConnectCard } from './ConnectCard'
+import { testQueryClient } from '../../test/fixtures'
 
 function renderWith(ui: React.ReactNode) {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+  const qc = testQueryClient()
   render(<QueryClientProvider client={qc}>{ui}</QueryClientProvider>)
 }
 
@@ -126,7 +127,7 @@ describe('ConnectCard (TAL-818)', () => {
     const answer = vi.mocked(api.respondConnectorOperation)
     read.mockClear()
     answer.mockClear()
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+    const qc = testQueryClient()
     const view = (initial: ConnectorOperationView) => <QueryClientProvider client={qc}><ConnectCard initial={initial} /></QueryClientProvider>
     // The card polls every 2 s; a controlled clock steps the poll (fireEvent, since userEvent awaits a timer the fake clock holds).
     vi.useFakeTimers()

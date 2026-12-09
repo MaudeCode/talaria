@@ -1,7 +1,7 @@
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryHistory, createRootRoute, createRoute, createRouter, Outlet, RouterProvider } from '@tanstack/react-router'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider } from '@tanstack/react-query'
 import { useSyncExternalStore, type ReactNode } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import * as api from '../api/endpoints'
@@ -11,7 +11,7 @@ import { BootstrapContext, bootstrapStatus, loadBootstrap, subscribeBootstrap } 
 import { ApiError } from '../schemas/common'
 import { DEFAULT_BOOTSTRAP } from '../schemas/adapters/memory'
 import type { Bootstrap } from '@maudecode/talaria-web-contracts'
-import { deferred } from '../test/fixtures'
+import { deferred, testQueryClient } from '../test/fixtures'
 import { Sidebar } from './Sidebar'
 import { closeMobileSidebar, toggleMobileSidebar, toggleSidebarCollapsed } from './useShellState'
 
@@ -51,7 +51,7 @@ async function renderSidebar(layout: Layout, boot: Bootstrap, settings: Record<s
   toggleSidebarCollapsed(layout === 'rail')
   if (layout === 'drawer') toggleMobileSidebar()
   await rereadBootstrap(boot)
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const client = testQueryClient()
   client.setQueryData(keys.settings, { hidden_tabs: [], ...settings })
   const root = createRootRoute({ component: () => <QueryClientProvider client={client}><LiveBootstrap><Sidebar panel={null} /><AckWriter /></LiveBootstrap><Outlet /></QueryClientProvider> })
   const routeTree = root.addChildren(['/', '/settings/$section'].map((path) => createRoute({ getParentRoute: () => root, path, component: () => null })))
