@@ -97,9 +97,9 @@ public struct ProviderQuotaSource: Codable, Equatable, Identifiable, Sendable {
     public internal(set) var computedAt: String?
     /// Server urgency of the windows a widget shows by default; nil from a server that predates it.
     public internal(set) var urgency: ProviderQuotaUrgencyLevels?
-    /// The server shows last-confirmed data for this source; nil from a server that predates TAL-1533.
+    /// TAL-1533: the server shows last-confirmed data for this source.
     public internal(set) var isStale: Bool?
-    /// When a copy of this data turns stale; nil from a server that predates TAL-1533.
+    /// TAL-1533: when a copy of this data turns stale; nil when the server knows no read time.
     public let staleSince: String?
 
     enum CodingKeys: String, CodingKey {

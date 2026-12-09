@@ -93,10 +93,8 @@ extension ProviderQuotaWidgetSource {
 
     /// The server's stale decision, or a copy shown past its `staleSince` (a widget's cached snapshot).
     public func isStale(at date: Date) -> Bool {
-        // Old-server fallback (TAL-1533): the stale status, and 15 minutes after the provider read.
-        let since = ProviderQuotaDateParser.date(from: source.staleSince)
-            ?? freshnessDate.addingTimeInterval(ProviderQuotaWidgetSnapshot.staleAfter)
-        return (source.isStale ?? (source.status == "stale")) || date > since
+        if source.isStale == true { return true }
+        return ProviderQuotaDateParser.date(from: source.staleSince).map { date > $0 } ?? false
     }
 }
 

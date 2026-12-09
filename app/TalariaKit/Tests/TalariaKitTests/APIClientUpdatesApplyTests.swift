@@ -390,7 +390,7 @@ final class APIClientUpdatesApplyTests: APIClientTestCase {
         XCTAssertEqual(recovering.detail, detail)
     }
 
-    func testUpdateNotificationDecodesMultilineAndOmittedDetail() throws {
+    func testUpdateNotificationDecodesMultilineAndNullDetail() throws {
         let fixture = try sharedContractFixture("update-notifications")
         let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: fixture) as? [String: Any])
         let rows = try XCTUnwrap(payload["notifications"] as? [[String: Any]])
@@ -403,9 +403,9 @@ final class APIClientUpdatesApplyTests: APIClientTestCase {
         let failed = try decoder.decode(UpdateNotificationRecord.self, from: JSONSerialization.data(withJSONObject: row))
         XCTAssertEqual(failed.detail, detail)
 
-        row.removeValue(forKey: "detail")
-        let older = try decoder.decode(UpdateNotificationRecord.self, from: JSONSerialization.data(withJSONObject: row))
-        XCTAssertNil(older.detail)
+        row["detail"] = NSNull()
+        let withoutDetail = try decoder.decode(UpdateNotificationRecord.self, from: JSONSerialization.data(withJSONObject: row))
+        XCTAssertNil(withoutDetail.detail)
     }
 
     func testUpdateNotificationTimestampAcceptsServerFractionalSeconds() {

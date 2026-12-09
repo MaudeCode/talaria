@@ -188,18 +188,6 @@ final class APIClientSessionMutationTests: APIClientTestCase {
         XCTAssertEqual(response.changedFiles, ["notes.txt", "src/app.ts"])
     }
 
-    /// TAL-2071: a server before TAL-2069 answers without `changed_files`.
-    func testUndoSessionDecodesAnAnswerWithoutChangedFiles() async throws {
-        let client = makeClient { request in
-            apiTestJSONResponse(#"{"ok": true, "removed_count": 2, "removed_preview": "Summarize the logs"}"#, for: request)
-        }
-
-        let response = try await client.undoSession(id: "abc123")
-
-        XCTAssertEqual(response.removedCount, 2)
-        XCTAssertNil(response.changedFiles)
-    }
-
     func testRetrySessionBuildsExpectedBodyAndDecodesResponse() async throws {
         let client = makeClient { request in
             XCTAssertEqual(request.url?.path, "/api/session/retry")

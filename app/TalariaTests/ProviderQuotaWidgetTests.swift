@@ -269,9 +269,8 @@ final class ProviderQuotaWidgetTests: XCTestCase {
         XCTAssertEqual(ProviderQuotaForecastSummary(state: legacyState).forecastLabel, "Forecast unavailable")
     }
 
-    /// TAL-1533: the App renders the server's `is_stale`, `stale_since` and `pace_needs_refresh`, and on the shared
-    /// fixture they give the values the App computed itself before the server sent them.
-    func testServerFreshnessFieldsRenderTheValuesTheAppComputed() throws {
+    /// TAL-1533: the App renders the server's `is_stale`, `stale_since` and `pace_needs_refresh`.
+    func testServerFreshnessFieldsDecideStaleAndPace() throws {
         // app/TalariaTests/<file> -> repository root
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let fixture = try XCTUnwrap(JSONSerialization.jsonObject(
@@ -288,29 +287,10 @@ final class ProviderQuotaWidgetTests: XCTestCase {
             return ProviderQuotaWidgetSource(try XCTUnwrap(response.sources.first), scopeID: "qscope_fixture", scopeLabel: "Fixture")
         }
         let served = try source { _ in }
-        let preServer = try source { row in
-            row["is_stale"] = nil
-            row["stale_since"] = nil
-            row["windows"] = (row["windows"] as? [[String: Any]])?.map { var window = $0; window["pace_needs_refresh"] = nil; return window }
-        }
         let fetched = served.freshnessDate
         let sessionReset = try XCTUnwrap(ProviderQuotaDateParser.date(from: served.windows[0].resetAt))
         let state = { (source: ProviderQuotaWidgetSource, settings: ProviderQuotaEvaluationSettings, date: Date) in
             ProviderQuotaPresentation.state(for: source, settings: settings, at: date)
-        }
-        // What the screens render; the decoded window itself differs by the new field.
-        let rendered = { (state: ProviderQuotaPresentationState) in
-            "\((state.percent, state.remainingPercent, state.resetAt, state.isStale, state.urgency, state.pace, state.forecast, state.paceNeedsRefresh, state.computedAt))"
-        }
-        for date in [fetched, fetched.addingTimeInterval(900), fetched.addingTimeInterval(901), sessionReset] {
-            for mode in [ProviderQuotaPercentageMode.used, .remaining] {
-                for selection in [ProviderQuotaWidgetWindowSelection.automatic, .session, .weekly] {
-                    for basis in [ProviderQuotaWidgetColorBasis.overall, .pace] {
-                        let settings = ProviderQuotaEvaluationSettings(percentageMode: mode, colorBasis: basis, windowSelection: selection)
-                        XCTAssertEqual(rendered(state(served, settings, date)), rendered(state(preServer, settings, date)), "\(date) \(mode) \(selection) \(basis)")
-                    }
-                }
-            }
         }
         let session = ProviderQuotaEvaluationSettings(percentageMode: .used, colorBasis: .overall, windowSelection: .session)
         XCTAssertFalse(state(served, session, fetched.addingTimeInterval(900)).isStale)

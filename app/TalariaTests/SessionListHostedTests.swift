@@ -119,7 +119,7 @@ final class SessionSearchLandingHostedTests: XCTestCase {
         let hit = try await requireElement(in: window, "Missing search hit for \(query)") {
             guard let label = $0.accessibilityLabel,
                   label.hasPrefix(UITestFixtureURLProtocol.sessionTitle) else { return false }
-            return !["history prompt 1874", "stale hit", "old server hit"].contains(query)
+            return !["history prompt 1874", "stale hit"].contains(query)
                 || label.localizedCaseInsensitiveContains(query)
         }
         attachHostedScreenshot(window, name: "session-search-result")
