@@ -2,16 +2,12 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { SidecarParams, SidecarResultInput, SessionSkills } from '@maudecode/talaria-web-contracts'
 import { FakeSidecar } from '../sidecar/fake.js'
-import { bootTestServer, type TestServer } from '../test/harness.js'
+import { bootTestServer, type TestServer, post, chatResult } from '../test/harness.js'
 
 interface Frame { event: string; data: Record<string, unknown> }
 
 function completed(params: SidecarParams<'chat.start'>): SidecarResultInput<'chat.start'> {
-  return {
-    status: 'completed', messages: [...params.conversation_history, { role: 'user', content: params.user_message }, { role: 'assistant', content: 'answer' }], final_response: 'answer', error: null, failed: false, partial: false, compression_exhausted: false, tool_limit_reached: false, max_iterations_summary_request: '',
-    usage: { prompt_tokens: 1, completion_tokens: 1, cache_read_tokens: 0, cache_write_tokens: 0, estimated_cost_usd: 0 }, context: { context_length: 200000 }, model: 'test-model', provider: 'test', compressed: false,
-    agent_session_id: 'x', token_sent: true, pending_steer: '', live_tool_calls: [],
-  }
+  return chatResult([...params.conversation_history, { role: 'user', content: params.user_message }, { role: 'assistant', content: 'answer' }])
 }
 
 const tool = (tid: string, name: string, rawResult: unknown): Frame[] => [
@@ -44,7 +40,6 @@ async function newSession(server: TestServer, profile?: string): Promise<string>
   return session.session_id
 }
 
-const post = (server: TestServer, path: string, body: unknown) => server.get(path, { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' } })
 
 async function startTurn(server: TestServer, sid: string): Promise<string> {
   const res = await post(server, '/api/chat/start', { session_id: sid, message: 'hello' })

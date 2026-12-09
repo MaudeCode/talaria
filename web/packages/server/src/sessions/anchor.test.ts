@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createHash } from 'node:crypto'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { bootTestServer, type TestServer } from '../test/harness.js'
+import { bootTestServer, type TestServer, post, json } from '../test/harness.js'
 import { anchorActivitySceneTransportPreview, assistantAnchorSceneMessageRef, buildTurnScene, hydrateAnchorActivityScenes, normalizeSceneRows, turnsOf, turnTerminalState, withTurnIds } from './anchor.js'
 import { splitDisplayText, withDisplayText, withToolCallOutcomes } from './merge.js'
 import { str } from '../util.js'
@@ -22,8 +22,6 @@ vi.mock('./merge.js', async (importOriginal) => {
 useJsonStorage()
 
 type Json = Record<string, unknown>
-const post = (s: TestServer, path: string, body: unknown): Promise<Response> => s.get(path, { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' } })
-const json = async (res: Response): Promise<Json> => (await res.json()) as Json
 
 it.each([
   { name: 'a draft review', tool: 'draft_card', result: { draft_id: 'd_1234abcd', card: '::draft-card{id="d_1234abcd" v="1"}' }, view: { outbound_draft: { draft_id: 'd_1234abcd', card: 1 } } },

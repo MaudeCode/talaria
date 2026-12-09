@@ -1,6 +1,5 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { Readable, Writable } from 'node:stream'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomBytes } from 'node:crypto'
 import { afterAll, describe, expect, it, vi } from 'vitest'
@@ -10,12 +9,13 @@ import { attachmentSessionName, LocalBlobStore, materializeAttachment, type Blob
 import { S3BlobStore } from './blobs-s3.js'
 import { copyBlobs, runStorage } from '../../cli/storage.js'
 import { loadConfig } from '../../config.js'
-import { bootTestServer } from '../../test/harness.js'
+import { bootTestServer, post } from '../../test/harness.js'
 import { FakeSidecar } from '../../sidecar/fake.js'
 import { str } from '../../util.js'
 import { ZipWriter } from '../../workspace/zip.js'
+import { tempDir } from '../../test/temp-dir.js'
 
-const temp = (name: string): string => mkdtempSync(join(tmpdir(), `talaria-blobs-${name}-`))
+const temp = (name: string): string => tempDir(`talaria-blobs-${name}-`)
 
 const inventoryFault = vi.hoisted(() => ({ directory: '', file: '' }))
 vi.mock('node:fs', async (importOriginal) => {
@@ -272,8 +272,7 @@ describe.skipIf(!endpoint)(endpoint ? 'S3 blob store' : 'S3 blob store (skipped:
     await ensureBucket()
     const s = await bootTestServer({ env: { TALARIA_BLOB_STORAGE: 's3', TALARIA_BLOB_S3_ENDPOINT: endpoint, TALARIA_BLOB_S3_BUCKET: bucket, TALARIA_BLOB_S3_PREFIX: prefix, AWS_ACCESS_KEY_ID: credentials.accessKeyId, AWS_SECRET_ACCESS_KEY: credentials.secretAccessKey } })
     try {
-      const post = (path: string, body: unknown): Promise<Response> => s.get(path, { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' } })
-      const sid = ((await (await post('/api/session/new', {})).json()) as { session: { session_id: string } }).session.session_id
+      const sid = ((await (await post(s, '/api/session/new', {})).json()) as { session: { session_id: string } }).session.session_id
       const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), randomBytes(64)])
       const blobs = s.deps.blobs
       for (const name of ['shown.png', 'unreferenced.png']) await blobs.put(`attachments/${sid}/${name}`, png)
@@ -284,7 +283,7 @@ describe.skipIf(!endpoint)(endpoint ? 'S3 blob store' : 'S3 blob store (skipped:
       session.messages = [{ role: 'user', content: 'draw it', timestamp: 1 }, { role: 'assistant', content: `Here it is MEDIA:${shown}`, timestamp: 2 }]
       await s.deps.sessionStore.save(session)
       const send = vi.spyOn((blobs as S3BlobStore).client, 'send')
-      const res = await post('/api/share/create', { session_id: sid })
+      const res = await post(s, '/api/share/create', { session_id: sid })
       expect(res.status).toBe(200)
       const downloads = send.mock.calls.filter(([command]) => command instanceof GetObjectCommand).map(([command]) => (command as GetObjectCommand).input.Key)
       expect(downloads).toEqual([`${prefix}/attachments/${sid}/shown.png`])

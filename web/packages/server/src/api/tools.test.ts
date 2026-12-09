@@ -6,7 +6,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTes
 import { SidecarError } from '../sidecar/client.js'
 import { RPC_ERROR_CODES, type SidecarResult } from '@maudecode/talaria-web-contracts'
 import { FakeSidecar, loadSidecarFixtures } from '../sidecar/fake.js'
-import { bootTestServer, type TestServer, openStateDb } from '../test/harness.js'
+import { bootTestServer, type TestServer, openStateDb, post, json } from '../test/harness.js'
 import { sanitizeClientEvent, WindowLimiter } from './tools-router.js'
 import type { SessionInfo } from '../auth/store.js'
 import { forgetGatewayProbes, gatewayStatus } from '../tools/health.js'
@@ -27,8 +27,6 @@ vi.mock('../tools/plugin-settings.js', async (importOriginal) => {
 })
 
 type Json = Record<string, unknown>
-const post = (s: TestServer, path: string, body: unknown, method = 'POST', headers: Record<string, string> = {}): Promise<Response> => s.get(path, { method, body: JSON.stringify(body), headers: { 'content-type': 'application/json', ...headers } })
-const json = async (res: Response): Promise<Json> => (await res.json()) as Json
 function holdUpdate(updates: UpdateService) {
   const original = updates.apply.bind(updates)
   let enter!: () => void
@@ -126,7 +124,7 @@ describe('skills, memory, prompts, commands, mcp, health, updates, diagnostics',
     try {
       const cookie = ((await post(s, '/api/profile/switch', { name: 'beta' })).headers.get('set-cookie') ?? '').split(';')[0] ?? ''
       expect(cookie).toMatch(/^hermes_profile=beta/)
-      const asBeta = (path: string, body: Json) => post(s, path, body, 'POST', { cookie })
+      const asBeta = (path: string, body: Json) => post(s, path, body, { cookie })
       const memory = await json(await s.get('/api/memory', { headers: { cookie } }))
       const writes = (profile: string): [string, Json][] => [
         ['/api/skills/toggle', { name: 'notes', enabled: false, profile }],
@@ -507,7 +505,7 @@ describe('skills, memory, prompts, commands, mcp, health, updates, diagnostics',
     expect(res.status).toBe(400)
     res = await s.get('/api/prompts')
     expect(((await json(res)).prompts as Json[]).map((p) => p.id)).toEqual([created.id])
-    res = await post(s, '/api/prompts', { id: created.id }, 'DELETE')
+    res = await post(s, '/api/prompts', { id: created.id }, {}, 'DELETE')
     expect(await json(res)).toEqual({ ok: true })
     res = await s.get('/api/prompts')
     expect(await json(res)).toEqual({ prompts: [] })
@@ -864,12 +862,12 @@ describe('skills, memory, prompts, commands, mcp, health, updates, diagnostics',
     res = await post(s, '/api/mcp/servers/new-one', { url: 'https://x.example/mcp', headers: { 'X-Token': 'abc' }, timeout: '30' })
     expect(res.status).toBe(200)
     expect((await json(res)).server).toMatchObject({ name: 'new-one', transport: 'http', headers: { 'X-Token': '••••••' }, timeout: 30 })
-    res = await post(s, '/api/mcp/servers/new-one', { url: 'https://x.example/mcp', headers: { 'X-Token': '••••••' } }, 'PUT')
+    res = await post(s, '/api/mcp/servers/new-one', { url: 'https://x.example/mcp', headers: { 'X-Token': '••••••' } }, {}, 'PUT')
     expect(res.status).toBe(200)
     expect(((configs.get(s.state)?.mcp_servers as Json)['new-one'] as Json).headers).toEqual({ 'X-Token': 'abc' })
-    res = await post(s, '/api/mcp/servers/new-one', { enabled: false }, 'PATCH')
+    res = await post(s, '/api/mcp/servers/new-one', { enabled: false }, {}, 'PATCH')
     expect(await json(res)).toEqual({ ok: true, name: 'new-one', enabled: false })
-    res = await post(s, '/api/mcp/servers/new-one', {}, 'DELETE')
+    res = await post(s, '/api/mcp/servers/new-one', {}, {}, 'DELETE')
     expect(await json(res)).toEqual({ ok: true, deleted: 'new-one' })
     res = await post(s, '/api/mcp/servers/new-one', { delete: true })
     expect(res.status).toBe(404)
@@ -2594,8 +2592,8 @@ describe('TTS validation, limits, and engines', () => {
   it('X-Forwarded-For does not split the limiter key unless opted in', async () => {
     fresh()
     s.deps.ttsLimiter = new WindowLimiter(60, 1)
-    expect((await post(s, '/api/tts', { text: 'hi', engine: 'openai' }, 'POST', { 'x-forwarded-for': '203.0.113.1' })).status).toBe(200)
-    expect((await post(s, '/api/tts', { text: 'hi', engine: 'openai' }, 'POST', { 'x-forwarded-for': '203.0.113.2' })).status).toBe(429)
+    expect((await post(s, '/api/tts', { text: 'hi', engine: 'openai' }, { 'x-forwarded-for': '203.0.113.1' })).status).toBe(200)
+    expect((await post(s, '/api/tts', { text: 'hi', engine: 'openai' }, { 'x-forwarded-for': '203.0.113.2' })).status).toBe(429)
     expect(ttsCalls()).toHaveLength(1)
   })
 
@@ -2653,7 +2651,7 @@ describe('TTS validation, limits, and engines', () => {
     try {
       const switched = await post(s, '/api/profile/switch', { name: 'voice' })
       const cookie = (switched.headers.get('set-cookie') ?? '').split(';')[0] ?? ''
-      const res = await post(s, '/api/tts', { text: 'Hello', engine: 'elevenlabs', voice_id: 'attacker' }, 'POST', { cookie })
+      const res = await post(s, '/api/tts', { text: 'Hello', engine: 'elevenlabs', voice_id: 'attacker' }, { cookie })
       expect(res.status).toBe(200)
       expect(ttsCalls()[0]?.params).toEqual({ profile_home: home, text: 'Hello', provider: 'elevenlabs' })
       expect(requests).toEqual([])
@@ -2748,7 +2746,7 @@ describe('TTS limiter behind an opted-in trusted proxy', () => {
   beforeAll(async () => { ({ s } = await bootTts({ TALARIA_WEB_TRUST_FORWARDED_FOR: '1' })) })
   afterAll(() => s.close())
 
-  const tts = async (headers: Record<string, string>): Promise<number> => (await post(s, '/api/tts', { text: 'hi', engine: 'openai' }, 'POST', headers)).status
+  const tts = async (headers: Record<string, string>): Promise<number> => (await post(s, '/api/tts', { text: 'hi', engine: 'openai' }, headers)).status
 
   it('implicit loopback trust keys every forwarded client on the peer', async () => {
     s.deps.ttsLimiter = new WindowLimiter(60, 1)

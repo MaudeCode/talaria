@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { FakeSidecar } from '../sidecar/fake.js'
-import { bootTestServer, type TestServer } from '../test/harness.js'
+import { bootTestServer, type TestServer, post } from '../test/harness.js'
 import { showReasoning } from '../config/agent-config.js'
 import { anchorActivitySceneTransportPreview } from './anchor.js'
 import { reasoningProjection } from './reasoning-display.js'
@@ -37,15 +37,14 @@ describe('reasoning display policy (TAL-996)', () => {
   })
 
   it('hides live and replayed reasoning, history scenes and exports, then restores stored reasoning', async () => {
-    const post = async (path: string, body: unknown) => s.get(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
-    const created = await (await post('/api/session/new', {})).json() as { session: { session_id: string } }
+    const created = await (await post(s, '/api/session/new', {})).json() as { session: { session_id: string } }
     const sid = created.session.session_id
     sidecar.respond('chat.start', (params, emit) => {
       emit({ event: 'reasoning', data: { text: 'PRIVATE_THOUGHT' } })
       emit({ event: 'token', data: { text: 'Public answer' } })
       return { status: 'completed', messages: [{ role: 'user', content: typeof params.user_message === 'string' ? params.user_message : '' }, { role: 'assistant', content: 'Public answer', reasoning: 'PRIVATE_THOUGHT' }], final_response: 'Public answer', error: null, failed: false, partial: false, compression_exhausted: false, tool_limit_reached: false, max_iterations_summary_request: '', usage: { prompt_tokens: 1, completion_tokens: 1, cache_read_tokens: 0, cache_write_tokens: 0, estimated_cost_usd: null }, context: { context_length: 200000 }, model: 'test-model', provider: 'test', compressed: false, agent_session_id: sid, token_sent: true, pending_steer: '', live_tool_calls: [] }
     })
-    const started = await (await post('/api/chat/start', { session_id: sid, message: 'hello' })).json() as { stream_id: string }
+    const started = await (await post(s, '/api/chat/start', { session_id: sid, message: 'hello' })).json() as { stream_id: string }
     const path = `/api/chat/stream?stream_id=${started.stream_id}&replay=1`
     for (const phase of ['live', 'replay']) {
       const frames = await s.sse(path, (f) => f.event === 'stream_end')
@@ -65,7 +64,7 @@ describe('reasoning display policy (TAL-996)', () => {
       expect(response.status).toBe(200)
       expect(await response.text(), format).not.toContain('PRIVATE_THOUGHT')
     }
-    const createdShare = await post('/api/share/create', { session_id: sid })
+    const createdShare = await post(s, '/api/share/create', { session_id: sid })
     expect(createdShare.status).toBe(200)
     const share = await createdShare.json() as { share: { token: string } }
     const shared = await s.get(`/api/share/${share.share.token}`)

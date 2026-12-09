@@ -4,15 +4,12 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { GatewaySessionResult, SidecarResult } from '@maudecode/talaria-web-contracts'
 import { FakeSidecar } from '../sidecar/fake.js'
 import { attached, bootOwnerAttachment, ownerHelpers, sid as ownerSid, snapshot } from '../test/gateway-owner.js'
-import { bootTestServer, type TestServer } from '../test/harness.js'
+import { bootTestServer, type TestServer, chatResult } from '../test/harness.js'
 import { str } from '../util.js'
 
 type Json = Record<string, unknown>
 const INSTRUCTION = 'Use INSERT OR REPLACE instead'
-const finished = (text: string): SidecarResult<'chat.start'> => ({
-  status: 'completed', messages: [{ role: 'user', content: text }, { role: 'assistant', content: 'done' }], final_response: 'done', error: null, failed: false, partial: false, compression_exhausted: false, tool_limit_reached: false, max_iterations_summary_request: '',
-  usage: { prompt_tokens: 1, completion_tokens: 1, cache_read_tokens: 0, cache_write_tokens: 0, estimated_cost_usd: null }, context: {}, model: 'test-model', provider: 'test', compressed: false, agent_session_id: 'x', token_sent: true, pending_steer: '', live_tool_calls: [],
-})
+const finished = (text: string): SidecarResult<'chat.start'> => chatResult([{ role: 'user', content: text }, { role: 'assistant', content: 'done' }], { usage: { prompt_tokens: 1, completion_tokens: 1, cache_read_tokens: 0, cache_write_tokens: 0, estimated_cost_usd: null }, context: {} })
 
 describe('deny with an instruction in a direct chat', () => {
   let s: TestServer

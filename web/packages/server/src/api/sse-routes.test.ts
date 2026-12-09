@@ -3,7 +3,7 @@ import * as fs from 'node:fs'
 import * as fsp from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
-import { bootTestServer, type SseFrame, type TestServer } from '../test/harness.js'
+import { bootTestServer, type SseFrame, type TestServer, post } from '../test/harness.js'
 import { browserKeys, stubPushService } from '../test/notifications.js'
 import { JsonJournal } from '../sessions/storage/json-journal.js'
 import { FakeSidecar } from '../sidecar/fake.js'
@@ -307,9 +307,8 @@ it('replays the shared lookup run with the visibility the setting decides now an
     return { status: 'completed', messages: transcript, final_response: String(transcript.at(-1)?.content), error: null, failed: false, partial: false, compression_exhausted: false, tool_limit_reached: false, max_iterations_summary_request: '', usage: { prompt_tokens: 1, completion_tokens: 1, cache_read_tokens: 0, cache_write_tokens: 0, estimated_cost_usd: 0 }, context: { context_length: 1000 }, model: 'test-model', provider: 'test', compressed: false, agent_session_id: 'x', token_sent: true, pending_steer: '', live_tool_calls: [] }
   })
   const s = server = await bootTestServer({ sidecar })
-  const post = (path: string, body: Json) => s.get(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
   const sid = (await s.deps.sessionStore.newSession()).session_id
-  const streamId = String(((await (await post('/api/chat/start', { session_id: sid, message: transcript[0]!.content })).json()) as Json).stream_id)
+  const streamId = String(((await (await post(s, '/api/chat/start', { session_id: sid, message: transcript[0]!.content })).json()) as Json).stream_id)
   const tools = (frames: SseFrame[]) => frames.filter((f) => f.event === 'tool' || f.event === 'tool_complete').map((f): Json => ({ event: f.event, ...(f.data as Json) }))
   const live = tools(await s.sse(`/api/chat/stream?stream_id=${streamId}`, (f) => f.event === 'stream_end'))
   const pick = (frame: Json) => Object.fromEntries(Object.entries(frame).filter(([key]) => ['event', 'id', 'is_error', 'hidden', 'group_id', 'group'].includes(key)))
@@ -319,13 +318,13 @@ it('replays the shared lookup run with the visibility the setting decides now an
   expect(live.at(-1)?.group).toEqual(((answer._anchor_activity_scene as Json).activity_groups as Json[])[0])
   const replay = async () => tools(await s.sse(`/api/chat/stream?stream_id=${streamId}&after_seq=0`, (f) => f.event === 'stream_end'))
   expect(await replay()).toEqual(live)
-  await post('/api/settings', { show_tool_lookups: true })
+  await post(s, '/api/settings', { show_tool_lookups: true })
   expect(await replay()).toEqual(live.map(({ hidden: _hidden, ...frame }) => frame))
   // TAL-2341: and the Tool calls switches in force now: no timer start, and every call opening raw.
   expect(live.filter((f) => typeof f.started_at === 'number')).toHaveLength(3)
-  await post('/api/settings', { show_tool_lookups: false, live_tool_progress: false, formatted_tool_results: false })
+  await post(s, '/api/settings', { show_tool_lookups: false, live_tool_progress: false, formatted_tool_results: false })
   expect(await replay()).toEqual(live.map(({ started_at: _start, ...frame }) => ({ ...frame, opens_raw: true })))
-  await post('/api/settings', { live_tool_progress: true, formatted_tool_results: true })
+  await post(s, '/api/settings', { live_tool_progress: true, formatted_tool_results: true })
 })
 
 it('per-session journal replay settles prompts only from their own run', async () => {

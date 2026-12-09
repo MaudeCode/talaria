@@ -1,9 +1,9 @@
-import { mkdtempSync, renameSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { renameSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { agentSessionRowsExisting, cheapChangeFingerprint, countConversationRounds, insightsSessionRows, latestCronSessionInfo, readImportableAgentSessionRows, stateDbCompressionLineage, stateDbCronJobIds, stateDbHasSession, stateDbSessionHasMessages, stateDbLineageReport, stateDbLocalTarget, stateDbSessionRow, stateDbSessionSources, stateDbSessionRead, stateDbTailToolContent, stateDbWebDiagnosticIds, stopStateDbWorker } from './state-db.js'
+import { tempDir } from '../test/temp-dir.js'
 
 const observed = vi.hoisted(() => ({ handles: [] as import('node:sqlite').DatabaseSync[], probes: [] as string[], executions: [] as string[], rowCounts: new Map<string, number>() }))
 vi.mock('node:sqlite', async (importOriginal) => {
@@ -52,13 +52,13 @@ describe('state.db handle and schema reuse', () => {
   let dir: string
   let path: string
   beforeEach(() => {
-    dir = mkdtempSync(join(tmpdir(), 'talaria-db-cache-'))
+    dir = tempDir('talaria-db-cache-')
     path = join(dir, 'state.db')
     seed(path)
     observed.handles.length = 0
     observed.probes.length = 0
   })
-  afterEach(async () => { await stopStateDbWorker(); rmSync(dir, { recursive: true, force: true }) })
+  afterEach(async () => { await stopStateDbWorker() })
 
   it('reuses one handle until the path is replaced, then closes the old handle', () => {
     expect(readImportableAgentSessionRows(path).map((r) => r.id)).toEqual(['cli-a'])

@@ -1,6 +1,6 @@
 import { OUTSIDE_SOURCE_SETTING_KEYS, ProfileCreateResultSchema } from '@maudecode/talaria-web-contracts'
 import { useJsonStorage, useSelectedStorage } from '../test/storage.js'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { createServer } from 'node:net'
@@ -10,7 +10,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { FakeSidecar, loadSidecarFixtures } from '../sidecar/fake.js'
 import { SidecarError } from '../sidecar/client.js'
 import { AccountUsageSnapshotSchema, BootstrapSchema, ProviderQuotaSchema, type FallbackCheck, type SidecarResult } from '@maudecode/talaria-web-contracts'
-import { bootTestServer, cookieHeader, type TestServer } from '../test/harness.js'
+import { bootTestServer, cookieHeader, type TestServer, post, json } from '../test/harness.js'
 import { loadStartupEnv } from '../cli/dotenv.js'
 import { OAUTH_PROVIDERS, PROVIDER_ENV_VAR, SUPPORTED_PROVIDER_SETUPS } from '../providers/tables.js'
 import { loadEnvFile } from '../providers/env-file.js'
@@ -18,13 +18,12 @@ import { writeEnvFile } from '../test/env-file.js'
 import { applyProviderPrefix, deduplicateModelIds, formatOllamaLabel, labelForModel, providerListing, uniqueQuotaSources } from '../providers/catalog.js'
 import { coerceReasoningEffort, customProviderSlug, type SpeedTier } from '../config/agent-config.js'
 import { ProfileService, splitProviderModel } from '../profiles/profiles.js'
+import { tempDir } from '../test/temp-dir.js'
 
 useJsonStorage()
 
 type Json = Record<string, unknown>
 const dictOf = (v: unknown): Json => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Json) : {})
-const post = (s: TestServer, path: string, body: unknown, headers: Record<string, string> = {}): Promise<Response> => s.get(path, { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json', ...headers } })
-const json = async (res: Response): Promise<Json> => (await res.json()) as Json
 /** Event-loop turns until `done` holds: a wait on an event, bounded only by the suite's test timeout. */
 const until = async (done: () => boolean): Promise<void> => { while (!done()) await new Promise<void>((resolve) => { setImmediate(resolve) }) }
 /** One event-loop turn: work that needs no I/O to reach its next step has taken it. */
@@ -34,7 +33,7 @@ const tasksFrom = (body: Json): Record<string, { reasoning: Record<string, unkno
 const row = (name: string, extra: Json = {}): Json => ({ name, path: '', is_default: false, gateway_running: false, model: null, provider: null, has_env: false, visible: true, skill_count: 0, enabled_skills: 0, total_skills: 0, ...extra })
 
 function profileShapedHome(profile: string): { base: string; home: string } {
-  const base = mkdtempSync(join(tmpdir(), 'talaria-iso-'))
+  const base = tempDir('talaria-iso-')
   const home = join(base, 'profiles', profile)
   mkdirSync(home, { recursive: true })
   return { base, home }
@@ -2275,7 +2274,7 @@ describe('settings, profiles, models, providers, reasoning, onboarding', () => {
     mkdirSync(join(s.state, 'profiles', 'bare'), { recursive: true })
     expect((await avatar('bare')).status, 'no avatar').toBe(404)
     // Names outside the profiles directory, and links leaving the profile's assets, are refused.
-    const outside = mkdtempSync(join(tmpdir(), 'talaria-avatar-outside-'))
+    const outside = tempDir('talaria-avatar-outside-')
     writeFileSync(join(outside, 'avatar.png'), png)
     mkdirSync(join(outside, 'assets'))
     writeFileSync(join(outside, 'assets', 'avatar.png'), png)
@@ -2304,24 +2303,19 @@ describe('settings, profiles, models, providers, reasoning, onboarding', () => {
       sidecar.respond('profiles.list', restore)
       s.deps.profiles.invalidate()
       rmSync(join(s.state, 'profiles', 'escape'))
-      rmSync(outside, { recursive: true, force: true })
       for (const name of ['pix', 'bare', 'linked', 'linkdir']) rmSync(join(s.state, 'profiles', name), { recursive: true, force: true })
     }
   })
 
   it('TAL-2176: in isolated profile mode only the pinned profile\'s avatar is read, from its own home', () => {
-    const home = mkdtempSync(join(tmpdir(), 'talaria-avatar-isolated-'))
+    const home = tempDir('talaria-avatar-isolated-')
     mkdirSync(join(home, 'assets'))
     writeFileSync(join(home, 'assets', 'avatar.png'), 'pinned')
     mkdirSync(join(home, 'profiles', 'other', 'assets'), { recursive: true })
     writeFileSync(join(home, 'profiles', 'other', 'assets', 'avatar.png'), 'other')
     const service = new ProfileService({ sidecar: () => null, baseHome: home, isolatedProfileMode: () => true, isolatedProfileName: () => 'scout' } as never)
-    try {
-      expect(service.avatar('scout')).toEqual({ type: 'image/png', bytes: Buffer.from('pinned') })
-      for (const name of ['other', 'default']) expect(() => service.avatar(name)).toThrow(expect.objectContaining({ status: 403 }))
-    } finally {
-      rmSync(home, { recursive: true, force: true })
-    }
+    expect(service.avatar('scout')).toEqual({ type: 'image/png', bytes: Buffer.from('pinned') })
+    for (const name of ['other', 'default']) expect(() => service.avatar(name)).toThrow(expect.objectContaining({ status: 403 }))
   })
 
   it('profile update validates its fields, writes through profiles.set_meta, and waits behind a delete of the same profile (TAL-2093)', async () => {
@@ -2347,7 +2341,7 @@ describe('settings, profiles, models, providers, reasoning, onboarding', () => {
     // Limits count characters, not UTF-16 units; a control character, a second line, and a bad or escaping name are refused unwritten.
     expect((await post(s, '/api/profile/update', { name: 'zeta', display_name: '\u{1F600}'.repeat(80), description: 'é'.repeat(280) })).status).toBe(200)
     writes.length = 0
-    const outside = mkdtempSync(join(tmpdir(), 'talaria-profile-outside-'))
+    const outside = tempDir('talaria-profile-outside-')
     symlinkSync(outside, join(s.state, 'profiles', 'escape'))
     for (const [body, status] of [
       [{ name: 'zeta', display_name: 'x'.repeat(81) }, 400], [{ name: 'zeta', description: 'x'.repeat(281) }, 400],
@@ -3340,7 +3334,7 @@ describe('isolated profile mode', () => {
   let s: TestServer
   let home = ''
   beforeAll(async () => {
-    const base = mkdtempSync(join(tmpdir(), 'talaria-isolated-'))
+    const base = tempDir('talaria-isolated-')
     home = join(base, 'profiles', 'tenant')
     mkdirSync(home, { recursive: true })
     const sidecar = new FakeSidecar()
@@ -3382,7 +3376,7 @@ describe('isolated profile mode', () => {
   describe('isolation flag semantics', () => {
     const opened: TestServer[] = []
     const bases: string[] = []
-    afterAll(async () => { for (const s of opened) await s.close(); for (const b of bases) rmSync(b, { recursive: true, force: true }) })
+    afterAll(async () => { for (const s of opened) await s.close() })
     const boot = async (env: Record<string, string>, profile = 'webui', rows: Json[] = [row('default', { is_default: true }), row('webui'), row('other')], extraEnv: (base: string) => Record<string, string> = () => ({})): Promise<{ s: TestServer; home: string; base: string }> => {
       const { base, home } = profileShapedHome(profile)
       bases.push(base)
@@ -3490,8 +3484,8 @@ describe('isolated profile mode', () => {
 
 describe('an escaped process-wide profile', () => {
   it('refuses profile-scoped API requests instead of serving the root home, and leaves listing and switching away open', async () => {
-    const base = mkdtempSync(join(tmpdir(), 'talaria-escaped-'))
-    const outside = mkdtempSync(join(tmpdir(), 'talaria-escape-'))
+    const base = tempDir('talaria-escaped-')
+    const outside = tempDir('talaria-escape-')
     mkdirSync(join(base, 'profiles'), { recursive: true })
     symlinkSync(outside, join(base, 'profiles', 'rogue'))
     writeFileSync(join(base, 'active_profile'), 'rogue\n')
@@ -3514,8 +3508,6 @@ describe('an escaped process-wide profile', () => {
       expect(drained).toEqual([base])
     } finally {
       await s.close()
-      rmSync(base, { recursive: true, force: true })
-      rmSync(outside, { recursive: true, force: true })
     }
   })
 })

@@ -1,7 +1,6 @@
-import { mkdirSync, mkdtempSync, rmSync, unlinkSync } from 'node:fs'
+import { mkdirSync, unlinkSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { runStorage } from '../../cli/storage.js'
@@ -12,8 +11,8 @@ import { JsonStorage } from './json.js'
 import { JsonlStorage } from './jsonl.js'
 import { PostgresStorage } from './postgres.js'
 import { SqliteStorage } from './sqlite.js'
+import { tempDir } from '../../test/temp-dir.js'
 
-const dirs: string[] = []
 const stores: StorageBackend[] = []
 const schemas: string[] = []
 let postgres: TestPostgres
@@ -21,23 +20,21 @@ beforeAll(async () => { postgres = await startTestPostgres() }, 60_000)
 afterAll(async () => { await postgres.stop() })
 afterEach(async () => {
   for (const store of stores.splice(0)) await store.close()
-  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true })
   for (const schema of schemas.splice(0)) await dropTestSchema(postgres.url, schema)
 })
-function tempDir(): string { const dir = mkdtempSync(join(tmpdir(), 'talaria-storage-copy-')); dirs.push(dir); return dir }
 const env = { TALARIA_WEB_RUN_JOURNAL_KEEP_RECENT: '0' }
 function jsonStore(stateDir: string): JsonStorage { const store = new JsonStorage({ directory: join(stateDir, 'sessions'), stateDir, env, now: () => Date.now() / 1000, stampingSince: () => 0 }); stores.push(store); return store }
 function jsonlStore(stateDir: string): JsonlStorage { const store = new JsonlStorage({ directory: join(stateDir, 'sessions-jsonl'), sessionDir: join(stateDir, 'sessions'), stateDir, env, now: () => Date.now() / 1000, stampingSince: () => 0 }); stores.push(store); return store }
 function sqliteStore(stateDir: string): SqliteStorage { const store = new SqliteStorage({ path: join(stateDir, 'talaria.db'), sessionDir: join(stateDir, 'sessions'), env, stampingSince: () => 0 }); stores.push(store); return store }
 async function postgresStore(schema = testSchema()): Promise<PostgresStorage> {
   if (!schemas.includes(schema)) schemas.push(schema)
-  const store = await PostgresStorage.open({ url: postgres.url, schema, poolMax: 4, sessionDir: join(tempDir(), 'sessions'), env, stampingSince: () => 0 })
+  const store = await PostgresStorage.open({ url: postgres.url, schema, poolMax: 4, sessionDir: join(tempDir('talaria-storage-copy-'), 'sessions'), env, stampingSince: () => 0 })
   stores.push(store)
   return store
 }
 /** A destination backend, and a direct edit of its stored rows behind the port. */
 const DESTINATIONS = [
-  { name: 'SQLite', open: () => Promise.resolve(sqliteStore(tempDir())), tamper: (store: StorageBackend, sql: string, ...params: string[]) => { (store as SqliteStorage).db.db.prepare(sql.replaceAll(/\$\d/g, '?')).run(...params); return Promise.resolve() } },
+  { name: 'SQLite', open: () => Promise.resolve(sqliteStore(tempDir('talaria-storage-copy-'))), tamper: (store: StorageBackend, sql: string, ...params: string[]) => { (store as SqliteStorage).db.db.prepare(sql.replaceAll(/\$\d/g, '?')).run(...params); return Promise.resolve() } },
   { name: 'Postgres', open: async () => await postgresStore(), tamper: async (store: StorageBackend, sql: string, ...params: string[]) => { const db = (store as PostgresStorage).db; await db.run(sql.replaceAll(/\b(messages|documents)\b/g, `${db.s}$1`), ...params) } },
 ] as const
 const doc = (sid: string, extra: Record<string, unknown> = {}) => ({ session_id: sid, title: `Title ${sid}`, created_at: 10, updated_at: 20, message_count: 0, ...extra })
@@ -100,7 +97,7 @@ async function contents(store: StorageBackend) {
 
 describe.each(DESTINATIONS)('a copy to $name', ({ open, tamper }) => {
   it('copies a JSON store, verifies it, and copies nothing on a re-run', async () => {
-    const state = tempDir()
+    const state = tempDir('talaria-storage-copy-')
     const json = jsonStore(state)
     await seed(json)
     const destination = await open()
@@ -124,7 +121,7 @@ describe.each(DESTINATIONS)('a copy to $name', ({ open, tamper }) => {
   })
 
   it('mirrors the source: verification reports destination-only items and the copy removes them', async () => {
-    const json = jsonStore(tempDir())
+    const json = jsonStore(tempDir('talaria-storage-copy-'))
     await seed(json)
     const destination = await open()
     expect((await copyStorage(json, destination)).failures).toEqual([])
@@ -149,11 +146,11 @@ describe.each(DESTINATIONS)('a copy to $name', ({ open, tamper }) => {
 })
 
 it.each([
-  { name: 'JSON', open: () => jsonStore(tempDir()) },
-  { name: 'JSONL', open: () => jsonlStore(tempDir()) },
+  { name: 'JSON', open: () => jsonStore(tempDir('talaria-storage-copy-')) },
+  { name: 'JSONL', open: () => jsonlStore(tempDir('talaria-storage-copy-')) },
   ...DESTINATIONS,
 ])('detects and removes a destination-only session index in $name', async ({ open }) => {
-  const source = jsonStore(tempDir())
+  const source = jsonStore(tempDir('talaria-storage-copy-'))
   const destination = await open()
   await destination.sessions.writeIndex([{ session_id: 'stale', message_count: 1 }])
 
@@ -165,21 +162,21 @@ it.each([
 })
 
 it('refuses to approve a copy while the source holds a backup without its session', async () => {
-  const state = tempDir()
+  const state = tempDir('talaria-storage-copy-')
   const json = jsonStore(state)
   await seed(json)
   // beta's live file is lost and only its pre-shrink backup remains: recovery can still restore it.
   unlinkSync(join(state, 'sessions', 'beta.json'))
-  const sqlite = sqliteStore(tempDir())
+  const sqlite = sqliteStore(tempDir('talaria-storage-copy-'))
   const report = await copyStorage(json, sqlite)
   expect(report.failures).toEqual(['backup beta: its session is missing; restore it with session recovery or remove the backup before copying'])
   expect(await verifyStorage(json, sqlite)).toContain('backup beta: its session is missing; restore it with session recovery or remove the backup before copying')
 })
 
 it('copies a JSON store to JSONL, verifies it, and copies nothing on a re-run', async () => {
-  const json = jsonStore(tempDir())
+  const json = jsonStore(tempDir('talaria-storage-copy-'))
   await seed(json)
-  const jsonl = jsonlStore(tempDir())
+  const jsonl = jsonlStore(tempDir('talaria-storage-copy-'))
   const first = await copyStorage(json, jsonl)
   expect(first.failures).toEqual([])
   expect(await verifyStorage(json, jsonl)).toEqual([])
@@ -188,9 +185,9 @@ it('copies a JSON store to JSONL, verifies it, and copies nothing on a re-run', 
 })
 
 it('copies a SQLite store back to JSON', async () => {
-  const sqlite = sqliteStore(tempDir())
+  const sqlite = sqliteStore(tempDir('talaria-storage-copy-'))
   await seed(sqlite)
-  const json = jsonStore(tempDir())
+  const json = jsonStore(tempDir('talaria-storage-copy-'))
   expect((await copyStorage(sqlite, json)).failures).toEqual([])
   expect(await verifyStorage(sqlite, json)).toEqual([])
   const expected = await contents(sqlite)
@@ -210,7 +207,7 @@ async function cli(home: string, port: number, argv: string[], extra: Record<str
 const listen = (server: Server): Promise<number> => new Promise((resolve) => { server.listen(0, '127.0.0.1', () => { resolve((server.address() as AddressInfo).port) }) })
 
 it('talaria-web storage copy refuses while a server answers, then copies, verifies and prints the setting', async () => {
-  const home = tempDir()
+  const home = tempDir('talaria-storage-copy-')
   await seed(jsonStore(join(home, 'webui')))
   for (const store of stores.splice(0)) await store.close()
   const server = createServer((_req, res) => { res.end('ok') })
@@ -232,7 +229,7 @@ it('talaria-web storage copy refuses while a server answers, then copies, verifi
 })
 
 it('talaria-web storage copy moves a JSON install onto Postgres and copies nothing on a re-run', async () => {
-  const home = tempDir()
+  const home = tempDir('talaria-storage-copy-')
   await seed(jsonStore(join(home, 'webui')))
   for (const store of stores.splice(0)) await store.close()
   const schema = testSchema()

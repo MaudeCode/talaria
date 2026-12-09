@@ -8,7 +8,7 @@ import { readFileSync, rmSync } from 'node:fs'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { SidecarParams, SidecarResultInput } from '@maudecode/talaria-web-contracts'
 import { FakeSidecar } from '../sidecar/fake.js'
-import { bootTestServer as bootServer, type BootOptions, type TestServer } from '../test/harness.js'
+import { bootTestServer as bootServer, type BootOptions, type TestServer, chatResult } from '../test/harness.js'
 import { sessionPath, useJsonStorage } from '../test/storage.js'
 import { join } from 'node:path'
 import { writeContinuation } from '../tools/update-continuation.js'
@@ -30,11 +30,7 @@ afterEach(() => { for (const state of states.splice(0)) rmSync(state, { recursiv
 interface Row { role?: string; content?: unknown; _terminal_state?: string; _partial?: boolean; _error?: boolean }
 
 function result(params: SidecarParams<'chat.start'>, status: 'completed' | 'cancelled', answer: string): SidecarResultInput<'chat.start'> {
-  return {
-    status, messages: [...params.conversation_history, { role: 'user', content: params.user_message }, { role: 'assistant', content: answer }], final_response: answer, error: null, failed: false, partial: status !== 'completed', compression_exhausted: false, tool_limit_reached: false, max_iterations_summary_request: '',
-    usage: { prompt_tokens: 1, completion_tokens: 1, cache_read_tokens: 0, cache_write_tokens: 0, estimated_cost_usd: 0 }, context: { context_length: 200000 }, model: 'test-model', provider: 'test', compressed: false,
-    agent_session_id: 'x', token_sent: true, pending_steer: '', live_tool_calls: [],
-  }
+  return chatResult([...params.conversation_history, { role: 'user', content: params.user_message }, { role: 'assistant', content: answer }], { status, partial: status !== 'completed' })
 }
 
 /** A sidecar whose turns stream `partial` and then hold until released (completed) or interrupted (cancelled); a turn started after release completes at once. */

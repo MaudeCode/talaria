@@ -1,10 +1,10 @@
-import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, readdirSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { SessionService, type SessionServiceDeps } from '../sessions/service.js'
 import type { Session } from '../sessions/session.js'
 import { mediaAnchorRoot, type MediaAccessDeps, type MediaPolicyDeps } from './media.js'
+import { tempDir } from '../test/temp-dir.js'
 
 const calls = vi.hoisted(() => ({ realpath: 0 }))
 
@@ -39,7 +39,7 @@ describe('/api/media realpath cost (TAL-1696)', () => {
   let policy: MediaPolicyDeps<string | null>
 
   beforeEach(() => {
-    base = realpathSync(mkdtempSync(join(tmpdir(), 'tal-1696-')))
+    base = realpathSync(tempDir('tal-1696-'))
     home = join(base, 'home')
     hermesHome = join(home, '.hermes')
     workspace = join(base, 'ws')
@@ -47,7 +47,6 @@ describe('/api/media realpath cost (TAL-1696)', () => {
     for (const dir of [hermesHome, workspace, outside]) mkdirSync(dir, { recursive: true })
     policy = { home, hermesHome, stateDir: join(hermesHome, 'webui_state'), legacySnapshotDir: join(base, 'snapshots'), activeWorkspace: () => workspace }
   })
-  afterEach(() => { rmSync(base, { recursive: true, force: true }) })
 
   const addProfiles = (count: number): void => {
     for (let i = 0; i < count; i += 1) mkdirSync(join(hermesHome, 'profiles', `p${String(i)}`, 'sessions'), { recursive: true })

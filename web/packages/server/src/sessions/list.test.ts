@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { allSessions, buildSessionListPayload, sanitizeSessionRow, sessionListResponse, type ListParams, type ListPayload, type Row, type RuntimeOverlay } from './list.js'
 import * as sessionRows from './storage/row.js'
-import { bootTestServer, openStateDb, type TestServer } from '../test/harness.js'
+import { bootTestServer, openStateDb, type TestServer, post, json } from '../test/harness.js'
 import { sessionDirectory, sessionIndexPath, sessionPath, useJsonStorage, useSelectedStorage } from '../test/storage.js'
 import { Session } from './session.js'
 import { SessionStore, type SessionStoreDeps } from './store.js'
@@ -352,8 +352,6 @@ describe('parent snapshot lookup (TAL-1219)', () => {
 })
 
 type Json = Record<string, unknown>
-const post = (s: TestServer, path: string, body: unknown): Promise<Response> => s.get(path, { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' } })
-const json = async (res: Response): Promise<Json> => (await res.json()) as Json
 
 function createStateDb(path: string): DatabaseSync {
   const db = openStateDb(path)

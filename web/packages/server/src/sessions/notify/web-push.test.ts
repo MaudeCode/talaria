@@ -1,6 +1,6 @@
 import { createPublicKey, verify } from 'node:crypto'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { bootTestServer, cookieHeader, type TestServer } from '../../test/harness.js'
+import { bootTestServer, cookieHeader, type TestServer, json } from '../../test/harness.js'
 import { browserKeys, stubPushService, type Push } from '../../test/notifications.js'
 import { liveLoginHashes, loginHash } from './web-push.js'
 
@@ -10,7 +10,6 @@ const PUSH_PATH = '/api/notifications/web-push/subscriptions'
 
 const send = (s: TestServer, method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<Response> =>
   s.get(path, { method, ...(body === undefined ? {} : { body: JSON.stringify(body) }), headers: { 'content-type': 'application/json', ...headers } })
-const json = async (res: Response): Promise<Json> => (await res.json()) as Json
 
 /** `Authorization: vapid t=<ES256 JWT>, k=<public key>` signed by the key the server advertised. */
 function verifyVapid(header: string, publicKey: string): Json {

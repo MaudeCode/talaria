@@ -2,12 +2,12 @@ import { JsonDocuments } from './storage/json-documents.js'
 import { testProfileIdentity } from '../test/storage.js'
 import { initializeStore } from '../test/storage.js'
 import { generateKeyPairSync } from 'node:crypto'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { PresenceLeases, RelayPublisher, type RelayConfig, type RelayPublisherDeps } from './relay.js'
 import { StreamRegistry } from './streams.js'
+import { tempDir } from '../test/temp-dir.js'
 
 type Row = Record<string, unknown>
 interface Sent { url: string; body: Row }
@@ -41,7 +41,7 @@ async function publisher(extra: Partial<RelayPublisherDeps> = {}): Promise<Relay
 }
 
 beforeEach(async () => {
-  home = mkdtempSync(join(tmpdir(), 'talaria-relay-started-'))
+  home = tempDir('talaria-relay-started-')
   clock = 1_800_000_000
   index = []
   agent = {}
@@ -56,7 +56,6 @@ beforeEach(async () => {
     profiles: { default: { identity: (await testProfileIdentity(join(home, 'default'))), profile_id: 'prf_default' }, work: { identity: (await testProfileIdentity(join(home, 'work'))), profile_id: 'prf_work' } },
   }
 })
-afterEach(() => { rmSync(home, { recursive: true, force: true }) })
 
 it('announces each new Web and Agent-discovered session once, never the sessions that existed before', async () => {
   index = [{ session_id: 'web-old', created_at: clock - 5, message_count: 3, profile: null }]

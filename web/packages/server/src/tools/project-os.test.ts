@@ -1,11 +1,11 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { mkdirSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { readdir } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Dict } from '../config/agent-config.js'
 import { syncFsCalls } from '../test/sync-fs.js'
 import { projectOsDashboard, type ProjectOsDeps } from './project-os.js'
+import { tempDir } from '../test/temp-dir.js'
 
 // Runs once right after `fn` answers for `path`, so a test can swap a directory between a check and its use.
 const afterFs = vi.hoisted(() => ({ fn: '', path: '', run: null as null | (() => void) }))
@@ -34,8 +34,8 @@ describe('project-os dashboard (TAL-266)', () => {
   }
   const deps = (over: Partial<ProjectOsDeps> = {}): ProjectOsDeps => ({ localIo: true, lastWorkspace: root, boards: () => Promise.resolve([]), git: () => Promise.resolve(null), cwd: root, ...over })
 
-  beforeEach(() => { root = realpathSync(mkdtempSync(join(tmpdir(), 'project-os-'))) })
-  afterEach(() => { vi.useRealTimers(); rmSync(root, { recursive: true, force: true }) })
+  beforeEach(() => { root = realpathSync(tempDir('project-os-')) })
+  afterEach(() => { vi.useRealTimers() })
 
   it('is empty without local workspace I/O or a repo', async () => {
     write('repo/.ax/status/active.json', {})
@@ -107,21 +107,17 @@ describe('project-os dashboard (TAL-266)', () => {
   })
 
   it('never scans into a directory symlink that leaves the workspace', async () => {
-    const outside = realpathSync(mkdtempSync(join(tmpdir(), 'project-os-outside-')))
-    try {
-      mkdirSync(join(outside, '.ax', 'status'), { recursive: true })
-      writeFileSync(join(outside, '.ax', 'status', 'active.json'), JSON.stringify({ board: 'ops', secret: 'outside truth' }))
-      symlinkSync(outside, join(root, 'linked'))
-      const body = await projectOsDashboard('ops', deps())
-      expect(body.repo_root).toBe(root)
-      expect(JSON.stringify(body)).not.toContain('outside truth')
-    } finally {
-      rmSync(outside, { recursive: true, force: true })
-    }
+    const outside = realpathSync(tempDir('project-os-outside-'))
+    mkdirSync(join(outside, '.ax', 'status'), { recursive: true })
+    writeFileSync(join(outside, '.ax', 'status', 'active.json'), JSON.stringify({ board: 'ops', secret: 'outside truth' }))
+    symlinkSync(outside, join(root, 'linked'))
+    const body = await projectOsDashboard('ops', deps())
+    expect(body.repo_root).toBe(root)
+    expect(JSON.stringify(body)).not.toContain('outside truth')
   })
 
   it('never reads through a directory swapped for an outside symlink after it was listed', async () => {
-    const outside = realpathSync(mkdtempSync(join(tmpdir(), 'project-os-outside-')))
+    const outside = realpathSync(tempDir('project-os-outside-'))
     try {
       mkdirSync(join(outside, '.ax', 'status'), { recursive: true })
       writeFileSync(join(outside, '.ax', 'status', 'active.json'), JSON.stringify({ board: 'ops', secret: 'outside truth' }))
@@ -134,12 +130,11 @@ describe('project-os dashboard (TAL-266)', () => {
       expect(JSON.stringify(body)).not.toContain('outside truth')
     } finally {
       afterFs.run = null
-      rmSync(outside, { recursive: true, force: true })
     }
   })
 
   it('does not re-resolve an active.json that points back at a scanned repo swapped for an outside symlink', async () => {
-    const outside = realpathSync(mkdtempSync(join(tmpdir(), 'project-os-outside-')))
+    const outside = realpathSync(tempDir('project-os-outside-'))
     try {
       mkdirSync(join(outside, '.ax', 'status'), { recursive: true })
       writeFileSync(join(outside, '.ax', 'status', 'active.json'), JSON.stringify({ board: 'ops', secret: 'outside truth' }))
@@ -152,12 +147,11 @@ describe('project-os dashboard (TAL-266)', () => {
       expect(JSON.stringify(body)).not.toContain('outside truth')
     } finally {
       afterFs.run = null
-      rmSync(outside, { recursive: true, force: true })
     }
   })
 
   it('drops the git badge of a scanned repo swapped for an outside symlink', async () => {
-    const outside = realpathSync(mkdtempSync(join(tmpdir(), 'project-os-outside-')))
+    const outside = realpathSync(tempDir('project-os-outside-'))
     try {
       write('apps/.ax/status/active.json', { board: 'ops' })
       Object.assign(afterFs, { fn: 'access', path: join(root, 'apps', '.git') })
@@ -168,7 +162,6 @@ describe('project-os dashboard (TAL-266)', () => {
       expect([body.repo_root, body.git]).toEqual([join(root, 'apps'), null])
     } finally {
       afterFs.run = null
-      rmSync(outside, { recursive: true, force: true })
     }
   })
 
@@ -207,17 +200,13 @@ describe('project-os dashboard (TAL-266)', () => {
 
   // Python test_issue4582_workspace_escape_navigation: a symlink out of the repo is never read.
   it('does not read docs through a symlink that escapes the repo', async () => {
-    const outside = realpathSync(mkdtempSync(join(tmpdir(), 'project-os-outside-')))
-    try {
-      writeFileSync(join(outside, 'note.md'), 'outside note')
-      mkdirSync(join(root, '.git'))
-      mkdirSync(join(root, 'docs', 'project-os'), { recursive: true })
-      symlinkSync(join(outside, 'note.md'), join(root, 'docs', 'project-os', 'PROJECT.md'))
-      const body = await projectOsDashboard('', deps())
-      expect(body.docs.project).toBeNull()
-      expect(JSON.stringify(body)).not.toContain('outside note')
-    } finally {
-      rmSync(outside, { recursive: true, force: true })
-    }
+    const outside = realpathSync(tempDir('project-os-outside-'))
+    writeFileSync(join(outside, 'note.md'), 'outside note')
+    mkdirSync(join(root, '.git'))
+    mkdirSync(join(root, 'docs', 'project-os'), { recursive: true })
+    symlinkSync(join(outside, 'note.md'), join(root, 'docs', 'project-os', 'PROJECT.md'))
+    const body = await projectOsDashboard('', deps())
+    expect(body.docs.project).toBeNull()
+    expect(JSON.stringify(body)).not.toContain('outside note')
   })
 })

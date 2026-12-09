@@ -1,10 +1,10 @@
 import { useJsonStorage } from '../test/storage.js'
 import type * as fs from 'node:fs'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, readFileSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { bootTestServer, type TestServer } from '../test/harness.js'
+import { tempDir } from '../test/temp-dir.js'
 
 useJsonStorage()
 
@@ -31,7 +31,7 @@ vi.mock('node:fs', async (original) => {
 /** TAL-267: WebUI dashboard plugins under `<plugins>/<name>/dashboard/` (Python `api/plugins.py`). */
 describe('dashboard plugin routes', () => {
   let s: TestServer
-  const extensionDir = mkdtempSync(join(tmpdir(), 'talaria-extension-dir-'))
+  const extensionDir = tempDir('talaria-extension-dir-')
   const put = (rel: string, body: string): void => {
     const file = join(s.state, 'plugins', rel)
     mkdirSync(dirname(file), { recursive: true })
@@ -75,7 +75,7 @@ describe('dashboard plugin routes', () => {
     put('bad/dashboard/manifest.json', JSON.stringify({ name: '../bad' }))
     put('broken/dashboard/manifest.json', '{')
   })
-  afterAll(async () => { await s.close(); rmSync(extensionDir, { recursive: true, force: true }) })
+  afterAll(async () => { await s.close() })
 
   it('serves only the shared plugin.css from the plugin base', async () => {
     const res = await s.get('/plugins/plugin.css')

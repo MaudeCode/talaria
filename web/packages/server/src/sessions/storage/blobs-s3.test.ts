@@ -1,5 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -8,6 +7,7 @@ import {
 } from '@aws-sdk/client-s3'
 import { materializeTurnAttachments } from './blobs.js'
 import { S3BlobStore } from './blobs-s3.js'
+import { tempDir } from '../../test/temp-dir.js'
 
 // Bytes fed to every SHA-256 the adapter computes.
 const hashed = vi.hoisted(() => ({ bytes: 0 }))
@@ -71,11 +71,11 @@ let dir: string
 let s3: ReturnType<typeof fakeS3>
 let store: S3BlobStore
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), 'talaria-blobs-fake-s3-'))
+  dir = tempDir('talaria-blobs-fake-s3-')
   s3 = fakeS3()
   store = new S3BlobStore({ bucket: 'b', forcePathStyle: true, cacheDir: join(dir, 'cache'), cacheMaxBytes: 64 * 1024 * 1024, client: s3.client })
 })
-afterEach(async () => { await store.close(); rmSync(dir, { recursive: true, force: true }) })
+afterEach(async () => { await store.close() })
 
 it('restores earlier turns\' attachments without a HEAD for cached files and with one concurrent HEAD per uncached file', async () => {
   const names = Array.from({ length: 10 }, (_, i) => `f${String(i)}.txt`)

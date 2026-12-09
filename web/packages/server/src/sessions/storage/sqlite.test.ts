@@ -1,5 +1,4 @@
-import { chmodSync, mkdtempSync, rmSync, statSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { chmodSync, rmSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync, StatementSync } from 'node:sqlite'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -10,16 +9,17 @@ import { runDocumentBackendConformance, runJournalBackendConformance, runSession
 import { sessionSearchTerms } from './search-text.js'
 import { SESSION_SQL, SqliteStorage } from './sqlite.js'
 import { SCHEMA_VERSION } from './sqlite-db.js'
+import { tempDir } from '../../test/temp-dir.js'
 
 function fixture(env = keepRecent(0)) {
-  const dir = mkdtempSync(join(tmpdir(), 'talaria-sqlite-'))
+  const dir = tempDir('talaria-sqlite-')
   const storage = new SqliteStorage({ path: join(dir, 'talaria.db'), sessionDir: join(dir, 'sessions'), env, stampingSince: () => 0 })
   const db = storage.db.db
   const exec = db.exec.bind(db)
   let failCommit = false
   // Throws where COMMIT would run: everything the write staged is inside the open transaction.
   db.exec = (sql: string) => { if (failCommit && sql === 'COMMIT') { failCommit = false; throw new Error('injected publication failure') } exec(sql) }
-  return { dir, storage, failNextWrite: () => { failCommit = true }, cleanup: async () => { await storage.close(); rmSync(dir, { recursive: true, force: true }) } }
+  return { dir, storage, failNextWrite: () => { failCommit = true }, cleanup: async () => { await storage.close() } }
 }
 
 runSessionBackendConformance('SQLite', () => { const test = fixture(); return { storage: test.storage, failNextWrite: test.failNextWrite, cleanup: () => { rmSync(test.dir, { recursive: true, force: true }) } } })

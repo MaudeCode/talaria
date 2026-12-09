@@ -10,7 +10,7 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { Worker } from 'node:worker_threads'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { bootTestServer, type TestServer, openStateDb } from '../test/harness.js'
+import { bootTestServer, type TestServer, openStateDb, post, json } from '../test/harness.js'
 import { SESSION_READS } from './state-db.js'
 
 /** TAL-1745: every `state.db` handle this thread opens; the worker's own module graph is not mocked. */
@@ -26,8 +26,6 @@ vi.mock('node:sqlite', async (importOriginal) => {
 useJsonStorage()
 
 type Json = Record<string, unknown>
-const post = (s: TestServer, path: string, body: unknown, headers: Record<string, string> = {}): Promise<Response> => s.get(path, { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json', ...headers } })
-const json = async (res: Response): Promise<Json> => (await res.json()) as Json
 const msgs = (n: number, prefix = ''): Json[] => Array.from({ length: n }, (_, i) => ({ role: 'user', content: `${prefix}${String(i)}` }))
 const msg = (role: string, content: string, ts: number, id: string): Json => ({ id, role, content, timestamp: ts })
 

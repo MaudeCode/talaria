@@ -1,12 +1,12 @@
 import { ProfileService } from '../../profiles/profiles.js'
 import { profileIdentity } from '../relay.js'
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { existsSync, mkdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
 import { bootTestServer, type BootOptions } from '../../test/harness.js'
 import { RevisionConflict, type DocumentBackend, type StoredDocument } from './backend.js'
 import { JsonStorage } from './json.js'
+import { tempDir } from '../../test/temp-dir.js'
 
 function memoryDocuments(): DocumentBackend {
   // This test-owned port has no filesystem; the JSON adapter cannot prove runtime injection by itself.
@@ -57,7 +57,7 @@ it('uses the selected document backend for runtime reads and mutations without l
 })
 
 it('removes backend-owned profile identity and workspace trust before a deleted profile can be recreated', async () => {
-  const state = mkdtempSync(join(tmpdir(), 'talaria-profile-documents-'))
+  const state = tempDir('talaria-profile-documents-')
   const home = join(state, 'profiles', 'work')
   mkdirSync(home, { recursive: true })
   const documents = memoryDocuments()
@@ -66,14 +66,12 @@ it('removes backend-owned profile identity and workspace trust before a deleted 
   await documents.put('workspaces', 'work.registry', [{ path: '/old/trusted', name: 'Old' }], null)
   await documents.put('workspaces', 'work.last', '/old/trusted', null)
   const profiles = new ProfileService({ documents, baseHome: state, isolatedProfileMode: () => false, streamsActive: () => false, profileRunsActive: () => false, profileHome: () => home, sidecar: () => ({ call: (method: string) => { if (method === 'profiles.list') return Promise.resolve({ profiles: [] }); rmSync(home, { recursive: true }); return Promise.resolve({ ok: true }) } }), log: () => undefined } as never)
-  try {
-    await profiles.initialize()
-    await profiles.delete('work', 'default')
-    expect(await documents.get('relay-identities', 'work')).toBeNull()
-    expect(await documents.get('workspaces', 'work.registry')).toBeNull()
-    expect(await documents.get('workspaces', 'work.last')).toBeNull()
-    expect(await profiles.beginWrite('work')).toBe('missing')
-    mkdirSync(home, { recursive: true })
-    expect(await profileIdentity({ documents, profileHome: () => home }, 'work')).not.toBe(oldIdentity)
-  } finally { rmSync(state, { recursive: true, force: true }) }
+  await profiles.initialize()
+  await profiles.delete('work', 'default')
+  expect(await documents.get('relay-identities', 'work')).toBeNull()
+  expect(await documents.get('workspaces', 'work.registry')).toBeNull()
+  expect(await documents.get('workspaces', 'work.last')).toBeNull()
+  expect(await profiles.beginWrite('work')).toBe('missing')
+  mkdirSync(home, { recursive: true })
+  expect(await profileIdentity({ documents, profileHome: () => home }, 'work')).not.toBe(oldIdentity)
 })

@@ -1,10 +1,10 @@
 import * as fs from 'node:fs'
 import * as crypto from 'node:crypto'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { JsonDocuments } from './json-documents.js'
 import { InvalidDocument, RevisionConflict } from './backend.js'
+import { tempDir } from '../../test/temp-dir.js'
 
 vi.mock('node:fs', async (original) => {
   const real = await original<typeof fs>()
@@ -18,14 +18,13 @@ vi.mock('node:crypto', async (original) => {
 let state: string
 let documents: JsonDocuments
 beforeEach(() => {
-  state = fs.mkdtempSync(join(tmpdir(), 'talaria-document-cache-'))
+  state = tempDir('talaria-document-cache-')
   documents = new JsonDocuments(state)
   vi.clearAllMocks()
 })
 afterEach(async () => {
   vi.restoreAllMocks()
   await documents.close()
-  fs.rmSync(state, { recursive: true, force: true })
 })
 
 it('reads, hashes and parses unchanged documents once, with one stat per warm get', async () => {

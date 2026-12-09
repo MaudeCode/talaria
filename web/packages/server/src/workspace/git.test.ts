@@ -1,11 +1,11 @@
 import { spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { chmodSync, existsSync, mkdirSync, readFileSync, readSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
-import { bootTestServer, type TestServer } from '../test/harness.js'
+import { bootTestServer, type TestServer, post, json } from '../test/harness.js'
 import { cleanGeneratedCommitMessage, classifyGitError, gitBadge, gitChangeKind, GitRunner, gitStatusCode } from './git.js'
 import { HttpFailure } from '../sessions/service.js'
+import { tempDir } from '../test/temp-dir.js'
 
 // Pass-through spies: the status pipeline must count untracked lines without a synchronous file read (TAL-1701).
 vi.mock('node:fs', async (importOriginal) => {
@@ -14,8 +14,6 @@ vi.mock('node:fs', async (importOriginal) => {
 })
 
 type Json = Record<string, unknown>
-const post = (s: TestServer, path: string, body: unknown): Promise<Response> => s.get(path, { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' } })
-const json = async (res: Response): Promise<Json> => (await res.json()) as Json
 
 function git(cwd: string, ...args: string[]): string {
   const r = spawnSync('git', args, { cwd, encoding: 'utf8', env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.com', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.com', GIT_CONFIG_GLOBAL: '/dev/null' } })
@@ -335,7 +333,7 @@ describe('slow git off the event loop', () => {
     // A `git` shim that holds every push and pull until the test opens its gate, so the command stays in flight while the
     // test probes the server. The gate stays open between tests.
     const realGit = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim()
-    shimDir = mkdtempSync(join(tmpdir(), 'talaria-slow-git-'))
+    shimDir = tempDir('talaria-slow-git-')
     marker = join(shimDir, 'push-started')
     gate = join(shimDir, 'release')
     writeFileSync(gate, '')
@@ -359,7 +357,6 @@ describe('slow git off the event loop', () => {
   afterEach(() => { writeFileSync(gate, '') })
   afterAll(async () => {
     await s.close()
-    rmSync(shimDir, { recursive: true, force: true })
   })
 
   /** The shim has started the slow command. The server spawns Git, and a loaded runner can take seconds to start a process. */
@@ -704,30 +701,26 @@ describe('branch scope (TAL-2646)', () => {
 
 describe('git diff reads', () => {
   it('leave the index untouched even when the repository asks diff to refresh it (TAL-1603)', async () => {
-    const ws = realpathSync(mkdtempSync(join(tmpdir(), 'talaria-diff-index-')))
-    try {
-      git(ws, 'init', '-q', '-b', 'main')
-      writeFileSync(join(ws, 'edit.txt'), 'a\n')
-      writeFileSync(join(ws, 'touched.txt'), 'b\n')
-      git(ws, 'add', '.')
-      git(ws, 'commit', '-q', '-m', 'init')
-      git(ws, 'config', 'diff.autoRefreshIndex', 'true')
-      writeFileSync(join(ws, 'edit.txt'), 'a\none\ntwo\n')
-      const later = new Date(Date.now() + 5000)
-      utimesSync(join(ws, 'edit.txt'), later, later)
-      utimesSync(join(ws, 'touched.txt'), later, later)
-      const index = join(ws, '.git', 'index')
-      const bytes = readFileSync(index)
-      const { mtimeMs } = statSync(index)
-      const runner = new GitRunner({ env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' } })
-      const diff = await runner.diff(ws, 'edit.txt')
-      expect(diff).toMatchObject({ path: 'edit.txt', kind: 'unstaged', additions: 2, deletions: 0 })
-      expect(diff.diff).toContain('+one\n+two')
-      expect(readFileSync(index)).toEqual(bytes)
-      expect(statSync(index).mtimeMs).toBe(mtimeMs)
-    } finally {
-      rmSync(ws, { recursive: true, force: true })
-    }
+    const ws = realpathSync(tempDir('talaria-diff-index-'))
+    git(ws, 'init', '-q', '-b', 'main')
+    writeFileSync(join(ws, 'edit.txt'), 'a\n')
+    writeFileSync(join(ws, 'touched.txt'), 'b\n')
+    git(ws, 'add', '.')
+    git(ws, 'commit', '-q', '-m', 'init')
+    git(ws, 'config', 'diff.autoRefreshIndex', 'true')
+    writeFileSync(join(ws, 'edit.txt'), 'a\none\ntwo\n')
+    const later = new Date(Date.now() + 5000)
+    utimesSync(join(ws, 'edit.txt'), later, later)
+    utimesSync(join(ws, 'touched.txt'), later, later)
+    const index = join(ws, '.git', 'index')
+    const bytes = readFileSync(index)
+    const { mtimeMs } = statSync(index)
+    const runner = new GitRunner({ env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' } })
+    const diff = await runner.diff(ws, 'edit.txt')
+    expect(diff).toMatchObject({ path: 'edit.txt', kind: 'unstaged', additions: 2, deletions: 0 })
+    expect(diff.diff).toContain('+one\n+two')
+    expect(readFileSync(index)).toEqual(bytes)
+    expect(statSync(index).mtimeMs).toBe(mtimeMs)
   })
 })
 
@@ -768,27 +761,25 @@ describe('git helpers', () => {
 
 describe('status subprocesses leave the index alone (TAL-1559)', () => {
   it.each([[[] as string[]], [['-c', 'core.quotePath=false']]])('a stat-only change under caller GIT_OPTIONAL_LOCKS=1 does not rewrite .git/index (global options %j)', async (globals) => {
-    const repo = realpathSync(mkdtempSync(join(tmpdir(), 'tal-1559-')))
-    try {
-      git(repo, 'init', '-q', '-b', 'main')
-      writeFileSync(join(repo, 'kept.txt'), 'same\n')
-      writeFileSync(join(repo, 'edited.txt'), 'before\n')
-      git(repo, 'add', '.')
-      git(repo, 'commit', '-q', '-m', 'init')
-      utimesSync(join(repo, 'kept.txt'), new Date('2001-01-01T00:00:00Z'), new Date('2001-01-01T00:00:00Z'))
-      writeFileSync(join(repo, 'edited.txt'), 'after\n')
-      writeFileSync(join(repo, 'fresh.txt'), 'new\n')
-      const index = join(repo, '.git', 'index')
-      const bytes = readFileSync(index)
-      const mtime = statSync(index).mtimeMs
-      const runner = new GitRunner({ env: { PATH: process.env.PATH ?? '', HOME: repo, XDG_CONFIG_HOME: repo, GIT_CONFIG_NOSYSTEM: '1' } })
-      const result = await runner.run(repo, [...globals, 'status', '--porcelain=v2', '--untracked-files=all'], { check: true, env: { GIT_OPTIONAL_LOCKS: '1' } })
-      expect(result.stdout).toMatch(/^1 \.M .* edited\.txt$/m)
-      expect(result.stdout).toMatch(/^\? fresh\.txt$/m)
-      expect(result.stdout).not.toContain('kept.txt')
-      expect(readFileSync(index).equals(bytes)).toBe(true)
-      expect(statSync(index).mtimeMs).toBe(mtime)
-    } finally { rmSync(repo, { recursive: true, force: true }) }
+    const repo = realpathSync(tempDir('tal-1559-'))
+    git(repo, 'init', '-q', '-b', 'main')
+    writeFileSync(join(repo, 'kept.txt'), 'same\n')
+    writeFileSync(join(repo, 'edited.txt'), 'before\n')
+    git(repo, 'add', '.')
+    git(repo, 'commit', '-q', '-m', 'init')
+    utimesSync(join(repo, 'kept.txt'), new Date('2001-01-01T00:00:00Z'), new Date('2001-01-01T00:00:00Z'))
+    writeFileSync(join(repo, 'edited.txt'), 'after\n')
+    writeFileSync(join(repo, 'fresh.txt'), 'new\n')
+    const index = join(repo, '.git', 'index')
+    const bytes = readFileSync(index)
+    const mtime = statSync(index).mtimeMs
+    const runner = new GitRunner({ env: { PATH: process.env.PATH ?? '', HOME: repo, XDG_CONFIG_HOME: repo, GIT_CONFIG_NOSYSTEM: '1' } })
+    const result = await runner.run(repo, [...globals, 'status', '--porcelain=v2', '--untracked-files=all'], { check: true, env: { GIT_OPTIONAL_LOCKS: '1' } })
+    expect(result.stdout).toMatch(/^1 \.M .* edited\.txt$/m)
+    expect(result.stdout).toMatch(/^\? fresh\.txt$/m)
+    expect(result.stdout).not.toContain('kept.txt')
+    expect(readFileSync(index).equals(bytes)).toBe(true)
+    expect(statSync(index).mtimeMs).toBe(mtime)
   })
 })
 
@@ -797,14 +788,13 @@ describe.skipIf(process.platform === 'win32')('status, branches and diff spawn b
   let root: string
   let shim: string
   beforeAll(() => {
-    root = realpathSync(mkdtempSync(join(tmpdir(), 'tal-1701-')))
+    root = realpathSync(tempDir('tal-1701-'))
     shim = join(root, 'bin')
     mkdirSync(shim)
     // Every Git process the runner starts goes through this logging shim on its PATH.
     writeFileSync(join(shim, 'git'), `#!/bin/sh\nprintf '%s\\n' "$*" >> "$TAL_GIT_LOG"\nexec "${realGit}" "$@"\n`)
     chmodSync(join(shim, 'git'), 0o755)
   })
-  afterAll(() => { rmSync(root, { recursive: true, force: true }) })
 
   let n = 0
   const fixture = (): { repo: string; runner: GitRunner; spawned: () => string[] } => {
@@ -985,20 +975,18 @@ describe.skipIf(process.platform === 'win32')('status, branches and diff spawn b
 describe('commit message prompts', () => {
   // The staged and selected prompts share one template; pin each variant's text byte for byte (TAL-2976).
   it.each(['staged', 'selected'] as const)('the %s prompt names its branch, files and diff', async (kind) => {
-    const repo = realpathSync(mkdtempSync(join(tmpdir(), 'tal-2976-')))
-    try {
-      git(repo, 'init', '-q', '-b', 'main')
-      writeFileSync(join(repo, 'a.txt'), 'a\n')
-      git(repo, 'add', '.')
-      git(repo, 'commit', '-q', '-m', 'init')
-      writeFileSync(join(repo, 'a.txt'), 'a\nb\n')
-      if (kind === 'staged') git(repo, 'add', 'a.txt')
-      const diff = git(repo, 'diff', ...(kind === 'staged' ? ['--cached'] : []), '--no-ext-diff', '--no-textconv', '--unified=3', '--', 'a.txt')
-      const runner = new GitRunner({ env: { PATH: process.env.PATH ?? '', HOME: repo, XDG_CONFIG_HOME: repo, GIT_CONFIG_NOSYSTEM: '1' } })
-      const prompt = kind === 'staged' ? await runner.stagedCommitMessagePrompt(repo) : await runner.selectedCommitMessagePrompt(repo, ['a.txt'])
-      const title = kind === 'staged' ? 'Staged' : 'Selected'
-      expect(prompt.truncated).toBe(false)
-      expect(prompt.user_prompt).toBe(`Write a commit message for the ${kind} Git diff below.\n\nBranch: main\n${title} files (1):\n- M a.txt (+1 -0)\n\n${title} diff:\n\`\`\`diff\n${diff}\n\`\`\``)
-    } finally { rmSync(repo, { recursive: true, force: true }) }
+    const repo = realpathSync(tempDir('tal-2976-'))
+    git(repo, 'init', '-q', '-b', 'main')
+    writeFileSync(join(repo, 'a.txt'), 'a\n')
+    git(repo, 'add', '.')
+    git(repo, 'commit', '-q', '-m', 'init')
+    writeFileSync(join(repo, 'a.txt'), 'a\nb\n')
+    if (kind === 'staged') git(repo, 'add', 'a.txt')
+    const diff = git(repo, 'diff', ...(kind === 'staged' ? ['--cached'] : []), '--no-ext-diff', '--no-textconv', '--unified=3', '--', 'a.txt')
+    const runner = new GitRunner({ env: { PATH: process.env.PATH ?? '', HOME: repo, XDG_CONFIG_HOME: repo, GIT_CONFIG_NOSYSTEM: '1' } })
+    const prompt = kind === 'staged' ? await runner.stagedCommitMessagePrompt(repo) : await runner.selectedCommitMessagePrompt(repo, ['a.txt'])
+    const title = kind === 'staged' ? 'Staged' : 'Selected'
+    expect(prompt.truncated).toBe(false)
+    expect(prompt.user_prompt).toBe(`Write a commit message for the ${kind} Git diff below.\n\nBranch: main\n${title} files (1):\n- M a.txt (+1 -0)\n\n${title} diff:\n\`\`\`diff\n${diff}\n\`\`\``)
   })
 })

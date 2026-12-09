@@ -4,21 +4,15 @@ import { join } from 'node:path'
 import type { SidecarParams, SidecarResult } from '@maudecode/talaria-web-contracts'
 import { FakeSidecar } from '../sidecar/fake.js'
 import { SidecarError } from '../sidecar/client.js'
-import { bootTestServer, type SseFrame, type TestServer } from '../test/harness.js'
+import { bootTestServer, type SseFrame, type TestServer, post, json, chatResult } from '../test/harness.js'
 import { str } from '../util.js'
 
 type Json = Record<string, unknown>
 type Decision = SidecarResult<'goals.evaluate'>
-const post = (s: TestServer, path: string, body: unknown): Promise<Response> => s.get(path, { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' } })
-const json = async (res: Response): Promise<Json> => (await res.json()) as Json
 
 const GOAL = 'Ship the release notes'
 const state = { goal: GOAL, status: 'active', turns_used: 0, max_turns: 20, last_verdict: null, last_reason: null, paused_reason: null }
-const answer = (params: SidecarParams<'chat.start'>, text: string): SidecarResult<'chat.start'> => ({
-  status: 'completed', messages: [{ role: 'user', content: str(params.user_message) }, { role: 'assistant', content: text }], final_response: text, error: null, failed: false, partial: false, compression_exhausted: false, tool_limit_reached: false, max_iterations_summary_request: '',
-  usage: { prompt_tokens: 10, completion_tokens: 5, cache_read_tokens: 0, cache_write_tokens: 0, estimated_cost_usd: null }, context: { context_length: 200000 }, model: 'test-model', provider: 'test', compressed: false,
-  agent_session_id: 'x', token_sent: true, pending_steer: '', live_tool_calls: [],
-})
+const answer = (params: SidecarParams<'chat.start'>, text: string): SidecarResult<'chat.start'> => chatResult([{ role: 'user', content: str(params.user_message) }, { role: 'assistant', content: text }], { usage: { prompt_tokens: 10, completion_tokens: 5, cache_read_tokens: 0, cache_write_tokens: 0, estimated_cost_usd: null } })
 const continueWith = (prompt: string): Decision => ({ status: 'active', should_continue: true, continuation_prompt: prompt, verdict: 'continue', reason: 'more to do', message: '↻ Continuing toward goal (1/20): more to do', message_key: 'goal_continuing', message_args: [1, 20, 'more to do'] })
 const achieved: Decision = { status: 'done', should_continue: false, continuation_prompt: null, verdict: 'done', reason: 'notes shipped', message: '✓ Goal achieved: notes shipped', message_key: 'goal_achieved', message_args: ['notes shipped'] }
 const inactive: Decision = { status: null, should_continue: false, continuation_prompt: null, verdict: 'inactive', reason: 'no active goal', message: '' }

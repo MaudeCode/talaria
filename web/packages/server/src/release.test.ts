@@ -1,20 +1,16 @@
-import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { mkdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import type { ReleaseInfo, WhatsNewAnnouncement } from '@maudecode/talaria-web-contracts'
 import { compatibleAgent, detectWebuiVersion, developmentInfo, installedAgentSupport, loadReleaseInfo, loadWhatsNew, supportedAgents, validateReleaseInfo, whatsNewState, whenDescribeInputsChange } from './release.js'
 import { bootTestServer, WEB_ROOT } from './test/harness.js'
 import { readFileSync } from 'node:fs'
-
-const dirs: string[] = []
-afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }) })
+import { tempDir } from './test/temp-dir.js'
 
 describe('release info', () => {
   it('versions changed Web content without scanning unrelated components or marking timestamp-only rewrites dirty', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'talaria-version-'))
-    dirs.push(dir)
+    const dir = tempDir('talaria-version-')
     const web = join(dir, 'web')
     mkdirSync(web)
     mkdirSync(join(dir, 'app'))
@@ -49,8 +45,7 @@ describe('release info', () => {
   })
 
   it.each(['main checkout', 'linked worktree'])('re-reads the version only when HEAD, packed refs or a new loose tag changed (%s, TAL-1692)', (checkout) => {
-    const dir = mkdtempSync(join(tmpdir(), 'talaria-version-'))
-    dirs.push(dir)
+    const dir = tempDir('talaria-version-')
     mkdirSync(join(dir, 'main', 'web'), { recursive: true })
     writeFileSync(join(dir, 'main', 'web', 'index.js'), 'original\n')
     const root = join(dir, checkout === 'main checkout' ? 'main' : 'linked')
@@ -75,8 +70,7 @@ describe('release info', () => {
   })
 
   it('reads the version once where no checkout exists (TAL-1692)', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'talaria-version-'))
-    dirs.push(dir)
+    const dir = tempDir('talaria-version-')
     mkdirSync(join(dir, 'web'))
     let reads = 0
     const refresh = whenDescribeInputsChange(join(dir, 'web'), () => { reads += 1 })
@@ -137,8 +131,7 @@ describe('release info', () => {
   })
 
   it('falls back to development info when the stamp disagrees with the checkout', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'talaria-release-'))
-    dirs.push(dir)
+    const dir = tempDir('talaria-release-')
     mkdirSync(join(dir, 'web'))
     const sha = 'c'.repeat(40)
     const dev = developmentInfo(WEB_ROOT)
@@ -234,8 +227,7 @@ describe("What's New (TAL-1616)", () => {
   })
 
   it('serves only a valid payload generated for the installed Web release', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'talaria-whats-new-'))
-    dirs.push(dir)
+    const dir = tempDir('talaria-whats-new-')
     const write = (value: unknown) => { writeFileSync(join(dir, '_whats_new.json'), typeof value === 'string' ? value : JSON.stringify(value)) }
     expect(loadWhatsNew(dir, stamped('1.1.0'))).toBeNull()
     write(announcement)

@@ -1,11 +1,11 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AgentConfig, type Dict } from '../config/agent-config.js'
 import { ProviderCatalog } from '../providers/catalog.js'
 import { FakeSidecar } from '../sidecar/fake.js'
 import { CronService, type CronDeps } from './crons.js'
+import { tempDir } from '../test/temp-dir.js'
 
 /** TAL-1381: the cron list projects every row against one prepared catalog lookup, wired as runtime.ts wires it. */
 describe('cron list model options (TAL-1381)', () => {
@@ -21,7 +21,7 @@ describe('cron list model options (TAL-1381)', () => {
   const poolReads = (): number => sidecar.calls.filter((call) => call.method === 'usage.pool_providers').length
 
   beforeEach(async () => {
-    state = mkdtempSync(join(tmpdir(), 'talaria-cron-models-'))
+    state = tempDir('talaria-cron-models-')
     homes = { default: state, research: join(state, 'profiles/research') }
     mkdirSync(homes.research, { recursive: true })
     stores = new Map(Object.values(homes).map((home) => [home, []]))
@@ -52,7 +52,7 @@ describe('cron list model options (TAL-1381)', () => {
     service = new CronService(deps)
     await catalog.models(homes.default)
   })
-  afterEach(() => { vi.useRealTimers(); rmSync(state, { recursive: true, force: true }) })
+  afterEach(() => { vi.useRealTimers() })
 
   const addJobs = (home: string, count: number, extra: Dict = {}): void => {
     for (let i = 0; i < count; i += 1) {

@@ -1,8 +1,7 @@
 import { useJsonStorage, useSelectedStorage } from '../test/storage.js'
 import { JsonDocuments } from '../sessions/storage/json-documents.js'
 import { createHash } from 'node:crypto'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { request } from 'node:http'
 import { deflateRawSync } from 'node:zlib'
@@ -10,13 +9,14 @@ import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from 'v
 import type { SidecarResultInput } from '@maudecode/talaria-web-contracts'
 import { FakeSidecar } from '../sidecar/fake.js'
 import { SidecarError } from '../sidecar/client.js'
-import { bootTestServer, type SseFrame, type TestServer, openStateDb, freshCronListingsPerTest } from '../test/harness.js'
+import { bootTestServer, type SseFrame, type TestServer, openStateDb, freshCronListingsPerTest, post, json } from '../test/harness.js'
 import { completedAtSeconds, jobFieldUpdates } from '../tools/crons.js'
 import { readZip } from '../workspace/unzip.js'
 import { ExtensionService, normalizeLoopbackOrigin, normalizeProxyPath, isSafeRelativePath } from '../tools/extensions.js'
 import type { PtyModuleLike, PtyProcessLike } from '../tools/terminal.js'
 import { TerminalRegistry, type TerminalItem, type TerminalSession } from '../tools/terminal.js'
 import { crc32 } from '../workspace/zip.js'
+import { tempDir } from '../test/temp-dir.js'
 
 useJsonStorage()
 
@@ -24,8 +24,6 @@ type Json = Record<string, unknown>
 const TERMINAL_BACKLOG_BYTES = 2 * 1024 * 1024
 const utf8Bytes = (texts: unknown[]): number => texts.reduce<number>((sum, text) => sum + Buffer.byteLength(String(text)), 0)
 const terminalReplay = (term: TerminalSession): TerminalItem[] => { const items: TerminalItem[] = []; term.subscribe(null, (item) => items.push(item))(); return items }
-const post = (s: TestServer, path: string, body: unknown, method = 'POST', headers: Record<string, string> = {}): Promise<Response> => s.get(path, { method, body: JSON.stringify(body), headers: { 'content-type': 'application/json', ...headers } })
-const json = async (res: Response): Promise<Json> => (await res.json()) as Json
 
 class FakePtyProcess implements PtyProcessLike {
   pid = 4242
@@ -475,7 +473,7 @@ describe('crons, kanban, extensions, terminal', () => {
     sidecar.respond('kanban.patch_task', (params) => { const status = (params.patch as Json).status; return { task: { id: params.task_id, title: 'patched', status: typeof status === 'string' ? status : 'ready', priority: 1, claim_live: false, has_completion_evidence: false, agent_move_targets: null }, read_only: false } })
     res = await post(s, '/api/kanban/tasks/t_1/patch', { status: 'todo' })
     expect((await json(res)).task).toMatchObject({ id: 't_1', status: 'todo' })
-    res = await post(s, '/api/kanban/tasks/t_1', { title: 'x' }, 'PATCH')
+    res = await post(s, '/api/kanban/tasks/t_1', { title: 'x' }, {}, 'PATCH')
     expect(res.status).toBe(200)
     sidecar.respond('kanban.task_action', (params) => ({ task: { id: params.task_id, title: 'T', status: params.action === 'block' ? 'blocked' : 'ready', priority: 1, claim_live: false, has_completion_evidence: false, agent_move_targets: null }, read_only: false }))
     res = await post(s, '/api/kanban/tasks/t_1/block', { reason: 'waiting' })
@@ -488,9 +486,9 @@ describe('crons, kanban, extensions, terminal', () => {
     expect((await json(res)).board).toMatchObject({ slug: 'experiments' })
     res = await post(s, '/api/kanban/boards/experiments/switch', {})
     expect(await json(res)).toEqual({ current: 'experiments', read_only: false })
-    res = await post(s, '/api/kanban/config', { lane_by_profile: 'yes' }, 'PATCH')
+    res = await post(s, '/api/kanban/config', { lane_by_profile: 'yes' }, {}, 'PATCH')
     expect(res.status).toBe(400)
-    res = await post(s, '/api/kanban/config', { lane_by_profile: false }, 'PATCH')
+    res = await post(s, '/api/kanban/config', { lane_by_profile: false }, {}, 'PATCH')
     expect((await json(res)).lane_by_profile).toBe(false)
     expect(sidecar.calls.some((c) => c.method === 'config.set' && JSON.stringify(c.params).includes('"lane_by_profile":false'))).toBe(true)
     let seq = 0
@@ -573,7 +571,7 @@ describe('crons, kanban, extensions, terminal', () => {
     expect(blockCalls().slice(-2)).toEqual([false, true])
     sidecar.respond('kanban.patch_task', (params) => ({ task: { id: params.task_id, title: 'T', status: String((params.patch as Json).status), priority: 0, claim_live: false, has_completion_evidence: false, agent_move_targets: null }, read_only: false }))
     expect((await json(await post(s, '/api/kanban/tasks/t_1/patch', { status: 'done' }))).task).toMatchObject({ available_actions: { complete: false, archive: true } })
-    expect((await json(await post(s, '/api/kanban/tasks/t_1', { status: 'archived' }, 'PATCH'))).task).toMatchObject({ available_actions: { archive: false } })
+    expect((await json(await post(s, '/api/kanban/tasks/t_1', { status: 'archived' }, {}, 'PATCH'))).task).toMatchObject({ available_actions: { archive: false } })
     sidecar.respond('kanban.create_task', () => ({ task: { id: 't_new', title: 'N', status: 'triage', priority: 0, claim_live: false, has_completion_evidence: false, agent_move_targets: null }, read_only: false }))
     expect((await json(await post(s, '/api/kanban/tasks', { title: 'N' }))).task).toMatchObject({ available_actions: { move_to: ['todo', 'ready'] } })
   })
@@ -595,7 +593,7 @@ describe('crons, kanban, extensions, terminal', () => {
     const ids = (cols: Json[]) => cols.map((c) => [c.name, (c.tasks as Json[]).map((t) => t.id)])
 
     // Search matches id, title, body, assignee and tenant, case-insensitively, and keeps every column.
-    await post(s, '/api/kanban/config', { lane_by_profile: false }, 'PATCH')
+    await post(s, '/api/kanban/config', { lane_by_profile: false }, {}, 'PATCH')
     let board = await json(await s.get('/api/kanban/board?search=LOGIN'))
     expect(ids(board.columns as Json[])).toEqual([['todo', ['t_1']], ['ready', []]])
     expect(ids((await json(await s.get('/api/kanban/board?search=acme'))).columns as Json[])).toEqual([['todo', ['t_2']], ['ready', []]])
@@ -604,7 +602,7 @@ describe('crons, kanban, extensions, terminal', () => {
     expect(board.lanes).toBeUndefined()
 
     // Lanes by profile: one lane per assignee in name order, unassigned last, each with every column and its own count.
-    await post(s, '/api/kanban/config', { lane_by_profile: true }, 'PATCH')
+    await post(s, '/api/kanban/config', { lane_by_profile: true }, {}, 'PATCH')
     board = await json(await s.get('/api/kanban/board'))
     expect(board.lane_by_profile).toBe(true)
     expect((board.lanes as Json[]).map((l) => [l.assignee, l.count, ids(l.columns as Json[])])).toEqual([
@@ -672,7 +670,7 @@ describe('crons, kanban, extensions, terminal', () => {
       expect(switched.status).toBe(200)
       const headers = { cookie: (switched.headers.get('set-cookie') ?? '').split(';')[0] ?? '' }
       expect((await json(await server.get('/api/kanban/boards', { headers }))).pinned).toEqual([])
-      expect((await post(server, '/api/settings', { kanban_pinned_boards: ['default', 'ops'] }, 'POST', headers)).status).toBe(200)
+      expect((await post(server, '/api/settings', { kanban_pinned_boards: ['default', 'ops'] }, headers)).status).toBe(200)
       expect((await json(await server.get('/api/kanban/boards', { headers }))).pinned).toEqual(['default', 'ops'])
       expect((await json(await server.get('/api/kanban/boards'))).pinned).toEqual(['ops', 'default'])
       archived = true
@@ -730,7 +728,7 @@ describe('crons, kanban, extensions, terminal', () => {
     body = await json(res)
     expect((body.manifests as Json[])[0]).toMatchObject({ id: 'ext-one', source: 'gallery', version: '1.2.3', enabled: false, legacy_injection: true, can_toggle: false, capabilities: [] })
     const browserHeaders = { origin: s.base, referer: `${s.base}/`, 'sec-fetch-site': 'same-origin' }
-    res = await post(s, '/api/extensions/ext-one/sidecar/ping', {}, 'POST', browserHeaders)
+    res = await post(s, '/api/extensions/ext-one/sidecar/ping', {}, browserHeaders)
     expect(res.status).toBe(403)
     res = await post(s, '/api/extensions/sidecar-proxy-consent', { id: 'ext-one', approved: true })
     expect(res.status).toBe(200)
@@ -743,7 +741,7 @@ describe('crons, kanban, extensions, terminal', () => {
     s.deps.auth.invalidatePasswordHashCache()
     try {
       const sessionCookie = `${s.deps.auth.cookieName()}=${s.deps.auth.createSession({ authType: 'password' })}`
-      const noToken = await post(s, '/api/extensions/ext-one/sidecar/ping', { a: 1 }, 'POST', { ...browserHeaders, cookie: sessionCookie })
+      const noToken = await post(s, '/api/extensions/ext-one/sidecar/ping', { a: 1 }, { ...browserHeaders, cookie: sessionCookie })
       expect(noToken.status).toBe(403)
       expect(String((await json(noToken)).error)).toBe('Session expired - reload the page')
     } finally {
@@ -769,7 +767,7 @@ describe('crons, kanban, extensions, terminal', () => {
     expect(data.headers.get('content-type')).toBe('application/json')
     expect(await data.json()).toEqual({ ok: true })
     // Same-origin redirects are followed server-side; cross-origin hops, loops, and oversized bodies answer 502.
-    res = await post(s, '/api/extensions/ext-one/sidecar/redirect', { a: 1 }, 'POST', browserHeaders)
+    res = await post(s, '/api/extensions/ext-one/sidecar/redirect', { a: 1 }, browserHeaders)
     expect(res.status).toBe(200)
     expect(await res.text()).toBe('proxied GET /ping?via=redirect')
     // Python's opener raised on a cross-origin hop or the hop limit; both surfaced as the generic reach failure.
@@ -948,7 +946,7 @@ describe('crons, kanban, extensions, terminal', () => {
     expect((await json(res)).error).toBe("invalid literal for int() with base 10: 'abc'")
     res = await post(s, '/api/terminal/resize', { session_id: '', rows: 1 })
     expect((await json(res)).error).toBe('Missing required field(s): session_id')
-    res = await post(s, '/api/terminal/start', { session_id: sid }, 'POST', { 'x-forwarded-for': '203.0.113.9' })
+    res = await post(s, '/api/terminal/start', { session_id: sid }, { 'x-forwarded-for': '203.0.113.9' })
     expect(res.status).toBe(200)
     body = await json(res)
     expect(body.running).toBe(true)
@@ -1369,41 +1367,33 @@ describe('extension gallery installs', () => {
 
 describe('extension state file limits (parity)', () => {
   it('reads at most 512 disabled ids and consents, warning `extension_state_truncated`, and a bare root counts as enabled', async () => {
-    const stateDir = mkdtempSync(join(tmpdir(), 'talaria-ext-'))
+    const stateDir = tempDir('talaria-ext-')
     const root = join(stateDir, 'ext-root')
     mkdirSync(root)
     const ids = Array.from({ length: 520 }, (_, i) => `ext-${String(i)}`)
     writeFileSync(join(root, 'manifest.json'), JSON.stringify({ extensions: ids.map((id) => ({ id, name: id, scripts: [`${id}.js`] })) }))
     writeFileSync(join(stateDir, 'extension-overrides.json'), JSON.stringify({ version: 1, disabled_extensions: ids, sidecar_proxy_consents: Object.fromEntries(ids.map((id) => [id, 'http://127.0.0.1:4567'])) }))
     const service = new ExtensionService({ documents: new JsonDocuments(stateDir), env: { TALARIA_WEB_EXTENSION_DIR: root, TALARIA_WEB_EXTENSION_MANIFEST: 'manifest.json' }, stateDir, isAuthEnabled: () => Promise.resolve(false), fetch, log: () => undefined })
-    try {
-      const status = await service.status()
-      expect((status.counts as Json).user_disabled).toBe(512)
-      expect((status.extensions as Json[]).find((e) => e.id === 'ext-512')).toMatchObject({ user_disabled: false })
-      expect(status.warnings).toEqual(expect.arrayContaining([{ code: 'extension_state_truncated', source: 'extension_state' }]))
-      expect(service.enabledSync()).toBe(true)
-      const bare = new ExtensionService({ documents: new JsonDocuments(stateDir), env: { TALARIA_WEB_EXTENSION_DIR: root }, stateDir, isAuthEnabled: () => Promise.resolve(false), fetch, log: () => undefined })
-      expect(bare.enabledSync()).toBe(true)
-    } finally {
-      rmSync(stateDir, { recursive: true, force: true })
-    }
+    const status = await service.status()
+    expect((status.counts as Json).user_disabled).toBe(512)
+    expect((status.extensions as Json[]).find((e) => e.id === 'ext-512')).toMatchObject({ user_disabled: false })
+    expect(status.warnings).toEqual(expect.arrayContaining([{ code: 'extension_state_truncated', source: 'extension_state' }]))
+    expect(service.enabledSync()).toBe(true)
+    const bare = new ExtensionService({ documents: new JsonDocuments(stateDir), env: { TALARIA_WEB_EXTENSION_DIR: root }, stateDir, isAuthEnabled: () => Promise.resolve(false), fetch, log: () => undefined })
+    expect(bare.enabledSync()).toBe(true)
   })
 })
 
 describe('extension manifest toggle decision (TAL-685)', () => {
   it('ships can_toggle false for a manifest-disabled extension and true otherwise', async () => {
-    const stateDir = mkdtempSync(join(tmpdir(), 'talaria-ext-'))
+    const stateDir = tempDir('talaria-ext-')
     const root = join(stateDir, 'ext-root')
     mkdirSync(root)
     writeFileSync(join(root, 'manifest.json'), JSON.stringify({ extensions: [
       { id: 'live', name: 'Live' }, { id: 'off', name: 'Off', enabled: false },
     ] }))
     const service = new ExtensionService({ documents: new JsonDocuments(stateDir), env: { TALARIA_WEB_EXTENSION_DIR: root, TALARIA_WEB_EXTENSION_MANIFEST: 'manifest.json' }, stateDir, isAuthEnabled: () => Promise.resolve(false), fetch, log: () => undefined })
-    try {
-      expect((await service.manifests()).manifests.map((m) => [m.id, m.can_toggle])).toEqual([['live', true], ['off', false]])
-    } finally {
-      rmSync(stateDir, { recursive: true, force: true })
-    }
+    expect((await service.manifests()).manifests.map((m) => [m.id, m.can_toggle])).toEqual([['live', true], ['off', false]])
   })
 })
 
@@ -1416,31 +1406,27 @@ describe('Settings › Extensions gallery and filters (TAL-2142)', () => {
   const FAV = { id: 'fav', name: 'Model Favorites', description: 'Star your most-used models', version: '0.1.0', homepage: 'javascript:alert(1)' }
 
   it('ships each registry entry typed, drops entries without an id, and filters by name or description with the gallery total', async () => {
-    const stateDir = mkdtempSync(join(tmpdir(), 'talaria-ext-'))
+    const stateDir = tempDir('talaria-ext-')
     const root = join(stateDir, 'ext-root')
     mkdirSync(root)
     writeFileSync(join(root, 'manifest.json'), JSON.stringify({ extensions: [{ id: 'fav', name: 'Model Favorites' }] }))
     const registryFetch: typeof fetch = () => Promise.resolve(new Response(JSON.stringify({ extensions: [PINS, FAV, { name: 'No id' }, { id: '  ' }] }), { status: 200 }))
     const service = new ExtensionService({ documents: new JsonDocuments(stateDir), env: { TALARIA_WEB_EXTENSION_DIR: root, TALARIA_WEB_EXTENSION_MANIFEST: 'manifest.json' }, stateDir, isAuthEnabled: () => Promise.resolve(false), fetch: registryFetch, log: () => undefined })
-    try {
-      const all = await service.registry()
-      expect(all.total).toBe(2)
-      expect(all.entries).toEqual([
-        // Only declarations that grant something name a permission; the registry's `download` is the install URL.
-        { id: 'pins', name: 'Message Pins', description: PINS.description, version: '0.1.0', installed: false, capabilities: ['manifest-bundle'], permissions: ['webui_api', 'native_host'], homepage: 'https://example.com/pins', download_url: PINS.download, sha256: PINS.sha256 },
-        // No declared permissions or capabilities read as empty lists; a non-http homepage is no link; a listed id is installed.
-        { id: 'fav', name: 'Model Favorites', description: FAV.description, version: '0.1.0', installed: true, capabilities: [], permissions: [], homepage: null, download_url: '', sha256: '' },
-      ])
-      expect(await service.registry('PIN')).toMatchObject({ total: 2, entries: [{ id: 'pins' }] })
-      expect(await service.registry('most-used')).toMatchObject({ total: 2, entries: [{ id: 'fav' }] })
-      expect(await service.registry('nothing like it')).toEqual({ total: 2, entries: [] })
-    } finally {
-      rmSync(stateDir, { recursive: true, force: true })
-    }
+    const all = await service.registry()
+    expect(all.total).toBe(2)
+    expect(all.entries).toEqual([
+      // Only declarations that grant something name a permission; the registry's `download` is the install URL.
+      { id: 'pins', name: 'Message Pins', description: PINS.description, version: '0.1.0', installed: false, capabilities: ['manifest-bundle'], permissions: ['webui_api', 'native_host'], homepage: 'https://example.com/pins', download_url: PINS.download, sha256: PINS.sha256 },
+      // No declared permissions or capabilities read as empty lists; a non-http homepage is no link; a listed id is installed.
+      { id: 'fav', name: 'Model Favorites', description: FAV.description, version: '0.1.0', installed: true, capabilities: [], permissions: [], homepage: null, download_url: '', sha256: '' },
+    ])
+    expect(await service.registry('PIN')).toMatchObject({ total: 2, entries: [{ id: 'pins' }] })
+    expect(await service.registry('most-used')).toMatchObject({ total: 2, entries: [{ id: 'fav' }] })
+    expect(await service.registry('nothing like it')).toEqual({ total: 2, entries: [] })
   })
 
   it('filters /api/extensions/manifests by name, id or description and counts every row and every enabled row', async () => {
-    const root = mkdtempSync(join(tmpdir(), 'talaria-ext-'))
+    const root = tempDir('talaria-ext-')
     writeFileSync(join(root, 'manifest.json'), JSON.stringify({ extensions: [
       { id: 'flightdeck', name: 'Flightdeck', description: 'Live agent instruments', panel: 'f/index.html' },
       { id: 'off', name: 'Quiet', description: 'Turned off', panel: 'o/index.html', enabled: false },
@@ -1459,14 +1445,13 @@ describe('Settings › Extensions gallery and filters (TAL-2142)', () => {
       }
     } finally {
       await s.close()
-      rmSync(root, { recursive: true, force: true })
     }
   })
 })
 
 describe('extension directory rows in /api/extensions/manifests (TAL-704)', () => {
   it('ships panel (relative to the manifest folder), nav, capabilities, and permissions from the manifest entry, and marks a scripts-only entry legacy', async () => {
-    const root = mkdtempSync(join(tmpdir(), 'talaria-ext-'))
+    const root = tempDir('talaria-ext-')
     writeFileSync(join(root, 'manifest.json'), JSON.stringify({ extensions: [
       { id: 'live', name: 'Live', version: '2.0.0', description: 'A panel', panel: 'live/index.html', nav: { label: 'Live Panel', icon: 'star' }, capabilities: ['theme', 'toast', 'root'], permissions: { storage: { owned: true }, network: false, ['x'.repeat(65)]: true } },
       { id: 'legacy', name: 'Legacy', scripts: ['legacy.js'], stylesheets: ['legacy.css'] },
@@ -1487,7 +1472,6 @@ describe('extension directory rows in /api/extensions/manifests (TAL-704)', () =
       expect(rows.find((m) => m.id === 'legacy')).toMatchObject({ source: 'manifest', panel: null, nav: null, legacy_injection: true, enabled: false, can_toggle: false })
     } finally {
       await s.close()
-      rmSync(root, { recursive: true, force: true })
     }
   })
 
@@ -1527,7 +1511,7 @@ describe('extension directory rows in /api/extensions/manifests (TAL-704)', () =
 
 describe('sanitized theme, tts, and sidecar in /api/extensions/manifests rows (TAL-711)', () => {
   it('ships the allowlisted theme tokens, the tts engine, and the loopback sidecar with its saved consent; rejects what has nothing left', async () => {
-    const root = mkdtempSync(join(tmpdir(), 'talaria-ext-'))
+    const root = tempDir('talaria-ext-')
     writeFileSync(join(root, 'manifest.json'), JSON.stringify({ extensions: [
       {
         id: 'deck', name: 'Deck', panel: 'deck/index.html', capabilities: ['theme', 'tts', 'sidecar'],
@@ -1564,7 +1548,6 @@ describe('sanitized theme, tts, and sidecar in /api/extensions/manifests rows (T
       expect((await row('deck'))?.sidecar).toBeNull()
     } finally {
       await s.close()
-      rmSync(root, { recursive: true, force: true })
     }
   })
 
@@ -1590,7 +1573,7 @@ describe('sanitized theme, tts, and sidecar in /api/extensions/manifests rows (T
 
 describe('extension state transactions (review round 41)', () => {
   it('a toggle that lands while a consent change awaits the auth probe is not overwritten by the consent write', async () => {
-    const stateDir = mkdtempSync(join(tmpdir(), 'talaria-ext-'))
+    const stateDir = tempDir('talaria-ext-')
     const root = join(stateDir, 'ext-root')
     mkdirSync(root)
     writeFileSync(join(root, 'manifest.json'), JSON.stringify({ extensions: [{ id: 'ext-one', name: 'Ext One', sidecar: { type: 'loopback', origin: 'http://127.0.0.1:4567' } }] }))
@@ -1599,17 +1582,13 @@ describe('extension state transactions (review round 41)', () => {
     let probed!: () => void
     const probing = new Promise<void>((r) => { probed = r })
     const service = new ExtensionService({ documents: new JsonDocuments(stateDir), env: { TALARIA_WEB_EXTENSION_DIR: root, TALARIA_WEB_EXTENSION_MANIFEST: 'manifest.json' }, stateDir, isAuthEnabled: () => { probed(); return gate }, fetch, log: () => undefined })
-    try {
-      const consent = service.setConsent('ext-one', true)
-      // The consent change has read the state and holds at the auth probe when the toggle lands.
-      await probing
-      const toggle = service.setEnabled('ext-one', false)
-      releaseAuth(false)
-      await Promise.all([consent, toggle])
-      expect(JSON.parse(readFileSync(join(stateDir, 'extension-overrides.json'), 'utf8'))).toMatchObject({ disabled_extensions: ['ext-one'], sidecar_proxy_consents: { 'ext-one': 'http://127.0.0.1:4567' } })
-    } finally {
-      rmSync(stateDir, { recursive: true, force: true })
-    }
+    const consent = service.setConsent('ext-one', true)
+    // The consent change has read the state and holds at the auth probe when the toggle lands.
+    await probing
+    const toggle = service.setEnabled('ext-one', false)
+    releaseAuth(false)
+    await Promise.all([consent, toggle])
+    expect(JSON.parse(readFileSync(join(stateDir, 'extension-overrides.json'), 'utf8'))).toMatchObject({ disabled_extensions: ['ext-one'], sidecar_proxy_consents: { 'ext-one': 'http://127.0.0.1:4567' } })
   })
 })
 

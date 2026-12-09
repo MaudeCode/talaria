@@ -1,13 +1,12 @@
-import { chmodSync, closeSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync, writeSync } from 'node:fs'
+import { chmodSync, closeSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, statSync, symlinkSync, writeFileSync, writeSync } from 'node:fs'
 import { open } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 import { atomicWriteText, atomicWriteTextAsync, writeFully, writeFullyAsync } from './atomic.js'
+import { tempDir } from '../test/temp-dir.js'
 
 let dir: string
-beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'talaria-atomic-')) })
-afterEach(() => { rmSync(dir, { recursive: true, force: true }) })
+beforeEach(() => { dir = tempDir('talaria-atomic-') })
 
 describe('atomicWriteText', () => {
   it('loops over short writes so a rename never publishes a truncated file', () => {
@@ -128,7 +127,7 @@ describe('atomicWriteTextAsync', () => {
 
 describe('atomic writes honour the umask for new files', () => {
   it('a new file is created under the process umask while an existing mode is preserved', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'talaria-atomic-'))
+    const dir = tempDir('talaria-atomic-')
     const previous = process.umask(0o077)
     try {
       atomicWriteText(join(dir, 'fresh.json'), '{}')
@@ -143,7 +142,6 @@ describe('atomic writes honour the umask for new files', () => {
       expect(statSync(join(dir, 'open.json')).mode & 0o777).toBe(0o644)
     } finally {
       process.umask(previous)
-      rmSync(dir, { recursive: true, force: true })
     }
   })
 })

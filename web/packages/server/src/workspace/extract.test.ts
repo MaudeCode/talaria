@@ -1,12 +1,12 @@
 /** TAL-1699: archive extraction yields the event loop between members and decodes bzip2 off the loop, with unchanged output. */
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { readFileSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { loopTurnsDuring } from '../test/sync-fs.js'
 import { CorruptArchive, extractArchive } from './extract.js'
 import { zipBuffer } from './zip.js'
+import { tempDir } from '../test/temp-dir.js'
 
 const CAP = 200 * 1024 * 1024
 
@@ -31,9 +31,7 @@ function tarOf(members: [string, Buffer][]): Buffer {
 }
 
 describe('extractArchive off the event loop', () => {
-  const dirs: string[] = []
-  const tmp = (): string => { const dir = realpathSync(mkdtempSync(join(tmpdir(), 'talaria-extract-'))); dirs.push(dir); return dir }
-  afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }) })
+  const tmp = (): string => realpathSync(tempDir('talaria-extract-'))
 
   it('yields between the members of a 2,000-member zip and writes every member byte-for-byte', async () => {
     const members = Array.from({ length: 2000 }, (_, i): [string, Buffer] => [`d${String(i % 20)}/f${String(i)}.txt`, Buffer.from(`member ${String(i)}\n`.repeat(i % 7))])

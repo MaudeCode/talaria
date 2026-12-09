@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import type { SidecarResult } from '@maudecode/talaria-web-contracts'
 import { FakeSidecar } from '../sidecar/fake.js'
 import { SidecarError } from '../sidecar/client.js'
-import { bootTestServer, type TestServer } from '../test/harness.js'
+import { bootTestServer, type TestServer, post, json } from '../test/harness.js'
 import { redactString } from '../redact.js'
 import { connectorOperation } from '../tools/connectors.js'
 import { str } from '../util.js'
@@ -13,8 +13,6 @@ import { str } from '../util.js'
 useJsonStorage()
 
 type Json = Record<string, unknown>
-const post = (s: TestServer, path: string, body: unknown, method = 'POST'): Promise<Response> => s.get(path, { method, body: JSON.stringify(body), headers: { 'content-type': 'application/json' } })
-const json = async (res: Response): Promise<Json> => (await res.json()) as Json
 
 type Snapshot = SidecarResult<'connectors.operation'>
 /** The shared Web/App fixture: the page, tool and card views this suite composes. */
@@ -178,9 +176,9 @@ describe('TAL-818: the Connectors page and connect card', () => {
   })
 
   it('removes an account and maps a missing one to 404', async () => {
-    expect(await json(await post(s, '/api/connectors/accounts/conn-notion', {}, 'DELETE'))).toEqual({ ok: true })
+    expect(await json(await post(s, '/api/connectors/accounts/conn-notion', {}, {}, 'DELETE'))).toEqual({ ok: true })
     sidecar.respond('connectors.remove', () => { throw new SidecarError('Connector account not found.', { condition: 'connection_not_found' }) })
-    const missing = await post(s, '/api/connectors/accounts/conn-notion', {}, 'DELETE')
+    const missing = await post(s, '/api/connectors/accounts/conn-notion', {}, {}, 'DELETE')
     expect(missing.status).toBe(404)
     expect(await json(missing)).toMatchObject({ code: 'connection_not_found' })
     sidecar.respond('connectors.remove', undefined)

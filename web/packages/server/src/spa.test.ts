@@ -1,10 +1,10 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { chmodSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { brotliCompress, brotliCompressSync, constants, gzipSync } from 'node:zlib'
 import { AssetCache, baseHrefFor, isPublicSpaPath, isSpaPath, quoteAll, SpaShell } from './spa.js'
 import { WEB_ROOT } from './test/harness.js'
+import { tempDir } from './test/temp-dir.js'
 
 vi.mock('node:zlib', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:zlib')>()
@@ -55,34 +55,26 @@ describe('shell rendering', () => {
   })
 
   it('reads the stamped frontend build and fails closed without one', () => {
-    const root = mkdtempSync(join(tmpdir(), 'talaria-spa-'))
-    try {
-      const dist = new SpaShell(root)
-      expect(dist.buildId()).toBeNull()
-      writeFileSync(join(root, 'index.html'), `<html><head><base href="__BASE_HREF__"><meta name="talaria-build" content="${'e'.repeat(64)}"></head></html>`)
-      expect(dist.buildId()).toBe('e'.repeat(64))
-      writeFileSync(join(root, 'index.html'), '<html><head><meta name="talaria-build" content="web-v1.2.3"></head></html>')
-      expect(dist.buildId()).toBeNull()
-    } finally {
-      rmSync(root, { recursive: true, force: true })
-    }
+    const root = tempDir('talaria-spa-')
+    const dist = new SpaShell(root)
+    expect(dist.buildId()).toBeNull()
+    writeFileSync(join(root, 'index.html'), `<html><head><base href="__BASE_HREF__"><meta name="talaria-build" content="${'e'.repeat(64)}"></head></html>`)
+    expect(dist.buildId()).toBe('e'.repeat(64))
+    writeFileSync(join(root, 'index.html'), '<html><head><meta name="talaria-build" content="web-v1.2.3"></head></html>')
+    expect(dist.buildId()).toBeNull()
   })
 
   it('renders the service worker once per dist signature and version', async () => {
-    const root = mkdtempSync(join(tmpdir(), 'talaria-spa-'))
-    try {
-      const dist = new SpaShell(root)
-      expect(await dist.serviceWorker('web v1')).toBeNull()
-      writeFileSync(join(root, 'sw.js'), 'const CACHE = "__WEBUI_VERSION__"')
-      const first = await dist.serviceWorker('web v1')
-      expect(first?.toString()).toBe('const CACHE = "web%20v1"')
-      expect(await dist.serviceWorker('web v1')).toBe(first)
-      expect((await dist.serviceWorker('web-v2'))?.toString()).toBe('const CACHE = "web-v2"')
-      writeFileSync(join(root, 'sw.js'), 'const REBUILT = "__WEBUI_VERSION__"')
-      expect((await dist.serviceWorker('web-v2'))?.toString()).toBe('const REBUILT = "web-v2"')
-    } finally {
-      rmSync(root, { recursive: true, force: true })
-    }
+    const root = tempDir('talaria-spa-')
+    const dist = new SpaShell(root)
+    expect(await dist.serviceWorker('web v1')).toBeNull()
+    writeFileSync(join(root, 'sw.js'), 'const CACHE = "__WEBUI_VERSION__"')
+    const first = await dist.serviceWorker('web v1')
+    expect(first?.toString()).toBe('const CACHE = "web%20v1"')
+    expect(await dist.serviceWorker('web v1')).toBe(first)
+    expect((await dist.serviceWorker('web-v2'))?.toString()).toBe('const CACHE = "web-v2"')
+    writeFileSync(join(root, 'sw.js'), 'const REBUILT = "__WEBUI_VERSION__"')
+    expect((await dist.serviceWorker('web-v2'))?.toString()).toBe('const REBUILT = "web-v2"')
   })
 
   it('refuses paths that escape the dist root', async () => {
@@ -95,10 +87,9 @@ describe('shell rendering', () => {
 describe('AssetCache', () => {
   let root: string
   beforeEach(() => {
-    root = mkdtempSync(join(tmpdir(), 'talaria-assets-'))
+    root = tempDir('talaria-assets-')
     vi.mocked(brotliCompress).mockClear()
   })
-  afterEach(() => { rmSync(root, { recursive: true, force: true }) })
 
   it('lets the event loop progress while a cold asset is read and compressed', async () => {
     writeFileSync(join(root, 'big.js'), 'console.log("cold");\n'.repeat(50_000))

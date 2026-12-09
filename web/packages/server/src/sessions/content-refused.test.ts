@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'vitest'
 import type { SidecarParams, SidecarResultInput } from '@maudecode/talaria-web-contracts'
 import { FakeSidecar } from '../sidecar/fake.js'
-import { WEB_ROOT, bootTestServer, openStateDb, type TestServer } from '../test/harness.js'
+import { WEB_ROOT, bootTestServer, openStateDb, type TestServer, chatResult, post } from '../test/harness.js'
 import { supportedAgents } from '../release.js'
 import refused from '../test/fixtures/content-refused.json' with { type: 'json' }
 import type { Message } from './session.js'
@@ -13,11 +13,7 @@ const ANSWER = 'Here is the plan.'
 const REFUSED = 'The refused ask'
 
 function result(messages: Message[], answer: string): SidecarResultInput<'chat.start'> {
-  return {
-    status: 'completed', messages, final_response: answer, error: null, failed: false, partial: false, compression_exhausted: false, tool_limit_reached: false, max_iterations_summary_request: '',
-    usage: { prompt_tokens: 1, completion_tokens: 1, cache_read_tokens: 0, cache_write_tokens: 0, estimated_cost_usd: 0 }, context: { context_length: 200000 }, model: 'test-model', provider: 'test', compressed: false,
-    agent_session_id: 'x', token_sent: true, pending_steer: '', live_tool_calls: [],
-  }
+  return chatResult(messages, { final_response: answer })
 }
 
 /**
@@ -63,10 +59,9 @@ describe('a turn the provider safety filter refused', () => {
     return ((await response.json()) as { session: { messages: Message[] } }).session.messages.filter((m) => m._display !== 'hidden')
   }
 
-  const post = (path: string, body: unknown): Promise<Response> => s.get(path, { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' } })
 
   const start = async (sid: string, message: string): Promise<void> => {
-    const res = await post('/api/chat/start', { session_id: sid, message })
+    const res = await post(s, '/api/chat/start', { session_id: sid, message })
     expect(res.status, await res.clone().text()).toBe(200)
     const { stream_id: streamId } = await res.json() as { stream_id: string }
     await s.sse(`/api/chat/stream?stream_id=${streamId}`, (f) => f.event === 'stream_end')
@@ -135,7 +130,7 @@ describe('a turn the provider safety filter refused', () => {
 
   it('retries the last answered ask, never the refused one, as the Agent never rewinds to it', async () => {
     const sid = await refusedChat()
-    const retried = await (await post('/api/session/retry', { session_id: sid })).json() as { last_user_text: string; removed_count: number }
+    const retried = await (await post(s, '/api/session/retry', { session_id: sid })).json() as { last_user_text: string; removed_count: number }
     expect(retried).toMatchObject({ last_user_text: ASK, removed_count: 3 })
   })
 
@@ -156,7 +151,7 @@ describe('a turn the provider safety filter refused', () => {
     s.deps.sessionStore.sessions.delete(sid)
     let target = sid
     if (way.startsWith('fork')) {
-      const res = await post('/api/session/branch', { session_id: sid })
+      const res = await post(s, '/api/session/branch', { session_id: sid })
       expect(res.status, await res.clone().text()).toBe(200)
       target = ((await res.json()) as { session_id: string }).session_id
       expectRefusedRow(await shown(target))

@@ -2,20 +2,19 @@
  * TAL-2661: the Agent-home backup routes. Only the owner (the `auth/gate.test.ts` matrix) in the root profile may run, read
  * or download it: the native command archives every profile. The archive streams from its private file.
  */
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { randomBytes } from 'node:crypto'
-import { hostname, tmpdir } from 'node:os'
+import { hostname } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AgentBackupStatusSchema, AgentRestoreStatusSchema } from '@maudecode/talaria-web-contracts'
 import { FakeSidecar } from '../sidecar/fake.js'
 import { bootTestServer, type TestServer } from '../test/harness.js'
+import { tempDir } from '../test/temp-dir.js'
 
 const servers: TestServer[] = []
-const dirs: string[] = []
 afterEach(async () => {
   for (const s of servers.splice(0)) await s.close()
-  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true })
 })
 
 const json = { 'content-type': 'application/json' }
@@ -76,8 +75,7 @@ describe('Agent-home backup routes (TAL-2661)', () => {
   })
 
   it('refuses a server pinned to one profile', async () => {
-    const root = realpathSync(mkdtempSync(join(tmpdir(), 'talaria-agent-backup-isolated-')))
-    dirs.push(root)
+    const root = realpathSync(tempDir('talaria-agent-backup-isolated-'))
     const home = join(root, 'profiles', 'solo')
     mkdirSync(home, { recursive: true })
     const { s } = await boot({ HERMES_HOME: home, TALARIA_WEB_STATE_DIR: join(root, 'state'), TALARIA_WEB_ISOLATED_PROFILE: '1' })

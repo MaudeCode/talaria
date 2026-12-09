@@ -12,6 +12,8 @@ import type { AppDeps } from '../http/context.js'
 import { createDeps } from '../runtime.js'
 import { startServer, type RunningServer } from '../server.js'
 import type { SidecarLike } from '../sidecar/client.js'
+import type { SidecarResult } from '@maudecode/talaria-web-contracts'
+import { str } from '../util.js'
 import { RUN_SETTLE_MS } from '../cli/supervise.js'
 import { dropTestSchema } from './postgres.js'
 
@@ -190,3 +192,19 @@ export function freshCronListingsPerTest(): { now: () => number; skip: () => voi
   beforeEach(() => { skew += 10 })
   return { now: () => Date.now() / 1000 + skew, skip: () => { skew += 10 } }
 }
+
+type Json = Record<string, unknown>
+type ChatResult = SidecarResult<'chat.start'>
+
+/** POSTs `body` as JSON to `path`; a test passes extra headers, or another method such as `PATCH`. */
+export const post = (s: TestServer, path: string, body: unknown = {}, headers: Record<string, string> = {}, method = 'POST'): Promise<Response> =>
+  s.get(path, { method, body: JSON.stringify(body), headers: { 'content-type': 'application/json', ...headers } })
+
+export const json = async (res: Response): Promise<Json> => (await res.json()) as Json
+
+/** A completed `chat.start` reply whose transcript is `messages`; `extra` replaces any field, such as `usage` or `model`. */
+export const chatResult = (messages: Json[], extra: Partial<ChatResult> = {}): ChatResult => ({
+  status: 'completed', messages, final_response: messages.at(-1)?.role === 'assistant' ? str(messages.at(-1)?.content) : '', error: null, failed: false, partial: false, compression_exhausted: false, tool_limit_reached: false, max_iterations_summary_request: '',
+  usage: { prompt_tokens: 1, completion_tokens: 1, cache_read_tokens: 0, cache_write_tokens: 0, estimated_cost_usd: 0 }, context: { context_length: 200000 }, model: 'test-model', provider: 'test', compressed: false,
+  agent_session_id: 'x', token_sent: true, pending_steer: '', live_tool_calls: [], ...extra,
+})

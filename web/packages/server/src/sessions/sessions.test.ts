@@ -1,6 +1,5 @@
 import { sessionDirectory, sessionIndexPath, sessionPath, useJsonStorage, useSelectedStorage } from '../test/storage.js'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { readMetadataJsonPrefixWithSignature, statSignature } from './storage/json-files.js'
 import { Session } from './session.js'
 import { compactionRow } from './merge.js'
@@ -10,7 +9,7 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { SidecarResult } from '@maudecode/talaria-web-contracts'
-import { bootTestServer, type TestServer, openStateDb } from '../test/harness.js'
+import { bootTestServer, type TestServer, openStateDb, post, json, chatResult } from '../test/harness.js'
 import { FakeSidecar } from '../sidecar/fake.js'
 import { BLANK_SECTION, docx, docxPackage, pptx, xlsx } from '../test/office-fixtures.js'
 import { SidecarError } from '../sidecar/client.js'
@@ -20,17 +19,13 @@ import { rememberConnectorLogos } from './tool-display.js'
 import { LOGO_DATA_URL, withGlobalFetch } from '../test/logo-host.js'
 import { JsonJournalWriter as RunJournalWriter } from './storage/json-journal.js'
 import typedRows from '../test/fixtures/agent-typed-rows.json' with { type: 'json' }
+import { tempDir } from '../test/temp-dir.js'
+import { runTurn } from '../test/turns.js'
 
 useJsonStorage()
 
 type Json = Record<string, unknown>
-const post = (s: TestServer, path: string, body: unknown): Promise<Response> => s.get(path, { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' } })
-const json = async (res: Response): Promise<Json> => (await res.json()) as Json
-const completedTurn = (messages: Json[]): SidecarResult<'chat.start'> => ({
-  status: 'completed', messages, final_response: str(messages[messages.length - 1]?.content), error: null, failed: false, partial: false, compression_exhausted: false, tool_limit_reached: false, max_iterations_summary_request: '',
-  usage: { prompt_tokens: 10, completion_tokens: 5, cache_read_tokens: 0, cache_write_tokens: 0, estimated_cost_usd: null }, context: {}, model: 'test-model', provider: 'test', compressed: false,
-  agent_session_id: 'x', token_sent: true, pending_steer: '', live_tool_calls: [],
-})
+const completedTurn = (messages: Json[]): SidecarResult<'chat.start'> => chatResult(messages, { final_response: str(messages.at(-1)?.content), usage: { prompt_tokens: 10, completion_tokens: 5, cache_read_tokens: 0, cache_write_tokens: 0, estimated_cost_usd: null }, context: {} })
 
 async function newSession(s: TestServer, body: Json = {}): Promise<Json> {
   const res = await post(s, '/api/session/new', body)
@@ -1243,7 +1238,7 @@ describe('projects, workspaces, and files over HTTP', () => {
     // A NUL byte in a path is invalid input, not a lookup miss.
     expect((await post(s, '/api/file/create', { session_id: sid, path: 'a\u0000b' })).status).toBe(400)
     // A workspace the trust policy rejects makes the listing a 404 with the policy text (Python `_handle_list`).
-    const stray = mkdtempSync(join(tmpdir(), 'talaria-stray-'))
+    const stray = tempDir('talaria-stray-')
     const strayed = (await s.deps.sessionStore.get(sid))
     strayed.workspace = stray
     await s.deps.sessionStore.save(strayed)
@@ -1742,8 +1737,7 @@ describe('state.db rows past the last read merge by row id (TAL-493)', () => {
       const done = completedTurn([...history, { role: 'user', content: str(params.user_message) }, { role: 'assistant', content: `${message} answered` }])
       return result === 'completed' ? done : { ...done, failed: true, error: 'provider down' }
     })
-    const start = await json(await post(s, '/api/chat/start', { session_id: sid, message }))
-    await s.sse(`/api/chat/stream?stream_id=${String(start.stream_id)}`, (f) => f.event === 'stream_end')
+    await runTurn(s, sid, message)
     return history.map((m) => m.content)
   }
 
@@ -1861,8 +1855,7 @@ describe('state.db rows past the last read merge by row id (TAL-493)', () => {
       commit(sid, [['assistant', 'status again answered', 301]])
       return completedTurn([...params.conversation_history, { role: 'user', content: str(params.user_message) }, { role: 'assistant', content: 'status again answered' }])
     })
-    const start = await json(await post(s, '/api/chat/start', { session_id: sid, message: 'status' }))
-    const frames = await s.sse(`/api/chat/stream?stream_id=${String(start.stream_id)}`, (f) => f.event === 'stream_end')
+    const { frames } = await runTurn(s, sid, 'status')
     const settled = await served(sid)
     expect(settled).toEqual([...before, 'status', 'status again answered', 'CLI meanwhile'])
     expect(((frames.find((f) => f.event === 'done')?.data as Json).session as Json).message_count).toBe(settled.length)
@@ -1899,15 +1892,13 @@ describe('state.db rows past the last read merge by row id (TAL-493)', () => {
         return completedTurn(copies.prepare('SELECT role, content, timestamp, message_uid FROM messages WHERE session_id = ? AND active = 1 ORDER BY id').all(sid))
       } finally { copies.close() }
     })
-    const start = await json(await post(s, '/api/chat/start', { session_id: sid, message: 'again' }))
-    await s.sse(`/api/chat/stream?stream_id=${String(start.stream_id)}`, (f) => f.event === 'stream_end')
+    await runTurn(s, sid, 'again')
     // The next turn starts from the compacted context, which holds the copies.
     sidecar.respond('chat.start', (params) => {
       commit(sid, [['user', 'next', 400], ['assistant', 'next answered', 401]])
       return completedTurn([...params.conversation_history, { role: 'user', content: str(params.user_message) }, { role: 'assistant', content: 'next answered' }])
     })
-    const next = await json(await post(s, '/api/chat/start', { session_id: sid, message: 'next' }))
-    await s.sse(`/api/chat/stream?stream_id=${String(next.stream_id)}`, (f) => f.event === 'stream_end')
+    await runTurn(s, sid, 'next')
     expect(await served(sid)).toEqual([...before, 'again', 'again answered', 'next', 'next answered'])
   })
 
@@ -1926,8 +1917,7 @@ describe('state.db rows past the last read merge by row id (TAL-493)', () => {
       commit(sid, [['user', 'again', 300], ['user', 'CLI meanwhile', 300.5], ['assistant', 'again answered', 301]])
       return completedTurn([...params.conversation_history, { role: 'user', content: str(params.user_message) }, { role: 'assistant', content: 'again answered' }])
     })
-    const start = await json(await post(s, '/api/chat/start', { session_id: sid, message: 'again' }))
-    await s.sse(`/api/chat/stream?stream_id=${String(start.stream_id)}`, (f) => f.event === 'stream_end')
+    await runTurn(s, sid, 'again')
     expect(await served(sid)).toEqual([...before, 'again', 'again answered', 'CLI meanwhile'])
     expect((await sent(sid)).filter((c) => c === 'u1')).toEqual(['u1'])
   })
@@ -1950,8 +1940,7 @@ describe('state.db rows past the last read merge by row id (TAL-493)', () => {
       commit(sid, [['assistant', 'redone', 301]])
       return completedTurn([...params.conversation_history, { role: 'user', content: str(params.user_message) }, { role: 'assistant', content: 'redone' }])
     })
-    const start = await json(await post(s, '/api/chat/start', { session_id: sid, message: 'redo' }))
-    const frames = await s.sse(`/api/chat/stream?stream_id=${String(start.stream_id)}`, (f) => f.event === 'stream_end')
+    const { frames } = await runTurn(s, sid, 'redo')
     const settled = await served(sid)
     expect(settled).toEqual([...before, 'redo', 'redone', 'CLI meanwhile'])
     expect(((frames.find((f) => f.event === 'done')?.data as Json).session as Json).message_count).toBe(settled.length)
@@ -2060,8 +2049,7 @@ describe('state.db rows past the last read merge by row id (TAL-493)', () => {
     // state.db is unavailable while the turn settles, then comes back.
     sidecar.respond('chat.start', (params) => { renameSync(path, `${path}.away`); return completedTurn([...params.conversation_history, { role: 'user', content: str(params.user_message) }, { role: 'assistant', content: 'offline answer' }]) })
     try {
-      const start = await json(await post(s, '/api/chat/start', { session_id: sid, message: 'offline' }))
-      await s.sse(`/api/chat/stream?stream_id=${String(start.stream_id)}`, (f) => f.event === 'stream_end')
+      await runTurn(s, sid, 'offline')
     } finally { if (existsSync(`${path}.away`)) renameSync(`${path}.away`, path) }
     commit(sid, [['user', 'late CLI', 101.5]])
     expect((await served(sid)).at(-1)).toBe('late CLI')
@@ -2072,8 +2060,7 @@ describe('state.db rows past the last read merge by row id (TAL-493)', () => {
     const sid = await seeded([['user', 'u1', 100], ['assistant', 'a1', 101]])
     await turn(sid, 'first')
     sidecar.respond('chat.start', () => { commit(sid, [['user', 'crashing', 200], ['assistant', 'crashed work', 201]]); throw new Error('worker crashed') })
-    const start = await json(await post(s, '/api/chat/start', { session_id: sid, message: 'crashing' }))
-    await s.sse(`/api/chat/stream?stream_id=${String(start.stream_id)}`, (f) => f.event === 'stream_end')
+    await runTurn(s, sid, 'crashing')
     expect((await served(sid)).filter((c) => c === 'crashed work')).toEqual([])
     // TAL-921: the next prompt remembers the work, once.
     expect((await sent(sid)).filter((c) => c === 'crashed work')).toEqual(['crashed work'])
@@ -2107,8 +2094,7 @@ describe('state.db rows past the last read merge by row id (TAL-493)', () => {
       const done = completedTurn([...params.conversation_history, { role: 'user', content: str(params.user_message) }, { role: 'user', content: request }, { role: 'assistant', content: 'summary' }])
       return { ...done, tool_limit_reached: true, max_iterations_summary_request: request }
     })
-    const start = await json(await post(s, '/api/chat/start', { session_id: sid, message: 'loop' }))
-    await s.sse(`/api/chat/stream?stream_id=${String(start.stream_id)}`, (f) => f.event === 'stream_end')
+    await runTurn(s, sid, 'loop')
     expect((await served(sid)).slice(-2)).toEqual([expect.stringContaining('loop'), 'summary'])
     expect((await sent(sid))).not.toContain(request)
     expect(await turn(sid, 'next')).not.toContain(request)
@@ -2147,8 +2133,7 @@ describe('state.db rows past the last read merge by row id (TAL-493)', () => {
       commit(sid, [['user', 'same', 200], ['assistant', 'done', 201], ['assistant', 'done', 150]])
       return completedTurn([...params.conversation_history, { role: 'user', content: str(params.user_message), timestamp: 200 }, { role: 'assistant', content: 'done', timestamp: 201 }])
     })
-    const start = await json(await post(s, '/api/chat/start', { session_id: sid, message: 'same' }))
-    await s.sse(`/api/chat/stream?stream_id=${String(start.stream_id)}`, (f) => f.event === 'stream_end')
+    await runTurn(s, sid, 'same')
     expect((await served(sid)).filter((c) => c === 'done')).toHaveLength(2)
     expect((await sent(sid)).filter((c) => c === 'done')).toHaveLength(2)
   })
@@ -2170,8 +2155,7 @@ describe('state.db rows past the last read merge by row id (TAL-493)', () => {
     renameSync(path, `${path}.away`)
     sidecar.respond('chat.start', () => { renameSync(`${path}.away`, path); throw new Error('worker crashed') })
     try {
-      const start = await json(await post(s, '/api/chat/start', { session_id: sid, message: 'crashing' }))
-      await s.sse(`/api/chat/stream?stream_id=${String(start.stream_id)}`, (f) => f.event === 'stream_end')
+      await runTurn(s, sid, 'crashing')
     } finally { if (existsSync(`${path}.away`)) renameSync(`${path}.away`, path) }
     expect((await served(sid)).filter((c) => c === 'CLI before')).toEqual(['CLI before'])
     expect((await sent(sid)).filter((c) => c === 'CLI before')).toEqual(['CLI before'])
@@ -2269,8 +2253,7 @@ describe('state.db rows past the last read merge by row id (TAL-493)', () => {
       history = params.conversation_history
       return completedTurn([...history, { role: 'user', content: str(params.user_message) }, { role: 'assistant', content: 'continued' }])
     })
-    const start = await json(await post(s, '/api/chat/start', { session_id: sid, message: 'Continue' }))
-    await s.sse(`/api/chat/stream?stream_id=${String(start.stream_id)}`, (f) => f.event === 'stream_end')
+    await runTurn(s, sid, 'Continue')
     return history.map((m) => ({ role: m.role, content: m.content, ...(Array.isArray(m.tool_calls) ? { tool_calls: (m.tool_calls as Json[]).map((tc) => tc.id) } : {}), ...(m.tool_call_id ? { tool_call_id: m.tool_call_id } : {}) }))
   }
   const FIRST_SENT: Json[] = [{ role: 'user', content: 'u1' }, { role: 'assistant', content: 'a1' }, { role: 'user', content: 'first' }, { role: 'assistant', content: 'first answered' }]
@@ -2279,8 +2262,7 @@ describe('state.db rows past the last read merge by row id (TAL-493)', () => {
     const sid = await seeded([['user', 'u1', 100], ['assistant', 'a1', 101]])
     await turn(sid, 'first')
     sidecar.respond('chat.start', () => { commitAgentRows(sid, toolRound('inspect')); throw new SidecarError('sidecar exited', { condition: 'sidecar_unavailable' }) })
-    const start = await json(await post(s, '/api/chat/start', { session_id: sid, message: 'inspect' }))
-    await s.sse(`/api/chat/stream?stream_id=${String(start.stream_id)}`, (f) => f.event === 'stream_end')
+    await runTurn(s, sid, 'inspect')
     // The transcript still shows the recovered prompt and the error, never the covered rows.
     const shown = await served(sid)
     expect(shown.slice(-2)).toEqual(['inspect', expect.stringContaining('sidecar exited')])
@@ -2292,8 +2274,7 @@ describe('state.db rows past the last read merge by row id (TAL-493)', () => {
   it('a turn the sidecar dies under on a fresh session leaves its work in the next turn\'s history (TAL-921)', async () => {
     const sid = String((await newSession(s)).session_id)
     sidecar.respond('chat.start', () => { commitAgentRows(sid, toolRound('inspect')); throw new SidecarError('sidecar exited', { condition: 'sidecar_unavailable' }) })
-    const start = await json(await post(s, '/api/chat/start', { session_id: sid, message: 'inspect' }))
-    await s.sse(`/api/chat/stream?stream_id=${String(start.stream_id)}`, (f) => f.event === 'stream_end')
+    await runTurn(s, sid, 'inspect')
     expect(await nextHistory(sid)).toEqual([...toolRoundSent('inspect'), { role: 'assistant', content: 'Operation interrupted.' }])
     expect(await served(sid)).not.toContain('tool output')
   })
@@ -2306,8 +2287,7 @@ describe('state.db rows past the last read merge by row id (TAL-493)', () => {
       const rows = toolRound(str(params.user_message)).map((m) => ({ ...m, timestamp: undefined }))
       return { ...completedTurn([...params.conversation_history, ...rows]), failed: true, error: 'provider down' }
     })
-    const start = await json(await post(s, '/api/chat/start', { session_id: sid, message: 'inspect' }))
-    await s.sse(`/api/chat/stream?stream_id=${String(start.stream_id)}`, (f) => f.event === 'stream_end')
+    await runTurn(s, sid, 'inspect')
     expect(await served(sid)).not.toContain('tool output')
     expect(await nextHistory(sid)).toEqual([...FIRST_SENT, ...toolRoundSent('inspect'), { role: 'assistant', content: 'Operation interrupted.' }])
     expect(await served(sid)).not.toContain('tool output')
@@ -2345,8 +2325,7 @@ describe('state.db rows past the last read merge by row id (TAL-493)', () => {
     })
     try {
       sidecar.respond('chat.start', () => { commitAgentRows(sid, toolRound('inspect')); armed = true; throw new SidecarError('sidecar exited', { condition: 'sidecar_unavailable' }) })
-      const start = await json(await post(s, '/api/chat/start', { session_id: sid, message: 'inspect' }))
-      await s.sse(`/api/chat/stream?stream_id=${String(start.stream_id)}`, (f) => f.event === 'stream_end')
+      await runTurn(s, sid, 'inspect')
     } finally { spy.mockRestore() }
     expect((await served(sid)).filter((c) => c === 'CLI meanwhile')).toEqual(['CLI meanwhile'])
     expect((await nextHistory(sid)).filter((m) => m.content === 'CLI meanwhile')).toHaveLength(1)
@@ -2356,8 +2335,7 @@ describe('state.db rows past the last read merge by row id (TAL-493)', () => {
     const sid = await seeded([['user', 'u1', 100], ['assistant', 'a1', 101]])
     await turn(sid, 'first')
     sidecar.respond('chat.start', () => { commitAgentRows(sid, toolRound('overflow')); throw new SidecarError('compression_exhausted: context length exceeded and cannot compress further', { condition: 'sidecar_error' }) })
-    const start = await json(await post(s, '/api/chat/start', { session_id: sid, message: 'overflow' }))
-    await s.sse(`/api/chat/stream?stream_id=${String(start.stream_id)}`, (f) => f.event === 'stream_end')
+    await runTurn(s, sid, 'overflow')
     // The recovered prompt stays display-only: the next request never replays it.
     expect((await sent(sid))).toEqual(['u1', 'a1', 'first', 'first answered', 'overflow'])
   })
@@ -2512,8 +2490,7 @@ describe('a compressed Web session follows its state.db lineage (TAL-529)', () =
       })
       return { ...completedTurn([...context, { role: 'user', content: str(params.user_message) }, { role: 'assistant', content: 'next answered' }]), compressed: true, agent_session_id: `${sid}-tip` }
     })
-    const start = await json(await post(s, '/api/chat/start', { session_id: sid, message: 'next' }))
-    await s.sse(`/api/chat/stream?stream_id=${String(start.stream_id)}`, (f) => f.event === 'stream_end')
+    await runTurn(s, sid, 'next')
     return sid
   }
 
@@ -4832,8 +4809,7 @@ describe('runtime seams from review round 10', () => {
     const titled = async (aux: () => { model: string; text: string; usage: null }): Promise<Json | undefined> => {
       sidecar.respond('aux.complete', aux)
       const sid = String(((await json(await post(s, '/api/session/new', {}))).session as Json).session_id)
-      const started = await json(await post(s, '/api/chat/start', { session_id: sid, message: 'fix the docker volume permissions' }))
-      await s.sse(`/api/chat/stream?stream_id=${String(started.stream_id)}&replay=1`, (f) => f.event === 'stream_end')
+      await runTurn(s, sid, 'fix the docker volume permissions', { query: '&replay=1' })
       return synced.find((params) => params.session_id === sid)
     }
     await s.deps.settings.save({ sync_to_insights: true })
@@ -4851,8 +4827,7 @@ describe('runtime seams from review round 10', () => {
     sidecar.respond('chat.start', (params) => ({ status: 'completed', messages: [...(params.conversation_history as Json[]), { role: 'user', content: str(params.user_message) }, { role: 'assistant', content: 'ok' }], final_response: 'ok', error: null, failed: false, partial: false, compression_exhausted: false, tool_limit_reached: false, max_iterations_summary_request: '', usage: { prompt_tokens: 120, completion_tokens: 30, cache_read_tokens: 40, cache_write_tokens: 8, estimated_cost_usd: 0.0125 }, context: {}, model: 'used-model', provider: 'p', compressed: false, agent_session_id: 'x', token_sent: true, pending_steer: '', live_tool_calls: [] }))
     const sid = String(((await json(await post(s, '/api/session/new', {}))).session as Json).session_id)
     const turn = async (message: string): Promise<void> => {
-      const started = await json(await post(s, '/api/chat/start', { session_id: sid, message }))
-      await s.sse(`/api/chat/stream?stream_id=${String(started.stream_id)}&replay=1`, (f) => f.event === 'stream_end')
+      await runTurn(s, sid, message, { query: '&replay=1' })
     }
     await turn('quiet turn')
     expect(usageSynced).toEqual([])
@@ -4891,8 +4866,7 @@ describe('runtime seams from review round 10', () => {
     const refreshEvery = turns.deps.titleRefreshEvery
     const newSession = async (): Promise<string> => String(((await json(await post(s, '/api/session/new', {}))).session as Json).session_id)
     const turn = async (sid: string, message: string): Promise<void> => {
-      const started = await json(await post(s, '/api/chat/start', { session_id: sid, message }))
-      await s.sse(`/api/chat/stream?stream_id=${String(started.stream_id)}&replay=1`, (f) => f.event === 'stream_end')
+      await runTurn(s, sid, message, { query: '&replay=1' })
     }
     const titleSyncs = (sid: string): Json[] => synced.filter((params) => params.session_id === sid).map(({ title, manual, title_source, replace_automatic }) => ({ title, manual, title_source, replace_automatic }))
     // Titled while Sync to Insights was off: a later turn still fills the state.db row with it.

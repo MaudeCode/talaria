@@ -7,10 +7,9 @@ import { WebSocket, WebSocketServer } from 'ws'
 import { RPC_ERROR_CODES, SCREEN_CLOSE, SCREEN_STREAM_PATH, type ScreenView } from '@maudecode/talaria-web-contracts'
 import { SidecarError } from '../sidecar/client.js'
 import { FakeSidecar } from '../sidecar/fake.js'
-import { bootTestServer, cookieHeader, type TestServer } from '../test/harness.js'
+import { bootTestServer, cookieHeader, type TestServer, post } from '../test/harness.js'
 
 type Json = Record<string, unknown>
-const post = (s: TestServer, path: string, body: unknown): Promise<Response> => s.get(path, { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' } })
 
 const lease = { holder: 'agent' as const, viewer_hash: null }
 const ready = (status: { supported: boolean; installed: boolean; running: boolean; install_command?: string | null }) => ({ state: 'ready' as const, reason: null, status: { install_command: null, ...status, lease } })

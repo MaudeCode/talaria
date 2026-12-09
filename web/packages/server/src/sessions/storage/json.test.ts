@@ -1,5 +1,4 @@
 import * as fs from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import * as fsp from 'node:fs/promises'
 import { setImmediate } from 'node:timers/promises'
@@ -10,6 +9,7 @@ import type { Message } from '../session.js'
 import { gateFsync, onNextOpen } from '../../test/fs-handles.js'
 import { readJsonMessagePrefix, statSignature } from './json-files.js'
 import { runSessionBackendConformance } from './conformance.js'
+import { tempDir } from '../../test/temp-dir.js'
 
 vi.mock('node:fs', async (original) => {
   const real = await original<typeof fs>()
@@ -21,20 +21,19 @@ vi.mock('node:fs/promises', async (original) => {
 })
 
 runSessionBackendConformance('JSON', () => {
-  const directory = fs.mkdtempSync(join(tmpdir(), 'talaria-json-conformance-'))
+  const directory = tempDir('talaria-json-conformance-')
   return {
     storage: new JsonStorage({ directory, stateDir: directory, now: () => Date.now() / 1000, stampingSince: () => 0 }),
     failNextWrite: () => { vi.mocked(fs.renameSync).mockImplementationOnce(() => { throw new Error('injected publication failure') }) },
-    cleanup: () => { fs.rmSync(directory, { recursive: true, force: true }) },
+    cleanup: () => undefined,
   }
 })
 
 it('reports a failed deletion marker and publishes it on retry after the document is gone', async () => {
-  const directory = fs.mkdtempSync(join(tmpdir(), 'talaria-json-delete-'))
+  const directory = tempDir('talaria-json-delete-')
   const storage = new JsonStorage({ directory, now: () => Date.now() / 1000, stampingSince: () => 0 })
   onTestFinished(async () => {
     await storage.close()
-    fs.rmSync(directory, { recursive: true, force: true })
   })
   const sid = 'deleted'
   await storage.sessions.write(sid, { doc: { session_id: sid }, messages: { kind: 'replace', rows: [] } }, null)
@@ -51,7 +50,7 @@ it('reports a failed deletion marker and publishes it on retry after the documen
 })
 
 it('keeps persisted ids current across owned writes, deletes, external edits and caller mutations (TAL-1226)', async () => {
-  const directory = fs.mkdtempSync(join(tmpdir(), 'talaria-json-ids-'))
+  const directory = tempDir('talaria-json-ids-')
   const storage = new JsonStorage({ directory, now: () => Date.now() / 1000, stampingSince: () => 0 })
   const write = (sid: string) => storage.sessions.write(sid, { doc: { session_id: sid }, messages: { kind: 'replace', rows: [] } }, null)
   const scans = vi.mocked(fs.readdirSync)
@@ -78,11 +77,11 @@ it('keeps persisted ids current across owned writes, deletes, external edits and
     fs.utimesSync(directory, 2100000000, 2100000000)
     await storage.sessions.delete('second', { tombstone: false })
     expect(await storage.sessions.ids()).toEqual(new Set())
-  } finally { vi.restoreAllMocks(); await storage.close(); fs.rmSync(directory, { recursive: true, force: true }) }
+  } finally { vi.restoreAllMocks(); await storage.close() }
 })
 
 it('drops cached persisted ids when the directory disappears and preserves strict read errors (TAL-1226)', async () => {
-  const directory = fs.mkdtempSync(join(tmpdir(), 'talaria-json-ids-errors-'))
+  const directory = tempDir('talaria-json-ids-errors-')
   const storage = new JsonStorage({ directory, now: () => Date.now() / 1000, stampingSince: () => 0 })
   try {
     fs.writeFileSync(join(directory, 'first.json'), '{}')
@@ -95,11 +94,11 @@ it('drops cached persisted ids when the directory disappears and preserves stric
     vi.mocked(fs.readdirSync).mockImplementationOnce(() => { throw denied })
     await expect(storage.sessions.ids({ strict: true })).rejects.toBe(denied)
     expect(await storage.sessions.ids()).toEqual(new Set(['second']))
-  } finally { vi.restoreAllMocks(); await storage.close(); fs.rmSync(directory, { recursive: true, force: true }) }
+  } finally { vi.restoreAllMocks(); await storage.close() }
 })
 
 it.each([['write', 'add'], ['write', 'remove'], ['delete', 'add'], ['delete', 'remove']] as const)('sees external changes interleaved with an owned %s (%s, TAL-1226)', async (operation, external) => {
-  const directory = fs.mkdtempSync(join(tmpdir(), 'talaria-json-ids-race-'))
+  const directory = tempDir('talaria-json-ids-race-')
   const storage = new JsonStorage({ directory, now: () => Date.now() / 1000, stampingSince: () => 0 })
   const change = { doc: { session_id: 'owned' }, messages: { kind: 'replace' as const, rows: [] } }
   try {
@@ -126,11 +125,11 @@ it.each([['write', 'add'], ['write', 'remove'], ['delete', 'add'], ['delete', 'r
     const expected = new Set([...(operation === 'write' ? ['owned'] : []), ...(external === 'add' ? ['external'] : [])])
     expect.soft(await storage.sessions.ids()).toEqual(expected)
     expect.soft(await storage.sessions.ids()).toEqual(expected)
-  } finally { vi.restoreAllMocks(); await storage.close(); fs.rmSync(directory, { recursive: true, force: true }) }
+  } finally { vi.restoreAllMocks(); await storage.close() }
 })
 
 it('content search parses at most depth messages per file and a repeated search reads no files (TAL-1212)', async () => {
-  const directory = fs.mkdtempSync(join(tmpdir(), 'talaria-json-search-'))
+  const directory = tempDir('talaria-json-search-')
   const storage = new JsonStorage({ directory, now: () => Date.now() / 1000, stampingSince: () => 0 })
   try {
     const sids = Array.from({ length: 50 }, (_, n) => `s${n}`)
@@ -158,34 +157,31 @@ it('content search parses at most depth messages per file and a repeated search 
   } finally {
     vi.restoreAllMocks()
     await storage.close()
-    fs.rmSync(directory, { recursive: true, force: true })
   }
 })
 
 it('reads a message prefix equal to the full parse across chunk boundaries and falls back for unscannable documents', async () => {
-  const directory = fs.mkdtempSync(join(tmpdir(), 'talaria-json-prefix-'))
+  const directory = tempDir('talaria-json-prefix-')
   const file = (name: string, text: string) => { const path = join(directory, name); fs.writeFileSync(path, text); return path }
-  try {
-    const rows = [
-      { role: 'user', content: 'Straße "quoted" \\ ] } { [ ÉCHO 🙂' },
-      { role: 'assistant', content: [{ type: 'text', text: 'nested [1, {"a": 2}]' }], extra: { messages: [{ fake: true }] } },
-      {}, { role: 'user', content: '' },
-    ]
-    const doc = { session_id: 's', title: 'messages', note: { messages: 'not here' }, list: ['messages', { x: '}' }], messages: rows, after: '{' }
-    for (const text of [JSON.stringify(doc), JSON.stringify(doc, null, 2)]) {
-      const path = file('doc.json', text)
-      for (const chunk of [1, 3, 7, 64 * 1024]) for (const limit of [1, 2, 3, 4, 9, Infinity]) {
-        expect((await readJsonMessagePrefix(path, limit, chunk)).rows, `${chunk}/${limit}`).toEqual(rows.slice(0, limit))
-      }
+  const rows = [
+    { role: 'user', content: 'Straße "quoted" \\ ] } { [ ÉCHO 🙂' },
+    { role: 'assistant', content: [{ type: 'text', text: 'nested [1, {"a": 2}]' }], extra: { messages: [{ fake: true }] } },
+    {}, { role: 'user', content: '' },
+  ]
+  const doc = { session_id: 's', title: 'messages', note: { messages: 'not here' }, list: ['messages', { x: '}' }], messages: rows, after: '{' }
+  for (const text of [JSON.stringify(doc), JSON.stringify(doc, null, 2)]) {
+    const path = file('doc.json', text)
+    for (const chunk of [1, 3, 7, 64 * 1024]) for (const limit of [1, 2, 3, 4, 9, Infinity]) {
+      expect((await readJsonMessagePrefix(path, limit, chunk)).rows, `${chunk}/${limit}`).toEqual(rows.slice(0, limit))
     }
-    expect((await readJsonMessagePrefix(file('empty.json', '{"messages": []}'), 5, 2)).rows).toEqual([])
-    expect((await readJsonMessagePrefix(file('none.json', '{"title": "x"}'), 5, 2)).rows).toEqual([])
-    expect((await readJsonMessagePrefix(file('null.json', '{"messages": null}'), 5, 2)).rows).toEqual([])
-    expect((await readJsonMessagePrefix(file('mixed.json', '{"messages": [{"a": 1}, 2, {"b": 3}]}'), 5, 2)).rows).toEqual([{ a: 1 }, 2, { b: 3 }])
-    await expect(readJsonMessagePrefix(file('cut.json', '{"messages": [{"a": 1}, {"b'), 5, 2)).rejects.toThrow(SyntaxError)
-    const signed = file('signed.json', '{"messages": [{"a": 1}]}')
-    expect((await readJsonMessagePrefix(signed, 1)).signature).toBe(statSignature(signed))
-  } finally { fs.rmSync(directory, { recursive: true, force: true }) }
+  }
+  expect((await readJsonMessagePrefix(file('empty.json', '{"messages": []}'), 5, 2)).rows).toEqual([])
+  expect((await readJsonMessagePrefix(file('none.json', '{"title": "x"}'), 5, 2)).rows).toEqual([])
+  expect((await readJsonMessagePrefix(file('null.json', '{"messages": null}'), 5, 2)).rows).toEqual([])
+  expect((await readJsonMessagePrefix(file('mixed.json', '{"messages": [{"a": 1}, 2, {"b": 3}]}'), 5, 2)).rows).toEqual([{ a: 1 }, 2, { b: 3 }])
+  await expect(readJsonMessagePrefix(file('cut.json', '{"messages": [{"a": 1}, {"b'), 5, 2)).rejects.toThrow(SyntaxError)
+  const signed = file('signed.json', '{"messages": [{"a": 1}]}')
+  expect((await readJsonMessagePrefix(signed, 1)).signature).toBe(statSignature(signed))
 })
 
 /** Counts session-file descriptors opened through `fs/promises.open`, per path and at once, until the returned restore. */
@@ -252,9 +248,9 @@ it('a rejected prefix read releases its slot and in-flight entry for the next se
 const rowsOf = (n: number) => Array.from({ length: n }, (_, i) => ({ role: 'user', content: `row ${i}` }))
 const replace = (sid: string, rows: Message[], title = 'Test'): SessionChange => ({ doc: { session_id: sid, title }, messages: { kind: 'replace', rows } })
 async function withStorage(run: (storage: JsonStorage, directory: string) => Promise<void>): Promise<void> {
-  const directory = fs.mkdtempSync(join(tmpdir(), 'talaria-json-async-'))
+  const directory = tempDir('talaria-json-async-')
   const storage = new JsonStorage({ directory, now: () => Date.now() / 1000, stampingSince: () => 0 })
-  try { await run(storage, directory) } finally { vi.restoreAllMocks(); await storage.close(); fs.rmSync(directory, { recursive: true, force: true }) }
+  try { await run(storage, directory) } finally { vi.restoreAllMocks(); await storage.close() }
 }
 const stored = (directory: string, sid = 's') => JSON.parse(fs.readFileSync(join(directory, `${sid}.json`), 'utf8')) as { title: string; messages: unknown[] }
 
@@ -366,8 +362,7 @@ it.each([
   ['ahead of', 7200],
   ['behind', -31_536_000],
 ])('ages staged temp files by the wall clock when the server clock runs %s it (TAL-1835)', async (_label, offset) => {
-  const directory = fs.mkdtempSync(join(tmpdir(), 'talaria-json-sweep-'))
-  onTestFinished(() => { fs.rmSync(directory, { recursive: true, force: true }) })
+  const directory = tempDir('talaria-json-sweep-')
   const storage = new JsonStorage({ directory, now: () => Date.now() / 1000 + offset, stampingSince: () => 0 })
   const fresh = join(directory, 's.json.tmp.1.1')
   const stale = join(directory, 's.json.tmp.1.2')

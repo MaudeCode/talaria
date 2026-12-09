@@ -2,17 +2,15 @@
  * TAL-258: the handoff dock routes, `POST /api/session/conversation-rounds` and `POST /api/session/handoff-summary`,
  * against a synthetic state.db and a fake `aux.complete` / `state_db.append_message`.
  */
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { FakeSidecar } from '../sidecar/fake.js'
 import { SidecarError } from '../sidecar/client.js'
-import { bootTestServer, type TestServer, openStateDb } from '../test/harness.js'
+import { bootTestServer, type TestServer, openStateDb, post, json } from '../test/harness.js'
+import { tempDir } from '../test/temp-dir.js'
 
 type Json = Record<string, unknown>
-const post = (s: TestServer, path: string, body: unknown): Promise<Response> => s.get(path, { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' } })
-const json = async (res: Response): Promise<Json> => (await res.json()) as Json
 const COMPLETE = '- You decided to ship the parser.\n- The migration still needs a reviewer.'
 
 /** `n` answered rounds; the first user message of each round is followed by a second one, which merges into it. */
@@ -309,7 +307,7 @@ describe('handoff dock routes', () => {
   })
 
   it('reads and writes the state.db of the session\'s own profile', async () => {
-    const base = mkdtempSync(join(tmpdir(), 'talaria-handoff-profile-'))
+    const base = tempDir('talaria-handoff-profile-')
     writeFileSync(join(base, 'active_profile'), 'work\n')
     const work = new FakeSidecar()
     work.respond('runtime.ensure_current', () => ({ current: true as const, agent_revision: null }))
@@ -347,7 +345,6 @@ describe('handoff dock routes', () => {
       try { expect(markers(db.prepare("SELECT role, content FROM messages WHERE role = 'tool'").all() as Json[])).toHaveLength(1) } finally { db.close() }
     } finally {
       await server.close()
-      rmSync(base, { recursive: true, force: true })
     }
   })
 })

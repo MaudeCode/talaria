@@ -1,11 +1,10 @@
-import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { resolve } from 'node:path'
 import { SidecarClient } from '../sidecar/client.js'
 import { expect, it, vi } from 'vitest'
 import { FakeSidecar } from '../sidecar/fake.js'
 import { StartupTiming, timingKey, type StartupSpan } from '../startup-timing.js'
 import { bootTestServer } from '../test/harness.js'
+import { tempDir } from '../test/temp-dir.js'
 
 it('correlates admission, worker dispatch, first status and visible content without logging payloads', async () => {
   const sidecar = new FakeSidecar()
@@ -152,7 +151,7 @@ it('records cancellation during worker preparation without sending chat.start', 
 
 it('carries one trace across an HTTP admission and real Python RPC stdio with separate process clocks', async () => {
   // This process proves the Node/Python envelope and logging boundary; Agent behavior remains fake.
-  const state = mkdtempSync(join(tmpdir(), 'talaria-timing-transport-'))
+  const state = tempDir('talaria-timing-transport-')
   const logs: string[] = []
   let sidecarTerminal!: () => void
   const sidecarFinished = new Promise<void>((resolve) => { sidecarTerminal = resolve })
@@ -181,5 +180,5 @@ it('carries one trace across an HTTP admission and real Python RPC stdio with se
     expect(new Set(records.map((r) => r.session_key))).toEqual(new Set([timingKey(session.session_id)]))
     expect(records.filter((r) => r.stage === 'terminal').map((r) => r.stream_key)).toEqual([timingKey(body.stream_id), timingKey(body.stream_id)])
     expect(logs.join('\n')).not.toContain('synthetic prompt')
-  } finally { await server?.close(); await client.close(); rmSync(state, { recursive: true, force: true }) }
+  } finally { await server?.close(); await client.close() }
 })

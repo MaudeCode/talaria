@@ -3,13 +3,13 @@
  * short-lived token scoped to that one link. File grants never reach siblings, nested escaping links stay
  * display-only, and a grant dies when its link is retargeted, its clock runs out, or another session presents it.
  */
-import { closeSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { closeSync, mkdirSync, realpathSync, renameSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { bootTestServer, type TestServer } from '../test/harness.js'
 import { anchoredAt, EscapeGrantExpired, EscapeGrants, type EscapeRequest } from '../workspace/escape.js'
 import { NotFoundError, openAnchoredFd } from '../workspace/fs.js'
+import { tempDir } from '../test/temp-dir.js'
 
 type Json = Record<string, unknown>
 
@@ -53,11 +53,10 @@ describe('escape grants', () => {
     ws = realpathSync(s.workspace)
     mkdirSync(ws, { recursive: true })
     sid = await newSession()
-    outside = realpathSync(mkdtempSync(join(tmpdir(), 'talaria-escape-outside-')))
+    outside = realpathSync(tempDir('talaria-escape-outside-'))
   })
   afterAll(async () => {
     await s.close()
-    rmSync(outside, { recursive: true, force: true })
   })
   beforeEach(() => { clock = Date.now() / 1000 })
 
@@ -299,7 +298,7 @@ describe('EscapeGrants root pinning', () => {
   let other: string
 
   beforeEach(() => {
-    base = realpathSync(mkdtempSync(join(tmpdir(), 'talaria-escape-pin-')))
+    base = realpathSync(tempDir('talaria-escape-pin-'))
     ws = join(base, 'ws')
     dir = join(base, 'outside')
     other = join(base, 'other')
@@ -310,7 +309,6 @@ describe('EscapeGrants root pinning', () => {
     writeFileSync(join(other, 'note.txt'), 'OTHER-TREE')
     symlinkSync(dir, join(ws, 'escape'))
   })
-  afterEach(() => { rmSync(base, { recursive: true, force: true }) })
 
   const grantFor = (rel: string): [EscapeGrants, EscapeRequest] => {
     const grants = new EscapeGrants(() => Date.now() / 1000)
@@ -362,7 +360,7 @@ describe('escape grants for a non-owner', () => {
   }
 
   beforeAll(async () => {
-    root = realpathSync(mkdtempSync(join(tmpdir(), 'talaria-escape-fence-')))
+    root = realpathSync(tempDir('talaria-escape-fence-'))
     home = join(root, 'home')
     mkdirSync(join(home, '.ssh'), { recursive: true })
     s = await bootTestServer({
@@ -380,7 +378,6 @@ describe('escape grants for a non-owner', () => {
   })
   afterAll(async () => {
     await s.close()
-    rmSync(root, { recursive: true, force: true })
   })
 
   it('mints no grant for a link into a protected root, and still grants an ordinary outside directory', async () => {

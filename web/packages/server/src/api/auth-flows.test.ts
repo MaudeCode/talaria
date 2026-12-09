@@ -2,25 +2,23 @@ import { useJsonStorage } from '../test/storage.js'
 import { JsonDocuments } from '../sessions/storage/json-documents.js'
 import { FakeAuthenticator, b64u } from '../test/passkeys.js'
 import { createHash, generateKeyPairSync, randomBytes, sign as cryptoSign } from 'node:crypto'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
-import { bootTestServer, type TestServer } from '../test/harness.js'
+import { bootTestServer, type TestServer, post, json } from '../test/harness.js'
 import { OidcService } from '../auth/oidc.js'
 import { CSRF_HEADER_NAME } from '../auth/store.js'
 import { validatedRequestHost } from './auth-raw.js'
 import { SidecarClient } from '../sidecar/client.js'
 import { FakeSidecar } from '../sidecar/fake.js'
 import { ConfigUnavailable } from '../config/agent-config.js'
-import { tmpdir } from 'node:os'
 import { request } from 'node:http'
 import { WindowLimiter } from './tools-router.js'
+import { tempDir } from '../test/temp-dir.js'
 
 useJsonStorage()
 
 type Json = Record<string, unknown>
-const post = (s: TestServer, path: string, body: unknown, headers: Record<string, string> = {}): Promise<Response> => s.get(path, { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json', ...headers } })
-const json = async (res: Response): Promise<Json> => (await res.json()) as Json
 const cookieOf = (res: Response, name: string): string | null => res.headers.getSetCookie().map((c) => c.split(';')[0] ?? '').find((c) => c.startsWith(name + '='))?.slice(name.length + 1) ?? null
 /** TAL-2206: the state cookie a browser start set, as the browser sends it back to the callback. */
 const stateCookie = (start: Response): Record<string, string> => ({ cookie: `hermes_oidc_state=${cookieOf(start, 'hermes_oidc_state') ?? ''}` })
@@ -1060,7 +1058,7 @@ describe('OIDC operator config availability', () => {
   }
 
   it('reads the policy from the base home config when HERMES_HOME is a profile directory', async () => {
-    const base = mkdtempSync(join(tmpdir(), 'talaria-oidc-base-'))
+    const base = tempDir('talaria-oidc-base-')
     const profile = join(base, 'profiles', 'work')
     mkdirSync(profile, { recursive: true })
     writeFileSync(join(base, 'config.yaml'), JSON.stringify(OIDC_POLICY))
@@ -1070,7 +1068,7 @@ describe('OIDC operator config availability', () => {
       s.deps.fetch = fakeIdp(() => Date.now() / 1000).fetch
       expect(await json(await s.get('/api/auth/status'))).toMatchObject({ oidc_enabled: true, oidc_unavailable: false })
       expect((await s.get('/api/auth/oidc/start')).status).toBe(302)
-    } finally { await s.close(); rmSync(base, { recursive: true, force: true }) }
+    } finally { await s.close() }
   })
 
   it.skipIf(process.getuid?.() === 0)('a cached operator config is not trusted once the file becomes unreadable', async () => {

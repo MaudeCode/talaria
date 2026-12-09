@@ -1,5 +1,4 @@
 import * as fs from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { gunzipSync } from 'node:zlib'
 import { expect, it, vi } from 'vitest'
@@ -11,10 +10,10 @@ import { keepRecent } from '../../test/storage.js'
 vi.mock('node:fs', async (original) => ({ ...await original<typeof fs>(), renameSync: vi.fn((await original<typeof fs>()).renameSync), fsync: vi.fn((await original<typeof fs>()).fsync) }))
 
 function fixture(env = keepRecent(0)) {
-  const stateDir = fs.mkdtempSync(join(tmpdir(), 'talaria-state-conformance-'))
+  const stateDir = tempDir('talaria-state-conformance-')
   const storage = new JsonStorage({ directory: join(stateDir, 'sessions'), stateDir, now: () => Date.now() / 1000, stampingSince: () => 0, env })
   const reopened: JsonJournal[] = []
-  return { storage, env, reopened, cleanup: async () => { for (const journal of reopened) await journal.close(); await storage.close(); fs.rmSync(stateDir, { recursive: true, force: true }) } }
+  return { storage, env, reopened, cleanup: async () => { for (const journal of reopened) await journal.close(); await storage.close() } }
 }
 
 runDocumentBackendConformance('JSON', () => {
@@ -67,13 +66,14 @@ it('applies document byte limits to legacy whitespace before JSON parsing', asyn
 })
 
 import { JsonDocuments } from './json-documents.js'
+import { tempDir } from '../../test/temp-dir.js'
 
 it('does not recreate an Agent-owned profile home when an identity write races deletion', async () => {
-  const state = fs.mkdtempSync(join(tmpdir(), 'talaria-identity-boundary-'))
+  const state = tempDir('talaria-identity-boundary-')
   const home = join(state, 'profiles', 'work')
   const documents = new JsonDocuments(state, () => home)
   try {
     await expect(documents.put('relay-identities', 'work', `pfi_${'a'.repeat(32)}\n`, null)).rejects.toThrow()
     expect(fs.existsSync(home)).toBe(false)
-  } finally { await documents.close(); fs.rmSync(state, { recursive: true, force: true }) }
+  } finally { await documents.close() }
 })

@@ -2,18 +2,14 @@ import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'vitest'
 import type { SidecarParams, SidecarResultInput } from '@maudecode/talaria-web-contracts'
 import { FakeSidecar } from '../sidecar/fake.js'
-import { bootTestServer, openStateDb, type TestServer } from '../test/harness.js'
+import { bootTestServer, openStateDb, type TestServer, chatResult, post } from '../test/harness.js'
 import type { Message } from './session.js'
 
 const PLACEHOLDER = '[Message withheld: a pre_llm_call policy hook blocked it.]'
 const TYPED = 'the secret plan'
 
 function completed(messages: Message[], answer: string): SidecarResultInput<'chat.start'> {
-  return {
-    status: 'completed', messages, final_response: answer, error: null, failed: false, partial: false, compression_exhausted: false, tool_limit_reached: false, max_iterations_summary_request: '',
-    usage: { prompt_tokens: 1, completion_tokens: 1, cache_read_tokens: 0, cache_write_tokens: 0, estimated_cost_usd: 0 }, context: { context_length: 200000 }, model: 'test-model', provider: 'test', compressed: false,
-    agent_session_id: 'x', token_sent: true, pending_steer: '', live_tool_calls: [],
-  }
+  return chatResult(messages, { final_response: answer })
 }
 
 /** TAL-1824: a `pre_llm_call` veto stores a placeholder for the model; the transcript shows what the user typed. */
@@ -40,10 +36,9 @@ describe('a prompt a pre_llm_call hook withheld', () => {
     } finally { db.close() }
   }
 
-  const post = (path: string, body: unknown): Promise<Response> => s.get(path, { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' } })
 
   const start = async (sid: string, message: string): Promise<void> => {
-    const res = await post('/api/chat/start', { session_id: sid, message })
+    const res = await post(s, '/api/chat/start', { session_id: sid, message })
     expect(res.status, await res.clone().text()).toBe(200)
     const { stream_id: streamId } = await res.json() as { stream_id: string }
     await s.sse(`/api/chat/stream?stream_id=${streamId}`, (f) => f.event === 'stream_end')
@@ -128,7 +123,7 @@ describe('a prompt a pre_llm_call hook withheld', () => {
   it('forks a context that fell back to the display rows with the placeholder, keeping the typed text on screen (TAL-1878)', async () => {
     const sid = await vetoedWithClearedContext()
     seedStateRows(sid, [['user', 'a CLI continuation', null]])
-    const res = await post('/api/session/branch', { session_id: sid })
+    const res = await post(s, '/api/session/branch', { session_id: sid })
     expect(res.status, await res.clone().text()).toBe(200)
     const fork = ((await res.json()) as { session_id: string }).session_id
     expect((await s.deps.sessionStore.get(fork)).context_messages.map((m) => m.content)).toEqual(['ordinary prompt', 'fine', PLACEHOLDER, 'Blocked by policy.', 'a CLI continuation'])
@@ -138,7 +133,7 @@ describe('a prompt a pre_llm_call hook withheld', () => {
   describe('and the title model (TAL-1885)', () => {
     const answered = (reply: string) => (params: SidecarParams<'chat.start'>): SidecarResultInput<'chat.start'> => completed([...params.conversation_history, { role: 'user', content: params.user_message }, { role: 'assistant', content: reply }], reply)
     const titleRequests = (): string[] => sidecar.calls.filter((c) => c.method === 'aux.complete').map((c) => JSON.stringify(c.params))
-    const regenerate = (sid: string, preferLatest = false): Promise<Response> => post('/api/session/title/regenerate', { session_id: sid, prefer_latest: preferLatest })
+    const regenerate = (sid: string, preferLatest = false): Promise<Response> => post(s, '/api/session/title/regenerate', { session_id: sid, prefer_latest: preferLatest })
     beforeAll(() => { sidecar.respond('aux.complete', () => ({ model: 'aux', text: 'Rollout plan review', usage: null })) })
 
     it.each(['deferred', 'eager'] as const)('asks it nothing for a vetoed first turn, then titles from the next ordinary turn (%s save)', async (mode) => {

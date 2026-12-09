@@ -3,15 +3,13 @@ import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { FakeSidecar } from '../sidecar/fake.js'
 import { SidecarError } from '../sidecar/client.js'
-import { bootTestServer, type TestServer } from '../test/harness.js'
+import { bootTestServer, type TestServer, post, json } from '../test/harness.js'
 import { writeEnvFile } from '../test/env-file.js'
 
 type Json = Record<string, unknown>
 interface Row { id: string; display_name?: string; has_key?: boolean; is_active?: boolean; is_custom?: boolean; install_hint?: string | null; is_plugin_provider?: boolean; configurable?: boolean; is_oauth?: boolean; key_source?: string; removable?: boolean; auth_error?: string | null; models?: { id: string }[]; models_total?: number }
 interface Group { provider: string; provider_id: string; models: { id: string }[] }
 interface Source { source_id: string; provider_id: string; provider_label: string; status: string; supported: boolean; unavailable_reason: string | null; windows: { label: string; used_percent: number }[]; details: string[] }
-const post = (s: TestServer, path: string, body: unknown, headers: Record<string, string> = {}): Promise<Response> => s.get(path, { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json', ...headers } })
-const json = async (res: Response): Promise<Json> => (await res.json()) as Json
 const profileRow = (name: string, path: string, isDefault: boolean) => ({ name, path, is_default: isDefault, gateway_running: false, model: null, provider: null, has_env: false, visible: true, skill_count: 0, enabled_skills: 0, total_skills: 0 })
 
 /** TAL-288: model-provider plugins installed in a profile join the provider cards and the picker as their own providers. */

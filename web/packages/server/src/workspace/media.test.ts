@@ -1,13 +1,13 @@
-import { closeSync, createReadStream, fstatSync, linkSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, statSync, truncateSync, utimesSync, writeFileSync } from 'node:fs'
+import { closeSync, createReadStream, fstatSync, linkSync, mkdirSync, realpathSync, renameSync, rmSync, statSync, truncateSync, utimesSync, writeFileSync } from 'node:fs'
 import { createHash, randomBytes } from 'node:crypto'
 import { once } from 'node:events'
-import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { read } from 'node:fs'
 import type { RequestContext } from '../http/context.js'
 import type { Session } from '../sessions/session.js'
 import { grantLiveMedia, mediaAnchorRoot, serveFileBytes, type MediaAccessDeps, type MediaCaller, type ServeFileOptions } from './media.js'
+import { tempDir } from '../test/temp-dir.js'
 
 const io = vi.hoisted(() => ({ bytes: 0, syncBytes: 0 }))
 
@@ -40,13 +40,13 @@ describe('serveFileBytes bounded asynchronous IO (TAL-1243)', () => {
   let file: string
   const options = { mime: 'image/png', disposition: 'inline', cacheControl: 'private, no-cache' }
   beforeEach(() => {
-    root = mkdtempSync(join(tmpdir(), 'tal-1243-'))
+    root = tempDir('tal-1243-')
     file = join(root, 'media.png')
     writeFileSync(file, Buffer.alloc(8 * 1024 * 1024, 7))
     io.bytes = io.syncBytes = 0
     vi.mocked(closeSync).mockClear()
   })
-  afterEach(() => { vi.mocked(createReadStream).mockClear(); rmSync(root, { recursive: true, force: true }) })
+  afterEach(() => { vi.mocked(createReadStream).mockClear() })
 
   const serve = async (headers: Record<string, string> = {}, target = file, overrides: Partial<ServeFileOptions> = {}, contextOverrides: Partial<RequestContext> = {}) => {
     const sent = { status: 0, headers: {} as Record<string, string>, body: Buffer.alloc(0), maxChunk: 0 }
@@ -197,7 +197,7 @@ describe('mediaAnchorRoot session MEDIA scan (TAL-573)', () => {
   let base: string
   let deps: MediaAccessDeps
   beforeEach(() => {
-    base = realpathSync(mkdtempSync(join(tmpdir(), 'tal-573-')))
+    base = realpathSync(tempDir('tal-573-'))
     const home = join(base, 'home')
     const workspace = join(base, 'ws')
     for (const dir of [home, workspace, join(base, 'outside')]) mkdirSync(dir)
@@ -212,7 +212,6 @@ describe('mediaAnchorRoot session MEDIA scan (TAL-573)', () => {
       caller: null,
     }
   })
-  afterEach(() => { rmSync(base, { recursive: true, force: true }) })
 
   /** A session whose transcript grants `ref`, counting every read of its messages (the scan's only entry). */
   const spySession = (ref: string): { session: Session; reads: () => number } => {
@@ -316,7 +315,7 @@ describe('mediaAnchorRoot Agent credential stores (TAL-1809)', () => {
   let hermesHome: string
   let deps: MediaAccessDeps
   beforeEach(() => {
-    base = realpathSync(mkdtempSync(join(tmpdir(), 'tal-1809-')))
+    base = realpathSync(tempDir('tal-1809-'))
     const home = join(base, 'home')
     const workspace = join(base, 'ws')
     hermesHome = join(home, '.hermes')
@@ -331,7 +330,6 @@ describe('mediaAnchorRoot Agent credential stores (TAL-1809)', () => {
       caller: null,
     }
   })
-  afterEach(() => { rmSync(base, { recursive: true, force: true }) })
 
   const authorize = async (homePath: string, relative: string): Promise<string | null> => {
     const target = join(hermesHome, homePath, relative)
@@ -366,7 +364,7 @@ describe('mediaAnchorRoot caller reach (TAL-2205)', () => {
   /** Each fixture file by name: the root profile's home, two named profiles, two sessions' attachments, the active workspace. */
   const files: Record<string, string> = {}
   beforeEach(() => {
-    base = realpathSync(mkdtempSync(join(tmpdir(), 'tal-2205-')))
+    base = realpathSync(tempDir('tal-2205-'))
     const home = join(base, 'home')
     const hermesHome = join(home, '.hermes')
     const stateDir = join(hermesHome, 'webui')
@@ -392,7 +390,6 @@ describe('mediaAnchorRoot caller reach (TAL-2205)', () => {
       caller: null,
     }
   })
-  afterEach(() => { rmSync(base, { recursive: true, force: true }) })
 
   /** A restricted caller of `profileHome` (relative to the Agent home) in `session`; null for a server owner. */
   const caller = (profileHome: string | null, session: string | null): MediaCaller | null => {

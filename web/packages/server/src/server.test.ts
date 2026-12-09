@@ -1,9 +1,8 @@
 /** Listener timeouts: a stalled request body cannot hold a socket open indefinitely, while responses stay unbounded. */
 import { execFileSync } from 'node:child_process'
-import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { connect, createServer, type AddressInfo } from 'node:net'
 import { connect as connectTls } from 'node:tls'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { CONFIG_EXIT_CODE } from './cli/supervise.js'
@@ -17,6 +16,7 @@ vi.mock('node:dns/promises', async (original) => {
 })
 import { REQUEST_TIMEOUT_MS } from './server.js'
 import { bootTestServer, type TestServer } from './test/harness.js'
+import { tempDir } from './test/temp-dir.js'
 
 describe('request timeout', () => {
   let s: TestServer
@@ -52,14 +52,13 @@ describe('request timeout', () => {
 
 describe('credential permissions at startup', () => {
   const bootWithEnvFile = async (env: Record<string, string> = {}) => {
-    const home = mkdtempSync(join(tmpdir(), 'talaria-hermes-home-'))
+    const home = tempDir('talaria-hermes-home-')
     const file = join(home, '.env')
     writeFileSync(file, 'OPENAI_API_KEY=sk-test\n')
     chmodSync(file, 0o644)
     const s = await bootTestServer({ env: { HERMES_HOME: home, ...env } })
     const mode = statSync(file).mode & 0o777
     await s.close()
-    rmSync(home, { recursive: true, force: true })
     return mode
   }
 
@@ -76,7 +75,7 @@ describe('credential permissions at startup', () => {
   })
 
   it('never follows a symlinked credential name to its target', async () => {
-    const home = mkdtempSync(join(tmpdir(), 'talaria-hermes-home-'))
+    const home = tempDir('talaria-hermes-home-')
     const target = join(home, 'unrelated.txt')
     writeFileSync(target, 'shared\n')
     chmodSync(target, 0o644)
@@ -84,7 +83,6 @@ describe('credential permissions at startup', () => {
     const s = await bootTestServer({ env: { HERMES_HOME: home } })
     await s.close()
     expect(statSync(target).mode & 0o777).toBe(0o644)
-    rmSync(home, { recursive: true, force: true })
   })
 })
 
@@ -153,14 +151,13 @@ describe('direct TLS at startup (TAL-2222)', () => {
   const PASSWORD = 'synthetic-tls-test-password'
   const openssl = (...args: string[]) => execFileSync('openssl', args, { stdio: 'ignore' })
   beforeAll(() => {
-    dir = mkdtempSync(join(tmpdir(), 'talaria-tls-'))
+    dir = tempDir('talaria-tls-')
     cert = join(dir, 'cert.pem')
     key = join(dir, 'key.pem')
     otherKey = join(dir, 'other-key.pem')
     openssl('req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes', '-subj', '/CN=localhost', '-days', '1', '-keyout', key, '-out', cert)
     openssl('genpkey', '-algorithm', 'EC', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-out', otherKey)
   })
-  afterAll(() => { rmSync(dir, { recursive: true, force: true }) })
 
   it('refuses to start before listening when the certificate or key is unreadable, malformed or mismatched, naming the setting and path only', async () => {
     const malformed = join(dir, 'malformed.pem')

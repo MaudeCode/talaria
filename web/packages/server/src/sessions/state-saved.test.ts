@@ -1,18 +1,15 @@
-import { mkdtempSync, mkdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { readdir } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
 import { walkSkillFiles } from '../tools/skills.js'
 import { persistentStateChanges, persistentStateSnapshot } from './state-saved.js'
+import { tempDir } from '../test/temp-dir.js'
 
 vi.mock('../tools/skills.js', { spy: true })
 vi.mock('node:fs/promises', { spy: true })
-
-const homes: string[] = []
 function home(): string {
-  const path = mkdtempSync(join(tmpdir(), 'talaria-state-saved-'))
-  homes.push(path)
+  const path = tempDir('talaria-state-saved-')
   return path
 }
 function skill(profile: string, name: string, content = '# skill'): string {
@@ -24,7 +21,6 @@ function skill(profile: string, name: string, content = '# skill'): string {
 }
 afterEach(() => {
   vi.clearAllMocks()
-  for (const path of homes.splice(0)) rmSync(path, { recursive: true, force: true })
 })
 
 it('refreshes file signatures without walking unchanged directories or mutating the previous snapshot', async () => {

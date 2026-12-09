@@ -1,14 +1,12 @@
-import { appendFileSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { appendFileSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { lstat, open, readdir, readFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
-import { bootTestServer, type TestServer } from '../test/harness.js'
+import { bootTestServer, type TestServer, post, json } from '../test/harness.js'
 import { ClaudeCodeSessionSource } from './claude-code.js'
+import { tempDir } from '../test/temp-dir.js'
 
 type Json = Record<string, unknown>
-const json = async (res: Response): Promise<Json> => (await res.json()) as Json
-const post = (s: TestServer, path: string, body: unknown): Promise<Response> => s.get(path, { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' } })
 const line = (v: unknown): string => JSON.stringify(v)
 const turn = (content: string): string => line({ type: 'user', message: { role: 'user', content } }) + '\n'
 
@@ -89,21 +87,19 @@ describe('Claude Code sessions (TAL-551)', () => {
   })
 
   it('keeps the newest transcripts when more than 200 exist', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'claude-projects-'))
-    try {
-      mkdirSync(join(dir, 'p'))
-      for (let i = 0; i < 201; i++) {
-        const path = join(dir, 'p', `${String(i).padStart(3, '0')}.jsonl`)
-        writeFileSync(path, line({ type: 'user', message: { role: 'user', content: `t${String(i)}` } }))
-        // The lexically first file is the newest.
-        const at = i === 0 ? 2_000_000_000 : 1_000_000_000 + i
-        utimesSync(path, at, at)
-      }
-      const titles = (await new ClaudeCodeSessionSource(() => dir).rows('/ws')).map((r) => r.title)
-      expect(titles).toHaveLength(200)
-      expect(titles[0]).toBe('t0')
-      expect(titles).not.toContain('t1')
-    } finally { rmSync(dir, { recursive: true, force: true }) }
+    const dir = tempDir('claude-projects-')
+    mkdirSync(join(dir, 'p'))
+    for (let i = 0; i < 201; i++) {
+      const path = join(dir, 'p', `${String(i).padStart(3, '0')}.jsonl`)
+      writeFileSync(path, line({ type: 'user', message: { role: 'user', content: `t${String(i)}` } }))
+      // The lexically first file is the newest.
+      const at = i === 0 ? 2_000_000_000 : 1_000_000_000 + i
+      utimesSync(path, at, at)
+    }
+    const titles = (await new ClaudeCodeSessionSource(() => dir).rows('/ws')).map((r) => r.title)
+    expect(titles).toHaveLength(200)
+    expect(titles[0]).toBe('t0')
+    expect(titles).not.toContain('t1')
   })
 })
 
@@ -115,7 +111,7 @@ describe('Claude Code scan cost (TAL-1735)', () => {
   const sidOf = async (title: string): Promise<string> => String((await source.rows('/ws')).find((r) => r.title === title)?.session_id)
 
   beforeEach(() => {
-    base = realpathSync(mkdtempSync(join(tmpdir(), 'claude-projects-')))
+    base = realpathSync(tempDir('claude-projects-'))
     root = join(base, 'projects')
     mkdirSync(join(root, 'p'), { recursive: true })
     writeFileSync(join(root, 'p', 'a.jsonl'), turn('a'))
@@ -125,7 +121,6 @@ describe('Claude Code scan cost (TAL-1735)', () => {
   })
   afterEach(() => {
     vi.useRealTimers()
-    rmSync(base, { recursive: true, force: true })
   })
 
   it('walks once for concurrent lists, then touches no transcript until a directory changes', async () => {

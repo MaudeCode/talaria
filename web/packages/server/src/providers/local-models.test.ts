@@ -3,13 +3,11 @@ import { join } from 'node:path'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { FakeSidecar } from '../sidecar/fake.js'
 import { SidecarError } from '../sidecar/client.js'
-import { bootTestServer, type TestServer } from '../test/harness.js'
+import { bootTestServer, type TestServer, post, json } from '../test/harness.js'
 import { writeEnvFile } from '../test/env-file.js'
 
 type Json = Record<string, unknown>
 interface Group { provider: string; provider_id: string; models: { id: string; provider_id?: string; bare_id?: string }[] }
-const post = (s: TestServer, path: string, body: unknown): Promise<Response> => s.get(path, { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' } })
-const json = async (res: Response): Promise<Json> => (await res.json()) as Json
 const STAGED = 'tiny-test-Q4_K_M'
 
 /** TAL-798: GGUFs downloaded for the Agent's managed llama.cpp runtime are a Local group in the model picker. */

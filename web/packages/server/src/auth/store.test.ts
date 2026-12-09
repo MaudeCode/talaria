@@ -1,6 +1,5 @@
 import { JsonDocuments } from '../sessions/storage/json-documents.js'
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { chmodSync, existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SettingsStore } from '../settings.js'
@@ -8,6 +7,7 @@ import { AuthStore, SESSION_TTL } from './store.js'
 import { canonicalJson } from './oidc.js'
 import { spawnSync } from 'node:child_process'
 import { formatSetCookie, parseCookieHeader } from './cookies.js'
+import { tempDir } from '../test/temp-dir.js'
 
 // Reference values produced by the Python backend (api/auth.py at db3f02679)
 // with .pbkdf2_key = bytes(range(32)) and .signing_key = bytes(range(32, 64)).
@@ -61,11 +61,10 @@ function gatedWriter() {
  */
 const settle = (): Promise<void> => new Promise((resolve) => { setImmediate(resolve) })
 
-beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'talaria-auth-')); now = 1_800_000_000; stores = [] })
+beforeEach(() => { dir = tempDir('talaria-auth-'); now = 1_800_000_000; stores = [] })
 afterEach(async () => {
   // Land write-behind persistence before the directory goes away.
   await Promise.all(stores.map((store) => store.flushPersistence()))
-  rmSync(dir, { recursive: true, force: true })
 })
 
 describe('Python byte compatibility', () => {

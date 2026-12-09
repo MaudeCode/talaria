@@ -5,16 +5,17 @@
  */
 import { spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { gzipSync } from 'node:zlib'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { loadConfig } from '../config.js'
 import { FakeSidecar } from '../sidecar/fake.js'
-import { bootTestServer, type TestServer } from '../test/harness.js'
+import { bootTestServer, type TestServer, post } from '../test/harness.js'
 import { zipBuffer } from '../workspace/zip.js'
 import { docx, docxPackage, plainParagraphs, pptx, xlsx } from '../test/office-fixtures.js'
+import { tempDir } from '../test/temp-dir.js'
 
 type Json = Record<string, unknown>
 const MB = 1024 * 1024
@@ -84,7 +85,6 @@ describe('archive extraction, workspace upload, and copy path', () => {
   let outside: string
   const configs = new Map<string, Json>()
 
-  const post = (path: string, body: unknown): Promise<Response> => s.get(path, { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' } })
   const send = async (path: string, fields: Record<string, string>, files: [string, string, Buffer][]): Promise<{ status: number; body: Json }> => {
     const { body, headers } = multipart(fields, files)
     const res = await s.get(path, { method: 'POST', body, headers })
@@ -94,7 +94,7 @@ describe('archive extraction, workspace upload, and copy path', () => {
   const extract = (name: string, data: Buffer, session = sid): Promise<{ status: number; body: Json }> => send('/api/upload/extract', { session_id: session }, [['file', name, data]])
   const inbox = (session = sid): string => join(realpathSync(s.state), 'attachments', session)
   const newSession = async (): Promise<string> => {
-    const res = await post('/api/session/new', { workspace: ws })
+    const res = await post(s, '/api/session/new', { workspace: ws })
     expect(res.status).toBe(200)
     return String(((await res.json()) as { session: Json }).session.session_id)
   }
@@ -110,31 +110,30 @@ describe('archive extraction, workspace upload, and copy path', () => {
     s = await bootTestServer({ sidecar, env: { TALARIA_WEB_MAX_EXTRACTED_MB: '1' } })
     ws = realpathSync(s.workspace)
     sid = await newSession()
-    outside = realpathSync(mkdtempSync(join(tmpdir(), 'talaria-upload-outside-')))
+    outside = realpathSync(tempDir('talaria-upload-outside-'))
   })
   afterAll(async () => {
     await s.close()
-    rmSync(outside, { recursive: true, force: true })
   })
 
   describe('POST /api/file/path', () => {
     it('answers the absolute path of a workspace-relative path, whether or not the file exists', async () => {
-      let res = await post('/api/file/path', { session_id: sid, path: '.' })
+      let res = await post(s, '/api/file/path', { session_id: sid, path: '.' })
       expect(res.status).toBe(200)
       expect(await res.json()).toEqual({ ok: true, path: ws })
-      res = await post('/api/file/path', { session_id: sid, path: 'docs/definitely-missing-xyz123.tmp' })
+      res = await post(s, '/api/file/path', { session_id: sid, path: 'docs/definitely-missing-xyz123.tmp' })
       expect(res.status).toBe(200)
       expect(await res.json()).toEqual({ ok: true, path: join(ws, 'docs', 'definitely-missing-xyz123.tmp') })
     })
 
     it('rejects traversal with 400, a missing session_id with 400, and an unknown session with 404', async () => {
-      let res = await post('/api/file/path', { session_id: sid, path: '../../../../../../etc/passwd' })
+      let res = await post(s, '/api/file/path', { session_id: sid, path: '../../../../../../etc/passwd' })
       expect(res.status).toBe(400)
       expect(String(((await res.json()) as Json).error)).not.toContain('/etc/passwd')
-      res = await post('/api/file/path', { path: 'foo.txt' })
+      res = await post(s, '/api/file/path', { path: 'foo.txt' })
       expect(res.status).toBe(400)
       expect(JSON.stringify(await res.json())).toContain('session_id')
-      res = await post('/api/file/path', { session_id: 'fake-session-xyz', path: '.' })
+      res = await post(s, '/api/file/path', { session_id: 'fake-session-xyz', path: '.' })
       expect(res.status).toBe(404)
       expect(String(((await res.json()) as Json).error).toLowerCase()).toContain('session')
     })
@@ -152,7 +151,7 @@ describe('archive extraction, workspace upload, and copy path', () => {
       expect(again.status).toBe(200)
       expect(basename(String(again.body.dest))).toMatch(/^demo_\d{3}$/)
       expect(readFileSync(join(inbox(), 'demo', 'hello.txt'), 'utf8')).toBe('Hello, world!')
-      const res = await post('/api/upload/rollback', { session_id: sid, rollback_tokens: [body.rollback_token] })
+      const res = await post(s, '/api/upload/rollback', { session_id: sid, rollback_tokens: [body.rollback_token] })
       expect(await res.json()).toEqual({ ok: true, rolled_back: 1, failed: 0 })
       expect(existsSync(join(inbox(), 'demo'))).toBe(false)
     })

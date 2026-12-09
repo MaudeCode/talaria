@@ -1,26 +1,23 @@
 import { JsonDocuments } from './sessions/storage/json-documents.js'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it } from 'vitest'
 import { ProjectStore } from './projects.js'
+import { tempDir } from './test/temp-dir.js'
 
 type Json = Record<string, unknown>
 
 it('preserves both system projects when async session index readers run concurrently', async () => {
-  const directory = mkdtempSync(join(tmpdir(), 'talaria-project-concurrency-'))
-  try {
-    const store = new ProjectStore(new JsonDocuments(dirname(join(directory, 'projects.json'))))
-    const ids = await Promise.all([store.ensureSystemProject('cron', 'first'), store.ensureSystemProject('cron', 'second')])
-    expect((await store.load()).map((p) => p.project_id).sort()).toEqual(ids.sort())
-  } finally { rmSync(directory, { recursive: true, force: true }) }
+  const directory = tempDir('talaria-project-concurrency-')
+  const store = new ProjectStore(new JsonDocuments(dirname(join(directory, 'projects.json'))))
+  const ids = await Promise.all([store.ensureSystemProject('cron', 'first'), store.ensureSystemProject('cron', 'second')])
+  expect((await store.load()).map((p) => p.project_id).sort()).toEqual(ids.sort())
 })
 
 describe('per-profile system projects', () => {
   let dir = ''
   const store = (isRoot: (n: string) => boolean = (n) => n === 'default'): ProjectStore => new ProjectStore(new JsonDocuments(dirname(join(dir, 'projects.json'))), isRoot)
-  beforeAll(() => { dir = mkdtempSync(join(tmpdir(), 'talaria-projects-')) })
-  afterAll(() => { rmSync(dir, { recursive: true, force: true }); })
+  beforeAll(() => { dir = tempDir('talaria-projects-') })
   const reset = (projects: Json[] = []): void => { writeFileSync(join(dir, 'projects.json'), JSON.stringify(projects)) }
 
   it('each profile gets its own Cron Jobs project', async () => {

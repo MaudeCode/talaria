@@ -1,23 +1,19 @@
-import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { PruneOptions } from '../journal.js'
 import { keepRecent } from '../../test/storage.js'
 import { SqliteStorage } from './sqlite.js'
 import type { SqlJournal } from './sql-journal.js'
+import { tempDir } from '../../test/temp-dir.js'
 
 const DAY = 86400
 const old = Date.now() / 1000 - 30 * DAY
 const stores: SqliteStorage[] = []
-const dirs: string[] = []
 afterEach(async () => {
   vi.restoreAllMocks()
   for (const store of stores.splice(0)) await store.close()
-  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true })
 })
-function open(dir = mkdtempSync(join(tmpdir(), 'talaria-sqlite-archive-'))): { dir: string; storage: SqliteStorage; journal: SqlJournal } {
-  if (!dirs.includes(dir)) dirs.push(dir)
+function open(dir = tempDir('talaria-sqlite-archive-')): { dir: string; storage: SqliteStorage; journal: SqlJournal } {
   const storage = new SqliteStorage({ path: join(dir, 'talaria.db'), sessionDir: join(dir, 'sessions'), env: keepRecent(0), stampingSince: () => 0 })
   stores.push(storage)
   return { dir, storage, journal: storage.journals }

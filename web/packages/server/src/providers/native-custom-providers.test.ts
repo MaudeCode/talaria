@@ -1,11 +1,11 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { tmpdir } from 'node:os'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 import { activeProviderFromConfig, AgentConfig, customProviderEntries, customProviderOwner, modelBaseUrl, type Config } from '../config/agent-config.js'
 import { HOME_DOTENV_KEYS_VAR } from '../cli/dotenv.js'
 import { FakeSidecar } from '../sidecar/fake.js'
 import { ProviderCatalog, type ModelEntry } from './catalog.js'
+import { tempDir } from '../test/temp-dir.js'
 
 interface Row { id: string; display_name: string; has_key: boolean; is_custom: boolean; key_source: string; base_url: string | null; models: ModelEntry[] }
 
@@ -19,7 +19,7 @@ describe('native custom providers in the catalog (TAL-1654)', () => {
   let pooled: string[]
   const build = (env: Record<string, string | undefined>, root = true) => new ProviderCatalog({ sidecar: () => sidecar, config: new AgentConfig({ sidecar: () => sidecar, env }), env, now: () => 1_800_000_000, log: () => undefined, costBudget: () => null, isRootProfileHome: () => root })
   beforeEach(() => {
-    home = mkdtempSync(join(tmpdir(), 'talaria-native-custom-'))
+    home = tempDir('talaria-native-custom-')
     writeFileSync(join(home, 'config.yaml'), '# synthetic config\n')
     config = { model: { provider: 'anthropic', default: 'claude-sonnet-4' }, providers: { 'custom:demo': structuredClone(DEMO), omni: structuredClone(OMNI) } }
     pooled = []
@@ -31,7 +31,6 @@ describe('native custom providers in the catalog (TAL-1654)', () => {
     sidecar.respond('providers.local_models', () => ({ provider_id: 'llamacpp', models: [], current_endpoint: null }))
     sidecar.respond('providers.model_ids', (p) => ({ provider: p.provider, model_ids: [] }))
   })
-  afterEach(() => { rmSync(home, { recursive: true, force: true }) })
 
   it('keeps keyed and bare native identities, labels, endpoints, keys and models consistent across cards and picker', async () => {
     const catalog = build({ DEMO_KEY: 'sk-synthetic-demo', OMNI_KEY: 'sk-synthetic-omni' })

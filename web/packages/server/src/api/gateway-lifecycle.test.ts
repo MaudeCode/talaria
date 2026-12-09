@@ -2,25 +2,21 @@
  * TAL-1627: every Gateway lifecycle entry point reads one server-owned capability. A Gateway Web only monitors is refused
  * with a typed 409 before any sidecar lock or CLI runs; status and health carry the same capability for Settings.
  */
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { FakeSidecar } from '../sidecar/fake.js'
-import { bootTestServer, type TestServer } from '../test/harness.js'
+import { bootTestServer, type TestServer, post, json } from '../test/harness.js'
+import { tempDir } from '../test/temp-dir.js'
 
 type Json = Record<string, unknown>
-const json = async (res: Response): Promise<Json> => (await res.json()) as Json
-const post = (s: TestServer, path: string, body: unknown = {}): Promise<Response> => s.get(path, { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' } })
 const LIFECYCLE_CALLS = new Set(['gateway.control', 'gateway.restart'])
 const EXTERNAL = { managed: false, reason: 'external_gateway', start_command: null }
 const MANAGED = { managed: true, reason: 'local_gateway', start_command: null }
 
 const servers: TestServer[] = []
-const dirs: string[] = []
 afterEach(async () => {
   for (const s of servers.splice(0)) await s.close()
-  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true })
 })
 
 /** A server whose explicit Gateway URL is `url`; `answering` is what the monitored endpoint's health probe sees. */
@@ -31,8 +27,7 @@ async function boot(url: string, opts: { home?: string; answering?: () => boolea
   sidecar.respond('gateway.restart', () => completed)
   const answering = opts.answering ?? (() => true)
   const fetchStub: typeof fetch = () => answering() ? Promise.resolve(new Response(JSON.stringify({ gateway_state: 'running' }), { status: 200 })) : Promise.reject(new TypeError('connect ECONNREFUSED'))
-  const home = opts.home ?? mkdtempSync(join(tmpdir(), 'talaria-gateway-lifecycle-'))
-  if (!opts.home) dirs.push(home)
+  const home = opts.home ?? tempDir('talaria-gateway-lifecycle-')
   const s = await bootTestServer({ sidecar, env: { HERMES_API_URL: url, HERMES_HOME: home, TALARIA_WEB_STATE_DIR: home }, deps: (deps) => { deps.fetch = fetchStub } })
   servers.push(s)
   const dispatched = () => sidecar.calls.filter((call) => LIFECYCLE_CALLS.has(call.method)).map((call) => call.method)

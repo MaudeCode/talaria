@@ -3,7 +3,7 @@ import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'n
 import { join } from 'node:path'
 import type { SidecarParams, SidecarResultInput } from '@maudecode/talaria-web-contracts'
 import { FakeSidecar } from '../sidecar/fake.js'
-import { bootTestServer } from '../test/harness.js'
+import { bootTestServer, chatResult } from '../test/harness.js'
 import { rememberConnectorLogos } from './tool-display.js'
 import { LOGO_DATA_URL, withGlobalFetch } from '../test/logo-host.js'
 import { walkSkillFiles } from '../tools/skills.js'
@@ -21,11 +21,7 @@ vi.mock('./state-saved.js', { spy: true })
 vi.mock('./merge.js', { spy: true })
 
 function completed(params: SidecarParams<'chat.start'>): SidecarResultInput<'chat.start'> {
-  return {
-    status: 'completed', messages: [...params.conversation_history, { role: 'user', content: params.user_message }, { role: 'assistant', content: 'answer' }], final_response: 'answer', error: null, failed: false, partial: false, compression_exhausted: false, tool_limit_reached: false, max_iterations_summary_request: '',
-    usage: { prompt_tokens: 1, completion_tokens: 1, cache_read_tokens: 0, cache_write_tokens: 0, estimated_cost_usd: 0 }, context: { context_length: 200000 }, model: 'test-model', provider: 'test', compressed: false,
-    agent_session_id: 'x', token_sent: true, pending_steer: '', live_tool_calls: [],
-  }
+  return chatResult([...params.conversation_history, { role: 'user', content: params.user_message }, { role: 'assistant', content: 'answer' }])
 }
 
 describe('final answer settlement (TAL-1030)', () => {

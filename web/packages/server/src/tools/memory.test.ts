@@ -1,12 +1,12 @@
 /** `memory.get` stays off the event loop: no sync spawn or fs, and one toplevel lookup per repository workspace (TAL-1732). */
 import { execFileSync, spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { syncFsCalls } from '../test/sync-fs.js'
 import { GitRunner } from '../workspace/git.js'
 import { MAX_SHOWN_ENTRIES, memoryRevision, projectContextDetail, readMemory, readProjectContext } from './memory.js'
+import { tempDir } from '../test/temp-dir.js'
 
 vi.mock('node:fs', { spy: true })
 vi.mock('node:child_process', { spy: true })
@@ -22,8 +22,7 @@ describe('memory.get', () => {
   }
   const gitInit = (rel: string): void => { execFileSync('git', ['init', '--quiet', join(root, rel)]) }
 
-  beforeEach(() => { root = realpathSync(mkdtempSync(join(tmpdir(), 'memory-get-'))) })
-  afterEach(() => { rmSync(root, { recursive: true, force: true }) })
+  beforeEach(() => { root = realpathSync(tempDir('memory-get-')) })
 
   it('answers the same payload with no sync spawn or fs call, and asks git for the toplevel once', async () => {
     const memory = write('profile/memories/MEMORY.md', 'remember\n')

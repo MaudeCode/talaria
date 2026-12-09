@@ -9,7 +9,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SidecarResult } from '@maudecode/talaria-web-contracts'
 import { FakeSidecar } from '../sidecar/fake.js'
-import { bootTestServer, type TestServer, openStateDb } from '../test/harness.js'
+import { bootTestServer, type TestServer, openStateDb, post, json, chatResult } from '../test/harness.js'
 import { fakeRelay, type FakeRelay } from '../test/notifications.js'
 import { StreamRegistry } from './streams.js'
 import * as atomic from '../fs/atomic.js'
@@ -43,8 +43,6 @@ it('projects a live Web completion without pairing and keeps terminal failures q
   } finally { await server.close() }
 })
 const RELAY = 'https://relay.talaria.kil.dev'
-const post = (s: TestServer, path: string, body: unknown): Promise<Response> => s.get(path, { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' } })
-const json = async (res: Response): Promise<Json> => (await res.json()) as Json
 // The background publisher and sidecar runs outlast vi.waitFor's 1 s default on a loaded CI runner.
 const waitForRelay = <T>(check: () => T | Promise<T>): Promise<T> => vi.waitFor(check, { timeout: 5000 })
 const deletedViews = (s: TestServer): Json[] => (JSON.parse(readFileSync(join(s.state, 'talaria-relay-deleted.json'), 'utf8')) as { views: Json[] }).views
@@ -912,11 +910,7 @@ describe('session-started events from the running server', () => {
       attempts.push(url)
       return stalled.then(() => relay.fetch(input, init))
     }
-    const reply = (params: Record<string, unknown>): SidecarResult<'chat.start'> => ({
-      status: 'completed', messages: [{ role: 'user', content: String(params.user_message) }, { role: 'assistant', content: 'Hi' }], final_response: 'Hi', error: null, failed: false, partial: false,
-      compression_exhausted: false, tool_limit_reached: false, max_iterations_summary_request: '', usage: null, context: { context_length: 200000 }, model: 'test-model', provider: 'test', compressed: false,
-      agent_session_id: 'x', token_sent: true, pending_steer: '', live_tool_calls: [],
-    } as unknown as SidecarResult<'chat.start'>)
+    const reply = (params: Record<string, unknown>): SidecarResult<'chat.start'> => ({ ...chatResult([{ role: 'user', content: String(params.user_message) }, { role: 'assistant', content: 'Hi' }]), usage: null } as unknown as SidecarResult<'chat.start'>)
     sidecar.respond('chat.start', reply)
     sidecar.respond('aux.complete', () => ({ model: 'aux', text: 'Title: "Hello"', usage: null }))
     const chat = async (message: string): Promise<string> => {

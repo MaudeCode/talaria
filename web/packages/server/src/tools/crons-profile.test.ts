@@ -1,21 +1,17 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { CronService, jobForApi, type CronDeps } from './crons.js'
-import { bootTestServer, freshCronListingsPerTest, type TestServer } from '../test/harness.js'
+import { bootTestServer, freshCronListingsPerTest, type TestServer, post, json } from '../test/harness.js'
 import { useJsonStorage } from '../test/storage.js'
 import { FakeSidecar } from '../sidecar/fake.js'
 import { SidecarError } from '../sidecar/client.js'
 import type { Dict } from '../config/agent-config.js'
-
-const states: string[] = []
-afterEach(() => { for (const state of states.splice(0)) rmSync(state, { recursive: true, force: true }) })
+import { tempDir } from '../test/temp-dir.js'
 
 function setup() {
   const sidecar = new FakeSidecar()
-  const state = mkdtempSync(join(tmpdir(), 'talaria-cron-test-'))
-  states.push(state)
+  const state = tempDir('talaria-cron-test-')
   const homes = { default: state, research: join(state, 'profiles/research'), hidden: join(state, 'profiles/hidden') }
   const stores = new Map<string, Dict[]>(Object.values(homes).map((home) => [home, []]))
   const deps: CronDeps = {
@@ -301,8 +297,6 @@ describe('cross-profile cron ownership', () => {
 })
 
 type Json = Record<string, unknown>
-const post = (s: TestServer, path: string, body: unknown): Promise<Response> => s.get(path, { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' } })
-const json = async (res: Response): Promise<Json> => (await res.json()) as Json
 const row = (name: string, extra: Json = {}): Json => ({ name, path: '', is_default: false, gateway_running: false, model: null, provider: null, has_env: false, visible: true, skill_count: 0, enabled_skills: 0, total_skills: 0, ...extra })
 
 describe('cross-profile cron routes', () => {

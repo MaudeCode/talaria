@@ -1,10 +1,9 @@
 import { StartupTiming } from '../startup-timing.js'
 import type { ChildProcess } from 'node:child_process'
 import { delimiter } from 'node:path'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { resolve } from 'node:path'
-import { tmpdir } from 'node:os'
 import { EventEmitter, getEventListeners } from 'node:events'
 import { PassThrough, Writable } from 'node:stream'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -12,6 +11,7 @@ import { SidecarClient, SidecarError, sidecarSpawnEnv } from './client.js'
 import { redactText } from '../redact.js'
 import { launchSidecar } from './discover.js'
 import { FakeSidecar } from './fake.js'
+import { tempDir } from '../test/temp-dir.js'
 
 /** `spawnBoundary.next` replaces the next spawned child with an in-process fake; every other test spawns for real. */
 const spawnBoundary = vi.hoisted(() => ({ next: null as (() => ChildProcess) | null }))
@@ -35,7 +35,7 @@ describe('SidecarClient handshake recovery', () => {
   afterEach(async () => { await client?.close(); client = null })
 
   it('kills and restarts a child whose handshake hangs instead of parking it as incompatible', async () => {
-    const dir = mkdtempSync(resolve(tmpdir(), 'talaria-sidecar-hs-'))
+    const dir = tempDir('talaria-sidecar-hs-')
     const marker = resolve(dir, 'answer')
     const fixture = resolve(import.meta.dirname, '../../../contracts/fixtures/sidecar/runtime.json')
     // Answers the handshake only once the marker exists; before that it swallows every request.
@@ -55,7 +55,7 @@ describe('SidecarClient version mismatch', () => {
   afterEach(async () => { await client?.close(); client = null })
 
   it('a decoded RPC version mismatch parks the client as incompatible instead of restarting forever', async () => {
-    const dir = mkdtempSync(resolve(tmpdir(), 'talaria-sidecar-ver-'))
+    const dir = tempDir('talaria-sidecar-ver-')
     // Answers every handshake with the mismatch error the real sidecar sends, then exits 3 like it does.
     const script = `require('readline').createInterface({input:process.stdin}).on('line',(line)=>{const req=JSON.parse(line);if(req.method==='runtime.handshake'){process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:req.id,error:{code:-32000,message:'sidecar RPC version mismatch',data:{condition:'sidecar_rpc_version_mismatch'}}})+'\\n',()=>process.exit(3))}})`
     const logs: string[] = []
@@ -70,7 +70,7 @@ describe('SidecarClient version mismatch', () => {
   })
 
   it('refuses a successful handshake that advertises the wrong RPC version', async () => {
-    const dir = mkdtempSync(resolve(tmpdir(), 'talaria-sidecar-wrong-version-'))
+    const dir = tempDir('talaria-sidecar-wrong-version-')
     const fixture = resolve(import.meta.dirname, '../../../contracts/fixtures/sidecar/runtime.json')
     const script = `const fs=require('fs');const value=JSON.parse(fs.readFileSync(process.argv[1],'utf8'))['runtime.handshake'][0].result;require('readline').createInterface({input:process.stdin}).on('line',line=>{const req=JSON.parse(line);if(req.method==='runtime.handshake')process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:req.id,result:{...value,rpc_version:value.rpc_version+1}})+'\\n')})`
     client = new SidecarClient({ python: process.execPath, command: [process.execPath, '-e', script, fixture], agentDir: '', sidecarDir: dir, hermesHome: dir, log: () => undefined })
@@ -93,7 +93,7 @@ describe('SidecarClient version mismatch', () => {
   })
 
   it('recovers config access when an import-failed sidecar exits', async () => {
-    const dir = mkdtempSync(resolve(tmpdir(), 'talaria-sidecar-config-restart-'))
+    const dir = tempDir('talaria-sidecar-config-restart-')
     const fixture = resolve(import.meta.dirname, '../../../contracts/fixtures/sidecar/runtime.json')
     const starts = resolve(dir, 'starts')
     const script = `const fs=require('fs');const [fixture,starts]=process.argv.slice(1);const value=JSON.parse(fs.readFileSync(fixture,'utf8'))['runtime.handshake'][0].result;fs.appendFileSync(starts,'x');require('readline').createInterface({input:process.stdin}).on('line',line=>{const req=JSON.parse(line);if(req.method==='runtime.handshake')process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:req.id,result:{...value,compatible:false,import_error:'synthetic Agent import failure'}})+'\\n');if(req.method==='config.get')process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:req.id,result:{path:req.params.config_path,exists:false,config:{}}})+'\\n',()=>process.exit(1))})`
@@ -107,7 +107,7 @@ describe('SidecarClient version mismatch', () => {
   })
 
   it('a delayed runtime status cannot replace a newer readiness verdict', async () => {
-    const dir = mkdtempSync(resolve(tmpdir(), 'talaria-sidecar-status-'))
+    const dir = tempDir('talaria-sidecar-status-')
     const fixture = resolve(import.meta.dirname, '../../../contracts/fixtures/sidecar/runtime.json')
     const script = `const fs=require('fs');const value=JSON.parse(fs.readFileSync(process.argv[1],'utf8'))['runtime.handshake'][0].result;let count=0;require('readline').createInterface({input:process.stdin}).on('line',line=>{const req=JSON.parse(line);const send=result=>process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:req.id,result})+'\\n');if(req.method==='runtime.handshake')send(value);if(req.method==='runtime.status'){if(++count===1)setTimeout(()=>send(value),80);else send({...value,stale:true,agent_source_changed:true})}})`
     client = new SidecarClient({ python: process.execPath, command: [process.execPath, '-e', script, fixture], agentDir: '', sidecarDir: dir, hermesHome: dir, log: () => undefined })
@@ -121,7 +121,7 @@ describe('SidecarClient version mismatch', () => {
   })
 
   it('notifies validated reconnects once and releases its handshake subscription', async () => {
-    const dir = mkdtempSync(resolve(tmpdir(), 'talaria-sidecar-handshake-listener-'))
+    const dir = tempDir('talaria-sidecar-handshake-listener-')
     const fixture = resolve(import.meta.dirname, '../../../contracts/fixtures/sidecar/runtime.json')
     const starts = resolve(dir, 'starts')
     const script = `const fs=require('fs');const [fixture,starts]=process.argv.slice(1);fs.appendFileSync(starts,'x');const value=JSON.parse(fs.readFileSync(fixture,'utf8'))['runtime.handshake'][0].result;require('readline').createInterface({input:process.stdin}).on('line',line=>{const req=JSON.parse(line);if(req.method==='runtime.handshake')process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:req.id,result:value})+'\\n')})`
@@ -139,7 +139,7 @@ describe('SidecarClient version mismatch', () => {
   })
 
   it('runs every ready gate after a compatible handshake and before readiness, and a failing gate does not block it', async () => {
-    const dir = mkdtempSync(resolve(tmpdir(), 'talaria-sidecar-ready-gate-'))
+    const dir = tempDir('talaria-sidecar-ready-gate-')
     const fixture = resolve(import.meta.dirname, '../../../contracts/fixtures/sidecar/runtime.json')
     const script = `const fs=require('fs');const value=JSON.parse(fs.readFileSync(process.argv[1],'utf8'))['runtime.handshake'][0].result;require('readline').createInterface({input:process.stdin}).on('line',line=>{const req=JSON.parse(line);const send=result=>process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:req.id,result})+'\\n');if(req.method==='runtime.handshake')send(value);if(req.method==='worktree.retain')send({results:Object.fromEntries(req.params.paths.map(p=>[p,'retained']))})})`
     client = new SidecarClient({ python: process.execPath, command: [process.execPath, '-e', script, fixture], agentDir: '', sidecarDir: dir, hermesHome: dir, log: () => undefined, backoffMs: [10] })
@@ -157,7 +157,7 @@ describe('SidecarClient version mismatch', () => {
   })
 
   it('runs the ready gates before a runtime recovered in place turns ready through runtime.status', async () => {
-    const dir = mkdtempSync(resolve(tmpdir(), 'talaria-sidecar-ready-gate-recovery-'))
+    const dir = tempDir('talaria-sidecar-ready-gate-recovery-')
     const fixture = resolve(import.meta.dirname, '../../../contracts/fixtures/sidecar/runtime.json')
     const script = `const fs=require('fs');const value=JSON.parse(fs.readFileSync(process.argv[1],'utf8'))['runtime.handshake'][0].result;require('readline').createInterface({input:process.stdin}).on('line',line=>{const req=JSON.parse(line);const send=result=>process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:req.id,result})+'\\n');if(req.method==='runtime.handshake')send({...value,stale:true,agent_source_changed:true});if(req.method==='runtime.status')send(value);if(req.method==='worktree.retain')send({results:{}})})`
     client = new SidecarClient({ python: process.execPath, command: [process.execPath, '-e', script, fixture], agentDir: '', sidecarDir: dir, hermesHome: dir, log: () => undefined })
@@ -174,7 +174,7 @@ describe('SidecarClient version mismatch', () => {
   })
 
   it('a closed client cannot publish a late handshake or notify recovery', async () => {
-    const dir = mkdtempSync(resolve(tmpdir(), 'talaria-sidecar-closed-handshake-'))
+    const dir = tempDir('talaria-sidecar-closed-handshake-')
     const fixture = resolve(import.meta.dirname, '../../../contracts/fixtures/sidecar/runtime.json')
     const script = `const fs=require('fs');const value=JSON.parse(fs.readFileSync(process.argv[1],'utf8'))['runtime.handshake'][0].result;require('readline').createInterface({input:process.stdin}).on('line',line=>{const req=JSON.parse(line);if(req.method==='runtime.handshake')setTimeout(()=>process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:req.id,result:value})+'\\n'),80)})`
     client = new SidecarClient({ python: process.execPath, command: [process.execPath, '-e', script, fixture], agentDir: '', sidecarDir: dir, hermesHome: dir, log: () => undefined })
@@ -189,7 +189,7 @@ describe('SidecarClient version mismatch', () => {
   })
 
   it('a spawn failure schedules the same backoff restart as a crash instead of parking the client', async () => {
-    const dir = mkdtempSync(resolve(tmpdir(), 'talaria-sidecar-spawn-'))
+    const dir = tempDir('talaria-sidecar-spawn-')
     const logs: string[] = []
     client = new SidecarClient({ python: resolve(dir, 'missing-interpreter'), agentDir: '', sidecarDir: dir, hermesHome: dir, log: (l) => logs.push(l), backoffMs: [20], handshakeTimeoutMs: 2_000 })
     await expect(client.start()).rejects.toMatchObject({ condition: 'sidecar_unavailable' })
@@ -277,7 +277,7 @@ describe.skipIf(!agentAvailable)('SidecarClient against the pinned Agent', () =>
   afterEach(async () => { await client?.close(); client = null })
 
   it('handshakes, lists methods, and fails closed on unknown methods', async () => {
-    const hermesHome = mkdtempSync(resolve(tmpdir(), 'talaria-sidecar-'))
+    const hermesHome = tempDir('talaria-sidecar-')
     client = new SidecarClient({ python, agentDir, sidecarDir, hermesHome, log: () => undefined })
     const describe = await client.start()
     expect(describe.compatible).toBe(true)
@@ -288,7 +288,7 @@ describe.skipIf(!agentAvailable)('SidecarClient against the pinned Agent', () =>
   })
 
   it('stops restarting after a version-mismatch exit', async () => {
-    const hermesHome = mkdtempSync(resolve(tmpdir(), 'talaria-sidecar-'))
+    const hermesHome = tempDir('talaria-sidecar-')
     client = new SidecarClient({ python, agentDir, sidecarDir, hermesHome, log: () => undefined, backoffMs: [10] })
     await client.start()
     // A handshake for an RPC version the sidecar does not speak makes it exit 3, as a version mismatch at startup does.
@@ -324,7 +324,7 @@ describe('SidecarClient support warning against the verified Agent window (TAL-9
 
   /** A test-owned web root whose `sidecar/agent_support.json` lists `releases`. */
   const webRoot = (releases: unknown[]) => {
-    const root = mkdtempSync(resolve(tmpdir(), 'talaria-sidecar-window-'))
+    const root = tempDir('talaria-sidecar-window-')
     mkdirSync(resolve(root, 'sidecar'))
     writeFileSync(resolve(root, 'sidecar', 'agent_support.json'), JSON.stringify({ schemaVersion: 1, releases }))
     return root

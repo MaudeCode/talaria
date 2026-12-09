@@ -1,7 +1,6 @@
 import { createHash, generateKeyPairSync, randomBytes, verify } from 'node:crypto'
 import { createServer, type Server } from 'node:http'
-import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { existsSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { bootTestServer, type TestServer } from '../test/harness.js'
@@ -12,6 +11,7 @@ import { FeedbackSubmitSchema } from '@maudecode/talaria-web-contracts'
 import { readFileSync } from 'node:fs'
 import { FakeSidecar } from '../sidecar/fake.js'
 import { Session } from '../sessions/session.js'
+import { tempDir } from '../test/temp-dir.js'
 
 type Payload = Record<string, unknown>
 let s: TestServer
@@ -166,7 +166,7 @@ it('retries connection refusal exactly once with the same requestId', async () =
 })
 
 it('keeps install identity across backend restarts and separates fresh homes', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'feedback-state-'))
+  const root = tempDir('feedback-state-')
   const original = s.deps.sessionStore.deps.storage.documents
   try {
     const ids: unknown[] = []
@@ -177,7 +177,7 @@ it('keeps install identity across backend restarts and separates fresh homes', a
     }
     expect(ids[0]).toBe(ids[1])
     expect(ids[0]).not.toBe(ids[2])
-  } finally { Object.defineProperty(s.deps.sessionStore.deps.storage, 'documents', { value: original }); rmSync(root, { recursive: true, force: true }) }
+  } finally { Object.defineProperty(s.deps.sessionStore.deps.storage, 'documents', { value: original }) }
 })
 
 it('keeps retry payloads stable across changed logs and versions', async () => {

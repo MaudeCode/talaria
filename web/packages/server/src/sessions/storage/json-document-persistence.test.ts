@@ -1,6 +1,5 @@
 import * as fs from 'node:fs'
 import * as fsp from 'node:fs/promises'
-import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { setImmediate } from 'node:timers/promises'
 import { expect, it, vi } from 'vitest'
@@ -9,12 +8,13 @@ import { JsonDocuments } from './json-documents.js'
 import { DraftStore } from '../drafts.js'
 import { SettingsStore } from '../../settings.js'
 import { gateFsync } from '../../test/fs-handles.js'
+import { tempDir } from '../../test/temp-dir.js'
 
 vi.mock('node:fs', async (original) => { const real = await original<typeof fs>(); return { ...real, writeSync: vi.fn(real.writeSync), fsyncSync: vi.fn(real.fsyncSync) } })
 vi.mock('node:fs/promises', async (original) => { const real = await original<typeof fsp>(); return { ...real, open: vi.fn(real.open) } })
 
 const ordinary = ((): number => {
-  const directory = fs.mkdtempSync(join(tmpdir(), 'talaria-create-mode-'))
+  const directory = tempDir('talaria-create-mode-')
   fs.writeFileSync(join(directory, 'probe'), '')
   const mode = fs.statSync(join(directory, 'probe')).mode & 0o777
   fs.rmSync(directory, { recursive: true })
@@ -29,14 +29,14 @@ const namespaces = [
 ] as const
 
 async function withDocuments(run: (documents: JsonDocuments, state: string, hold: () => ReturnType<typeof gateFsync>) => Promise<void>): Promise<void> {
-  const state = fs.mkdtempSync(join(tmpdir(), 'talaria-json-documents-'))
+  const state = tempDir('talaria-json-documents-')
   const documents = new JsonDocuments(state)
   const open = vi.mocked(fsp.open)
   const realOpen = open.getMockImplementation()!
   let release = () => { /* no pending fsync yet */ }
   const hold = () => { const gate = gateFsync(); release = gate.release; return gate }
   try { await run(documents, state, hold) }
-  finally { release(); open.mockImplementation(realOpen); await documents.close(); vi.restoreAllMocks(); fs.rmSync(state, { recursive: true, force: true }) }
+  finally { release(); open.mockImplementation(realOpen); await documents.close(); vi.restoreAllMocks() }
 }
 
 it.each(namespaces)('keeps $namespace fsync off the event loop, publishes its bytes and mode, and drains before close', async ({ namespace, key, file, first, second, mode }) => {

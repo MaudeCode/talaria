@@ -1,7 +1,6 @@
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { RPC_ERROR_CODES, SIDECAR_SERVER_METHODS } from '@maudecode/talaria-web-contracts'
 import { SidecarClient } from './client.js'
 import { FakeSidecar } from './fake.js'
@@ -9,6 +8,7 @@ import { answerSidecarRequest, SidecarServerError } from './server-methods.js'
 import { Session } from '../sessions/session.js'
 import { bootTestServer, openStateDb, type TestServer } from '../test/harness.js'
 import { admission, bootOwnerAttachment, ownerHelpers, sid as ownedSid, snapshot as ownerSnapshot } from '../test/gateway-owner.js'
+import { tempDir } from '../test/temp-dir.js'
 
 const fixtures = resolve(import.meta.dirname, '../../../contracts/fixtures/sidecar')
 const recorded = (JSON.parse(readFileSync(join(fixtures, 'server.json'), 'utf8')) as Record<string, { params: Record<string, unknown>; result: unknown }[]>)['server.session_list']![0]!
@@ -43,7 +43,7 @@ describe('sidecar-originated server requests (TAL-1164)', () => {
   afterEach(async () => { await client?.close(); client = null })
 
   it('answers an allowlisted server.session_list on the asking sidecar and refuses an unknown server.* method', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'talaria-sidecar-server-'))
+    const dir = tempDir('talaria-sidecar-server-')
     const replies = join(dir, 'replies')
     // Handshakes, then asks the server twice and records every reply it reads on stdin.
     const script = `const fs=require('fs');const [fixture,params,replies]=process.argv.slice(1);require('readline').createInterface({input:process.stdin}).on('line',(line)=>{const msg=JSON.parse(line);if(msg.method==='runtime.handshake'){const result=JSON.parse(fs.readFileSync(fixture,'utf8'))['runtime.handshake'][0].result;process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:msg.id,result})+'\\n');process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:'s:1',method:'server.session_list',params:JSON.parse(params)})+'\\n');process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:'s:2',method:'server.no_such_method',params:{}})+'\\n')}else if(typeof msg.id==='string'){fs.appendFileSync(replies,line+'\\n')}})`
@@ -944,8 +944,7 @@ describe('server.project_*, workspace_*, profile_list, goal_get, goal_set (TAL-1
 
   it.each([false, true])('registers a folder outside every workspace root only for an authenticated server-owner turn (%s)', async (workspaceServerOwner) => {
     vi.spyOn(s.deps.auth, 'isAuthEnabled').mockResolvedValue(true)
-    const outside = realpathSync(mkdtempSync(join(tmpdir(), 'talaria-outside-roots-')))
-    onTestFinished(() => { rmSync(outside, { recursive: true, force: true }) })
+    const outside = realpathSync(tempDir('talaria-outside-roots-'))
     s.deps.registry.activeRuns.set('workspace-tool-run', {
       stream_id: 'workspace-tool-run', session_id: 'agentcaller', started_at: 1, phase: 'running',
       workspace: s.workspace, model: null, provider: null, ephemeral: false, workspaceServerOwner,

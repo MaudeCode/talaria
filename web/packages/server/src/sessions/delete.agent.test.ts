@@ -1,7 +1,6 @@
 import { sessionPath } from '../test/storage.js'
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { existsSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { Worker } from 'node:worker_threads'
@@ -11,6 +10,7 @@ import { SidecarClient } from '../sidecar/client.js'
 import { bootTestServer, type TestServer, openStateDb } from '../test/harness.js'
 import { FakeSidecar } from '../sidecar/fake.js'
 import type { StateDbWorkerRequest } from './state-db.js'
+import { tempDir } from '../test/temp-dir.js'
 
 describe('request-scoped session gate reads', () => {
   let server: TestServer | null = null
@@ -90,10 +90,10 @@ describe.skipIf(!ledgerAvailable)('session deletion against the runtime-ledger A
   let s: TestServer | null = null
   let client: SidecarClient | null = null
   let home = ''
-  afterEach(async () => { await s?.close(); await client?.close(); if (home) rmSync(home, { recursive: true, force: true }); s = null; client = null })
+  afterEach(async () => { await s?.close(); await client?.close(); if (home) s = null; client = null })
 
   it.each([false, true])('respects canonical ownership when deleting a native chat (ledger=%s)', async (ledger) => {
-    home = mkdtempSync(join(tmpdir(), 'talaria-ledger-delete-'))
+    home = tempDir('talaria-ledger-delete-')
     const seed = spawnSync(python, ['-c', `
 import sys
 sys.path.insert(0, sys.argv[1])

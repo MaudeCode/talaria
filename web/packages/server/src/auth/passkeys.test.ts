@@ -1,10 +1,8 @@
-import { mkdtempSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { FakeAuthenticator } from '../test/passkeys.js'
 import { JsonDocuments } from '../sessions/storage/json-documents.js'
 import { cborDecode, PasskeyError, PasskeyStore } from './passkeys.js'
+import { tempDir } from '../test/temp-dir.js'
 
 describe('cborDecode', () => {
   it('rejects deep nesting and oversized container lengths as PasskeyError', () => {
@@ -21,7 +19,7 @@ describe('cborDecode', () => {
 
 describe('available', () => {
   it('TAL-2209: reads the credential file once, and every register, delete, and clear refreshes the answer', async () => {
-    const documents = new JsonDocuments(mkdtempSync(join(tmpdir(), 'talaria-passkeys-')))
+    const documents = new JsonDocuments(tempDir('talaria-passkeys-'))
     const reads = vi.spyOn(documents, 'get')
     const passkeys = new PasskeyStore(documents, () => 1000)
     expect([await passkeys.available(), await passkeys.available()]).toEqual([false, false])
@@ -43,7 +41,7 @@ describe('challenges and user verification', () => {
   const origin = 'http://localhost'
   const setup = async (): Promise<{ passkeys: PasskeyStore; authenticator: FakeAuthenticator; clock: { t: number } }> => {
     const clock = { t: 1000 }
-    const passkeys = new PasskeyStore(new JsonDocuments(mkdtempSync(join(tmpdir(), 'talaria-passkeys-'))), () => clock.t)
+    const passkeys = new PasskeyStore(new JsonDocuments(tempDir('talaria-passkeys-')), () => clock.t)
     const authenticator = new FakeAuthenticator()
     await passkeys.finishRegistration(authenticator.register(await passkeys.registrationOptions('localhost', origin), origin))
     return { passkeys, authenticator, clock }

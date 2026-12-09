@@ -1,12 +1,11 @@
-import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { insightsSessionRows, readImportableAgentSessionRows, stateDbLocalTarget, stopStateDbWorker } from './state-db.js'
+import { tempDir } from '../test/temp-dir.js'
 
 describe('session activity query plans with stale statistics (TAL-910)', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'talaria-activity-plans-'))
+  const dir = tempDir('talaria-activity-plans-')
   const path = join(dir, 'state.db')
 
   beforeAll(() => {
@@ -31,7 +30,7 @@ describe('session activity query plans with stale statistics (TAL-910)', () => {
       expect(db.prepare("SELECT idx FROM sqlite_stat1 WHERE tbl = 'messages'").all()).toEqual([{ idx: 'idx_messages_session' }])
     } finally { db.close() }
   })
-  afterAll(async () => { await stopStateDbWorker(); rmSync(dir, { recursive: true, force: true }) })
+  afterAll(async () => { await stopStateDbWorker() })
 
   // Observe the real reader's SQL and explain it on the same connection and snapshot.
   function activityPlans(read: () => unknown): string[] {

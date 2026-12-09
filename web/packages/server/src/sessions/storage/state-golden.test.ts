@@ -3,8 +3,7 @@ import { FakeAuthenticator } from '../../test/passkeys.js'
 import { keepRecent, testSessionDocuments } from '../../test/storage.js'
 import { JsonJournal, JsonJournalWriter } from './json-journal.js'
 import { JsonDocuments } from './json-documents.js'
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, utimesSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, readdirSync, readFileSync, realpathSync, utimesSync } from 'node:fs'
 import { gunzipSync } from 'node:zlib'
 import { dirname, join, relative } from 'node:path'
 import { expect, it, vi } from 'vitest'
@@ -20,11 +19,12 @@ import { ExtensionService } from '../../tools/extensions.js'
 import { ProfileService } from '../../profiles/profiles.js'
 import { recoveryStampingSince } from '../recovery.js'
 import { Session } from '../session.js'
+import { tempDir } from '../../test/temp-dir.js'
 
 vi.mock('node:crypto', async (original) => ({ ...await original<typeof import('node:crypto')>(), randomBytes: (size: number) => Buffer.alloc(size, 7), randomUUID: () => '00000000-0000-4000-8000-000000000007' }))
 
 it('preserves main JSON bytes for every document namespace and run-journal compaction', async () => {
-  const state = realpathSync(mkdtempSync(join(tmpdir(), 'talaria-state-golden-')))
+  const state = realpathSync(tempDir('talaria-state-golden-'))
   const sessions = join(state, 'sessions')
   const workspace = join(state, 'workspace')
   mkdirSync(sessions)
@@ -88,5 +88,5 @@ it('preserves main JSON bytes for every document namespace and run-journal compa
     // An archive is recorded by its content, which must repeat the journal byte for byte (gzip bytes vary with zlib).
     expect(files['sessions/_run_journal/session/_archive/stream.jsonl.gz']).toBe(journalBytes)
     expect({ files, journalBytes }).toMatchSnapshot()
-  } finally { vi.useRealTimers(); rmSync(state, { recursive: true, force: true }) }
+  } finally { vi.useRealTimers() }
 })

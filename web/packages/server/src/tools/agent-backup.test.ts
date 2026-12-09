@@ -1,22 +1,18 @@
 /** TAL-2661: the one Agent-home backup job owns a private directory and releases it on every exit. */
-import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { FakeSidecar } from '../sidecar/fake.js'
 import { redactString } from '../redact.js'
 import { AGENT_BACKUP_RETENTION_S, AgentBackupRunning, AgentBackups } from './agent-backup.js'
-
-const roots: string[] = []
+import { tempDir } from '../test/temp-dir.js'
 const backups: AgentBackups[] = []
 afterEach(() => {
   for (const b of backups.splice(0)) b.close()
-  for (const r of roots.splice(0)) rmSync(r, { recursive: true, force: true })
 })
 
 function setup(opts: { now?: () => number } = {}) {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'talaria-agent-backup-')))
-  roots.push(root)
+  const root = realpathSync(tempDir('talaria-agent-backup-'))
   const dir = join(root, 'agent-backups')
   const sidecar = new FakeSidecar()
   const b = new AgentBackups({ dir, sidecar: () => sidecar, log: () => undefined, redact: (text) => redactString(text), ...opts })
@@ -104,8 +100,7 @@ describe('AgentBackups (TAL-2661)', () => {
   })
 
   it('removes whatever a previous server process left behind', () => {
-    const root = realpathSync(mkdtempSync(join(tmpdir(), 'talaria-agent-backup-')))
-    roots.push(root)
+    const root = realpathSync(tempDir('talaria-agent-backup-'))
     const dir = join(root, 'agent-backups')
     mkdirSync(join(dir, 'a'.repeat(32)), { recursive: true })
     writeFileSync(join(dir, 'a'.repeat(32), 'hermes-agent-home.zip'), 'old')

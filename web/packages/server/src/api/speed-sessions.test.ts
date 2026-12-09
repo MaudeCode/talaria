@@ -3,17 +3,11 @@ import { join } from 'node:path'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import type { SidecarResult } from '@maudecode/talaria-web-contracts'
 import { FakeSidecar } from '../sidecar/fake.js'
-import { bootTestServer, type TestServer } from '../test/harness.js'
+import { bootTestServer, type TestServer, post, json, chatResult } from '../test/harness.js'
 import { str } from '../util.js'
 
 type Json = Record<string, unknown>
-const post = (s: TestServer, path: string, body: unknown): Promise<Response> => s.get(path, { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' } })
-const json = async (res: Response): Promise<Json> => (await res.json()) as Json
-const completed = (messages: Json[]): SidecarResult<'chat.start'> => ({
-  status: 'completed', messages, final_response: str(messages.at(-1)?.content), error: null, failed: false, partial: false, compression_exhausted: false, tool_limit_reached: false, max_iterations_summary_request: '',
-  usage: { prompt_tokens: 1, completion_tokens: 1, cache_read_tokens: 0, cache_write_tokens: 0, estimated_cost_usd: 0 }, context: { context_length: 200000 }, model: 'gpt-6-astra', provider: 'openai-codex', compressed: false,
-  agent_session_id: 'x', token_sent: true, pending_steer: '', live_tool_calls: [],
-})
+const completed = (messages: Json[]): SidecarResult<'chat.start'> => chatResult(messages, { final_response: str(messages.at(-1)?.content), model: 'gpt-6-astra', provider: 'openai-codex' })
 // Synthetic resolver answers: the Codex route offers Fast and Ultrafast, Anthropic offers Fast, anything else none.
 const STANDARD = { id: 'standard', service_tier: 'default' } as const
 const TIERS: Record<string, SidecarResult<'models.speed_tiers'>['tiers'][number]> = {

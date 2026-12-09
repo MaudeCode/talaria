@@ -3,8 +3,7 @@
  * against a fake GHCR `fetch`, a fake npm, and synthetic global prefixes and state dirs.
  */
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 // These tests own a synthetic host prefix even when CI itself runs in a container.
@@ -16,6 +15,7 @@ import type { Dict } from '../config/agent-config.js'
 import {
   applyWebUpdate, backupPersistedStores, checkWebUpdate, ghcrExperimental, runGit, UpdateService, updatesCheckView, type BuildRun, type ExperimentalRegistry, type GetJson, type ReleaseIdentity,
 } from './updates.js'
+import { tempDir } from '../test/temp-dir.js'
 
 const PIN = { 'x-talaria': { version: '0.0.1', sourceRevision: 'd'.repeat(40) }, services: { 'hermes-agent': { image: `docker.io/nousresearch/hermes-agent@sha256:${'e'.repeat(64)}` } } }
 const VERSIONS = { appWeb: { fixtureVersion: 1 }, webRelay: { protocolVersion: 2 } }
@@ -28,11 +28,9 @@ const NEW_EXP = 'b'.repeat(40)
 const expVersion = (base: string, source: string): string => `${base}-exp.${source.slice(0, 12)}`
 const STABLE = release('web-v2.0.0', '2.0.0', STABLE_SOURCE)
 const EXPERIMENTAL = release(`web-exp-v${expVersion('2.0.0', NEW_EXP)}`, expVersion('2.0.0', NEW_EXP), NEW_EXP)
-
-const dirs: string[] = []
-const tmp = (): string => { const d = mkdtempSync(join(tmpdir(), 'talaria-exp-updates-')); dirs.push(d); return d }
+const tmp = (): string => tempDir('talaria-exp-updates-')
 const write = (path: string, text: string): void => { mkdirSync(join(path, '..'), { recursive: true }); writeFileSync(path, text) }
-afterEach(() => { vi.unstubAllGlobals(); for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }) })
+afterEach(() => { vi.unstubAllGlobals() })
 
 function writePackage(root: string, version: string, stamp: Dict | null): void {
   write(join(root, 'package.json'), JSON.stringify({ name: '@maudecode/talaria-web', version, bin: { 'talaria-web': 'dist/bin/talaria-web.js', 'talaria-web-mcp': 'dist/bin/talaria-web-mcp.js' } }))

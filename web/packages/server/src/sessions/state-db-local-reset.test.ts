@@ -1,6 +1,5 @@
 import { sessionPath, useJsonStorage } from '../test/storage.js'
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { existsSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
@@ -9,6 +8,7 @@ import { readImportableAgentSessionRowBatches, readImportableAgentSessionRows, s
 import { bootTestServer, openStateDb } from '../test/harness.js'
 import { Session } from './session.js'
 import { FakeSidecar } from '../sidecar/fake.js'
+import { tempDir } from '../test/temp-dir.js'
 
 useJsonStorage()
 
@@ -27,11 +27,11 @@ describe('Agent v0.22.1 receipt-backed local reset', () => {
     }
   }
   beforeEach(() => {
-    dir = mkdtempSync(join(tmpdir(), 'local-reset-')); path = join(dir, 'state.db')
+    dir = tempDir('local-reset-'); path = join(dir, 'state.db')
     db = openStateDb(path)
     load('reset')
   })
-  afterEach(() => { db.close(); rmSync(dir, { recursive: true, force: true }) })
+  afterEach(() => { db.close() })
 
   it.each(['reset', 'empty', 'multiple'] as const)('lists the real candidate %s fixture once at its current target', (stage) => {
     load(stage)
