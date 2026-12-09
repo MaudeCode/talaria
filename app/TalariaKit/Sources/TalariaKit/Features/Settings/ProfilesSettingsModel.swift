@@ -52,7 +52,6 @@ public final class ProfilesSettingsModel {
         return confirmed.active
     }
     public var isSingleProfileMode: Bool { confirmed.singleProfileMode == true }
-    public var canInheritCredentials: Bool { confirmed.inheritCredentialsAvailable == true }
 
     public func canDelete(_ profile: ProfileSummary) -> Bool {
         !isSingleProfileMode && profile.name != nil && profile.isDefault == false

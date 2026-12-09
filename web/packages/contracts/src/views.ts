@@ -1346,7 +1346,7 @@ export const ProfileSchema = z.looseObject({
 })
 export const ProfilesSchema = z.looseObject({
   profiles: z.array(ProfileSchema), active: z.string(), single_profile_mode: z.boolean().optional(),
-  inherit_credentials_available: z.boolean().optional().describe('TAL-2656: this Agent can share the main profile\'s keys and accounts with a new profile, so a create may send `inherit_credentials`; false on an older Agent.'),
+  inherit_credentials_available: z.literal(true).optional().describe('TAL-2967: always true; App 1.27 hides credential sharing without it. TAL-3041 removes it.'),
   summary: z.object({ total: z.number().int(), gateways_running: z.number().int(), active_name: z.string() }).optional().describe('TAL-2143: Settings › Profiles\' figures, counted over profiles whose `visible` is not false, and the active profile\'s display name, else its name.'),
 })
 export type Profiles = z.infer<typeof ProfilesSchema>
@@ -2199,9 +2199,9 @@ export const PluginIdleTaskViewSchema = z.object({ name: z.string(), status: Plu
 export type PluginIdleTaskView = z.infer<typeof PluginIdleTaskViewSchema>
 /**
  * TAL-2664: who runs the profile's plugin idle tasks. `gateway`: its gateway is running and polls them. `none`: no gateway, so
- * Talaria only shows them (nothing here runs a task). `unsupported`: the Agent has no idle tasks (before v0.23.2).
+ * Talaria only shows them (nothing here runs a task).
  */
-export const PluginIdleTaskRunnerSchema = z.enum(['gateway', 'none', 'unsupported'])
+export const PluginIdleTaskRunnerSchema = z.enum(['gateway', 'none'])
 export const PluginSchema = z.looseObject({ key: z.string(), name: z.string().optional(), kind: z.string().optional(), enabled: z.boolean().optional(), description: z.string().optional(), version: z.string().optional(), activation: z.string().optional(), is_active_provider: z.boolean().optional(), hooks: z.array(Json).optional(),
   /** TAL-2132: the key's first path segment (`image_gen` for `image_gen/fal`), `""` when it has none. */
   category: z.string().optional(),

@@ -101,7 +101,6 @@ final class ContractFixtureDecodeTests: XCTestCase {
         row("execution-modes", "existing", as: SessionResponse.self),
         row("fallback-check", "mixed.view", as: FallbackCheckResponse.self),
         row("fallback-check", "none.view", as: FallbackCheckResponse.self),
-        row("fallback-check", "unavailable.view", as: FallbackCheckResponse.self),
         frame("focus-path", "tool_a.data", event: "tool"),
         frame("focus-path", "tool_b.data", event: "tool"),
         frame("focus-path", "shell.data", event: "tool"),

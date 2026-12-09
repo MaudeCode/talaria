@@ -158,11 +158,11 @@ export const COMMANDS_METHODS = {
   'plugins.oauth_status': { params: ProfileHomeParams, result: z.object({ supported: z.boolean(), plugins: z.array(z.object({ key: z.string(), clients: z.array(PluginOAuthClientSchema) })) }) },
   /** TAL-1276: `hermes auth logout <plugin>:<id>`; `removed` is false when no grant was stored. Errors `oauth_unsupported` on older Agents. */
   'plugins.oauth_logout': { params: ProfileHomeParams.extend({ key: z.string().min(1), id: z.string().min(1) }), result: z.object({ key: z.string(), id: z.string(), removed: z.boolean() }) },
-  /** TAL-2664: the profile's plugin idle tasks (persisted, then registered but unseeded); `supported` is false on an Agent before v0.23.2. Runs nothing. */
-  'plugins.idle_tasks': { params: ProfileHomeParams, result: z.object({ supported: z.boolean(), tasks: z.array(PluginIdleTaskStateSchema) }) },
+  /** TAL-2664: the profile's plugin idle tasks (persisted, then registered but unseeded). Runs nothing. */
+  'plugins.idle_tasks': { params: ProfileHomeParams, result: z.object({ tasks: z.array(PluginIdleTaskStateSchema) }) },
   /**
    * TAL-2664: the Agent's `set_paused` on the task its own enumeration finds for `key` and `task`, confirmed by reading the state
-   * back. Errors `idle_tasks_unsupported` (Agent before v0.23.2), `idle_task_not_found` (not seeded in this profile) or
+   * back. Errors `idle_task_not_found` (not seeded in this profile) or
    * `idle_task_not_saved` (the read-back value differs). Runs nothing.
    */
   'plugins.idle_task_set_paused': { params: ProfileHomeParams.extend({ key: z.string().min(1), task: z.string().min(1), paused: z.boolean() }), result: PluginIdleTaskStateSchema },
@@ -253,8 +253,7 @@ export const ProfileRowSchema = z.object({
 })
 export const PROFILES_METHODS = {
   'profiles.import': { params: ProfileHomeParams.extend({ action: z.enum(['discover', 'preview', 'apply', 'result']), agent: AgentImportSourceSchema.optional(), export_text: z.string().min(1).max(AGENT_IMPORT_EXPORT_MAX_CHARS).optional(), receipt: z.string().min(1).max(128).optional() }), result: AgentImportResultSchema },
-  /** TAL-2656: `inherit_credentials` is whether this Agent's `provision_profile` can share the launch profile's keys and accounts with a new profile. */
-  'profiles.list': { params: BaseHomeParams, result: z.object({ profiles: z.array(ProfileRowSchema), inherit_credentials: z.boolean().default(false) }) },
+  'profiles.list': { params: BaseHomeParams, result: z.object({ profiles: z.array(ProfileRowSchema) }) },
   /**
    * TAL-2656: on an Agent with `provision_profile`, one create through it, with `provisioning` naming its post-create
    * warnings (the profile exists) and, with `inherit_credentials`, what it carried over. Null on an older Agent, which

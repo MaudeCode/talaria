@@ -2829,7 +2829,6 @@
 	"settings_fallback_config": "Not set up",
 	"settings_fallback_none": "No fallback models",
 	"settings_fallback_ready": "Ready",
-	"settings_fallback_unavailable": "This Agent can't check fallback models",
 	"settings_group_agent_permissions": "Agent permissions",
 	"settings_group_around_chat": "Around the chat",
 	"settings_group_assistant_voice": "Assistant voice",

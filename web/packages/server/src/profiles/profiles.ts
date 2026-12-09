@@ -99,8 +99,6 @@ export function pendingWrites(home: string): number {
 
 export class ProfileService {
   private cache: { at: number; rows: Dict[] } | null = null
-  /** TAL-2656: the last `profiles.list` said this Agent's `provision_profile` can share keys and accounts with a new profile. */
-  private inheritCredentials = false
 
   constructor(private readonly deps: ProfileDeps, private readonly now: () => number = () => Date.now() / 1000) {
   }
@@ -152,17 +150,11 @@ export class ProfileService {
     else {
       const listed = await this.sidecar().call('profiles.list', { base_home: this.deps.baseHome })
       rows = listed.profiles.map((r) => ({ ...r }))
-      this.inheritCredentials = listed.inherit_credentials
       this.cache = { at: this.now(), rows }
       this.rootAliases = new Set(rows.filter((r) => r.is_default === true && typeof r.name === 'string' && r.name).map((r) => r.name as string))
       this.rootAliasesLoaded = true
     }
     return rows.map((r) => ({ ...withAvatarUrl(r), is_active: str(r.name) === active, pending_writes: pendingWrites(str(r.path)) }))
-  }
-
-  /** TAL-2656: whether a create may share the main profile's keys and accounts, as the last `list` learned it; never in isolated profile mode. */
-  canInheritCredentials(): boolean {
-    return !this.deps.isolatedProfileMode() && this.inheritCredentials
   }
 
   async displayName(profile: string): Promise<string | null> {

@@ -3,7 +3,6 @@ import TalariaKit
 
 struct CreateProfileSheet: View {
     let server: URL
-    let canInheritCredentials: Bool
     /// Called with the server-reported profile on success (nil if the response
     /// omitted it); the picker reconciles with a fresh `/api/profiles` fetch.
     let onCreated: (ProfileSummary?) -> Void
@@ -99,18 +98,14 @@ struct CreateProfileSheet: View {
         Section {
             SettingsToggleRow(title: String(localized: "Clone config from active profile"),
                               systemImage: "doc.on.doc", isOn: $cloneConfig)
-            if canInheritCredentials {
-                SettingsToggleRow(title: String(localized: "Share main profile credentials"),
-                                  systemImage: "key", isOn: $inheritCredentials)
-            }
+            SettingsToggleRow(title: String(localized: "Share main profile credentials"),
+                              systemImage: "key", isOn: $inheritCredentials)
         } header: {
-            if canInheritCredentials {
-                SettingsSectionHeader(title: String(localized: "Profile setup")) {
-                    help = SettingsSectionHelp(
-                        title: String(localized: "Share main profile credentials"),
-                        message: String(localized: "The main profile can supply API keys, account logins, model and voice settings. A model you select here takes precedence.")
-                    )
-                }
+            SettingsSectionHeader(title: String(localized: "Profile setup")) {
+                help = SettingsSectionHelp(
+                    title: String(localized: "Share main profile credentials"),
+                    message: String(localized: "The main profile can supply API keys, account logins, model and voice settings. A model you select here takes precedence.")
+                )
             }
         }
 
@@ -249,7 +244,7 @@ struct CreateProfileSheet: View {
                 modelProvider: provider == "default" ? nil : provider,
                 baseUrl: trimmedBaseURL.isEmpty ? nil : trimmedBaseURL,
                 apiKey: trimmedAPIKey.isEmpty ? nil : trimmedAPIKey,
-                inheritCredentials: canInheritCredentials && inheritCredentials
+                inheritCredentials: inheritCredentials
             )
             if let error = response.error?.trimmingCharacters(in: .whitespacesAndNewlines), !error.isEmpty {
                 errorMessage = error

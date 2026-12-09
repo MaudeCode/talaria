@@ -99,7 +99,6 @@ def test_real_agent_shares_keys_only_when_asked(handshaken, hermes_home: pathlib
     (hermes_home / ".env").write_text("OPENROUTER_API_KEY=sk-or-root-key\nTELEGRAM_BOT_TOKEN=123:root-bot\n", encoding="utf-8")
     (hermes_home / "config.yaml").write_text("model:\n  provider: openrouter\n  default: openai/gpt-5\n", encoding="utf-8")
     home = str(hermes_home)
-    assert handshaken.result("profiles.list", {"base_home": home})["inherit_credentials"] is True
 
     plain = handshaken.result("profiles.create", {"base_home": home, "name": "plain"})
     plain_home = hermes_home / "profiles" / "plain"

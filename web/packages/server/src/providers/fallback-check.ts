@@ -7,7 +7,6 @@ import { providerLabel, type ModelsCatalog } from './catalog.js'
  * resolved, credentialed route; the reason is redacted and bounded here, and an unknown provider keeps its configured id.
  */
 export function fallbackCheckView(result: SidecarResult<'providers.fallback_check'>, catalog: ModelsCatalog | undefined): FallbackCheck {
-  if (!result.available) return { available: false, entries: [] }
   return {
     available: true,
     entries: result.entries.slice(0, FALLBACK_CHECK_MAX_ENTRIES).map((entry, i) => {

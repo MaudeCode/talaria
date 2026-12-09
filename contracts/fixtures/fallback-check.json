@@ -1,7 +1,6 @@
 {
   "mixed": {
     "sidecar": {
-      "available": true,
       "entries": [
         {
           "provider": "openrouter",
@@ -89,21 +88,10 @@
   },
   "none": {
     "sidecar": {
-      "available": true,
       "entries": []
     },
     "view": {
       "available": true,
-      "entries": []
-    }
-  },
-  "unavailable": {
-    "sidecar": {
-      "available": false,
-      "entries": []
-    },
-    "view": {
-      "available": false,
       "entries": []
     }
   }

@@ -86,7 +86,7 @@ def idle_tasks() -> dict:
         if (spec.plugin_id, spec.name) not in seen:
             rows.append(_row(native, {"plugin": spec.plugin_id, "task": spec.name}, seeded=False, masked=masked, interval=spec.interval_hours))
     rows.sort(key=lambda row: (row["plugin"], row["task"]))
-    return {"supported": True, "tasks": rows[:MAX_TASKS]}
+    return {"tasks": rows[:MAX_TASKS]}
 
 
 def set_paused(key: str, task: str, paused) -> dict:

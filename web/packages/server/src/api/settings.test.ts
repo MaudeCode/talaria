@@ -78,7 +78,7 @@ describe('settings, profiles, models, providers, reasoning, onboarding', () => {
   afterAll(() => s.close())
 
   it('publishes the Agent\'s static fallback verdicts in chain order as the shared fixture shows them (TAL-2655)', async () => {
-    const fixture = JSON.parse(readFileSync(join(import.meta.dirname, '../../../../../contracts/fixtures/fallback-check.json'), 'utf8')) as Record<'mixed' | 'none' | 'unavailable', { sidecar: SidecarResult<'providers.fallback_check'>; view: Json }>
+    const fixture = JSON.parse(readFileSync(join(import.meta.dirname, '../../../../../contracts/fixtures/fallback-check.json'), 'utf8')) as Record<'mixed' | 'none', { sidecar: SidecarResult<'providers.fallback_check'>; view: Json }>
     try {
       for (const { sidecar: result, view } of Object.values(fixture)) {
         sidecar.respond('providers.fallback_check', () => result)
@@ -87,7 +87,7 @@ describe('settings, profiles, models, providers, reasoning, onboarding', () => {
       expect(sidecar.calls.filter((c) => c.method === 'providers.fallback_check').at(-1)?.params).toEqual({ profile_home: s.state })
       // The server redacts and bounds the Agent's reason.
       const secret = 'sk-ant-api03-synthetic0123456789abcdefghijkl'
-      sidecar.respond('providers.fallback_check', () => ({ available: true, entries: [{ provider: 'anthropic', model: 'm', configured: true, auth_ready: false, ready: false, error_class: 'auth', error: `Rejected key ${secret} ${'x'.repeat(400)}` }] }))
+      sidecar.respond('providers.fallback_check', () => ({ entries: [{ provider: 'anthropic', model: 'm', configured: true, auth_ready: false, ready: false, error_class: 'auth', error: `Rejected key ${secret} ${'x'.repeat(400)}` }] }))
       const error = ((await json(await s.get('/api/model/fallback'))) as FallbackCheck).entries[0]?.error ?? ''
       expect(error).toMatch(/^Rejected key /)
       expect(error).not.toContain(secret)
@@ -2172,7 +2172,7 @@ describe('settings, profiles, models, providers, reasoning, onboarding', () => {
 
     it('TAL-2656: a create shares keys only when asked and answers what it inherited and bounded, redacted warnings', async () => {
       const fixture = JSON.parse(readFileSync(new URL('../../../../../contracts/fixtures/profile-create.json', import.meta.url), 'utf8')) as { request: Json; sidecar_provisioning: Json; response: Json }
-      sidecar.respond('profiles.list', () => ({ profiles: [row('default', { path: s.state, is_default: true })] as never, inherit_credentials: true }))
+      sidecar.respond('profiles.list', () => ({ profiles: [row('default', { path: s.state, is_default: true })] as never }))
       s.deps.profiles.invalidate()
       expect((await json(await s.get('/api/profiles'))).inherit_credentials_available).toBe(true)
       sidecar.respond('profiles.create', (params) => ({ ...created(params.name), provisioning: fixture.sidecar_provisioning as never }))

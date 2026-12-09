@@ -547,18 +547,16 @@ _POOL_READ_ONLY = contextvars.ContextVar("talaria_pool_read_only", default=False
 _POOL_GUARD_LOCK = threading.Lock()
 
 
-def _read_only_pool_picks() -> bool:
+def _read_only_pool_picks() -> None:
     """TAL-2655: inside ``_POOL_READ_ONLY``, ``CredentialPool.select`` answers the Agent's own ``choose``: the same pick,
     never counted, rotated, refreshed or saved. Every other caller, in this context or another, keeps ``select``.
     The static check resolves through ``select``, which rotates a ``round_robin`` pool and bumps its counts in
-    auth.json. Installed once; False when the Agent has no ``choose`` to answer with."""
+    auth.json. Installed once; every supported Agent has ``choose``."""
     from agent.credential_pool import CredentialPool
 
     with _POOL_GUARD_LOCK:
         if getattr(CredentialPool.select, "talaria_read_only", False):
-            return True
-        if not callable(getattr(CredentialPool, "choose", None)):
-            return False
+            return
         select = CredentialPool.select
 
         def guarded(self, *args, **kwargs):
@@ -566,26 +564,23 @@ def _read_only_pool_picks() -> bool:
 
         guarded.talaria_read_only = True
         CredentialPool.select = guarded
-        return True
 
 
 def fallback_check() -> dict:
     """TAL-2655: the profile's effective fallback chain (``fallback_providers``, then legacy ``fallback_model``) through
     the Agent's static ``hermes fallback check``, in chain order. ``run_checks`` holds plugin installs and sends no
-    request; ``_read_only_pool_picks`` keeps it off the pool's counters. A pool without ``choose`` is
-    ``available: false``, never a guess. Runs under the call's ``scoped_home``."""
+    request; ``_read_only_pool_picks`` keeps it off the pool's counters. Runs under the call's ``scoped_home``."""
     from hermes_cli.config import load_config_readonly
     from hermes_cli.fallback_check import run_checks
     from hermes_cli.fallback_config import get_fallback_chain
 
-    if not _read_only_pool_picks():
-        return {"available": False, "entries": []}
+    _read_only_pool_picks()
     token = _POOL_READ_ONLY.set(True)
     try:
         results = run_checks(get_fallback_chain(load_config_readonly() or {}), live=False)
     finally:
         _POOL_READ_ONLY.reset(token)
-    return {"available": True, "entries": [
+    return {"entries": [
         {"provider": r.provider, "model": r.model, "configured": bool(r.configured), "auth_ready": bool(r.auth_ready), "ready": bool(r.ready),
          "error_class": str(r.error_class or ""), "error": str(r.error or "")} for r in results]}
 

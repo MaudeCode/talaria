@@ -161,7 +161,7 @@ export function ProfilesPage({ name }: { name?: string | undefined } = {}) {
           )
         })}
       </RowList>
-      {creating && <CreateProfileDialog existing={list.map((p) => p.name)} canInherit={profiles.data?.inherit_credentials_available === true} onClose={() => setCreating(false)} onSubmit={(body) => { setCreating(false); create.mutate(body) }} />}
+      {creating && <CreateProfileDialog existing={list.map((p) => p.name)} onClose={() => setCreating(false)} onSubmit={(body) => { setCreating(false); create.mutate(body) }} />}
       {confirmDelete}
       {editDialog}
     </HubPage>
@@ -275,7 +275,7 @@ function EditProfileDialog({ profile, onClose, onSubmit }: { profile: Profile; o
  * Closes on Create: the profile shows at once while the server creates it. The dialog unmounts on close, so the
  * API key leaves component state with it; only the request body carries it.
  */
-function CreateProfileDialog({ existing, canInherit, onClose, onSubmit }: { existing: string[]; canInherit: boolean; onClose: () => void; onSubmit: (body: NewProfile) => void }) {
+function CreateProfileDialog({ existing, onClose, onSubmit }: { existing: string[]; onClose: () => void; onSubmit: (body: NewProfile) => void }) {
   const models = useModelsQuery()
   const [name, setName] = useState('')
   const [cloneFrom, setCloneFrom] = useState('')
@@ -291,7 +291,7 @@ function CreateProfileDialog({ existing, canInherit, onClose, onSubmit }: { exis
       body: {
         name: name.trim(), clone_from: cloneFrom || undefined, clone_config: !!cloneFrom,
         default_model: model || undefined, model_provider: entry?.provider_id || undefined,
-        api_key: apiKey || undefined, base_url: baseUrl || undefined, ...(canInherit && inherit ? { inherit_credentials: true } : {}),
+        api_key: apiKey || undefined, base_url: baseUrl || undefined, ...(inherit ? { inherit_credentials: true } : {}),
       },
       modelLabel: entry?.label,
     })
@@ -306,7 +306,7 @@ function CreateProfileDialog({ existing, canInherit, onClose, onSubmit }: { exis
             {existing.map((n) => <option key={n} value={n}>{n}</option>)}
           </Select>
         </FieldRow>
-        {canInherit && <FieldRow label={m.profile_inherit_credentials_label()} htmlFor="profileInherit" inline><Switch id="profileInherit" checked={inherit} onCheckedChange={setInherit} /></FieldRow>}
+        <FieldRow label={m.profile_inherit_credentials_label()} htmlFor="profileInherit" inline><Switch id="profileInherit" checked={inherit} onCheckedChange={setInherit} /></FieldRow>
         <FieldRow label={m.profile_default_model_label()} htmlFor="profileModel">
           <Select id="profileModel" value={model} onValueChange={setModel} className="w-full">
             <option value="">{m.profile_no_default_model()}</option>
