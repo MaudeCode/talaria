@@ -1,4 +1,5 @@
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import type { ComponentProps } from 'react'
+import { afterEach, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { AssistantMessageRow, BackgroundUpdateRow, NoticeRow, UserMessageRow } from './MessageRow'
 import { Transcript } from './Transcript'
@@ -14,11 +15,27 @@ afterEach(cleanup)
 // The client entry preloads the renderer before any history arrives; a transcript holds its rows until then (TAL-2410).
 beforeAll(() => preloadMarkdownRenderer())
 
+/** One session's messages from the shared `web-session.json` contract fixture. */
+const sessionFixture = (name: string): Message[] => (JSON.parse(readFileSync(resolve(import.meta.dirname, '../../../../../../contracts/fixtures/web-session.json'), 'utf8')) as Record<string, { messages: Message[] }>)[name]!.messages
+
+/** Renders `messages` as a settled transcript, stubbing the `scrollTo` jsdom lacks until the test ends. */
+function renderTranscript(messages: Message[], actions: ComponentProps<typeof Transcript>['actions'] = {}) {
+  const original = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollTo')
+  Object.defineProperty(HTMLElement.prototype, 'scrollTo', { configurable: true, value: vi.fn() })
+  onTestFinished(() => {
+    if (original) Object.defineProperty(HTMLElement.prototype, 'scrollTo', original)
+    else Reflect.deleteProperty(HTMLElement.prototype, 'scrollTo')
+  })
+  return render(<Transcript rows={projectMessages(messages)} live={null} assistantName="Assistant" mode="compact_worklog" renderUserMarkdown={false} autoFollow={false} sessionId="s" actions={actions} tts={false} truncated={false} loadedFrom={0} onLoadOlder={() => undefined} loadingOlder={false} emptyState={null} showJumpButtons={false} virtualizeLongTranscripts={false} />)
+}
+
+/** Each rendered row as `role:key`, in document order. */
+const rowOrder = (container: HTMLElement) => [...container.querySelectorAll('[data-message-key]')].map((el) => `${el.getAttribute('data-role') ?? ''}:${el.getAttribute('data-message-key') ?? ''}`)
+
 describe('server-issued activity rows', () => {
   it('renders future kinds and peer senders through the shared branded line without leaking model instructions', () => {
-    Object.defineProperty(HTMLElement.prototype, 'scrollTo', { configurable: true, value: vi.fn() })
     const { messages } = JSON.parse(readFileSync(resolve(import.meta.dirname, '../../../../../../contracts/fixtures/talaria-activities.json'), 'utf8')) as { messages: Message[] }
-    const view = render(<Transcript rows={projectMessages(messages)} live={null} assistantName="Assistant" mode="compact_worklog" renderUserMarkdown={false} autoFollow={false} sessionId="s" actions={{}} tts={false} truncated={false} loadedFrom={0} onLoadOlder={() => undefined} loadingOlder={false} emptyState={null} showJumpButtons={false} virtualizeLongTranscripts={false} />)
+    const view = renderTranscript(messages)
     expect(view.container.querySelectorAll('[data-role="activity"]')).toHaveLength(3)
     expect(view.container.querySelector('[data-role="user"]')).toBeNull()
     expect(screen.getByRole('link', { name: 'Decision review submitted · Example review' })).toHaveAttribute('href', expect.stringContaining('/decisions/dr_01234567'))
@@ -156,7 +173,7 @@ describe('reply turn summary (TAL-2339)', () => {
 })
 
 describe('background updates (TAL-460)', () => {
-  const fixture = (): Message[] => (JSON.parse(readFileSync(resolve(import.meta.dirname, '../../../../../../contracts/fixtures/web-session.json'), 'utf8')) as { background_update_session: { messages: Message[] } }).background_update_session.messages
+  const fixture = () => sessionFixture('background_update_session')
 
   it('shows a wakeup as one completion line per result, and the full notification when expanded', () => {
     const writeText = vi.fn().mockResolvedValue(undefined)
@@ -177,9 +194,8 @@ describe('background updates (TAL-460)', () => {
 
   it('puts each reply under its lines, shows nothing of a silent reply, and leaves a user turn as written', () => {
     const messages = fixture()
-    Object.defineProperty(HTMLElement.prototype, 'scrollTo', { configurable: true, value: vi.fn() })
-    const view = render(<Transcript rows={projectMessages(messages)} live={null} assistantName="Assistant" mode="compact_worklog" renderUserMarkdown={false} autoFollow={false} sessionId="s" actions={{}} tts={false} truncated={false} loadedFrom={0} onLoadOlder={() => undefined} loadingOlder={false} emptyState={null} showJumpButtons={false} virtualizeLongTranscripts={false} />)
-    const order = [...view.container.querySelectorAll('[data-message-key]')].map((el) => `${el.getAttribute('data-role') ?? ''}:${el.getAttribute('data-message-key') ?? ''}`)
+    const view = renderTranscript(messages)
+    const order = rowOrder(view.container)
     const key = (id: string) => String(messages.findIndex((m) => m.message_id === id))
     const keyOf = (id: string) => projectMessages(messages).find((r) => r.message.message_id === id)?.key ?? key(id)
     expect(order).toEqual([
@@ -216,17 +232,13 @@ describe('background updates (TAL-460)', () => {
 })
 
 describe('compaction markers (TAL-305)', () => {
-  const fixture = (): Message[] => (JSON.parse(readFileSync(resolve(import.meta.dirname, '../../../../../../contracts/fixtures/web-session.json'), 'utf8')) as { marker_session: { messages: Message[] } }).marker_session.messages
-  const transcript = (messages: Message[]) => {
-    Object.defineProperty(HTMLElement.prototype, 'scrollTo', { configurable: true, value: vi.fn() })
-    return render(<Transcript rows={projectMessages(messages)} live={null} assistantName="Assistant" mode="compact_worklog" renderUserMarkdown={false} autoFollow={false} sessionId="s" actions={{}} tts={false} truncated={false} loadedFrom={0} onLoadOlder={() => undefined} loadingOlder={false} emptyState={null} showJumpButtons={false} virtualizeLongTranscripts={false} />)
-  }
+  const fixture = () => sessionFixture('marker_session')
 
   it('shows each server-marked row as a collapsed card, never a user bubble, and prose about compaction as prose', () => {
     const messages = fixture()
-    const view = transcript(messages)
+    const view = renderTranscript(messages)
     const keyOf = (id: string) => projectMessages(messages).find((r) => r.message.message_id === id)!.key
-    const order = [...view.container.querySelectorAll('[data-message-key]')].map((el) => `${el.getAttribute('data-role') ?? ''}:${el.getAttribute('data-message-key') ?? ''}`)
+    const order = rowOrder(view.container)
     expect(order).toEqual([
       `user:${keyOf('marker-prompt')}`, `assistant:${keyOf('marker-reply')}`,
       `marker:${keyOf('marker-compaction')}`, `marker:${keyOf('marker-task-list')}`,
@@ -260,11 +272,10 @@ describe('compaction markers (TAL-305)', () => {
 
 describe('refused asks (TAL-2057)', () => {
   it('shows the ask the safety filter refused greyed under the server\'s notice, with no action and no reply', () => {
-    Object.defineProperty(HTMLElement.prototype, 'scrollTo', { configurable: true, value: vi.fn() })
-    const example = (JSON.parse(readFileSync(resolve(import.meta.dirname, '../../../../../../contracts/fixtures/web-session.json'), 'utf8')) as { content_refused_session: { messages: Message[] } }).content_refused_session.messages
-    const view = render(<Transcript rows={projectMessages(example)} live={null} assistantName="Assistant" mode="compact_worklog" renderUserMarkdown={false} autoFollow={false} sessionId="s" actions={{ onEdit: vi.fn(), onRegenerate: vi.fn(), onBranch: vi.fn() }} tts={false} truncated={false} loadedFrom={0} onLoadOlder={() => undefined} loadingOlder={false} emptyState={null} showJumpButtons={false} virtualizeLongTranscripts={false} />)
+    const example = sessionFixture('content_refused_session')
+    const view = renderTranscript(example, { onEdit: vi.fn(), onRegenerate: vi.fn(), onBranch: vi.fn() })
     const keyOf = (id: string) => projectMessages(example).find((r) => r.message.message_id === id)?.key ?? `missing:${id}`
-    const order = [...view.container.querySelectorAll('[data-message-key]')].map((el) => `${el.getAttribute('data-role') ?? ''}:${el.getAttribute('data-message-key') ?? ''}`)
+    const order = rowOrder(view.container)
     expect(order).toEqual([`user:${keyOf('refused-prompt')}`, `assistant:${keyOf('refused-reply')}`, `marker:${keyOf('refused-ask')}`])
     const refused = view.container.querySelector<HTMLElement>(`[data-message-key="${keyOf('refused-ask')}"]`)!
     const ask = example.find((m) => m.message_id === 'refused-ask')!
@@ -276,11 +287,10 @@ describe('refused asks (TAL-2057)', () => {
 
 describe('scheduled task runs (TAL-2638)', () => {
   it('opens with the job\'s own prompt and skills, not the Agent\'s cron instructions, and copies the stored prompt', async () => {
-    Object.defineProperty(HTMLElement.prototype, 'scrollTo', { configurable: true, value: vi.fn() })
     const writeText = vi.fn().mockResolvedValue(undefined)
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
-    const example = (JSON.parse(readFileSync(resolve(import.meta.dirname, '../../../../../../contracts/fixtures/web-session.json'), 'utf8')) as { scheduled_task_session: { messages: Message[] } }).scheduled_task_session.messages
-    const view = render(<Transcript rows={projectMessages(example)} live={null} assistantName="Assistant" mode="compact_worklog" renderUserMarkdown={false} autoFollow={false} sessionId="s" actions={{ onEdit: vi.fn(), onRegenerate: vi.fn(), onBranch: vi.fn() }} tts={false} truncated={false} loadedFrom={0} onLoadOlder={() => undefined} loadingOlder={false} emptyState={null} showJumpButtons={false} virtualizeLongTranscripts={false} />)
+    const example = sessionFixture('scheduled_task_session')
+    const view = renderTranscript(example, { onEdit: vi.fn(), onRegenerate: vi.fn(), onBranch: vi.fn() })
     const task = view.container.querySelector<HTMLElement>('[data-role="marker"]')!
     expect(task).toHaveTextContent(/^Scheduled task with daily-brief and inbox-triage/)
     expect(within(task).getByRole('note')).toHaveAccessibleName('Scheduled task with daily-brief and inbox-triage')
@@ -301,14 +311,13 @@ describe('Agent notices (TAL-815)', () => {
     expect(screen.queryByRole('button')).toBeNull()
   })
 
-  const fixture = (): Message[] => (JSON.parse(readFileSync(resolve(import.meta.dirname, '../../../../../../contracts/fixtures/web-session.json'), 'utf8')) as { notice_session: { messages: Message[] } }).notice_session.messages
+  const fixture = () => sessionFixture('notice_session')
 
   it('shows a failed turn\'s boundary as a notice after the turn it closes, and nothing the server hides', () => {
-    Object.defineProperty(HTMLElement.prototype, 'scrollTo', { configurable: true, value: vi.fn() })
     const messages = fixture()
-    const view = render(<Transcript rows={projectMessages(messages)} live={null} assistantName="Assistant" mode="compact_worklog" renderUserMarkdown={false} autoFollow={false} sessionId="s" actions={{}} tts={false} truncated={false} loadedFrom={0} onLoadOlder={() => undefined} loadingOlder={false} emptyState={null} showJumpButtons={false} virtualizeLongTranscripts={false} />)
+    const view = renderTranscript(messages)
     const keyOf = (id: string) => projectMessages(messages).find((r) => r.message.message_id === id)?.key ?? `missing:${id}`
-    const order = [...view.container.querySelectorAll('[data-message-key]')].map((el) => `${el.getAttribute('data-role') ?? ''}:${el.getAttribute('data-message-key') ?? ''}`)
+    const order = rowOrder(view.container)
     expect(order).toEqual([`user:${keyOf('notice-prompt')}`, `assistant:${keyOf('notice-call')}`, `notice:${keyOf('notice-failed-turn')}`, `user:${keyOf('notice-deploy')}`, `user:${keyOf('notice-retry')}`])
     expect(screen.getByRole('note')).toHaveTextContent(messages.find((m) => m.message_id === 'notice-failed-turn')?.content as string)
     expect(view.container).not.toHaveTextContent('[System:')
@@ -325,12 +334,11 @@ describe('Agent notices (TAL-815)', () => {
 })
 
 describe('webhook and cron deliveries (TAL-816)', () => {
-  const fixture = (): Message[] => (JSON.parse(readFileSync(resolve(import.meta.dirname, '../../../../../../contracts/fixtures/web-session.json'), 'utf8')) as { delivery_session: { messages: Message[] } }).delivery_session.messages
+  const fixture = () => sessionFixture('delivery_session')
 
   it('shows each mirrored delivery as a notice in its place, and only the user\'s own rows as their messages', async () => {
-    Object.defineProperty(HTMLElement.prototype, 'scrollTo', { configurable: true, value: vi.fn() })
     const messages = fixture()
-    const view = render(<Transcript rows={projectMessages(messages)} live={null} assistantName="Assistant" mode="compact_worklog" renderUserMarkdown={false} autoFollow={false} sessionId="s" actions={{}} tts={false} truncated={false} loadedFrom={0} onLoadOlder={() => undefined} loadingOlder={false} emptyState={null} showJumpButtons={false} virtualizeLongTranscripts={false} />)
+    const view = renderTranscript(messages)
     const roles = [...view.container.querySelectorAll('[data-message-key]')].map((el) => el.getAttribute('data-role'))
     expect(roles).toEqual(['user', 'assistant', 'delivery', 'delivery', 'user', 'assistant'])
     const [webhook, cron] = screen.getAllByRole('note')
@@ -345,12 +353,12 @@ describe('webhook and cron deliveries (TAL-816)', () => {
 })
 
 describe('server media references (TAL-186)', () => {
-  const fixture = JSON.parse(readFileSync(resolve(import.meta.dirname, '../../../../../../contracts/fixtures/web-session.json'), 'utf8')) as { media_session: { messages: Message[] } }
+  const messages = sessionFixture('media_session')
 
   it('renders the shared media example as one document: images inline where they were, other media as tiles, code literal', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined)
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
-    const rows = groupAssistantTurns(projectMessages(fixture.media_session.messages))
+    const rows = groupAssistantTurns(projectMessages(messages))
     const row = rows.find((r) => r.message.role === 'assistant')!
     const view = render(<AssistantMessageRow row={row} name="Assistant" mode="compact_worklog" actions={{}} tts={false} isLast />)
     const answer = view.container.querySelector('[data-final-answer="1"]')!
