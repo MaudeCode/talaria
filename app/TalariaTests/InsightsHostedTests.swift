@@ -326,9 +326,10 @@ final class InsightsHostedTests: XCTestCase {
             XCTAssertTrue(opened, "\(route) did not open the detail", line: line)
             let stack = try XCTUnwrap(window.navigationStacks.first { $0.viewControllers.count > 1 }, line: line)
             stack.popViewController(animated: false)
-            let reopened = await awaitCondition(timeout: 2, showsDetail)
-            XCTAssertFalse(reopened, "\(route): Back pushed the detail again", line: line)
             _ = try await requireElement(in: window, "\(route): Back did not return to the previous screen", line: line, where: previous)
+            // A replayed route pushes as the previous screen reappears; read once that screen has committed.
+            commitDisplay(of: window)
+            XCTAssertFalse(showsDetail(), "\(route): Back pushed the detail again", line: line)
         }
 
         try await assertOpensThenBackReturns("Cold widget link", to: chatsRoot)

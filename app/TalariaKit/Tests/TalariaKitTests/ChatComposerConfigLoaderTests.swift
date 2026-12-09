@@ -202,12 +202,14 @@ final class ChatComposerConfigLoaderTests: APIClientTestCase {
         let trips = HeldRoundTrips()
         let client = deferredClient(trips.hold)
 
+        let finished = LockedTestValue(false)
         let load = Task {
-            await ChatComposerConfigLoader(client: client).loadConfiguration(from: ChatComposerConfigState(currentProfile: "work"))
+            defer { finished.value = true }
+            return await ChatComposerConfigLoader(client: client).loadConfiguration(from: ChatComposerConfigState(currentProfile: "work"))
         }
         var roundTrips: [[String]] = []
         while true {
-            let trip = await trips.nextRoundTrip(timeout: .seconds(1))
+            let trip = await trips.nextRoundTrip(isDone: { finished.value })
             guard !trip.isEmpty, roundTrips.count < 10 else { break }
             roundTrips.append(trip.map(\.path).sorted())
             for request in trip {

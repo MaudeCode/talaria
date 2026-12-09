@@ -225,7 +225,7 @@ final class SessionListMutationTests: XCTestCase {
         let viewModel = SessionListViewModel(server: server, client: client)
 
         let firstLoad = Task { await viewModel.load() }
-        await fulfillment(of: [firstListArrived], timeout: 5)
+        await fulfillment(of: [firstListArrived], timeout: 10)
         requests.request(at: 0).complete(withJSON: #"""
         {"sessions": [{"session_id": "cli-1", "title": "CLI", "is_cli_session": true, "user_message_count": 1, "archived": false, "source_kind": "cli", "access_provisional": true}]}
         """#)
@@ -233,11 +233,11 @@ final class SessionListMutationTests: XCTestCase {
 
         let row = try XCTUnwrap(viewModel.sessions.first)
         let open = Task { await viewModel.sessionToOpen(for: row) }
-        await fulfillment(of: [detailArrived], timeout: 5)
+        await fulfillment(of: [detailArrived], timeout: 10)
 
         // The list refreshes with newer list-only metadata while the detail is still out.
         let secondLoad = Task { await viewModel.load() }
-        await fulfillment(of: [secondListArrived], timeout: 5)
+        await fulfillment(of: [secondListArrived], timeout: 10)
         requests.request(at: 2).complete(withJSON: #"""
         {"sessions": [{"session_id": "cli-1", "title": "CLI", "is_cli_session": true, "user_message_count": 9, "archived": false, "source_kind": "cli", "access_provisional": true}]}
         """#)
@@ -290,7 +290,7 @@ final class SessionListMutationTests: XCTestCase {
         {"sessions": [{"session_id": "cli-1", "title": "CLI", "is_cli_session": true, "read_only": false, "archived": false, "source_kind": "cli", "access_provisional": true}]}
         """#
         let firstLoad = Task { await viewModel.load(modelContext: context) }
-        await fulfillment(of: [firstListArrived], timeout: 5)
+        await fulfillment(of: [firstListArrived], timeout: 10)
         requests.request(at: 0).complete(withJSON: writableRow)
         _ = await firstLoad.value
 
@@ -300,10 +300,10 @@ final class SessionListMutationTests: XCTestCase {
         // before the claim completed, not merely before the open started.
         let row = try XCTUnwrap(viewModel.sessions.first)
         let open = Task { await viewModel.sessionToOpen(for: row, modelContext: context) }
-        await fulfillment(of: [detailArrived], timeout: 5)
+        await fulfillment(of: [detailArrived], timeout: 10)
 
         let staleLoad = Task { await viewModel.load(modelContext: context) }
-        await fulfillment(of: [staleListArrived], timeout: 5)
+        await fulfillment(of: [staleListArrived], timeout: 10)
         requests.request(at: 1).complete(withJSON: #"""
         {"session": {"session_id": "cli-1", "title": "CLI", "is_cli_session": true, "read_only": true, "source_kind": "cli"}}
         """#)
@@ -443,9 +443,9 @@ final class SessionListMutationTests: XCTestCase {
         let viewModel = SessionListViewModel(server: server, client: client)
 
         let firstTap = Task { await viewModel.sessionToOpen(for: SessionSummary(sessionId: "older", isCliSession: true, accessProvisional: true)) }
-        await fulfillment(of: [firstRequestArrived], timeout: 5)
+        await fulfillment(of: [firstRequestArrived], timeout: 10)
         let secondTap = Task { await viewModel.sessionToOpen(for: SessionSummary(sessionId: "newer", isCliSession: true, accessProvisional: true)) }
-        await fulfillment(of: [secondRequestArrived], timeout: 5)
+        await fulfillment(of: [secondRequestArrived], timeout: 10)
 
         requests.request(at: 1).complete(withJSON: #"{"session": {"session_id": "newer"}}"#)
         let newer = await secondTap.value

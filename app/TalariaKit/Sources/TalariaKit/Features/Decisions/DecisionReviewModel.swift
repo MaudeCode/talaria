@@ -61,6 +61,10 @@ public final class DecisionReviewModel {
     /// Saves that did not land as shown (refused, in conflict, or unresolved); a queued Submit stops when one fails.
     @ObservationIgnored private var failedSaves = 0
     private var pendingSubmit = false
+    #if DEBUG
+    /// A submit holding its request until the saves in flight finish, so a test can see where it waits.
+    @ObservationIgnored private(set) var submitWaitsForSaves = false
+    #endif
     private var drafts: [String: Draft] = [:]
     @ObservationIgnored private let client: APIClient
 
@@ -194,7 +198,13 @@ public final class DecisionReviewModel {
         pendingSubmit = true
         lastError = nil
         let failuresBefore = failedSaves
+        #if DEBUG
+        submitWaitsForSaves = true
+        #endif
         while let request = saveRequests.values.first { await request.value }
+        #if DEBUG
+        submitWaitsForSaves = false
+        #endif
         // A save that did not land as shown stops the submit: the agent would act on answers the user never saw.
         guard failedSaves == failuresBefore, unresolvedAnswers.isEmpty, confirmed?.submit.allowed == true else {
             pendingSubmit = false

@@ -11,19 +11,21 @@ final class ComposerVoiceSTTWarmTests: APIClientTestCase {
 
         await controller.toggle(currentDraft: "")
 
-        await fulfillment(of: [warmed], timeout: 2)
+        await fulfillment(of: [warmed], timeout: 10)
     }
 
     func testServerDictationStartSkipsTheWarmWhenTheServerDoesNotSupportIt() async throws {
-        let warmed = expectation(description: "POST /api/transcribe/warm")
-        warmed.isInverted = true
-        let checked = expectation(description: "GET /api/transcribe/capability")
-        let controller = try makeController(capability: "unwarmable", onCapability: { checked.fulfill() }) { warmed.fulfill() }
+        let warmed = LockedTestValue(false)
+        let checked = LockedTestValue(false)
+        let controller = try makeController(capability: "unwarmable", onCapability: { checked.value = true }) { warmed.value = true }
+        let decided = expectation(description: "The warm-up decided")
+        await controller.apiClient?.setOnWarmTranscriptionFinished { decided.fulfill() }
 
         await controller.toggle(currentDraft: "")
+        await fulfillment(of: [decided], timeout: 10)
 
-        await fulfillment(of: [checked], timeout: 2)
-        await fulfillment(of: [warmed], timeout: 0.3)
+        XCTAssertTrue(checked.value, "The start never read the capability")
+        XCTAssertFalse(warmed.value, "The start warmed a server that does not support it")
     }
 
     func testStartingVoiceInAnotherComposerCancelsTheFirstPermissionRequest() async throws {

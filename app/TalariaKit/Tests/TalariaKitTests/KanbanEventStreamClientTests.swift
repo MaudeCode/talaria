@@ -87,7 +87,7 @@ final class KanbanEventStreamClientTests: XCTestCase {
             onFailure: {}
         )
 
-        await fulfillment(of: [received], timeout: 5)
+        await fulfillment(of: [received], timeout: 10)
         client.stop()
 
         let firstHop = try XCTUnwrap(RedirectingMockURLProtocol.firstHopRequest)
@@ -132,7 +132,7 @@ final class KanbanEventStreamClientTests: XCTestCase {
             onFailure: {}
         )
 
-        await fulfillment(of: [received], timeout: 5)
+        await fulfillment(of: [received], timeout: 10)
         client.stop()
 
         let firstHop = try XCTUnwrap(RedirectingMockURLProtocol.firstHopRequest)

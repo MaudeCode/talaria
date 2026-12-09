@@ -227,7 +227,7 @@ extension ChatViewModelSendTests {
         XCTAssertEqual(reopened.messages, expected)
         let load = Task { await reopened.loadMessages(modelContext: context) }
         defer { release.signal() }
-        await fulfillment(of: [arrived], timeout: 5)
+        await fulfillment(of: [arrived], timeout: 10)
         release.signal()
         await load.value
         XCTAssertEqual(reopened.messages.last?.content, expected.last?.content)

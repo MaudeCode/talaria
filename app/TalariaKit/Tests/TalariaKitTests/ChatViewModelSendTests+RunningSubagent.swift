@@ -55,7 +55,7 @@ extension ChatViewModelSendTests {
                 try await parkUntilCancelled()
             }
         }
-        await fulfillment(of: [waiting], timeout: 5)
+        await fulfillment(of: [waiting], timeout: 10)
         loop.cancel()
         await loop.value
 

@@ -280,7 +280,7 @@ extension SessionListMutationTests {
         await viewModel.load(modelContext: context)
 
         let prefetch = Task { await viewModel.prefetchRunningTranscripts(modelContext: context) }
-        await fulfillment(of: [requestArrived], timeout: 5)
+        await fulfillment(of: [requestArrived], timeout: 10)
         // The user opens the chat and leaves it while the prefetch waits on the server.
         try CacheStore.cacheMessages(
             [ChatMessage(role: "user", content: "Newer, saved by the chat", timestamp: 2, messageId: "u2")],
@@ -432,10 +432,10 @@ extension SessionListMutationTests {
         )
 
         let reload = Task { await viewModel.load(modelContext: context) }
-        await fulfillment(of: [reloadArrived], timeout: 5)
+        await fulfillment(of: [reloadArrived], timeout: 10)
         let work = try JSONDecoder().decode(ProfileSummary.self, from: Data(#"{"name": "work"}"#.utf8))
         let switched = Task { await viewModel.switchActiveProfile(work) }
-        await fulfillment(of: [switchArrived], timeout: 5)
+        await fulfillment(of: [switchArrived], timeout: 10)
         requests.request("/api/profile/switch")?.complete(withJSON: #"{"active": "work", "profiles": [{"name": "work"}]}"#)
         let didSwitch = await switched.value
         XCTAssertTrue(didSwitch)

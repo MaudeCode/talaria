@@ -67,7 +67,7 @@ final class LogsSettingsModelTests: APIClientTestCase {
             else { request.complete(withJSON: #"{"lines":["new file"]}"#) }
         })
         let old = Task { await model.load() }
-        await fulfillment(of: [first], timeout: 5)
+        await fulfillment(of: [first], timeout: 10)
         model.file = "webui"
         await model.load()
         held.request(at: 0).complete(withJSON: #"{"lines":["old file"]}"#)

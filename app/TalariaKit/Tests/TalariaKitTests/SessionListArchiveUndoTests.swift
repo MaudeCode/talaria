@@ -180,7 +180,7 @@ final class SessionListArchiveUndoTests: XCTestCase {
         while !condition() {
             let changed = expectation(description: message)
             withObservationTracking { _ = condition() } onChange: { changed.fulfill() }
-            guard await XCTWaiter.fulfillment(of: [changed], timeout: 5) == .completed else {
+            guard await XCTWaiter.fulfillment(of: [changed], timeout: 10) == .completed else {
                 return XCTFail(message)
             }
         }

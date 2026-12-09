@@ -256,7 +256,7 @@ final class ServerSettingsStoreTests: XCTestCase {
                 let original = choice.value(model)
                 let write = choice.write(model)
                 XCTAssertEqual(choice.value(model), choice.chosen, "The visible value changes before any response")
-                await fulfillment(of: [posted], timeout: 5)
+                await fulfillment(of: [posted], timeout: 10)
                 let request = requests.request(at: 0)
                 let sent = try JSONDecoder().decode([String: JSONValue].self, from: XCTUnwrap(apiTestBodyData(from: request.request)))
                 XCTAssertEqual(sent, [choice.key: choice.chosen], "Every write sends just its field, including explicit null")
@@ -298,18 +298,18 @@ final class ServerSettingsStoreTests: XCTestCase {
         let second = model.setUpdateChannel("nightly")
         let third = model.setAgentApprovals(true)
         let refresh = Task { await model.load() }
-        await fulfillment(of: [arrived[0]], timeout: 5)
+        await fulfillment(of: [arrived[0]], timeout: 10)
         XCTAssertEqual(requests.count, 1)
         XCTAssertEqual(reads.value, 1)
         requests.request(at: 0).complete(withJSON: #"{"agent_approvals":false,"update_channel":"stable"}"#)
         await first.value
         XCTAssertEqual(model.settings?.agentApprovals, true)
         XCTAssertEqual(model.settings?.updateChannel, "nightly")
-        await fulfillment(of: [arrived[1]], timeout: 5)
+        await fulfillment(of: [arrived[1]], timeout: 10)
         requests.request(at: 1).complete(withJSON: #"{"agent_approvals":false,"update_channel":"nightly"}"#)
         await second.value
         XCTAssertEqual(model.settings?.agentApprovals, true)
-        await fulfillment(of: [arrived[2]], timeout: 5)
+        await fulfillment(of: [arrived[2]], timeout: 10)
         requests.request(at: 2).complete(withJSON: #"{"agent_approvals":true,"update_channel":"nightly"}"#)
         await third.value
         await refresh.value

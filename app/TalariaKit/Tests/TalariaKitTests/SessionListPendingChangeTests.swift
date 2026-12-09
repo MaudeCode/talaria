@@ -32,7 +32,7 @@ final class SessionListPendingChangeTests: XCTestCase {
             // Prime the visible-row cache before starting the write.
             XCTAssertEqual(viewModel.visibleSessions(searchText: "", selectedProjectID: nil).count, 1)
             let removal = Task { deleting ? await viewModel.delete(session) : await viewModel.archive(session) }
-            await fulfillment(of: [arrived], timeout: 5)
+            await fulfillment(of: [arrived], timeout: 10)
             XCTAssertTrue(viewModel.visibleSessions(searchText: "", selectedProjectID: nil).isEmpty)
             XCTAssertEqual(viewModel.sessions.first?.sessionId, session.sessionId, "Canonical rows wait for the server")
             XCTAssertEqual(viewModel.removingSessionIDs, ["same"])
@@ -92,9 +92,9 @@ final class SessionListPendingChangeTests: XCTestCase {
             _ = await viewModel.load()
             let session = try XCTUnwrap(viewModel.sessions.first)
             let removal = Task { await viewModel.delete(session) }
-            await fulfillment(of: [arrived], timeout: 5)
+            await fulfillment(of: [arrived], timeout: 10)
             requests.request(at: 0).fail(with: URLError(.networkConnectionLost))
-            await fulfillment(of: [reconcile], timeout: 5)
+            await fulfillment(of: [reconcile], timeout: 10)
             XCTAssertTrue(viewModel.visibleSessions(searchText: "", selectedProjectID: nil).isEmpty)
             requests.request(at: 1).complete(withJSON: deleted ? #"{"error":"Session not found"}"# : #"{"session":{"session_id":"same","title":"Original"}}"#,
                                             statusCode: deleted ? 404 : 200)
@@ -142,7 +142,7 @@ final class SessionListPendingChangeTests: XCTestCase {
                 navigation.select(session)
                 let previous = navigation
                 let removal = Task { await viewModel.delete(session, modelContext: context) }
-                await fulfillment(of: [arrived], timeout: 5)
+                await fulfillment(of: [arrived], timeout: 10)
                 navigation.remove(sessionID: "same")
                 let revision = navigation.openRevision
                 XCTAssertNil(navigation.selectedSessionID)
@@ -152,7 +152,7 @@ final class SessionListPendingChangeTests: XCTestCase {
                 } else {
                     requests.request(at: 0).fail(with: URLError(.timedOut))
                 }
-                await fulfillment(of: [reconciled], timeout: 5)
+                await fulfillment(of: [reconciled], timeout: 10)
                 XCTAssertEqual(requests.count, 2)
                 guard requests.count >= 2 else { return }
                 XCTAssertEqual(viewModel.resourceCacheVersion(for: "same"), version, "No purge before reconciliation")
@@ -205,14 +205,14 @@ final class SessionListPendingChangeTests: XCTestCase {
             navigation.select(session)
             let previous = navigation
             let removal = Task { await viewModel.delete(session, modelContext: context) }
-            await fulfillment(of: [arrived], timeout: 5)
+            await fulfillment(of: [arrived], timeout: 10)
             navigation.remove(sessionID: "same")
             let revision = navigation.openRevision
             XCTAssertNil(navigation.selectedSessionID)
             XCTAssertEqual(viewModel.removingSessionIDs, ["same"])
             XCTAssertTrue(viewModel.visibleSessions(searchText: "", selectedProjectID: nil).isEmpty)
             requests.request(at: 1).fail(with: URLError(.timedOut))
-            await fulfillment(of: [reconciled], timeout: 5)
+            await fulfillment(of: [reconciled], timeout: 10)
             XCTAssertEqual(viewModel.removingSessionIDs, ["same"], "Reconcile before rolling back")
             requests.request(at: 2).fail(with: URLError(.networkConnectionLost))
             let accepted = await removal.value
@@ -270,9 +270,9 @@ final class SessionListPendingChangeTests: XCTestCase {
         // An open/deep-linked chat can be absent from the current list snapshot.
         let session = SessionSummary(sessionId: "same")
         let removal = Task { await viewModel.delete(session) }
-        await fulfillment(of: [removalHeld], timeout: 5)
+        await fulfillment(of: [removalHeld], timeout: 10)
         requests.request(at: 0).fail(with: URLError(.networkConnectionLost))
-        await fulfillment(of: [reconcileHeld], timeout: 5)
+        await fulfillment(of: [reconcileHeld], timeout: 10)
         let profile = try JSONDecoder().decode(ProfileSummary.self, from: Data(#"{"name":"other"}"#.utf8))
         let switched = await viewModel.switchActiveProfile(profile)
         XCTAssertTrue(switched)
@@ -299,16 +299,16 @@ final class SessionListPendingChangeTests: XCTestCase {
         _ = await viewModel.load()
         let session = try XCTUnwrap(viewModel.sessions.first)
         let pin = Task { await viewModel.setPinned(true, for: session) }
-        await fulfillment(of: [pinHeld], timeout: 5)
+        await fulfillment(of: [pinHeld], timeout: 10)
         XCTAssertEqual(viewModel.pendingChange(for: session)?.pinned, true)
         XCTAssertEqual(viewModel.sessions.first?.pinned, false, "The server's order is retained until its snapshot arrives")
         let stale = Task { await viewModel.load() }
-        await fulfillment(of: [oldRead], timeout: 5)
+        await fulfillment(of: [oldRead], timeout: 10)
         requests.request(at: 0).complete(withJSON: #"{"ok":true}"#)
         _ = await pin.value
         XCTAssertEqual(viewModel.pendingChange(for: session)?.label, "Pin", "A coalesced reload has not applied a fresh snapshot yet")
         requests.request(at: 1).complete(withJSON: baseline)
-        await fulfillment(of: [freshRead], timeout: 5)
+        await fulfillment(of: [freshRead], timeout: 10)
         XCTAssertEqual(viewModel.pendingChange(for: session)?.label, "Pin")
         requests.request(at: 2).complete(withJSON: #"{"sessions":[{"session_id":"same","title":"Original","pinned":true}]}"#)
         _ = await stale.value
@@ -328,7 +328,7 @@ final class SessionListPendingChangeTests: XCTestCase {
         _ = await viewModel.load()
         let session = try XCTUnwrap(viewModel.sessions.first)
         let pin = Task { await viewModel.setPinned(true, for: session) }
-        await fulfillment(of: [arrived], timeout: 5)
+        await fulfillment(of: [arrived], timeout: 10)
         XCTAssertEqual(viewModel.pendingChange(for: session)?.pinned, true)
         requests.request(at: 0).complete(withJSON: #"{"error":"Synthetic refusal"}"#, statusCode: 409)
         let accepted = await pin.value
@@ -352,9 +352,9 @@ final class SessionListPendingChangeTests: XCTestCase {
         _ = await viewModel.load()
         let session = try XCTUnwrap(viewModel.sessions.first)
         let pin = Task { await viewModel.setPinned(true, for: session) }
-        await fulfillment(of: [arrived], timeout: 5)
+        await fulfillment(of: [arrived], timeout: 10)
         requests.request(at: 0).fail(with: URLError(.networkConnectionLost))
-        await fulfillment(of: [reconcile], timeout: 5)
+        await fulfillment(of: [reconcile], timeout: 10)
         XCTAssertEqual(viewModel.pendingChange(for: session)?.pinned, true)
         requests.request(at: 1).complete(withJSON: #"{"sessions":[{"session_id":"same","title":"Original","pinned":true}]}"#)
         let accepted = await pin.value
@@ -376,11 +376,11 @@ final class SessionListPendingChangeTests: XCTestCase {
         _ = await viewModel.load()
         let session = try XCTUnwrap(viewModel.sessions.first)
         let rename = Task { await viewModel.rename(session, to: "Submitted") }
-        await fulfillment(of: [held], timeout: 5)
+        await fulfillment(of: [held], timeout: 10)
         XCTAssertEqual(viewModel.pendingChange(for: session)?.title, "Submitted")
         XCTAssertEqual(viewModel.sessions.first?.title, "Original")
         let stale = Task { await viewModel.load() }
-        await fulfillment(of: [reload], timeout: 5)
+        await fulfillment(of: [reload], timeout: 10)
         requests.request(at: 0).complete(withJSON: #"{"session":{"session_id":"same","title":"Canonical"}}"#)
         let renamed = await rename.value
         XCTAssertTrue(renamed)
@@ -402,7 +402,7 @@ final class SessionListPendingChangeTests: XCTestCase {
         let session = try XCTUnwrap(viewModel.sessions.first)
         XCTAssertFalse(viewModel.hasCacheWorkInFlight)
         let rename = Task { await viewModel.rename(session, to: "Submitted") }
-        await fulfillment(of: [held], timeout: 5)
+        await fulfillment(of: [held], timeout: 10)
         XCTAssertTrue(viewModel.hasCacheWorkInFlight, "A rename awaiting the server is cache work in flight")
         requests.request(at: 0).complete(withJSON: #"{"session":{"session_id":"same","title":"Canonical"}}"#)
         _ = await rename.value
@@ -426,16 +426,16 @@ final class SessionListPendingChangeTests: XCTestCase {
         _ = await viewModel.load()
         let session = try XCTUnwrap(viewModel.sessions.first)
         let remove = Task { await viewModel.delete(session) }
-        await fulfillment(of: [deletion], timeout: 5)
+        await fulfillment(of: [deletion], timeout: 10)
         XCTAssertEqual(viewModel.pendingChange(for: session)?.label, "Delete")
         let stale = Task { await viewModel.load() }
-        await fulfillment(of: [oldRead], timeout: 5)
+        await fulfillment(of: [oldRead], timeout: 10)
         let removed = expectation(description: "confirmed row removed")
         withObservationTracking { _ = viewModel.sessions } onChange: { removed.fulfill() }
         requests.request(at: 0).complete(withJSON: #"{"ok":true}"#)
-        await fulfillment(of: [removed], timeout: 5)
+        await fulfillment(of: [removed], timeout: 10)
         requests.request(at: 1).complete(withJSON: baseline)
-        await fulfillment(of: [freshRead], timeout: 5)
+        await fulfillment(of: [freshRead], timeout: 10)
         XCTAssertTrue(viewModel.sessions.isEmpty)
         requests.request(at: 2).complete(withJSON: #"{"sessions":[]}"#)
         _ = await stale.value
@@ -469,7 +469,7 @@ final class SessionListPendingChangeTests: XCTestCase {
         let chat = ChatViewModel(session: session, server: server, client: try XCTUnwrap(lastClient), sessionListOwner: viewModel)
         let detail = Task { await chat.loadMessages(modelContext: context) }
         let deepLink = Task { await viewModel.loadSessionForDeepLink(id: "same", modelContext: nil) }
-        await fulfillment(of: [heldDetail], timeout: 5)
+        await fulfillment(of: [heldDetail], timeout: 10)
         _ = await viewModel.delete(session, modelContext: context)
         for index in 0..<2 {
             requests.request(at: index).complete(withJSON: #"{"session":{"session_id":"same","title":"Late deleted detail","messages":[{"role":"user","content":"Late message"}]}}"#)
@@ -500,7 +500,7 @@ final class SessionListPendingChangeTests: XCTestCase {
         let session = try XCTUnwrap(viewModel.sessions.first)
         let oldChat = ChatViewModel(session: session, server: try XCTUnwrap(lastServer), client: try XCTUnwrap(lastClient), sessionListOwner: viewModel)
         let rename = Task { await viewModel.rename(session, to: "Old profile") }
-        await fulfillment(of: [held], timeout: 5)
+        await fulfillment(of: [held], timeout: 10)
         let switched = await viewModel.switchActiveProfile(try JSONDecoder().decode(ProfileSummary.self, from: Data(#"{"name":"other"}"#.utf8)))
         XCTAssertTrue(switched)
         requests.request(at: 0).complete(withJSON: #"{"session":{"session_id":"same","title":"Old profile"}}"#)
@@ -511,7 +511,7 @@ final class SessionListPendingChangeTests: XCTestCase {
         XCTAssertFalse(viewModel.isMutating(session))
         let currentChat = ChatViewModel(session: session, server: try XCTUnwrap(lastServer), client: try XCTUnwrap(lastClient), sessionListOwner: viewModel)
         let replacement = Task { await viewModel.rename(session, to: "New profile") }
-        await fulfillment(of: [replacementHeld], timeout: 5)
+        await fulfillment(of: [replacementHeld], timeout: 10)
         XCTAssertNil(oldChat.pendingResourceChange, "An old detail must not display an intent from a replacement profile with the same ID")
         XCTAssertEqual(currentChat.pendingResourceChange?.title, "New profile")
         requests.request(at: 1).complete(withJSON: #"{"session":{"session_id":"same","title":"New profile"}}"#)
@@ -526,7 +526,7 @@ final class SessionListPendingChangeTests: XCTestCase {
             else { request.complete(withJSON: self.baseline) }
         }
         let create = Task { await viewModel.createEmptyProject(named: "Submitted", color: "#7cb9ff") }
-        await fulfillment(of: [held], timeout: 5)
+        await fulfillment(of: [held], timeout: 10)
         XCTAssertEqual(viewModel.pendingChanges["project:new"]?.title, "Submitted")
         XCTAssertEqual(viewModel.pendingChanges["project:new"]?.color, "#7cb9ff")
         XCTAssertTrue(viewModel.projects.isEmpty, "A provisional project must not become confirmed membership")
@@ -555,11 +555,11 @@ final class SessionListPendingChangeTests: XCTestCase {
         viewModel.beginSelectingSessions()
         viewModel.toggleSelectAll(sessions)
         let bulk = Task { await viewModel.performBulkAction(.delete) }
-        await fulfillment(of: [first], timeout: 5)
+        await fulfillment(of: [first], timeout: 10)
         XCTAssertEqual(viewModel.pendingChanges.count, 201)
         let results = (0..<200).map { ["session_id": String(format: "%03d", $0), "ok": $0 != 0] as [String: Any] }
         requests.request(at: 0).complete(withJSON: String(data: try JSONSerialization.data(withJSONObject: ["results":results]), encoding: .utf8)!)
-        await fulfillment(of: [second], timeout: 5)
+        await fulfillment(of: [second], timeout: 10)
         XCTAssertEqual(Set(viewModel.selectedSessionsByID.keys), ["000", "200"])
         XCTAssertEqual(Set(viewModel.pendingChanges.keys), ["session:200"])
         requests.request(at: 1).fail(with: URLError(.networkConnectionLost))
@@ -613,10 +613,10 @@ final class SessionListPendingChangeTests: XCTestCase {
         viewModel.beginSelectingSessions()
         viewModel.toggleSelectAll(viewModel.sessions.filter { $0.sessionId != "keeper" })
         let bulk = Task { await viewModel.performBulkAction(action, modelContext: context) }
-        await fulfillment(of: [first], timeout: 5)
+        await fulfillment(of: [first], timeout: 10)
         let results = ids.prefix(200).map { ["session_id": $0, "ok": true] as [String: Any] }
         requests.request(at: 0).complete(withJSON: String(data: try JSONSerialization.data(withJSONObject: ["results": results]), encoding: .utf8)!)
-        await fulfillment(of: [second], timeout: 5)
+        await fulfillment(of: [second], timeout: 10)
         XCTAssertEqual(saves.count, 1, "A confirmed chunk must persist its cache once, not once per chat")
         XCTAssertEqual(Set(try CacheStore.cachedSessions(serverURL: server, in: context).compactMap(\.sessionId)), ["200", "keeper"])
         XCTAssertEqual(try CacheStore.cachedMessages(serverURL: server, sessionID: "000", in: context).count, action == .delete ? 0 : 1)

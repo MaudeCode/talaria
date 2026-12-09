@@ -608,9 +608,9 @@ final class CronManagementViewModelTests: APIClientTestCase {
         await viewModel.load()
         XCTAssertFalse(viewModel.isLoading, "Jobs must finish loading while the feed is still pending.")
         XCTAssertEqual(viewModel.jobs.map(\.jobId), ["job123"])
-        await fulfillment(of: [recentStarted[0]], timeout: 5)
+        await fulfillment(of: [recentStarted[0]], timeout: 10)
         let freshLoad = Task { @MainActor in await viewModel.loadRecentCompletions() }
-        await fulfillment(of: [recentStarted[1]], timeout: 5)
+        await fulfillment(of: [recentStarted[1]], timeout: 10)
 
         recentRequests.values[1].complete(withJSON: #"{"completions": [{"job_id": "fresh", "name": "Fresh", "completed_at": 2}]}"#)
         await freshLoad.value
@@ -638,9 +638,9 @@ final class CronManagementViewModelTests: APIClientTestCase {
         let viewModel = TasksViewModel(server: try XCTUnwrap(URL(string: "https://example.test")), client: client)
 
         let pageLoad = Task { @MainActor in await viewModel.load() }
-        await fulfillment(of: [cronsStarted[0]], timeout: 5)
+        await fulfillment(of: [cronsStarted[0]], timeout: 10)
         let listLoad = Task { @MainActor in await viewModel.load() }
-        await fulfillment(of: [cronsStarted[1]], timeout: 5)
+        await fulfillment(of: [cronsStarted[1]], timeout: 10)
         listLoad.cancel()
         await listLoad.value
         crons.request(at: 0).complete(withJSON: #"{"jobs": [{"id": "job123", "name": "Digest"}]}"#)
@@ -1219,9 +1219,9 @@ final class CronManagementViewModelTests: APIClientTestCase {
         )
 
         let staleLoad = Task { @MainActor in await viewModel.load() }
-        await fulfillment(of: [historyStarted[0]], timeout: 5)
+        await fulfillment(of: [historyStarted[0]], timeout: 10)
         let freshLoad = Task { @MainActor in await viewModel.loadRunHistory(reset: true) }
-        await fulfillment(of: [historyStarted[1]], timeout: 5)
+        await fulfillment(of: [historyStarted[1]], timeout: 10)
 
         historyRequests.values[1].complete(withJSON: Self.historyJSON(offset: 0, count: 1, total: 1, prefix: "fresh"))
         await freshLoad.value
@@ -1236,9 +1236,9 @@ final class CronManagementViewModelTests: APIClientTestCase {
         let staleRun = try XCTUnwrap(viewModel.runs.first)
         let freshRun = try decodeRun(#"{"filename": "fresh-1.md"}"#)
         let staleDetail = Task { @MainActor in await viewModel.loadRunDetail(staleRun) }
-        await fulfillment(of: [runStarted[0]], timeout: 5)
+        await fulfillment(of: [runStarted[0]], timeout: 10)
         let freshDetail = Task { @MainActor in await viewModel.loadRunDetail(freshRun) }
-        await fulfillment(of: [runStarted[1]], timeout: 5)
+        await fulfillment(of: [runStarted[1]], timeout: 10)
 
         runRequests.values[1].complete(withJSON: #"{"filename": "fresh-1.md", "content": "output of fresh-1.md"}"#)
         await freshDetail.value

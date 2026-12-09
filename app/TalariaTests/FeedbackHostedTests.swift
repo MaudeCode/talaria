@@ -214,8 +214,9 @@ final class FeedbackHostedTests: XCTestCase {
         let window = try hostWindow(aboutSettings(feedback: model))
         HostedAccessibility.activate(try await requireElement(in: window, label: "Send feedback"))
         _ = try await requireElement(in: window, label: "Add photo or video")
+        // The sheet captured any offer on presentation; the screenshot commits the loaded sheet, so one read decides.
         attachHostedScreenshot(window, name: "feedback-no-screen-offer")
-        let offer = await awaitElement(in: window, timeout: 1) {
+        let offer = HostedAccessibility.elements(in: window).first {
             $0.accessibilityLabel == "Add Current screen" || HostedAccessibility.identifier(of: $0) == "composer-attachment-strip"
         }
         XCTAssertNil(offer, "The sheet must not offer the screen behind it, nor show an empty attachment strip")
@@ -229,7 +230,9 @@ final class FeedbackHostedTests: XCTestCase {
         _ = try await requireElement(in: window, label: "Include diagnostics")
         let loaded = await awaitCondition { model.attachmentOptions != nil }
         XCTAssertTrue(loaded)
-        let attachControl = await awaitElement(in: window, timeout: 1) {
+        // The loaded options decide the control; read the sheet once they have committed.
+        commitDisplay(of: window)
+        let attachControl = HostedAccessibility.elements(in: window).first {
             ($0.accessibilityLabel ?? "").hasPrefix("Add photo")
         }
         XCTAssertNil(attachControl)

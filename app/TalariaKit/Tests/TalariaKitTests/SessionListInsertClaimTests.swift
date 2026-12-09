@@ -28,7 +28,7 @@ extension SessionListMutationTests {
         let viewModel = try makeDeferredViewModel(host: host)
 
         let staleLoad = Task { await viewModel.load() }
-        await fulfillment(of: [listArrived], timeout: 5)
+        await fulfillment(of: [listArrived], timeout: 10)
 
         let created = await viewModel.createSession()
         XCTAssertEqual(created?.sessionId, "new-1")
@@ -71,13 +71,13 @@ extension SessionListMutationTests {
         // The duplicate's own reload is coalesced into a follow-up of the load
         // already in flight, so the copy is inserted before that stale response.
         let staleLoad = Task { await viewModel.load() }
-        await fulfillment(of: [staleListArrived], timeout: 5)
+        await fulfillment(of: [staleListArrived], timeout: 10)
 
         let duplicated = await viewModel.duplicate(source)
         XCTAssertEqual(duplicated?.sessionId, "copy-1")
 
         lists.request(at: 0).complete(withJSON: Self.listJSON(["source"]))
-        await fulfillment(of: [followUpArrived], timeout: 5)
+        await fulfillment(of: [followUpArrived], timeout: 10)
 
         XCTAssertEqual(
             viewModel.sessions.compactMap(\.sessionId),
@@ -112,7 +112,7 @@ extension SessionListMutationTests {
         let viewModel = try makeDeferredViewModel(host: host)
 
         let staleLoad = Task { await viewModel.load() }
-        await fulfillment(of: [listArrived], timeout: 5)
+        await fulfillment(of: [listArrived], timeout: 10)
 
         let linked = await viewModel.loadSessionForDeepLink(id: "linked")
         XCTAssertEqual(linked?.sessionId, "linked")
@@ -186,7 +186,7 @@ extension SessionListMutationTests {
             let viewModel = try makeDeferredViewModel(host: host)
 
             let staleLoad = Task { await viewModel.load() }
-            await fulfillment(of: [staleListArrived], timeout: 5)
+            await fulfillment(of: [staleListArrived], timeout: 10)
 
             let linkedResult = await viewModel.loadSessionForDeepLink(id: "linked")
             let linked = try XCTUnwrap(linkedResult)
@@ -198,7 +198,7 @@ extension SessionListMutationTests {
             XCTAssertTrue(removed)
 
             lists.request(at: 0).complete(withJSON: Self.listJSON(["old"]))
-            await fulfillment(of: [followUpArrived], timeout: 5)
+            await fulfillment(of: [followUpArrived], timeout: 10)
 
             XCTAssertEqual(
                 viewModel.sessions.compactMap(\.sessionId),

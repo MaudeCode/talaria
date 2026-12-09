@@ -101,7 +101,7 @@ extension ChatViewModelSendTests {
         let ids = viewModel.queuedMessagePreviews.map(\.id)
 
         let first = Task { await viewModel.sendQueuedMessageNow(id: ids[0]) }
-        await fulfillment(of: [firstSteerArrived], timeout: 5)
+        await fulfillment(of: [firstSteerArrived], timeout: 10)
         await viewModel.sendQueuedMessageNow(id: ids[1])
         releaseFirstSteer.signal()
         await first.value

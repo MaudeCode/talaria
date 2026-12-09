@@ -30,6 +30,11 @@ public actor APIClient {
     private let privateSession: URLSession?
     private let decoder: JSONDecoder
     private let encoder: JSONEncoder
+    #if DEBUG
+    /// Runs as each STT warm-up returns, warmed or not, so a test can read the decision once it is made.
+    var onWarmTranscriptionFinished: (@Sendable () -> Void)?
+    func setOnWarmTranscriptionFinished(_ hook: (@Sendable () -> Void)?) { onWarmTranscriptionFinished = hook }
+    #endif
     private let cookieStorage: HTTPCookieStorage?
     let persistCookies: @Sendable () throws -> Void
     /// Forgets which OIDC-bound profile owns this server's local cache and

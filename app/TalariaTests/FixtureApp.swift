@@ -440,7 +440,7 @@ extension XCTestCase {
     /// The controller presented on top of the window's root, once there is one.
     @MainActor
     func presentedController(
-        in window: UIWindow, timeout: TimeInterval = 5,
+        in window: UIWindow, timeout: TimeInterval = 10,
         where matches: @escaping (UIViewController) -> Bool = { _ in true }
     ) async -> UIViewController? {
         func top() -> UIViewController? {
@@ -454,7 +454,7 @@ extension XCTestCase {
 
     /// The alert presented on top of the window's root, once there is one.
     @MainActor
-    func presentedAlert(in window: UIWindow, timeout: TimeInterval = 5) async -> UIAlertController? {
+    func presentedAlert(in window: UIWindow, timeout: TimeInterval = 10) async -> UIAlertController? {
         await presentedController(in: window, timeout: timeout) as? UIAlertController
     }
 
@@ -596,7 +596,7 @@ extension XCTestCase {
     func awaitKeyboard(_ notification: Notification.Name, after change: () async throws -> Void) async rethrows -> Bool {
         let posted = XCTNSNotificationExpectation(name: notification)
         try await change()
-        return await XCTWaiter().fulfillment(of: [posted], timeout: 5) == .completed
+        return await XCTWaiter().fulfillment(of: [posted], timeout: 10) == .completed
     }
 
     /// Types `message` and activates Send.

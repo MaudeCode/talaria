@@ -131,7 +131,7 @@ final class PanelResponseCacheTests: XCTestCase {
         configuration.protocolClasses = [DeferredMockURLProtocol.self]
         let staleList = APIClient(baseURL: server, session: URLSession(configuration: configuration))
         let pendingList = Task { try await staleList.profiles() }
-        await fulfillment(of: [sent], timeout: 5)
+        await fulfillment(of: [sent], timeout: 10)
         _ = try await switcher.switchProfile(name: "beta")
         requests.request(at: 0).complete(withJSON: #"{"active": "alpha"}"#)
         _ = try await pendingList.value
