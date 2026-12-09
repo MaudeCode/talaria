@@ -8,6 +8,8 @@ const registry = readFileSync(resolve(repo, 'app/Talaria/Models/ProviderIconRegi
 /** The body of one Swift collection literal, `private static let <name>: <type> = [ … ]`. */
 const literal = (name: string) => { const declaration = registry.slice(registry.indexOf(`static let ${name}:`)); return declaration.slice(declaration.indexOf('= [')).split(']')[0] ?? '' }
 const strip = (asset: string) => asset.replace(/^ProviderIcon/, '')
+/** App assets shipped as PNGs rendered from the served SVG, because iOS drops its blur filters and coarsens its mask. */
+const RASTER_ON_APP = new Set(['Antigravity'])
 
 describe('provider icons (TAL-1858)', () => {
   it('give every App registry provider id its asset and colour style, served as a byte-identical SVG', () => {
@@ -18,7 +20,9 @@ describe('provider icons (TAL-1858)', () => {
     const served = resolve(repo, 'web/static/brand/providers')
     expect(readdirSync(served).sort()).toEqual([...new Set(assets.values())].map((asset) => `${asset}.svg`).sort())
     for (const asset of new Set(assets.values())) {
-      expect(readFileSync(resolve(served, `${asset}.svg`)), asset).toEqual(readFileSync(resolve(repo, `app/Talaria/Resources/ProviderIcons.xcassets/ProviderIcon${asset}.imageset/icon.svg`)))
+      const imageset = resolve(repo, `app/Talaria/Resources/ProviderIcons.xcassets/ProviderIcon${asset}.imageset`)
+      if (RASTER_ON_APP.has(asset)) expect(readdirSync(imageset).sort(), asset).toEqual(['Contents.json', 'icon@2x.png', 'icon@3x.png'])
+      else expect(readFileSync(resolve(served, `${asset}.svg`)), asset).toEqual(readFileSync(resolve(imageset, 'icon.svg')))
     }
   })
 
