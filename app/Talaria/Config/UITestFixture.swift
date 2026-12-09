@@ -534,6 +534,7 @@ final class UITestFixtureURLProtocol: URLProtocol {
     private static let auxiliarySelections = OSAllocatedUnfairLock(initialState: [String: (model: String?, provider: String?, effort: String?, writesReasoning: Bool)]())
     private static let reasoningDefaults = OSAllocatedUnfairLock(initialState: (effort: "medium", thinking: true))
     nonisolated(unsafe) private static var transcriptReads = 0
+    nonisolated(unsafe) private static var transcriptReloadHoldEnded = false
     nonisolated(unsafe) private static var archivedSessionIDs: Set<String> = []
     nonisolated(unsafe) private static var deletedSessionIDs: Set<String> = []
     nonisolated(unsafe) private static var cancelledMonitorStreamIDs: Set<String> = []
@@ -586,6 +587,7 @@ final class UITestFixtureURLProtocol: URLProtocol {
         cronCompletionReads.withLock { $0.removeAll() }
         targetedQuotaReads.withLock { $0 = [] }
         transcriptReads = 0
+        transcriptReloadHoldEnded = false
         isSignedIn.withLock { $0 = false }
         archivedSessionIDs = []
         deletedSessionIDs = []
@@ -744,8 +746,13 @@ final class UITestFixtureURLProtocol: URLProtocol {
         else { return false }
         return recoveryState.withLock {
             transcriptReads += 1
-            return transcriptReads > 1
+            return transcriptReads > 1 && !transcriptReloadHoldEnded
         }
+    }
+
+    /// Answers every later transcript read at once, for the rest of the hosted test.
+    static func endTranscriptReloadHold() {
+        recoveryState.withLock { transcriptReloadHoldEnded = true }
     }
 
     private static func refusesHeldOwnerReaction(_ url: URL) -> Bool {

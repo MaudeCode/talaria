@@ -1167,7 +1167,7 @@ final class ChatHostedTests: XCTestCase {
         let beforeAnchorY = anchor.accessibilityFrame.minY
         attachHostedScreenshot(reopened, name: "cached-reopen-syncing-bottom")
 
-        fixture.releaseHeldLoads()
+        await releaseHeldRequest(of: fixture, endingTranscriptReloadHold: true)
         let synced = await awaitNoElement(in: reopened) { $0.accessibilityLabel == "Syncing messages with the server" }
         XCTAssertTrue(synced)
         settle(0.5)
@@ -1191,7 +1191,7 @@ final class ChatHostedTests: XCTestCase {
         settle(0.3)
         let scroll = try transcriptScrollView(in: window)
         let withSyncing = scroll.adjustedContentInset.bottom
-        fixture.releaseHeldLoads()
+        await releaseHeldRequest(of: fixture, endingTranscriptReloadHold: true)
         let cleared = await awaitNoElement(in: window) { $0.accessibilityLabel == "Syncing messages with the server" }
         XCTAssertTrue(cleared)
         settle(0.3)

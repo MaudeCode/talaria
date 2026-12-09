@@ -471,10 +471,16 @@ extension XCTestCase {
 
     /// Answers the held request once it has reached the fixture. An optimistic write changes the screen first and
     /// URLSession starts its request after, and a release lands only on loads already held (TAL-2547).
+    /// `endingTranscriptReloadHold` also answers every later transcript read: a screen can start another reload after
+    /// the release (a session stream's reconnect resync, the host app's own chat), and the hold would keep it, and the
+    /// Syncing status it shows, waiting for good (TAL-3065).
     @MainActor
-    func releaseHeldRequest(of fixture: FixtureApp, file: StaticString = #filePath, line: UInt = #line) async {
+    func releaseHeldRequest(
+        of fixture: FixtureApp, endingTranscriptReloadHold: Bool = false, file: StaticString = #filePath, line: UInt = #line
+    ) async {
         let held = await awaitCondition { UITestFixtureHold.shared.pendingCount > 0 }
         XCTAssertTrue(held, "The request never reached the fixture", file: file, line: line)
+        if endingTranscriptReloadHold { UITestFixtureURLProtocol.endTranscriptReloadHold() }
         fixture.releaseHeldLoads()
     }
 
