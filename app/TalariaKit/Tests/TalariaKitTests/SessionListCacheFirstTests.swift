@@ -408,22 +408,18 @@ extension SessionListMutationTests {
     /// A reload sent for the previous profile that fails after a switch belongs to that profile: it neither marks the
     /// new profile's list as saved data nor puts the old rows back.
     func testAReloadFailingAfterAProfileSwitchLeavesTheNewProfileLive() async throws {
-        let host = "tal1195-profile-switch.test"
         let requests = DeferredRequestsByPath()
         let reloadArrived = expectation(description: "reload arrived")
         let switchArrived = expectation(description: "switch arrived")
-        DeferredMockURLProtocol.setOnRequest({ request in
+        let client = deferredClient { request in
             requests.record(request)
             switch request.request.url?.path {
             case "/api/sessions": reloadArrived.fulfill()
             case "/api/profile/switch": switchArrived.fulfill()
             default: XCTFail("Unexpected request: \(request.request.url?.path ?? "nil")")
             }
-        }, forHost: host)
-        defer { DeferredMockURLProtocol.setOnRequest(nil, forHost: host) }
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [DeferredMockURLProtocol.self]
-        let server = try XCTUnwrap(URL(string: "https://\(host)"))
+        }
+        let server = client.baseURL
         let context = try makeContext()
         try CacheStore.cacheSessions(
             [SessionSummary(sessionId: "old-profile", title: "Old profile chat", archived: false)],
@@ -432,7 +428,7 @@ extension SessionListMutationTests {
         )
         let viewModel = SessionListViewModel(
             server: server,
-            client: APIClient(baseURL: server, session: URLSession(configuration: configuration))
+            client: client
         )
 
         let reload = Task { await viewModel.load(modelContext: context) }

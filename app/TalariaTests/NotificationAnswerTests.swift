@@ -244,9 +244,7 @@ final class NotificationAnswerTests: XCTestCase {
         display: LiveActivityApprovalResponder.Display = .init(runs: { [] }, updateRun: { _, _ in }, aggregates: { [] }, updateAggregate: { _, _ in }),
         _ handler: @escaping @Sendable (URLRequest) throws -> (HTTPURLResponse, Data)
     ) throws -> LiveActivityApprovalResponder {
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [MockURLProtocol.self]
-        configuration.httpAdditionalHeaders = [MockURLProtocol.scopeHeader: MockURLProtocol.register(handler)]
+        let configuration = URLSessionConfiguration.mocked(handler)
         let client = APIClient(baseURL: URL(string: ApprovalAnswerFixture.publisher)!, session: URLSession(configuration: configuration))
         let (lockName, lockDefaults) = EphemeralDefaults.make("NotificationAnswerTests")
         addTeardownBlock { UserDefaults().removePersistentDomain(forName: lockName) }
@@ -320,9 +318,7 @@ final class NotificationAnswerTests: XCTestCase {
         let requests = LockedTestValue(0)
         let results = LockedTestValue<[UIBackgroundFetchResult]>([])
 
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [MockURLProtocol.self]
-        configuration.httpAdditionalHeaders = [MockURLProtocol.scopeHeader: MockURLProtocol.register { request in
+        let configuration = URLSessionConfiguration.mocked { request in
             let url = try XCTUnwrap(request.url)
             var sessions: [[String: String]] = [["session_id": "initial-session", "title": "Initial chat"]]
             if url.path == "/api/sessions" {
@@ -336,7 +332,7 @@ final class NotificationAnswerTests: XCTestCase {
                 url: url, statusCode: url.path == "/api/sessions" ? 200 : 404, httpVersion: nil, headerFields: nil
             ))
             return (response, try JSONSerialization.data(withJSONObject: ["sessions": sessions]))
-        }]
+        }
         let session = URLSession(configuration: configuration)
         addTeardownBlock { session.invalidateAndCancel() }
         let list = SessionListViewModel(server: server, client: APIClient(baseURL: server, session: session))
@@ -439,13 +435,11 @@ final class NotificationAnswerTests: XCTestCase {
     private func badgeFixture(
         waitingCount: Int, allowed: Bool = true, setCount: @escaping (Int) -> Void
     ) -> (AppIconBadge, TalariaRelayClient) {
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [MockURLProtocol.self]
-        configuration.httpAdditionalHeaders = [MockURLProtocol.scopeHeader: MockURLProtocol.register { request in
+        let configuration = URLSessionConfiguration.mocked { request in
             XCTAssertEqual(request.url?.path, "/v1/activity-snapshot")
             let response = try XCTUnwrap(HTTPURLResponse(url: try XCTUnwrap(request.url), statusCode: 200, httpVersion: nil, headerFields: nil))
             return (response, Data(#"{"aggregate":null,"waitingCount":\#(waitingCount)}"#.utf8))
-        }]
+        }
         let session = URLSession(configuration: configuration)
         addTeardownBlock { session.invalidateAndCancel() }
         let credentials = TalariaRelayCredentials(

@@ -92,8 +92,7 @@ final class GitWorkspaceViewModelTests: APIClientTestCase {
             requestCount += 1
             if shouldFail {
                 shouldFail = false
-                let response = HTTPURLResponse(url: request.url!, statusCode: 500, httpVersion: nil, headerFields: nil)!
-                return (response, Data(#"{"error": "boom"}"#.utf8))
+                return apiTestJSONResponse(#"{"error": "boom"}"#, statusCode: 500, for: request)
             }
 
             return apiTestJSONResponse(#"{"git": {"is_git": true, "branch": "main", "files": []}}"#, for: request)
@@ -211,8 +210,7 @@ final class GitWorkspaceViewModelTests: APIClientTestCase {
             requestCount += 1
             if shouldFail {
                 shouldFail = false
-                let response = HTTPURLResponse(url: request.url!, statusCode: 500, httpVersion: nil, headerFields: nil)!
-                return (response, Data(#"{"error": "boom"}"#.utf8))
+                return apiTestJSONResponse(#"{"error": "boom"}"#, statusCode: 500, for: request)
             }
 
             return apiTestJSONResponse(#"{"git": {"is_git": true, "branch": "main"}}"#, for: request)
@@ -242,8 +240,7 @@ final class GitWorkspaceViewModelTests: APIClientTestCase {
             }
             if statusShouldFail {
                 statusShouldFail = false
-                let response = HTTPURLResponse(url: request.url!, statusCode: 500, httpVersion: nil, headerFields: nil)!
-                return (response, Data(#"{"error": "boom"}"#.utf8))
+                return apiTestJSONResponse(#"{"error": "boom"}"#, statusCode: 500, for: request)
             }
             return apiTestJSONResponse(#"{"git": {"is_git": true, "branch": "main", "files": []}}"#, for: request)
         }
@@ -299,8 +296,7 @@ final class GitWorkspaceViewModelTests: APIClientTestCase {
             "/api/git/status": .json(#"{"git":{"is_git":true,"branch":"main"}}"#),
             "/api/git/branches": .json(#"{"branches":{"is_git":true,"current":"main"}}"#),
             "/api/git/checkout": .reply { request in
-                let response = HTTPURLResponse(url: request.url!, statusCode: 400, httpVersion: nil, headerFields: nil)!
-                return (response, Data(#"{"error":"Checkout blocked","code":"dirty_worktree"}"#.utf8))
+                return apiTestJSONResponse(#"{"error":"Checkout blocked","code":"dirty_worktree"}"#, statusCode: 400, for: request)
             },
         ], fallback: .json("{}"))
         let client = makeClient(handler: routes.handle)

@@ -10,8 +10,7 @@ extension ChatViewModelSendTests {
     func testManualRetryWaitsForTheExistingSequentialUploadDrain() async throws {
         let held = expectation(description: "second upload held")
         let state = DeferredUploadState()
-        let host = "uploads-\(UUID().uuidString.lowercased()).test"
-        DeferredMockURLProtocol.setOnRequest({ transport in
+        let client = deferredClient { transport in
             let request = transport.request
             XCTAssertEqual(request.url?.path, "/api/upload")
             let index = state.nextUploadIndex()
@@ -23,9 +22,8 @@ extension ChatViewModelSendTests {
             } else {
                 transport.complete(with: apiTestJSONResponse(#"{"path":"/tmp/one.txt"}"#, for: request))
             }
-        }, forHost: host)
-        defer { DeferredMockURLProtocol.setOnRequest(nil, forHost: host) }
-        let viewModel = try makeViewModel(server: try XCTUnwrap(URL(string: "https://\(host)")), protocolClasses: [DeferredMockURLProtocol.self]) { _ in throw URLError(.badURL) }
+        }
+        let viewModel = try makeViewModel(server: client.baseURL, protocolClasses: [DeferredMockURLProtocol.self]) { _ in throw URLError(.badURL) }
         let staged = await viewModel.attachmentCoordinator.stageAttachment(data: Data("one".utf8), filename: "one.txt")
         let first = try XCTUnwrap(staged)
         _ = await viewModel.attachmentCoordinator.stageAttachment(data: Data("two".utf8), filename: "two.txt")

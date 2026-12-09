@@ -61,24 +61,14 @@ extension ChatViewModelSendTests {
         let requests = DeferredRequests()
         let host = "tal1080-first.test"
         let startArrived = expectation(description: "first start held")
+        let routes = TestRoutes([
+            "/api/workspaces": .json(#"{"workspaces":[{"path":"/tmp/workspace"},{"path":"/tmp/saved"}]}"#),
+            "/api/profiles": .json(#"{"profiles":[],"active":"original-profile"}"#),
+            "/api/session/update": .json(#"{"session":{"session_id":"session-abc","workspace":"/tmp/saved"}}"#),
+            "/api/upload": .json(#"{"filename":"intent.txt","path":"/tmp/intent.txt","size":4,"mime":"text/plain","is_image":false}"#),
+        ], defaults: .composer)
         DeferredMockURLProtocol.setOnRequest({ request in
-            switch request.request.url?.path {
-            case "/api/workspaces":
-                request.complete(withJSON: #"{"workspaces":[{"path":"/tmp/workspace"},{"path":"/tmp/saved"}]}"#)
-                return
-            case "/api/profiles": request.complete(withJSON: #"{"profiles":[],"active":"original-profile"}"#); return
-            case "/api/models": request.complete(withJSON: #"{"groups":[]}"#); return
-            case "/api/reasoning": request.complete(withJSON: #"{"reasoning_effort":"medium"}"#); return
-            case "/api/commands": request.complete(withJSON: #"{"commands":[]}"#); return
-            case "/api/session/update":
-                request.complete(withJSON: #"{"session":{"session_id":"session-abc","workspace":"/tmp/saved"}}"#)
-                return
-            default: break
-            }
-            if request.request.url?.path == "/api/upload" {
-                request.complete(withJSON: #"{"filename":"intent.txt","path":"/tmp/intent.txt","size":4,"mime":"text/plain","is_image":false}"#)
-                return
-            }
+            if routes.answer(request) { return }
             _ = requests.append(request)
             startArrived.fulfill()
         }, forHost: host)
@@ -366,7 +356,7 @@ extension ChatViewModelSendTests {
         let routes: TestRoutes = [
             "/api/session": .json(#"{"session": {"session_id": "session-abc", "confirms_deep_truncate": true, "messages": [{"role": "user", "content": "Look at this", "timestamp": 1, "message_id": "u-0"}]}}"#),
             "/api/session/truncate": .reply { request in
-                return (HTTPURLResponse(url: try XCTUnwrap(request.url), statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!, fixture)
+                return apiTestJSONResponse(fixture, for: request)
             },
             "/api/file/raw": .json(#"{"error": "not found"}"#, status: 404),
             "/api/chat/start": .reply { request in

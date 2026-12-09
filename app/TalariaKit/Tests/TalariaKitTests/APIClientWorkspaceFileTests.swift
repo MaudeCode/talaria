@@ -359,23 +359,19 @@ final class APIClientWorkspaceFileTests: APIClientTestCase {
 
     @MainActor
     func testFileBrowserLatestDirectoryRequestWins() async throws {
-        let host = "files-\(UUID().uuidString).test"
         let held = DeferredRequests()
         let firstRequestStarted = expectation(description: "First directory request held")
-        DeferredMockURLProtocol.setOnRequest({ request in
+        let client = deferredClient { request in
             if held.append(request) == 1 {
                 firstRequestStarted.fulfill()
             } else {
                 request.complete(withJSON: #"{"entries":[],"path":"leetcode-editor"}"#)
             }
-        }, forHost: host)
-        addTeardownBlock { DeferredMockURLProtocol.setOnRequest(nil, forHost: host) }
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [DeferredMockURLProtocol.self]
+        }
         let viewModel = try FileBrowserViewModel(
             session: makeFilePreviewSession(),
-            server: XCTUnwrap(URL(string: "https://\(host)")),
-            apiClient: APIClient(baseURL: XCTUnwrap(URL(string: "https://\(host)")), session: URLSession(configuration: configuration))
+            server: client.baseURL,
+            apiClient: client
         )
 
         let firstLoad = Task { await viewModel.load(path: "cat") }

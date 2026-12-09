@@ -287,8 +287,7 @@ extension ChatViewModelSendTests {
         await first.loadMessages(modelContext: context)
         let reopened = try makeViewModel { request in
             if request.url?.path == "/api/session" {
-                let response = HTTPURLResponse(url: request.url!, statusCode: 400, httpVersion: nil, headerFields: nil)!
-                return (response, Data(#"{"error":"Synthetic rejected load"}"#.utf8))
+                return apiTestJSONResponse(#"{"error":"Synthetic rejected load"}"#, statusCode: 400, for: request)
             }
             return apiTestJSONResponse(#"{"session_id":"session-abc","stream_id":"stream-after-rejection"}"#, for: request)
         }

@@ -9,8 +9,9 @@ extension ChatViewModelSendTests {
         var taskReads = 0
         var notFound = 0
         var dismissed: [String] = []
-        /// Every request path, in order: background work reads only the routes the server ships.
-        var paths: [String] = []
+        /// The fake server, whose request log shows background work reads only the routes the server ships.
+        var routes: TestRoutes?
+        var paths: [String] { routes?.paths ?? [] }
         /// The tasks route answers 404, as for a session the server does not serve.
         var tasksRouteMissing = false
     }
@@ -34,13 +35,12 @@ extension ChatViewModelSendTests {
                 return apiTestJSONResponse(#"{"ok":true,"task":{"task_id":"task-1","kind":"background_command","status":"completed","title":"audit tests","pinned":false,"dismissible":false}}"#, for: request)
             },
         ], fallback: .json("{}"))
+        log.routes = routes
         return try makeViewModel(
             sessionSummary: try makeSession(),
-            pollingIntervals: ChatPollingIntervals(approvalNanoseconds: 1_000_000_000, clarificationNanoseconds: 1_000_000_000, backgroundNanoseconds: 1_000_000)
-        ) { request in
-            log.paths.append(request.url?.path ?? "")
-            return try routes.handle(request)
-        }
+            pollingIntervals: ChatPollingIntervals(approvalNanoseconds: 1_000_000_000, clarificationNanoseconds: 1_000_000_000, backgroundNanoseconds: 1_000_000),
+            handler: routes.handle
+        )
     }
 
     func testAFinishedBackgroundTaskIsNeverADeviceLocalAssistantMessage() async throws {

@@ -10,7 +10,7 @@ final class APIClientSessionMutationTests: APIClientTestCase {
             XCTAssertEqual(request.httpMethod, "POST")
             XCTAssertEqual(request.url?.path, "/api/session/update")
             XCTAssertEqual(try apiTestJSONBody(from: request) as NSDictionary, requestBody as NSDictionary)
-            return (HTTPURLResponse(url: request.url!, statusCode: 409, httpVersion: nil, headerFields: nil)!, refusal)
+            return apiTestJSONResponse(refusal, statusCode: 409, for: request)
         }
         do {
             _ = try await client.updateSession(id: try XCTUnwrap(requestBody["session_id"]), workspace: nil,

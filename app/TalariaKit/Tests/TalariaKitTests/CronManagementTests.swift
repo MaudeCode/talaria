@@ -585,10 +585,9 @@ final class CronManagementViewModelTests: APIClientTestCase {
 
     @MainActor
     func testTasksViewModelReloadFencesStaleCompletions() async throws {
-        let host = "tal167-fence.test"
         let recentRequests = LockedValues<DeferredMockURLProtocol>()
         let recentStarted = [expectation(description: "recent 1"), expectation(description: "recent 2")]
-        DeferredMockURLProtocol.setOnRequest({ request in
+        let client = deferredClient { request in
             switch request.request.url?.path {
             case "/api/crons":
                 request.complete(withJSON: #"{"jobs": [{"id": "job123", "name": "Digest"}]}"#)
@@ -601,13 +600,9 @@ final class CronManagementViewModelTests: APIClientTestCase {
             default:
                 XCTFail("Unexpected request: \(request.request.url?.path ?? "nil")")
             }
-        }, forHost: host)
-        defer { DeferredMockURLProtocol.setOnRequest(nil, forHost: host) }
-
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [DeferredMockURLProtocol.self]
-        let server = try XCTUnwrap(URL(string: "https://\(host)"))
-        let viewModel = TasksViewModel(server: server, client: APIClient(baseURL: server, session: URLSession(configuration: configuration)))
+        }
+        let server = client.baseURL
+        let viewModel = TasksViewModel(server: server, client: client)
 
         let staleFeed = Task { @MainActor in await viewModel.loadRecentCompletions() }
         await viewModel.load()

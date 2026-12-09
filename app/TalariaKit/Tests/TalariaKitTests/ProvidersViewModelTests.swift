@@ -1044,8 +1044,7 @@ final class ProvidersViewModelTests: APIClientTestCase {
         let client = makeClient { request in
             XCTAssertEqual(request.url?.path, "/api/providers")
             if fails {
-                let response = HTTPURLResponse(url: request.url!, statusCode: 500, httpVersion: nil, headerFields: nil)!
-                return (response, Data(#"{"error":"Fixture read failure"}"#.utf8))
+                return apiTestJSONResponse(#"{"error":"Fixture read failure"}"#, statusCode: 500, for: request)
             }
             return apiTestJSONResponse(#"{"providers":[{"id":"fixture-provider","name":"Fixture Provider"}]}"#, for: request)
         }

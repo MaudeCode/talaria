@@ -5,10 +5,8 @@ import XCTest
 /// Streaming reveal tests (TAL-1410): each coalesced tick shows every buffered
 /// complete word, a trailing fragment waits one tick, and completion paths flush instantly.
 final class ChatViewModelStreamingPaceTests: XCTestCase {
-    override func tearDown() {
-        MockURLProtocol.requestHandler = nil
-        super.tearDown()
-    }
+    /// This test's replies; `stubSession` replaces them mid-test.
+    private let replies = LockedTestValue<MockURLProtocol.Handler?>(nil)
 
     /// TAL-1410: a received burst of complete words shows whole on the first coalesced tick.
     @MainActor
@@ -289,9 +287,7 @@ final class ChatViewModelStreamingPaceTests: XCTestCase {
     ) throws -> ChatViewModel {
         stubSession(messages: sessionMessages)
 
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [MockURLProtocol.self]
-        let urlSession = URLSession(configuration: configuration)
+        let urlSession = URLSession(configuration: .mocked(replies))
         let server = try XCTUnwrap(URL(string: "https://example.test"))
         let client = APIClient(baseURL: server, session: urlSession)
 
@@ -320,19 +316,9 @@ final class ChatViewModelStreamingPaceTests: XCTestCase {
     /// Serves `messages` (a JSON array) as the session transcript.
     private func stubSession(messages: String) {
         let routes = TestRoutes([
-            "/api/chat/start": .reply { request in
-                return apiTestJSONResponse(
-                    #"{"session_id": "session-abc", "stream_id": "stream-123"}"#,
-                    for: request
-                )
-            },
-        ], fallback: .reply { request in
-                return apiTestJSONResponse(
-                    #"{"session": {"session_id": "session-abc", "title": "Pacing", "messages": \#(messages)}}"#,
-                    for: request
-                )
-        })
-        MockURLProtocol.requestHandler = routes.handle
+            "/api/chat/start": .json(#"{"session_id": "session-abc", "stream_id": "stream-123"}"#),
+        ], fallback: .json(#"{"session": {"session_id": "session-abc", "title": "Pacing", "messages": \#(messages)}}"#))
+        replies.value = routes.handle
     }
 
     /// A question and a long answer the server sends whole or folded to an excerpt.

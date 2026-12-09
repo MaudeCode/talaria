@@ -192,6 +192,15 @@ extension URLSessionConfiguration {
         configuration.httpAdditionalHeaders = [MockURLProtocol.scopeHeader: MockURLProtocol.register(handler)]
         return configuration
     }
+
+    /// As `mocked(_:)`, answered by whatever handler `replies` holds when each request arrives, so a test can change
+    /// its replies mid-test without a static. An empty `replies` fails the request.
+    static func mocked(_ replies: LockedTestValue<MockURLProtocol.Handler?>) -> URLSessionConfiguration {
+        mocked { request in
+            guard let reply = replies.value else { throw URLError(.badServerResponse) }
+            return try reply(request)
+        }
+    }
 }
 
 /// URLProtocol whose responses are completed manually so concurrent requests
@@ -455,6 +464,11 @@ func apiTestJSONResponse(
     )!
 
     return (response, Data(json.utf8))
+}
+
+/// As `apiTestJSONResponse(_:statusCode:for:)`, for a JSON body the test already holds as data.
+func apiTestJSONResponse(_ json: Data, statusCode: Int = 200, for request: URLRequest) -> (HTTPURLResponse, Data) {
+    (apiTestJSONResponse("", statusCode: statusCode, for: request).0, json)
 }
 
 /// A test's fake server as a table of replies by path (TAL-3015), passed to any client builder as `handler: routes.handle`.
@@ -739,7 +753,7 @@ final class AskFixture {
         stream = Stream(frames: frames)
         let recorded = recorded
         let activeProfile = LockedTestValue("default")
-        let scope = MockURLProtocol.register { request in
+        let configuration = URLSessionConfiguration.mocked { request in
             let path = request.url?.path ?? ""
             let json = apiTestBodyData(from: request).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
             recorded.value.append((path, json.compactMapValues { $0 as? String }))
@@ -762,9 +776,6 @@ final class AskFixture {
                 return apiTestJSONResponse(#"{"error":"not found"}"#, statusCode: 404, for: request)
             }
         }
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [MockURLProtocol.self]
-        configuration.httpAdditionalHeaders = [MockURLProtocol.scopeHeader: scope]
         client = APIClient(baseURL: URL(string: "https://ask.example.test")!, session: URLSession(configuration: configuration))
     }
 

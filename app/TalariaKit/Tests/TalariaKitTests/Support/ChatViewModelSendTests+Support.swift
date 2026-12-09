@@ -273,10 +273,8 @@ final class SpyChatLiveActivityManager: AgentLiveActivityManaging {
 
     private(set) var aggregateArms: [AggregateArm] = []
     private(set) var starts: [Start] = []
-    var startedAts: [Date] { starts.map(\.startedAt) }
     private(set) var updates: [AgentLiveActivityEvent] = []
     private(set) var markStaleCount = 0
-    var didMarkStale: Bool { markStaleCount > 0 }
     private(set) var ends: [End] = []
     private(set) var orphanedEnds: [(streamID: String, status: AgentRunActivityStatus)] = []
 

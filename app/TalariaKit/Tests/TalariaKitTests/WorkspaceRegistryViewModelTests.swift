@@ -27,10 +27,7 @@ final class WorkspaceRegistryViewModelTests: APIClientTestCase {
     @MainActor
     func testLoadFailureSurfacesError() async throws {
         let client = makeClient { request in
-            let response = HTTPURLResponse(
-                url: request.url!, statusCode: 500, httpVersion: nil, headerFields: nil
-            )!
-            return (response, Data("{}".utf8))
+            return apiTestJSONResponse("{}", statusCode: 500, for: request)
         }
         let model = WorkspaceRegistryViewModel(client: client)
 
@@ -210,10 +207,7 @@ final class WorkspaceRegistryViewModelTests: APIClientTestCase {
                 return apiTestJSONResponse(Self.twoWorkspacesJSON, for: request)
             },
             "/api/workspaces/reorder": .reply { request in
-                let response = HTTPURLResponse(
-                    url: request.url!, statusCode: 500, httpVersion: nil, headerFields: nil
-                )!
-                return (response, Data("{}".utf8))
+                return apiTestJSONResponse("{}", statusCode: 500, for: request)
             },
         ]
         let client = makeClient(handler: routes.handle)

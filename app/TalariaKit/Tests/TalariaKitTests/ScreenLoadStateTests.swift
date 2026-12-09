@@ -12,8 +12,7 @@ final class ScreenLoadStateTests: APIClientTestCase {
     private static let server = URL(string: "https://example.test")!
 
     private func failing(_ request: URLRequest) -> (HTTPURLResponse, Data) {
-        let response = HTTPURLResponse(url: request.url!, statusCode: 500, httpVersion: nil, headerFields: nil)!
-        return (response, Data(#"{"error":"Fixture read failure"}"#.utf8))
+        return apiTestJSONResponse(#"{"error":"Fixture read failure"}"#, statusCode: 500, for: request)
     }
 
     private func session() throws -> SessionSummary {

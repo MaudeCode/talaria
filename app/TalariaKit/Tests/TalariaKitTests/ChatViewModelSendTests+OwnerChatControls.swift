@@ -317,7 +317,7 @@ extension ChatViewModelSendTests {
         let stopped = try Self.ownerAttachmentJSON("served")
         let viewModel = try ownerViewModel(log, session: { Self.ownerSessionObject(attachment: log.sessionReads <= 1 ? normal : stopped) }) { path, request in
             guard path == "/api/chat/owner-action" else { return nil }
-            return (HTTPURLResponse(url: request.url!, statusCode: 409, httpVersion: nil, headerFields: nil)!, Data(#"{"error":"stale revision"}"#.utf8))
+            return apiTestJSONResponse(#"{"error":"stale revision"}"#, statusCode: 409, for: request)
         }
         await viewModel.loadMessages()
         let changed = await viewModel.selectWorkspacePath("/picked/workspace")

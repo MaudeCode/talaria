@@ -511,13 +511,13 @@
         "app/TalariaKit/Tests/"
       ],
       "patterns": [
-        "\\bstatic var \\w*(?:[hH]andler|onRequest)\\b"
+        "\\bstatic var \\w+"
       ],
       "nearby": {
-        "lines": 4,
+        "lines": 30,
         "pattern": "\\bclass \\w+: URLProtocol\\b"
       },
-      "message": "test-audit leak: register a URL protocol stub's handler for the session the test builds (URLSessionConfiguration.mocked, deferredClient), never in a static that every test in the process shares (docs/testing.md)"
+      "message": "test-audit leak: keep a URL protocol stub's handler and reply state for the session the test builds (URLSessionConfiguration.mocked, deferredClient), never in a static var that every test in the process shares (docs/testing.md)"
     },
     "clock-advance-unwaited": {
       "paths": [

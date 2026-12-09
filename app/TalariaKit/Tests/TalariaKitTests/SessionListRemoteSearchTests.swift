@@ -134,8 +134,7 @@ extension SessionListMutationTests {
     func testRemoteSessionSearchIgnoresStaleResultsWhenQueryChanges() async throws {
         let oldSearchStarted = expectation(description: "old search started")
         let heldOldSearch = LockedTestValue<DeferredMockURLProtocol?>(nil)
-        let host = "stale-search-\(UUID().uuidString).test"
-        DeferredMockURLProtocol.setOnRequest({ request in
+        let client = deferredClient { request in
             let components = request.request.url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false) }
             let searchQuery = components?.queryItems?.first { $0.name == "q" }?.value
             switch (components?.path, searchQuery) {
@@ -160,14 +159,11 @@ extension SessionListMutationTests {
                 XCTFail("Unexpected request: \(request.request.url?.absoluteString ?? "nil")")
                 request.fail(with: URLError(.badURL))
             }
-        }, forHost: host)
-        addTeardownBlock { DeferredMockURLProtocol.setOnRequest(nil, forHost: host) }
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [DeferredMockURLProtocol.self]
-        let server = try XCTUnwrap(URL(string: "https://\(host)"))
+        }
+        let server = client.baseURL
         let viewModel = SessionListViewModel(
             server: server,
-            client: APIClient(baseURL: server, session: URLSession(configuration: configuration)),
+            client: client,
             responseCache: makeResponseCache(server: server)
         )
 

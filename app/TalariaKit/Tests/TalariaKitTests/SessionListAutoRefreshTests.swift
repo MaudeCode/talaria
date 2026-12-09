@@ -107,9 +107,7 @@ final class SessionListAutoRefreshTests: XCTestCase {
                 return apiTestJSONResponse(#"{"active":true}"#, for: request)
             },
         ], fallback: .failure(URLError(.badURL)))
-        MockURLProtocol.requestHandler = routes.handle
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [MockURLProtocol.self]
+        let configuration = URLSessionConfiguration.mocked(routes.handle)
         let server = try XCTUnwrap(URL(string: "https://example.test"))
         let viewModel = SessionListViewModel(
             server: server, client: APIClient(baseURL: server, session: URLSession(configuration: configuration))
@@ -175,9 +173,7 @@ final class SessionListAutoRefreshTests: XCTestCase {
                 return apiTestJSONResponse(#"{"active":true}"#, for: request)
             },
         ], fallback: .failure(URLError(.badURL)))
-        MockURLProtocol.requestHandler = routes.handle
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [MockURLProtocol.self]
+        let configuration = URLSessionConfiguration.mocked(routes.handle)
         let server = try XCTUnwrap(URL(string: "https://example.test"))
         let viewModel = SessionListViewModel(
             server: server, client: APIClient(baseURL: server, session: URLSession(configuration: configuration))

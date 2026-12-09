@@ -29,15 +29,8 @@ final class LiveActivityTests: XCTestCase {
     /// so no reply reaches another test (TAL-3015).
     private let replies = LockedTestValue<MockURLProtocol.Handler?>(nil)
 
-    private func liveActivityConfiguration() -> URLSessionConfiguration {
-        .mocked { [replies] request in
-            guard let reply = replies.value else { throw URLError(.badServerResponse) }
-            return try reply(request)
-        }
-    }
-
     func testCompletionInboxRetainsOfflineResultsAndAcknowledgesOnlyObservedIDs() async throws {
-        let configuration = liveActivityConfiguration()
+        let configuration = URLSessionConfiguration.mocked(replies)
         let session = URLSession(configuration: configuration)
         let defaults = UserDefaults.ephemeral("completion-inbox")
         defer { session.invalidateAndCancel() }
@@ -64,7 +57,7 @@ final class LiveActivityTests: XCTestCase {
                 status = 200
                 body = payload
             }
-            return (HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!, Data(body.utf8))
+            return apiTestJSONResponse(body, statusCode: status, for: request)
         }
         let store = TalariaCompletionStore(defaults: defaults, session: session, credentials: { credentials })
         await store.refresh()
@@ -116,7 +109,7 @@ final class LiveActivityTests: XCTestCase {
     }
 
     func testOpeningThreadAcknowledgesOnlyItsExistingCompletions() async throws {
-        let configuration = liveActivityConfiguration()
+        let configuration = URLSessionConfiguration.mocked(replies)
         let session = URLSession(configuration: configuration)
         let defaults = UserDefaults.ephemeral("viewed-completion")
         defer { session.invalidateAndCancel() }
@@ -148,7 +141,7 @@ final class LiveActivityTests: XCTestCase {
                     ? Page(completions: [first, future, otherPublisher], cursor: nil)
                     : Page(completions: [other], cursor: "page-2"))
             }
-            return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, data)
+            return apiTestJSONResponse(data, for: request)
         }
         let store = TalariaCompletionStore(defaults: defaults, session: session, credentials: { credentials })
         let acknowledged = await store.acknowledgeViewedSession(
@@ -848,7 +841,7 @@ final class LiveActivityTests: XCTestCase {
     }
 
     func testRelayAppleSignInPairingAndAggregateSnapshotContract() async throws {
-        let configuration = liveActivityConfiguration()
+        let configuration = URLSessionConfiguration.mocked(replies)
         let session = URLSession(configuration: configuration)
         var requests: [URLRequest] = []
         replies.value = { request in
@@ -1959,7 +1952,7 @@ final class LiveActivityTests: XCTestCase {
         showsLiveActivityResponseExcerpts: Bool = false
     ) throws -> ChatViewModel {
         let baseURL = URL(string: "https://example.test")!
-        let configuration = liveActivityConfiguration()
+        let configuration = URLSessionConfiguration.mocked(replies)
         let client = APIClient(baseURL: baseURL, session: URLSession(configuration: configuration))
         return ChatViewModel(
             session: try Self.sessionSummary(id: "session-abc", title: title),
@@ -1986,7 +1979,7 @@ final class LiveActivityTests: XCTestCase {
         let didStart = await viewModel.sendMessage("Run the tests")
 
         XCTAssertTrue(didStart)
-        XCTAssertEqual(manager.startedAts, [Date(timeIntervalSince1970: 1_700_000_000.5)])
+        XCTAssertEqual(manager.starts.map(\.startedAt), [Date(timeIntervalSince1970: 1_700_000_000.5)])
     }
 
     func testSendMessageFallsBackToSendTimeWhenPendingStartedAtIsUnusable() async throws {
@@ -2004,7 +1997,7 @@ final class LiveActivityTests: XCTestCase {
         let after = Date()
         XCTAssertTrue(didStart)
 
-        let startedAt = try XCTUnwrap(manager.startedAts.last)
+        let startedAt = try XCTUnwrap(manager.starts.last?.startedAt)
         XCTAssertGreaterThanOrEqual(startedAt, before)
         XCTAssertLessThanOrEqual(startedAt, after)
     }
@@ -2042,7 +2035,7 @@ final class LiveActivityTests: XCTestCase {
         XCTAssertEqual(viewModel.activeStreamID, "stream-cold")
         await viewModel.reconnectStreamIfNeeded()
 
-        XCTAssertEqual(manager.startedAts, [Date(timeIntervalSince1970: 1_770_000_100)])
+        XCTAssertEqual(manager.starts.map(\.startedAt), [Date(timeIntervalSince1970: 1_770_000_100)])
     }
 
     func testChatViewModelSuppressesLiveActivityResponseExcerptsByDefault() async throws {
@@ -2270,7 +2263,7 @@ final class LiveActivityTests: XCTestCase {
 
         await viewModel.reconnectStreamIfNeeded()
 
-        XCTAssertTrue(manager.didMarkStale)
+        XCTAssertGreaterThan(manager.markStaleCount, 0)
         XCTAssertEqual(manager.ends, [
             SpyChatLiveActivityManager.End(
                 status: .complete,
@@ -2380,7 +2373,7 @@ final class LiveActivityTests: XCTestCase {
             LiveActivityReconciler.applySessionPhase(phase, sessionID: "session-a", streamID: "old-run", manager: manager)
         }
         XCTAssertEqual(manager.updates, [])
-        XCTAssertFalse(manager.didMarkStale)
+        XCTAssertEqual(manager.markStaleCount, 0)
         XCTAssertEqual(manager.ends, [])
 
         LiveActivityReconciler.applySessionPhase("running", sessionID: "session-a", streamID: "new-run", manager: manager)
