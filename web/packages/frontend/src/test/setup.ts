@@ -14,6 +14,10 @@ vi.mock('../api/sse', async (original) => ({
 // screen unless its test stubs one.
 window.matchMedia ??= ((query: string) => ({ matches: false, media: query, onchange: null, addEventListener: () => undefined, removeEventListener: () => undefined, dispatchEvent: () => false })) as unknown as typeof window.matchMedia
 
+// jsdom has no element scrollTo: the transcript calls it to follow the newest row, and Streamdown's streaming code block
+// calls it to follow its last line. A test that asserts on scroll calls spies on this method.
+if (!Reflect.has(HTMLElement.prototype, 'scrollTo')) HTMLElement.prototype.scrollTo = () => undefined
+
 afterEach(() => {
   cleanup()
   // A dismissed toast stays in the module-global store until a real timer removes it; the next test must not read it (TAL-2602).

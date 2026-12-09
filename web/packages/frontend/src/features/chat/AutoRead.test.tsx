@@ -18,7 +18,6 @@ vi.mock(import('../voice/autoReadClaim'), () => ({ claimAutoRead: vi.fn() }))
 const claims = new Set<string>()
 let bootstrap: Bootstrap | null = null
 
-const originalScroll = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollTo')
 beforeEach(() => {
   claims.clear()
   vi.mocked(claimAutoRead).mockImplementation((key) => {
@@ -27,13 +26,10 @@ beforeEach(() => {
     return Promise.resolve(owned)
   })
   bootstrap = { auth: {}, profile: { name: 'default' } } as Bootstrap
-  Object.defineProperty(HTMLElement.prototype, 'scrollTo', { configurable: true, value: vi.fn() })
 })
 afterEach(() => {
   cleanup()
   vi.mocked(speak).mockClear()
-  if (originalScroll) Object.defineProperty(HTMLElement.prototype, 'scrollTo', originalScroll)
-  else Reflect.deleteProperty(HTMLElement.prototype, 'scrollTo')
 })
 
 const question: Message = { role: 'user', id: 1, content: 'Inspect', _turn_id: 'run' }

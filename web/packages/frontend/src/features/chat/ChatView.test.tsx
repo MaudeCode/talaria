@@ -70,7 +70,6 @@ beforeEach(() => {
   search.mockReturnValue({})
   projects.mockReturnValue({})
   resetStreamStoreForTests()
-  Object.defineProperty(HTMLElement.prototype, 'scrollTo', { configurable: true, value: vi.fn() })
 })
 afterEach(() => { resetConnectionsForTests() })
 

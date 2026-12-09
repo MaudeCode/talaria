@@ -140,11 +140,8 @@ describe('svg code blocks (TAL-2678)', () => {
   const drawing = '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8"/></svg>'
   // The lightbox loads its viewer lazily; a warm module keeps that load inside the query's wait.
   beforeAll(() => import('../LightboxViewer'))
-  // Streamdown's plain code block, which held svg fences before, scrolls to the end while streaming.
-  afterEach(() => { Reflect.deleteProperty(HTMLElement.prototype, 'scrollTo') })
 
   it('offers View only once an svg fence settles, and opens its source as an image data URI', async () => {
-    Object.defineProperty(HTMLElement.prototype, 'scrollTo', { configurable: true, value: vi.fn() })
     const text = `${fence(drawing)}\n\n\`\`\`xml\n${drawing}\n\`\`\``
     const { rerender } = render(<Markdown text={text} streaming />)
     await waitFor(() => { expect(screen.getAllByRole('button', { name: 'Copy Code' })).toHaveLength(2) })
@@ -193,10 +190,9 @@ describe('fade text effect (TAL-2148)', () => {
   const text = 'Streamed words arrive\n\n```ts\nconst kept = 1\n```\n'
   const motion = (reduce: boolean) => { vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: reduce, addEventListener: vi.fn(), removeEventListener: vi.fn() }))) }
   const animated = (container: HTMLElement) => container.querySelectorAll('p [data-sd-animate]').length
-  afterEach(() => { vi.unstubAllGlobals(); Reflect.deleteProperty(HTMLElement.prototype, 'scrollTo') })
+  afterEach(() => { vi.unstubAllGlobals() })
 
   it('fades streamed words in when on, never inside a code block, and nothing when off or reduced motion is set', () => {
-    HTMLElement.prototype.scrollTo = vi.fn()
     motion(false)
     const view = render(<Markdown text={text} streaming fade />)
     expect(animated(view.container)).toBeGreaterThan(0)

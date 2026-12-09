@@ -63,7 +63,6 @@ const api = await import('../../api/endpoints')
 beforeEach(() => {
   vi.clearAllMocks()
   resetStreamStoreForTests()
-  Object.defineProperty(HTMLElement.prototype, 'scrollTo', { configurable: true, value: vi.fn() })
   window.matchMedia = vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })) as unknown as typeof window.matchMedia
   globalThis.ResizeObserver = class { observe = vi.fn(); unobserve = vi.fn(); disconnect = vi.fn() }
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)

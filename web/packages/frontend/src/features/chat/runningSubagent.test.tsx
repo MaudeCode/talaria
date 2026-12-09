@@ -36,7 +36,6 @@ beforeEach(() => {
   vi.stubGlobal('IntersectionObserver', observer)
   vi.stubGlobal('ResizeObserver', observer)
   window.matchMedia = vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })) as unknown as typeof window.matchMedia
-  HTMLElement.prototype.scrollTo = vi.fn()
 })
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); localStorage.clear() })
 
