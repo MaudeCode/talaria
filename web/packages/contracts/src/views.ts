@@ -1495,6 +1495,8 @@ export const QuotaWindowSchema = z.looseObject({
   scope: z.enum(['account', 'model']).optional().describe('TAL-2513: `model` for a window that caps only a model family (an Opus or Sonnet weekly limit), else `account`.'),
   pace: QuotaPaceSchema.nullable().describe('Null for a window without a future reset, a usage value, or a 5h/weekly length.'),
   forecast: QuotaForecastSchema.nullable(),
+  short_label: z.enum(['5h', 'week', 'month']).nullable().optional().describe('TAL-2967: the short form a compact surface words in its own language; null when the label has none, so the label shows.'),
+  compact: z.boolean().optional().describe('TAL-2967: one of the first three windows in display order, the set a widget shows.'),
   projection_eligible: z.boolean().optional().describe('TAL-411, `/api/provider/quotas` only: the burn-rate breakpoints apply (enough elapsed time and use, and the projection empties the window before reset).'),
   urgency: QuotaUrgencySchema.optional(),
   display_level: QuotaLevelSchema.optional().describe('TAL-1870, `/api/provider/quotas` only: the level this window\'s meter shows; the source status outranks the window\'s pace urgency.'),
@@ -1521,7 +1523,7 @@ export const QuotaSourceSchema = z.looseObject({
   plan_usage: PlanUsageSchema.nullable().optional(), plan_stale: z.boolean().optional(),
   computed_at: z.string().optional().describe('Original reference time of this source, retained with stale windows.'),
   source_id: z.string(), provider_id: z.string().optional(), provider_label: z.string().optional(), account_label: z.string().optional(), status: z.string().optional(), supported: z.boolean().optional(), message: z.string().nullable().optional(),
-  is_active_provider: z.boolean().optional(), quota: QuotaCreditsSchema.nullable().optional(), windows: z.array(QuotaSourceWindowSchema).optional(), balances: Json.optional(), plan: Json.optional(), details: Json.optional(), unavailable_reason: Json.optional(), retry_after: Json.optional(), fetched_at: Json.optional(),
+  is_active_provider: z.boolean().optional(), quota: QuotaCreditsSchema.nullable().optional(), windows: z.array(QuotaSourceWindowSchema).optional().describe('TAL-2967: display order, shortest first when every window length is known, else the provider order.'), balances: Json.optional(), plan: Json.optional(), details: Json.optional(), unavailable_reason: Json.optional(), retry_after: Json.optional(), fetched_at: Json.optional(),
   pace_window_index: QuotaWindowIndex.describe('The window a pace-coloured widget shows: the weekly one, else the first 5h/session window.'),
   headline_window_index: QuotaWindowIndex.describe('TAL-1870: the window a one-figure row shows: the pace window, else the first; null without windows.'),
   provider_headline: z.boolean().optional().describe('TAL-2135: the source a provider\'s one-figure row shows among its accounts in this read: the one whose headline window has the least remaining, else its first.'),
@@ -1568,7 +1570,7 @@ export type ResetCreditRedemption = z.infer<typeof ResetCreditRedemptionSchema>
 export const QuotaAccountLimitsSchema = z.looseObject({
   plan_usage: PlanUsageSchema.nullable().optional(), plan_stale: z.boolean().optional(),
   available: z.boolean().optional(), stale: z.boolean().optional(), title: z.string().optional(), plan: Json.optional(), unavailable_reason: NullableString.optional(),
-  windows: z.array(QuotaWindowSchema), details: Json.optional(), fetched_at: NullableString.describe('ISO-8601 UTC.'),
+  windows: z.array(QuotaWindowSchema).describe('TAL-2967: display order, as a quotas source.'), details: Json.optional(), fetched_at: NullableString.describe('ISO-8601 UTC.'),
   pace_window_index: QuotaWindowIndex, session_window_index: QuotaWindowIndex, weekly_window_index: QuotaWindowIndex,
 })
 /** Python `get_provider_quota`: one provider's quota status. */

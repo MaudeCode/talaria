@@ -271,6 +271,45 @@ final class ProviderQuotaWidgetTests: XCTestCase {
         XCTAssertEqual(ProviderQuotaForecastSummary(state: legacyState).forecastLabel, "Forecast unavailable")
     }
 
+    /// TAL-2967: the server's order, short label and compact set decide a widget's periods.
+    func testPeriodsFollowTheServerOrderShortLabelAndCompactSet() throws {
+        // app/TalariaTests/<file> -> repository root
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let fixture = try XCTUnwrap(JSONSerialization.jsonObject(
+            with: Data(contentsOf: root.appendingPathComponent("contracts/fixtures/provider-quotas.json"))
+        ) as? [String: Any])
+        func shortLabels(_ edit: (inout [[String: Any]]) -> Void) throws -> [String] {
+            var body = fixture
+            var sources = try XCTUnwrap(body["sources"] as? [[String: Any]])
+            var windows = try XCTUnwrap(sources[0]["windows"] as? [[String: Any]])
+            edit(&windows)
+            sources[0]["windows"] = windows
+            body["sources"] = [sources[0]]
+            let decoder = JSONDecoder()
+            decoder.keyDecodingStrategy = .convertFromSnakeCase
+            let response = try decoder.decode(ProviderQuotasResponse.self, from: JSONSerialization.data(withJSONObject: body))
+            let source = ProviderQuotaWidgetSource(try XCTUnwrap(response.sources.first), scopeID: "qscope_fixture", scopeLabel: "Fixture")
+            let settings = ProviderQuotaEvaluationSettings(percentageMode: .used, colorBasis: .overall, windowSelection: .automatic)
+            return ProviderQuotaPresentation.periods(for: source, settings: settings, at: Date(timeIntervalSince1970: 1_900_000_000)).map(\.shortLabel)
+        }
+
+        XCTAssertEqual(try shortLabels { _ in }, ["5h", "Week", "Month"])
+        // Where the local derivation differs, the server wins: its order, a window outside its compact set, a label with no short form.
+        XCTAssertEqual(try shortLabels { windows in
+            windows.reverse()
+            windows[1]["short_label"] = NSNull()
+            windows[2]["compact"] = false
+        }, ["Month", "Weekly"])
+        // A server without the fields gets the old derivation (TAL-3041 deletes it).
+        XCTAssertEqual(try shortLabels { windows in
+            windows.reverse()
+            for index in windows.indices {
+                windows[index]["short_label"] = nil
+                windows[index]["compact"] = nil
+            }
+        }, ["Month", "Week", "5h"])
+    }
+
     /// TAL-1533: the App renders the server's `is_stale`, `stale_since` and `pace_needs_refresh`.
     func testServerFreshnessFieldsDecideStaleAndPace() throws {
         // app/TalariaTests/<file> -> repository root

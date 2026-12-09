@@ -50,6 +50,8 @@
             "budget_percent": 22.5,
             "depletion_margin_minutes": 300
           },
+          "short_label": "5h",
+          "compact": true,
           "projection_eligible": false,
           "urgency": {
             "remaining": "healthy",
@@ -83,6 +85,8 @@
             "budget_percent": 13.6,
             "depletion_margin_minutes": -1080
           },
+          "short_label": "week",
+          "compact": true,
           "projection_eligible": true,
           "urgency": {
             "remaining": "healthy",
@@ -101,6 +105,8 @@
           "scope": "account",
           "pace": null,
           "forecast": null,
+          "short_label": "month",
+          "compact": true,
           "projection_eligible": false,
           "urgency": {
             "remaining": "healthy",

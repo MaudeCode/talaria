@@ -134161,6 +134161,26 @@
                                       }
                                     ]
                                   },
+                                  "short_label": {
+                                    "anyOf": [
+                                      {
+                                        "enum": [
+                                          "5h",
+                                          "week",
+                                          "month"
+                                        ],
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ],
+                                    "description": "TAL-2967: the short form a compact surface words in its own language; null when the label has none, so the label shows."
+                                  },
+                                  "compact": {
+                                    "type": "boolean",
+                                    "description": "TAL-2967: one of the first three windows in display order, the set a widget shows."
+                                  },
                                   "projection_eligible": {
                                     "type": "boolean",
                                     "description": "TAL-411, `/api/provider/quotas` only: the burn-rate breakpoints apply (enough elapsed time and use, and the projection empties the window before reset)."
@@ -134219,7 +134239,8 @@
                                   "forecast"
                                 ],
                                 "additionalProperties": {}
-                              }
+                              },
+                              "description": "TAL-2967: display order, as a quotas source."
                             },
                             "details": {},
                             "fetched_at": {
@@ -134867,6 +134888,26 @@
                                     }
                                   ]
                                 },
+                                "short_label": {
+                                  "anyOf": [
+                                    {
+                                      "enum": [
+                                        "5h",
+                                        "week",
+                                        "month"
+                                      ],
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ],
+                                  "description": "TAL-2967: the short form a compact surface words in its own language; null when the label has none, so the label shows."
+                                },
+                                "compact": {
+                                  "type": "boolean",
+                                  "description": "TAL-2967: one of the first three windows in display order, the set a widget shows."
+                                },
                                 "projection_eligible": {
                                   "type": "boolean",
                                   "description": "TAL-411, `/api/provider/quotas` only: the burn-rate breakpoints apply (enough elapsed time and use, and the projection empties the window before reset)."
@@ -134930,7 +134971,8 @@
                                 "pace_needs_refresh"
                               ],
                               "additionalProperties": {}
-                            }
+                            },
+                            "description": "TAL-2967: display order, shortest first when every window length is known, else the provider order."
                           },
                           "balances": {},
                           "plan": {},

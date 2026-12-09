@@ -61,8 +61,8 @@ describe('quota window pace', () => {
     expect(swapped).toMatchObject({ pace_window_index: 1, session_window_index: 0, weekly_window_index: 1 })
     // Two "Session" windows of different lengths keep one duration each.
     const both = normalizeQuotaWindows([{ label: 'Session', limit_window_seconds: 86_400, used_percent: 50, reset_at: resetIn(3600) }, { label: 'Session', limit_window_seconds: 18_000, used_percent: 7, reset_at: resetIn(7200) }], NOW)
-    expect(both.windows.map((w) => [w.label, w.window_seconds, w.pace !== null])).toEqual([['24-hour', 86_400, false], ['Session', 18_000, true]])
-    expect(both).toMatchObject({ pace_window_index: 1, session_window_index: 1, weekly_window_index: null })
+    expect(both.windows.map((w) => [w.label, w.window_seconds, w.pace !== null])).toEqual([['Session', 18_000, true], ['24-hour', 86_400, false]])
+    expect(both).toMatchObject({ pace_window_index: 0, session_window_index: 0, weekly_window_index: null })
     // Other lengths name themselves; a provider label that is not a generic Session/Weekly is kept.
     expect(one({ label: 'Weekly', limit_window_seconds: 172_800, used_percent: 1 }).label).toBe('2-day')
     expect(one({ label: 'Session', limit_window_seconds: 5400, used_percent: 1 }).label).toBe('Usage limit')
@@ -93,6 +93,21 @@ describe('quota window pace', () => {
     expect(indexes(['Session', 'Weekly'])).toEqual({ pace_window_index: 1, session_window_index: 0, weekly_window_index: 1 })
     expect(indexes(['Monthly', '5h limit'])).toEqual({ pace_window_index: 1, session_window_index: 1, weekly_window_index: null })
     expect(indexes(['Monthly'])).toEqual({ pace_window_index: null, session_window_index: null, weekly_window_index: null })
+  })
+
+  it('orders windows for display with a short label and marks the three a compact surface shows (TAL-2967)', () => {
+    const { windows, pace_window_index, session_window_index, weekly_window_index } = normalizeQuotaWindows([
+      { label: 'Weekly', window_seconds: 604_800, used_percent: 30 },
+      { label: 'Current session', window_seconds: 86_400, used_percent: 20 },
+      { label: 'Session', window_seconds: 18_000, used_percent: 10 },
+      { label: 'Opus weekly', window_seconds: 604_800, used_percent: 40, scope: 'model' },
+    ], NOW)
+    // Shortest first; the two weekly windows keep the provider's order; a label with no short form ships null.
+    expect(windows.map((w) => [w.label, w.short_label, w.compact])).toEqual([['Session', '5h', true], ['Current session', null, true], ['Weekly', 'week', true], ['Opus weekly', 'week', false]])
+    expect({ pace_window_index, session_window_index, weekly_window_index }).toEqual({ pace_window_index: 2, session_window_index: 0, weekly_window_index: 2 })
+    // A window of unknown length keeps the provider's order; the label words name the short form.
+    expect(normalizeQuotaWindows(['Monthly', '5h limit', 'Week ahead'].map((label) => ({ label, used_percent: 1 })), NOW).windows.map((w) => [w.label, w.short_label]))
+      .toEqual([['Monthly', 'month'], ['5h limit', '5h'], ['Week ahead', 'week']])
   })
 
   it('normalises reset stamps to ISO UTC and drops blank labels', () => {
