@@ -827,7 +827,9 @@ final class SettingsPlacementHostedTests: XCTestCase {
     }
 
     func testSettingsSearchOpensTheMatchingRow() async throws {
-        let fixture = try FixtureApp(for: self)
+        // The Chats page's server read adds Tool calls above the target; holding it until the page has drawn gives every
+        // run a slow server's order, where an unheld read raced the reveal and lost only once the process was warm (TAL-3056).
+        let fixture = try FixtureApp([UITestFixtureEnvironment.holdServerSettingsArgument], for: self)
         let window = try hostWindow(fixture.sessionList(), size: CGSize(width: 390, height: 844))
         try await openSidebar(in: window)
         HostedAccessibility.activate(try await requireElement(in: window) {
@@ -852,6 +854,13 @@ final class SettingsPlacementHostedTests: XCTestCase {
         XCTAssertEqual(result.accessibilityValue, "Chats")
         XCTAssertTrue(result.accessibilityTraits.contains(.button))
         XCTAssertTrue(HostedAccessibility.activate(result), "VoiceOver must activate a search result")
+        let held = await awaitCondition {
+            UITestFixtureHold.shared.pendingRequests.contains { $0.url?.path == "/api/settings" }
+        }
+        XCTAssertTrue(held, "The Chats page must read its server settings")
+        await awaitDisplayUpdates(3, in: try XCTUnwrap(window.windowScene))
+        fixture.releaseHeldLoads()
+        _ = try await requireElement(in: window) { HostedAccessibility.identifier(of: $0) == "settings-chat-tool-calls" }
         let target = try await requireElement(in: window) {
             HostedAccessibility.identifier(of: $0) == "settings-chat-git-actions"
         }

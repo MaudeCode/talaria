@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "A setting opened from Settings search stays on screen when its page finishes loading after it opens.",
+      "highlight": false,
+      "components": [
+        "app"
+      ]
+    }
+  ]
+}

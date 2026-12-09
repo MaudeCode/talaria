@@ -43,6 +43,9 @@ struct UITestFixtureEnvironment {
     /// Holds every `/api/sessions` read until the test releases it, so a relaunch shows what it
     /// painted from cache (TAL-437).
     nonisolated static let holdSessionListArgument = "--ui-test-hold-session-list"
+    /// Holds every `/api/settings` read until the test releases it, so a Settings page draws before its server rows
+    /// arrive, as it does on a slow server (TAL-3056).
+    nonisolated static let holdServerSettingsArgument = "--ui-test-hold-server-settings"
     nonisolated static let failAttachmentUploadsArgument = "--ui-test-fail-attachment-uploads"
     nonisolated static let holdAttachmentUploadsArgument = "--ui-test-hold-attachment-uploads"
     /// Fails the first `/api/session/new` with a server error, so a UI test can see a new chat's
@@ -684,6 +687,8 @@ final class UITestFixtureURLProtocol: URLProtocol {
 
         let holdsSessionList = url.path == "/api/sessions"
             && ProcessInfo.processInfo.arguments.contains(UITestFixtureEnvironment.holdSessionListArgument)
+        let holdsServerSettings = url.path == "/api/settings" && request.httpMethod == "GET"
+            && ProcessInfo.processInfo.arguments.contains(UITestFixtureEnvironment.holdServerSettingsArgument)
         let holdsUpload = url.path == "/api/upload"
             && ProcessInfo.processInfo.arguments.contains(UITestFixtureEnvironment.holdAttachmentUploadsArgument)
         let holdsSteer = url.path == "/api/chat/steer"
@@ -711,7 +716,7 @@ final class UITestFixtureURLProtocol: URLProtocol {
             } == true
         let isHistoryPage = Self.isHistoryPage(url)
         let holdsHistoryPage = isHistoryPage && ProcessInfo.processInfo.arguments.contains(UITestFixtureEnvironment.holdHistoryPageArgument)
-        if Self.holdsTranscriptReload(for: url) || holdsSessionList || holdsUpload || holdsSteer || holdsStart || holdsCancel || holdsPanel || holdsSessionRemoval
+        if Self.holdsTranscriptReload(for: url) || holdsSessionList || holdsServerSettings || holdsUpload || holdsSteer || holdsStart || holdsCancel || holdsPanel || holdsSessionRemoval
             || holdsAnchorScene || holdsDeepLinkedFork || holdsForkTranscript || holdsBotChatProfileSwitch || holdsHistoryPage
             || Self.refusesHeldOwnerReaction(url)
             || (ProcessInfo.processInfo.arguments.contains(Self.holdOwnerReasoningArgument) && Self.ownerReasoningRequest(request)) {
