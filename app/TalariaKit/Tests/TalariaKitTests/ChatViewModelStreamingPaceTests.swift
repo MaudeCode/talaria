@@ -366,4 +366,3 @@ final class ChatStreamingMotionTests: XCTestCase {
         XCTAssertNil(ChatMotion.streamingFollow(reduceMotion: true))
     }
 }
-

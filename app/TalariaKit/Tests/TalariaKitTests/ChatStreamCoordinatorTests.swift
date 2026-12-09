@@ -1990,4 +1990,3 @@ private final class CoordinatorDelegateSpy: ChatStreamCoordinatorDelegate {
 
     func streamCoordinatorApplyNotices(_ event: SessionNoticesEvent) {}
 }
-
