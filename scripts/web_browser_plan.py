@@ -2,20 +2,23 @@
 """Which Playwright specs a pull request runs (TAL-2391), the filters that select them and the receipts that prove it.
 
 scripts/changed-components.py owns the diff and calls `plan()` for a pull request. A plan's mode is `none` (no browser
-job), `specs` (the listed spec files, on every project, in one job) or `full` (every shard), with the reasons that chose
-it. Only two kinds of change narrow, and only when no file in the frontend package imports them:
+job), `specs` (up to `MAX_SPECS` independent spec files, on every project, in one job) or `full` (every shard on a full
+run), with the reasons that chose it. Only two kinds of change narrow, and only when no file in the frontend package
+imports them:
 
 - A Playwright spec under e2e/ runs alone; a deleted one runs nothing.
 - A Vitest test file (vitest.config.ts `include`) needs no browser job: Playwright and the bundle never load it.
 
 Any other path that selects web_frontend (application code, e2e helpers, fixtures, global setup, Playwright and Vite
 config, lockfiles, contracts, server code, the browser workflow and its scripts), a computed import() or require() in
-e2e/ or the Playwright config, an unreadable source file, or a path with a control character makes the plan `full`.
-Every shard runs only on a full run (TAL-2828), so a `full` plan still lists the specs the diff changed, up to
-MAX_SPECS, and a pull request runs those. Main pushes and manual runs never ask for a plan and run every shard.
+e2e/ or the Playwright config, an unreadable source file, a path with a control character, or more than `MAX_SPECS`
+changed specs makes the plan `full`. Every shard runs only on a full run (TAL-2828), so every plan keeps all changed
+specs present in the tested tree, uncapped, and `batches()` splits them into consecutive batches of at most `MAX_SPECS`
+for pull-request changed-specs jobs (TAL-3053). Main pushes and manual runs never ask for a plan; manual full runs run
+every shard.
 
-scripts/check-web-browser runs a `specs` plan with `--spec=PATH` arguments. It turns them into anchored, escaped
-Playwright file filters with `filters` and, after the run, requires `receipts`: test cases from every selected file on
+scripts/check-web-browser runs each batch with `--spec=PATH` arguments. It turns them into anchored, escaped Playwright
+file filters with `filters` and, after the run, requires `receipts`: test cases from every selected file in the batch on
 every project and from no other file.
 """
 
@@ -33,8 +36,8 @@ PROJECTS = ("desktop", "mobile")
 SPEC = re.compile(r"e2e/.+\.(?:spec|test)\.[cm]?[jt]sx?")
 # vitest.config.ts `include`.
 UNIT = re.compile(r"(?:src/.+\.test\.tsx?|scripts/i18n-gate\.test\.ts|scripts/check-ui-rules\.test\.ts)")
-# ponytail: a file-count cap. A full shard runs about 30 spec files after the same setup, so ten never take longer than
-# one; measure per-spec time if larger selections should narrow too.
+# Batch size for pull-request changed-spec jobs (TAL-3053). A full shard runs about 30 spec files inside the 15-minute
+# cap, so batches of at most ten keep each changed-specs job well under that limit.
 MAX_SPECS = 10
 SOURCES = (".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs")
 IMPORT = re.compile(r"""(?:\bfrom|\bimport|\brequire\s*\(|\bimport\s*\()\s*(['"])([^'"\n]+)\1""")
@@ -48,6 +51,14 @@ class Uncertain(Exception):
 
 def full(reason, specs=()):
     return {"mode": "full", "specs": list(specs), "reasons": [reason]}
+
+
+def batches(specs, size=MAX_SPECS):
+    """Split `specs` in sorted order into consecutive lists of at most `size` specs."""
+    if size < 1:
+        raise ValueError("batch size must be positive")
+    ordered = sorted(specs)
+    return [ordered[index:index + size] for index in range(0, len(ordered), size)]
 
 
 def targets(importer, specifier):
@@ -85,11 +96,9 @@ def plan(paths, tree, path_suites):
     """The browser plan for a pull request's changed `paths`, read against the tested `tree` (app_test_plan.Tree rooted
     at the frontend package), with the router's per-path classification."""
     present = set(tree.paths)
-    # The specs this diff changes that the tested tree has, which a pull request runs even when the plan is full.
+    # The specs this diff changes that the tested tree has, which a pull request runs in batches even when the plan is full.
     changed = [path.removeprefix(FRONTEND) for path in sorted(paths) if path.startswith(FRONTEND) and path in present
                and SPEC.fullmatch(path.removeprefix(FRONTEND)) and not any(ord(c) < 32 or ord(c) == 127 for c in path)]
-    if len(changed) > MAX_SPECS:
-        changed = []
 
     def every_shard(reason):
         return full(reason, changed)
@@ -123,7 +132,10 @@ def plan(paths, tree, path_suites):
         else:
             reasons.append(f"{path}: a deleted spec.")
     if len(specs) > MAX_SPECS:
-        return full(f"{len(specs)} changed specs: more than {MAX_SPECS} run faster across every shard.")
+        return full(
+            f"{len(specs)} changed specs: run in batches of at most {MAX_SPECS} on a pull request, or every shard on a full run.",
+            specs,
+        )
     return {"mode": "specs" if specs else "none", "specs": specs, "reasons": reasons}
 
 

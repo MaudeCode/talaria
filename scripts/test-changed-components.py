@@ -667,6 +667,7 @@ class RealDiffTests(unittest.TestCase):
                     "    outputs:\n      app: x\n      app_hosted_repeat: z\n    steps:\n      - run: classify\n"
                     "  app-tooling:\n    runs-on: macos-latest\n    steps:\n      - run: old-check\n"
                     "  app:\n    uses: ./.github/workflows/app-tests.yml\n    with:\n      mode: hosted\n"
+                    "  web:\n    uses: ./.github/workflows/web-verify.yml\n    with:\n      browser_specs: '[]'\n"
                     "  gate:\n    if: always()\n    steps:\n      - run: judge\n")
         ci = routing.WORKFLOWS["ci.yml"]
         cases = [
@@ -681,6 +682,10 @@ class RealDiffTests(unittest.TestCase):
             ("remove the App hosted repeat output", ("      app_hosted_repeat: z\n", ""), {"tooling"}),
             ("the Agent image outputs", ("      app: x", "      app: x\n      web_agent_image: y\n"
                                           "      web_agent_image_base: z"), {"web_agent_image", "tooling"}),
+            ("the browser spec batch output", ("      app: x", "      app: x\n      web_browser_spec_batches: y"),
+             {"web_frontend", "tooling"}),
+            ("the browser spec batch input", ("browser_specs: '[]'", "browser_specs: '[]'\n      browser_spec_batches: '[]'"),
+             {"web_frontend", "tooling"}),
             ("the Agent image call", ("  gate:", "  web-agent-image:\n    uses: ./.github/workflows/web-verify.yml\n"
                                       "  gate:"), {"web_agent_image", "tooling"}),
             ("the Experimental Web call", ("  gate:", "  experimental:\n    uses: ./.github/workflows/web-experimental.yml\n"
@@ -725,6 +730,8 @@ class RealDiffTests(unittest.TestCase):
             ("cap sidecar workers", original.replace("'4'", "'2'"), "web_sidecar"),
             ("rename the selected browser job", original.replace("name: Changed specs", "name: Selected e2e"),
              "web_frontend"),
+            ("add browser spec batching", original.replace("jobs:", "      browser_spec_batches:\n        type: string\njobs:") +
+             "  frontend-e2e-spec-batches:\n    runs-on: ubuntu-latest\n    outputs:\n      batches: x\n", "web_frontend"),
             ("add image check", original.replace("jobs:", "      agent_image_base:\n        type: string\njobs:") +
              "  agent-image:\n    runs-on: ubuntu-latest\n", "web_agent_image"),
         ]
@@ -1122,13 +1129,16 @@ class BrowserPlanTests(unittest.TestCase):
     git = AppPlanTests.git
     commit = AppPlanTests.commit
 
-    def plan(self, *options):
+    def plan_outputs(self, *options):
         if not options:
             options = (f"--base={self.base}", f"--head={self.commit('change')}", "--merge-base")
         result = subprocess.run([os.sys.executable, str(SCRIPT), *options, "--browser-plan"], cwd=self.root,
                                 env=self.env, text=True, capture_output=True, check=True)
-        outputs = dict(line.split("=", 1) for line in result.stdout.splitlines())
-        return outputs["web_frontend"], outputs["web_browser"], json.loads(outputs["web_browser_specs"]), result.stderr
+        return dict(line.split("=", 1) for line in result.stdout.splitlines()), result.stderr
+
+    def plan(self, *options):
+        outputs, stderr = self.plan_outputs(*options)
+        return outputs["web_frontend"], outputs["web_browser"], json.loads(outputs["web_browser_specs"]), stderr
 
     def test_changes_choose_no_browser_job_their_specs_or_every_shard(self):
         imported = "is imported by " + FRONTEND
@@ -1156,7 +1166,7 @@ class BrowserPlanTests(unittest.TestCase):
              ("full", ["e2e/composer.spec.ts"]), "reaches the browser suite"),
             ("server code", {"../server/src/x.ts": "// edited\n"}, ("full", []), "reaches the browser suite"),
             (f"more than {MAX_SPECS} specs", {f"e2e/new-{index}.spec.ts": "// new\n" for index in range(MAX_SPECS + 1)},
-             ("full", []), "changed specs"),
+             ("full", sorted(f"e2e/new-{index}.spec.ts" for index in range(MAX_SPECS + 1))), "changed specs"),
         ]
         for name, edits, expected, reason in cases:
             with self.subTest(name):
@@ -1168,6 +1178,31 @@ class BrowserPlanTests(unittest.TestCase):
                 self.assertEqual((frontend, mode, specs), ("true", *expected))
                 if reason:
                     self.assertIn(reason, log)
+
+    def test_browser_spec_batches_splits_changed_specs_in_sorted_order(self):
+        ten = sorted(f"e2e/spec-{index}.spec.ts" for index in range(MAX_SPECS))
+        twenty_one = sorted(f"e2e/spec-{index}.spec.ts" for index in range(2 * MAX_SPECS + 1))
+        eleven = sorted(f"e2e/spec-{index}.spec.ts" for index in range(MAX_SPECS + 1))
+        cases = [
+            ("no changed specs produces no batches", {"src/i18n/runtime.test.ts": "// edited\n"}, []),
+            (f"{MAX_SPECS} specs produce one batch", {path: "// new\n" for path in ten}, [ten]),
+            (f"{2 * MAX_SPECS + 1} specs split into batches of {MAX_SPECS}, {MAX_SPECS} and 1",
+             {path: "// new\n" for path in twenty_one},
+             [twenty_one[:MAX_SPECS], twenty_one[MAX_SPECS:2 * MAX_SPECS], twenty_one[2 * MAX_SPECS:]]),
+            (f"more than {MAX_SPECS} specs beside application code still keep every batch",
+             {"src/main.tsx": "// edited\n", **{path: "// new\n" for path in eleven}},
+             [eleven[:MAX_SPECS], eleven[MAX_SPECS:]]),
+        ]
+        for name, edits, expected_batches in cases:
+            with self.subTest(name):
+                self.git("reset", "-q", "--hard", self.base)
+                self.git("clean", "-qfd")
+                for path, text in edits.items():
+                    self.write(FRONTEND + path, text)
+                outputs, _ = self.plan_outputs()
+                self.assertIn("web_browser_spec_batches", outputs)
+                self.assertEqual(json.loads(outputs["web_browser_spec_batches"]), expected_batches)
+                self.assertEqual(json.loads(outputs["web_browser_specs"]), [s for batch in expected_batches for s in batch])
 
     def test_renamed_and_deleted_specs_run_only_what_the_tested_revision_has(self):
         self.git("mv", FRONTEND + "e2e/approval-card.spec.ts", FRONTEND + "e2e/approval-panel.spec.ts")

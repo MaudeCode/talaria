@@ -20,12 +20,16 @@ on:
       full:
         type: boolean
         default: false
-      # A pull request's Playwright plan (TAL-2391, scripts/web_browser_plan.py): browser_specs, the changed specs of a
-      # `specs` or `full` plan, run in one job. Every shard runs only on a full run.
+      # A pull request's Playwright plan (TAL-2391, TAL-3053, scripts/web_browser_plan.py): browser_specs is the flat
+      # list of changed specs and browser_spec_batches splits them into batches of at most MAX_SPECS. Every shard runs
+      # only on a full run.
       browser:
         type: string
         default: full
       browser_specs:
+        type: string
+        default: "[]"
+      browser_spec_batches:
         type: string
         default: "[]"
       agent_image_base:
@@ -358,17 +362,43 @@ jobs:
           shard: ${{ matrix.shard }}/6
           name: ${{ matrix.shard }}
 
-  # A pull request runs the spec files it changed on both projects in one job (TAL-2391), under a name of its own, also
-  # when other browser inputs make its plan full: only a full run runs the shards (TAL-2828), which already cover them.
-  frontend-e2e-specs:
+  # Turns browser_spec_batches (a JSON list of spec lists) into 1-based matrix entries for frontend-e2e-specs so each
+  # batch gets its own (N/M) job name and artifact name, and skipped runs never expand an empty matrix (TAL-3053).
+  frontend-e2e-spec-batches:
     if: inputs.frontend && !inputs.full && inputs.browser_specs != '[]'
-    name: frontend / changed e2e specs
+    name: frontend / changed e2e spec batches
     runs-on: ubuntu-latest
-    # At most ten spec files after the same setup as a shard, which runs about thirty.
+    timeout-minutes: 5
+    outputs:
+      batches: ${{ steps.batches.outputs.batches }}
+    steps:
+      - name: Number changed spec batches
+        id: batches
+        working-directory: .
+        env:
+          BATCHES: ${{ inputs.browser_spec_batches }}
+        run: |
+          set -euo pipefail
+          jq -ce 'type == "array" and length > 0 and all(.[]; type == "array" and length > 0 and all(.[]; type == "string"))' <<< "$BATCHES" >/dev/null
+          batches=$(jq -c 'length as $total | to_entries | map({batch: "\(.key + 1)/\($total)", index: (.key + 1), specs: (.value | tojson)})' <<< "$BATCHES")
+          echo "batches=$batches" >> "$GITHUB_OUTPUT"
+
+  # A pull request runs the spec files it changed on both projects in batches of at most MAX_SPECS (TAL-2391, TAL-3053),
+  # also when other browser inputs make its plan full: only a full run runs the shards (TAL-2828), which already cover them.
+  frontend-e2e-specs:
+    needs: frontend-e2e-spec-batches
+    if: inputs.frontend && !inputs.full && inputs.browser_specs != '[]'
+    name: frontend / changed e2e specs (${{ matrix.batch }})
+    runs-on: ubuntu-latest
+    # At most ten spec files per batch after the same setup as a shard, which runs about thirty.
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.frontend-e2e-spec-batches.outputs.batches) }}
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/web-browser
         with:
-          specs: ${{ inputs.browser_specs }}
-          name: changed-specs
+          specs: ${{ matrix.specs }}
+          name: changed-specs-${{ matrix.index }}

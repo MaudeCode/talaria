@@ -399,6 +399,8 @@ CI_PARTS = {
     ("job-input", "app", "hosted_lane"): {"tooling"},
     ("job", "contracts"): {"app", "contracts", "tooling"},
     ("job", "web"): WORKFLOWS["web-verify.yml"],
+    ("output", "changes", "web_browser_spec_batches"): {"web_frontend"},
+    ("job-input", "web", "browser_spec_batches"): {"web_frontend"},
     ("job", "web-agent-image"): JOBS["web-agent-image"],
     ("output", "changes", "web_agent_image"): JOBS["web-agent-image"],
     ("output", "changes", "web_agent_image_base"): JOBS["web-agent-image"],
@@ -417,9 +419,9 @@ def workflow_parts(text):
     parts, part, job = {}, None, None
     workflow_call, call_inputs = False, False
     for line in text.splitlines():
-        if line.startswith("#") or (job and line.startswith("    #")):
+        if line.startswith("#") or (job and line.startswith(("  #", "    #"))):
             continue
-        if part and part[0] in ("with", "job-input") and line.startswith("      #"):
+        if part and part[0] in ("input", "outputs", "output", "with", "job-input") and line.startswith("      #"):
             continue
         if line[:1].strip():
             part, job = ("key", line.split(":")[0]), None
@@ -455,6 +457,11 @@ WORKFLOW_PARTS = {
         ("job", "app-test"): {"tooling"},
     },
     ".github/workflows/web-verify.yml": {
+        ("input", "browser_spec_batches"): {"web_frontend"},
+        ("job", "frontend-e2e"): {"web_frontend"},
+        ("job", "frontend-e2e-spec-batches"): {"web_frontend"},
+        ("outputs", "frontend-e2e-spec-batches"): {"web_frontend"},
+        ("output", "frontend-e2e-spec-batches", "batches"): {"web_frontend"},
         ("job", "frontend-e2e-specs"): {"web_frontend"},
         ("job", "sidecar"): {"web_sidecar"},
         ("job", "agent-image"): JOBS["web-agent-image"],
@@ -636,6 +643,7 @@ def main():
         print(web_browser_plan.describe(browser_plan), file=sys.stderr)
         print(f"web_browser={browser_plan['mode']}")
         print(f"web_browser_specs={json.dumps(browser_plan['specs'], separators=(',', ':'))}")
+        print(f"web_browser_spec_batches={json.dumps(web_browser_plan.batches(browser_plan['specs']), separators=(',', ':'))}")
     if args.app_plan:
         print(app_test_plan.describe(app_plan), file=sys.stderr)
         for target, name in ((app_test_plan.PACKAGE, "app_package"), (app_test_plan.HOSTED, "app_hosted")):
