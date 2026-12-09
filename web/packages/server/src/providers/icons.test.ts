@@ -24,6 +24,8 @@ describe('provider icons (TAL-1858)', () => {
 
   it('matches a provider id in any case and spacing, and gives an unknown or custom provider only its initials', () => {
     expect(providerIcon(' OpenAI-Codex ', 'OpenAI Codex')).toEqual({ asset: 'Codex', initials: 'OC', color: true })
+    expect(providerIcon('claude-subscription-directsdk-experimental', 'Claude Code (subscription)')).toEqual({ asset: 'Anthropic', initials: 'CC', color: true })
+    expect(providerIcon('antigravity-acp', 'Antigravity ACP')).toEqual({ asset: 'Antigravity', initials: 'AA', color: true })
     expect(providerIcon('custom:localhost:8080', 'Local Server')).toEqual({ asset: null, initials: 'LS', color: false })
     expect(providerIcon('acme-cloud', 'Acme Cloud')).toEqual({ asset: null, initials: 'AC', color: false })
     expect(providerIcon('', '—').initials).toBe('?')
