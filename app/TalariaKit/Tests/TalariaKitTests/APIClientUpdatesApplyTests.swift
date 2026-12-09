@@ -239,9 +239,8 @@ final class APIClientUpdatesApplyTests: APIClientTestCase {
             String(decoding: try JSONSerialization.data(withJSONObject: object), as: UTF8.self)
         }
         let sentRead = LockedTestValue(false)
-        let client = makeClient { request in
-            switch (request.httpMethod, request.url?.path) {
-            case ("GET", "/api/update-notifications"):
+        let routes = TestRoutes([
+            "GET /api/update-notifications": .reply { request in
                 let done = sentRead.value
                 let rows = done ? [record(idB, execution: nextExecution, unread: true), record(idA, execution: firstExecution, unread: false)]
                     : [record(idA, execution: firstExecution, unread: true)]
@@ -249,17 +248,19 @@ final class APIClientUpdatesApplyTests: APIClientTestCase {
                     "scope_id": "cron-scope", "notifications": rows, "unread_count": 1,
                     "clearable_count": rows.count, "can_clear": true
                 ]), for: request)
-            case ("POST", "/api/update-notifications/\(idA)/read"):
+            },
+            "POST /api/update-notifications/\(idA)/read": .reply { request in
                 XCTAssertEqual(try self.requestJSON(request)["read"] as? Bool, true)
                 XCTAssertFalse(sentRead.value)
                 // B arrives after the reader chose A, while A's acknowledgement is in flight.
                 sentRead.value = true
                 return apiTestJSONResponse(try json(record(idA, execution: firstExecution, unread: false)), for: request)
-            default:
+            },
+        ], fallback: .reply { request in
                 XCTFail("Unexpected cron acknowledgement request: \(request)")
                 return apiTestJSONResponse("{}", statusCode: 404, for: request)
-            }
-        }
+        })
+        let client = makeClient(handler: routes.handle)
         let model = UpdateNotificationCenterViewModel(server: client.baseURL, client: client)
         await model.refresh()
         XCTAssertEqual(model.notifications.filter(\.unread).map(\.id), [idA])

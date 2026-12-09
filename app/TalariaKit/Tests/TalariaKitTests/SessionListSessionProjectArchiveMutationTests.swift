@@ -8,40 +8,41 @@ extension SessionListMutationTests {
     func testPinArchiveMoveAndDeleteCallServerMutationThenReloadSessions() async throws {
         var loadCount = 0
         var mutationPaths: [String] = []
-        let viewModel = try makeViewModel { request in
-            switch request.url?.path {
-            case "/api/sessions":
+        let routes: TestRoutes = [
+            "/api/sessions": .reply { request in
                 loadCount += 1
                 return apiTestJSONResponse(self.sessionListJSON(forLoadCount: loadCount), for: request)
-            case "/api/session/pin":
+            },
+            "/api/session/pin": .reply { request in
                 mutationPaths.append("/api/session/pin")
                 let body = try XCTUnwrap(apiTestJSONBody(from: request))
                 XCTAssertEqual(body["session_id"] as? String, "session-abc")
                 XCTAssertEqual(body["pinned"] as? Bool, true)
                 return apiTestJSONResponse(#"{"ok": true}"#, for: request)
-            case "/api/session/archive":
+            },
+            "/api/session/archive": .reply { request in
                 mutationPaths.append("/api/session/archive")
                 let body = try XCTUnwrap(apiTestJSONBody(from: request))
                 XCTAssertEqual(body["session_id"] as? String, "session-abc")
                 XCTAssertEqual(body["archived"] as? Bool, true)
                 return apiTestJSONResponse(#"{"ok": true}"#, for: request)
-            case "/api/session/move":
+            },
+            "/api/session/move": .reply { request in
                 mutationPaths.append("/api/session/move")
                 let body = try XCTUnwrap(apiTestJSONBody(from: request))
                 XCTAssertEqual(body["session_id"] as? String, "session-abc")
                 XCTAssertEqual(body["project_id"] as? String, "project-1")
                 return apiTestJSONResponse(#"{"ok": true}"#, for: request)
-            case "/api/session/delete":
+            },
+            "/api/session/delete": .reply { request in
                 XCTAssertEqual(request.httpMethod, "POST")
                 mutationPaths.append("/api/session/delete")
                 let body = try XCTUnwrap(apiTestJSONBody(from: request))
                 XCTAssertEqual(body["session_id"] as? String, "session-abc")
                 return apiTestJSONResponse(#"{"ok": true}"#, for: request)
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+            },
+        ]
+        let viewModel = try makeViewModel(handler: routes.handle)
 
         await viewModel.load()
         let session = try XCTUnwrap(viewModel.sessions.first)
@@ -77,12 +78,12 @@ extension SessionListMutationTests {
         // finish first on a slow runner.
         let releaseFirstPin = DispatchSemaphore(value: 0)
         let requestCounts = LockedSessionMutationRequestCounts()
-        let viewModel = try makeViewModel { request in
-            switch request.url?.path {
-            case "/api/sessions":
+        let routes: TestRoutes = [
+            "/api/sessions": .reply { request in
                 let currentLoadCount = requestCounts.incrementLoadCount()
                 return apiTestJSONResponse(self.sessionListJSON(forLoadCount: currentLoadCount), for: request)
-            case "/api/session/pin":
+            },
+            "/api/session/pin": .reply { request in
                 let body = try XCTUnwrap(apiTestJSONBody(from: request))
                 XCTAssertEqual(body["session_id"] as? String, "session-abc")
 
@@ -94,11 +95,9 @@ extension SessionListMutationTests {
                 }
 
                 return apiTestJSONResponse(#"{"ok": true}"#, for: request)
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+            },
+        ]
+        let viewModel = try makeViewModel(handler: routes.handle)
 
         await viewModel.load()
         let session = try XCTUnwrap(viewModel.sessions.first)
@@ -405,14 +404,13 @@ extension SessionListMutationTests {
 
     func testCreateProjectMoveFailureKeepsSessionUnmovedAndShowsError() async throws {
         var loadCount = 0
-        let viewModel = try makeViewModel { request in
-            switch request.url?.path {
-            case "/api/sessions":
+        let routes: TestRoutes = [
+            "/api/sessions": .reply { request in
                 loadCount += 1
                 XCTAssertEqual(loadCount, 1)
                 return apiTestJSONResponse(self.sessionListJSON(forLoadCount: 1), for: request)
-            case "/api/projects/create":
-                return apiTestJSONResponse("""
+            },
+            "/api/projects/create": .json("""
                 {
                   "ok": true,
                   "project": {
@@ -421,20 +419,10 @@ extension SessionListMutationTests {
                     "color": "#7cb9ff"
                   }
                 }
-                """, for: request)
-            case "/api/session/move":
-                let response = HTTPURLResponse(
-                    url: try XCTUnwrap(request.url),
-                    statusCode: 500,
-                    httpVersion: nil,
-                    headerFields: ["Content-Type": "application/json"]
-                )
-                return (try XCTUnwrap(response), Data(#"{"error":"move failed"}"#.utf8))
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+                """),
+            "/api/session/move": .json(#"{"error":"move failed"}"#, status: 500),
+        ]
+        let viewModel = try makeViewModel(handler: routes.handle)
 
         await viewModel.load()
         let before = await MainActor.run { viewModel.sessions }
@@ -838,25 +826,13 @@ extension SessionListMutationTests {
 
     func testDeleteProjectFailureKeepsProjectAndSessions() async throws {
         var sessionLoadCount = 0
-        let viewModel = try makeViewModel { request in
-            switch request.url?.path {
-            case "/api/sessions":
+        let routes: TestRoutes = [
+            "/api/sessions": .reply { request in
                 sessionLoadCount += 1
                 XCTAssertEqual(sessionLoadCount, 1)
-                return apiTestJSONResponse("""
-                {
-                  "sessions": [
-                    {
-                      "session_id": "session-abc",
-                      "title": "Planning",
-                      "project_id": "project-1",
-                      "archived": false
-                    }
-                  ]
-                }
-                """, for: request)
-            case "/api/projects":
-                return apiTestJSONResponse("""
+                return apiTestJSONResponse(#"{"sessions": [{"session_id": "session-abc", "title": "Planning", "project_id": "project-1", "archived": false}]}"#, for: request)
+            },
+            "/api/projects": .json("""
                 {
                   "projects": [
                     {
@@ -866,20 +842,10 @@ extension SessionListMutationTests {
                     }
                   ]
                 }
-                """, for: request)
-            case "/api/projects/delete":
-                let response = HTTPURLResponse(
-                    url: try XCTUnwrap(request.url),
-                    statusCode: 500,
-                    httpVersion: nil,
-                    headerFields: ["Content-Type": "application/json"]
-                )
-                return (try XCTUnwrap(response), Data(#"{"error":"delete failed"}"#.utf8))
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+                """),
+            "/api/projects/delete": .json(#"{"error":"delete failed"}"#, status: 500),
+        ]
+        let viewModel = try makeViewModel(handler: routes.handle)
 
         await viewModel.load()
         await viewModel.loadProjects()
@@ -907,24 +873,14 @@ extension SessionListMutationTests {
     @MainActor
     func testUnknownArchiveOutcomeReconcilesWithoutCorruptingSessions() async throws {
         var loadCount = 0
-        let viewModel = try makeViewModel { request in
-            switch request.url?.path {
-            case "/api/sessions":
+        let routes: TestRoutes = [
+            "/api/sessions": .reply { request in
                 loadCount += 1
                 return apiTestJSONResponse(self.sessionListJSON(forLoadCount: 1), for: request)
-            case "/api/session/archive":
-                let response = HTTPURLResponse(
-                    url: try XCTUnwrap(request.url),
-                    statusCode: 500,
-                    httpVersion: nil,
-                    headerFields: ["Content-Type": "application/json"]
-                )
-                return (try XCTUnwrap(response), Data(#"{"error":"archive failed"}"#.utf8))
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+            },
+            "/api/session/archive": .json(#"{"error":"archive failed"}"#, status: 500),
+        ]
+        let viewModel = try makeViewModel(handler: routes.handle)
 
         await viewModel.load()
         let before = viewModel.sessions
@@ -940,9 +896,8 @@ extension SessionListMutationTests {
     @MainActor
     func testConfirmedArchiveStaysRemovedWhenFollowUpReloadFails() async throws {
         var loadCount = 0
-        let viewModel = try makeViewModel { request in
-            switch request.url?.path {
-            case "/api/sessions":
+        let routes: TestRoutes = [
+            "/api/sessions": .reply { request in
                 loadCount += 1
                 if loadCount == 1 {
                     return apiTestJSONResponse(self.sessionListJSON(forLoadCount: 1), for: request)
@@ -955,16 +910,15 @@ extension SessionListMutationTests {
                     headerFields: ["Content-Type": "application/json"]
                 )
                 return (try XCTUnwrap(response), Data(#"{"error":"reload failed"}"#.utf8))
-            case "/api/session/archive":
+            },
+            "/api/session/archive": .reply { request in
                 let body = try XCTUnwrap(apiTestJSONBody(from: request))
                 XCTAssertEqual(body["session_id"] as? String, "session-abc")
                 XCTAssertEqual(body["archived"] as? Bool, true)
                 return apiTestJSONResponse(#"{"ok": true}"#, for: request)
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+            },
+        ]
+        let viewModel = try makeViewModel(handler: routes.handle)
 
         await viewModel.load()
         let didArchive = await viewModel.archive(try XCTUnwrap(viewModel.sessions.first))
@@ -979,26 +933,24 @@ extension SessionListMutationTests {
     @MainActor
     func testArchivedSessionUnarchiveRemovesRowAndSendsSingleServerMutation() async throws {
         var archiveRequestCount = 0
-        let viewModel = try makeArchivedViewModel { request in
-            switch request.url?.path {
-            case "/api/sessions":
+        let routes: TestRoutes = [
+            "/api/sessions": .reply { request in
                 // The archived screen must opt in to archived rows — without
                 // include_archived=1 the server returns none (issue #17).
                 let components = URLComponents(url: try XCTUnwrap(request.url), resolvingAgainstBaseURL: false)
                 let query = Dictionary(uniqueKeysWithValues: (components?.queryItems ?? []).map { ($0.name, $0.value ?? "") })
                 XCTAssertEqual(query["include_archived"], "1")
                 return apiTestJSONResponse(self.archivedSessionListJSON(), for: request)
-            case "/api/session/archive":
+            },
+            "/api/session/archive": .reply { request in
                 archiveRequestCount += 1
                 let body = try XCTUnwrap(apiTestJSONBody(from: request))
                 XCTAssertEqual(body["session_id"] as? String, "session-abc")
                 XCTAssertEqual(body["archived"] as? Bool, false)
                 return apiTestJSONResponse(#"{"ok": true}"#, for: request)
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+            },
+        ]
+        let viewModel = try makeArchivedViewModel(handler: routes.handle)
 
         await viewModel.load()
         let session = try XCTUnwrap(viewModel.sessions.first)
@@ -1016,28 +968,18 @@ extension SessionListMutationTests {
 
     @MainActor
     func testArchivedSessionUnarchiveFailureRestoresRemovedRow() async throws {
-        let viewModel = try makeArchivedViewModel { request in
-            switch request.url?.path {
-            case "/api/sessions":
+        let routes: TestRoutes = [
+            "/api/sessions": .reply { request in
                 // The archived screen must opt in to archived rows — without
                 // include_archived=1 the server returns none (issue #17).
                 let components = URLComponents(url: try XCTUnwrap(request.url), resolvingAgainstBaseURL: false)
                 let query = Dictionary(uniqueKeysWithValues: (components?.queryItems ?? []).map { ($0.name, $0.value ?? "") })
                 XCTAssertEqual(query["include_archived"], "1")
                 return apiTestJSONResponse(self.archivedSessionListJSON(), for: request)
-            case "/api/session/archive":
-                let response = HTTPURLResponse(
-                    url: try XCTUnwrap(request.url),
-                    statusCode: 500,
-                    httpVersion: nil,
-                    headerFields: ["Content-Type": "application/json"]
-                )
-                return (try XCTUnwrap(response), Data(#"{"error":"unarchive failed"}"#.utf8))
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+            },
+            "/api/session/archive": .json(#"{"error":"unarchive failed"}"#, status: 500),
+        ]
+        let viewModel = try makeArchivedViewModel(handler: routes.handle)
 
         await viewModel.load()
         let before = viewModel.sessions
@@ -1055,23 +997,11 @@ extension SessionListMutationTests {
         // reject archive-state changes with HTTP 400 + an `error` message, which
         // must reach the user verbatim rather than a generic failure (issue #17).
         let serverMessage = "Subagent sessions are view-only and cannot be archived from WebUI"
-        let viewModel = try makeArchivedViewModel { request in
-            switch request.url?.path {
-            case "/api/sessions":
-                return apiTestJSONResponse(self.archivedSessionListJSON(), for: request)
-            case "/api/session/archive":
-                let response = HTTPURLResponse(
-                    url: try XCTUnwrap(request.url),
-                    statusCode: 400,
-                    httpVersion: nil,
-                    headerFields: ["Content-Type": "application/json"]
-                )
-                return (try XCTUnwrap(response), Data(#"{"error":"\#(serverMessage)"}"#.utf8))
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+        let routes: TestRoutes = [
+            "/api/sessions": .json(self.archivedSessionListJSON()),
+            "/api/session/archive": .json(#"{"error":"\#(serverMessage)"}"#, status: 400),
+        ]
+        let viewModel = try makeArchivedViewModel(handler: routes.handle)
 
         await viewModel.load()
         let before = viewModel.sessions
@@ -1088,17 +1018,11 @@ extension SessionListMutationTests {
 
     @MainActor
     func testArchivedSessionUnarchiveOkResponseWithErrorFieldSurfacesMessageAndRestoresRow() async throws {
-        let viewModel = try makeArchivedViewModel { request in
-            switch request.url?.path {
-            case "/api/sessions":
-                return apiTestJSONResponse(self.archivedSessionListJSON(), for: request)
-            case "/api/session/archive":
-                return apiTestJSONResponse(#"{"ok": false, "error": "Session not writable"}"#, for: request)
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+        let routes: TestRoutes = [
+            "/api/sessions": .json(self.archivedSessionListJSON()),
+            "/api/session/archive": .json(#"{"ok": false, "error": "Session not writable"}"#),
+        ]
+        let viewModel = try makeArchivedViewModel(handler: routes.handle)
 
         await viewModel.load()
         let before = viewModel.sessions
@@ -1114,17 +1038,11 @@ extension SessionListMutationTests {
         // An explicit `ok: false` with no `error` string must still be treated
         // as a failure — reporting success here would permanently drop the row
         // from the archived list even though the server did not restore it.
-        let viewModel = try makeArchivedViewModel { request in
-            switch request.url?.path {
-            case "/api/sessions":
-                return apiTestJSONResponse(self.archivedSessionListJSON(), for: request)
-            case "/api/session/archive":
-                return apiTestJSONResponse(#"{"ok": false}"#, for: request)
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+        let routes: TestRoutes = [
+            "/api/sessions": .json(self.archivedSessionListJSON()),
+            "/api/session/archive": .json(#"{"ok": false}"#),
+        ]
+        let viewModel = try makeArchivedViewModel(handler: routes.handle)
 
         await viewModel.load()
         let before = viewModel.sessions
@@ -1175,44 +1093,22 @@ extension SessionListMutationTests {
             pinned: false,
             archived: false
         )
-        let viewModel = try makeViewModel { request in
-            switch request.url?.path {
-            case "/api/session/duplicate":
+        let routes: TestRoutes = [
+            "/api/session/duplicate": .reply { request in
                 branchCount += 1
                 let body = try XCTUnwrap(apiTestJSONBody(from: request))
                 XCTAssertEqual(body["session_id"] as? String, "session-abc")
                 XCTAssertNil(body["title"], "The server names the copy itself.")
 
                 if branchCount == 1 {
-                    return apiTestJSONResponse("""
-                    {
-                      "session": {
-                        "session_id": "copy-123",
-                        "title": "Planning (copy)",
-                        "archived": false
-                      }
-                    }
-                    """, for: request)
+                    return apiTestJSONResponse(#"{"session": {"session_id": "copy-123", "title": "Planning (copy)", "archived": false}}"#, for: request)
                 }
 
                 return apiTestJSONResponse(#"{"error": "copy failed"}"#, for: request)
-            case "/api/sessions":
-                return apiTestJSONResponse("""
-                {
-                  "sessions": [
-                    {
-                      "session_id": "session-abc",
-                      "title": "Planning",
-                      "archived": false
-                    }
-                  ]
-                }
-                """, for: request)
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+            },
+            "/api/sessions": .json(#"{"sessions": [{"session_id": "session-abc", "title": "Planning", "archived": false}]}"#),
+        ]
+        let viewModel = try makeViewModel(handler: routes.handle)
 
         let duplicated = await viewModel.duplicate(source)
         let missingID = await viewModel.duplicate(source)

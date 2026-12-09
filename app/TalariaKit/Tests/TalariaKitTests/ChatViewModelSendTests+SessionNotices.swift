@@ -7,16 +7,11 @@ extension ChatViewModelSendTests {
     func testTheServersNoticesShowUntilTheServerClearsThem() async throws {
         let streamClient = SpySSEStreamingClient()
         let warning = SessionNotice(key: "startup-warning.1", level: .warn, text: "Memory provider 'honcho' could not be loaded; memory is off.")
-        let viewModel = try makeViewModel(streamClient: streamClient) { request in
-            switch request.url?.path ?? "" {
-            case "/api/chat/start":
-                return apiTestJSONResponse(#"{"session_id":"session-abc","stream_id":"stream-123"}"#, for: request)
-            case "/api/session":
-                return apiTestJSONResponse(#"{"session":{"session_id":"session-abc","messages":[],"notices":[{"key":"startup-warning.1","level":"warn","text":"Memory provider 'honcho' could not be loaded; memory is off.","expires_at":null}]}}"#, for: request)
-            default:
-                return apiTestJSONResponse(#"{}"#, for: request)
-            }
-        }
+        let routes = TestRoutes([
+            "/api/chat/start": .json(#"{"session_id":"session-abc","stream_id":"stream-123"}"#),
+            "/api/session": .json(#"{"session":{"session_id":"session-abc","messages":[],"notices":[{"key":"startup-warning.1","level":"warn","text":"Memory provider 'honcho' could not be loaded; memory is off.","expires_at":null}]}}"#),
+        ], fallback: .json("{}"))
+        let viewModel = try makeViewModel(streamClient: streamClient, handler: routes.handle)
         await viewModel.loadMessages(modelContext: try makeContext())
         XCTAssertEqual(viewModel.sessionNotices, [warning])
 
@@ -38,16 +33,11 @@ extension ChatViewModelSendTests {
     func testALoadFetchedBeforeANoticesFrameNeverBringsBackTheOlderList() async throws {
         let streamClient = SpySSEStreamingClient()
         HeldURLProtocol.path = "/api/session"
-        let viewModel = try makeViewModel(streamClient: streamClient, protocolClasses: [HeldURLProtocol.self, MockURLProtocol.self]) { request in
-            switch request.url?.path ?? "" {
-            case "/api/chat/start":
-                return apiTestJSONResponse(#"{"session_id":"session-abc","stream_id":"stream-123"}"#, for: request)
-            case "/api/chat/stream/status":
-                return apiTestJSONResponse(#"{"active":true,"stream_id":"stream-123","replay_available":true}"#, for: request)
-            default:
-                return apiTestJSONResponse(#"{}"#, for: request)
-            }
-        }
+        let routes = TestRoutes([
+            "/api/chat/start": .json(#"{"session_id":"session-abc","stream_id":"stream-123"}"#),
+            "/api/chat/stream/status": .json(#"{"active":true,"stream_id":"stream-123","replay_available":true}"#),
+        ], fallback: .json("{}"))
+        let viewModel = try makeViewModel(streamClient: streamClient, protocolClasses: [HeldURLProtocol.self, MockURLProtocol.self], handler: routes.handle)
         let started = await viewModel.sendMessage("Initial request")
         XCTAssertTrue(started)
 

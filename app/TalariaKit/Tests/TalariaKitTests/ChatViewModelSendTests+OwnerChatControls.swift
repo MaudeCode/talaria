@@ -734,13 +734,11 @@ extension ChatViewModelSendTests {
         let stream = SpySSEStreamingClient()
         let activity = SpyChatLiveActivityManager()
         let normal = try Self.ownerAttachmentJSON("normal")
-        let viewModel = try makeViewModel(streamClient: stream, liveActivityManager: activity) { request in
-            switch request.url?.path {
-            case "/api/session": return apiTestJSONResponse(#"{"session":\#(Self.ownerSessionObject(attachment: normal, activeStreamID: "owner-stream"))}"#, for: request)
-            case "/api/chat/stream/status": return apiTestJSONResponse(#"{"active":true,"stream_id":"owner-stream","replay_available":true}"#, for: request)
-            default: return apiTestJSONResponse("{}", for: request)
-            }
-        }
+        let routes = TestRoutes([
+            "/api/session": .json(#"{"session":\#(Self.ownerSessionObject(attachment: normal, activeStreamID: "owner-stream"))}"#),
+            "/api/chat/stream/status": .json(#"{"active":true,"stream_id":"owner-stream","replay_available":true}"#),
+        ], fallback: .json("{}"))
+        let viewModel = try makeViewModel(streamClient: stream, liveActivityManager: activity, handler: routes.handle)
         await viewModel.loadMessages()
         await viewModel.reconnectStreamIfNeeded()
 

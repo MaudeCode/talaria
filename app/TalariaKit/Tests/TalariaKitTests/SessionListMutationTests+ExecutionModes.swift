@@ -15,19 +15,15 @@ extension SessionListMutationTests {
     /// Its own host: loading the active profile records it per server for the whole process (`ActiveServerProfile`).
     func executionModesViewModel(_ server: ExecutionModeServer) throws -> SessionListViewModel {
         let url = try XCTUnwrap(URL(string: "https://execution-modes-\(UUID().uuidString.lowercased()).test"))
-        let client = try makeClient(server: url) { request in
-            switch request.url?.path {
-            case "/api/session/execution-modes":
-                return apiTestJSONResponse(server.modes.json, statusCode: server.modes.status, for: request)
-            case "/api/profiles":
-                return apiTestJSONResponse(#"{"active":"\#(server.activeProfile)","profiles":[{"name":"default"},{"name":"work"}]}"#, for: request)
-            case "/api/session/new":
+        let routes = TestRoutes([
+            "/api/session/execution-modes": .json(server.modes.json, status: server.modes.status),
+            "/api/profiles": .json(#"{"active":"\#(server.activeProfile)","profiles":[{"name":"default"},{"name":"work"}]}"#),
+            "/api/session/new": .reply { request in
                 server.creationBodies.append(try apiTestJSONBody(from: request))
                 return apiTestJSONResponse(server.creation.json, statusCode: server.creation.status, for: request)
-            default:
-                return apiTestJSONResponse(#"{"workspaces":[],"last":"/tmp/fixture"}"#, for: request)
-            }
-        }
+            },
+        ], fallback: .json(#"{"workspaces":[],"last":"/tmp/fixture"}"#))
+        let client = try makeClient(server: url, handler: routes.handle)
         return SessionListViewModel(server: url, client: client, responseCache: makeResponseCache(server: url))
     }
 

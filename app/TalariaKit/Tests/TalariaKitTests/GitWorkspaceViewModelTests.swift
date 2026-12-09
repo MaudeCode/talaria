@@ -266,22 +266,16 @@ final class GitWorkspaceViewModelTests: APIClientTestCase {
         // Stateful mock: the server reflects the new current branch on every read after a
         // checkout, so the post-checkout branch reload sees "feature", not stale "main".
         var currentBranch = "main"
-        let client = makeClient { request in
-            switch request.url?.path {
-            case "/api/git-info":
-                return apiTestJSONResponse(#"{"git":{"is_git":true,"branch":"\#(currentBranch)"}}"#, for: request)
-            case "/api/git/status":
-                return apiTestJSONResponse(#"{"git":{"is_git":true,"branch":"\#(currentBranch)","files":[]}}"#, for: request)
-            case "/api/git/branches":
-                return apiTestJSONResponse(#"{"branches":{"is_git":true,"current":"\#(currentBranch)","local":[{"name":"main"},{"name":"feature"}],"remote":[]}}"#, for: request)
-            case "/api/git/checkout":
+        let routes: TestRoutes = [
+            "/api/git-info": .json(#"{"git":{"is_git":true,"branch":"\#(currentBranch)"}}"#),
+            "/api/git/status": .json(#"{"git":{"is_git":true,"branch":"\#(currentBranch)","files":[]}}"#),
+            "/api/git/branches": .json(#"{"branches":{"is_git":true,"current":"\#(currentBranch)","local":[{"name":"main"},{"name":"feature"}],"remote":[]}}"#),
+            "/api/git/checkout": .reply { request in
                 currentBranch = "feature"
                 return apiTestJSONResponse(#"{"ok":true,"current_branch":"feature","status":{"is_git":true,"branch":"feature"},"branches":{"is_git":true,"current":"feature","local":[{"name":"main"},{"name":"feature"}]}}"#, for: request)
-            default:
-                XCTFail("Unexpected request: \(request.url?.path ?? "nil")")
-                return apiTestJSONResponse("{}", for: request)
-            }
-        }
+            },
+        ]
+        let client = makeClient(handler: routes.handle)
         let viewModel = GitWorkspaceAvailabilityViewModel(
             session: try session(id: "s1"),
             server: URL(string: "https://example.test")!,
@@ -300,21 +294,16 @@ final class GitWorkspaceViewModelTests: APIClientTestCase {
 
     @MainActor
     func testCheckoutDirtyWorktreeRequestsStashConfirmation() async throws {
-        let client = makeClient { request in
-            switch request.url?.path {
-            case "/api/git-info":
-                return apiTestJSONResponse(#"{"git":{"is_git":true,"branch":"main"}}"#, for: request)
-            case "/api/git/status":
-                return apiTestJSONResponse(#"{"git":{"is_git":true,"branch":"main"}}"#, for: request)
-            case "/api/git/branches":
-                return apiTestJSONResponse(#"{"branches":{"is_git":true,"current":"main"}}"#, for: request)
-            case "/api/git/checkout":
+        let routes = TestRoutes([
+            "/api/git-info": .json(#"{"git":{"is_git":true,"branch":"main"}}"#),
+            "/api/git/status": .json(#"{"git":{"is_git":true,"branch":"main"}}"#),
+            "/api/git/branches": .json(#"{"branches":{"is_git":true,"current":"main"}}"#),
+            "/api/git/checkout": .reply { request in
                 let response = HTTPURLResponse(url: request.url!, statusCode: 400, httpVersion: nil, headerFields: nil)!
                 return (response, Data(#"{"error":"Checkout blocked","code":"dirty_worktree"}"#.utf8))
-            default:
-                return apiTestJSONResponse("{}", for: request)
-            }
-        }
+            },
+        ], fallback: .json("{}"))
+        let client = makeClient(handler: routes.handle)
         let viewModel = GitWorkspaceAvailabilityViewModel(
             session: try session(id: "s1"),
             server: URL(string: "https://example.test")!,
@@ -331,22 +320,16 @@ final class GitWorkspaceViewModelTests: APIClientTestCase {
     @MainActor
     func testStashCheckoutSurfacesRestoreFailureOnSuccess() async throws {
         var currentBranch = "main"
-        let client = makeClient { request in
-            switch request.url?.path {
-            case "/api/git-info":
-                return apiTestJSONResponse(#"{"git":{"is_git":true,"branch":"\#(currentBranch)"}}"#, for: request)
-            case "/api/git/status":
-                return apiTestJSONResponse(#"{"git":{"is_git":true,"branch":"\#(currentBranch)"}}"#, for: request)
-            case "/api/git/branches":
-                return apiTestJSONResponse(#"{"branches":{"is_git":true,"current":"\#(currentBranch)","local":[{"name":"main"},{"name":"feature"}]}}"#, for: request)
-            case "/api/git/stash-checkout":
+        let routes: TestRoutes = [
+            "/api/git-info": .json(#"{"git":{"is_git":true,"branch":"\#(currentBranch)"}}"#),
+            "/api/git/status": .json(#"{"git":{"is_git":true,"branch":"\#(currentBranch)"}}"#),
+            "/api/git/branches": .json(#"{"branches":{"is_git":true,"current":"\#(currentBranch)","local":[{"name":"main"},{"name":"feature"}]}}"#),
+            "/api/git/stash-checkout": .reply { request in
                 currentBranch = "feature"
                 return apiTestJSONResponse(#"{"ok":true,"current_branch":"feature","status":{"is_git":true,"branch":"feature"},"branches":{"is_git":true,"current":"feature","local":[{"name":"main"},{"name":"feature"}]},"restore_failed":true,"restore_error":"CONFLICT: stash could not be restored"}"#, for: request)
-            default:
-                XCTFail("Unexpected request: \(request.url?.path ?? "nil")")
-                return apiTestJSONResponse("{}", for: request)
-            }
-        }
+            },
+        ]
+        let client = makeClient(handler: routes.handle)
         let viewModel = GitWorkspaceAvailabilityViewModel(
             session: try session(id: "s1"),
             server: URL(string: "https://example.test")!,
@@ -761,17 +744,14 @@ final class GitWorkspaceViewModelTests: APIClientTestCase {
     @MainActor
     func testRefreshAfterExternalMutationPicksUpNewStatus() async throws {
         var changed = true
-        let client = makeClient { request in
-            switch request.url?.path {
-            case "/api/git-info":
-                return apiTestJSONResponse(#"{"git":{"is_git":true,"branch":"main"}}"#, for: request)
-            case "/api/git/branches":
-                return apiTestJSONResponse(#"{"branches":{"is_git":true,"current":"main"}}"#, for: request)
-            default:
+        let routes = TestRoutes([
+            "/api/git-info": .json(#"{"git":{"is_git":true,"branch":"main"}}"#),
+            "/api/git/branches": .json(#"{"branches":{"is_git":true,"current":"main"}}"#),
+        ], fallback: .reply { request in
                 let json = changed ? Self.statusWithOneFile : #"{"git":{"is_git":true,"branch":"main","files":[],"totals":{"changed":0}}}"#
                 return apiTestJSONResponse(json, for: request)
-            }
-        }
+        })
+        let client = makeClient(handler: routes.handle)
         let vm = GitWorkspaceAvailabilityViewModel(session: try session(id: "s1"), server: URL(string: "https://example.test")!, apiClient: client)
         await vm.load()
         XCTAssertEqual(vm.status?.changedCount, 1)

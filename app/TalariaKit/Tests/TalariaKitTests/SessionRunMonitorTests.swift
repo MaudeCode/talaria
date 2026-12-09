@@ -70,16 +70,14 @@ final class SessionRunMonitorTests: APIClientTestCase {
         var listsStream = true
         var cancelURL: URL?
         let release = DispatchSemaphore(value: 0)
-        let viewModel = SessionListViewModel(server: URL(string: "https://example.test")!, client: makeClient { request in
-            switch request.url?.path {
-            case "/api/chat/cancel":
+        let routes = TestRoutes([
+            "/api/chat/cancel": .reply { request in
                 cancelURL = request.url
                 release.wait()
                 return apiTestJSONResponse(#"{"ok": true, "cancelled": true}"#, for: request)
-            default:
-                return apiTestJSONResponse(#"{"sessions": [\#(Self.row(streaming: listsStream))]}"#, for: request)
-            }
-        })
+            },
+        ], fallback: .json(#"{"sessions": [\#(Self.row(streaming: listsStream))]}"#))
+        let viewModel = SessionListViewModel(server: URL(string: "https://example.test")!, client: makeClient(handler: routes.handle))
         _ = await viewModel.load()
         let session = try XCTUnwrap(viewModel.sessions.first)
 

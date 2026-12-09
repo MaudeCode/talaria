@@ -328,20 +328,20 @@ final class ChatViewModelStreamingPaceTests: XCTestCase {
 
     /// Serves `messages` (a JSON array) as the session transcript.
     private func stubSession(messages: String) {
-        MockURLProtocol.requestHandler = { request in
-            switch request.url?.path {
-            case "/api/chat/start":
+        let routes = TestRoutes([
+            "/api/chat/start": .reply { request in
                 return apiTestJSONResponse(
                     #"{"session_id": "session-abc", "stream_id": "stream-123"}"#,
                     for: request
                 )
-            default:
+            },
+        ], fallback: .reply { request in
                 return apiTestJSONResponse(
                     #"{"session": {"session_id": "session-abc", "title": "Pacing", "messages": \#(messages)}}"#,
                     for: request
                 )
-            }
-        }
+        })
+        MockURLProtocol.requestHandler = routes.handle
     }
 
     /// A question and a long answer the server sends whole or folded to an excerpt.

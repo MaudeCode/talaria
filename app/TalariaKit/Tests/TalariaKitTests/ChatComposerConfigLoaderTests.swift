@@ -5,12 +5,8 @@ final class ChatComposerConfigLoaderTests: APIClientTestCase {
     func testLoadUsesSessionProfileDefaultAndRefreshesCommands() async throws {
         let openRouterModel = "deepseek/deepseek-chat-v3-0324:free"
         let requestPaths = LockedTestValue<[String]>([])
-        let client = makeClient { request in
-            requestPaths.value.append(request.url?.path ?? "")
-
-            switch request.url?.path {
-            case "/api/profiles":
-                return apiTestJSONResponse("""
+        let routes: TestRoutes = [
+            "/api/profiles": .json("""
                 {
                   "active": "default",
                   "profiles": [
@@ -18,8 +14,8 @@ final class ChatComposerConfigLoaderTests: APIClientTestCase {
                     {"name": "work", "model": "\(openRouterModel)", "provider": "openrouter"}
                   ]
                 }
-                """, for: request)
-            case "/api/profile/switch":
+                """),
+            "/api/profile/switch": .reply { request in
                 let body = try apiTestJSONBody(from: request)
                 XCTAssertEqual(body["name"] as? String, "work")
                 return apiTestJSONResponse("""
@@ -33,8 +29,8 @@ final class ChatComposerConfigLoaderTests: APIClientTestCase {
                   ]
                 }
                 """, for: request)
-            case "/api/models":
-                return apiTestJSONResponse("""
+            },
+            "/api/models": .json("""
                 {
                   "default_model": "\(openRouterModel)",
                   "groups": [
@@ -47,17 +43,15 @@ final class ChatComposerConfigLoaderTests: APIClientTestCase {
                     }
                   ]
                 }
-                """, for: request)
-            case "/api/reasoning":
-                return apiTestJSONResponse(#"{"reasoning_effort": "medium"}"#, for: request)
-            case "/api/workspaces":
-                return apiTestJSONResponse(#"{"workspaces": [{"path": "/tmp/workspace"}], "last": "/tmp/workspace"}"#, for: request)
-            case "/api/commands":
-                return apiTestJSONResponse(#"{"commands": [{"name": "status", "description": "Show status"}]}"#, for: request)
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
+                """),
+            "/api/reasoning": .json(#"{"reasoning_effort": "medium"}"#),
+            "/api/workspaces": .json(#"{"workspaces": [{"path": "/tmp/workspace"}], "last": "/tmp/workspace"}"#),
+            "/api/commands": .json(#"{"commands": [{"name": "status", "description": "Show status"}]}"#),
+        ]
+        let client = makeClient { request in
+            requestPaths.value.append(request.url?.path ?? "")
+
+            return try routes.handle(request)
         }
 
         let result = await ChatComposerConfigLoader(client: client).loadConfiguration(
@@ -85,19 +79,9 @@ final class ChatComposerConfigLoaderTests: APIClientTestCase {
         let sessionModel = "@openai:gpt-5.5"
         let profileDefault = "deepseek/deepseek-chat-v3-0324:free"
         var reasoningQueryItems: [String: String?] = [:]
-        let client = makeClient { request in
-            switch request.url?.path {
-            case "/api/profiles":
-                return apiTestJSONResponse("""
-                {
-                  "active": "work",
-                  "profiles": [
-                    {"name": "work", "model": "\(profileDefault)", "provider": "openrouter", "is_active": true}
-                  ]
-                }
-                """, for: request)
-            case "/api/models":
-                return apiTestJSONResponse("""
+        let routes: TestRoutes = [
+            "/api/profiles": .json(#"{"active": "work", "profiles": [{"name": "work", "model": "\#(profileDefault)", "provider": "openrouter", "is_active": true}]}"#),
+            "/api/models": .json("""
                 {
                   "default_model": "\(profileDefault)",
                   "groups": [
@@ -113,32 +97,22 @@ final class ChatComposerConfigLoaderTests: APIClientTestCase {
                     }
                   ]
                 }
-                """, for: request)
-            case "/api/reasoning":
+                """),
+            "/api/reasoning": .reply { request in
                 let components = URLComponents(url: try XCTUnwrap(request.url), resolvingAgainstBaseURL: false)
                 reasoningQueryItems = Dictionary(
                     uniqueKeysWithValues: (components?.queryItems ?? []).map { ($0.name, $0.value) }
                 )
-                return apiTestJSONResponse("""
-                {
-                  "reasoning_effort": "none",
-                  "supported_efforts": ["low", "medium", "high"],
-                  "effort_options": ["low", "medium", "high", "none"],
-                  "supports_reasoning_effort": true
-                }
-                """, for: request)
-            case "/api/workspaces":
-                return apiTestJSONResponse(#"{"workspaces": [{"path": "/tmp/workspace"}]}"#, for: request)
-            case "/api/commands":
-                return apiTestJSONResponse(#"{"commands": []}"#, for: request)
-            case "/api/default-model":
+                return apiTestJSONResponse(#"{"reasoning_effort": "none", "supported_efforts": ["low", "medium", "high"], "effort_options": ["low", "medium", "high", "none"], "supports_reasoning_effort": true}"#, for: request)
+            },
+            "/api/workspaces": .json(#"{"workspaces": [{"path": "/tmp/workspace"}]}"#),
+            "/api/commands": .json(#"{"commands": []}"#),
+            "/api/default-model": .reply { request in
                 XCTFail("Composer configuration loading must not save profile defaults.")
                 throw URLError(.badURL)
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+            },
+        ]
+        let client = makeClient(handler: routes.handle)
 
         let result = await ChatComposerConfigLoader(client: client).loadConfiguration(
             from: ChatComposerConfigState(
@@ -207,31 +181,12 @@ final class ChatComposerConfigLoaderTests: APIClientTestCase {
     }
 
     func testLoadStoresSingleProfileModeFromProfilesResponse() async throws {
-        let client = makeClient { request in
-            switch request.url?.path {
-            case "/api/profiles":
-                return apiTestJSONResponse("""
-                {
-                  "active": "default",
-                  "profiles": [
-                    {"name": "default", "model": "gpt-5.4", "provider": "openai", "is_default": true, "is_active": true}
-                  ],
-                  "single_profile_mode": true
-                }
-                """, for: request)
-            case "/api/models":
-                return apiTestJSONResponse(#"{"default_model": "gpt-5.4", "groups": []}"#, for: request)
-            case "/api/reasoning":
-                return apiTestJSONResponse(#"{"reasoning_effort": "medium"}"#, for: request)
-            case "/api/workspaces":
-                return apiTestJSONResponse(#"{"workspaces": [], "last": null}"#, for: request)
-            case "/api/commands":
-                return apiTestJSONResponse(#"{"commands": []}"#, for: request)
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+        let routes = TestRoutes([
+            "/api/profiles": .json(#"{"active": "default", "profiles": [{"name": "default", "model": "gpt-5.4", "provider": "openai", "is_default": true, "is_active": true}], "single_profile_mode": true}"#),
+            "/api/models": .json(#"{"default_model": "gpt-5.4", "groups": []}"#),
+            "/api/workspaces": .json(#"{"workspaces": [], "last": null}"#),
+        ], defaults: .composer)
+        let client = makeClient(handler: routes.handle)
 
         let result = await ChatComposerConfigLoader(client: client).loadConfiguration(
             from: ChatComposerConfigState()
@@ -290,24 +245,17 @@ final class ChatComposerConfigLoaderTests: APIClientTestCase {
     func testLoadKeepsTheLastCatalogWhenCommandsFailOrComeFromAnOlderServer() async throws {
         let catalog = [AgentCommand(name: "compress", aliases: ["compact"], handler: "client", clients: ["web", "ios"])]
         for commandsResponse in [nil, #"{"commands": [{"name": "status", "description": "Show status"}]}"#] {
-            let client = makeClient { request in
-                switch request.url?.path {
-                case "/api/profiles":
-                    return apiTestJSONResponse(#"{"active": "default", "profiles": [{"name": "default"}]}"#, for: request)
-                case "/api/models":
-                    return apiTestJSONResponse(#"{"default_model": "gpt-5.4", "groups": []}"#, for: request)
-                case "/api/reasoning":
-                    return apiTestJSONResponse(#"{"reasoning_effort": "medium"}"#, for: request)
-                case "/api/workspaces":
-                    return apiTestJSONResponse(#"{"workspaces": [], "last": null}"#, for: request)
-                case "/api/commands":
+            let routes: TestRoutes = [
+                "/api/profiles": .json(#"{"active": "default", "profiles": [{"name": "default"}]}"#),
+                "/api/models": .json(#"{"default_model": "gpt-5.4", "groups": []}"#),
+                "/api/reasoning": .json(#"{"reasoning_effort": "medium"}"#),
+                "/api/workspaces": .json(#"{"workspaces": [], "last": null}"#),
+                "/api/commands": .reply { request in
                     guard let commandsResponse else { throw URLError(.notConnectedToInternet) }
                     return apiTestJSONResponse(commandsResponse, for: request)
-                default:
-                    XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                    throw URLError(.badURL)
-                }
-            }
+                },
+            ]
+            let client = makeClient(handler: routes.handle)
 
             let result = await ChatComposerConfigLoader(client: client).loadConfiguration(
                 from: ChatComposerConfigState(agentCommands: catalog)

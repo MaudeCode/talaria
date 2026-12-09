@@ -423,24 +423,18 @@ final class CronManagementViewModelTests: APIClientTestCase {
 
     @MainActor
     func testTasksViewModelLoadPopulatesDeliveryOptions() async throws {
-        let client = makeClient { request in
-            switch request.url?.path {
-            case "/api/crons":
-                return apiTestJSONResponse(#"{"jobs": []}"#, for: request)
-            case "/api/crons/status":
-                return apiTestJSONResponse(#"{"running": {}}"#, for: request)
-            case "/api/crons/delivery-options":
+        let routes: TestRoutes = [
+            "/api/crons": .json(#"{"jobs": []}"#),
+            "/api/crons/status": .json(#"{"running": {}}"#),
+            "/api/crons/delivery-options": .reply { request in
                 return apiTestJSONResponse(
                     #"{"platforms": [{"value": "local", "label": "Local (save output only)"}]}"#,
                     for: request
                 )
-            case "/api/crons/recent":
-                return apiTestJSONResponse(#"{"completions": []}"#, for: request)
-            default:
-                XCTFail("Unexpected request: \(request.url?.path ?? "nil")")
-                return apiTestJSONResponse("{}", for: request)
-            }
-        }
+            },
+            "/api/crons/recent": .json(#"{"completions": []}"#),
+        ]
+        let client = makeClient(handler: routes.handle)
         let viewModel = TasksViewModel(server: try XCTUnwrap(URL(string: "https://example.test")), client: client)
 
         await viewModel.load()
@@ -452,27 +446,13 @@ final class CronManagementViewModelTests: APIClientTestCase {
 
     @MainActor
     func testTasksViewModelLoadToleratesDeliveryOptionsFailure() async throws {
-        let client = makeClient { request in
-            switch request.url?.path {
-            case "/api/crons":
-                return apiTestJSONResponse(#"{"jobs": [{"id": "job123", "name": "Digest"}]}"#, for: request)
-            case "/api/crons/status":
-                return apiTestJSONResponse(#"{"running": {}}"#, for: request)
-            case "/api/crons/delivery-options":
-                let response = HTTPURLResponse(
-                    url: request.url!,
-                    statusCode: 404,
-                    httpVersion: nil,
-                    headerFields: ["Content-Type": "application/json"]
-                )!
-                return (response, Data(#"{"error": "not found"}"#.utf8))
-            case "/api/crons/recent":
-                return apiTestJSONResponse(#"{"completions": []}"#, for: request)
-            default:
-                XCTFail("Unexpected request: \(request.url?.path ?? "nil")")
-                return apiTestJSONResponse("{}", for: request)
-            }
-        }
+        let routes: TestRoutes = [
+            "/api/crons": .json(#"{"jobs": [{"id": "job123", "name": "Digest"}]}"#),
+            "/api/crons/status": .json(#"{"running": {}}"#),
+            "/api/crons/delivery-options": .json(#"{"error": "not found"}"#, status: 404),
+            "/api/crons/recent": .json(#"{"completions": []}"#),
+        ]
+        let client = makeClient(handler: routes.handle)
         let viewModel = TasksViewModel(server: try XCTUnwrap(URL(string: "https://example.test")), client: client)
 
         await viewModel.load()
@@ -507,9 +487,8 @@ final class CronManagementViewModelTests: APIClientTestCase {
     @MainActor
     private func orderedJobsViewModel(ordered: Bool?) throws -> TasksViewModel {
         let orderedField = ordered.map { #", "ordered": \#($0)"# } ?? ""
-        let client = makeClient { request in
-            switch request.url?.path {
-            case "/api/crons":
+        let routes: TestRoutes = [
+            "/api/crons": .reply { request in
                 // Deliberately not running-first or soonest-first: the server owns the order (TAL-601).
                 return apiTestJSONResponse("""
                 {"jobs": [
@@ -518,34 +497,21 @@ final class CronManagementViewModelTests: APIClientTestCase {
                   {"id": "job-running", "name": "Gamma", "running": true}
                 ]\(orderedField)}
                 """, for: request)
-            case "/api/crons/status":
-                return apiTestJSONResponse(#"{"running": {"job-running": 4.2}}"#, for: request)
-            case "/api/crons/delivery-options":
-                return apiTestJSONResponse(#"{"platforms": []}"#, for: request)
-            default:
-                XCTFail("Unexpected request: \(request.url?.path ?? "nil")")
-                return apiTestJSONResponse("{}", for: request)
-            }
-        }
+            },
+            "/api/crons/status": .json(#"{"running": {"job-running": 4.2}}"#),
+            "/api/crons/delivery-options": .json(#"{"platforms": []}"#),
+        ]
+        let client = makeClient(handler: routes.handle)
         return TasksViewModel(server: try XCTUnwrap(URL(string: "https://example.test")), client: client)
     }
 
     @MainActor
     func testTasksViewModelKeepsServerOrderAndNavigatesByJobIDOnly() async throws {
-        let client = makeClient { request in
-            switch request.url?.path {
-            case "/api/crons":
-                return apiTestJSONResponse("""
-                {"jobs": [
-                  {"id": "job-a", "name": "Digest"},
-                  {"id": "job-b", "name": "Renamed"}
-                ]}
-                """, for: request)
-            case "/api/crons/status":
-                return apiTestJSONResponse(#"{"running": {}}"#, for: request)
-            case "/api/crons/delivery-options":
-                return apiTestJSONResponse(#"{"platforms": []}"#, for: request)
-            case "/api/crons/recent":
+        let routes: TestRoutes = [
+            "/api/crons": .json(#"{"jobs": [{"id": "job-a", "name": "Digest"}, {"id": "job-b", "name": "Renamed"}]}"#),
+            "/api/crons/status": .json(#"{"running": {}}"#),
+            "/api/crons/delivery-options": .json(#"{"platforms": []}"#),
+            "/api/crons/recent": .reply { request in
                 XCTAssertEqual(request.httpMethod, "GET")
                 XCTAssertNil(request.url?.query, "The app sends no since filter.")
                 // Deliberately not newest first: the app must keep the server's order.
@@ -556,11 +522,9 @@ final class CronManagementViewModelTests: APIClientTestCase {
                   {"job_id": "job-gone", "name": "Deleted", "outcome": "unknown", "completed_at": 1700000400}
                 ], "since": 0}
                 """, for: request)
-            default:
-                XCTFail("Unexpected request: \(request.url?.path ?? "nil")")
-                return apiTestJSONResponse("{}", for: request)
-            }
-        }
+            },
+        ]
+        let client = makeClient(handler: routes.handle)
         let viewModel = TasksViewModel(server: try XCTUnwrap(URL(string: "https://example.test")), client: client)
 
         await viewModel.load()
@@ -578,15 +542,11 @@ final class CronManagementViewModelTests: APIClientTestCase {
     @MainActor
     func testTasksViewModelCompletionsFailureKeepsJobsAndLastGoodFeed() async throws {
         let recentRequests = LockedCounter()
-        let client = makeClient { request in
-            switch request.url?.path {
-            case "/api/crons":
-                return apiTestJSONResponse(#"{"jobs": [{"id": "job123", "name": "Digest"}]}"#, for: request)
-            case "/api/crons/status":
-                return apiTestJSONResponse(#"{"running": {}}"#, for: request)
-            case "/api/crons/delivery-options":
-                return apiTestJSONResponse(#"{"platforms": []}"#, for: request)
-            case "/api/crons/recent":
+        let routes: TestRoutes = [
+            "/api/crons": .json(#"{"jobs": [{"id": "job123", "name": "Digest"}]}"#),
+            "/api/crons/status": .json(#"{"running": {}}"#),
+            "/api/crons/delivery-options": .json(#"{"platforms": []}"#),
+            "/api/crons/recent": .reply { request in
                 switch recentRequests.increment() {
                 case 1:
                     // Older server without the endpoint.
@@ -601,11 +561,9 @@ final class CronManagementViewModelTests: APIClientTestCase {
                 default:
                     return apiTestJSONResponse(#"{"error": "boom"}"#, statusCode: 500, for: request)
                 }
-            default:
-                XCTFail("Unexpected request: \(request.url?.path ?? "nil")")
-                return apiTestJSONResponse("{}", for: request)
-            }
-        }
+            },
+        ]
+        let client = makeClient(handler: routes.handle)
         let viewModel = TasksViewModel(server: try XCTUnwrap(URL(string: "https://example.test")), client: client)
 
         await viewModel.load()
@@ -764,19 +722,12 @@ final class CronManagementViewModelTests: APIClientTestCase {
           {"profile": "default", "store": "/synthetic/cron", "error": "No space left on device", "fix": "Free disk space.", "since": null}
         ]}
         """
-        let client = makeClient { request in
-            switch request.url?.path {
-            case "/api/crons":
-                return apiTestJSONResponse(listJSON, for: request)
-            case "/api/crons/status":
-                return apiTestJSONResponse(#"{"running": {"job-here": 3}}"#, for: request)
-            case "/api/crons/delivery-options":
-                return apiTestJSONResponse(#"{"platforms": []}"#, for: request)
-            default:
-                XCTFail("Unexpected request: \(request.url?.path ?? "nil")")
-                return apiTestJSONResponse("{}", for: request)
-            }
-        }
+        let routes: TestRoutes = [
+            "/api/crons": .json(listJSON),
+            "/api/crons/status": .json(#"{"running": {"job-here": 3}}"#),
+            "/api/crons/delivery-options": .json(#"{"platforms": []}"#),
+        ]
+        let client = makeClient(handler: routes.handle)
         let viewModel = TasksViewModel(server: try XCTUnwrap(URL(string: "https://example.test")), client: client)
 
         await viewModel.load()
@@ -806,23 +757,14 @@ final class CronManagementViewModelTests: APIClientTestCase {
     @MainActor
     func testTaskDetailRunNowShowsAlreadyRunningAndRefreshTracksRunsElsewhere() async throws {
         var listedRunning = true
-        let client = makeClient { request in
-            switch request.url?.path {
-            case "/api/crons/run":
-                return apiTestJSONResponse(#"{"ok": false, "job_id": "job123", "status": "already_running", "elapsed": 40}"#, for: request)
-            case "/api/crons/status":
-                return apiTestJSONResponse(#"{"job_id": "job123", "running": false, "elapsed": 0}"#, for: request)
-            case "/api/crons":
-                return apiTestJSONResponse(#"{"jobs": [{"id": "job123", "name": "Digest", "running": \#(listedRunning)}]}"#, for: request)
-            case "/api/crons/output":
-                return apiTestJSONResponse(#"{"outputs": []}"#, for: request)
-            case "/api/crons/history":
-                return apiTestJSONResponse(#"{"job_id": "job123", "runs": [], "total": 0, "offset": 0}"#, for: request)
-            default:
-                XCTFail("Unexpected request: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+        let routes: TestRoutes = [
+            "/api/crons/run": .json(#"{"ok": false, "job_id": "job123", "status": "already_running", "elapsed": 40}"#),
+            "/api/crons/status": .json(#"{"job_id": "job123", "running": false, "elapsed": 0}"#),
+            "/api/crons": .json(#"{"jobs": [{"id": "job123", "name": "Digest", "running": \#(listedRunning)}]}"#),
+            "/api/crons/output": .json(#"{"outputs": []}"#),
+            "/api/crons/history": .json(#"{"job_id": "job123", "runs": [], "total": 0, "offset": 0}"#),
+        ]
+        let client = makeClient(handler: routes.handle)
         let viewModel = TaskDetailViewModel(
             job: try decodeCronJob(#"{"id": "job123", "name": "Digest"}"#),
             runningElapsed: nil,
@@ -894,31 +836,22 @@ final class CronManagementViewModelTests: APIClientTestCase {
 
     @MainActor
     func testCronJobEditorCatalogsLoadModelsProfilesAndEnabledSkills() async throws {
-        let client = makeClient { request in
-            switch request.url?.path {
-            case "/api/models":
-                return apiTestJSONResponse("""
-                {
-                  "groups": [
-                    {"name": "OpenAI", "provider_id": "openai", "models": [{"id": "gpt-5", "name": "GPT-5"}]}
-                  ]
-                }
-                """, for: request)
-            case "/api/profiles":
+        let routes: TestRoutes = [
+            "/api/models": .json(#"{"groups": [{"name": "OpenAI", "provider_id": "openai", "models": [{"id": "gpt-5", "name": "GPT-5"}]}]}"#),
+            "/api/profiles": .reply { request in
                 return apiTestJSONResponse(
                     #"{"active": "default", "profiles": [{"name": "work", "model": "gpt-5", "provider": "openai"}]}"#,
                     for: request
                 )
-            case "/api/skills":
+            },
+            "/api/skills": .reply { request in
                 return apiTestJSONResponse(
                     #"{"skills": [{"name": "writing", "category": "docs"}, {"name": "retired", "disabled": true}]}"#,
                     for: request
                 )
-            default:
-                XCTFail("Unexpected request: \(request.url?.path ?? "nil")")
-                return apiTestJSONResponse("{}", for: request)
-            }
-        }
+            },
+        ]
+        let client = makeClient(handler: routes.handle)
 
         let catalogs = CronJobEditorCatalogs(client: client)
         await catalogs.load()
@@ -933,20 +866,15 @@ final class CronManagementViewModelTests: APIClientTestCase {
     @MainActor
     func testCronJobEditorCatalogsTolerateUnavailableCatalogs() async throws {
         var profilesFail = true
-        let client = makeClient { request in
-            switch request.url?.path {
-            case "/api/models":
-                throw URLError(.timedOut)
-            case "/api/profiles":
+        let routes: TestRoutes = [
+            "/api/models": .failure(URLError(.timedOut)),
+            "/api/profiles": .reply { request in
                 if profilesFail { throw URLError(.notConnectedToInternet) }
                 return apiTestJSONResponse(#"{"profiles": [{"name": "work"}]}"#, for: request)
-            case "/api/skills":
-                throw URLError(.timedOut)
-            default:
-                XCTFail("Unexpected request: \(request.url?.path ?? "nil")")
-                return apiTestJSONResponse("{}", for: request)
-            }
-        }
+            },
+            "/api/skills": .failure(URLError(.timedOut)),
+        ]
+        let client = makeClient(handler: routes.handle)
 
         let catalogs = CronJobEditorCatalogs(client: client)
         await catalogs.load()
@@ -1108,22 +1036,20 @@ final class CronManagementViewModelTests: APIClientTestCase {
 
     @MainActor
     func testTaskDetailReconcilesWrappingAfterAnUnknownWriteOutcome() async throws {
-        let client = makeClient { request in
-            switch (request.httpMethod, request.url?.path) {
-            case ("POST", "/api/crons/update"):
+        let routes: TestRoutes = [
+            "POST /api/crons/update": .reply { request in
                 let body = try XCTUnwrap(apiTestBodyData(from: request))
                 let json = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
                 XCTAssertEqual(json["wrap_response"] as? Bool, false)
                 throw URLError(.networkConnectionLost)
-            case ("GET", "/api/crons"):
+            },
+            "GET /api/crons": .reply { request in
                 return apiTestJSONResponse(
                     #"{"jobs":[{"id":"digest","wrap_response_supported":true,"wrap_response":false}]}"#, for: request
                 )
-            default:
-                XCTFail("Unexpected request: \(request)")
-                throw URLError(.unsupportedURL)
-            }
-        }
+            },
+        ]
+        let client = makeClient(handler: routes.handle)
         let job = try decodeCronJob(
             #"{"id":"digest","prompt":"Summarize releases.","schedule_input":"0 7 * * *","wrap_response_supported":true,"wrap_response":true}"#
         )
@@ -1140,13 +1066,10 @@ final class CronManagementViewModelTests: APIClientTestCase {
     @MainActor
     func testTaskDetailViewModelPagesHistoryByRequestedLimit() async throws {
         let requestedOffsets = LockedValues<String>()
-        let client = makeClient { request in
-            switch request.url?.path {
-            case "/api/crons/output":
-                return apiTestJSONResponse(#"{"outputs": [{"filename": "latest.md", "content": "recent"}]}"#, for: request)
-            case "/api/crons/delivery-options":
-                return apiTestJSONResponse(#"{"platforms": []}"#, for: request)
-            case "/api/crons/history":
+        let routes: TestRoutes = [
+            "/api/crons/output": .json(#"{"outputs": [{"filename": "latest.md", "content": "recent"}]}"#),
+            "/api/crons/delivery-options": .json(#"{"platforms": []}"#),
+            "/api/crons/history": .reply { request in
                 let query = try Self.queryItems(from: request)
                 XCTAssertEqual(query["job_id"], "job123")
                 XCTAssertEqual(query["limit"], "20")
@@ -1155,11 +1078,9 @@ final class CronManagementViewModelTests: APIClientTestCase {
                 // Page 1 lost two unreadable files after slicing; the cursor must still advance by 20.
                 let pageSize = ["0": 18, "20": 20, "40": 5][offset] ?? 0
                 return apiTestJSONResponse(Self.historyJSON(offset: Int(offset) ?? 0, count: pageSize, total: 45), for: request)
-            default:
-                XCTFail("Unexpected request: \(request.url?.path ?? "nil")")
-                return apiTestJSONResponse("{}", for: request)
-            }
-        }
+            },
+        ]
+        let client = makeClient(handler: routes.handle)
         let viewModel = TaskDetailViewModel(
             job: try decodeCronJob(#"{"id": "job123", "name": "Digest"}"#),
             runningElapsed: nil,
@@ -1190,22 +1111,17 @@ final class CronManagementViewModelTests: APIClientTestCase {
     @MainActor
     func testTaskDetailViewModelHistoryFailureKeepsOutputAndRetries() async throws {
         let historyRequests = LockedCounter()
-        let client = makeClient { request in
-            switch request.url?.path {
-            case "/api/crons/output":
-                return apiTestJSONResponse(#"{"outputs": [{"filename": "latest.md", "content": "recent"}]}"#, for: request)
-            case "/api/crons/delivery-options":
-                return apiTestJSONResponse(#"{"platforms": []}"#, for: request)
-            case "/api/crons/history":
+        let routes: TestRoutes = [
+            "/api/crons/output": .json(#"{"outputs": [{"filename": "latest.md", "content": "recent"}]}"#),
+            "/api/crons/delivery-options": .json(#"{"platforms": []}"#),
+            "/api/crons/history": .reply { request in
                 if historyRequests.increment() == 1 {
                     return apiTestJSONResponse(#"{"error": "boom"}"#, statusCode: 500, for: request)
                 }
                 return apiTestJSONResponse(Self.historyJSON(offset: 0, count: 2, total: 2), for: request)
-            default:
-                XCTFail("Unexpected request: \(request.url?.path ?? "nil")")
-                return apiTestJSONResponse("{}", for: request)
-            }
-        }
+            },
+        ]
+        let client = makeClient(handler: routes.handle)
         let viewModel = TaskDetailViewModel(
             job: try decodeCronJob(#"{"id": "job123", "name": "Digest"}"#),
             runningElapsed: nil,
@@ -1251,13 +1167,10 @@ final class CronManagementViewModelTests: APIClientTestCase {
     func testTaskDetailViewModelRetryAfterFailedRefreshReloadsExhaustedHistory() async throws {
         let historyRequests = LockedCounter()
         let requestedOffsets = LockedValues<String>()
-        let client = makeClient { request in
-            switch request.url?.path {
-            case "/api/crons/output":
-                return apiTestJSONResponse(#"{"outputs": []}"#, for: request)
-            case "/api/crons/delivery-options":
-                return apiTestJSONResponse(#"{"platforms": []}"#, for: request)
-            case "/api/crons/history":
+        let routes: TestRoutes = [
+            "/api/crons/output": .json(#"{"outputs": []}"#),
+            "/api/crons/delivery-options": .json(#"{"platforms": []}"#),
+            "/api/crons/history": .reply { request in
                 requestedOffsets.append(try Self.queryItems(from: request)["offset"] ?? "")
                 switch historyRequests.increment() {
                 case 2:
@@ -1265,11 +1178,9 @@ final class CronManagementViewModelTests: APIClientTestCase {
                 default:
                     return apiTestJSONResponse(Self.historyJSON(offset: 0, count: 2, total: 2), for: request)
                 }
-            default:
-                XCTFail("Unexpected request: \(request.url?.path ?? "nil")")
-                return apiTestJSONResponse("{}", for: request)
-            }
-        }
+            },
+        ]
+        let client = makeClient(handler: routes.handle)
         let viewModel = TaskDetailViewModel(
             job: try decodeCronJob(#"{"id": "job123", "name": "Digest"}"#),
             runningElapsed: nil,
@@ -1366,20 +1277,17 @@ final class CronManagementViewModelTests: APIClientTestCase {
     @MainActor
     func testTaskDetailViewModelRunDetailFailureKeepsSelectionForRetry() async throws {
         let runRequests = LockedCounter()
-        let client = makeClient { request in
-            switch request.url?.path {
-            case "/api/crons/run":
+        let routes: TestRoutes = [
+            "/api/crons/run": .reply { request in
                 XCTAssertEqual(request.httpMethod, "GET")
                 XCTAssertNil(request.httpBody)
                 if runRequests.increment() == 1 {
                     return apiTestJSONResponse(#"{"error": "run not found"}"#, statusCode: 404, for: request)
                 }
                 return apiTestJSONResponse(#"{"filename": "run-0.md", "content": ""}"#, for: request)
-            default:
-                XCTFail("Unexpected request: \(request.url?.path ?? "nil")")
-                return apiTestJSONResponse("{}", for: request)
-            }
-        }
+            },
+        ]
+        let client = makeClient(handler: routes.handle)
         let viewModel = TaskDetailViewModel(
             job: try decodeCronJob(#"{"id": "job123", "name": "Digest"}"#),
             runningElapsed: nil,
@@ -1402,29 +1310,23 @@ final class CronManagementViewModelTests: APIClientTestCase {
     // job's latest state, and leaves a run the user opened selected.
     @MainActor
     func testTaskDetailRefreshTracksAFinishedRunWithoutClosingTheOpenRun() async throws {
-        let client = makeClient { request in
-            switch request.url?.path {
-            case "/api/crons/run":
+        let routes: TestRoutes = [
+            "/api/crons/run": .reply { request in
                 if request.httpMethod == "POST" {
                     return apiTestJSONResponse(#"{"ok": true, "job": {"id": "job123", "name": "Digest"}}"#, for: request)
                 }
                 return apiTestJSONResponse(#"{"job_id": "job123", "filename": "run-0.md", "content": "opened"}"#, for: request)
-            case "/api/crons/status":
+            },
+            "/api/crons/status": .reply { request in
                 XCTAssertEqual(try Self.queryItems(from: request)["job_id"], "job123")
                 return apiTestJSONResponse(#"{"job_id": "job123", "running": false, "elapsed": null}"#, for: request)
-            case "/api/crons":
-                return apiTestJSONResponse(#"{"jobs": [{"id": "job123", "name": "Digest", "last_status": "ok"}]}"#, for: request)
-            case "/api/crons/output":
-                return apiTestJSONResponse(#"{"outputs": [{"filename": "new.md", "content": "fresh"}]}"#, for: request)
-            case "/api/crons/history":
-                return apiTestJSONResponse(Self.historyJSON(offset: 0, count: 2, total: 2), for: request)
-            case "/api/crons/delivery-options":
-                return apiTestJSONResponse(#"{"platforms": []}"#, for: request)
-            default:
-                XCTFail("Unexpected request: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+            },
+            "/api/crons": .json(#"{"jobs": [{"id": "job123", "name": "Digest", "last_status": "ok"}]}"#),
+            "/api/crons/output": .json(#"{"outputs": [{"filename": "new.md", "content": "fresh"}]}"#),
+            "/api/crons/history": .json(Self.historyJSON(offset: 0, count: 2, total: 2)),
+            "/api/crons/delivery-options": .json(#"{"platforms": []}"#),
+        ]
+        let client = makeClient(handler: routes.handle)
         let viewModel = TaskDetailViewModel(
             job: try decodeCronJob(#"{"id": "job123", "name": "Digest"}"#),
             runningElapsed: nil,

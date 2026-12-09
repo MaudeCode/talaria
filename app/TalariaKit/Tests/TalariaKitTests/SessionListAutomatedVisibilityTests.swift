@@ -511,10 +511,8 @@ extension SessionListMutationTests {
 
     @MainActor
     func testVisibleSessionsFiltersSubagentsAcrossSearchAndProjects() async throws {
-        let viewModel = try makeViewModel { request in
-            switch request.url?.path {
-            case "/api/sessions":
-                return apiTestJSONResponse("""
+        let routes: TestRoutes = [
+            "/api/sessions": .json("""
                 {
                   "sessions": [
                     {"session_id": "normal-p1", "title": "Planning", "project_id": "p1", "last_message_at": 40},
@@ -523,23 +521,10 @@ extension SessionListMutationTests {
                     {"session_id": "normal-p2", "title": "Other project", "project_id": "p2", "last_message_at": 10}
                   ]
                 }
-                """, for: request)
-            case "/api/sessions/search":
-                return apiTestJSONResponse("""
-                {
-                  "sessions": [
-                    {"session_id": "subagent-p1", "title": "Delegated research", "match_type": "content"}
-                  ],
-                  "query": "needle",
-                  "count": 1,
-                  "sidebar_filtered": true
-                }
-                """, for: request)
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+                """),
+            "/api/sessions/search": .json(#"{"sessions": [{"session_id": "subagent-p1", "title": "Delegated research", "match_type": "content"}], "query": "needle", "count": 1, "sidebar_filtered": true}"#),
+        ]
+        let viewModel = try makeViewModel(handler: routes.handle)
 
         await viewModel.load()
         let hidden = AutomatedSessionVisibility(showsCron: true, showsCli: true)
@@ -602,10 +587,8 @@ extension SessionListMutationTests {
 
     @MainActor
     func testVisibleSessionsFiltersClaudeCodeAcrossSearchAndProjects() async throws {
-        let viewModel = try makeViewModel { request in
-            switch request.url?.path {
-            case "/api/sessions":
-                return apiTestJSONResponse("""
+        let routes: TestRoutes = [
+            "/api/sessions": .json("""
                 {
                   "sessions": [
                     {"session_id": "normal-p1", "title": "Planning", "project_id": "p1", "last_message_at": 40},
@@ -614,9 +597,8 @@ extension SessionListMutationTests {
                     {"session_id": "normal-p2", "title": "Other project", "project_id": "p2", "last_message_at": 10}
                   ]
                 }
-                """, for: request)
-            case "/api/sessions/search":
-                return apiTestJSONResponse("""
+                """),
+            "/api/sessions/search": .json("""
                 {
                   "sessions": [
                     {"session_id": "claude-p1", "title": "Imported transcript", "match_type": "content"},
@@ -625,12 +607,9 @@ extension SessionListMutationTests {
                   "query": "needle",
                   "count": 2
                 }
-                """, for: request)
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+                """),
+        ]
+        let viewModel = try makeViewModel(handler: routes.handle)
 
         await viewModel.load()
         let hidden = AutomatedSessionVisibility(

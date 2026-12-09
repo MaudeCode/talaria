@@ -117,22 +117,18 @@ final class ClarificationTests: APIClientTestCase {
     func testServerStepsSubmitKeyedAnswersForSingleMultiSelectAndBatch() async throws {
         for isBatch in [false, true] {
             var received: [String: JSONValue]?
-            let model = try makeViewModel { request in
-                switch request.url?.path {
-                case "/api/chat/start":
-                    return apiTestJSONResponse(#"{"session_id":"session-abc","stream_id":"stream-123"}"#, for: request)
-                case "/api/clarify/respond":
+            let routes = TestRoutes([
+                "/api/chat/start": .json(#"{"session_id":"session-abc","stream_id":"stream-123"}"#),
+                "/api/clarify/respond": .reply { request in
                     let body = try XCTUnwrap(apiTestJSONBody(from: request))
                     XCTAssertEqual(body["session_id"] as? String, "session-abc")
                     XCTAssertEqual(body["clarify_id"] as? String, "server-steps")
                     received = try submittedAnswers(body)
                     return apiTestJSONResponse(#"{"ok":true}"#, for: request)
-                case "/api/clarify/pending":
-                    return apiTestJSONResponse(#"{"pending":null}"#, for: request)
-                default:
-                    throw URLError(.badURL)
-                }
-            }
+                },
+                "/api/clarify/pending": .json(#"{"pending":null}"#),
+            ], fallback: .failure(URLError(.badURL)))
+            let model = try makeViewModel(handler: routes.handle)
             _ = await model.sendMessage("Continue")
             let first = isBatch ? #"{"qid":"branch","question":"Branch?","choices":[],"multi_select":false},"# : ""
             let payload = #"{"pending":{"clarify_id":"server-steps","question":"Legacy text","choices_offered":["wrong"],"steps":["# + first + #"{"qid":"checks","question":"Checks?","choices":["unit","ui"],"multi_select":true}]}}"#
@@ -160,15 +156,13 @@ final class ClarificationTests: APIClientTestCase {
 
     @MainActor
     func testPendingWithoutStepsRendersNoAnswerablePrompt() async throws {
-        let model = try makeViewModel { request in
-            switch request.url?.path {
-            case "/api/chat/start":
-                return apiTestJSONResponse(#"{"session_id":"session-abc","stream_id":"stream-123"}"#, for: request)
-            default:
+        let routes = TestRoutes([
+            "/api/chat/start": .json(#"{"session_id":"session-abc","stream_id":"stream-123"}"#),
+        ], fallback: .reply { request in
                 XCTFail("A pending clarification without steps must not be answered: \(request.url!.path)")
                 throw URLError(.badURL)
-            }
-        }
+        })
+        let model = try makeViewModel(handler: routes.handle)
         _ = await model.sendMessage("Continue")
         let payload = #"{"pending":{"clarify_id":"legacy","question":"Which branch?","choices_offered":["main"],"questions":[{"qid":"q0","question":"Which branch?","choices":["main"]}]},"pending_count":1}"#
         guard case .clarificationPending(let update) = SSEEventDecoder.decode(eventType: "clarify", data: payload) else {
@@ -308,28 +302,26 @@ final class ClarificationTests: APIClientTestCase {
         let approvalStreamClient = ClarificationSpySSEStreamingClient()
         let clarifyStreamClient = ClarificationSpySSEStreamingClient()
         var didRefreshPendingAfterStale = false
-        let viewModel = try makeViewModel(
-            streamClient: streamClient,
-            approvalStreamClient: approvalStreamClient,
-            clarifyStreamClient: clarifyStreamClient
-        ) { request in
-            switch request.url?.path {
-            case "/api/chat/start":
-                return apiTestJSONResponse(#"{"session_id": "session-abc", "stream_id": "stream-123"}"#, for: request)
-            case "/api/clarify/respond":
+        let routes: TestRoutes = [
+            "/api/chat/start": .json(#"{"session_id": "session-abc", "stream_id": "stream-123"}"#),
+            "/api/clarify/respond": .reply { request in
                 return apiTestJSONResponse(
                     #"{"ok": false, "error": "Clarification prompt expired or not found. The agent may have already proceeded.", "stale": true}"#,
                     statusCode: 409,
                     for: request
                 )
-            case "/api/clarify/pending":
+            },
+            "/api/clarify/pending": .reply { request in
                 didRefreshPendingAfterStale = true
                 return apiTestJSONResponse(#"{"pending": null}"#, for: request)
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+            },
+        ]
+        let viewModel = try makeViewModel(
+            streamClient: streamClient,
+            approvalStreamClient: approvalStreamClient,
+            clarifyStreamClient: clarifyStreamClient,
+            handler: routes.handle
+        )
 
         let didStart = await viewModel.sendMessage("Continue")
         XCTAssertTrue(didStart)
@@ -409,25 +401,23 @@ final class ClarificationTests: APIClientTestCase {
         let clarifyStreamClient = ClarificationSpySSEStreamingClient()
         var respondBody: [String: Any]?
         var didFetchPendingAfterResponse = false
+        let routes: TestRoutes = [
+            "/api/chat/start": .json(#"{"session_id": "session-abc", "stream_id": "stream-123"}"#),
+            "/api/clarify/respond": .reply { request in
+                respondBody = try XCTUnwrap(apiTestJSONBody(from: request))
+                return apiTestJSONResponse(#"{"ok": true, "response": "Use main"}"#, for: request)
+            },
+            "/api/clarify/pending": .reply { request in
+                didFetchPendingAfterResponse = true
+                return apiTestJSONResponse(#"{"pending": null}"#, for: request)
+            },
+        ]
         let viewModel = try makeViewModel(
             streamClient: streamClient,
             approvalStreamClient: approvalStreamClient,
-            clarifyStreamClient: clarifyStreamClient
-        ) { request in
-            switch request.url?.path {
-            case "/api/chat/start":
-                return apiTestJSONResponse(#"{"session_id": "session-abc", "stream_id": "stream-123"}"#, for: request)
-            case "/api/clarify/respond":
-                respondBody = try XCTUnwrap(apiTestJSONBody(from: request))
-                return apiTestJSONResponse(#"{"ok": true, "response": "Use main"}"#, for: request)
-            case "/api/clarify/pending":
-                didFetchPendingAfterResponse = true
-                return apiTestJSONResponse(#"{"pending": null}"#, for: request)
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+            clarifyStreamClient: clarifyStreamClient,
+            handler: routes.handle
+        )
 
         let didStart = await viewModel.sendMessage("Continue")
 
@@ -480,21 +470,16 @@ final class ClarificationTests: APIClientTestCase {
         let streamClient = ClarificationSpySSEStreamingClient()
         let approvalStreamClient = ClarificationSpySSEStreamingClient()
         let clarifyStreamClient = ClarificationSpySSEStreamingClient()
+        let routes: TestRoutes = [
+            "/api/chat/start": .json(#"{"session_id": "session-abc", "stream_id": "stream-123"}"#),
+            "/api/clarify/respond": .failure(URLError(.timedOut)),
+        ]
         let viewModel = try makeViewModel(
             streamClient: streamClient,
             approvalStreamClient: approvalStreamClient,
-            clarifyStreamClient: clarifyStreamClient
-        ) { request in
-            switch request.url?.path {
-            case "/api/chat/start":
-                return apiTestJSONResponse(#"{"session_id": "session-abc", "stream_id": "stream-123"}"#, for: request)
-            case "/api/clarify/respond":
-                throw URLError(.timedOut)
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+            clarifyStreamClient: clarifyStreamClient,
+            handler: routes.handle
+        )
 
         let didStart = await viewModel.sendMessage("Continue")
         XCTAssertTrue(didStart)
@@ -598,22 +583,19 @@ final class ClarificationTests: APIClientTestCase {
     @MainActor
     func testClarificationChoicePreservesAttachmentsAndClearsTemporaryAnswer() async throws {
         var responseBody: [String: Any]?
-        let viewModel = try makeViewModel { request in
-            switch request.url?.path {
-            case "/api/chat/start":
-                return apiTestJSONResponse(#"{"session_id":"session-abc","stream_id":"stream-123"}"#, for: request)
-            case "/api/upload":
-                return apiTestJSONResponse(#"{"filename":"draft.txt","path":"/fixture/draft.txt","size":5,"mime":"text/plain","is_image":false}"#, for: request)
-            case "/api/clarify/respond":
+        let routes = TestRoutes([
+            "/api/chat/start": .json(#"{"session_id":"session-abc","stream_id":"stream-123"}"#),
+            "/api/upload": .json(#"{"filename":"draft.txt","path":"/fixture/draft.txt","size":5,"mime":"text/plain","is_image":false}"#),
+            "/api/clarify/respond": .reply { request in
                 responseBody = try XCTUnwrap(apiTestJSONBody(from: request))
                 return apiTestJSONResponse(#"{"ok":true}"#, for: request)
-            case "/api/clarify/pending":
-                return apiTestJSONResponse(#"{"pending":null}"#, for: request)
-            default:
+            },
+            "/api/clarify/pending": .json(#"{"pending":null}"#),
+        ], fallback: .reply { request in
                 XCTFail("Clarification must not send, queue, steer, or interrupt: \(request.url!.path)")
                 throw URLError(.badURL)
-            }
-        }
+        })
+        let viewModel = try makeViewModel(handler: routes.handle)
         _ = await viewModel.sendMessage("Continue")
         await viewModel.attachmentCoordinator.uploadAttachment(data: Data("draft".utf8), filename: "draft.txt")
         let attachmentIDs = viewModel.attachmentCoordinator.composerAttachments.map(\.id)
@@ -682,22 +664,17 @@ final class ClarificationTests: APIClientTestCase {
     func testBatchAdvancesLocallyAndRetainsEarlierAndMultiSelectAnswersForRetry() async throws {
         var attempts = 0
         var receivedAnswers: [String: JSONValue]?
-        let viewModel = try makeViewModel { request in
-            switch request.url?.path {
-            case "/api/chat/start":
-                return apiTestJSONResponse(#"{"session_id":"session-abc","stream_id":"stream-123"}"#, for: request)
-            case "/api/clarify/respond":
+        let routes: TestRoutes = [
+            "/api/chat/start": .json(#"{"session_id":"session-abc","stream_id":"stream-123"}"#),
+            "/api/clarify/respond": .reply { request in
                 attempts += 1
                 receivedAnswers = try submittedAnswers(try XCTUnwrap(apiTestJSONBody(from: request)))
                 if attempts == 1 { throw URLError(.timedOut) }
                 return apiTestJSONResponse(#"{"ok":true}"#, for: request)
-            case "/api/clarify/pending":
-                return apiTestJSONResponse(#"{"pending":null}"#, for: request)
-            default:
-                XCTFail("Unexpected route: \(request.url!.path)")
-                throw URLError(.badURL)
-            }
-        }
+            },
+            "/api/clarify/pending": .json(#"{"pending":null}"#),
+        ]
+        let viewModel = try makeViewModel(handler: routes.handle)
         _ = await viewModel.sendMessage("Continue")
         let update = try APIClient.responseDecoder().decode(ClarificationPendingResponse.self, from: Data(#"{"pending":{"clarify_id":"batch","steps":[{"qid":"q0","question":"First?","choices":["A","B"],"multi_select":false},{"qid":"q1","question":"Second?","choices":["C","D"],"multi_select":true}]},"pending_count":1}"#.utf8))
         viewModel.pendingActionCoordinator.applyClarificationUpdate(update, sessionID: "session-abc")
@@ -730,19 +707,15 @@ final class ClarificationTests: APIClientTestCase {
     @MainActor
     func testManualPagingPreservesEditsAndCannotSubmitMissingAnswers() async throws {
         var received: [String: JSONValue]?
-        let model = try makeViewModel { request in
-            switch request.url?.path {
-            case "/api/chat/start":
-                return apiTestJSONResponse(#"{"session_id":"session-abc","stream_id":"stream-123"}"#, for: request)
-            case "/api/clarify/respond":
+        let routes = TestRoutes([
+            "/api/chat/start": .json(#"{"session_id":"session-abc","stream_id":"stream-123"}"#),
+            "/api/clarify/respond": .reply { request in
                 received = try submittedAnswers(try XCTUnwrap(apiTestJSONBody(from: request)))
                 return apiTestJSONResponse(#"{"ok":true}"#, for: request)
-            case "/api/clarify/pending":
-                return apiTestJSONResponse(#"{"pending":null}"#, for: request)
-            default:
-                throw URLError(.badURL)
-            }
-        }
+            },
+            "/api/clarify/pending": .json(#"{"pending":null}"#),
+        ], fallback: .failure(URLError(.badURL)))
+        let model = try makeViewModel(handler: routes.handle)
         _ = await model.sendMessage("Continue")
         let update = try APIClient.responseDecoder().decode(ClarificationPendingResponse.self, from: Data(#"{"pending":{"clarify_id":"pages","steps":[{"qid":"q0","question":"First?","choices":[],"multi_select":false},{"qid":"q1","question":"Second?","choices":["Tea"],"multi_select":true,"multi_select":false}]}}"#.utf8))
         model.pendingActionCoordinator.applyClarificationUpdate(update, sessionID: "session-abc")
@@ -833,20 +806,16 @@ final class ClarificationTests: APIClientTestCase {
     func testLatePendingHTTPResultCannotEraseANewerStreamPrompt() async throws {
         let pendingRead = expectation(description: "Post-submit pending read started")
         let release = DispatchSemaphore(value: 0)
-        let model = try makeViewModel { request in
-            switch request.url?.path {
-            case "/api/chat/start":
-                return apiTestJSONResponse(#"{"session_id":"session-abc","stream_id":"stream-123"}"#, for: request)
-            case "/api/clarify/respond":
-                return apiTestJSONResponse(#"{"ok":true}"#, for: request)
-            case "/api/clarify/pending":
+        let routes = TestRoutes([
+            "/api/chat/start": .json(#"{"session_id":"session-abc","stream_id":"stream-123"}"#),
+            "/api/clarify/respond": .json(#"{"ok":true}"#),
+            "/api/clarify/pending": .reply { request in
                 pendingRead.fulfill()
                 XCTAssertEqual(release.wait(timeout: .now() + 5), .success)
                 return apiTestJSONResponse(#"{"pending":null}"#, for: request)
-            default:
-                throw URLError(.badURL)
-            }
-        }
+            },
+        ], fallback: .failure(URLError(.badURL)))
+        let model = try makeViewModel(handler: routes.handle)
         _ = await model.sendMessage("Continue")
         model.pendingActionCoordinator.applyClarificationUpdate(.init(pending: PendingClarification(clarifyId: "old", steps: [clarifyStep("Old?")]), pendingCount: 1), sessionID: "session-abc")
         let response = Task { await model.pendingActionCoordinator.respondToClarification("Old answer") }
@@ -862,19 +831,15 @@ final class ClarificationTests: APIClientTestCase {
     @MainActor
     func testVaultPromptsRenderFromContractFieldsAndAnswerOrDecline() async throws {
         var bodies: [[String: Any]] = []
-        let model = try makeViewModel { request in
-            switch request.url?.path {
-            case "/api/chat/start":
-                return apiTestJSONResponse(#"{"session_id":"session-abc","stream_id":"stream-123"}"#, for: request)
-            case "/api/clarify/respond":
+        let routes = TestRoutes([
+            "/api/chat/start": .json(#"{"session_id":"session-abc","stream_id":"stream-123"}"#),
+            "/api/clarify/respond": .reply { request in
                 bodies.append(try apiTestJSONBody(from: request))
                 return apiTestJSONResponse(#"{"ok":true}"#, for: request)
-            case "/api/clarify/pending":
-                return apiTestJSONResponse(#"{"pending":null}"#, for: request)
-            default:
-                throw URLError(.badURL)
-            }
-        }
+            },
+            "/api/clarify/pending": .json(#"{"pending":null}"#),
+        ], fallback: .failure(URLError(.badURL)))
+        let model = try makeViewModel(handler: routes.handle)
         _ = await model.sendMessage("Log in")
 
         let unlock = try vaultFixture("unlock")

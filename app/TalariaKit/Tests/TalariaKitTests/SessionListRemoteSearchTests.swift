@@ -6,10 +6,8 @@ import SwiftData
 @MainActor
 extension SessionListMutationTests {
     func testRemoteSessionSearchShowsTheServerResultInItsOrderAndTitlesWhileItLoads() async throws {
-        let viewModel = try makeViewModel { request in
-            switch request.url?.path {
-            case "/api/sessions":
-                return apiTestJSONResponse("""
+        let routes: TestRoutes = [
+            "/api/sessions": .json("""
                 {
                   "sessions": [
                     {"session_id": "local-title", "title": "Needle planning", "last_message_at": 30, "archived": false},
@@ -17,8 +15,8 @@ extension SessionListMutationTests {
                     {"session_id": "no-match", "title": "Roadmap", "model": "needle-model", "last_message_at": 40, "archived": false}
                   ]
                 }
-                """, for: request)
-            case "/api/sessions/search":
+                """),
+            "/api/sessions/search": .reply { request in
                 let components = URLComponents(url: try XCTUnwrap(request.url), resolvingAgainstBaseURL: false)
                 let query = Dictionary(uniqueKeysWithValues: (components?.queryItems ?? []).map { ($0.name, $0.value ?? "") })
                 XCTAssertEqual(query["q"], "needle")
@@ -38,11 +36,9 @@ extension SessionListMutationTests {
                   "sidebar_filtered": true
                 }
                 """, for: request)
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+            },
+        ]
+        let viewModel = try makeViewModel(handler: routes.handle)
 
         await viewModel.load()
         // Before the server answers, only titles match locally.
@@ -61,26 +57,11 @@ extension SessionListMutationTests {
 
     @MainActor
     func testRemoteSessionSearchShowsAServerMatchForWordsInAnotherOrder() async throws {
-        let viewModel = try makeViewModel { request in
-            switch request.url?.path {
-            case "/api/sessions":
-                return apiTestJSONResponse("""
-                {"sessions": [{"session_id": "relay", "title": "Relay deploy checklist", "last_message_at": 30, "archived": false}]}
-                """, for: request)
-            case "/api/sessions/search":
-                return apiTestJSONResponse("""
-                {
-                  "sessions": [{"session_id": "relay", "title": "Relay deploy checklist", "match_type": "title"}],
-                  "query": "deploy relay",
-                  "count": 1,
-                  "sidebar_filtered": true
-                }
-                """, for: request)
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+        let routes: TestRoutes = [
+            "/api/sessions": .json(#"{"sessions": [{"session_id": "relay", "title": "Relay deploy checklist", "last_message_at": 30, "archived": false}]}"#),
+            "/api/sessions/search": .json(#"{"sessions": [{"session_id": "relay", "title": "Relay deploy checklist", "match_type": "title"}], "query": "deploy relay", "count": 1, "sidebar_filtered": true}"#),
+        ]
+        let viewModel = try makeViewModel(handler: routes.handle)
 
         await viewModel.load()
         await viewModel.searchSessions(query: "deploy relay", debounceNanoseconds: 0)
@@ -93,18 +74,16 @@ extension SessionListMutationTests {
 
     @MainActor
     func testRemoteSessionSearchSendsTheSelectedProjectAndVisibility() async throws {
-        let viewModel = try makeViewModel { request in
-            switch request.url?.path {
-            case "/api/sessions":
-                return apiTestJSONResponse("""
+        let routes: TestRoutes = [
+            "/api/sessions": .json("""
                 {
                   "sessions": [
                     {"session_id": "in-project", "title": "Budget", "project_id": "project-1", "last_message_at": 20},
                     {"session_id": "other-project", "title": "Needle roadmap", "project_id": "project-2", "last_message_at": 40}
                   ]
                 }
-                """, for: request)
-            case "/api/sessions/search":
+                """),
+            "/api/sessions/search": .reply { request in
                 let components = URLComponents(url: try XCTUnwrap(request.url), resolvingAgainstBaseURL: false)
                 let query = Dictionary(uniqueKeysWithValues: (components?.queryItems ?? []).map { ($0.name, $0.value ?? "") })
                 XCTAssertEqual(query["project_id"], "project-1")
@@ -125,11 +104,9 @@ extension SessionListMutationTests {
                   "sidebar_filtered": true
                 }
                 """, for: request)
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+            },
+        ]
+        let viewModel = try makeViewModel(handler: routes.handle)
 
         await viewModel.load()
         let visibility = AutomatedSessionVisibility(showsCron: true, showsCli: false)
@@ -245,17 +222,11 @@ extension SessionListMutationTests {
 
     @MainActor
     func testContentMatchPreviewFollowsVisibleContentMatchesAndTheActiveQuery() async throws {
-        let viewModel = try makeViewModel { request in
-            switch request.url?.path {
-            case "/api/sessions":
-                return apiTestJSONResponse(Self.previewSessionsJSON, for: request)
-            case "/api/sessions/search":
-                return apiTestJSONResponse(Self.previewSearchJSON, for: request)
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+        let routes: TestRoutes = [
+            "/api/sessions": .json(Self.previewSessionsJSON),
+            "/api/sessions/search": .json(Self.previewSearchJSON),
+        ]
+        let viewModel = try makeViewModel(handler: routes.handle)
 
         await viewModel.load()
         await viewModel.searchSessions(query: " Needle ", debounceNanoseconds: 0)
@@ -292,31 +263,25 @@ extension SessionListMutationTests {
     /// every other hit opens at the latest message.
     @MainActor
     func testOnlyAnIndexedContentHitLandsOnItsMatchedMessage() async throws {
-        let viewModel = try makeViewModel { request in
-            switch request.url?.path {
-            case "/api/sessions":
-                return apiTestJSONResponse("""
+        let routes: TestRoutes = [
+            "/api/sessions": .json("""
                 {"sessions": [
                   {"session_id": "title-hit", "title": "Needle planning", "archived": false},
                   {"session_id": "metadata-hit", "title": "Budget", "archived": false},
                   {"session_id": "unindexed", "title": "Roadmap", "archived": false},
                   {"session_id": "indexed", "title": "Notes", "archived": false}
                 ]}
-                """, for: request)
-            case "/api/sessions/search":
-                return apiTestJSONResponse("""
+                """),
+            "/api/sessions/search": .json("""
                 {"sessions": [
                   {"session_id": "title-hit", "match_type": "title", "match_message_idx": 3},
                   {"session_id": "metadata-hit", "match_type": "metadata", "match_message_idx": 4},
                   {"session_id": "unindexed", "match_type": "content"},
                   {"session_id": "indexed", "match_type": "content", "match_message_idx": 1874}
                 ], "query": "needle", "count": 4}
-                """, for: request)
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+                """),
+        ]
+        let viewModel = try makeViewModel(handler: routes.handle)
         await viewModel.load()
         await viewModel.searchSessions(query: "needle", debounceNanoseconds: 0)
         let sessions = Dictionary(
@@ -342,21 +307,17 @@ extension SessionListMutationTests {
     @MainActor
     func testContentMatchPreviewsClearWhenTheSearchFails() async throws {
         var searchCount = 0
-        let viewModel = try makeViewModel { request in
-            switch request.url?.path {
-            case "/api/sessions":
-                return apiTestJSONResponse(Self.previewSessionsJSON, for: request)
-            case "/api/sessions/search":
+        let routes: TestRoutes = [
+            "/api/sessions": .json(Self.previewSessionsJSON),
+            "/api/sessions/search": .reply { request in
                 searchCount += 1
                 if searchCount == 1 {
                     return apiTestJSONResponse(Self.previewSearchJSON, for: request)
                 }
                 throw URLError(.notConnectedToInternet)
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+            },
+        ]
+        let viewModel = try makeViewModel(handler: routes.handle)
 
         await viewModel.load()
         await viewModel.searchSessions(query: "needle", debounceNanoseconds: 0)

@@ -60,20 +60,16 @@ extension SessionListMutationTests {
     func testRelaunchShowsTheLastProjectsAndActiveProfileBeforeTheyLoad() async throws {
         let server = try XCTUnwrap(URL(string: "https://example.test"))
         let cache = makeResponseCache(server: server)
-        let client = try makeClient(server: server) { request in
-            switch request.url?.path {
-            case "/api/projects":
-                return apiTestJSONResponse(#"{"projects": [{"project_id": "p1", "name": "Launch"}]}"#, for: request)
-            case "/api/profiles":
+        let routes: TestRoutes = [
+            "/api/projects": .json(#"{"projects": [{"project_id": "p1", "name": "Launch"}]}"#),
+            "/api/profiles": .reply { request in
                 return apiTestJSONResponse(
                     #"{"active": "work", "profiles": [{"name": "default", "is_default": true}, {"name": "work", "is_active": true}]}"#,
                     for: request
                 )
-            default:
-                XCTFail("Unexpected request: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+            },
+        ]
+        let client = try makeClient(server: server, handler: routes.handle)
         let firstLaunch = SessionListViewModel(server: server, client: client, responseCache: cache)
         await firstLaunch.loadProjects(silently: true)
         await firstLaunch.loadActiveProfile()
@@ -232,17 +228,15 @@ extension SessionListMutationTests {
             in: context
         )
         let sessionReads = RecordedSessionIDs()
-        let viewModel = try makeViewModel { request in
-            switch request.url?.path {
-            case "/api/sessions":
-                return apiTestJSONResponse("""
+        let routes: TestRoutes = [
+            "/api/sessions": .json("""
                 {"sessions": [
                   {"session_id": "running-elsewhere", "title": "Started on the web", "is_streaming": true, "active_stream_id": "stream-1"},
                   {"session_id": "running-cached", "title": "Opened here", "is_streaming": true, "active_stream_id": "stream-2"},
                   {"session_id": "idle", "title": "Idle", "is_streaming": false}
                 ]}
-                """, for: request)
-            case "/api/session":
+                """),
+            "/api/session": .reply { request in
                 let id = URLComponents(url: try XCTUnwrap(request.url), resolvingAgainstBaseURL: false)?
                     .queryItems?.first { $0.name == "session_id" }?.value ?? ""
                 sessionReads.append(id)
@@ -251,11 +245,9 @@ extension SessionListMutationTests {
                   {"role": "user", "content": "Asked on the web", "timestamp": 1770000100, "message_id": "u1"}
                 ]}}
                 """, for: request)
-            default:
-                XCTFail("Unexpected request: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+            },
+        ]
+        let viewModel = try makeViewModel(handler: routes.handle)
         await viewModel.load(modelContext: context)
 
         await viewModel.prefetchRunningTranscripts(modelContext: context)
@@ -276,25 +268,15 @@ extension SessionListMutationTests {
         let server = try XCTUnwrap(URL(string: "https://example.test"))
         let requestArrived = expectation(description: "Prefetch request in flight")
         let release = DispatchSemaphore(value: 0)
-        let viewModel = try makeViewModel { request in
-            switch request.url?.path {
-            case "/api/sessions":
-                return apiTestJSONResponse("""
-                {"sessions": [{"session_id": "running", "title": "Running", "is_streaming": true, "active_stream_id": "s1"}]}
-                """, for: request)
-            case "/api/session":
+        let routes: TestRoutes = [
+            "/api/sessions": .json(#"{"sessions": [{"session_id": "running", "title": "Running", "is_streaming": true, "active_stream_id": "s1"}]}"#),
+            "/api/session": .reply { request in
                 requestArrived.fulfill()
                 release.wait()
-                return apiTestJSONResponse("""
-                {"session": {"session_id": "running", "messages": [
-                  {"role": "user", "content": "Older page", "timestamp": 1770000100, "message_id": "u1"}
-                ]}}
-                """, for: request)
-            default:
-                XCTFail("Unexpected request: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+                return apiTestJSONResponse(#"{"session": {"session_id": "running", "messages": [{"role": "user", "content": "Older page", "timestamp": 1770000100, "message_id": "u1"}]}}"#, for: request)
+            },
+        ]
+        let viewModel = try makeViewModel(handler: routes.handle)
         await viewModel.load(modelContext: context)
 
         let prefetch = Task { await viewModel.prefetchRunningTranscripts(modelContext: context) }

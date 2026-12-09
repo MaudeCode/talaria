@@ -6,26 +6,22 @@ final class SkillsViewModelTests: APIClientTestCase {
     func testToggleSkillOptimisticallyUpdatesThenReloadsServerState() async throws {
         var paths: [String] = []
         var skillsLoadCount = 0
-        let client = makeClient { request in
-            paths.append(request.url?.path ?? "")
-            switch request.url?.path {
-            case "/api/skills":
+        let routes: TestRoutes = [
+            "/api/skills": .reply { request in
                 skillsLoadCount += 1
                 let disabled = skillsLoadCount > 1
-                return apiTestJSONResponse("""
-                {"skills": [{"name": "swift-refactor", "category": "coding", "disabled": \(disabled)}]}
-                """, for: request)
-            case "/api/skills/toggle":
+                return apiTestJSONResponse(#"{"skills": [{"name": "swift-refactor", "category": "coding", "disabled": \#(disabled)}]}"#, for: request)
+            },
+            "/api/skills/toggle": .reply { request in
                 let body = try apiTestJSONBody(from: request)
                 XCTAssertEqual(body["name"] as? String, "swift-refactor")
                 XCTAssertEqual(body["enabled"] as? Bool, false)
-                return apiTestJSONResponse("""
-                {"ok": true, "name": "swift-refactor", "enabled": false}
-                """, for: request)
-            default:
-                XCTFail("Unexpected path: \(request.url?.path ?? "nil")")
-                return apiTestJSONResponse("{}", for: request)
-            }
+                return apiTestJSONResponse(#"{"ok": true, "name": "swift-refactor", "enabled": false}"#, for: request)
+            },
+        ]
+        let client = makeClient { request in
+            paths.append(request.url?.path ?? "")
+            return try routes.handle(request)
         }
         let model = SkillsViewModel(client: client)
 

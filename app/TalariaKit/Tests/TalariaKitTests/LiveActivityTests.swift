@@ -2031,9 +2031,8 @@ final class LiveActivityTests: XCTestCase {
         let manager = SpyAgentLiveActivityManager()
         let streamClient = LiveActivitySpySSEClient()
         let viewModel = try makeRunStartViewModel(manager: manager, streamClient: streamClient)
-        LiveActivityURLProtocol.handler = { request in
-            switch request.url?.path {
-            case "/api/session":
+        let routes: TestRoutes = [
+            "/api/session": .reply { request in
                 return Self.jsonResponse("""
                 {
                   "session": {
@@ -2050,13 +2049,12 @@ final class LiveActivityTests: XCTestCase {
                   }
                 }
                 """, for: request)
-            case "/api/chat/stream/status":
+            },
+            "/api/chat/stream/status": .reply { request in
                 return Self.jsonResponse(#"{"active":true,"stream_id":"stream-cold"}"#, for: request)
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+            },
+        ]
+        LiveActivityURLProtocol.handler = routes.handle
 
         await viewModel.loadMessages(modelContext: nil)
         XCTAssertEqual(viewModel.activeStreamID, "stream-cold")
@@ -2245,15 +2243,16 @@ final class LiveActivityTests: XCTestCase {
         let manager = SpyAgentLiveActivityManager()
         var nextStreamNumber = 1
 
-        LiveActivityURLProtocol.handler = { request in
-            switch request.url?.path {
-            case "/api/chat/start":
+        let routes: TestRoutes = [
+            "/api/chat/start": .reply { request in
                 let streamID = "stream-\(nextStreamNumber)"
                 nextStreamNumber += 1
                 return Self.jsonResponse(#"{"stream_id":"\#(streamID)","session_id":"session-abc"}"#, for: request)
-            case "/api/chat/stream/status":
+            },
+            "/api/chat/stream/status": .reply { request in
                 return Self.jsonResponse(#"{"active":false,"stream_id":"stream-1","replay_available":false}"#, for: request)
-            case "/api/session":
+            },
+            "/api/session": .reply { request in
                 return Self.jsonResponse("""
                 {
                   "session": {
@@ -2276,11 +2275,9 @@ final class LiveActivityTests: XCTestCase {
                   }
                 }
                 """, for: request)
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+            },
+        ]
+        LiveActivityURLProtocol.handler = routes.handle
 
         let viewModel = try makeRunStartViewModel(manager: manager, streamClient: streamClient)
 

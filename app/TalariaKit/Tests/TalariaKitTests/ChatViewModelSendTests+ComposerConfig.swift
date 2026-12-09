@@ -56,13 +56,11 @@ extension ChatViewModelSendTests {
     }
 
     func testComposerConfigurationHidesTransportFailure() async throws {
-        let model = try makeViewModel { request in
-            switch request.url?.path {
-            case "/api/profiles": throw URLError(.networkConnectionLost)
-            case "/api/commands": return apiTestJSONResponse(#"{"commands":[]}"#, for: request)
-            default: return apiTestJSONResponse("{}", statusCode: 404, for: request)
-            }
-        }
+        let routes = TestRoutes([
+            "/api/profiles": .failure(URLError(.networkConnectionLost)),
+            "/api/commands": .json(#"{"commands":[]}"#),
+        ], fallback: .json("{}", status: 404))
+        let model = try makeViewModel(handler: routes.handle)
 
         await model.loadComposerConfiguration()
 
@@ -71,13 +69,11 @@ extension ChatViewModelSendTests {
 
     func testComposerConfigurationShowsServerFailure() async throws {
         let body = #"{"error":"Profile settings could not load"}"#
-        let model = try makeViewModel { request in
-            switch request.url?.path {
-            case "/api/profiles": return apiTestJSONResponse(body, statusCode: 500, for: request)
-            case "/api/commands": return apiTestJSONResponse(#"{"commands":[]}"#, for: request)
-            default: return apiTestJSONResponse("{}", statusCode: 404, for: request)
-            }
-        }
+        let routes = TestRoutes([
+            "/api/profiles": .json(body, status: 500),
+            "/api/commands": .json(#"{"commands":[]}"#),
+        ], fallback: .json("{}", status: 404))
+        let model = try makeViewModel(handler: routes.handle)
 
         await model.loadComposerConfiguration()
 
@@ -133,15 +129,8 @@ extension ChatViewModelSendTests {
         let openRouterModel = "deepseek/deepseek-chat-v3-0324:free"
         let streamClient = SpySSEStreamingClient()
         let requestPaths = LockedTestValue<[String]>([])
-        let viewModel = try makeViewModel(
-            streamClient: streamClient,
-            sessionSummary: makeSession(model: nil, modelProvider: nil, profile: "work")
-        ) { request in
-            requestPaths.value.append(request.url?.path ?? "")
-
-            switch request.url?.path {
-            case "/api/profiles":
-                return apiTestJSONResponse("""
+        let routes = TestRoutes([
+            "/api/profiles": .json("""
                 {
                   "active": "default",
                   "profiles": [
@@ -149,8 +138,8 @@ extension ChatViewModelSendTests {
                     {"name": "work", "model": "\(openRouterModel)", "provider": "openrouter"}
                   ]
                 }
-                """, for: request)
-            case "/api/profile/switch":
+                """),
+            "/api/profile/switch": .reply { request in
                 let body = try XCTUnwrap(apiTestJSONBody(from: request))
                 XCTAssertEqual(body["name"] as? String, "work")
                 return apiTestJSONResponse("""
@@ -164,8 +153,8 @@ extension ChatViewModelSendTests {
                   ]
                 }
                 """, for: request)
-            case "/api/models":
-                return apiTestJSONResponse("""
+            },
+            "/api/models": .json("""
                 {
                   "default_model": "\(openRouterModel)",
                   "active_provider": "openrouter",
@@ -179,14 +168,9 @@ extension ChatViewModelSendTests {
                     }
                   ]
                 }
-                """, for: request)
-            case "/api/reasoning":
-                return apiTestJSONResponse(#"{"reasoning_effort": "medium"}"#, for: request)
-            case "/api/workspaces":
-                return apiTestJSONResponse(#"{"workspaces": [{"path": "/tmp/workspace"}], "last": "/tmp/workspace"}"#, for: request)
-            case "/api/commands":
-                return apiTestJSONResponse(#"{"commands": []}"#, for: request)
-            case "/api/chat/start":
+                """),
+            "/api/workspaces": .json(#"{"workspaces": [{"path": "/tmp/workspace"}], "last": "/tmp/workspace"}"#),
+            "/api/chat/start": .reply { request in
                 let body = try XCTUnwrap(apiTestJSONBody(from: request))
                 XCTAssertEqual(body["session_id"] as? String, "session-abc")
                 XCTAssertEqual(body["model"] as? String, openRouterModel)
@@ -194,10 +178,15 @@ extension ChatViewModelSendTests {
                 XCTAssertEqual(body["profile"] as? String, "work")
                 XCTAssertNil(body["explicit_model_pick"])
                 return apiTestJSONResponse(#"{"session_id": "session-abc", "stream_id": "stream-profile"}"#, for: request)
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
+            },
+        ], defaults: .composer)
+        let viewModel = try makeViewModel(
+            streamClient: streamClient,
+            sessionSummary: makeSession(model: nil, modelProvider: nil, profile: "work")
+        ) { request in
+            requestPaths.value.append(request.url?.path ?? "")
+
+            return try routes.handle(request)
         }
 
         await viewModel.loadComposerConfiguration()
@@ -220,22 +209,9 @@ extension ChatViewModelSendTests {
         let openRouterDefault = "deepseek/deepseek-chat-v3-0324:free"
         let sessionModel = "@openai:gpt-5.5"
         let streamClient = SpySSEStreamingClient()
-        let viewModel = try makeViewModel(
-            streamClient: streamClient,
-            sessionSummary: makeSession(model: sessionModel, modelProvider: "openai", profile: "work")
-        ) { request in
-            switch request.url?.path {
-            case "/api/profiles":
-                return apiTestJSONResponse("""
-                {
-                  "active": "work",
-                  "profiles": [
-                    {"name": "work", "model": "\(openRouterDefault)", "provider": "openrouter", "is_active": true}
-                  ]
-                }
-                """, for: request)
-            case "/api/models":
-                return apiTestJSONResponse("""
+        let routes = TestRoutes([
+            "/api/profiles": .json(#"{"active": "work", "profiles": [{"name": "work", "model": "\#(openRouterDefault)", "provider": "openrouter", "is_active": true}]}"#),
+            "/api/models": .json("""
                 {
                   "default_model": "\(openRouterDefault)",
                   "active_provider": "openrouter",
@@ -256,28 +232,26 @@ extension ChatViewModelSendTests {
                     }
                   ]
                 }
-                """, for: request)
-            case "/api/reasoning":
-                return apiTestJSONResponse(#"{"reasoning_effort": "medium"}"#, for: request)
-            case "/api/workspaces":
-                return apiTestJSONResponse(#"{"workspaces": [{"path": "/tmp/workspace"}], "last": "/tmp/workspace"}"#, for: request)
-            case "/api/commands":
-                return apiTestJSONResponse(#"{"commands": []}"#, for: request)
-            case "/api/chat/start":
+                """),
+            "/api/workspaces": .json(#"{"workspaces": [{"path": "/tmp/workspace"}], "last": "/tmp/workspace"}"#),
+            "/api/chat/start": .reply { request in
                 let body = try XCTUnwrap(apiTestJSONBody(from: request))
                 XCTAssertEqual(body["model"] as? String, sessionModel)
                 XCTAssertEqual(body["model_provider"] as? String, "openai")
                 XCTAssertEqual(body["profile"] as? String, "work")
                 XCTAssertNil(body["explicit_model_pick"])
                 return apiTestJSONResponse(#"{"session_id": "session-abc", "stream_id": "stream-override"}"#, for: request)
-            case "/api/default-model":
+            },
+            "/api/default-model": .reply { request in
                 XCTFail("Session-scoped chat model overrides must not save profile defaults.")
                 throw URLError(.badURL)
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+            },
+        ], defaults: .composer)
+        let viewModel = try makeViewModel(
+            streamClient: streamClient,
+            sessionSummary: makeSession(model: sessionModel, modelProvider: "openai", profile: "work"),
+            handler: routes.handle
+        )
 
         await viewModel.loadComposerConfiguration()
         XCTAssertEqual(viewModel.selectedModelID, sessionModel)
@@ -564,46 +538,36 @@ extension ChatViewModelSendTests {
         let openRouterModel = "deepseek/deepseek-chat-v3-0324:free"
         let streamClient = SpySSEStreamingClient()
         var requestPaths: [String] = []
-        let viewModel = try makeViewModel(
-            streamClient: streamClient,
-            sessionSummary: makeSession(model: "gpt-5.4", modelProvider: nil, profile: "work")
-        ) { request in
-            requestPaths.append(request.url?.path ?? "")
-
-            switch request.url?.path {
-            case "/api/session/update":
+        let routes: TestRoutes = [
+            "/api/session/update": .reply { request in
                 let body = try XCTUnwrap(apiTestJSONBody(from: request))
                 XCTAssertEqual(body["session_id"] as? String, "session-abc")
                 XCTAssertEqual(body["workspace"] as? String, "/tmp/workspace")
                 XCTAssertEqual(body["model"] as? String, openRouterModel)
                 XCTAssertEqual(body["model_provider"] as? String, "openrouter")
-                return apiTestJSONResponse("""
-                {
-                  "session": {
-                    "session_id": "session-abc",
-                    "workspace": "/tmp/workspace",
-                    "model": "\(openRouterModel)",
-                    "model_provider": "openrouter",
-                    "profile": "work"
-                  }
-                }
-                """, for: request)
-            case "/api/chat/start":
+                return apiTestJSONResponse(#"{"session": {"session_id": "session-abc", "workspace": "/tmp/workspace", "model": "\#(openRouterModel)", "model_provider": "openrouter", "profile": "work"}}"#, for: request)
+            },
+            "/api/chat/start": .reply { request in
                 let body = try XCTUnwrap(apiTestJSONBody(from: request))
                 XCTAssertEqual(body["model"] as? String, openRouterModel)
                 XCTAssertEqual(body["model_provider"] as? String, "openrouter")
                 XCTAssertEqual(body["profile"] as? String, "work")
                 XCTAssertEqual(body["explicit_model_pick"] as? Bool, true)
                 return apiTestJSONResponse(#"{"session_id": "session-abc", "stream_id": "stream-selected"}"#, for: request)
-            case "/api/default-model":
+            },
+            "/api/default-model": .reply { request in
                 XCTFail("Composer model selection must not save profile defaults.")
                 throw URLError(.badURL)
-            case "/api/reasoning":
-                return apiTestJSONResponse(#"{"reasoning_effort": "medium"}"#, for: request)
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
+            },
+            "/api/reasoning": .json(#"{"reasoning_effort": "medium"}"#),
+        ]
+        let viewModel = try makeViewModel(
+            streamClient: streamClient,
+            sessionSummary: makeSession(model: "gpt-5.4", modelProvider: nil, profile: "work")
+        ) { request in
+            requestPaths.append(request.url?.path ?? "")
+
+            return try routes.handle(request)
         }
 
         await viewModel.selectComposerModel(ModelCatalogOption(
@@ -624,41 +588,22 @@ extension ChatViewModelSendTests {
     func testExplicitComposerModelPickSurvivesFailedChatStartUntilStreamStarts() async throws {
         let openRouterModel = "deepseek/deepseek-chat-v3-0324:free"
         var chatStartBodies: [[String: Any]] = []
-        let viewModel = try makeViewModel(
-            sessionSummary: makeSession(model: "gpt-5.4", modelProvider: nil, profile: "work")
-        ) { request in
-            switch request.url?.path {
-            case "/api/session/update":
-                return apiTestJSONResponse("""
-                {
-                  "session": {
-                    "session_id": "session-abc",
-                    "workspace": "/tmp/workspace",
-                    "model": "\(openRouterModel)",
-                    "model_provider": "openrouter",
-                    "profile": "work"
-                  }
-                }
-                """, for: request)
-            case "/api/chat/start":
+        let routes: TestRoutes = [
+            "/api/session/update": .json(#"{"session": {"session_id": "session-abc", "workspace": "/tmp/workspace", "model": "\#(openRouterModel)", "model_provider": "openrouter", "profile": "work"}}"#),
+            "/api/chat/start": .reply { request in
                 chatStartBodies.append(try XCTUnwrap(apiTestJSONBody(from: request)))
                 if chatStartBodies.count == 1 {
                     return apiTestJSONResponse(#"{"session_id": "session-abc", "error": "No stream yet"}"#, for: request)
                 }
 
-                return apiTestJSONResponse("""
-                {
-                  "session_id": "session-abc",
-                  "stream_id": "stream-second"
-                }
-                """, for: request)
-            case "/api/reasoning":
-                return apiTestJSONResponse(#"{"reasoning_effort": "medium"}"#, for: request)
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+                return apiTestJSONResponse(#"{"session_id": "session-abc", "stream_id": "stream-second"}"#, for: request)
+            },
+            "/api/reasoning": .json(#"{"reasoning_effort": "medium"}"#),
+        ]
+        let viewModel = try makeViewModel(
+            sessionSummary: makeSession(model: "gpt-5.4", modelProvider: nil, profile: "work"),
+            handler: routes.handle
+        )
 
         await viewModel.selectComposerModel(ModelCatalogOption(
             id: openRouterModel,
@@ -681,46 +626,36 @@ extension ChatViewModelSendTests {
         let customModel = "moonshotai/kimi-k2-0905"
         let streamClient = SpySSEStreamingClient()
         var requestPaths: [String] = []
-        let viewModel = try makeViewModel(
-            streamClient: streamClient,
-            sessionSummary: makeSession(model: "gpt-5.4", modelProvider: "openai", profile: "work")
-        ) { request in
-            requestPaths.append(request.url?.path ?? "")
-
-            switch request.url?.path {
-            case "/api/session/update":
+        let routes: TestRoutes = [
+            "/api/session/update": .reply { request in
                 let body = try XCTUnwrap(apiTestJSONBody(from: request))
                 XCTAssertEqual(body["session_id"] as? String, "session-abc")
                 XCTAssertEqual(body["workspace"] as? String, "/tmp/workspace")
                 XCTAssertEqual(body["model"] as? String, customModel)
                 XCTAssertEqual(body["model_provider"] as? String, "openrouter")
-                return apiTestJSONResponse("""
-                {
-                  "session": {
-                    "session_id": "session-abc",
-                    "workspace": "/tmp/workspace",
-                    "model": "\(customModel)",
-                    "model_provider": "openrouter",
-                    "profile": "work"
-                  }
-                }
-                """, for: request)
-            case "/api/chat/start":
+                return apiTestJSONResponse(#"{"session": {"session_id": "session-abc", "workspace": "/tmp/workspace", "model": "\#(customModel)", "model_provider": "openrouter", "profile": "work"}}"#, for: request)
+            },
+            "/api/chat/start": .reply { request in
                 let body = try XCTUnwrap(apiTestJSONBody(from: request))
                 XCTAssertEqual(body["model"] as? String, customModel)
                 XCTAssertEqual(body["model_provider"] as? String, "openrouter")
                 XCTAssertEqual(body["profile"] as? String, "work")
                 XCTAssertEqual(body["explicit_model_pick"] as? Bool, true)
                 return apiTestJSONResponse(#"{"session_id": "session-abc", "stream_id": "stream-custom"}"#, for: request)
-            case "/api/default-model":
+            },
+            "/api/default-model": .reply { request in
                 XCTFail("Custom composer models must not save Settings defaults.")
                 throw URLError(.badURL)
-            case "/api/reasoning":
-                return apiTestJSONResponse(#"{"reasoning_effort": "medium"}"#, for: request)
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
+            },
+            "/api/reasoning": .json(#"{"reasoning_effort": "medium"}"#),
+        ]
+        let viewModel = try makeViewModel(
+            streamClient: streamClient,
+            sessionSummary: makeSession(model: "gpt-5.4", modelProvider: "openai", profile: "work")
+        ) { request in
+            requestPaths.append(request.url?.path ?? "")
+
+            return try routes.handle(request)
         }
 
         await viewModel.selectComposerModel(ModelCatalogOption(
@@ -744,41 +679,31 @@ extension ChatViewModelSendTests {
         let typedModel = "gpt-5.4-mini"
         let streamClient = SpySSEStreamingClient()
         var requestPaths: [String] = []
-        let viewModel = try makeViewModel(
-            streamClient: streamClient,
-            sessionSummary: makeSession(model: "claude-sonnet-4", modelProvider: nil, profile: "work")
-        ) { request in
-            requestPaths.append(request.url?.path ?? "")
-
-            switch request.url?.path {
-            case "/api/session/update":
+        let routes: TestRoutes = [
+            "/api/session/update": .reply { request in
                 let body = try XCTUnwrap(apiTestJSONBody(from: request))
                 XCTAssertEqual(body["session_id"] as? String, "session-abc")
                 XCTAssertEqual(body["model"] as? String, typedModel)
                 XCTAssertNil(body["model_provider"])
-                return apiTestJSONResponse("""
-                {
-                  "session": {
-                    "session_id": "session-abc",
-                    "workspace": "/tmp/workspace",
-                    "model": "\(typedModel)",
-                    "profile": "work"
-                  }
-                }
-                """, for: request)
-            case "/api/chat/start":
+                return apiTestJSONResponse(#"{"session": {"session_id": "session-abc", "workspace": "/tmp/workspace", "model": "\#(typedModel)", "profile": "work"}}"#, for: request)
+            },
+            "/api/chat/start": .reply { request in
                 let body = try XCTUnwrap(apiTestJSONBody(from: request))
                 XCTAssertEqual(body["model"] as? String, typedModel)
                 XCTAssertNil(body["model_provider"])
                 XCTAssertEqual(body["profile"] as? String, "work")
                 XCTAssertEqual(body["explicit_model_pick"] as? Bool, true)
                 return apiTestJSONResponse(#"{"session_id": "session-abc", "stream_id": "stream-slash-model"}"#, for: request)
-            case "/api/reasoning":
-                return apiTestJSONResponse(#"{"reasoning_effort": "medium"}"#, for: request)
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
+            },
+            "/api/reasoning": .json(#"{"reasoning_effort": "medium"}"#),
+        ]
+        let viewModel = try makeViewModel(
+            streamClient: streamClient,
+            sessionSummary: makeSession(model: "claude-sonnet-4", modelProvider: nil, profile: "work")
+        ) { request in
+            requestPaths.append(request.url?.path ?? "")
+
+            return try routes.handle(request)
         }
 
         let result = await viewModel.executeSlashCommand(
@@ -797,13 +722,8 @@ extension ChatViewModelSendTests {
     func testSelectingCustomComposerModelWhenSessionUpdateFailsDoesNotMutateState() async throws {
         let customModel = "moonshotai/kimi-k2-0905"
         var requestPaths: [String] = []
-        let viewModel = try makeViewModel(
-            sessionSummary: makeSession(model: "gpt-5.4", modelProvider: "openai", profile: "work")
-        ) { request in
-            requestPaths.append(request.url?.path ?? "")
-
-            switch request.url?.path {
-            case "/api/session/update":
+        let routes: TestRoutes = [
+            "/api/session/update": .reply { request in
                 let body = try XCTUnwrap(apiTestJSONBody(from: request))
                 XCTAssertEqual(body["session_id"] as? String, "session-abc")
                 XCTAssertEqual(body["model"] as? String, customModel)
@@ -816,12 +736,16 @@ extension ChatViewModelSendTests {
                     headerFields: ["Content-Type": "application/json"]
                 )
                 return (try XCTUnwrap(response), Data(#"{"error":"model update failed"}"#.utf8))
-            case "/api/session": return apiTestJSONResponse(#"{"session":{"session_id":"session-abc","model":"gpt-5.4","model_provider":"openai"}}"#, for: request)
-            case "/api/reasoning": return apiTestJSONResponse(#"{"reasoning_effort":"medium"}"#, for: request)
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
+            },
+            "/api/session": .json(#"{"session":{"session_id":"session-abc","model":"gpt-5.4","model_provider":"openai"}}"#),
+            "/api/reasoning": .json(#"{"reasoning_effort":"medium"}"#),
+        ]
+        let viewModel = try makeViewModel(
+            sessionSummary: makeSession(model: "gpt-5.4", modelProvider: "openai", profile: "work")
+        ) { request in
+            requestPaths.append(request.url?.path ?? "")
+
+            return try routes.handle(request)
         }
 
         await viewModel.selectComposerModel(ModelCatalogOption(
@@ -840,22 +764,20 @@ extension ChatViewModelSendTests {
     func testSelectingCustomComposerModelWhileStreamingIsBlocked() async throws {
         let streamClient = SpySSEStreamingClient()
         var requestPaths: [String] = []
+        let routes: TestRoutes = [
+            "/api/chat/start": .json(#"{"session_id": "session-abc", "stream_id": "stream-active"}"#),
+            "/api/session/update": .reply { request in
+                XCTFail("Selecting a composer model while streaming must not call session update.")
+                throw URLError(.badURL)
+            },
+        ]
         let viewModel = try makeViewModel(
             streamClient: streamClient,
             sessionSummary: makeSession(model: "gpt-5.4", modelProvider: "openai", profile: "work")
         ) { request in
             requestPaths.append(request.url?.path ?? "")
 
-            switch request.url?.path {
-            case "/api/chat/start":
-                return apiTestJSONResponse(#"{"session_id": "session-abc", "stream_id": "stream-active"}"#, for: request)
-            case "/api/session/update":
-                XCTFail("Selecting a composer model while streaming must not call session update.")
-                throw URLError(.badURL)
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
+            return try routes.handle(request)
         }
 
         let didStart = await viewModel.sendMessage("Start streaming")
@@ -880,16 +802,18 @@ extension ChatViewModelSendTests {
     func testSelectingCustomComposerModelBeforeFirstSendStaysLocal() async throws {
         let session = SessionSummary(title: "New Chat", workspace: "/tmp/workspace", profile: "work")
         var paths: [String] = []
+        let routes = TestRoutes([
+            "/api/profiles": .json(#"{"active":"work","profiles":[{"name":"work"}]}"#),
+            "/api/models": .json(#"{"groups":[],"default_model":"gpt-5.4"}"#),
+            "/api/workspaces": .json(#"{"workspaces":[{"path":"/tmp/workspace"}]}"#),
+            "/api/reasoning": .json(#"{"reasoning_effort":"medium"}"#),
+            "/api/commands": .json(#"{"commands":[]}"#),
+        ], fallback: .reply { request in
+                XCTFail("Choosing a draft model must not mutate or create: \(request.url?.path ?? "nil")"); throw URLError(.badURL)
+        })
         let viewModel = try makeViewModel(sessionSummary: session) { request in
             paths.append(request.url?.path ?? "")
-            switch request.url?.path {
-            case "/api/profiles": return apiTestJSONResponse(#"{"active":"work","profiles":[{"name":"work"}]}"#, for: request)
-            case "/api/models": return apiTestJSONResponse(#"{"groups":[],"default_model":"gpt-5.4"}"#, for: request)
-            case "/api/workspaces": return apiTestJSONResponse(#"{"workspaces":[{"path":"/tmp/workspace"}]}"#, for: request)
-            case "/api/reasoning": return apiTestJSONResponse(#"{"reasoning_effort":"medium"}"#, for: request)
-            case "/api/commands": return apiTestJSONResponse(#"{"commands":[]}"#, for: request)
-            default: XCTFail("Choosing a draft model must not mutate or create: \(request.url?.path ?? "nil")"); throw URLError(.badURL)
-            }
+            return try routes.handle(request)
         }
         let chosen = await viewModel.selectComposerModel(ModelCatalogOption(
             id: "fixture/custom-model", displayName: "Fixture Custom", providerID: "fixture-provider"))
@@ -907,32 +831,21 @@ extension ChatViewModelSendTests {
     func testSelectingCustomComposerModelSessionUpdateOmittingProviderFallsBackToOptionProvider() async throws {
         let customModel = "moonshotai/kimi-k2-0905"
         var requestPaths: [String] = []
+        let routes: TestRoutes = [
+            "/api/session/update": .reply { request in
+                let body = try XCTUnwrap(apiTestJSONBody(from: request))
+                XCTAssertEqual(body["model"] as? String, customModel)
+                XCTAssertEqual(body["model_provider"] as? String, "openrouter")
+                return apiTestJSONResponse(#"{"session": {"session_id": "session-abc", "workspace": "/tmp/workspace", "model": "\#(customModel)", "profile": "work"}}"#, for: request)
+            },
+            "/api/reasoning": .json(#"{"reasoning_effort": "medium"}"#),
+        ]
         let viewModel = try makeViewModel(
             sessionSummary: makeSession(model: "gpt-5.4", modelProvider: "openai", profile: "work")
         ) { request in
             requestPaths.append(request.url?.path ?? "")
 
-            switch request.url?.path {
-            case "/api/session/update":
-                let body = try XCTUnwrap(apiTestJSONBody(from: request))
-                XCTAssertEqual(body["model"] as? String, customModel)
-                XCTAssertEqual(body["model_provider"] as? String, "openrouter")
-                return apiTestJSONResponse("""
-                {
-                  "session": {
-                    "session_id": "session-abc",
-                    "workspace": "/tmp/workspace",
-                    "model": "\(customModel)",
-                    "profile": "work"
-                  }
-                }
-                """, for: request)
-            case "/api/reasoning":
-                return apiTestJSONResponse(#"{"reasoning_effort": "medium"}"#, for: request)
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
+            return try routes.handle(request)
         }
 
         await viewModel.selectComposerModel(ModelCatalogOption(
@@ -951,44 +864,24 @@ extension ChatViewModelSendTests {
     func testSelectingComposerModelRefreshesEffortGatingAndSnapsUnsupportedEffort() async throws {
         let limitedModel = "o4-mini"
         var reasoningQueries: [[String: String?]] = []
-        let viewModel = try makeViewModel(
-            sessionSummary: makeSession(model: "gpt-5.4", modelProvider: "openai", profile: "work")
-        ) { request in
-            switch request.url?.path {
-            case "/api/reasoning" where request.httpMethod == "POST":
+        let routes: TestRoutes = [
+            "POST /api/reasoning": .reply { request in
                 XCTAssertEqual(try apiTestJSONBody(from: request)["session_id"] as? String, "session-abc")
                 return apiTestJSONResponse(#"{"ok": true, "reasoning_effort": "xhigh"}"#, for: request)
-            case "/api/session/update":
-                return apiTestJSONResponse("""
-                {
-                  "session": {
-                    "session_id": "session-abc",
-                    "workspace": "/tmp/workspace",
-                    "model": "\(limitedModel)",
-                    "model_provider": "openai",
-                    "profile": "work"
-                  }
-                }
-                """, for: request)
-            case "/api/reasoning":
+            },
+            "/api/session/update": .json(#"{"session": {"session_id": "session-abc", "workspace": "/tmp/workspace", "model": "\#(limitedModel)", "model_provider": "openai", "profile": "work"}}"#),
+            "/api/reasoning": .reply { request in
                 let components = URLComponents(url: try XCTUnwrap(request.url), resolvingAgainstBaseURL: false)
                 reasoningQueries.append(Dictionary(
                     uniqueKeysWithValues: (components?.queryItems ?? []).map { ($0.name, $0.value) }
                 ))
-                return apiTestJSONResponse("""
-                {
-                  "show_reasoning": true,
-                  "reasoning_effort": "high",
-                  "effort_options": ["low", "medium", "high"],
-                  "supports_reasoning_effort": true,
-                  "supports_session_scope": true
-                }
-                """, for: request)
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+                return apiTestJSONResponse(#"{"show_reasoning": true, "reasoning_effort": "high", "effort_options": ["low", "medium", "high"], "supports_reasoning_effort": true, "supports_session_scope": true}"#, for: request)
+            },
+        ]
+        let viewModel = try makeViewModel(
+            sessionSummary: makeSession(model: "gpt-5.4", modelProvider: "openai", profile: "work"),
+            handler: routes.handle
+        )
 
         await viewModel.selectReasoningEffort("xhigh")
         XCTAssertEqual(viewModel.selectedReasoningEffort, "xhigh")
@@ -1016,36 +909,14 @@ extension ChatViewModelSendTests {
 
     @MainActor
     func testSelectingComposerModelHidesEffortControlWhenUnsupported() async throws {
+        let routes: TestRoutes = [
+            "/api/session/update": .json(#"{"session": {"session_id": "session-abc", "workspace": "/tmp/workspace", "model": "no-effort-model", "model_provider": "openai", "profile": "work"}}"#),
+            "/api/reasoning": .json(#"{"show_reasoning": true, "reasoning_effort": "", "effort_options": [], "supports_reasoning_effort": false}"#),
+        ]
         let viewModel = try makeViewModel(
-            sessionSummary: makeSession(model: "gpt-5.4", modelProvider: "openai", profile: "work")
-        ) { request in
-            switch request.url?.path {
-            case "/api/session/update":
-                return apiTestJSONResponse("""
-                {
-                  "session": {
-                    "session_id": "session-abc",
-                    "workspace": "/tmp/workspace",
-                    "model": "no-effort-model",
-                    "model_provider": "openai",
-                    "profile": "work"
-                  }
-                }
-                """, for: request)
-            case "/api/reasoning":
-                return apiTestJSONResponse("""
-                {
-                  "show_reasoning": true,
-                  "reasoning_effort": "",
-                  "effort_options": [],
-                  "supports_reasoning_effort": false
-                }
-                """, for: request)
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+            sessionSummary: makeSession(model: "gpt-5.4", modelProvider: "openai", profile: "work"),
+            handler: routes.handle
+        )
 
         XCTAssertTrue(viewModel.showsReasoningEffortControl)
 
@@ -1068,40 +939,20 @@ extension ChatViewModelSendTests {
         // resets to the unknown fallback (static list, control shown).
         var reasoningCalls = 0
         var sessionModel = "gpt-5.4"
-        let viewModel = try makeViewModel(
-            sessionSummary: makeSession(model: "gpt-5.4", modelProvider: "openai", profile: "work")
-        ) { request in
-            switch request.url?.path {
-            case "/api/session/update":
-                return apiTestJSONResponse("""
-                {
-                  "session": {
-                    "session_id": "session-abc",
-                    "workspace": "/tmp/workspace",
-                    "model": "\(sessionModel)",
-                    "model_provider": "openai",
-                    "profile": "work"
-                  }
-                }
-                """, for: request)
-            case "/api/reasoning":
+        let routes: TestRoutes = [
+            "/api/session/update": .json(#"{"session": {"session_id": "session-abc", "workspace": "/tmp/workspace", "model": "\#(sessionModel)", "model_provider": "openai", "profile": "work"}}"#),
+            "/api/reasoning": .reply { request in
                 reasoningCalls += 1
                 if reasoningCalls == 1 {
-                    return apiTestJSONResponse("""
-                    {
-                      "show_reasoning": true,
-                      "reasoning_effort": "",
-                      "effort_options": [],
-                      "supports_reasoning_effort": false
-                    }
-                    """, for: request)
+                    return apiTestJSONResponse(#"{"show_reasoning": true, "reasoning_effort": "", "effort_options": [], "supports_reasoning_effort": false}"#, for: request)
                 }
                 throw URLError(.timedOut)
-            default:
-                XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+            },
+        ]
+        let viewModel = try makeViewModel(
+            sessionSummary: makeSession(model: "gpt-5.4", modelProvider: "openai", profile: "work"),
+            handler: routes.handle
+        )
 
         sessionModel = "no-effort-model"
         let didSelectFirst = await viewModel.selectComposerModel(ModelCatalogOption(
@@ -1133,23 +984,14 @@ extension ChatViewModelSendTests {
     @MainActor
     func testSelectedModelTitleTracksCatalogRefreshAndSelection() async throws {
         var catalogLabel = "Initial model"
-        let viewModel = try makeViewModel(sessionSummary: makeSession(model: "vendor/initial", modelProvider: "custom")) { request in
-            switch request.url?.path {
-            case "/api/models":
-                return apiTestJSONResponse("""
-                {"groups":[{"provider_id":"custom","models":[
-                  {"id":"vendor/initial","name":"\(catalogLabel)"},
-                  {"id":"vendor/next","name":"Next model"}
-                ]}]}
-                """, for: request)
-            case "/api/session/update":
-                return apiTestJSONResponse(#"{"session":{"session_id":"session-abc","model":"vendor/next","model_provider":"custom"}}"#, for: request)
-            case "/api/profiles": return apiTestJSONResponse(#"{"profiles":[]}"#, for: request)
-            case "/api/workspaces": return apiTestJSONResponse(#"{"workspaces":[]}"#, for: request)
-            case "/api/commands": return apiTestJSONResponse(#"{"commands":[]}"#, for: request)
-            default: return apiTestJSONResponse("{}", for: request)
-            }
-        }
+        let routes = TestRoutes([
+            "/api/models": .json(#"{"groups":[{"provider_id":"custom","models":[{"id":"vendor/initial","name":"\#(catalogLabel)"}, {"id":"vendor/next","name":"Next model"}]}]}"#),
+            "/api/session/update": .json(#"{"session":{"session_id":"session-abc","model":"vendor/next","model_provider":"custom"}}"#),
+            "/api/profiles": .json(#"{"profiles":[]}"#),
+            "/api/workspaces": .json(#"{"workspaces":[]}"#),
+            "/api/commands": .json(#"{"commands":[]}"#),
+        ], fallback: .json("{}"))
+        let viewModel = try makeViewModel(sessionSummary: makeSession(model: "vendor/initial", modelProvider: "custom"), handler: routes.handle)
         XCTAssertEqual(viewModel.selectedModelTitle, "initial")
         await viewModel.loadComposerConfiguration()
         XCTAssertEqual(viewModel.selectedModelTitle, "Initial model")
@@ -1167,25 +1009,13 @@ extension ChatViewModelSendTests {
             provider: String?,
             modelsJSON: String
         ) throws -> ChatViewModel {
-            try makeViewModel(
-                sessionSummary: makeSession(model: model, modelProvider: provider)
-            ) { request in
-                switch request.url?.path {
-                case "/api/profiles":
-                    return apiTestJSONResponse(#"{"profiles": []}"#, for: request)
-                case "/api/models":
-                    return apiTestJSONResponse(modelsJSON, for: request)
-                case "/api/reasoning":
-                    return apiTestJSONResponse(#"{"reasoning_effort": "medium"}"#, for: request)
-                case "/api/workspaces":
-                    return apiTestJSONResponse(#"{"workspaces": []}"#, for: request)
-                case "/api/commands":
-                    return apiTestJSONResponse(#"{"commands": []}"#, for: request)
-                default:
-                    XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                    throw URLError(.badURL)
-                }
-            }
+            let routes = TestRoutes([
+                "/api/models": .json(modelsJSON),
+            ], defaults: .composer)
+            return try makeViewModel(
+                sessionSummary: makeSession(model: model, modelProvider: provider),
+                handler: routes.handle
+            )
         }
 
         let exact = try makeConfiguredViewModel(
@@ -1274,23 +1104,17 @@ extension ChatViewModelSendTests {
             optionID: String?,
             catalogJSON: String? = nil
         ) throws -> ChatViewModel {
-            try makeViewModel(
-                sessionSummary: makeSession(model: model, modelProvider: provider, modelOptionID: optionID)
-            ) { request in
-                switch request.url?.path {
-                case "/api/profiles": return apiTestJSONResponse(#"{"profiles": []}"#, for: request)
-                case "/api/models": return apiTestJSONResponse(catalogJSON ?? modelsJSON, for: request)
-                case "/api/session/update":
+            let routes = TestRoutes([
+                "/api/models": .json(catalogJSON ?? modelsJSON),
+                "/api/session/update": .reply { request in
                     updates.append(try apiTestJSONBody(from: request))
                     return apiTestJSONResponse(#"{"session": {"session_id": "session-abc", "model": "llama3:8b", "model_provider": "ollama", "model_option_id": "@ollama:llama3:8b"}}"#, for: request)
-                case "/api/reasoning": return apiTestJSONResponse(#"{"reasoning_effort": "medium"}"#, for: request)
-                case "/api/workspaces": return apiTestJSONResponse(#"{"workspaces": []}"#, for: request)
-                case "/api/commands": return apiTestJSONResponse(#"{"commands": []}"#, for: request)
-                default:
-                    XCTFail("Unexpected request path: \(request.url?.path ?? "nil")")
-                    throw URLError(.badURL)
-                }
-            }
+                },
+            ], defaults: .composer)
+            return try makeViewModel(
+                sessionSummary: makeSession(model: model, modelProvider: provider, modelOptionID: optionID),
+                handler: routes.handle
+            )
         }
 
         let paired = try makeConfiguredViewModel(optionID: "@ollama:llama3:8b")
@@ -1711,28 +1535,31 @@ extension ChatViewModelSendTests {
             var writes = 0
             var recovered = false
             let serverEffort = retrySameSelection ? "high" : "low"
-            let model = try makeViewModel { request in
-                switch request.url?.path {
-                case "/api/reasoning" where request.httpMethod == "POST":
+            let routes = TestRoutes([
+                "POST /api/reasoning": .reply { request in
                     writes += 1
                     throw URLError(.networkConnectionLost)
-                case "/api/reasoning":
+                },
+                "/api/reasoning": .reply { request in
                     reads += 1
                     if reads == 1 { return apiTestJSONResponse(#"{"supports_session_scope":true,"reasoning_effort":"low"}"#, for: request) }
                     let query = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems
                     XCTAssertEqual(query?.first { $0.name == "session_id" }?.value, "session-abc")
                     guard recovered else { throw URLError(.networkConnectionLost) }
                     return apiTestJSONResponse(#"{"supports_session_scope":true,"reasoning_effort":"\#(serverEffort)"}"#, for: request)
-                case "/api/models": return apiTestJSONResponse(#"{"groups":[]}"#, for: request)
-                case "/api/models/live": return apiTestJSONResponse(#"{"models":[]}"#, for: request)
-                case "/api/profiles": return apiTestJSONResponse(#"{"profiles":[]}"#, for: request)
-                case "/api/workspaces":
+                },
+                "/api/models": .json(#"{"groups":[]}"#),
+                "/api/models/live": .json(#"{"models":[]}"#),
+                "/api/profiles": .json(#"{"profiles":[]}"#),
+                "/api/workspaces": .reply { request in
                     if recovery == "partial-success" { throw URLError(.networkConnectionLost) }
                     return apiTestJSONResponse(#"{"workspaces":[]}"#, for: request)
-                case "/api/commands": return apiTestJSONResponse(#"{"commands":[]}"#, for: request)
-                default: XCTFail("Unexpected request: \(request.url?.path ?? "nil")"); throw URLError(.badURL)
-                }
-            }
+                },
+                "/api/commands": .json(#"{"commands":[]}"#),
+            ], fallback: .reply { request in
+                    XCTFail("Unexpected request: \(request.url?.path ?? "nil")"); throw URLError(.badURL)
+            })
+            let model = try makeViewModel(handler: routes.handle)
             let applied = await model.selectReasoningEffort("high")
             XCTAssertFalse(applied)
             XCTAssertEqual(model.selectedReasoningEffort, "high", "A failed read-back cannot decide the unknown outcome")

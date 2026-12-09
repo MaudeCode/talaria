@@ -165,14 +165,9 @@ final class SessionListMutationTests: XCTestCase {
     /// regular-width sidebar would keep the stale actions without this.
     @MainActor
     func testDetailRefreshesTheListRowSoItsActionsMatch() async throws {
-        let viewModel = try makeViewModel { request in
-            switch request.url?.path {
-            case "/api/sessions":
-                return apiTestJSONResponse("""
-                {"sessions": [{"session_id": "cli-1", "title": "CLI", "is_cli_session": true, "archived": false, "source_kind": "cli", "access_provisional": true}]}
-                """, for: request)
-            default:
-                return apiTestJSONResponse("""
+        let routes = TestRoutes([
+            "/api/sessions": .json(#"{"sessions": [{"session_id": "cli-1", "title": "CLI", "is_cli_session": true, "archived": false, "source_kind": "cli", "access_provisional": true}]}"#),
+        ], fallback: .json("""
                 {
                   "session": {
                     "session_id": "cli-1",
@@ -181,9 +176,8 @@ final class SessionListMutationTests: XCTestCase {
                     "read_only": true
                   }
                 }
-                """, for: request)
-            }
-        }
+                """))
+        let viewModel = try makeViewModel(handler: routes.handle)
 
         let didLoad = await viewModel.load()
         XCTAssertTrue(didLoad)

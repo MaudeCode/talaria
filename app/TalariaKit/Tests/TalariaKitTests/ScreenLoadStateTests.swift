@@ -29,13 +29,13 @@ final class ScreenLoadStateTests: APIClientTestCase {
 
     func testTasksWithNoJobsShowTheEmptyState() async {
         let requested = OSAllocatedUnfairLock(initialState: [String]())
+        let routes = TestRoutes([
+            "/api/crons": .json(#"{"jobs":[]}"#),
+            "/api/crons/status": .json(#"{"running":{}}"#),
+        ], fallback: .json(#"{"platforms":[]}"#))
         let client = makeClient { request in
             requested.withLock { $0.append(request.url?.path ?? "") }
-            switch request.url?.path {
-            case "/api/crons": return apiTestJSONResponse(#"{"jobs":[]}"#, for: request)
-            case "/api/crons/status": return apiTestJSONResponse(#"{"running":{}}"#, for: request)
-            default: return apiTestJSONResponse(#"{"platforms":[]}"#, for: request)
-            }
+            return try routes.handle(request)
         }
         let model = TasksViewModel(server: Self.server, client: client)
 

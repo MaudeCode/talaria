@@ -26,23 +26,21 @@ extension ChatViewModelSendTests {
     func testIdleChatAttachesToARunStartedElsewhereAndReplaysIt() async throws {
         let streamClient = SpySSEStreamingClient()
         let sessionReads = LockedCounter()
-        let viewModel = try makeViewModel(streamClient: streamClient) { request in
-            switch request.url?.path {
-            case "/api/session":
+        let routes: TestRoutes = [
+            "/api/session": .reply { request in
                 return apiTestJSONResponse(
                     sessionReads.increment() == 1 ? Self.idleTranscript : Self.transcriptWithRunElsewhere,
                     for: request
                 )
-            case "/api/chat/stream/status":
+            },
+            "/api/chat/stream/status": .reply { request in
                 return apiTestJSONResponse(
                     #"{"active": true, "stream_id": "stream-elsewhere", "replay_available": true}"#,
                     for: request
                 )
-            default:
-                XCTFail("Unexpected request: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+            },
+        ]
+        let viewModel = try makeViewModel(streamClient: streamClient, handler: routes.handle)
         await viewModel.loadMessages()
 
         await viewModel.syncWithServer()
@@ -89,21 +87,18 @@ extension ChatViewModelSendTests {
     func testARunThisChatIsStreamingIsLeftAlone() async throws {
         let streamClient = SpySSEStreamingClient()
         let sessionReads = LockedCounter()
-        let viewModel = try makeViewModel(streamClient: streamClient) { request in
-            switch request.url?.path {
-            case "/api/chat/start":
-                return apiTestJSONResponse(#"{"session_id": "session-abc", "stream_id": "stream-123"}"#, for: request)
-            case "/api/session":
+        let routes: TestRoutes = [
+            "/api/chat/start": .json(#"{"session_id": "session-abc", "stream_id": "stream-123"}"#),
+            "/api/session": .reply { request in
                 _ = sessionReads.increment()
                 return apiTestJSONResponse(Self.idleTranscript, for: request)
-            case "/api/background/tasks":
+            },
+            "/api/background/tasks": .reply { request in
                 // TAL-372: background work is separate from the stream and still refreshes.
                 return apiTestJSONResponse(#"{"session_id":"session-abc","agent_available":true,"tasks":[]}"#, for: request)
-            default:
-                XCTFail("Unexpected request: \(request.url?.path ?? "nil")")
-                throw URLError(.badURL)
-            }
-        }
+            },
+        ]
+        let viewModel = try makeViewModel(streamClient: streamClient, handler: routes.handle)
         let didStart = await viewModel.sendMessage("Keep working")
         XCTAssertTrue(didStart)
         let startedStreams = streamClient.startedURLs.count
@@ -122,22 +117,18 @@ extension ChatViewModelSendTests {
         let delegationStarted = LockedCounter()
         let heldReads = LockedCounter()
         let releaseRead = DispatchSemaphore(value: 0)
-        let viewModel = try makeViewModel(streamClient: streamClient) { request in
-            switch request.url?.path {
-            case "/api/chat/start":
-                return apiTestJSONResponse(#"{"session_id": "session-abc", "stream_id": "stream-123"}"#, for: request)
-            case "/api/background/tasks":
+        let routes = TestRoutes([
+            "/api/chat/start": .json(#"{"session_id": "session-abc", "stream_id": "stream-123"}"#),
+            "/api/background/tasks": .reply { request in
                 guard delegationStarted.count > 0 else {
                     return apiTestJSONResponse(#"{"session_id":"session-abc","agent_available":true,"tasks":[]}"#, for: request)
                 }
                 if heldReads.increment() == 1 { releaseRead.wait() }
                 return apiTestJSONResponse(#"{"session_id":"session-abc","agent_available":true,"pinned_count":1,"tasks":[{"task_id":"d1","kind":"delegation","status":"running","title":"Audit","pinned":true,"dismissible":false,"active":true}]}"#, for: request)
-            case "/api/session":
-                return apiTestJSONResponse(Self.idleTranscript, for: request)
-            default:
-                return apiTestJSONResponse(#"{}"#, for: request)
-            }
-        }
+            },
+            "/api/session": .json(Self.idleTranscript),
+        ], fallback: .json("{}"))
+        let viewModel = try makeViewModel(streamClient: streamClient, handler: routes.handle)
         let didStart = await viewModel.sendMessage("Delegate the audit")
         XCTAssertTrue(didStart)
         XCTAssertEqual(viewModel.pinnedBackgroundTaskCount, 0)

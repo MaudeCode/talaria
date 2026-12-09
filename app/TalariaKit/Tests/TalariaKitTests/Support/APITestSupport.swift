@@ -240,14 +240,12 @@ final class DeferredMockURLProtocol: URLProtocol {
     }
 
     func complete(withJSON json: String, statusCode: Int = 200) {
-        let response = HTTPURLResponse(
-            url: request.url!,
-            statusCode: statusCode,
-            httpVersion: nil,
-            headerFields: ["Content-Type": "application/json"]
-        )!
-        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: Data(json.utf8))
+        complete(with: apiTestJSONResponse(json, statusCode: statusCode, for: request))
+    }
+
+    func complete(with reply: (HTTPURLResponse, Data)) {
+        client?.urlProtocol(self, didReceive: reply.0, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: reply.1)
         client?.urlProtocolDidFinishLoading(self)
     }
 
@@ -445,6 +443,86 @@ func apiTestJSONResponse(
     )!
 
     return (response, Data(json.utf8))
+}
+
+/// A test's fake server as a table of replies by path (TAL-3015), passed to any client builder as `handler: routes.handle`.
+/// A key `"/api/x"` answers that path for any method, and `"POST /api/x"` only that method, ahead of the bare path. A
+/// request no route answers gets `fallback`, which by default fails the test. Each test builds its own table, which
+/// records every request it receives in `requests`. A reply that depends on the request or on earlier calls stays logic:
+/// `.reply { request in … }` for that route. A held reply the test releases is a `DeferredMockURLProtocol` request the
+/// table did not `answer(_:)`.
+final class TestRoutes: ExpressibleByDictionaryLiteral, @unchecked Sendable {
+    /// One route's reply, built when the request arrives, as the `switch` it replaces did.
+    struct Reply {
+        let response: MockURLProtocol.Handler
+
+        /// A JSON body with `status`, as `apiTestJSONResponse` builds it.
+        static func json(_ body: @autoclosure @escaping () throws -> String, status: @autoclosure @escaping () -> Int = 200) -> Reply {
+            Reply { request in apiTestJSONResponse(try body(), statusCode: status(), for: request) }
+        }
+
+        static func reply(_ handler: @escaping MockURLProtocol.Handler) -> Reply { Reply(response: handler) }
+
+        /// The request fails in transport with `error`.
+        static func failure(_ error: @autoclosure @escaping () -> Error) -> Reply { Reply { _ in throw error() } }
+
+        /// Fails the test, then the request: a path the test does not expect.
+        static var unexpected: Reply {
+            Reply { request in
+                XCTFail("Unexpected request: \(request.httpMethod ?? "GET") \(request.url?.path ?? "nil")")
+                throw URLError(.badURL)
+            }
+        }
+    }
+
+    private let routes: [String: Reply]
+    private let fallback: Reply
+    private let received = LockedTestValue<[URLRequest]>([])
+
+    /// `defaults` answer the paths `routes` leaves out.
+    init(_ routes: [String: Reply], defaults: [String: Reply] = [:], fallback: Reply = .unexpected) {
+        self.routes = defaults.merging(routes) { $1 }
+        self.fallback = fallback
+    }
+
+    convenience init(dictionaryLiteral elements: (String, Reply)...) {
+        self.init(Dictionary(uniqueKeysWithValues: elements))
+    }
+
+    /// Every request received, oldest first.
+    var requests: [URLRequest] { received.value }
+    var paths: [String] { requests.map { $0.url?.path ?? "" } }
+
+    private func route(for request: URLRequest) -> Reply? {
+        let path = request.url?.path ?? ""
+        return routes["\(request.httpMethod ?? "GET") \(path)"] ?? routes[path]
+    }
+
+    func handle(_ request: URLRequest) throws -> (HTTPURLResponse, Data) {
+        received.value.append(request)
+        return try (route(for: request) ?? fallback).response(request)
+    }
+
+    /// Answers a held request from the table; false leaves it held for the test to release.
+    func answer(_ held: DeferredMockURLProtocol) -> Bool {
+        guard let reply = route(for: held.request) else { return false }
+        received.value.append(held.request)
+        do { held.complete(with: try reply.response(held.request)) } catch { held.fail(with: error) }
+        return true
+    }
+}
+
+extension [String: TestRoutes.Reply] {
+    /// The composer's start-up reads that most chat tests do not look at, for `TestRoutes(_:defaults:)`.
+    static var composer: Self {
+        [
+            "/api/workspaces": .json(#"{"workspaces":[]}"#),
+            "/api/profiles": .json(#"{"profiles":[]}"#),
+            "/api/models": .json(#"{"groups":[]}"#),
+            "/api/reasoning": .json(#"{"reasoning_effort":"medium"}"#),
+            "/api/commands": .json(#"{"commands":[]}"#),
+        ]
+    }
 }
 
 func apiTestBodyData(from request: URLRequest) -> Data? {
