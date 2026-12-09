@@ -34,9 +34,9 @@ final class ToolApprovalAndAgentsFixtureTests: XCTestCase {
         XCTAssertNil(try APIClient.responseDecoder().decode(PendingApproval.self, from: Data(#"{"approval_id":"old","command":"ls"}"#.utf8)).tool)
     }
 
-    /// TAL-974: an older server sends the Agent's keys without `scope`, so the help names the keys Always would save; a
-    /// server with the field never shows them, and a one-time prompt (`scope: null`) offers no help.
-    func testScopeHelpNamesAnOlderServersKeysAndNeverTheCurrentServersOwn() throws {
+    /// TAL-974: an approval without `scope` (an `approval` frame carries none in its contract) names the Agent's keys
+    /// Always would save; one with the field never shows them, and a one-time prompt (`scope: null`) offers no help.
+    func testScopeHelpNamesTheAgentsKeysOnlyWithoutTheServersScope() throws {
         func sentence(_ json: String) throws -> String? {
             let pending = try APIClient.responseDecoder().decode(PendingApproval.self, from: Data(json.utf8))
             return ApprovalPromptState(sessionID: "synthetic-scope", pending: pending, pendingCount: 1).scopeSentence

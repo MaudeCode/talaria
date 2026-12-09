@@ -41,8 +41,10 @@ final class InsightsHostedTests: XCTestCase {
     static let plainSource = """
     {"version": 1, "scope_id": "qscope_test", "profile_id": "default", "sources": [{
       "source_id": "qsrc_plain", "provider_id": "openai-codex", "provider_label": "OpenAI Codex", "account_label": "Codex",
-      "supported": true, "status": "available", "fetched_at": "2030-01-01T00:00:00Z",
-      "windows": [{"label": "Session", "used_percent": 40, "remaining_percent": 60, "reset_at": "2030-01-01T02:00:00Z"}]}]}
+      "supported": true, "status": "available", "fetched_at": "2030-01-01T00:00:00Z", "is_stale": false,
+      "stale_since": "2030-01-01T00:15:00Z",
+      "windows": [{"label": "Session", "used_percent": 40, "remaining_percent": 60, "reset_at": "2030-01-01T02:00:00Z",
+                   "pace_needs_refresh": false}]}]}
     """
 
     static func decode(_ json: String) throws -> ProviderQuotasResponse {

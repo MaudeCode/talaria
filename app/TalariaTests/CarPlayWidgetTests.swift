@@ -66,7 +66,8 @@ final class CarPlayWidgetTests: XCTestCase {
                     status: "available",
                     plan: "Pro",
                     windows: [ProviderQuotaWindow(label: "Weekly", usedPercent: 38, remainingPercent: 62)]
-                )
+                ),
+                cachedAt: now
             ),
             configuration: ProviderQuotaWidgetConfigurationIntent(), compact: false, referenceDate: now, windowOverride: nil
         )

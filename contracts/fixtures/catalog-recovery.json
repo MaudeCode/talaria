@@ -80,7 +80,8 @@
             "urgency": {
               "remaining": "healthy",
               "pace": "healthy"
-            }
+            },
+            "pace_needs_refresh": false
           },
           {
             "label": "Weekly",
@@ -110,7 +111,8 @@
             "urgency": {
               "remaining": "healthy",
               "pace": "warning"
-            }
+            },
+            "pace_needs_refresh": false
           },
           {
             "label": "Monthly",
@@ -125,7 +127,8 @@
             "urgency": {
               "remaining": "healthy",
               "pace": "healthy"
-            }
+            },
+            "pace_needs_refresh": false
           }
         ],
         "balances": [],
@@ -141,7 +144,9 @@
           "remaining": "stale",
           "pace": "stale"
         },
-        "computed_at": "2026-09-28T08:00:00Z"
+        "computed_at": "2026-09-28T08:00:00Z",
+        "is_stale": true,
+        "stale_since": "2026-09-28T08:14:30Z"
       }
     ],
     "availability": {

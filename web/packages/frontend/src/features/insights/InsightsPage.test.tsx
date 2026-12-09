@@ -12,6 +12,7 @@ import { BarChart } from './BarChart'
 import { InsightsPage } from './InsightsPage'
 import { ProviderQuotaRows } from './ProviderQuotaRows'
 import { testQueryClient } from '../../test/fixtures'
+import { providerQuotas } from '../../test/responses'
 
 /** The page's URL search, which `navigate` replaces as the router would. */
 const router = vi.hoisted(() => {
@@ -30,9 +31,7 @@ vi.mock('@tanstack/react-router', async () => {
 beforeEach(() => { router.set({ tab: 'usage', days: 30 }) })
 vi.mock(import('../../api/endpoints'), async (importOriginal) => ({ ...(await importOriginal()), fetchInsights: vi.fn(), fetchProviderQuotas: vi.fn(() => new Promise<never>(() => undefined)) }))
 
-const quotas = ProviderQuotasSchema.parse({
-  version: 1, computed_at: '2030-01-01T00:00:00Z', scope_id: 'qscope_test', profile_id: 'default', active_provider: 'anthropic', requested_source_id: null, missing_source: false,
-  sources: [
+const quotas = providerQuotas([
     {
       source_id: 'qsrc_paced', provider_id: 'anthropic', provider_label: 'Claude', account_label: 'Claude', plan: 'Max', is_active_provider: true, status: 'available',
       computed_at: '2030-01-01T00:00:00Z', fetched_at: '2030-01-01T00:00:00Z', urgency: { remaining: 'healthy', pace: 'warning' },
@@ -50,8 +49,7 @@ const quotas = ProviderQuotasSchema.parse({
     { source_id: 'qsrc_down', provider_id: 'nous', provider_label: 'Nous', status: 'stale', status_message: 'Provider data is temporarily unavailable.', urgency: { remaining: 'stale', pace: 'stale' },
       windows: [{ label: 'Session', used_percent: 10, remaining_percent: 90, reset_at: null, detail: null, window_seconds: null, pace: null, forecast: null, urgency: { remaining: 'healthy', pace: 'healthy' }, display_level: 'stale' }] },
     { source_id: 'qsrc_none', provider_id: 'google', provider_label: 'Google', status: 'unsupported', status_message: 'No verified server-side quota or balance endpoint is available for Google.', windows: [] },
-  ],
-})
+], { active_provider: 'anthropic' })
 
 function asQuery(data: z.infer<typeof ProviderQuotasSchema>): UseQueryResult<z.infer<typeof ProviderQuotasSchema>> {
   return { data, isPending: false, isError: false, isFetching: false, error: null } as unknown as UseQueryResult<z.infer<typeof ProviderQuotasSchema>>

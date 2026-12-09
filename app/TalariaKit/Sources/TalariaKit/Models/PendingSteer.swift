@@ -109,15 +109,13 @@ public struct SteerSendNowResponse: Decodable, Equatable, Sendable {
         case delivered, nextStep = "next_step", notRunning = "not_running", taken, failed, other
     }
 
-    public let redirected: Bool
-    public let outcome: Outcome?
+    public let outcome: Outcome
 
-    enum CodingKeys: String, CodingKey { case redirected, outcome }
+    enum CodingKeys: String, CodingKey { case outcome }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        redirected = container.decodeLossyBoolIfPresent(forKey: .redirected) ?? false
-        outcome = container.decodeLossyStringIfPresent(forKey: .outcome).map { Outcome(rawValue: $0) ?? .other }
+        outcome = container.decodeLossyStringIfPresent(forKey: .outcome).flatMap(Outcome.init(rawValue:)) ?? .other
     }
 }
 

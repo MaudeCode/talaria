@@ -917,11 +917,9 @@ public final class ChatViewModel {
     public func backgroundSheetTasks(focusing taskID: String?) -> [BackgroundWorkTask] {
         backgroundTasks.filter { $0.pinned || $0.taskId == taskID }
     }
-    /// TAL-1531: the server's count of `pinnedBackgroundTasks`, kept with the records it came with.
-    private var backgroundPinnedCount: Int?
-    /// What the Background tasks toolbar badge, chip and sheet entry show. The recount covers a server older than
-    /// `pinned_count`; delete it once the minimum supported server sends the field.
-    public var pinnedBackgroundTaskCount: Int { backgroundPinnedCount ?? pinnedBackgroundTasks.count }
+    /// TAL-1531: the server's count of `pinnedBackgroundTasks`, kept with the records it came with. The Background
+    /// tasks toolbar badge, chip and sheet entry show it.
+    public private(set) var pinnedBackgroundTaskCount = 0
     /// TAL-1580: the server's delegation summary with the chat and profile it was read for. Another chat or profile
     /// never shows it, and a server older than the summary leaves it nil.
     private var backgroundDelegationRead: (scope: BackgroundWorkScope, status: DelegationStatus)?
@@ -936,11 +934,8 @@ public final class ChatViewModel {
     /// Reads continue while any record is unsettled or the server's summary asks for them.
     private var backgroundWorkNeedsRefresh: Bool { backgroundTasks.contains(where: \.active) || backgroundDelegationStatus?.refresh == true }
     /// What the Queued messages toolbar badge and chip show: this device's unsent queue plus the owner's inputs as the
-    /// server counts them. An owner chat queues nothing here, so neither side counts the other's rows. The recount
-    /// covers a server older than `queued_input_count`; delete it once the minimum supported server sends the field.
-    public var queuedMessageCount: Int {
-        queuedMessagePreviews.count + (ownerAttachment.map { $0.queuedInputCount ?? $0.admissions.count } ?? 0)
-    }
+    /// server counts them. An owner chat queues nothing here, so neither side counts the other's rows.
+    public var queuedMessageCount: Int { queuedMessagePreviews.count + (ownerAttachment?.queuedInputCount ?? 0) }
     @ObservationIgnored private var backgroundPollTask: Task<Void, Never>?
     private var isRefreshingCompletedResponseTitle = false
     private var latestServerLoadHadAssistantResponseAfterLatestUser = false
@@ -5201,7 +5196,7 @@ extension ChatViewModel {
             }
 
             // TAL-2071: undo rewinds only the chat, so name the files the undone turns left changed.
-            let changedFiles = response.changedFiles ?? []
+            let changedFiles = response.changedFiles
             guard !changedFiles.isEmpty else { return .executed(message: nil) }
             // A name holding a backtick takes a double-backtick code span (CommonMark).
             let list = changedFiles.map { $0.contains("`") ? "- `` \($0) ``" : "- `\($0)`" }.joined(separator: "\n")
@@ -5601,9 +5596,6 @@ extension ChatViewModel {
             case .notRunning: showNotice(String(localized: "Nothing is running to take it now; it stays pending."))
             case .taken: showNotice(String(localized: "This steering message can no longer be changed."))
             case .failed, .other: showNotice(String(localized: "Couldn't send it now; it stays pending."))
-            case nil:
-                // Older servers only send redirected; remove this fallback with that field.
-                if !response.redirected { showNotice(String(localized: "Not delivered yet; it stays pending.")) }
             }
         } catch {
             lastError = error
@@ -6503,7 +6495,7 @@ extension ChatViewModel {
         backgroundPollTask = nil
         if clearTrackedPrompts {
             backgroundTasks = []
-            backgroundPinnedCount = nil
+            pinnedBackgroundTaskCount = 0
             backgroundOwnerWork = nil
             backgroundDelegationRead = nil
             // A read still in flight belongs to what was just cleared.
@@ -6552,7 +6544,7 @@ extension ChatViewModel {
             streamCoordinator.applyWorkerCount(response.workerCount)
         }
         backgroundTasks = response.tasks
-        backgroundPinnedCount = response.pinnedCount
+        pinnedBackgroundTaskCount = response.pinnedCount
         backgroundOwnerWork = response.ownerWork
         backgroundDelegationRead = response.delegationStatus.map { (read.scope, $0) }
         return true

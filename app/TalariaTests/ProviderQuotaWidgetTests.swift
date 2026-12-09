@@ -221,7 +221,9 @@ final class ProviderQuotaWidgetTests: XCTestCase {
                 fetchedAt: ISO8601DateFormatter().string(from: computedAt),
                 paceWindowIndex: 0,
                 sessionWindowIndex: 0,
-                computedAt: ISO8601DateFormatter().string(from: computedAt)
+                computedAt: ISO8601DateFormatter().string(from: computedAt),
+                isStale: false,
+                staleSince: ISO8601DateFormatter().string(from: computedAt.addingTimeInterval(15 * 60))
             ),
             cachedAt: computedAt
         )
@@ -269,9 +271,8 @@ final class ProviderQuotaWidgetTests: XCTestCase {
         XCTAssertEqual(ProviderQuotaForecastSummary(state: legacyState).forecastLabel, "Forecast unavailable")
     }
 
-    /// TAL-1533: the App renders the server's `is_stale`, `stale_since` and `pace_needs_refresh`, and on the shared
-    /// fixture they give the values the App computed itself before the server sent them.
-    func testServerFreshnessFieldsRenderTheValuesTheAppComputed() throws {
+    /// TAL-1533: the App renders the server's `is_stale`, `stale_since` and `pace_needs_refresh`.
+    func testServerFreshnessFieldsDecideStaleAndPace() throws {
         // app/TalariaTests/<file> -> repository root
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let fixture = try XCTUnwrap(JSONSerialization.jsonObject(
@@ -288,29 +289,10 @@ final class ProviderQuotaWidgetTests: XCTestCase {
             return ProviderQuotaWidgetSource(try XCTUnwrap(response.sources.first), scopeID: "qscope_fixture", scopeLabel: "Fixture")
         }
         let served = try source { _ in }
-        let preServer = try source { row in
-            row["is_stale"] = nil
-            row["stale_since"] = nil
-            row["windows"] = (row["windows"] as? [[String: Any]])?.map { var window = $0; window["pace_needs_refresh"] = nil; return window }
-        }
         let fetched = served.freshnessDate
         let sessionReset = try XCTUnwrap(ProviderQuotaDateParser.date(from: served.windows[0].resetAt))
         let state = { (source: ProviderQuotaWidgetSource, settings: ProviderQuotaEvaluationSettings, date: Date) in
             ProviderQuotaPresentation.state(for: source, settings: settings, at: date)
-        }
-        // What the screens render; the decoded window itself differs by the new field.
-        let rendered = { (state: ProviderQuotaPresentationState) in
-            "\((state.percent, state.remainingPercent, state.resetAt, state.isStale, state.urgency, state.pace, state.forecast, state.paceNeedsRefresh, state.computedAt))"
-        }
-        for date in [fetched, fetched.addingTimeInterval(900), fetched.addingTimeInterval(901), sessionReset] {
-            for mode in [ProviderQuotaPercentageMode.used, .remaining] {
-                for selection in [ProviderQuotaWidgetWindowSelection.automatic, .session, .weekly] {
-                    for basis in [ProviderQuotaWidgetColorBasis.overall, .pace] {
-                        let settings = ProviderQuotaEvaluationSettings(percentageMode: mode, colorBasis: basis, windowSelection: selection)
-                        XCTAssertEqual(rendered(state(served, settings, date)), rendered(state(preServer, settings, date)), "\(date) \(mode) \(selection) \(basis)")
-                    }
-                }
-            }
         }
         let session = ProviderQuotaEvaluationSettings(percentageMode: .used, colorBasis: .overall, windowSelection: .session)
         XCTAssertFalse(state(served, session, fetched.addingTimeInterval(900)).isStale)
@@ -334,8 +316,7 @@ final class ProviderQuotaWidgetTests: XCTestCase {
         XCTAssertTrue(state(early, session, fetched.addingTimeInterval(31)).isStale)
     }
 
-    /// TAL-45: a credit source shows the server's percents of its cap, the sidebar names an uncapped one's amount, and
-    /// only a payload from before the server block keeps the App's own percent (TAL-2624 deletes that fallback).
+    /// TAL-45: a credit source shows the server's percents of its cap, and the sidebar names an uncapped one's amount.
     func testCreditPercentsAndAmountsComeFromTheServerBlock() throws {
         // app/TalariaTests/<file> -> repository root
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -387,12 +368,6 @@ final class ProviderQuotaWidgetTests: XCTestCase {
             quota["percent_used"] = NSNull(); quota["percent_remaining"] = NSNull()
         }
         XCTAssertEqual(ProviderQuotaSidebarPresentation.detail(mode: .percentage, source: usageOnly, state: state(usageOnly, .used)), "$7.50 used")
-        // A server without the block keeps the device percent until TAL-2624.
-        let preServer = try credits { quota in
-            for key in ["currency", "is_capped", "percent_used", "percent_remaining", "over_limit"] { quota[key] = nil }
-        }
-        XCTAssertEqual(state(preServer, .used).percent, 37.5)
-        XCTAssertEqual(preServer.quota?.usageLabel, "7.5 used of 20")
     }
 
     func testWidgetProfilesCaptureProviderIconVisibilityAndStyle() throws {

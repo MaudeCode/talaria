@@ -97,9 +97,9 @@ public struct ProviderQuotaSource: Codable, Equatable, Identifiable, Sendable {
     public internal(set) var computedAt: String?
     /// Server urgency of the windows a widget shows by default; nil from a server that predates it.
     public internal(set) var urgency: ProviderQuotaUrgencyLevels?
-    /// The server shows last-confirmed data for this source; nil from a server that predates TAL-1533.
+    /// TAL-1533: the server shows last-confirmed data for this source.
     public internal(set) var isStale: Bool?
-    /// When a copy of this data turns stale; nil from a server that predates TAL-1533.
+    /// TAL-1533: when a copy of this data turns stale; nil when the server knows no read time.
     public let staleSince: String?
 
     enum CodingKeys: String, CodingKey {
@@ -363,15 +363,15 @@ public struct ProviderQuotaWindowForecast: Codable, Equatable, Sendable {
     }
 }
 
-/// OpenRouter credits: the provider's amounts and, from a TAL-45 server, its unit, cap and percents of that cap.
+/// OpenRouter credits: the provider's amounts, their unit, the server's cap decision and its percents of that cap.
 public struct ProviderQuotaAmount: Codable, Equatable, Sendable {
     public let limitRemaining: Double?
     public let usage: Double?
     public let limit: Double?
     /// ISO 4217 code of the amounts; nil when the unit is unknown.
     public let currency: String?
-    /// The server's cap decision; nil from a server that predates it.
-    public let isCapped: Bool?
+    /// The server's cap decision; a missing value means uncapped.
+    public let isCapped: Bool
     public let percentUsed: Double?
     public let percentRemaining: Double?
     public let overLimit: Bool?
@@ -392,7 +392,7 @@ public struct ProviderQuotaAmount: Codable, Equatable, Sendable {
         usage: Double? = nil,
         limit: Double? = nil,
         currency: String? = nil,
-        isCapped: Bool? = nil,
+        isCapped: Bool = false,
         percentUsed: Double? = nil,
         percentRemaining: Double? = nil,
         overLimit: Bool? = nil
@@ -413,7 +413,7 @@ public struct ProviderQuotaAmount: Codable, Equatable, Sendable {
         usage = container.decodeLossyDoubleIfPresent(forKey: .usage)
         limit = container.decodeLossyDoubleIfPresent(forKey: .limit)
         currency = container.decodeLossyStringIfPresent(forKey: .currency)
-        isCapped = container.decodeLossyBoolIfPresent(forKey: .isCapped)
+        isCapped = container.decodeLossyBoolIfPresent(forKey: .isCapped) ?? false
         percentUsed = container.decodeLossyDoubleIfPresent(forKey: .percentUsed)
         percentRemaining = container.decodeLossyDoubleIfPresent(forKey: .percentRemaining)
         overLimit = container.decodeLossyBoolIfPresent(forKey: .overLimit)

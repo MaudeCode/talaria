@@ -124,7 +124,7 @@ final class ConnectionOperationHostedTests: XCTestCase {
         XCTAssertEqual(closed, 1)
     }
 
-    /// TAL-1907's consent line renders unchanged when the server sends it; an older server's row simply has none.
+    /// TAL-1907's consent line renders unchanged when the server sends it; a row whose `launch` is null has none.
     func testAnInstallShowsWhatItRunsOnlyWhenTheServerSaysSo() throws {
         let withLaunch = try hostOperation()
         let line = try XCTUnwrap(operation { _ in }.targets[1].launch?.target)
@@ -135,7 +135,7 @@ final class ConnectionOperationHostedTests: XCTestCase {
         withLaunch.isHidden = true
 
         let without = try hostOperation({ view in
-            view["targets"] = (view["targets"] as? [[String: Any]])?.map { $0.filter { $0.key != "launch" } }
+            view["targets"] = (view["targets"] as? [[String: Any]])?.map { $0.merging(["launch": NSNull()]) { $1 } }
         })
         XCTAssertTrue(HostedAccessibility.elements(in: without, labelContaining: "Runs:").isEmpty)
         XCTAssertNotNil(HostedAccessibility.element(in: without, label: "Approve Linear"), "The row is the same without it")

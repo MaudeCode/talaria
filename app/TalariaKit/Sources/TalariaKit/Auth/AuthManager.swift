@@ -85,11 +85,10 @@ public final class AuthManager {
         guard let answer = authStatusAnswer, answer.server == state.server else { return nil }
         return Self.activePerson(from: answer.status)
     }
-    /// A successful probe can omit the field on an older server. Until a probe
-    /// succeeds for the active login, the app has no authority to render.
+    /// Until a probe succeeds for the active login, the app has no authority to render.
     public func canManageServer(on server: URL) -> Bool {
         guard state == .loggedIn(server: server), let answer = authStatusAnswer, answer.server == server else { return false }
-        return answer.status.canManageServer ?? true
+        return answer.status.canManageServer
     }
 
     private var authStatusAnswer: (server: URL, status: AuthStatusResponse)?

@@ -35,7 +35,6 @@ struct UITestFixtureEnvironment {
     /// Serves auth status from a server that keeps sessions per person, with a signed-in person (TAL-48).
     nonisolated static let terminalOwnerArgument = "--ui-test-terminal-owner"
     nonisolated static let terminalMemberArgument = "--ui-test-terminal-member"
-    nonisolated static let terminalLegacyArgument = "--ui-test-terminal-legacy"
     /// Answers the chat's first transcript load, so the cache exists, then holds every reopen
     /// until the test releases it, so "Syncing messages" stays over the cached rows (TAL-436).
     nonisolated static let holdTranscriptReloadsArgument = "--ui-test-hold-transcript-reloads"
@@ -962,13 +961,14 @@ final class UITestFixtureURLProtocol: URLProtocol {
         case "/health":
             return json(["status": "ok"])
         case "/api/auth/status" where requiresSignIn:
-            return json(["auth_enabled": true, "logged_in": isSignedIn.withLock { $0 }, "password_auth_enabled": true])
+            let signedIn = isSignedIn.withLock { $0 }
+            return json(["auth_enabled": true, "logged_in": signedIn, "password_auth_enabled": true, "can_manage_server": signedIn])
         case "/api/auth/status" where ProcessInfo.processInfo.arguments.contains(UITestFixtureEnvironment.terminalMemberArgument):
             return json(["auth_enabled": true, "logged_in": true, "bound_profile": "fixture-profile", "can_manage_server": false])
         case "/api/auth/status" where ProcessInfo.processInfo.arguments.contains(UITestFixtureEnvironment.terminalOwnerArgument):
             return json(["auth_enabled": true, "logged_in": true, "can_manage_server": true])
         case "/api/auth/status":
-            return json(["auth_enabled": false, "logged_in": true])
+            return json(["auth_enabled": false, "logged_in": true, "can_manage_server": true])
         case "/api/terminal/read":
             return json(["terminal_id": "term_fixture", "output": "Checks passed.", "lines": 1, "next_event_id": 1,
                          "truncated": false, "running": false, "exit_code": 0, "replaces_last_line": false])
@@ -1022,7 +1022,7 @@ final class UITestFixtureURLProtocol: URLProtocol {
                 if let kind = row["source_kind"] as? String, hiddenKinds.contains(kind) { return nil }
                 if ProcessInfo.processInfo.arguments.contains(UITestFixtureEnvironment.historyPagingArgument),
                    row["session_id"] as? String == sessionID,
-                   ["history prompt 1874", "old server hit", "stale hit", "metadata hit"].contains(query) {
+                   ["history prompt 1874", "stale hit", "metadata hit"].contains(query) {
                     var hit = row
                     hit["match_type"] = query == "metadata hit" ? "metadata" : "content"
                     if query == "history prompt 1874" { hit["match_message_idx"] = 1_874 }
@@ -1643,8 +1643,8 @@ final class UITestFixtureURLProtocol: URLProtocol {
             return json(["session": detail])
         }
         if UITestChatScenario.current != nil { return chatSessionResponse(requestedID: requestedID) }
-        if [UITestFixtureEnvironment.terminalOwnerArgument, UITestFixtureEnvironment.terminalMemberArgument,
-            UITestFixtureEnvironment.terminalLegacyArgument].contains(where: ProcessInfo.processInfo.arguments.contains) {
+        if [UITestFixtureEnvironment.terminalOwnerArgument, UITestFixtureEnvironment.terminalMemberArgument]
+            .contains(where: ProcessInfo.processInfo.arguments.contains) {
             var detail = session(id: sessionID, title: sessionTitle)
             detail["messages"] = [[
                 "role": "assistant", "content": "", "message_id": "terminal-turn", "_ts": 2_000_000_001,
@@ -2375,6 +2375,8 @@ final class UITestFixtureURLProtocol: URLProtocol {
                 "status": "available",
                 "plan": "Pro",
                 "fetched_at": computedAt,
+                "is_stale": false,
+                "stale_since": stamp(-120 + 15 * 60),
                 "session_window_index": 0,
                 "weekly_window_index": 1,
                 "pace_window_index": 1,
@@ -2390,7 +2392,8 @@ final class UITestFixtureURLProtocol: URLProtocol {
                         "expected_remaining_percent": 60, "pace_delta_percent": 15, "burn_rate": 0.62, "minutes_to_reset": 180,
                         "projected_minutes_to_empty": 540, "elapsed_minutes": 120, "valid_until": sessionReset, "status": "under"
                     ],
-                    "forecast": ["outcome": "safe", "budget_unit": "hour", "budget_percent": 25, "depletion_margin_minutes": 360]
+                    "forecast": ["outcome": "safe", "budget_unit": "hour", "budget_percent": 25, "depletion_margin_minutes": 360],
+                    "pace_needs_refresh": false
                 ], [
                     "label": "Weekly",
                     "window_seconds": 604_800,
@@ -2402,7 +2405,8 @@ final class UITestFixtureURLProtocol: URLProtocol {
                         "expected_remaining_percent": 36, "pace_delta_percent": -6, "burn_rate": 1.1, "minutes_to_reset": 3600,
                         "projected_minutes_to_empty": 3270, "elapsed_minutes": 6480, "valid_until": weeklyReset, "status": "over"
                     ],
-                    "forecast": ["outcome": "warning", "budget_unit": "day", "budget_percent": 12, "depletion_margin_minutes": -330]
+                    "forecast": ["outcome": "warning", "budget_unit": "day", "budget_percent": 12, "depletion_margin_minutes": -330],
+                    "pace_needs_refresh": false
                 ]]
             ]]
         ])

@@ -5,7 +5,7 @@ import XCTest
 /// actions the server allows; nothing resends on its own.
 @MainActor
 extension ChatViewModelSendTests {
-    private static let queuedAttachment = #"{"state":"attached","reason":null,"can_submit":true,"can_interrupt":true,"can_attach":false,"revision":3,"execution_generation":2,"admissions":[{"admission_id":"queued-1","sequence":4,"status":"queued","outcome":null,"authority_epoch":1,"execution_generation":2,"text":"Then summarize","actions":["cancel","pause"]}]}"#
+    private static let queuedAttachment = #"{"state":"attached","reason":null,"can_submit":true,"can_interrupt":true,"can_attach":false,"revision":3,"execution_generation":2,"admissions":[{"admission_id":"queued-1","sequence":4,"status":"queued","outcome":null,"authority_epoch":1,"execution_generation":2,"text":"Then summarize","actions":["cancel","pause"]}],"queued_input_count":1}"#
 
     private static func ownerReasoningFixture() throws -> [String: Any] {
         let fixture = try XCTUnwrap(JSONSerialization.jsonObject(with: sharedContractFixture("gateway-owner")) as? [String: Any])
@@ -238,11 +238,10 @@ extension ChatViewModelSendTests {
 
         let queued = try decoder.decode(OwnerAttachment.self, from: Data(Self.queuedAttachment.utf8))
         XCTAssertEqual(queued.admissions.first?.actions, [.cancel], "An action this build does not know is not offered")
-        XCTAssertNil(queued.queuedInputCount, "A server older than the count sends none")
     }
 
     /// TAL-1531: the Queued messages badge and chip show the owner's count as the server sends it, even when it differs
-    /// from the inputs listed; a server older than the count leaves the listed inputs to count.
+    /// from the inputs listed.
     func testOwnerQueuedInputCountIsTheServersCount() async throws {
         let log = OwnerRequestLog()
         let counted = try Self.ownerAttachmentJSON("unknown").replacingOccurrences(of: #""queued_input_count":1"#, with: #""queued_input_count":4,"future_count":9"#)
@@ -255,10 +254,6 @@ extension ChatViewModelSendTests {
         attachment = try Self.ownerAttachmentJSON("normal")
         await viewModel.loadMessages()
         XCTAssertEqual(viewModel.queuedMessageCount, 0)
-
-        attachment = Self.queuedAttachment
-        await viewModel.loadMessages()
-        XCTAssertEqual(viewModel.queuedMessageCount, 1)
     }
 
     func testOwnerPickersSendFencedMutationsAndApplyTheReturnedSession() async throws {

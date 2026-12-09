@@ -85,13 +85,6 @@ final class TerminalHostedTests: XCTestCase {
         attachHostedScreenshot(window, name: "terminal-owner-output")
     }
 
-    func testLegacyServerChatStillOffersOpenTerminal() async throws {
-        let window = try await openChatWithTerminal(UITestFixtureEnvironment.terminalLegacyArgument)
-        _ = try await requireElement(in: window) {
-            HostedAccessibility.identifier(of: $0) == "terminal-open-term_fixture"
-        }
-    }
-
     private func openChatWithTerminal(_ scenario: String) async throws -> UIWindow {
         let fixture = try FixtureApp([scenario], for: self)
         await fixture.environment.authManager.refreshActivePerson()

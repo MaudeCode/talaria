@@ -68,11 +68,11 @@ final class ComposerVoiceServerRecordingTests: APIClientTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: outcome.recordingURL.path))
     }
 
-    /// An older server sends an empty transcript without `no_speech`: the controller keeps falling back to the
-    /// on-device engine.
+    /// The server empties a transcript it filtered as an invented phrase, without `no_speech`: the controller falls
+    /// back to the on-device engine.
     @MainActor
-    func testEmptyTranscriptFromOlderServerStillFallsBackOnDevice() async throws {
-        let outcome = try await transcribe(responseBody: #"{"ok": true, "transcript": ""}"#)
+    func testFilteredEmptyTranscriptFallsBackOnDevice() async throws {
+        let outcome = try await transcribe(responseBody: transcribeFixture("filtered"))
 
         XCTAssertEqual(outcome.onDeviceRecognizerRequests, 1)
         XCTAssertNil(outcome.controller.dictatedDraft)

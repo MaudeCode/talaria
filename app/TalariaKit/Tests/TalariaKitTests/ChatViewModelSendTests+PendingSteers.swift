@@ -40,7 +40,7 @@ extension ChatViewModelSendTests {
             case "/api/chat/steer/withdraw":
                 return apiTestJSONResponse(log.withdraw.isEmpty ? #"{"withdrawn":false}"# : log.withdraw.removeFirst(), for: request)
             case "/api/chat/steer/send-now":
-                return apiTestJSONResponse(log.sendNow.isEmpty ? #"{"redirected":false}"# : log.sendNow.removeFirst(), for: request)
+                return apiTestJSONResponse(log.sendNow.isEmpty ? #"{"redirected":false,"outcome":"not_running"}"# : log.sendNow.removeFirst(), for: request)
             default:
                 return apiTestJSONResponse(#"{}"#, for: request)
             }
@@ -151,25 +151,6 @@ extension ChatViewModelSendTests {
         XCTAssertTrue(viewModel.takeReturnedComposerTexts().isEmpty)
     }
 
-    func testSendNowAsksTheServerAndSaysWhenItStaysPending() async throws {
-        let streamClient = SpySSEStreamingClient()
-        let log = RequestLog()
-        let viewModel = try runningViewModel(log, streamClient: streamClient)
-        let started = await viewModel.sendMessage("Initial request")
-        XCTAssertTrue(started)
-        streamClient.emit(.steerPending(steer("steer-a", "Check a")))
-
-        log.sendNow = [#"{"redirected":true}"#]
-        await viewModel.sendPendingSteerNow(id: "steer-a")
-        XCTAssertEqual(log.bodies["/api/chat/steer/send-now"]?.last as? [String: String], ["session_id": "session-abc", "steer_id": "steer-a"])
-        XCTAssertNil(viewModel.currentNotice)
-
-        await viewModel.sendPendingSteerNow(id: "steer-a")
-        XCTAssertEqual(viewModel.currentNotice?.text, "Not delivered yet; it stays pending.")
-        XCTAssertEqual(viewModel.currentNotice?.level, .info)
-        XCTAssertTrue(viewModel.messages.contains { $0.messageId == "steer-a" })
-    }
-
     func testSendNowSharedContractOutcomesDecode() throws {
         let root = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -178,8 +159,7 @@ extension ChatViewModelSendTests {
         let responses = try JSONDecoder().decode([String: SteerSendNowResponse].self, from: data)
         XCTAssertEqual(responses.count, 5)
         for (name, response) in responses {
-            XCTAssertEqual(response.outcome?.rawValue, name)
-            XCTAssertEqual(response.redirected, name == "delivered")
+            XCTAssertEqual(response.outcome.rawValue, name)
         }
     }
 
@@ -201,6 +181,7 @@ extension ChatViewModelSendTests {
             viewModel.dismissNotice()
             log.sendNow = [#"{"redirected":\#(redirected),"outcome":"\#(outcome)"}"#]
             await viewModel.sendPendingSteerNow(id: "steer-a")
+            XCTAssertEqual(log.bodies["/api/chat/steer/send-now"]?.last as? [String: String], ["session_id": "session-abc", "steer_id": "steer-a"])
             XCTAssertEqual(viewModel.currentNotice?.text, notice, outcome)
             XCTAssertTrue(viewModel.messages.contains { $0.messageId == "steer-a" })
         }

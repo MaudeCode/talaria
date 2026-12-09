@@ -96,7 +96,7 @@ ProviderQuotasResponse
           urgency: ProviderQuotaUrgencyLevels
             remaining: TalariaKit.ProviderQuotaUrgency.healthy
             pace: TalariaKit.ProviderQuotaUrgency.healthy
-          paceNeedsRefresh: nil
+          paceNeedsRefresh: false
         [1]: ProviderQuotaWindow
           label: "Weekly"
           windowSeconds: 604800
@@ -122,7 +122,7 @@ ProviderQuotasResponse
           urgency: ProviderQuotaUrgencyLevels
             remaining: TalariaKit.ProviderQuotaUrgency.healthy
             pace: TalariaKit.ProviderQuotaUrgency.warning
-          paceNeedsRefresh: nil
+          paceNeedsRefresh: false
         [2]: ProviderQuotaWindow
           label: "Monthly"
           windowSeconds: nil
@@ -136,7 +136,7 @@ ProviderQuotasResponse
           urgency: ProviderQuotaUrgencyLevels
             remaining: TalariaKit.ProviderQuotaUrgency.healthy
             pace: TalariaKit.ProviderQuotaUrgency.healthy
-          paceNeedsRefresh: nil
+          paceNeedsRefresh: false
       quota: nil
       details: Array<String> (0)
       unavailableReason: "Provider data is temporarily unavailable. Showing last-confirmed data."
@@ -150,6 +150,6 @@ ProviderQuotasResponse
       urgency: ProviderQuotaUrgencyLevels
         remaining: TalariaKit.ProviderQuotaUrgency.stale
         pace: TalariaKit.ProviderQuotaUrgency.stale
-      isStale: nil
-      staleSince: nil
+      isStale: true
+      staleSince: "2026-09-28T08:14:30Z"
   computedAt: "2026-09-28T08:00:00Z"

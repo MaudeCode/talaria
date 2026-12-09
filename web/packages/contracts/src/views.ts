@@ -1498,7 +1498,10 @@ export const QuotaWindowSchema = z.looseObject({
   projection_eligible: z.boolean().optional().describe('TAL-411, `/api/provider/quotas` only: the burn-rate breakpoints apply (enough elapsed time and use, and the projection empties the window before reset).'),
   urgency: QuotaUrgencySchema.optional(),
   display_level: QuotaLevelSchema.optional().describe('TAL-1870, `/api/provider/quotas` only: the level this window\'s meter shows; the source status outranks the window\'s pace urgency.'),
-  pace_needs_refresh: z.boolean().optional().describe('TAL-1533, `/api/provider/quotas` only: `pace` describes a window that reset by this read; hide it until a refresh brings the new window\'s pace.'),
+})
+/** A quota source's window, which every read of the source classifies as of its own time. */
+const QuotaSourceWindowSchema = QuotaWindowSchema.extend({
+  pace_needs_refresh: z.boolean().describe('TAL-1533: `pace` describes a window that reset by this read; hide it until a refresh brings the new window\'s pace.'),
 })
 const QuotaWindowIndex = z.number().int().nullable().optional()
 /**
@@ -1518,7 +1521,7 @@ export const QuotaSourceSchema = z.looseObject({
   plan_usage: PlanUsageSchema.nullable().optional(), plan_stale: z.boolean().optional(),
   computed_at: z.string().optional().describe('Original reference time of this source, retained with stale windows.'),
   source_id: z.string(), provider_id: z.string().optional(), provider_label: z.string().optional(), account_label: z.string().optional(), status: z.string().optional(), supported: z.boolean().optional(), message: z.string().nullable().optional(),
-  is_active_provider: z.boolean().optional(), quota: QuotaCreditsSchema.nullable().optional(), windows: z.array(QuotaWindowSchema).optional(), balances: Json.optional(), plan: Json.optional(), details: Json.optional(), unavailable_reason: Json.optional(), retry_after: Json.optional(), fetched_at: Json.optional(),
+  is_active_provider: z.boolean().optional(), quota: QuotaCreditsSchema.nullable().optional(), windows: z.array(QuotaSourceWindowSchema).optional(), balances: Json.optional(), plan: Json.optional(), details: Json.optional(), unavailable_reason: Json.optional(), retry_after: Json.optional(), fetched_at: Json.optional(),
   pace_window_index: QuotaWindowIndex.describe('The window a pace-coloured widget shows: the weekly one, else the first 5h/session window.'),
   headline_window_index: QuotaWindowIndex.describe('TAL-1870: the window a one-figure row shows: the pace window, else the first; null without windows.'),
   provider_headline: z.boolean().optional().describe('TAL-2135: the source a provider\'s one-figure row shows among its accounts in this read: the one whose headline window has the least remaining, else its first.'),
@@ -1527,8 +1530,8 @@ export const QuotaSourceSchema = z.looseObject({
   display_level: QuotaLevelSchema.optional().describe('TAL-1870: the effective level of a source with no window to show; the source status outranks its urgency.'),
   session_window_index: QuotaWindowIndex.describe('The session (else 5h) window.'), weekly_window_index: QuotaWindowIndex.describe('The weekly window.'),
   urgency: QuotaUrgencySchema.optional().describe('TAL-411: `remaining` of the first window, `pace` of the pace window; alerts and the source colour follow it.'),
-  is_stale: z.boolean().optional().describe('TAL-1533: the server shows last-confirmed data for this source (status `stale`).'),
-  stale_since: NullableString.optional().describe('TAL-1533: ISO-8601 UTC; 15 minutes after `fetched_at`, else after `computed_at`. A copy shown after it is stale.'),
+  is_stale: z.boolean().describe('TAL-1533: the server shows last-confirmed data for this source (status `stale`).'),
+  stale_since: NullableString.describe('TAL-1533: ISO-8601 UTC; 15 minutes after `fetched_at`, else after `computed_at`. A copy shown after it is stale.'),
   reset_credits: z.boolean().optional().describe('TAL-2681: the account can hold banked usage-limit resets; `/api/provider/quotas/reset-credits?source=` lists them.'),
 })
 /** TAL-2681: one banked usage-limit reset grant of a Codex account, as the server classifies the provider's row. */

@@ -1217,11 +1217,11 @@ final class ProfileCreationHostedTests: XCTestCase {
         XCTAssertEqual(requests.value, [["clone_config": false]])
     }
 
-    func testOlderServerHidesInheritanceAndStillSendsCloneChoice() async throws {
+    func testAnAgentWithoutInheritanceHidesItAndStillSendsCloneChoice() async throws {
         let requests = LockedTestValue<[[String: Bool]]>([])
-        let window = try await openCreation(capability: nil, requests: requests)
+        let window = try await openCreation(capability: false, requests: requests)
         XCTAssertTrue(elements(named: "Share main profile credentials", in: window).isEmpty)
-        attachHostedScreenshot(window, name: "new-profile-older-server")
+        attachHostedScreenshot(window, name: "new-profile-without-inheritance")
         let clone = try XCTUnwrap(window.firstView(ofType: UISwitch.self))
         clone.setOn(true, animated: false)
         clone.sendActions(for: .valueChanged)
@@ -1280,7 +1280,7 @@ final class ProfileCreationHostedTests: XCTestCase {
     }
 
     private func openCreation(
-        capability: Bool?,
+        capability: Bool,
         requests: LockedTestValue<[[String: Bool]]>,
         receipt: [String: Any] = [:],
         loseReply: Bool = false,
@@ -1301,8 +1301,7 @@ final class ProfileCreationHostedTests: XCTestCase {
                 }
                 var rows = [["name": "default"]]
                 if !requests.value.isEmpty { rows.append(created) }
-                var body: [String: Any] = ["active": "default", "profiles": rows]
-                if let capability { body["inherit_credentials_available"] = capability }
+                let body: [String: Any] = ["active": "default", "profiles": rows, "inherit_credentials_available": capability]
                 if let data = try? JSONSerialization.data(withJSONObject: body) {
                     load.complete(withJSON: String(decoding: data, as: UTF8.self))
                 } else {

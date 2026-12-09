@@ -191,8 +191,8 @@ public struct BackgroundTasksResponse: Decodable, Equatable, Sendable {
     public let agentAvailable: Bool
     public let activityPhase: String?
     public let ownerWork: OwnerWork?
-    /// TAL-1531: how many of `tasks` the server pins. Nil from a server older than the field.
-    public let pinnedCount: Int?
+    /// TAL-1531: how many of `tasks` the server pins.
+    public let pinnedCount: Int
     /// TAL-1579: the server's delegation delivery summary. Nil from a server older than the field.
     public let delegationStatus: DelegationStatus?
     /// TAL-1422: the session's running workers, as its Live Activity shows them. Nil from a server older than the field.
@@ -206,7 +206,7 @@ public struct BackgroundTasksResponse: Decodable, Equatable, Sendable {
         activityPhase = container.decodeLossyStringIfPresent(forKey: .activityPhase)
         agentAvailable = container.decodeLossyBoolIfPresent(forKey: .agentAvailable) ?? true
         ownerWork = container.decodeLossyStringIfPresent(forKey: .ownerWork).flatMap(OwnerWork.init(rawValue:))
-        pinnedCount = container.decodeLossyIntIfPresent(forKey: .pinnedCount).flatMap { $0 >= 0 ? $0 : nil }
+        pinnedCount = max(container.decodeLossyIntIfPresent(forKey: .pinnedCount) ?? 0, 0)
         delegationStatus = try? container.decodeIfPresent(DelegationStatus.self, forKey: .delegationStatus)
         workerCount = container.decodeLossyIntIfPresent(forKey: .workerCount).flatMap { $0 >= 0 ? $0 : nil }
     }

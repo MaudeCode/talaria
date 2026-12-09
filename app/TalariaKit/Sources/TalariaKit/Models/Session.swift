@@ -301,8 +301,8 @@ public struct SessionUndoResponse: Decodable, Equatable, Sendable {
     let ok: Bool?
     let removedCount: Int?
     let removedPreview: String?
-    /// TAL-2069: the files the undone turns changed that are still on disk; absent before that server.
-    let changedFiles: [String]?
+    /// TAL-2069: the files the undone turns changed that are still on disk; empty on a refusal, which sends `error` alone.
+    @Default<DefaultEmpty<[String]>> private(set) var changedFiles: [String]
     public let error: String?
 }
 
