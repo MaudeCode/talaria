@@ -22,7 +22,7 @@ class TestFlightInspection < AppStoreConnectClient
          attributes = file.fetch("attributes")
          {"id" => file.fetch("id"), "fileSize" => attributes["fileSize"],
           "state" => attributes.dig("assetDeliveryState", "state"),
-          "operations" => attributes.fetch("uploadOperations", []).map { |operation| self.class.operation_summary(operation) }}
+          "operations" => (attributes["uploadOperations"] || []).map { |operation| self.class.operation_summary(operation) }}
        end}
     end
   end
