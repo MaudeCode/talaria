@@ -657,8 +657,8 @@ export function Composer(input: ComposerProps | RoomComposerProps) {
   const talk = useTalk()
   const talkStarted = talk !== null
   const talkSession = talk?.sessionId
-  // Talk timing arrives with the settings (TAL-3028), so Talk is offered once they have loaded.
-  const talkOffered = Boolean(settings) && !room && !hideComposerControl(settings, answering, 'hide_composer_voice_mode') && (liveOffered || dictationSupported())
+  // Talk timing arrives with the settings (TAL-3028), so Talk is offered once they carry it.
+  const talkOffered = Boolean(settings?.talk) && !room && !hideComposerControl(settings, answering, 'hide_composer_voice_mode') && (liveOffered || dictationSupported())
   const ownTalk = talk?.sessionId === sessionId ? talk : null
   const talkOwned = ownTalk !== null
   useEffect(() => claimTalk(sessionId), [sessionId, talkStarted, talkSession])

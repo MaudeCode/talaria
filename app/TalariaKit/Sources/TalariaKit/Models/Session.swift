@@ -259,14 +259,6 @@ public struct SessionRetryResponse: Decodable, Equatable, Sendable {
     public let error: String?
 }
 
-struct SessionStatusResponse: Decodable, Equatable {
-    let sessionId: String
-    let activeStreamId: String?
-    let isStreaming: Bool
-    let pendingUserMessage: String?
-    let error: String?
-}
-
 /// The server's classification of where a session came from (`source_kind`, TAL-310).
 /// An older server omits it, so the row has no kind and reads as an ordinary session;
 /// a kind this build does not know decodes as `.other`.
@@ -294,8 +286,9 @@ public enum SessionSourceKind: String, Encodable, Sendable, Hashable {
 /// The server's summary of the prompts waiting on the user in a session (`attention`): approvals outrank clarify
 /// questions, and both outrank open decision reviews (TAL-1965). A kind this build does not know decodes as `.other`.
 public struct SessionAttention: Codable, Equatable, Hashable, Sendable {
-    public enum Kind: String, Encodable, Sendable, Hashable {
+    public enum Kind: String, Encodable, Sendable, Hashable, DecodingFallback {
         case approval, clarify, decision, other
+        public static let fallback = Kind.other
     }
 
     public let kind: Kind
@@ -310,7 +303,7 @@ public struct SessionAttention: Codable, Equatable, Hashable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        kind = try container.decodeIfPresent(String.self, forKey: .kind).flatMap(Kind.init(rawValue:)) ?? .other
+        kind = try container.decodeIfPresent(Kind.self, forKey: .kind) ?? .other
         // `count` is a plain number in the session row schema.
         count = container.decodeLossyIntIfPresent(forKey: .count)
     }

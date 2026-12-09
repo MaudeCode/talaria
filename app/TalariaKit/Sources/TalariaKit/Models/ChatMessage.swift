@@ -259,8 +259,8 @@ public struct ChatMessage: Decodable, Equatable, Identifiable, Sendable {
         role = try container.decodeIfPresent(String.self, forKey: .role)
         let decodedContent = Self.decodeContentTolerantly(from: container)
         content = decodedContent.text
-        timestamp = container.decodeLossyDoubleIfPresent(forKey: .underscoredTimestamp)
-            ?? container.decodeLossyDoubleIfPresent(forKey: .timestamp)
+        timestamp = try container.decodeIfPresent(Double.self, forKey: .underscoredTimestamp)
+            ?? container.decodeIfPresent(Double.self, forKey: .timestamp)
         // `message_id` and `id` are a string or a number.
         messageId = container.decodeLossyStringIfPresent(forKey: .messageId)
         serverRowID = container.decodeLossyStringIfPresent(forKey: .serverRowID)
@@ -507,12 +507,14 @@ public enum BackgroundReviewState: String, Codable, Equatable, CaseIterable, Sen
 
 /// One finished background item, rendered by its server-supplied label and review state.
 public struct BackgroundLine: Codable, Equatable, Sendable {
-    public enum Kind: String, Codable, Equatable, Sendable {
+    public enum Kind: String, Codable, Equatable, Sendable, DecodingFallback {
         case agent, command, other
+        public static let fallback = Kind.other
     }
 
-    public enum Status: String, Codable, Equatable, Sendable {
+    public enum Status: String, Codable, Equatable, Sendable, DecodingFallback {
         case completed, failed, notice
+        public static let fallback = Status.notice
     }
 
     public let kind: Kind
@@ -543,8 +545,8 @@ public struct BackgroundLine: Codable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         // A kind, status or review state this App does not know reads as `other`, `notice` or none.
-        kind = Kind(rawValue: try container.decode(String.self, forKey: .kind)) ?? .other
-        status = Status(rawValue: try container.decode(String.self, forKey: .status)) ?? .notice
+        kind = try container.decode(Kind.self, forKey: .kind)
+        status = try container.decode(Status.self, forKey: .status)
         label = try container.decode(String.self, forKey: .label)
         exitCode = try container.decodeIfPresent(Int.self, forKey: .exitCode)
         reviewState = try container.decodeIfPresent(String.self, forKey: .reviewState).flatMap(BackgroundReviewState.init(rawValue:))

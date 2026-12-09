@@ -59,10 +59,6 @@ extension APIClient {
         )
     }
 
-    func sessionStatus(id: String) async throws -> SessionStatusResponse {
-        try await send(endpoint: .sessionStatus(id: id), method: "GET")
-    }
-
     /// Earlier rows of a turn's scene, ending before row `before`.
     public func anchorSceneRows(sessionID: String, messageRef: String?, messageIndex: Int, before: Int, limit: Int = 200) async throws -> AnchorScenePageResponse {
         try await send(

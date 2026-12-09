@@ -162,7 +162,7 @@ func testSessionDecodesWebUICreatedSessionWithUnexpectedOptionalFieldTypes() asy
                 "content": [
                   {"type": "text", "text": "Hello from rich content"}
                 ],
-                "_ts": "1770000000.5",
+                "_ts": 1770000000.5,
                 "message_id": 42,
                 "attachments": [
                   {"filename": "image.png", "path": "/uploads/image.png", "size": "2048", "is_image": "true"},

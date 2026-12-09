@@ -1080,7 +1080,7 @@ describe('redactSessionData', () => {
   })
 
   it('ships a reply\'s turn duration that only its activity scene recorded (TAL-3028)', () => {
-    const scene = { version: 'anchor_activity_scene_v1', turn_duration: 6.5, activity_rows: [] }
+    const scene = { version: 'activity_scene_v1', turn_duration: 6.5, activity_rows: [] }
     const rows = redactSessionData({ messages: [{ role: 'assistant', content: 'Done.', _anchor_activity_scene: scene }, { role: 'assistant', content: 'Kept.', _turnDuration: 2, _anchor_activity_scene: scene }] }, true).messages as Record<string, unknown>[]
     expect(rows.map((row) => row._turnDuration)).toEqual([6.5, 2])
   })

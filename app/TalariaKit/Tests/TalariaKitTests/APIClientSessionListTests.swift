@@ -77,7 +77,6 @@ final class APIClientSessionListTests: APIClientTestCase {
         try decode(MemoryResponse.self, fixture: "memory")
         try decode(SessionMutationResponse.self, fixture: "session_new")
         try decode(SessionResponse.self, fixture: "session_detail")
-        try decode(SessionStatusResponse.self, fixture: "session_status")
         try decode(DirectoryListResponse.self, fixture: "directory_list")
         try decode(FileResponse.self, fixture: "file")
         try decode(SessionMutationResponse.self, fixture: "session_mutation")

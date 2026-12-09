@@ -905,7 +905,7 @@ describe('Composer', () => {
     ['no way to hear', false, false, false],
   ] as const)('offers Talk mode in Send\'s place only when the browser can hear and the setting allows it: %s (TAL-2855)', async (_, streaming, hidden, offered) => {
     vi.mocked(api.fetchTranscribeCapability).mockResolvedValue({ ok: true, available: true, provider: 'openai', streaming, warm_supported: false })
-    const { qc } = renderComposer({ ...writable, is_streaming: false }, null, noop, { hide_composer_voice_mode: hidden })
+    const { qc } = renderComposer({ ...writable, is_streaming: false }, null, noop, { hide_composer_voice_mode: hidden, talk: { end_of_speech_ms: 1200, barge_in: false, barge_in_grace_ms: 500, barge_in_threshold_multiplier: 3, thinking_sound: true } })
     await waitFor(() => { expect(api.fetchTranscribeCapability).toHaveBeenCalled() })
     await waitFor(() => { expect(qc.isFetching()).toBe(0) })
     expect(screen.queryByRole('button', { name: 'Talk mode' }) !== null).toBe(offered)

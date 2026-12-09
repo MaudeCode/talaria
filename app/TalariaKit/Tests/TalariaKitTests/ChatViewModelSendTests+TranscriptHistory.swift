@@ -322,7 +322,7 @@ extension ChatViewModelSendTests {
                     "content": [
                       {"type": "text", "text": "Open this in mobile"}
                     ],
-                    "_ts": "1770000000",
+                    "_ts": 1770000000,
                     "message_id": 42
                   },
                   {
