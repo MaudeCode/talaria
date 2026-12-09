@@ -1,1 +1,11 @@
-{"skip": "Removes compatibility code for Talaria Web releases older than every supported server; no visible change."}
+{
+  "entries": [
+    {
+      "category": "Changed",
+      "summary": "The App shows quota freshness, credit percents, owner controls and chat counts exactly as your Talaria Web server sends them, and drops fallbacks for Web releases older than every supported one; what you see stays the same.",
+      "highlight": false,
+      "components": ["app"],
+      "announce": false
+    }
+  ]
+}
