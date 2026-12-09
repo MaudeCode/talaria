@@ -4,11 +4,6 @@ import XCTest
 
 @MainActor
 final class TranscriptMediaPreviewViewModelTests: XCTestCase {
-    override func tearDown() {
-        TranscriptMediaPreviewMockURLProtocol.requestHandler = nil
-        super.tearDown()
-    }
-
     func testLoadLocalImageUsesMediaEndpointAndCachesOriginalData() async throws {
         let recorder = TranscriptMediaPreviewRequestRecorder()
         let imageData = try XCTUnwrap(Self.imageData())
@@ -274,22 +269,18 @@ final class TranscriptMediaPreviewViewModelTests: XCTestCase {
         cookieStorage: HTTPCookieStorage = HTTPCookieStorage(),
         handler: @escaping (URLRequest) throws -> (HTTPURLResponse, Data)
     ) -> APIClient {
-        TranscriptMediaPreviewMockURLProtocol.requestHandler = handler
-
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [TranscriptMediaPreviewMockURLProtocol.self]
+        let configuration = URLSessionConfiguration.mocked(handler)
         configuration.httpCookieStorage = cookieStorage
         configuration.httpCookieAcceptPolicy = .always
         configuration.httpShouldSetCookies = true
-        configuration.httpAdditionalHeaders = ["X-Talaria-Test-Session": "authenticated"]
+        configuration.httpAdditionalHeaders?["X-Talaria-Test-Session"] = "authenticated"
         let session = URLSession(configuration: configuration)
 
-        let publicConfiguration = URLSessionConfiguration.ephemeral
-        publicConfiguration.protocolClasses = [TranscriptMediaPreviewMockURLProtocol.self]
+        let publicConfiguration = URLSessionConfiguration.mocked(handler)
         publicConfiguration.httpCookieStorage = nil
         publicConfiguration.httpCookieAcceptPolicy = .never
         publicConfiguration.httpShouldSetCookies = false
-        publicConfiguration.httpAdditionalHeaders = ["X-Talaria-Test-Session": "public"]
+        publicConfiguration.httpAdditionalHeaders?["X-Talaria-Test-Session"] = "public"
         let publicSession = URLSession(configuration: publicConfiguration)
 
         return APIClient(baseURL: Self.baseURL, session: session, publicMediaSession: publicSession)
@@ -353,40 +344,6 @@ private final class TranscriptMediaPreviewRequestRecorder {
         defer { lock.unlock() }
         requests.append(request)
     }
-}
-
-private final class TranscriptMediaPreviewMockURLProtocol: URLProtocol {
-    private static let requestHandlerStorage = LockedTestValue<((URLRequest) throws -> (HTTPURLResponse, Data))?>(nil)
-    static var requestHandler: ((URLRequest) throws -> (HTTPURLResponse, Data))? {
-        get { requestHandlerStorage.value }
-        set { requestHandlerStorage.value = newValue }
-    }
-
-    override class func canInit(with request: URLRequest) -> Bool {
-        true
-    }
-
-    override class func canonicalRequest(for request: URLRequest) -> URLRequest {
-        request
-    }
-
-    override func startLoading() {
-        guard let requestHandler = Self.requestHandler else {
-            client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
-            return
-        }
-
-        do {
-            let (response, data) = try requestHandler(request)
-            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-            client?.urlProtocol(self, didLoad: data)
-            client?.urlProtocolDidFinishLoading(self)
-        } catch {
-            client?.urlProtocol(self, didFailWithError: error)
-        }
-    }
-
-    override func stopLoading() {}
 }
 
 private extension Data {

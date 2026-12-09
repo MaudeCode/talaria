@@ -150,3 +150,24 @@ extension XCTestCase {
         return viewModel
     }
 }
+
+extension ToolStreamEvent {
+    /// A tool event with every field the test does not name left at its default (TAL-3015).
+    static func fixture(
+        eventType: String? = "tool.started",
+        name: String? = "read_file",
+        preview: String? = nil,
+        args: [String: JSONValue]? = nil,
+        duration: Double? = nil,
+        isError: Bool? = nil,
+        stableID: String? = nil,
+        kind: ToolDisplayKind? = nil,
+        target: String? = nil,
+        isHidden: Bool = false
+    ) -> ToolStreamEvent {
+        ToolStreamEvent(
+            eventType: eventType, name: name, preview: preview, args: args, duration: duration, isError: isError,
+            stableID: stableID, kind: kind, target: target, isHidden: isHidden
+        )
+    }
+}

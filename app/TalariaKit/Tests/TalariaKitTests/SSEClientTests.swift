@@ -100,14 +100,7 @@ final class SSEClientTests: XCTestCase {
 
         XCTAssertEqual(Array(receivedEvents.prefix(3)), [
             .reasoning("Thinking live."),
-            .toolStarted(ToolStreamEvent(
-                eventType: nil,
-                name: "read_file",
-                preview: "Reading file",
-                args: nil,
-                duration: nil,
-                isError: nil
-            )),
+            .toolStarted(.fixture(eventType: nil, preview: "Reading file")),
             .token("First live token.")
         ])
         XCTAssertEqual(

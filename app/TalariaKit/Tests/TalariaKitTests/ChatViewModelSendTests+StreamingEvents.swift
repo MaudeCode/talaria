@@ -28,18 +28,13 @@ extension ChatViewModelSendTests {
             text: "",
             titles: ["Inspecting files"]
         )))
-        streamClient.emit(.toolStarted(ToolStreamEvent(
-            eventType: "tool.started",
-            name: "read_file",
+        streamClient.emit(.toolStarted(.fixture(
             preview: "Reading notes.md",
             args: ["path": .string("notes.md")],
-            duration: nil,
-            isError: nil,
             stableID: "call-read-spec"
         )))
-        streamClient.emit(.toolCompleted(ToolStreamEvent(
+        streamClient.emit(.toolCompleted(.fixture(
             eventType: "tool.completed",
-            name: "read_file",
             preview: "Read notes.md",
             args: ["path": .string("notes.md")],
             duration: 0.25,
@@ -73,22 +68,19 @@ extension ChatViewModelSendTests {
         XCTAssertTrue(didStart)
 
         func started(_ id: String, _ command: String) -> SSEEvent {
-            .toolStarted(ToolStreamEvent(
+            .toolStarted(.fixture(
                 eventType: "tool",
                 name: "terminal",
                 preview: command,
                 args: ["command": .string(command)],
-                duration: nil,
-                isError: nil,
                 stableID: id
             ))
         }
         func completed(_ id: String, _ preview: String, _ duration: Double, _ isError: Bool) -> SSEEvent {
-            .toolCompleted(ToolStreamEvent(
+            .toolCompleted(.fixture(
                 eventType: "tool_complete",
                 name: "terminal",
                 preview: preview,
-                args: nil,
                 duration: duration,
                 isError: isError,
                 stableID: id
@@ -134,14 +126,7 @@ extension ChatViewModelSendTests {
         XCTAssertEqual(viewModel.messages.last?.content, "")
         XCTAssertEqual(viewModel.reasoningAnchorMessageID, liveAssistantID)
 
-        streamClient.emit(.toolStarted(ToolStreamEvent(
-            eventType: "tool.started",
-            name: "terminal",
-            preview: "pwd",
-            args: ["cmd": .string("pwd")],
-            duration: nil,
-            isError: nil
-        )))
+        streamClient.emit(.toolStarted(.fixture(name: "terminal", preview: "pwd", args: ["cmd": .string("pwd")])))
 
         XCTAssertEqual(viewModel.messages.count, 2)
         XCTAssertEqual(viewModel.streamingAssistantMessageID, liveAssistantID)
@@ -210,14 +195,7 @@ extension ChatViewModelSendTests {
         // so the whole burst collapses into exactly one more increment regardless of
         // task scheduling order.
         streamClient.emit(.reasoning("Check the next step."))
-        streamClient.emit(.toolStarted(ToolStreamEvent(
-            eventType: "tool.started",
-            name: "read_file",
-            preview: "Reading README.md",
-            args: ["path": .string("README.md")],
-            duration: nil,
-            isError: nil
-        )))
+        streamClient.emit(.toolStarted(.fixture(preview: "Reading README.md", args: ["path": .string("README.md")])))
         XCTAssertEqual(viewModel.streamingScrollTrigger, initialTrigger + 1)
         viewModel.flushPendingStreamingContent()
         XCTAssertEqual(viewModel.streamingScrollTrigger, initialTrigger + 1)
@@ -351,14 +329,7 @@ extension ChatViewModelSendTests {
         XCTAssertTrue(didStart)
 
         streamClient.emit(.reasoning("I need to inspect the workspace."))
-        streamClient.emit(.toolStarted(ToolStreamEvent(
-            eventType: "tool.started",
-            name: "read_file",
-            preview: "Reading README.md",
-            args: ["path": .string("README.md")],
-            duration: nil,
-            isError: nil
-        )))
+        streamClient.emit(.toolStarted(.fixture(preview: "Reading README.md", args: ["path": .string("README.md")])))
         streamClient.emit(.token("Partial live answer."))
 
         let liveAssistantID = try XCTUnwrap(viewModel.streamingAssistantMessageID)
@@ -459,13 +430,10 @@ extension ChatViewModelSendTests {
         }
 
         // The next step streams while the detail is in flight; the detail does not have it.
-        streamClient.emit(.toolStarted(ToolStreamEvent(
-            eventType: "tool.started",
+        streamClient.emit(.toolStarted(.fixture(
             name: "write_file",
             preview: "Edited Sources/Demo/Beta.swift",
-            args: ["path": .string("Sources/Demo/Beta.swift")],
-            duration: nil,
-            isError: nil
+            args: ["path": .string("Sources/Demo/Beta.swift")]
         )))
         streamClient.emit(.token(" Writing Beta.swift."))
         releaseSession.signal()
@@ -812,18 +780,9 @@ extension ChatViewModelSendTests {
         XCTAssertTrue(didStart)
         streamClient.emit(.token("Before tool. "))
         streamClient.emit(.reasoning("I should inspect now."))
-        streamClient.emit(.toolStarted(ToolStreamEvent(
-            eventType: "tool",
-            name: "read_file",
-            preview: nil,
-            args: ["path": .string("notes.md")],
-            duration: nil,
-            isError: nil,
-            stableID: "call-1"
-        )))
-        streamClient.emit(.toolCompleted(ToolStreamEvent(
+        streamClient.emit(.toolStarted(.fixture(eventType: "tool", args: ["path": .string("notes.md")], stableID: "call-1")))
+        streamClient.emit(.toolCompleted(.fixture(
             eventType: "tool_complete",
-            name: "read_file",
             preview: "contents",
             args: ["path": .string("notes.md")],
             duration: 0.1,

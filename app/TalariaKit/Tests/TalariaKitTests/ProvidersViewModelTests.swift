@@ -11,9 +11,7 @@ final class ProvidersViewModelTests: APIClientTestCase {
     private func makeScopedClient(
         handler: @escaping (URLRequest) throws -> (HTTPURLResponse, Data)
     ) -> APIClient {
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [MockURLProtocol.self]
-        configuration.httpAdditionalHeaders = [MockURLProtocol.scopeHeader: MockURLProtocol.register(handler)]
+        let configuration = URLSessionConfiguration.mocked(handler)
         return APIClient(baseURL: Self.serverURL, session: URLSession(configuration: configuration))
     }
 

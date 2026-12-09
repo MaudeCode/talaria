@@ -46,14 +46,12 @@ final class ApprovalNotificationTests: XCTestCase {
         let approvalRequests = LockedCounter()
         let releaseResponse = DispatchSemaphore(value: 0)
         defer { releaseResponse.signal() }
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [MockURLProtocol.self]
-        configuration.httpAdditionalHeaders = [MockURLProtocol.scopeHeader: MockURLProtocol.register { request in
+        let configuration = URLSessionConfiguration.mocked { request in
             XCTAssertEqual(request.url?.path, "/api/approval/pending")
             _ = approvalRequests.increment()
             releaseResponse.wait()
             return apiTestJSONResponse(#"{"pending": {"approval_id": "approval-late"}, "pending_count": 1}"#, for: request)
-        }]
+        }
         let session = URLSession(configuration: configuration)
         let approvalStream = SpySSEStreamingClient()
         let delegate = ApprovalNotificationTestDelegate()

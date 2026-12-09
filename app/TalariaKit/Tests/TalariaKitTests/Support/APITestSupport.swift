@@ -183,6 +183,17 @@ final class MockURLProtocol: URLProtocol {
     override func stopLoading() {}
 }
 
+extension URLSessionConfiguration {
+    /// An ephemeral configuration whose requests only `handler` answers. The handler
+    /// is registered for this session, so it never reaches another test (TAL-3015).
+    static func mocked(_ handler: @escaping MockURLProtocol.Handler) -> URLSessionConfiguration {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockURLProtocol.self]
+        configuration.httpAdditionalHeaders = [MockURLProtocol.scopeHeader: MockURLProtocol.register(handler)]
+        return configuration
+    }
+}
+
 /// URLProtocol whose responses are completed manually so concurrent requests
 /// can be answered out of order.
 final class DeferredMockURLProtocol: URLProtocol {

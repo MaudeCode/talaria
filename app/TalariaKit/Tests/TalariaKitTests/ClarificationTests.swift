@@ -17,9 +17,9 @@ final class ClarificationTests: APIClientTestCase {
             let configuration = URLSessionConfiguration.ephemeral
             configuration.protocolClasses = [DeferredMockURLProtocol.self]
             let client = APIClient(baseURL: server, session: URLSession(configuration: configuration))
-            let stream = ClarificationSpySSEStreamingClient()
+            let stream = SpySSEStreamingClient()
             let model = ChatViewModel(session: try makeSession(), server: server, client: client,
-                                      streamClient: ClarificationSpySSEStreamingClient(), approvalStreamClient: ClarificationSpySSEStreamingClient(),
+                                      streamClient: SpySSEStreamingClient(), approvalStreamClient: SpySSEStreamingClient(),
                                       clarifyStreamClient: stream, liveActivityManager: SpyChatLiveActivityManager())
             let command = Task { await model.executeServerCommand("/probe-choice") }
             await fulfillment(of: [started], timeout: 5)
@@ -38,7 +38,7 @@ final class ClarificationTests: APIClientTestCase {
 
     @MainActor
     func testPluginCommandClarificationWithoutChatTurn() async throws {
-        let stream = ClarificationSpySSEStreamingClient()
+        let stream = SpySSEStreamingClient()
         let started = expectation(description: "Command request started")
         let server = URL(string: "https://plugin-command.test")!
         let requests = DeferredRequests()
@@ -67,7 +67,7 @@ final class ClarificationTests: APIClientTestCase {
         }, forHost: server.host!)
         defer { DeferredMockURLProtocol.setOnRequest(nil, forHost: server.host!) }
         let model = ChatViewModel(session: try makeSession(), server: server, client: client,
-                                  streamClient: ClarificationSpySSEStreamingClient(), approvalStreamClient: ClarificationSpySSEStreamingClient(),
+                                  streamClient: SpySSEStreamingClient(), approvalStreamClient: SpySSEStreamingClient(),
                                   clarifyStreamClient: stream, liveActivityManager: SpyChatLiveActivityManager())
         let command = Task { await model.executeServerCommand("/probe-choice") }
         defer { command.cancel(); model.cleanupPollingTasks() }
@@ -298,9 +298,9 @@ final class ClarificationTests: APIClientTestCase {
 
     @MainActor
     func testClarificationStale409DismissesPromptWithFriendlyExpiredMessage() async throws {
-        let streamClient = ClarificationSpySSEStreamingClient()
-        let approvalStreamClient = ClarificationSpySSEStreamingClient()
-        let clarifyStreamClient = ClarificationSpySSEStreamingClient()
+        let streamClient = SpySSEStreamingClient()
+        let approvalStreamClient = SpySSEStreamingClient()
+        let clarifyStreamClient = SpySSEStreamingClient()
         var didRefreshPendingAfterStale = false
         let routes: TestRoutes = [
             "/api/chat/start": .json(#"{"session_id": "session-abc", "stream_id": "stream-123"}"#),
@@ -396,9 +396,9 @@ final class ClarificationTests: APIClientTestCase {
 
     @MainActor
     func testChatViewModelClarificationStreamPublishesPromptAndResponds() async throws {
-        let streamClient = ClarificationSpySSEStreamingClient()
-        let approvalStreamClient = ClarificationSpySSEStreamingClient()
-        let clarifyStreamClient = ClarificationSpySSEStreamingClient()
+        let streamClient = SpySSEStreamingClient()
+        let approvalStreamClient = SpySSEStreamingClient()
+        let clarifyStreamClient = SpySSEStreamingClient()
         var respondBody: [String: Any]?
         var didFetchPendingAfterResponse = false
         let routes: TestRoutes = [
@@ -467,9 +467,9 @@ final class ClarificationTests: APIClientTestCase {
 
     @MainActor
     func testClarificationResponseFailureKeepsPromptAndPublishesActionError() async throws {
-        let streamClient = ClarificationSpySSEStreamingClient()
-        let approvalStreamClient = ClarificationSpySSEStreamingClient()
-        let clarifyStreamClient = ClarificationSpySSEStreamingClient()
+        let streamClient = SpySSEStreamingClient()
+        let approvalStreamClient = SpySSEStreamingClient()
+        let clarifyStreamClient = SpySSEStreamingClient()
         let routes: TestRoutes = [
             "/api/chat/start": .json(#"{"session_id": "session-abc", "stream_id": "stream-123"}"#),
             "/api/clarify/respond": .failure(URLError(.timedOut)),
@@ -622,8 +622,8 @@ final class ClarificationTests: APIClientTestCase {
         let delegate = ClarificationTestDelegate()
         let coordinator = ChatPendingActionCoordinator(
             client: client,
-            approvalStreamClient: ClarificationSpySSEStreamingClient(),
-            clarifyStreamClient: ClarificationSpySSEStreamingClient(),
+            approvalStreamClient: SpySSEStreamingClient(),
+            clarifyStreamClient: SpySSEStreamingClient(),
             pollingIntervals: .standard
         )
         coordinator.delegate = delegate
@@ -739,12 +739,12 @@ final class ClarificationTests: APIClientTestCase {
 
     @MainActor
     func testMissingFirstPromptRecoversWithoutTransportErrorAndIgnoresLateEmptySnapshot() async throws {
-        let stream = ClarificationSpySSEStreamingClient()
+        let stream = SpySSEStreamingClient()
         let delegate = ClarificationTestDelegate()
         delegate.pendingActionHasRunningClarificationTool = true
         let client = makeClient(handler: expectRequest(path: "/api/clarify/pending", reply: #"{"pending":{"clarify_id":"first","steps":[{"qid":"q0","question":"Recovered first question?","choices":[],"multi_select":false}]},"pending_count":1}"#))
         let coordinator = ChatPendingActionCoordinator(client: client,
-            approvalStreamClient: ClarificationSpySSEStreamingClient(), clarifyStreamClient: stream,
+            approvalStreamClient: SpySSEStreamingClient(), clarifyStreamClient: stream,
             pollingIntervals: .standard)
         coordinator.delegate = delegate
         defer { coordinator.stopMonitoring(clearPrompt: true) }
@@ -764,11 +764,11 @@ final class ClarificationTests: APIClientTestCase {
 
     @MainActor
     func testClarifyStreamTransportErrorFallsBackToPollingThePendingEndpoint() async throws {
-        let stream = ClarificationSpySSEStreamingClient()
+        let stream = SpySSEStreamingClient()
         let delegate = ClarificationTestDelegate()
         let client = makeClient(handler: expectRequest(path: "/api/clarify/pending", reply: #"{"pending":{"clarify_id":"polled","steps":[{"qid":"q0","question":"Polled question?","choices":[],"multi_select":false}]},"pending_count":1}"#))
         let coordinator = ChatPendingActionCoordinator(client: client,
-            approvalStreamClient: ClarificationSpySSEStreamingClient(), clarifyStreamClient: stream,
+            approvalStreamClient: SpySSEStreamingClient(), clarifyStreamClient: stream,
             pollingIntervals: ChatPollingIntervals(
                 approvalNanoseconds: 10_000_000,
                 clarificationNanoseconds: 10_000_000,
@@ -892,8 +892,8 @@ final class ClarificationTests: APIClientTestCase {
         delegate.pendingActionHasActiveStream = false // no post-answer pending reads
         let coordinator = ChatPendingActionCoordinator(
             client: client,
-            approvalStreamClient: ClarificationSpySSEStreamingClient(),
-            clarifyStreamClient: ClarificationSpySSEStreamingClient(),
+            approvalStreamClient: SpySSEStreamingClient(),
+            clarifyStreamClient: SpySSEStreamingClient(),
             pollingIntervals: .standard
         )
         coordinator.delegate = delegate
@@ -985,8 +985,8 @@ final class ClarificationTests: APIClientTestCase {
                 XCTFail("An unknown prompt is never answered: \(request.url?.path ?? "")")
                 throw URLError(.badURL)
             },
-            approvalStreamClient: ClarificationSpySSEStreamingClient(),
-            clarifyStreamClient: ClarificationSpySSEStreamingClient(),
+            approvalStreamClient: SpySSEStreamingClient(),
+            clarifyStreamClient: SpySSEStreamingClient(),
             pollingIntervals: .standard
         )
         coordinator.delegate = delegate
@@ -1058,9 +1058,9 @@ final class ClarificationTests: APIClientTestCase {
             session: session,
             server: server,
             client: client,
-            streamClient: streamClient ?? ClarificationSpySSEStreamingClient(),
-            approvalStreamClient: approvalStreamClient ?? ClarificationSpySSEStreamingClient(),
-            clarifyStreamClient: clarifyStreamClient ?? ClarificationSpySSEStreamingClient(),
+            streamClient: streamClient ?? SpySSEStreamingClient(),
+            approvalStreamClient: approvalStreamClient ?? SpySSEStreamingClient(),
+            clarifyStreamClient: clarifyStreamClient ?? SpySSEStreamingClient(),
             liveActivityManager: SpyChatLiveActivityManager()
         )
     }
@@ -1093,28 +1093,6 @@ private func submittedAnswers(_ body: [String: Any]) throws -> [String: JSONValu
     XCTAssertNil(body["response"], "The server owns the Agent reply envelope")
     let answers = try XCTUnwrap(body["answers"])
     return try JSONDecoder().decode([String: JSONValue].self, from: JSONSerialization.data(withJSONObject: answers))
-}
-
-private final class ClarificationSpySSEStreamingClient: SSEStreamingClient {
-    private(set) var startedURLs: [URL] = []
-    private(set) var stopCount = 0
-    private(set) var lastEventID: String?
-    private var onEvent: (@MainActor (SSEEvent) -> Void)?
-
-    func start(url: URL, onEvent: @escaping @MainActor (SSEEvent) -> Void) {
-        startedURLs.append(url)
-        lastEventID = nil
-        self.onEvent = onEvent
-    }
-
-    func stop() {
-        stopCount += 1
-    }
-
-    @MainActor
-    func emit(_ event: SSEEvent) {
-        onEvent?(event)
-    }
 }
 
 @MainActor

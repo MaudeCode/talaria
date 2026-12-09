@@ -581,9 +581,7 @@ final class SharedContractTests: XCTestCase {
     }
 
     private func session(_ handler: @escaping MockURLProtocol.Handler) -> URLSession {
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [MockURLProtocol.self]
-        configuration.httpAdditionalHeaders = [MockURLProtocol.scopeHeader: MockURLProtocol.register(handler)]
+        let configuration = URLSessionConfiguration.mocked(handler)
         return URLSession(configuration: configuration)
     }
 

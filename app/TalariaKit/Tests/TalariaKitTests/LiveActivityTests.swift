@@ -25,14 +25,19 @@ final class LiveActivityTests: XCTestCase {
         XCTAssertNil(try decoder.decode(SessionDetail.self, from: Data(#"{"session_id":"old"}"#.utf8)).activityPhase)
     }
 
-    override func tearDown() {
-        LiveActivityURLProtocol.handler = nil
-        super.tearDown()
+    /// This test's replies. Every session the test builds is registered for it alone,
+    /// so no reply reaches another test (TAL-3015).
+    private let replies = LockedTestValue<MockURLProtocol.Handler?>(nil)
+
+    private func liveActivityConfiguration() -> URLSessionConfiguration {
+        .mocked { [replies] request in
+            guard let reply = replies.value else { throw URLError(.badServerResponse) }
+            return try reply(request)
+        }
     }
 
     func testCompletionInboxRetainsOfflineResultsAndAcknowledgesOnlyObservedIDs() async throws {
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [LiveActivityURLProtocol.self]
+        let configuration = liveActivityConfiguration()
         let session = URLSession(configuration: configuration)
         let defaults = UserDefaults.ephemeral("completion-inbox")
         defer { session.invalidateAndCancel() }
@@ -44,7 +49,7 @@ final class LiveActivityTests: XCTestCase {
         var offline = false
         var acknowledgeSucceeds = false
         var acknowledgements: [[String]] = []
-        LiveActivityURLProtocol.handler = { request in
+        replies.value = { request in
             if offline { throw URLError(.notConnectedToInternet) }
             XCTAssertEqual(request.value(forHTTPHeaderField: "X-Talaria-Device-Id"), "device")
             XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer synthetic-token")
@@ -111,8 +116,7 @@ final class LiveActivityTests: XCTestCase {
     }
 
     func testOpeningThreadAcknowledgesOnlyItsExistingCompletions() async throws {
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [LiveActivityURLProtocol.self]
+        let configuration = liveActivityConfiguration()
         let session = URLSession(configuration: configuration)
         let defaults = UserDefaults.ephemeral("viewed-completion")
         defer { session.invalidateAndCancel() }
@@ -129,7 +133,7 @@ final class LiveActivityTests: XCTestCase {
         var postedIDs: [String] = []
         var isOffline = false
         var returnsEmptyPage = false
-        LiveActivityURLProtocol.handler = { request in
+        replies.value = { request in
             if isOffline { throw URLError(.notConnectedToInternet) }
             let data: Data
             if request.httpMethod == "POST" {
@@ -744,7 +748,7 @@ final class LiveActivityTests: XCTestCase {
         defaults.set("0123456789abcdef", forKey: TalariaRelayNotifications.pushTokenKey)
         let choices = LockedTestValue<[Bool]>([])
         let alertsOn = LockedTestValue<[Bool]>([])
-        let scope = MockURLProtocol.register { request in
+        let configuration = URLSessionConfiguration.mocked { request in
             guard request.httpMethod == "PUT", request.url?.path == "/v1/devices/update-recovery-test" else {
                 return apiTestJSONResponse("{}", statusCode: 404, for: request)
             }
@@ -756,9 +760,6 @@ final class LiveActivityTests: XCTestCase {
             if choices.value.count <= 2 { throw URLError(.timedOut) }
             return apiTestJSONResponse(#"{"ok":true}"#, for: request)
         }
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [MockURLProtocol.self]
-        configuration.httpAdditionalHeaders = [MockURLProtocol.scopeHeader: scope]
         let session = URLSession(configuration: configuration)
         defer { session.finishTasksAndInvalidate() }
         let credentials = TalariaRelayCredentials(
@@ -832,7 +833,7 @@ final class LiveActivityTests: XCTestCase {
     private func relaySoundTestSession(
         _ handler: @escaping (URLRequest, Bool) throws -> (HTTPURLResponse, Data)
     ) -> URLSession {
-        let scope = MockURLProtocol.register { request in
+        let configuration = URLSessionConfiguration.mocked { request in
             guard request.httpMethod == "PUT", request.url?.path == "/v1/devices/sound-test" else {
                 return apiTestJSONResponse("{}", statusCode: 404, for: request)
             }
@@ -841,20 +842,16 @@ final class LiveActivityTests: XCTestCase {
             let preferences = try XCTUnwrap(body["preferences"] as? [String: Bool])
             return try handler(request, XCTUnwrap(preferences["notificationSoundEnabled"]))
         }
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [MockURLProtocol.self]
-        configuration.httpAdditionalHeaders = [MockURLProtocol.scopeHeader: scope]
         let session = URLSession(configuration: configuration)
         addTeardownBlock { session.finishTasksAndInvalidate() }
         return session
     }
 
     func testRelayAppleSignInPairingAndAggregateSnapshotContract() async throws {
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [LiveActivityURLProtocol.self]
+        let configuration = liveActivityConfiguration()
         let session = URLSession(configuration: configuration)
         var requests: [URLRequest] = []
-        LiveActivityURLProtocol.handler = { request in
+        replies.value = { request in
             requests.append(request)
             let body: String
             switch request.url?.path {
@@ -1831,16 +1828,16 @@ final class LiveActivityTests: XCTestCase {
     /// TAL-2336: with calls in parallel, a finished call leaves the one still running named, as the server picks the current
     /// call for Relay; the last call to finish is named with the target its start carried.
     func testAFinishedParallelCallKeepsTheRunningCallNamed() async throws {
-        let streamClient = LiveActivitySpySSEClient()
-        let manager = SpyAgentLiveActivityManager()
-        LiveActivityURLProtocol.handler = { request in
+        let streamClient = SpySSEStreamingClient()
+        let manager = SpyChatLiveActivityManager()
+        replies.value = { request in
             apiTestJSONResponse(#"{"stream_id":"stream-123","session_id":"session-abc"}"#, for: request)
         }
         let viewModel = try makeRunStartViewModel(manager: manager, streamClient: streamClient)
         let didStart = await viewModel.sendMessage("Run the tests")
         XCTAssertTrue(didStart)
         let frame = { (id: String, kind: ToolDisplayKind?, target: String?) in
-            ToolStreamEvent(eventType: nil, name: nil, preview: nil, args: nil, duration: nil, isError: nil, stableID: id, kind: kind, target: target)
+            ToolStreamEvent.fixture(eventType: nil, name: nil, stableID: id, kind: kind, target: target)
         }
         streamClient.emit(.toolStarted(frame("call-test", .shell, "npm test")))
         streamClient.emit(.toolStarted(frame("call-read", .read, "README.md")))
@@ -1858,16 +1855,15 @@ final class LiveActivityTests: XCTestCase {
 
     /// TAL-2341: with the activity's current call switched off, a call the server marks `activity_unnamed` reads "Working".
     func testACallTheServerLeavesUnnamedReadsWorking() async throws {
-        let streamClient = LiveActivitySpySSEClient()
-        let manager = SpyAgentLiveActivityManager()
-        LiveActivityURLProtocol.handler = { request in
+        let streamClient = SpySSEStreamingClient()
+        let manager = SpyChatLiveActivityManager()
+        replies.value = { request in
             return apiTestJSONResponse(#"{"stream_id":"stream-123","session_id":"session-abc"}"#, for: request)
         }
         let viewModel = try makeRunStartViewModel(manager: manager, streamClient: streamClient)
         let didStart = await viewModel.sendMessage("Run the tests")
         XCTAssertTrue(didStart)
-        var frame = ToolStreamEvent(eventType: nil, name: nil, preview: nil, args: nil, duration: nil, isError: nil,
-                                    stableID: "call-test", kind: .shell, target: "npm test")
+        var frame = ToolStreamEvent.fixture(eventType: nil, name: nil, stableID: "call-test", kind: .shell, target: "npm test")
         frame.activityUnnamed = true
         streamClient.emit(.toolStarted(frame))
         streamClient.emit(.toolCompleted(frame))
@@ -1879,9 +1875,9 @@ final class LiveActivityTests: XCTestCase {
     }
 
     func testChatViewModelLiveActivityLifecycleUsesInjectedManager() async throws {
-        let streamClient = LiveActivitySpySSEClient()
-        let manager = SpyAgentLiveActivityManager()
-        LiveActivityURLProtocol.handler = { request in
+        let streamClient = SpySSEStreamingClient()
+        let manager = SpyChatLiveActivityManager()
+        replies.value = { request in
             XCTAssertEqual(request.url?.path, "/api/chat/start")
             return apiTestJSONResponse(#"{"stream_id":"stream-123","session_id":"session-abc"}"#, for: request)
         }
@@ -1890,34 +1886,27 @@ final class LiveActivityTests: XCTestCase {
 
         let didStart = await viewModel.sendMessage("Run the tests")
         XCTAssertTrue(didStart)
-        XCTAssertEqual(manager.starts, [
-            SpyAgentLiveActivityManager.Start(sessionID: "session-abc", sessionTitle: "Live work", streamID: "stream-123")
+        XCTAssertEqual(manager.starts.map(\.undated), [
+            SpyChatLiveActivityManager.Start(sessionID: "session-abc", sessionTitle: "Live work", streamID: "stream-123")
         ])
 
         streamClient.emit(.reasoning("I should inspect failures."))
         // TAL-2336: a tool lookup the transcript hides (TAL-2331) is not named on the activity either.
         for event in [SSEEvent.toolStarted, SSEEvent.toolCompleted] {
-            streamClient.emit(event(ToolStreamEvent(
-                eventType: nil, name: "tool_search", preview: nil, args: nil, duration: nil, isError: nil,
-                stableID: "call-lookup", kind: .search, target: "calendar", isHidden: true
+            streamClient.emit(event(ToolStreamEvent.fixture(
+                eventType: nil,
+                name: "tool_search",
+                stableID: "call-lookup",
+                kind: .search,
+                target: "calendar",
+                isHidden: true
             )))
         }
-        streamClient.emit(.toolStarted(ToolStreamEvent(
-            eventType: nil,
-            name: "shell_command",
-            preview: nil,
-            args: nil,
-            duration: nil,
-            isError: nil,
-            stableID: "call-shell",
-            kind: .shell
-        )))
+        streamClient.emit(.toolStarted(.fixture(eventType: nil, name: "shell_command", stableID: "call-shell", kind: .shell)))
         streamClient.emit(.token("Done."))
-        streamClient.emit(.toolCompleted(ToolStreamEvent(
+        streamClient.emit(.toolCompleted(.fixture(
             eventType: nil,
             name: "shell_command",
-            preview: nil,
-            args: nil,
             duration: 1.2,
             isError: false,
             stableID: "call-shell"
@@ -1929,7 +1918,7 @@ final class LiveActivityTests: XCTestCase {
             .toolStarted(AgentRunActivityTool(kind: "shell", target: "", done: false)),
             .toolCompleted(AgentRunActivityTool(kind: "shell", target: "", done: true, failed: nil))
         ])
-        XCTAssertEqual(manager.ends.last, SpyAgentLiveActivityManager.End(
+        XCTAssertEqual(manager.ends.last, SpyChatLiveActivityManager.End(
             status: .complete,
             activity: "Response complete",
             errorSummary: nil
@@ -1941,10 +1930,10 @@ final class LiveActivityTests: XCTestCase {
     /// TAL-1422: the chat forwards the server's plan progress from its stream and the worker count from its
     /// background-work read to the activity of its own run, so the foreground matches what Relay pushes.
     func testChatViewModelForwardsServerWorkCountsToItsRunsActivity() async throws {
-        let manager = SpyAgentLiveActivityManager()
-        let streamClient = LiveActivitySpySSEClient()
+        let manager = SpyChatLiveActivityManager()
+        let streamClient = SpySSEStreamingClient()
         let viewModel = try makeRunStartViewModel(manager: manager, streamClient: streamClient)
-        LiveActivityURLProtocol.handler = { request in
+        replies.value = { request in
             if request.url?.path == "/api/chat/start" {
                 return apiTestJSONResponse(#"{"stream_id":"stream-123","session_id":"session-abc"}"#, for: request)
             }
@@ -1964,31 +1953,30 @@ final class LiveActivityTests: XCTestCase {
     // MARK: - Server run start seeding (TAL-163)
 
     private func makeRunStartViewModel(
-        manager: SpyAgentLiveActivityManager,
-        streamClient: LiveActivitySpySSEClient,
+        manager: SpyChatLiveActivityManager,
+        streamClient: SpySSEStreamingClient,
         title: String = "Live work",
         showsLiveActivityResponseExcerpts: Bool = false
     ) throws -> ChatViewModel {
         let baseURL = URL(string: "https://example.test")!
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [LiveActivityURLProtocol.self]
+        let configuration = liveActivityConfiguration()
         let client = APIClient(baseURL: baseURL, session: URLSession(configuration: configuration))
         return ChatViewModel(
             session: try Self.sessionSummary(id: "session-abc", title: title),
             server: baseURL,
             client: client,
             streamClient: streamClient,
-            approvalStreamClient: LiveActivitySpySSEClient(),
-            clarifyStreamClient: LiveActivitySpySSEClient(),
+            approvalStreamClient: SpySSEStreamingClient(),
+            clarifyStreamClient: SpySSEStreamingClient(),
             liveActivityManager: manager,
             showsLiveActivityResponseExcerpts: showsLiveActivityResponseExcerpts
         )
     }
 
     func testSendMessageSeedsLiveActivityFromServerPendingStartedAt() async throws {
-        let manager = SpyAgentLiveActivityManager()
-        let viewModel = try makeRunStartViewModel(manager: manager, streamClient: LiveActivitySpySSEClient())
-        LiveActivityURLProtocol.handler = { request in
+        let manager = SpyChatLiveActivityManager()
+        let viewModel = try makeRunStartViewModel(manager: manager, streamClient: SpySSEStreamingClient())
+        replies.value = { request in
             apiTestJSONResponse(
                 #"{"stream_id":"stream-123","session_id":"session-abc","pending_started_at":1700000000.5}"#,
                 for: request
@@ -2002,9 +1990,9 @@ final class LiveActivityTests: XCTestCase {
     }
 
     func testSendMessageFallsBackToSendTimeWhenPendingStartedAtIsUnusable() async throws {
-        let manager = SpyAgentLiveActivityManager()
-        let viewModel = try makeRunStartViewModel(manager: manager, streamClient: LiveActivitySpySSEClient())
-        LiveActivityURLProtocol.handler = { request in
+        let manager = SpyChatLiveActivityManager()
+        let viewModel = try makeRunStartViewModel(manager: manager, streamClient: SpySSEStreamingClient())
+        replies.value = { request in
             apiTestJSONResponse(
                 #"{"stream_id":"stream-123","session_id":"session-abc","pending_started_at":"soon"}"#,
                 for: request
@@ -2022,8 +2010,8 @@ final class LiveActivityTests: XCTestCase {
     }
 
     func testLoadedSessionAdoptionSeedsLiveActivityFromLatestUserTurnWhenServerStartIsMissing() async throws {
-        let manager = SpyAgentLiveActivityManager()
-        let streamClient = LiveActivitySpySSEClient()
+        let manager = SpyChatLiveActivityManager()
+        let streamClient = SpySSEStreamingClient()
         let viewModel = try makeRunStartViewModel(manager: manager, streamClient: streamClient)
         let routes: TestRoutes = [
             "/api/session": .reply { request in
@@ -2048,7 +2036,7 @@ final class LiveActivityTests: XCTestCase {
                 return apiTestJSONResponse(#"{"active":true,"stream_id":"stream-cold"}"#, for: request)
             },
         ]
-        LiveActivityURLProtocol.handler = routes.handle
+        replies.value = routes.handle
 
         await viewModel.loadMessages(modelContext: nil)
         XCTAssertEqual(viewModel.activeStreamID, "stream-cold")
@@ -2058,9 +2046,9 @@ final class LiveActivityTests: XCTestCase {
     }
 
     func testChatViewModelSuppressesLiveActivityResponseExcerptsByDefault() async throws {
-        let streamClient = LiveActivitySpySSEClient()
-        let manager = SpyAgentLiveActivityManager()
-        LiveActivityURLProtocol.handler = { request in
+        let streamClient = SpySSEStreamingClient()
+        let manager = SpyChatLiveActivityManager()
+        replies.value = { request in
             XCTAssertEqual(request.url?.path, "/api/chat/start")
             return apiTestJSONResponse(#"{"stream_id":"stream-123","session_id":"session-abc"}"#, for: request)
         }
@@ -2078,9 +2066,9 @@ final class LiveActivityTests: XCTestCase {
     }
 
     func testChatViewModelCanOptIntoLiveActivityResponseExcerpts() async throws {
-        let streamClient = LiveActivitySpySSEClient()
-        let manager = SpyAgentLiveActivityManager()
-        LiveActivityURLProtocol.handler = { request in
+        let streamClient = SpySSEStreamingClient()
+        let manager = SpyChatLiveActivityManager()
+        replies.value = { request in
             XCTAssertEqual(request.url?.path, "/api/chat/start")
             return apiTestJSONResponse(#"{"stream_id":"stream-123","session_id":"session-abc"}"#, for: request)
         }
@@ -2100,9 +2088,9 @@ final class LiveActivityTests: XCTestCase {
     }
 
     func testDisablingLiveActivityResponseExcerptsClearsActiveExcerpt() async throws {
-        let streamClient = LiveActivitySpySSEClient()
-        let manager = SpyAgentLiveActivityManager()
-        LiveActivityURLProtocol.handler = { request in
+        let streamClient = SpySSEStreamingClient()
+        let manager = SpyChatLiveActivityManager()
+        replies.value = { request in
             XCTAssertEqual(request.url?.path, "/api/chat/start")
             return apiTestJSONResponse(#"{"stream_id":"stream-123","session_id":"session-abc"}"#, for: request)
         }
@@ -2122,11 +2110,11 @@ final class LiveActivityTests: XCTestCase {
     }
 
     func testFollowupMessageStartsNewLiveActivityAfterCompletedResponse() async throws {
-        let streamClient = LiveActivitySpySSEClient()
-        let manager = SpyAgentLiveActivityManager()
+        let streamClient = SpySSEStreamingClient()
+        let manager = SpyChatLiveActivityManager()
         var nextStreamNumber = 1
 
-        LiveActivityURLProtocol.handler = { request in
+        replies.value = { request in
             XCTAssertEqual(request.url?.path, "/api/chat/start")
             let streamID = "stream-\(nextStreamNumber)"
             nextStreamNumber += 1
@@ -2141,7 +2129,7 @@ final class LiveActivityTests: XCTestCase {
         streamClient.emit(.done(DoneStreamEvent()))
 
         XCTAssertEqual(manager.ends, [
-            SpyAgentLiveActivityManager.End(
+            SpyChatLiveActivityManager.End(
                 status: .complete,
                 activity: "Response complete",
                 errorSummary: nil
@@ -2152,17 +2140,17 @@ final class LiveActivityTests: XCTestCase {
         let didStartFollowup = await viewModel.sendMessage("Follow up")
         XCTAssertTrue(didStartFollowup)
 
-        XCTAssertEqual(manager.starts, [
-            SpyAgentLiveActivityManager.Start(sessionID: "session-abc", sessionTitle: "Live work", streamID: "stream-1"),
-            SpyAgentLiveActivityManager.Start(sessionID: "session-abc", sessionTitle: "Live work", streamID: "stream-2")
+        XCTAssertEqual(manager.starts.map(\.undated), [
+            SpyChatLiveActivityManager.Start(sessionID: "session-abc", sessionTitle: "Live work", streamID: "stream-1"),
+            SpyChatLiveActivityManager.Start(sessionID: "session-abc", sessionTitle: "Live work", streamID: "stream-2")
         ])
         XCTAssertEqual(viewModel.activeStreamID, "stream-2")
     }
 
     func testTitleStreamEventUpdatesLiveActivityTitle() async throws {
-        let streamClient = LiveActivitySpySSEClient()
-        let manager = SpyAgentLiveActivityManager()
-        LiveActivityURLProtocol.handler = { request in
+        let streamClient = SpySSEStreamingClient()
+        let manager = SpyChatLiveActivityManager()
+        replies.value = { request in
             XCTAssertEqual(request.url?.path, "/api/chat/start")
             return apiTestJSONResponse(#"{"stream_id":"stream-123","session_id":"session-abc"}"#, for: request)
         }
@@ -2181,9 +2169,9 @@ final class LiveActivityTests: XCTestCase {
     }
 
     func testDoneSessionTitleUpdatesLiveActivityBeforeCompletion() async throws {
-        let streamClient = LiveActivitySpySSEClient()
-        let manager = SpyAgentLiveActivityManager()
-        LiveActivityURLProtocol.handler = { request in
+        let streamClient = SpySSEStreamingClient()
+        let manager = SpyChatLiveActivityManager()
+        replies.value = { request in
             XCTAssertEqual(request.url?.path, "/api/chat/start")
             return apiTestJSONResponse(#"{"stream_id":"stream-123","session_id":"session-abc"}"#, for: request)
         }
@@ -2199,7 +2187,7 @@ final class LiveActivityTests: XCTestCase {
         XCTAssertEqual(manager.updates, [
             .sessionTitle("Generated Finish Plan")
         ])
-        XCTAssertEqual(manager.ends.last, SpyAgentLiveActivityManager.End(
+        XCTAssertEqual(manager.ends.last, SpyChatLiveActivityManager.End(
             status: .complete,
             activity: "Response complete",
             errorSummary: nil
@@ -2207,9 +2195,9 @@ final class LiveActivityTests: XCTestCase {
     }
 
     func testStreamEndWithoutDoneStillCompletesLiveActivity() async throws {
-        let streamClient = LiveActivitySpySSEClient()
-        let manager = SpyAgentLiveActivityManager()
-        LiveActivityURLProtocol.handler = { request in
+        let streamClient = SpySSEStreamingClient()
+        let manager = SpyChatLiveActivityManager()
+        replies.value = { request in
             XCTAssertEqual(request.url?.path, "/api/chat/start")
             return apiTestJSONResponse(#"{"stream_id":"stream-123","session_id":"session-abc"}"#, for: request)
         }
@@ -2223,7 +2211,7 @@ final class LiveActivityTests: XCTestCase {
         streamClient.emit(.streamEnd)
 
         XCTAssertEqual(manager.ends, [
-            SpyAgentLiveActivityManager.End(
+            SpyChatLiveActivityManager.End(
                 status: .complete,
                 activity: "Response complete",
                 errorSummary: nil
@@ -2233,8 +2221,8 @@ final class LiveActivityTests: XCTestCase {
     }
 
     func testForegroundReconnectCompletionEndsLiveActivityAndAllowsFollowupStream() async throws {
-        let streamClient = LiveActivitySpySSEClient()
-        let manager = SpyAgentLiveActivityManager()
+        let streamClient = SpySSEStreamingClient()
+        let manager = SpyChatLiveActivityManager()
         var nextStreamNumber = 1
 
         let routes: TestRoutes = [
@@ -2271,7 +2259,7 @@ final class LiveActivityTests: XCTestCase {
                 """, for: request)
             },
         ]
-        LiveActivityURLProtocol.handler = routes.handle
+        replies.value = routes.handle
 
         let viewModel = try makeRunStartViewModel(manager: manager, streamClient: streamClient)
 
@@ -2284,7 +2272,7 @@ final class LiveActivityTests: XCTestCase {
 
         XCTAssertTrue(manager.didMarkStale)
         XCTAssertEqual(manager.ends, [
-            SpyAgentLiveActivityManager.End(
+            SpyChatLiveActivityManager.End(
                 status: .complete,
                 activity: "Response complete",
                 errorSummary: nil
@@ -2295,9 +2283,9 @@ final class LiveActivityTests: XCTestCase {
 
         let didStartFollowup = await viewModel.sendMessage("Follow up")
         XCTAssertTrue(didStartFollowup)
-        XCTAssertEqual(manager.starts, [
-            SpyAgentLiveActivityManager.Start(sessionID: "session-abc", sessionTitle: "Live work", streamID: "stream-1"),
-            SpyAgentLiveActivityManager.Start(sessionID: "session-abc", sessionTitle: "Live work", streamID: "stream-2")
+        XCTAssertEqual(manager.starts.map(\.undated), [
+            SpyChatLiveActivityManager.Start(sessionID: "session-abc", sessionTitle: "Live work", streamID: "stream-1"),
+            SpyChatLiveActivityManager.Start(sessionID: "session-abc", sessionTitle: "Live work", streamID: "stream-2")
         ])
         XCTAssertEqual(viewModel.activeStreamID, "stream-2")
     }
@@ -2382,7 +2370,7 @@ final class LiveActivityTests: XCTestCase {
 
     /// The server's session phase drives only the activity of the same session and stream (TAL-1520).
     func testSessionPhaseDrivesOnlyItsOwnSessionAndStream() {
-        let manager = SpyAgentLiveActivityManager()
+        let manager = SpyChatLiveActivityManager()
         manager.start(
             sessionID: "session-a", sessionTitle: "Running", streamID: "new-run",
             publisherURL: URL(string: "https://fixture.example")!, startedAt: Date(timeIntervalSince1970: 100)
@@ -2668,100 +2656,4 @@ final class LiveActivityTests: XCTestCase {
         XCTAssertNil(long.approvalText)
         XCTAssertEqual(long.approvalHeadID, "h", "Deny still answers the approval the activity names")
     }
-}
-
-@MainActor
-private final class SpyAgentLiveActivityManager: AgentLiveActivityManaging {
-    var currentSessionID: String? { starts.last?.sessionID }
-    var currentStreamID: String? { starts.last?.streamID }
-    struct Start: Equatable {
-        let sessionID: String
-        let sessionTitle: String
-        let streamID: String?
-    }
-
-    struct End: Equatable {
-        let status: AgentRunActivityStatus
-        let activity: String
-        let errorSummary: String?
-    }
-
-    private(set) var starts: [Start] = []
-    private(set) var startedAts: [Date] = []
-    private(set) var updates: [AgentLiveActivityEvent] = []
-    private(set) var didMarkStale = false
-    private(set) var ends: [End] = []
-
-    func start(sessionID: String, sessionTitle: String, streamID: String?, publisherURL: URL, startedAt: Date) {
-        starts.append(Start(sessionID: sessionID, sessionTitle: sessionTitle, streamID: streamID))
-        startedAts.append(startedAt)
-    }
-
-    func update(_ event: AgentLiveActivityEvent) {
-        updates.append(event)
-    }
-
-    func markStale() {
-        didMarkStale = true
-    }
-
-    func end(status: AgentRunActivityStatus, activity: String, errorSummary: String?) {
-        ends.append(End(status: status, activity: activity, errorSummary: errorSummary))
-    }
-}
-
-private final class LiveActivitySpySSEClient: SSEStreamingClient {
-    private var onEvent: (@MainActor (SSEEvent) -> Void)?
-    private(set) var startedURLs: [URL] = []
-    private(set) var stopCount = 0
-    private(set) var lastEventID: String?
-
-    func start(url: URL, onEvent: @escaping @MainActor (SSEEvent) -> Void) {
-        startedURLs.append(url)
-        lastEventID = nil
-        self.onEvent = onEvent
-    }
-
-    func stop() {
-        stopCount += 1
-    }
-
-    @MainActor
-    func emit(_ event: SSEEvent) {
-        onEvent?(event)
-    }
-}
-
-private final class LiveActivityURLProtocol: URLProtocol {
-    private static let handlerStorage = LockedTestValue<((URLRequest) throws -> (HTTPURLResponse, Data))?>(nil)
-    static var handler: ((URLRequest) throws -> (HTTPURLResponse, Data))? {
-        get { handlerStorage.value }
-        set { handlerStorage.value = newValue }
-    }
-
-    override class func canInit(with request: URLRequest) -> Bool {
-        true
-    }
-
-    override class func canonicalRequest(for request: URLRequest) -> URLRequest {
-        request
-    }
-
-    override func startLoading() {
-        guard let handler = Self.handler else {
-            client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
-            return
-        }
-
-        do {
-            let (response, data) = try handler(request)
-            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-            client?.urlProtocol(self, didLoad: data)
-            client?.urlProtocolDidFinishLoading(self)
-        } catch {
-            client?.urlProtocol(self, didFailWithError: error)
-        }
-    }
-
-    override func stopLoading() {}
 }

@@ -12,6 +12,9 @@
     "leak-bare-root": {
       "app/TalariaTests/WhatsNewHostedTests.swift": 1
     },
+    "leak-static-url-handler": {
+      "app/TalariaKit/Tests/TalariaKitTests/Support/APITestSupport.swift": 2
+    },
     "ready-visibility-branch": {
       "web/packages/frontend/e2e/auxiliary-models.spec.ts": 2,
       "web/packages/frontend/e2e/background-owner-work.spec.ts": 1,

@@ -681,16 +681,13 @@ extension ChatViewModelSendTests {
             "/api/chat/stream/status": .json(#"{"active": true, "stream_id": "stream-123", "replay_available": true}"#),
         ]
         let viewModel = try makeViewModel(streamClient: streamClient, handler: routes.handle)
-        let startedTool = ToolStreamEvent(
-            eventType: "tool.started",
+        let startedTool = ToolStreamEvent.fixture(
             name: "run_command",
             preview: "Running tests",
             args: ["cmd": .string("xcodebuild test")],
-            duration: nil,
-            isError: nil,
             stableID: "call-run-command"
         )
-        let completedTool = ToolStreamEvent(
+        let completedTool = ToolStreamEvent.fixture(
             eventType: "tool.completed",
             name: "run_command",
             preview: "Passed tests",
@@ -744,16 +741,13 @@ extension ChatViewModelSendTests {
         let didStart = await viewModel.sendMessage("Run both checks")
         XCTAssertTrue(didStart)
 
-        streamClient.emit(.toolStarted(ToolStreamEvent(
-            eventType: "tool.started",
+        streamClient.emit(.toolStarted(.fixture(
             name: "run_command",
             preview: "Running first check",
             args: ["cmd": .string("swift test")],
-            duration: nil,
-            isError: nil,
             stableID: "call-first"
         )))
-        streamClient.emit(.toolCompleted(ToolStreamEvent(
+        streamClient.emit(.toolCompleted(.fixture(
             eventType: "tool.completed",
             name: "run_command",
             preview: "First check passed",
@@ -762,19 +756,16 @@ extension ChatViewModelSendTests {
             isError: false,
             stableID: "call-first"
         )))
-        streamClient.emit(.toolStarted(ToolStreamEvent(
-            eventType: "tool.started",
+        streamClient.emit(.toolStarted(.fixture(
             name: "run_command",
             preview: "Running second check",
             args: ["cmd": .string("swift test")],
-            duration: nil,
-            isError: nil,
             stableID: "call-second"
         )))
 
         await viewModel.recoverStaleActiveStreamIfNeeded(now: Date().addingTimeInterval(20))
 
-        streamClient.emit(.toolCompleted(ToolStreamEvent(
+        streamClient.emit(.toolCompleted(.fixture(
             eventType: "tool.completed",
             name: "run_command",
             preview: "Second check passed",
@@ -802,13 +793,10 @@ extension ChatViewModelSendTests {
 
         let didStart = await viewModel.sendMessage("Inspect logs")
         XCTAssertTrue(didStart)
-        streamClient.emit(.toolStarted(ToolStreamEvent(
-            eventType: "tool.started",
+        streamClient.emit(.toolStarted(.fixture(
             name: "run_command",
             preview: "Running tests",
-            args: ["cmd": .string("xcodebuild test")],
-            duration: nil,
-            isError: nil
+            args: ["cmd": .string("xcodebuild test")]
         )))
 
         await viewModel.recoverStaleActiveStreamIfNeeded(now: Date().addingTimeInterval(13))
@@ -832,13 +820,10 @@ extension ChatViewModelSendTests {
 
         let didStart = await viewModel.sendMessage("Inspect logs")
         XCTAssertTrue(didStart)
-        streamClient.emit(.toolStarted(ToolStreamEvent(
-            eventType: "tool.started",
+        streamClient.emit(.toolStarted(.fixture(
             name: "run_command",
             preview: "Running tests",
-            args: ["cmd": .string("xcodebuild test")],
-            duration: nil,
-            isError: nil
+            args: ["cmd": .string("xcodebuild test")]
         )))
 
         await viewModel.recoverStaleActiveStreamIfNeeded(now: Date().addingTimeInterval(26))
@@ -863,18 +848,13 @@ extension ChatViewModelSendTests {
         XCTAssertTrue(didStart)
 
         originalStreamClient.emit(.reasoning("Planning the tiger story."))
-        originalStreamClient.emit(.toolStarted(ToolStreamEvent(
-            eventType: "tool.started",
-            name: "read_file",
+        originalStreamClient.emit(.toolStarted(.fixture(
             preview: "Reading jungle notes",
             args: ["path": .string("notes.md")],
-            duration: nil,
-            isError: nil,
             stableID: "call-read-notes"
         )))
-        originalStreamClient.emit(.toolCompleted(ToolStreamEvent(
+        originalStreamClient.emit(.toolCompleted(.fixture(
             eventType: "tool.completed",
-            name: "read_file",
             preview: "Read jungle notes",
             args: ["path": .string("notes.md")],
             duration: 0.15,
@@ -1017,10 +997,7 @@ extension ChatViewModelSendTests {
         let didStart = await viewModel.sendMessage("Tell me a tiger story")
         XCTAssertTrue(didStart)
         streamClient.emit(.reasoning("Planning the tiger story."))
-        streamClient.emit(.toolStarted(ToolStreamEvent(
-            eventType: "tool.started", name: "read_file", preview: "Reading jungle notes",
-            args: ["path": .string("notes.md")], duration: nil, isError: nil
-        )))
+        streamClient.emit(.toolStarted(.fixture(preview: "Reading jungle notes", args: ["path": .string("notes.md")])))
         streamClient.emit(.token("Once Raj reached the river. "))
         viewModel.suspendStreamForNavigation()
     }
@@ -1082,13 +1059,18 @@ extension ChatViewModelSendTests {
           { "role": "user", "content": "Tell me a tiger story", "timestamp": 1770000100, "message_id": "user-1" }
         ]
         """)
-        let startedTool = ToolStreamEvent(
-            eventType: "tool.started", name: "read_file", preview: "Reading jungle notes",
-            args: ["path": .string("notes.md")], duration: nil, isError: nil, stableID: "call-1"
+        let startedTool = ToolStreamEvent.fixture(
+            preview: "Reading jungle notes",
+            args: ["path": .string("notes.md")],
+            stableID: "call-1"
         )
-        let completedTool = ToolStreamEvent(
-            eventType: "tool.completed", name: "read_file", preview: "Read jungle notes",
-            args: ["path": .string("notes.md")], duration: 0.15, isError: false, stableID: "call-1"
+        let completedTool = ToolStreamEvent.fixture(
+            eventType: "tool.completed",
+            preview: "Read jungle notes",
+            args: ["path": .string("notes.md")],
+            duration: 0.15,
+            isError: false,
+            stableID: "call-1"
         )
 
         await viewModel.loadMessages()
