@@ -9,7 +9,8 @@ const ASSETS: Readonly<Record<string, string>> = {
   'actual': 'Actual', 'actual-computer': 'Actual', 'actualcomputer': 'Actual', 'aci': 'Actual',
   'ai-gateway': 'Vercel', 'vercel': 'Vercel', 'vercel-ai-gateway': 'Vercel', 'ai_gateway': 'Vercel', 'aigateway': 'Vercel',
   'alibaba': 'Alibaba', 'alibaba-coding-plan': 'Alibaba', 'dashscope': 'Alibaba', 'alibaba-cloud': 'Alibaba', 'qwen-dashscope': 'Alibaba',
-  'anthropic': 'Anthropic', 'claude': 'Anthropic',
+  'anthropic': 'Anthropic', 'claude': 'Anthropic', 'claude-subscription-directsdk': 'Anthropic', 'claude-subscription-directsdk-experimental': 'Anthropic',
+  'antigravity-acp': 'Antigravity', 'antigravity': 'Antigravity', 'antigravity-cli': 'Antigravity', 'agy': 'Antigravity', 'agy-acp': 'Antigravity', 'antigravity-official-acp': 'Antigravity',
   'arcee': 'Arcee', 'arcee-ai': 'Arcee', 'arceeai': 'Arcee',
   'azure-foundry': 'AzureAI', 'azure': 'AzureAI', 'azure-ai-foundry': 'AzureAI', 'azure-ai': 'AzureAI',
   'bedrock': 'AWS', 'aws-bedrock': 'AWS',
@@ -47,7 +48,7 @@ const ASSETS: Readonly<Record<string, string>> = {
 }
 
 /** Icons drawn in their own colours, as the App's default `color` style draws them; the rest take the text colour. */
-const COLOR = new Set(['Alibaba', 'Anthropic', 'Arcee', 'AWS', 'AzureAI', 'Codex', 'DeepInfra', 'DeepSeek', 'Fireworks', 'Gemini', 'Google', 'GoogleCloud', 'HuggingFace', 'Kimi', 'LMStudio', 'Meta', 'MiniMax', 'Mistral', 'NVIDIA', 'Nous', 'Novita', 'Qwen', 'StepFun', 'TencentCloud', 'TogetherAI', 'Upstage', 'Xiaomi', 'ZAI'])
+const COLOR = new Set(['Alibaba', 'Anthropic', 'Antigravity', 'Arcee', 'AWS', 'AzureAI', 'Codex', 'DeepInfra', 'DeepSeek', 'Fireworks', 'Gemini', 'Google', 'GoogleCloud', 'HuggingFace', 'Kimi', 'LMStudio', 'Meta', 'MiniMax', 'Mistral', 'NVIDIA', 'Nous', 'Novita', 'Qwen', 'StepFun', 'TencentCloud', 'TogetherAI', 'Upstage', 'Xiaomi', 'ZAI'])
 
 /** Up to two initials of the provider's display name, as the App's fallback draws them. */
 function initials(label: string): string {

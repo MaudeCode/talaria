@@ -609,6 +609,11 @@ final class ProviderQuotaWidgetTests: XCTestCase {
         XCTAssertEqual(ProviderIconRegistry.assetName(providerID: "openai-codex"), "ProviderIconCodex")
         XCTAssertEqual(ProviderIconRegistry.assetName(providerID: "qwen-oauth"), "ProviderIconQwen")
         XCTAssertEqual(ProviderIconRegistry.assetName(providerID: "azure"), "ProviderIconAzureAI")
+        XCTAssertEqual(
+            ProviderIconRegistry.assetName(providerID: "claude-subscription-directsdk-experimental"),
+            "ProviderIconAnthropic"
+        )
+        XCTAssertEqual(ProviderIconRegistry.assetName(providerID: "antigravity-acp"), "ProviderIconAntigravity")
         XCTAssertNil(ProviderIconRegistry.assetName(providerID: "custom:private"))
 
         let huggingFace = ProviderIconRegistry.descriptor(providerID: "huggingface", label: "Hugging Face")
