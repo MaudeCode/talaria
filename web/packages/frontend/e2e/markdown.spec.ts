@@ -18,6 +18,8 @@ async function mockMarkdown(page: Page, sessionId: string, content: () => string
 }
 
 test('diagram cost for 15 test-owned diagrams', async ({ page }, testInfo) => {
+  // The projects differ only in touch and pixel density, and no pointer rule changes these blocks' width.
+  test.skip(testInfo.project.name !== 'desktop', 'one run measures the cost and walks the Duo widths')
   const requested = new Set<string>()
   page.on('request', (request) => {
     const path = new URL(request.url()).pathname.slice(1)

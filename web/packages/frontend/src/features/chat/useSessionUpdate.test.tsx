@@ -163,6 +163,7 @@ it('renders later owner decisions, keeps a cancelled token closed, and confirms 
   const owner: OwnerAttachment = { ...nativeOwner, model_change: { state: 'deferred', model: 'picked' } }
   const view = render(<Chat owner={owner} />)
   expect(screen.queryByRole('alertdialog')).toBeNull()
+  expect(screen.getByText('Applies after this turn')).toBeVisible()
   const guarded: OwnerAttachment = { ...owner, revision: 11, execution_generation: 4, model_change: { state: 'confirmation_required', model: 'picked', provider: null, confirm: 'later', message: 'Later guard' } }
   view.rerender(<Chat owner={guarded} />)
   expect(await screen.findByRole('alertdialog')).toHaveTextContent('Later guard')
@@ -174,6 +175,9 @@ it('renders later owner decisions, keeps a cancelled token closed, and confirms 
   await userEvent.click(within(await screen.findByRole('alertdialog')).getByText('Confirm'))
   expect(api.ownerAction).toHaveBeenLastCalledWith(expect.objectContaining({ expected_revision: 11, execution_generation: 4, payload: { model: 'picked', provider: null, confirm: 'new-token' } }))
   await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+  view.rerender(<Chat owner={{ ...guarded, model_change: { state: 'refused', message: 'model_resolution_failed' } }} />)
+  expect(screen.getByText('model_resolution_failed')).toBeVisible()
+  expect(screen.queryByRole('alertdialog')).toBeNull()
 })
 
 it('asks again for an intentional native pick after cancelling the same owner token', async () => {

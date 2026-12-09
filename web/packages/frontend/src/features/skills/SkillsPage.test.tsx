@@ -143,6 +143,21 @@ it('opens the skill a tool row links to (TAL-2326)', async () => {
   expect(api.fetchSkillContent).toHaveBeenCalledWith('demo')
 })
 
+it('opens a linked file, returns to the skill and shows a binary asset by size', async () => {
+  vi.mocked(api.fetchSkillContent).mockImplementation((_, file) => Promise.resolve(file === 'assets/logo.png' ? { path: file, size: 2048, binary: true }
+    : file ? { content: 'Reference body for the skill.', path: file }
+    : { success: true, content: 'Skill body.', linked_files: { assets: ['assets/logo.png'], references: ['references/guide.md'] } }))
+  renderSkills()
+  await userEvent.click(await screen.findByRole('button', { name: /demo/ }))
+  await userEvent.click(await screen.findByRole('button', { name: 'references/guide.md' }))
+  expect(await screen.findByText('Reference body for the skill.')).toBeInTheDocument()
+  expect(api.fetchSkillContent).toHaveBeenCalledWith('demo', 'references/guide.md')
+  await userEvent.click(screen.getByRole('button', { name: 'Back to demo' }))
+  expect(await screen.findByLabelText('Skill content')).toHaveValue('Skill body.')
+  await userEvent.click(screen.getByRole('button', { name: 'assets/logo.png' }))
+  expect(await screen.findByText('Binary file (2.0 KB)')).toBeInTheDocument()
+})
+
 async function openHistory() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(<QueryClientProvider client={client}><SkillsPage /></QueryClientProvider>)

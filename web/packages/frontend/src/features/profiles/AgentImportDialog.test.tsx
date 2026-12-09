@@ -60,15 +60,20 @@ it('previews, cancels and confirms the exact receipt without replaying or hiding
   expect(close).not.toHaveBeenCalled()
 })
 
-it('reads the result after a lost apply acknowledgment and never resends the import', async () => {
-  vi.mocked(api.applyAgentImport).mockRejectedValue(new Error('Connection lost'))
-  vi.mocked(api.agentImportResult).mockResolvedValue({ ...available, status: 'unknown', message: 'Check the profile' })
+const unknown: AgentImportResult = { ...available, status: 'unknown', message: 'Import outcome is unknown. Check the profile.' }
+it.each([
+  ['a lost apply acknowledgment', () => { vi.mocked(api.applyAgentImport).mockRejectedValue(new Error('Connection lost')); vi.mocked(api.agentImportResult).mockResolvedValueOnce(unknown) }, 2],
+  ['an unknown apply outcome', () => { vi.mocked(api.applyAgentImport).mockResolvedValue(unknown) }, 1],
+])('reads the result after %s and never resends the import', async (_, arrange, reads) => {
+  arrange()
+  vi.mocked(api.agentImportResult).mockResolvedValue({ ...available, status: 'applied' })
   await review()
   await userEvent.click(screen.getByRole('button', { name: 'Import' }))
   await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Import' }))
-  const check = await screen.findByRole('button', { name: 'Check result' })
-  await userEvent.click(check)
-  await waitFor(() => expect(api.agentImportResult).toHaveBeenCalledTimes(2))
+  expect(await screen.findByText(unknown.message!)).toBeVisible()
+  await userEvent.click(screen.getByRole('button', { name: 'Check result' }))
+  expect(await screen.findByText('Import complete')).toBeVisible()
+  expect(api.agentImportResult).toHaveBeenCalledTimes(reads)
   expect(api.applyAgentImport).toHaveBeenCalledTimes(1)
 })
 

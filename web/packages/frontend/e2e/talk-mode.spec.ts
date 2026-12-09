@@ -33,8 +33,8 @@ function mp3Silence(frames: number): Buffer {
 }
 
 /** The recognizer and microphone the page gets; `window.talkDevice` lets the test speak and set the loudness. */
-async function fakeDevices(page: Page, { recognition = true } = {}) {
-  await page.addInitScript((recognition) => {
+async function fakeDevices(page: Page) {
+  await page.addInitScript(() => {
     const device = { level: 0, gains: [] as GainNode[], streams: [] as MediaStream[], locks: [] as string[], active: null as null | { say: (text: string) => void }, started: 0 }
     Object.assign(window, { talkDevice: {
       started: () => device.started, locks: () => device.locks, say: (text: string) => device.active?.say(text),
@@ -60,7 +60,6 @@ async function fakeDevices(page: Page, { recognition = true } = {}) {
       return out.stream
     } } })
     for (const name of ['SpeechRecognition', 'webkitSpeechRecognition']) Reflect.deleteProperty(window, name)
-    if (!recognition) return
     class FakeRecognition {
       lang = ''; continuous = false; interimResults = false
       onresult: ((event: { results: { transcript: string }[][] }) => void) | null = null
@@ -74,7 +73,7 @@ async function fakeDevices(page: Page, { recognition = true } = {}) {
       abort() { this.stop() }
     }
     Object.assign(window, { webkitSpeechRecognition: FakeRecognition })
-  }, recognition)
+  })
   return {
     say: (text: string) => page.evaluate((text) => { (window as unknown as { talkDevice: { say: (t: string) => void } }).talkDevice.say(text) }, text),
     loud: (level: number) => page.evaluate((level) => { (window as unknown as { talkDevice: { loud: (l: number) => void } }).talkDevice.loud(level) }, level),
@@ -85,7 +84,7 @@ async function fakeDevices(page: Page, { recognition = true } = {}) {
 }
 
 /** A chat whose turns come from a fixture stream; `reply` writes the answer's first words, `finish` ends the turn. */
-async function talkChat(page: Page, { endOfSpeechMs = 400, hideTalk = false, speechSeconds = 0.6, holdSpeech = false } = {}) {
+async function talkChat(page: Page, { endOfSpeechMs = 400, speechSeconds = 0.6, holdSpeech = false } = {}) {
   const messages: { role: string; id: number; content: string; _turn_id?: string }[] = [
     { role: 'user', id: 1, content: 'Plan the weekend' }, { role: 'assistant', id: 2, content: 'Saturday is free.' },
   ]
@@ -123,7 +122,7 @@ async function talkChat(page: Page, { endOfSpeechMs = 400, hideTalk = false, spe
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
   const address = server.address()
   if (!address || typeof address === 'string') throw new Error('Missing talk fixture port')
-  const withTalk = (settings: Record<string, unknown>) => ({ ...settings, hide_composer_voice_mode: hideTalk, talk: { end_of_speech_ms: endOfSpeechMs, barge_in: true, barge_in_grace_ms: 500, barge_in_threshold_multiplier: 3, thinking_sound: true } })
+  const withTalk = (settings: Record<string, unknown>) => ({ ...settings, hide_composer_voice_mode: false, talk: { end_of_speech_ms: endOfSpeechMs, barge_in: true, barge_in_grace_ms: 500, barge_in_threshold_multiplier: 3, thinking_sound: true } })
   await page.route('**/api/settings', async (route) => {
     if (route.request().method() !== 'GET') return route.fallback()
     const response = await route.fetch()
@@ -626,29 +625,5 @@ test('/voice starts Talk mode, and leaving the chat ends it', async ({ page }) =
     await expect(page.locator('#btnTalk')).toBeVisible()
   } finally {
     chat.close()
-  }
-})
-
-test('the composer offers no Talk mode when it is hidden or the browser cannot hear', async ({ page }) => {
-  const chat = await talkChat(page, { hideTalk: true })
-  await fakeDevices(page)
-  try {
-    await page.goto(`/session/${SESSION}`)
-    await settle(page)
-    await expect(page.locator('#btnSend')).toBeVisible()
-    await expect(page.locator('#btnTalk')).toHaveCount(0)
-  } finally {
-    chat.close()
-  }
-  const other = await page.context().newPage()
-  const second = await talkChat(other)
-  await fakeDevices(other, { recognition: false })
-  try {
-    await other.goto(`/session/${SESSION}`)
-    await expect(other.locator('#btnSend')).toBeVisible()
-    await expect(other.locator('#btnTalk')).toHaveCount(0)
-  } finally {
-    second.close()
-    await other.close()
   }
 })

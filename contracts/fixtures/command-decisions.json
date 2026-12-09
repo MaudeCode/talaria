@@ -175,6 +175,14 @@
       }
     },
     {
+      "text": "/steer Check the backup logs too",
+      "decision": {
+        "kind": "client",
+        "name": "steer",
+        "args": "Check the backup logs too"
+      }
+    },
+    {
       "text": "/queue one\ntwo",
       "decision": {
         "kind": "client",
